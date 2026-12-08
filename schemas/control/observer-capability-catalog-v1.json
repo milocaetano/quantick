@@ -2496,7 +2496,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Puts a symbol in its feed's list and in the added-symbols file, as Enter on the palette's no-match row does before it opens the market; market.open opens it after. The symbol is taken exactly as written. Refused with the reason for an unknown feed, a symbol the feed already offers (the config file's or one added before) and one the feed's config would reject; nothing is written then. When the added-symbols file cannot be written (saving is off, or the write failed) nothing is listed and the call is refused with control.capability_unavailable, details.code catalog.write_failed; retry once saving works.",
+      "description": "Puts a symbol in its feed's list and in the added-symbols file, as Enter on the palette's no-match row does before it opens the market; market.open opens it after. The symbol is taken exactly as written. Refused with the reason for an unknown feed, a symbol the feed already offers (the config file's or one added before) and one the feed's config would reject; nothing is written then. When the added-symbols file cannot be written nothing is listed and the call is refused with control.capability_unavailable: details.code catalog.write_failed when the write failed, which a retry may land; catalog.writes_refused when saving is off for this session, which a retry here never changes.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "cockpit",
@@ -2534,7 +2534,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Takes a symbol the trader added back out of its feed's list and out of the added-symbols file, as Delete on its palette row does. Refused with the reason for a symbol the config file declares and for one a tab is showing; close the tab first. When the added-symbols file cannot be written (saving is off, or the write failed) the symbol stays listed and the call is refused with control.capability_unavailable, details.code catalog.write_failed; retry once saving works.",
+      "description": "Takes a symbol the trader added back out of its feed's list and out of the added-symbols file, as Delete on its palette row does. Refused with the reason for a symbol the config file declares and for one a tab is showing; close the tab first. When the added-symbols file cannot be written the symbol stays listed and the call is refused with control.capability_unavailable: details.code catalog.write_failed when the write failed, which a retry may land; catalog.writes_refused when saving is off for this session, which a retry here never changes.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "cockpit",
@@ -14961,6 +14961,46 @@
             "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
             "type": "string"
           },
+          "ClosedTradeOrigin": {
+            "description": "Who opened a closed trade's position, when it was not the trader.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "An agent or automation over the control plane, by its client name.",
+                "properties": {
+                  "agent": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agent"
+                ],
+                "type": "object"
+              },
+              {
+                "const": "unrecorded",
+                "description": "Nobody recorded who: a row journaled before the origin existed, or\na broker's trade. Unknown, never the trader's.",
+                "type": "string"
+              }
+            ]
+          },
+          "ClosedTradeOriginRow": {
+            "description": "One closed trade the trader's own hand did not open.",
+            "properties": {
+              "origin": {
+                "$ref": "#/$defs/ClosedTradeOrigin"
+              },
+              "row": {
+                "$ref": "#/$defs/WireU64",
+                "description": "Its row in the whole ledger."
+              }
+            },
+            "required": [
+              "row",
+              "origin"
+            ],
+            "type": "object"
+          },
           "PaperClosedTradeSnapshot": {
             "properties": {
               "closed_unix_ms": {
@@ -15201,6 +15241,13 @@
               },
               "closed_trade_count": {
                 "$ref": "#/$defs/WireU64"
+              },
+              "closed_trade_origins": {
+                "description": "The rows of `closed_trades` the trader's own hand did not open, by\ntheir row in the whole ledger (the numbering of `selected_trade_row`).\nA row not listed was the trader's. Kept off the rows themselves:\nnearly every row is the trader's, and the snapshot is read every\nframe.",
+                "items": {
+                  "$ref": "#/$defs/ClosedTradeOriginRow"
+                },
+                "type": "array"
               },
               "closed_trades": {
                 "items": {

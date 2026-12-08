@@ -33,11 +33,14 @@ pub enum CatalogRefusal {
     /// The sidecar could not be written, so the edit would not outlive the
     /// session: retrying it may land once saving works.
     WriteFailed(String),
+    /// The session writes no store (set once at launch): retrying it never
+    /// lands in this session.
+    WritesRefused(String),
 }
 
 impl std::fmt::Display for CatalogRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (Self::Rule(reason) | Self::WriteFailed(reason)) = self;
+        let (Self::Rule(reason) | Self::WriteFailed(reason) | Self::WritesRefused(reason)) = self;
         f.write_str(reason)
     }
 }
@@ -162,9 +165,13 @@ impl SymbolCatalog<'_> {
                 action = %action,
                 "cannot write the added-symbols file"
             );
-            CatalogRefusal::WriteFailed(format!(
+            let reason = format!(
                 "{symbol} is unchanged: the added-symbols file cannot be written ({error})"
-            ))
+            );
+            match error {
+                symbols_file::SaveError::Refused(_) => CatalogRefusal::WritesRefused(reason),
+                symbols_file::SaveError::Failed(_) => CatalogRefusal::WriteFailed(reason),
+            }
         })
     }
 

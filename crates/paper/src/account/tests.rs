@@ -2,7 +2,7 @@
 // lock's refusal, the symbol switch, and the journal golden - the money
 // path's byte-for-byte record, moved here from `app` with the account.
 
-use quantick_trading::{Currency, InstrumentMoney, Money, MoneySource};
+use quantick_trading::{Currency, InstrumentMoney, Money, MoneySource, TradeOrigin};
 
 use super::*;
 use crate::report::HistoryRow;
@@ -116,6 +116,47 @@ fn declared_fill_costs_reach_the_simulator_and_the_journal() {
     assert_eq!(trade.fees_points, Decimal::from(2), "one point a side");
     let folder = dir.path().join("ACCTX");
     let file = std::fs::read_dir(&folder)
+        .expect("the symbol folder exists")
+        .flatten()
+        .next()
+        .expect("one journal");
+    let text = std::fs::read_to_string(file.path()).expect("readable");
+    let reread = quantick_sim::history::parse(&text).expect("the journal parses");
+    assert_eq!(reread.trades, account.session_trades().to_vec());
+}
+
+/// An agent's entry fills and reads back as the agent's, from the session
+/// and from the journal, though it closes by the trader's hand; the trader's
+/// own entry after it reads back as the trader's.
+#[test]
+fn an_agents_round_trip_reads_back_as_the_agents_and_the_traders_as_the_traders() {
+    let dir = ScratchDir::new("account-origin");
+    let mut account = account(&dir, "ACCTX");
+    let agent = TradeOrigin::Agent("claude".to_owned());
+    account.seed(&print(0, 100));
+    account.set_origin(agent.clone());
+    account.market(Side::Buy, Decimal::from(100), Bracket::none(), &plain_env());
+    account.set_origin(TradeOrigin::Trader);
+    let round_trip = |account: &mut PaperAccount, id: u64, exit: i64| {
+        account.on_trade(&print(id, 100));
+        let events = account.dispatch(Command::ClosePosition);
+        account.handle_events(events);
+        account.on_trade(&print(id + 1, exit));
+    };
+    round_trip(&mut account, 1, 105);
+    account.market(
+        Side::Sell,
+        Decimal::from(105),
+        Bracket::none(),
+        &plain_env(),
+    );
+    round_trip(&mut account, 3, 98);
+
+    let origins: Vec<_> = (account.session_trades().iter())
+        .map(|trade| trade.origin.clone())
+        .collect();
+    assert_eq!(origins, [Some(agent), Some(TradeOrigin::Trader)]);
+    let file = std::fs::read_dir(dir.path().join("ACCTX"))
         .expect("the symbol folder exists")
         .flatten()
         .next()
@@ -293,20 +334,20 @@ const JOURNAL_GOLDEN_FILE: &str = "19700101-000002.csv";
 /// extraction can be compared by someone who is reading neither this
 /// file's history nor the diff — a reviewer, or the trader.
 const JOURNAL_GOLDEN: &str = concat!(
-    "# quantick-trades 3\n",
+    "# quantick-trades 4\n",
     "# symbol=GOLDEN\n",
     "# source=live\n",
     "opened_ms,closed_ms,side,quantity,entry_price,exit_price,pnl_points,",
-    "exit_reason,entry_agg_id,exit_agg_id,mae_points,mfe_points,fees_points\n",
+    "exit_reason,entry_agg_id,exit_agg_id,mae_points,mfe_points,fees_points,origin\n",
     // A long taken at the market and closed by hand: 100 to 105.
-    "1000,2000,long,1,100,105,5,manual,1,2,0,5,0\n",
+    "1000,2000,long,1,100,105,5,manual,1,2,0,5,0,trader\n",
     // A short, the same way: 105 down to 103.
-    "3000,4000,short,1,105,103,2,manual,3,4,0,2,0\n",
+    "3000,4000,short,1,105,103,2,manual,3,4,0,2,0,trader\n",
     // A long stopped out. The entry is 103 and the ticket's stop offset
     // is 2, so the stop sits at 101 and the tape reaches it.
-    "5000,6000,long,1,103,101,-2,stop_loss,5,6,2,0,0\n",
+    "5000,6000,long,1,103,101,-2,stop_loss,5,6,2,0,0,trader\n",
     // A long taken at its target: entry 101, offset 6, filled at 107.
-    "7000,8000,long,1,101,107,6,take_profit,7,8,0,6,0\n",
+    "7000,8000,long,1,101,107,6,take_profit,7,8,0,6,0,trader\n",
 );
 
 /// A market entry the way the ticket places one: priced against the
@@ -424,6 +465,7 @@ fn the_export_csv_carries_readable_stamps_and_running_equity() {
         exit_agg_id: mae.map(|_| 2),
         mae_points: mae.map(Decimal::from),
         mfe_points: mae.map(Decimal::from),
+        origin: mae.map(|_| TradeOrigin::Agent("claude".to_owned())),
         ..ClosedTrade::new(
             Side::Buy,
             Decimal::ONE,
@@ -465,7 +507,7 @@ fn the_export_csv_carries_readable_stamps_and_running_equity() {
     assert_eq!(lines.len(), 3, "header plus two rows");
     assert!(lines[0].starts_with("symbol,side,quantity,opened_ms,opened_utc"));
     assert!(
-        lines[0].ends_with(",source,pnl_per_unit,pnl_money,currency,fees_points,net_points"),
+        lines[0].ends_with(",pnl_per_unit,pnl_money,currency,fees_points,net_points,origin"),
         "{}",
         lines[0]
     );
@@ -475,7 +517,7 @@ fn the_export_csv_carries_readable_stamps_and_running_equity() {
         lines[1]
     );
     assert!(
-        lines[1].ends_with(",manual,1,2,2,2,live,5,,,0,5"),
+        lines[1].ends_with(",manual,1,2,2,2,live,5,,,0,5,agent:claude"),
         "{}",
         lines[1]
     );
@@ -485,8 +527,8 @@ fn the_export_csv_carries_readable_stamps_and_running_equity() {
         lines[2]
     );
     assert!(
-        lines[2].ends_with(",manual,,,,,,-2,,,0,-2"),
-        "unknown v1 fields and an unrecorded source stay empty: {}",
+        lines[2].ends_with(",manual,,,,,,-2,,,0,-2,"),
+        "unknown v1 fields, an unrecorded source and origin stay empty: {}",
         lines[2]
     );
 }
@@ -536,12 +578,12 @@ size_step = \"1\"
     );
     let lines: Vec<&str> = text.lines().collect();
     assert!(
-        lines[1].ends_with(",400,400,60000,manual,,,,,,200,80,BRL,0,400"),
+        lines[1].ends_with(",400,400,60000,manual,,,,,,200,80,BRL,0,400,"),
         "{}",
         lines[1]
     );
     assert!(
-        lines[2].ends_with(",10,,,0,30"),
+        lines[2].ends_with(",10,,,0,30,"),
         "unknown money stays empty: {}",
         lines[2]
     );
@@ -1333,7 +1375,7 @@ fn a_saved_trade_prices_identically_from_any_tab() {
             .2
             .lines()
             .nth(1)
-            .is_some_and(|line| line.ends_with(",200,80,BRL,0,400")),
+            .is_some_and(|line| line.ends_with(",200,80,BRL,0,400,")),
         "{}",
         on_b3.2
     );

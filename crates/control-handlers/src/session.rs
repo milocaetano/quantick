@@ -310,6 +310,15 @@ fn tab_paper_snapshot(tab_id: u64, tab: &dyn SessionTab) -> TabPaperSnapshot {
         closed_trades_truncated: trade_page_start > 0,
         closed_trades_page_start: wire_usize(trade_page_start),
         selected_trade_row: desk.selected_trade_index().map(wire_usize),
+        closed_trade_origins: (trades.iter().enumerate().skip(trade_page_start))
+            .filter_map(|(row, trade)| {
+                let origin = closed_trade_origin(trade)?;
+                Some(ClosedTradeOriginRow {
+                    row: wire_usize(row),
+                    origin,
+                })
+            })
+            .collect(),
     }
 }
 

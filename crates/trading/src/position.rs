@@ -3,6 +3,7 @@
 use quantick_engine::Side;
 use rust_decimal::Decimal;
 
+use crate::TradeOrigin;
 use crate::events::ExitReason;
 
 /// The open net position (netting model, like a futures account): entries on
@@ -35,6 +36,11 @@ pub struct Position {
     /// Protective limit price; exits the whole position at this price when a
     /// print trades at or through it.
     pub take_profit: Option<Decimal>,
+    /// Who placed the order that opened it; an add by someone else does not
+    /// change it. `None` where the venue cannot say (see [`Order::origin`]).
+    ///
+    /// [`Order::origin`]: crate::Order::origin
+    pub origin: Option<TradeOrigin>,
 }
 
 impl Position {
@@ -125,12 +131,16 @@ pub struct ClosedTrade {
     /// `pnl_points` is gross of it; see [`ClosedTrade::net_points`]. Zero
     /// for a free fill model and for rows journaled before fees existed.
     pub fees_points: Decimal,
+    /// Who opened the position this trade closed. `None` on rows journaled
+    /// before the origin was recorded and on a broker's trades: an agent
+    /// could already trade then, so unrecorded is unknown, never the trader.
+    pub origin: Option<TradeOrigin>,
 }
 
 impl ClosedTrade {
     /// A free manual round trip of `quantity` from `entry_price` to
     /// `exit_price`: `pnl_points` is [`signed_points`] of those, no tape ids,
-    /// no excursions, no fees. Every later field defaults here, so a builder
+    /// no excursions, no fees, no recorded origin. Every later field defaults here, so a builder
     /// that varies a few fields writes `ClosedTrade { .., ..ClosedTrade::new(..) }`.
     /// The simulator, the broker and the history parser still spell every
     /// field: a new one is a decision each real producer must make.
@@ -157,6 +167,7 @@ impl ClosedTrade {
             mae_points: None,
             mfe_points: None,
             fees_points: Decimal::ZERO,
+            origin: None,
         }
     }
 

@@ -392,6 +392,7 @@ mod tests {
             high_price: Decimal::from(100),
             stop_loss: None,
             take_profit: None,
+            origin: None,
         }
     }
 

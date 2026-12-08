@@ -11,7 +11,7 @@ use quantick_control::{
     wire::{CanonicalDecimal, WireU64},
 };
 
-use quantick_trading::{ClosedTrade, Order};
+use quantick_trading::{ClosedTrade, Order, TradeOrigin};
 
 use schemars::JsonSchema;
 
@@ -221,6 +221,13 @@ pub struct TabPaperSnapshot {
     /// Subtract `closed_trades_page_start` to index `closed_trades`; a row
     /// below that start was cut and is not on this page.
     pub selected_trade_row: Option<WireU64>,
+    /// The rows of `closed_trades` the trader's own hand did not open, by
+    /// their row in the whole ledger (the numbering of `selected_trade_row`).
+    /// A row not listed was the trader's. Kept off the rows themselves:
+    /// nearly every row is the trader's, and the snapshot is read every
+    /// frame.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closed_trade_origins: Vec<ClosedTradeOriginRow>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -298,6 +305,25 @@ pub struct PaperClosedTradeSnapshot {
     pub maximum_adverse_excursion_points: Option<CanonicalDecimal>,
 }
 
+/// One closed trade the trader's own hand did not open.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ClosedTradeOriginRow {
+    /// Its row in the whole ledger.
+    pub row: WireU64,
+    pub origin: ClosedTradeOrigin,
+}
+
+/// Who opened a closed trade's position, when it was not the trader.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ClosedTradeOrigin {
+    /// An agent or automation over the control plane, by its client name.
+    Agent(String),
+    /// Nobody recorded who: a row journaled before the origin existed, or
+    /// a broker's trade. Unknown, never the trader's.
+    Unrecorded,
+}
+
 /// What `day_before_prints` reads as in a summary written before the field
 /// existed: no day was joined, which is what every such instance did.
 ///
@@ -336,6 +362,15 @@ pub fn closed_trade_snapshot(trade: &ClosedTrade) -> PaperClosedTradeSnapshot {
         entry_aggregate_id: trade.entry_agg_id.map(WireU64::new),
         exit_aggregate_id: trade.exit_agg_id.map(WireU64::new),
         maximum_adverse_excursion_points: trade.mae_points.map(canonical_decimal),
+    }
+}
+
+/// Who opened `trade`'s position, `None` when it was the trader.
+pub fn closed_trade_origin(trade: &ClosedTrade) -> Option<ClosedTradeOrigin> {
+    match &trade.origin {
+        Some(TradeOrigin::Trader) => None,
+        Some(TradeOrigin::Agent(client)) => Some(ClosedTradeOrigin::Agent(client.clone())),
+        None => Some(ClosedTradeOrigin::Unrecorded),
     }
 }
 

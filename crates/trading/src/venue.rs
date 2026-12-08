@@ -28,6 +28,7 @@ use crate::costs::FillCosts;
 use crate::events::VenueEvent;
 use crate::intent::{BracketTarget, CloseAmount, OrderIntent};
 use crate::order::{Bracket, Order, OrderId};
+use crate::origin::TradeOrigin;
 use crate::position::{ClosedTrade, Position};
 
 /// An execution backend: orders in, fills and refusals out.
@@ -62,6 +63,13 @@ pub trait TradingVenue {
     /// charges what it charges, so the default ignores them.
     fn set_fill_costs(&mut self, costs: FillCosts) {
         let _ = costs;
+    }
+
+    /// Stamp the orders submitted from now on, and what they open, with
+    /// `origin` until told otherwise. A venue that cannot record who placed
+    /// an order ignores it, and its orders and trades carry none.
+    fn set_origin(&mut self, origin: TradeOrigin) {
+        let _ = origin;
     }
 
     // --- the market ---------------------------------------------------

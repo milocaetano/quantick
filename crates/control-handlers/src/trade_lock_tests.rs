@@ -49,9 +49,8 @@ fn desk_with(
     day: Option<LockDay>,
     before: impl FnOnce(&mut PaperAccount),
 ) -> DeskWindow {
-    let dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/trade_lock_tests.rs/trades");
-    let mut account = PaperAccount::with_trades_dir(dir);
+    let scratch = crate::scratch::ScratchDir::new("trade-lock");
+    let mut account = PaperAccount::with_trades_dir(scratch.path().join("paper"));
     account.set_symbol("LOCKX");
     account.seed(&print(0));
     before(&mut account);
@@ -59,6 +58,7 @@ fn desk_with(
     lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
     account.set_trading_lock(lock);
     let mut window = DeskWindow::new(account);
+    window.scratch = Some(scratch);
     window.desk.paper.desk.ticket.qty_text = "1".to_owned();
     window
 }

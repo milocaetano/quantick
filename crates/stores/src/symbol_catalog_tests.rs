@@ -319,22 +319,24 @@ fn an_edit_to_an_unknown_feed_is_refused_as_an_unknown_feed() {
     assert!(!fx.file.exists(), "a refusal writes nothing");
 }
 
-/// Durable edits: a sidecar write the store gate refuses refuses the edit as
-/// a write failure and changes nothing, in memory or on disk, so the market
-/// is never listed for this session only; the same edit lands once saving
-/// works again.
+/// Durable edits: a sidecar write that does not land refuses the edit and
+/// changes nothing, in memory or on disk, so the market is never listed for
+/// this session only; a session that writes no store is told so apart from a
+/// failed write. The same edit lands once saving works again.
 #[test]
 fn an_edit_whose_sidecar_write_fails_is_refused_and_changes_nothing() {
-    use quantick_workspace::write_refusal::{WritesRefused, refuse_writes_on_this_thread};
+    use quantick_workspace::write_refusal::refuse_test_writes;
     type Edit = fn(&mut SymbolCatalog<'_>) -> Result<(), CatalogRefusal>;
-    let rows: [(&str, bool, Edit); 2] = [
-        ("add", false, |catalog| catalog.add("tickmill", "WINQ26")),
-        ("remove", true, |catalog| {
-            catalog.remove("tickmill", "WINQ26")
-        }),
+    let add: Edit = |catalog| catalog.add("tickmill", "WINQ26");
+    let remove: Edit = |catalog| catalog.remove("tickmill", "WINQ26");
+    let rows: [(&str, bool, Edit, bool); 4] = [
+        ("add refused", false, add, true),
+        ("remove refused", true, remove, true),
+        ("add failed", false, add, false),
+        ("remove failed", true, remove, false),
     ];
-    for (row, listed, edit) in rows {
-        let mut fx = Fixture::new(&format!("write-failed-{row}.toml"));
+    for (row, listed, edit, refused) in rows {
+        let mut fx = Fixture::new(&format!("write-failed-{}.toml", row.replace(' ', "-")));
         if listed {
             fx.catalog()
                 .add("tickmill", "WINQ26")
@@ -342,15 +344,21 @@ fn an_edit_whose_sidecar_write_fails_is_refused_and_changes_nothing() {
         }
         let (config, added) = (fx.config.clone(), fx.added.clone());
         let sidecar = std::fs::read(&fx.file).ok();
+        // A folder where the write stages its temp file fails the write.
+        let blocker = fx.file.with_extension("toml.tmp");
 
-        refuse_writes_on_this_thread(Some(WritesRefused {
-            hooks: vec!["QUANTICK_TEST_HOOK".to_owned()],
-        }));
-        let refused = edit(&mut fx.catalog());
-        refuse_writes_on_this_thread(None);
+        let gate = refused.then(refuse_test_writes);
+        if !refused {
+            std::fs::create_dir(&blocker).expect("the blocker is created");
+        }
+        let outcome = edit(&mut fx.catalog());
+        drop(gate);
+        let _ = std::fs::remove_dir(&blocker);
 
-        let Err(CatalogRefusal::WriteFailed(reason)) = refused else {
-            panic!("{row}: a failed sidecar write is refused as one: {refused:?}");
+        let reason = match (refused, outcome) {
+            (true, Err(CatalogRefusal::WritesRefused(reason)))
+            | (false, Err(CatalogRefusal::WriteFailed(reason))) => reason,
+            (_, outcome) => panic!("{row}: refused as its cause: {outcome:?}"),
         };
         assert!(
             reason.contains("added-symbols file") && reason.contains("WINQ26"),
