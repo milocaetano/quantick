@@ -1,0 +1,6 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+# This branch's own share: the drawing scene paint, the off-band caret, the
+# placement hint and the strategy badge moved to quantick_drawings and
+# quantick_ui_model (64769 -> 64478 at base 753752d6f).
+crates/ui-egui -291
+!budget -291
