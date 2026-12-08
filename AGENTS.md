@@ -31,7 +31,7 @@ Load only relevant `.agents/skills/` adapters.
 | `strategy` | Regions, brackets, `SignalAlarm`, presets, drawing anchors. |
 | `control-local` | Instance directory and loopback client. |
 | `control-host` | Projections, admission, idempotency, event journal; told the time. |
-| `gateway` | Loopback control listener, its threads and clock, for `app`. |
+| `gateway` | Loopback control listener, its threads and clock, for the shell layer. |
 | `indicators` | The `Indicator` trait, `ta.*` kernels, draw objects. |
 | `replay` | Recorded sessions, playback clock; told the time. Test support: `replay::test_support`. |
 | `paper` | Paper account, risk, journal and report. |
@@ -50,4 +50,4 @@ Load only relevant `.agents/skills/` adapters.
 | `layers` | Layer visibility and persistence. |
 | `backpressure` | Owner-to-worker admission (never drop); told the time. |
 | `operability` | Behaviour matrix and drift. |
-| `platform` | OS windows, dialogs and sound for `app`. |
+| `platform` | OS windows, dialogs and sound for the shell layer. |

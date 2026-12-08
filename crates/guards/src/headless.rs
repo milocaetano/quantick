@@ -1,7 +1,7 @@
 //! The headless rule, checked instead of remembered.
 //!
-//! `CLAUDE.md` states it in one sentence: **everything below `app` is
-//! headless — no UI, no network, no async, no wall clock**, and it names the
+//! `CLAUDE.md` states it in one sentence: **everything below the shell layer
+//! is headless — no UI, no network, no async, no wall clock**, and it names the
 //! eleven crates it binds. Until this guard existed the sentence was enforced
 //! by review alone, and review is exactly what it survived: `quantick-orderflow`
 //! was extracted *as a headless crate* and arrived carrying `Instant::now()`.
