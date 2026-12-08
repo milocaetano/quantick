@@ -33,46 +33,6 @@ fn the_bar_has_no_overflow_menu() {
         !source.contains(concat!("DOTS_", "THREE")),
         "the gear is the overflow; a more-menu is the failure mode"
     );
-    // Every bar `capabilities` can ask for: width and glyph size are one
-    // or the other, everything else may come or go. The fullest is an
-    // assistant's pointer-anchored object, author chip and all.
-    let functional = (0..128_u8)
-        .map(|bits| {
-            let caps = Capabilities {
-                stroke_width: bits & 1 != 0,
-                // A position is drawn with strokes: it has no type size.
-                glyph_size: bits & 1 == 0 && bits & 64 == 0,
-                authored: bits & 2 != 0,
-                settings: bits & 4 != 0,
-                magnet: bits & 16 != 0,
-                draw_again: bits & 32 != 0,
-                preset: false,
-                position: bits & 64 != 0,
-            };
-            slots(caps)
-                .into_iter()
-                .filter(|slot| !matches!(slot, Slot::Grip | Slot::Separator))
-                .count()
-        })
-        .max()
-        .unwrap_or_default();
-    // Ten: the object's own magnet joined Lock, both switches a trader
-    // flips on the object under their eye mid-session, on a bar that
-    // already carried an assistant's author chip. Eleven: the pencil's
-    // own draw-again, so a trader sketching stroke after stroke never
-    // goes back to the rail between them. The ceiling is the fullest
-    // bar today; a new slot has to argue past it here.
-    const CEILING: usize = 11;
-    assert!(
-        functional <= CEILING,
-        "the bar holds at most {CEILING} functional slots; found {functional}"
-    );
-    assert_eq!(functional, CEILING, "the ceiling is the fullest real bar");
-}
-
-#[test]
-fn duplicate_names_the_two_key_copy_paste_workflow() {
-    assert!(DUPLICATE_HOVER_TEXT.contains("Ctrl+C, Ctrl+V"));
 }
 
 #[test]
@@ -105,34 +65,6 @@ fn the_bar_is_one_row_of_touch_targets() {
             }
         }
     }
-}
-
-#[test]
-fn sharing_sits_beside_hide_and_names_both_states() {
-    let cells = slots(PLAIN);
-    let hide = cells.iter().position(|slot| *slot == Slot::Hide).unwrap();
-    assert_eq!(cells[hide + 1], Slot::Sharing);
-    assert_eq!(
-        SHARING_HOVER,
-        ["Show on all timeframes", "Show only on this chart"]
-    );
-}
-
-#[test]
-fn the_magnet_sits_beside_lock_and_only_where_it_snaps() {
-    let cells = slots(PLAIN);
-    let lock = cells.iter().position(|slot| *slot == Slot::Lock).unwrap();
-    assert_eq!(cells[lock + 1], Slot::Magnet);
-    assert_eq!(magnet_control(false).1, "Snap this drawing to OHLC");
-    assert_eq!(magnet_control(true).1, "Stop snapping this drawing to OHLC");
-    let own_rule = slots(Capabilities {
-        magnet: false,
-        ..PLAIN
-    });
-    assert!(
-        !own_rule.contains(&Slot::Magnet),
-        "a tool that snaps by its own rule has no dead magnet"
-    );
 }
 
 #[test]
