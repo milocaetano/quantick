@@ -7,6 +7,7 @@ use super::*;
 #[test]
 fn every_cockpit_row_keeps_its_shim_scratch_path() {
     use quantick_stores::{appearance, layouts, workspaces};
+    let test_path = |file| test_path(file, crate::scratch::thread_dir);
     for store in COCKPIT_STORES {
         let resolved = (store.path)(store.file);
         match store.key {

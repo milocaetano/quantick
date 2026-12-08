@@ -985,8 +985,9 @@ mod paper_settings_tests;
 #[cfg(test)]
 mod paper_tests;
 #[cfg(test)]
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 #[cfg(test)]
 mod script_strategies_tests;
 #[cfg(test)]
