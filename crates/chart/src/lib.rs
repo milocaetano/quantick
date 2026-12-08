@@ -5,6 +5,7 @@
 //! None of it names a renderer, so every module is unit-tested without a display.
 //! [`work_meter`] is the counting allocator the test budgets here and in `app` use.
 
+pub mod axis_scene;
 pub mod bar_progress;
 pub mod candle_casing;
 pub mod candle_pixels;

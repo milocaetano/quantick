@@ -66,7 +66,7 @@ pub struct PriceAxisClaims<'a> {
 
 impl PriceAxisClaims<'_> {
     /// Every claimed height, from both sources, allocating nothing.
-    pub(super) fn heights(&self) -> impl Iterator<Item = f32> + '_ {
+    pub(super) fn heights(&self) -> impl Iterator<Item = f32> + Clone + '_ {
         self.marks
             .iter()
             .copied()
