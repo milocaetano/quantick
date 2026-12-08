@@ -1,0 +1,12 @@
+# Expected tick bars (N = 2) for time_out_of_order_trades.csv. Hand-computed.
+# A count-driven rule cuts an earlier-stamped print where it arrives: it is
+# labelled in late_prints, never moved to the bar its stamp belongs to.
+#   Bar 0 = trades 1,2.
+#   Bar 1 = trades 3,4: trade 3 (2000) opens it before bar 0's close (2100).
+#   Bar 2 = trades 5,6: a stamp tie goes to the later arrival, trade 6's 103.0.
+#   Bar 3 = trades 7,8: trade 7 (3300) opens it before bar 2's close (3500).
+open_time,close_time,open,high,low,close,buy_volume,sell_volume,trade_count
+1000,2100,100.0,101.0,100.0,101.0,2.0,0,2
+2000,3100,99.0,104.0,99.0,104.0,1.0,1.0,2
+3500,3500,105.0,105.0,103.0,103.0,1.0,1.0,2
+3300,4100,106.0,107.0,106.0,107.0,1.0,1.0,2

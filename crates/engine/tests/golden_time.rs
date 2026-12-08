@@ -33,53 +33,43 @@ fn empty_bucket_3000_produces_no_bar() {
 
 const LATE_TRADES: &str = include_str!("fixtures/time_late_trades.csv");
 const LATE_EXPECTED: &str = include_str!("fixtures/time_late_i1000_expected.csv");
-
-#[test]
-fn late_prints_fold_into_the_forming_bar_and_are_counted() {
-    golden::assert_golden(|| TimeBarBuilder::new(1000), LATE_TRADES, LATE_EXPECTED);
-
-    let trades = fixture::parse_trades(LATE_TRADES).unwrap();
-    let mut builder = TimeBarBuilder::new(1000);
-    let bars = golden::replay(&mut builder, &trades);
-    assert_eq!(builder.diagnostics().late_prints, 2, "trades 4 and 7");
-
-    let buckets: Vec<i64> = bars.iter().map(|b| b.open_time / 1000 * 1000).collect();
-    assert_eq!(buckets, vec![1000, 2000, 3000], "never back in time");
-    assert!(bars.iter().all(|b| b.open_time <= b.close_time));
-
-    let partial = builder.partial().expect("trade 8 forms a bar");
-    let binned: Decimal = bars
-        .iter()
-        .chain([partial])
-        .map(|b| b.buy_volume + b.sell_volume)
-        .sum();
-    let traded: Decimal = trades.iter().map(|t| t.quantity).sum();
-    assert_eq!(binned, traded, "a late print keeps its volume");
-}
-
-#[test]
-fn in_order_prints_count_no_late_print() {
-    let trades = fixture::parse_trades(TRADES).unwrap();
-    let mut builder = TimeBarBuilder::new(1000);
-    let _ = golden::replay(&mut builder, &trades);
-    assert_eq!(builder.diagnostics().late_prints, 0);
-}
-
 const OUT_OF_ORDER_TRADES: &str = include_str!("fixtures/time_out_of_order_trades.csv");
 const OUT_OF_ORDER_EXPECTED: &str = include_str!("fixtures/time_out_of_order_i1000_expected.csv");
 
-/// #1355: a print inside the forming bucket stamped before the bar's close folds in like a late
-/// print. The close and its stamp stay the latest print's, and the print is counted.
+/// A print stamped before the forming bar's close folds into it and is counted, whether it is
+/// stamped before the forming bucket (late) or inside it (#1355). It never opens a bucket back in
+/// time, never moves the close back, and keeps its volume.
 #[test]
-fn in_bucket_out_of_order_prints_never_move_the_close_back() {
-    golden::assert_golden(
-        || TimeBarBuilder::new(1000),
-        OUT_OF_ORDER_TRADES,
-        OUT_OF_ORDER_EXPECTED,
-    );
+fn earlier_stamped_prints_fold_into_the_forming_bar_and_are_counted() {
+    for (name, trades_csv, expected_csv, late, buckets) in [
+        ("in order", TRADES, EXPECTED, 0, &[1000, 2000, 4000][..]),
+        ("late, trades 4 and 7", LATE_TRADES, LATE_EXPECTED, 2, &[1000, 2000, 3000][..]),
+        (
+            "out of order, trades 3 and 7",
+            OUT_OF_ORDER_TRADES,
+            OUT_OF_ORDER_EXPECTED,
+            2,
+            &[1000, 2000, 3000][..],
+        ),
+    ] {
+        golden::assert_golden(|| TimeBarBuilder::new(1000), trades_csv, expected_csv);
 
-    let trades = fixture::parse_trades(OUT_OF_ORDER_TRADES).unwrap();
-    let mut builder = TimeBarBuilder::new(1000);
-    let _ = golden::replay(&mut builder, &trades);
-    assert_eq!(builder.diagnostics().late_prints, 2, "trades 3 and 7");
+        let trades = fixture::parse_trades(trades_csv).unwrap();
+        let mut builder = TimeBarBuilder::new(1000);
+        let bars = golden::replay(&mut builder, &trades);
+        assert_eq!(builder.diagnostics().late_prints, late, "{name}");
+
+        let opened: Vec<i64> = bars.iter().map(|b| b.open_time / 1000 * 1000).collect();
+        assert_eq!(opened, buckets, "{name}: never back in time");
+        assert!(bars.iter().all(|b| b.open_time <= b.close_time), "{name}");
+
+        let partial = builder.partial().expect("the last trade forms a bar");
+        let binned: Decimal = bars
+            .iter()
+            .chain([partial])
+            .map(|b| b.buy_volume + b.sell_volume)
+            .sum();
+        let traded: Decimal = trades.iter().map(|t| t.quantity).sum();
+        assert_eq!(binned, traded, "{name}: an earlier-stamped print keeps its volume");
+    }
 }

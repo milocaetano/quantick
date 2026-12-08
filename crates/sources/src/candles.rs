@@ -401,8 +401,10 @@ mod tests {
         // Minutes 0..5 into one bucket, with the extremes in the middle.
         let base: Vec<Bar> = (0..5).map(|m| candle(m, m)).collect();
 
-        let folded = fold(&base, OHLCV_BASE_INTERVAL_MS, 5 * OHLCV_BASE_INTERVAL_MS);
+        let (folded, late) =
+            fold_counting_late(&base, OHLCV_BASE_INTERVAL_MS, 5 * OHLCV_BASE_INTERVAL_MS);
 
+        assert_eq!(late, 0, "candles in order are never late");
         assert_eq!(folded.len(), 1);
         let bar = &folded[0];
         assert_eq!(bar.open_time, 0, "the bucket opens where its first bar did");
@@ -441,7 +443,13 @@ mod tests {
             candle(2, 4), // in [0,5m), after [5m,10m) opened
         ];
 
-        let folded = fold(&base, OHLCV_BASE_INTERVAL_MS, 5 * OHLCV_BASE_INTERVAL_MS);
+        let (folded, late) =
+            fold_counting_late(&base, OHLCV_BASE_INTERVAL_MS, 5 * OHLCV_BASE_INTERVAL_MS);
+        assert_eq!(late, 2, "minutes 1 and 2 arrive after a later close");
+        assert_eq!(
+            folded,
+            fold(&base, OHLCV_BASE_INTERVAL_MS, 5 * OHLCV_BASE_INTERVAL_MS)
+        );
 
         let five_min = |bar: Bar, high: i64, low: i64| Bar {
             high: Decimal::from(high),

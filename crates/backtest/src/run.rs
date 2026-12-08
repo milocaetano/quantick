@@ -554,16 +554,18 @@ mod tests {
         let mut a = Anomalies::default();
         a.observe_rule(quantick_engine::BarBuilderDiagnostics {
             held_prints: 7,
+            late_prints: 2,
             ..Default::default()
         });
         a.observe_rule(quantick_engine::BarBuilderDiagnostics::default());
         assert_eq!(a.bar_rule.get("prints_held_uncut"), Some(&7));
+        assert_eq!(a.bar_rule.get("prints_late"), Some(&2));
         assert_eq!(a.bar_rule.get("prints_off_grid"), None, "zero is no entry");
         assert!(!a.is_clean());
 
         let mut total = Anomalies::default();
         total.absorb(&a);
         total.absorb(&a);
-        assert_eq!(total.bar_rule_prints(), 14);
+        assert_eq!(total.bar_rule_prints(), 18);
     }
 }
