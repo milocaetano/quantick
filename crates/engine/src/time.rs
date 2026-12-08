@@ -4,6 +4,7 @@
 
 use rust_decimal::Decimal;
 
+use crate::builder::LatePrints;
 use crate::time_bucket::TimeBucketLaw;
 use crate::{Bar, BarBuilder, BarBuilderDiagnostics, BarProgress, Trade};
 
@@ -21,7 +22,7 @@ pub struct TimeBarBuilder {
     /// Where the forming bucket ends, exclusive: a trade before it joins on one comparison.
     bucket_end: i64,
     current: Option<Bar>,
-    late_prints: u64,
+    late_prints: LatePrints,
 }
 
 impl TimeBarBuilder {
@@ -42,7 +43,7 @@ impl TimeBarBuilder {
             bucket_start: 0,
             bucket_end: 0,
             current: None,
-            late_prints: 0,
+            late_prints: LatePrints::default(),
         }
     }
 
@@ -56,13 +57,12 @@ impl TimeBarBuilder {
 impl BarBuilder for TimeBarBuilder {
     fn push(&mut self, trade: &Trade) -> Option<Bar> {
         let time = trade.timestamp_ms;
+        // The forming bar holds the latest stamp, so a print before it is one before its close.
+        self.late_prints.observe(time);
         // Same interval, or a late print (see the type docs): fold into the forming bar.
         if let Some(bar) = &mut self.current
             && time < self.bucket_end
         {
-            if time < bar.close_time {
-                self.late_prints = self.late_prints.saturating_add(1);
-            }
             bar.extend(trade);
             return None;
         }
@@ -102,7 +102,7 @@ impl BarBuilder for TimeBarBuilder {
 
     fn diagnostics(&self) -> BarBuilderDiagnostics {
         BarBuilderDiagnostics {
-            late_prints: self.late_prints,
+            late_prints: self.late_prints.count(),
             ..BarBuilderDiagnostics::default()
         }
     }

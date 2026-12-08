@@ -10370,6 +10370,17 @@
                 ],
                 "description": "The price step the pane's rule read off the pane's own prints and\ncuts on — a Renko pane's, once its prints have shown it. Inferred,\nnever declared by a venue. Absent for a rule that reads no step, and\nfor one still reading it: `held_prints` says how many it holds."
               },
+              "late_prints": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WireU64"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Prints stamped before one the pane's rule already took: a time rule\nfolds them into its forming bar without moving its close, every other\nrule takes them in arrival order. Counted, never reordered. Optional on the wire, as `uncounted_prints` is."
+              },
               "off_grid_prints": {
                 "anyOf": [
                   {

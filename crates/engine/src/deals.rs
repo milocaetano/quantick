@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 
 use rust_decimal::Decimal;
 
+use crate::builder::LatePrints;
 use crate::{Bar, BarBuilder, BarBuilderDiagnostics, BarProgress, DealCounterInput, Trade};
 
 /// How long a reading holds for the prints after it. Ten minutes under one reading means the
@@ -56,6 +57,7 @@ pub struct DealBarBuilder {
     skip_catch_up: bool,
     current: Option<Bar>,
     uncounted: u64,
+    late_prints: LatePrints,
 }
 
 impl DealBarBuilder {
@@ -79,6 +81,7 @@ impl DealBarBuilder {
             skip_catch_up: false,
             current: None,
             uncounted: 0,
+            late_prints: LatePrints::default(),
         }
     }
 
@@ -202,6 +205,7 @@ impl DealBarBuilder {
 
 impl BarBuilder for DealBarBuilder {
     fn push(&mut self, trade: &Trade) -> Option<Bar> {
+        self.late_prints.observe(trade.timestamp_ms);
         // A rollover, or a rollover print's bar that reached its multiple, can close a bar before this
         // print is placed; the print then opens the next. At most one bar closes per print.
         let mut rolled = self.advance_to(trade.timestamp_ms);
@@ -283,6 +287,7 @@ impl BarBuilder for DealBarBuilder {
     fn diagnostics(&self) -> BarBuilderDiagnostics {
         BarBuilderDiagnostics {
             uncounted_trades: self.uncounted,
+            late_prints: self.late_prints.count(),
             ..BarBuilderDiagnostics::default()
         }
     }

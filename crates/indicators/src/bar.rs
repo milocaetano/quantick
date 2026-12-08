@@ -19,8 +19,8 @@ pub struct IndicatorBar {
     /// Timestamp of the first trade in the bar (epoch ms), exposed to scripts
     /// as `time`.
     pub open_time: i64,
-    /// Timestamp of the last trade in the bar (epoch ms), exposed to scripts
-    /// as `time_close`.
+    /// Timestamp of the latest-stamped trade in the bar (epoch ms), exposed to
+    /// scripts as `time_close`; a print stamped earlier never moves it.
     pub close_time: i64,
     /// Price of the first trade.
     pub open: f64,
@@ -28,7 +28,8 @@ pub struct IndicatorBar {
     pub high: f64,
     /// Lowest trade price in the bar.
     pub low: f64,
-    /// Price of the last trade.
+    /// Price of the latest-stamped trade (a stamp tie goes to the later
+    /// arrival), as `Bar::extend` keeps it.
     pub close: f64,
     /// Quantity traded on the buy (taker-buy) side.
     pub buy_volume: f64,
