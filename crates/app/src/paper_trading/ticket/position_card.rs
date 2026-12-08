@@ -151,7 +151,7 @@ impl BracketLeg {
                         .on_hover_text(self.clear_hover)
                         .clicked()
                     {
-                        change = Some(self.with_level(position, None));
+                        change = Some(self.with_level(None));
                     }
                 }
                 (None, Some(offset)) => {
@@ -163,10 +163,7 @@ impl BracketLeg {
                         .clicked()
                     {
                         change =
-                            Some(self.with_level(
-                                position,
-                                Some(offset_price(position, offset, self.stop)),
-                            ));
+                            Some(self.with_level(Some(offset_price(position, offset, self.stop))));
                     }
                 }
                 (None, None) => {
@@ -192,19 +189,10 @@ impl BracketLeg {
         change
     }
 
-    /// The bracket with this leg at `level` and the other leg untouched.
-    fn with_level(&self, position: &Position, level: Option<Decimal>) -> TradeCommand {
-        if self.stop {
-            TradeCommand::SetBracket {
-                stop_loss: level,
-                take_profit: position.take_profit,
-            }
-        } else {
-            TradeCommand::SetBracket {
-                stop_loss: position.stop_loss,
-                take_profit: level,
-            }
-        }
+    /// This leg at `level`, named alone: the session keeps the other leg,
+    /// or refuses under a ladder.
+    fn with_level(&self, level: Option<Decimal>) -> TradeCommand {
+        TradeCommand::protect_leg(self.stop, level)
     }
 }
 
@@ -312,10 +300,7 @@ fn actions(
             .on_disabled_hover_text(quantick_paper::desk::BREAKEVEN_NOT_IN_PROFIT)
             .clicked()
         {
-            command = may.breakeven.map(|stop| TradeCommand::SetBracket {
-                stop_loss: Some(stop),
-                take_profit: position.take_profit,
-            });
+            command = Some(TradeCommand::breakeven());
         }
         if ui
             .add_enabled(may.exits, quiet_action(&palette, "Close 50%", half))
