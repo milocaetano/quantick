@@ -598,6 +598,7 @@ fn run(args: &Args) -> Result<usize, String> {
             .count("rejections", outcome.anomalies.rejections())
             .count("brackets_dropped", outcome.anomalies.dropped_brackets())
             .count("bar_rule_prints", outcome.anomalies.bar_rule_prints())
+            .count("late_prints", outcome.anomalies.late_prints)
             .flag("open_at_end", outcome.open_at_end.is_some())
             .text(
                 "open_side",
@@ -630,6 +631,7 @@ fn run(args: &Args) -> Result<usize, String> {
         .count("rejections", outcome.anomalies.rejections())
         .count("brackets_dropped", outcome.anomalies.dropped_brackets())
         .count("bar_rule_prints", outcome.anomalies.bar_rule_prints())
+        .count("late_prints", outcome.anomalies.late_prints)
         .integer("elapsed_ms", elapsed.as_millis() as i64)
         .integer("prints_per_second", rate(prints_total, elapsed))
         .emit();

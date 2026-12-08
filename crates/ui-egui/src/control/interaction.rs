@@ -8,12 +8,11 @@ use quantick_control::{
 };
 
 pub(crate) use quantick_control_handlers::wire::interaction::{
-    CursorSnapshot, DrawingHitSnapshot, DrawingSelectionSnapshot, PaperTradeSelectionSnapshot,
-    PointerSnapshot, SelectionSnapshot,
+    CursorSnapshot, DrawingHitSnapshot, PaperTradeSelectionSnapshot, PointerSnapshot,
+    SelectionSnapshot,
 };
 
 use crate::{
-    drawings::Drawing,
     pane::{ChartPane, ControlDrawingHit, ControlPointerHit, PaneSide},
     tab::Tab,
 };
@@ -221,7 +220,10 @@ pub(crate) fn selection_snapshot<P: TabsPort + ?Sized>(app: &P) -> SelectionSnap
                 .get(index)
                 .map(|drawing| (index, drawing))
         })
-        .map(|(index, drawing)| drawing_selection(drawing_pane, drawing_side, index, drawing));
+        .map(|(index, drawing)| {
+            let side = crate::control::pane_side_dto(drawing_side);
+            drawing_selection(drawing_pane.id, side, index, drawing)
+        });
     SelectionSnapshot {
         active_tab_id: WireU64::new(app.tab_reads().tabs().active_id()),
         focused_pane_id: WireU64::new(focused_pane.id),
@@ -234,29 +236,6 @@ pub(crate) fn selection_snapshot<P: TabsPort + ?Sized>(app: &P) -> SelectionSnap
             }
         }),
         event_row: unavailable("event_stream_selection_is_not_available"),
-    }
-}
-
-fn drawing_selection(
-    pane: &ChartPane,
-    side: PaneSide,
-    index: usize,
-    drawing: &Drawing,
-) -> DrawingSelectionSnapshot {
-    DrawingSelectionSnapshot {
-        pane_id: WireU64::new(pane.id),
-        pane_side: crate::control::pane_side_dto(side),
-        drawing_id: WireU64::new(drawing.id.0),
-        tool_id: drawing.tool.id().to_owned(),
-        label: drawing.public_label(index),
-        user_label_present: drawing.has_typed_name(),
-        band: drawing_band_name(&drawing.band).to_owned(),
-        annotation_band: quantick_control_handlers::annotate::annotation_band(&drawing.band),
-        scope: quantick_control_handlers::analysis::scope_name(drawing).to_owned(),
-        locked: drawing.locked,
-        hidden: drawing.hidden,
-        foreign_market: drawing.foreign_market,
-        off_series: drawing.off_series,
     }
 }
 
@@ -282,7 +261,7 @@ fn drawing_hit_snapshot(
 
 pub(crate) use quantick_control_handlers::wire::interaction::flow_cell_snapshot;
 
-pub(crate) use quantick_control_handlers::analysis::drawing_band_name;
+pub(crate) use quantick_control_handlers::analysis::{drawing_band_name, drawing_selection};
 
 fn active_tab<P: TabsPort + ?Sized>(app: &P) -> &Tab {
     &app.tab_reads().tabs()[app.tab_reads().active_tab_index()]

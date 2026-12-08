@@ -33,8 +33,9 @@ pub mod jsonrpc;
 pub mod link;
 pub mod protocol;
 #[cfg(test)]
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 pub mod server;
 pub mod setup;
 pub mod tools;

@@ -16,8 +16,8 @@
 //! consumer must be signed for ([`single_consumer`]),
 //! a test's temporary directory is minted by its
 //! crate's scratch module rather than spelled by hand ([`scratch`]), the
-//! crate graph runs one way ([`graph`]), everything below `ui-egui` stays
-//! headless ([`headless`]), the trader's files are written through the one
+//! crate graph runs one way ([`graph`]), everything below the shell
+//! layer stays headless ([`headless`]), the trader's files are written through the one
 //! durable helper ([`durable_write`]), and execution evidence stays out of
 //! Git ([`evidence`]).
 //!

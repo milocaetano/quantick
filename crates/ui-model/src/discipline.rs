@@ -1,5 +1,6 @@
 //! The trading lock as the trader sees it: the toolbar's day signal, the day
-//! card it opens, and the Discipline window's rules form (`form.rs`).
+//! card it opens, the Discipline window's rules form (`form.rs`), and the
+//! banner while the rules file does not read (`unreadable.rs`).
 //!
 //! Presentation only. Every decision - what stands, how much is left, which
 //! rule refused - is `quantick_paper::trading_lock`'s, read through its
@@ -13,11 +14,13 @@ use quantick_paper::trading_lock::{
 };
 
 mod form;
+pub mod unreadable;
 
 #[cfg(test)]
 mod tests;
 
 pub use form::{Field, Part, RuleRow, RulesForm};
+pub use unreadable::UnreadableBanner;
 
 /// The share of the day's loss limit from which the signal turns red.
 pub const NEAR_SHARE: f64 = 0.7;

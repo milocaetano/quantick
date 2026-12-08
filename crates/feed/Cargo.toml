@@ -55,6 +55,8 @@ dirs = { workspace = true }
 workspace = true
 
 [dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
 # The status bar's hover formatter, so the tape cell's tests read as it does.
 quantick-orderflow = { path = "../orderflow" }
 futures-util = { workspace = true }

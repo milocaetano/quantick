@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Put back the last rules that read; takes nothing.",
+  "title": "LockRestoreInput",
+  "type": "object"
+}

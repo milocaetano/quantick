@@ -263,3 +263,53 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
         "a draft reads back"
     );
 }
+
+#[test]
+fn the_banner_stands_only_while_the_rules_file_does_not_read() {
+    let mut report = lock(&LockRules::default(), "").report();
+    assert_eq!(
+        UnreadableBanner::of(&report),
+        None,
+        "a file that reads, or none"
+    );
+
+    report.rules_file = quantick_paper::trading_lock::LockRulesState::Unreadable {
+        path: "home/trading-lock.toml".to_owned(),
+        reason: "TOML parse error at line 2, column 11: invalid type".to_owned(),
+        last_good: true,
+    };
+    let banner = UnreadableBanner::of(&report).expect("a banner");
+    assert_eq!(
+        banner.text,
+        "Trading lock is OFF — the rules file could not be read.\n\
+         home/trading-lock.toml: TOML parse error at line 2, column 11: invalid type. \
+         No order is blocked until you restore your last rules or save new ones."
+    );
+    assert!(banner.restore, "a copy is kept");
+
+    if let quantick_paper::trading_lock::LockRulesState::Unreadable { last_good, .. } =
+        &mut report.rules_file
+    {
+        *last_good = false;
+    }
+    let banner = UnreadableBanner::of(&report).expect("a banner");
+    assert!(!banner.restore, "nothing to restore: only the settings");
+    assert!(banner.text.ends_with("until you save new rules."));
+}
+
+#[test]
+fn the_banner_says_when_todays_saved_rules_still_stand() {
+    let mut report = lock(&Preset::Standard.rules(LockMode::Refuse), "").report();
+    report.rules_file = quantick_paper::trading_lock::LockRulesState::Unreadable {
+        path: "home/trading-lock.toml".to_owned(),
+        reason: "bad".to_owned(),
+        last_good: false,
+    };
+    let banner = UnreadableBanner::of(&report).expect("a banner");
+    assert_eq!(
+        banner.text,
+        "Trading lock rules file could not be read — today's rules still stand.\n\
+         home/trading-lock.toml: bad. From the next session every rule is off until you \
+         save new rules."
+    );
+}

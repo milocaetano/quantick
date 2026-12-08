@@ -4,7 +4,10 @@
 
 use rust_decimal::Decimal;
 
-use crate::{Bar, BarBuilder, BarProgress, ThresholdBarBuilder, Trade, threshold::Measure};
+use crate::{
+    Bar, BarBuilder, BarBuilderDiagnostics, BarProgress, ThresholdBarBuilder, Trade,
+    threshold::Measure,
+};
 
 /// The tick measure: every trade contributes exactly 1.
 #[derive(Debug, Clone, Copy, Default)]
@@ -60,6 +63,10 @@ impl BarBuilder for TickBarBuilder {
 
     fn progress(&self) -> Option<BarProgress> {
         self.inner.progress()
+    }
+
+    fn diagnostics(&self) -> BarBuilderDiagnostics {
+        self.inner.diagnostics()
     }
 }
 

@@ -22,6 +22,11 @@
 //!
 //! There is no recorded count. Like the headless allowlist, every entry is an
 //! argument somebody has to make again to add the next one.
+//!
+//! One case is the design rather than a split: a shell-layer crate
+//! ([`graph::SHELL_LAYER`]) holds the shell's non-egui wiring, and its second
+//! consumer is the next shell, which does not exist yet. It signs one line
+//! saying so and is never folded back into `ui-egui`.
 
 use std::path::Path;
 
@@ -36,7 +41,10 @@ pub const REMEDY: &str = "A crate linked by exactly one other workspace crate is
     a manifest: it moved lines without drawing a boundary anything else can reuse. Give it a \
     second shipped consumer (backtest, the bot, another domain crate), fold it back into its \
     consumer, or sign for it with one `<crate> <reason>` line in \
-    crates/guards/single-consumer-exemptions.txt saying why one consumer is the design.";
+    crates/guards/single-consumer-exemptions.txt saying why one consumer is the design. A \
+    shell-layer crate (`SHELL_LAYER` in crates/guards/src/graph.rs) that only `ui-egui` links is \
+    that design, not a fold-back case: its second consumer is the next shell, so sign for it \
+    with that reason.";
 
 /// What the guard asks for when an exemption line is malformed or stale.
 pub const EXEMPTION_REMEDY: &str = "Every line in crates/guards/single-consumer-exemptions.txt is \

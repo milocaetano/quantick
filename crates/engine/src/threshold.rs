@@ -4,7 +4,8 @@
 
 use rust_decimal::Decimal;
 
-use crate::{Bar, BarBuilder, BarProgress, Trade};
+use crate::builder::LatePrints;
+use crate::{Bar, BarBuilder, BarBuilderDiagnostics, BarProgress, Trade};
 
 /// How much one trade contributes toward closing a bar. Usually a zero-sized marker
 /// ([`crate::TickMeasure`], volume, dollar); custom measures reuse the same closing logic.
@@ -23,6 +24,7 @@ pub struct ThresholdBarBuilder<M: Measure> {
     measure: M,
     acc: Decimal,
     current: Option<Bar>,
+    late_prints: LatePrints,
 }
 
 impl<M: Measure> ThresholdBarBuilder<M> {
@@ -39,6 +41,7 @@ impl<M: Measure> ThresholdBarBuilder<M> {
             measure,
             acc: Decimal::ZERO,
             current: None,
+            late_prints: LatePrints::default(),
         }
     }
 
@@ -51,6 +54,7 @@ impl<M: Measure> ThresholdBarBuilder<M> {
 
 impl<M: Measure + Send> BarBuilder for ThresholdBarBuilder<M> {
     fn push(&mut self, trade: &Trade) -> Option<Bar> {
+        self.late_prints.observe(trade.timestamp_ms);
         match &mut self.current {
             None => self.current = Some(Bar::opened_by(trade)),
             Some(bar) => bar.extend(trade),
@@ -81,6 +85,13 @@ impl<M: Measure + Send> BarBuilder for ThresholdBarBuilder<M> {
             done: self.acc,
             target: self.threshold,
         })
+    }
+
+    fn diagnostics(&self) -> BarBuilderDiagnostics {
+        BarBuilderDiagnostics {
+            late_prints: self.late_prints.count(),
+            ..BarBuilderDiagnostics::default()
+        }
     }
 }
 

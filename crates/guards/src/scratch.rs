@@ -34,13 +34,13 @@ use std::path::Path;
 use crate::Finding;
 
 /// What a test-side path has to go through: modules whose whole job is
-/// minting scratch paths that remove themselves. `crates/stores/src/scratch.rs`
-/// is the shared copy, which other crates' tests mount with `#[path]` and
-/// `ui-egui` reaches through `stores`' `test-support` feature. `guards` keeps its
-/// own because it depends on nothing at all.
+/// minting scratch paths that remove themselves.
+/// `crates/test-support/src/scratch.rs` is the shared copy, which every other
+/// crate's tests reach through a `quantick-test-support` dev-dependency.
+/// `guards` keeps its own because it depends on nothing at all.
 const SCRATCH_MODULES: &[&str] = &[
     "crates/guards/src/scratch_dir.rs",
-    "crates/stores/src/scratch.rs",
+    "crates/test-support/src/scratch.rs",
 ];
 
 /// Files outside a scratch module that may still read the temporary
@@ -201,9 +201,10 @@ mod tests {
     fn only_a_scratch_module_may_ask_for_the_temporary_directory() {
         let root = crate::scratch_dir::ScratchDir::new("scratch-guard");
         fs::create_dir_all(root.join("crates/ui-egui/src")).expect("scratch dirs are creatable");
-        fs::create_dir_all(root.join("crates/stores/src")).expect("scratch dirs are creatable");
+        fs::create_dir_all(root.join("crates/test-support/src"))
+            .expect("scratch dirs are creatable");
         fs::write(
-            root.join("crates/stores/src/scratch.rs"),
+            root.join("crates/test-support/src/scratch.rs"),
             format!("fn dir() {{ std::{NEEDLE}; }}\n"),
         )
         .expect("the scratch module is writable");

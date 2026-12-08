@@ -38,11 +38,10 @@ pub mod layouts;
 pub mod market_settings;
 pub mod pane_style;
 pub mod paths;
-/// Test-side scratch paths; `test-support` exports them to `app`.
-#[cfg(any(test, feature = "test-support"))]
-pub mod scratch;
 #[cfg(test)]
-mod scratch_tests;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 pub mod script_alarms;
 pub mod script_library;
 pub mod symbol_catalog;

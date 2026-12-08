@@ -159,7 +159,8 @@ The three exclusion classes are closed:
 | `trade.journal.session.rename` | Name a trading session | a session row's menu in the Trades tab, F2 over the ledger | `session.journal.set` | — |
 | `trade.journal.trade.tag` | Tag a closed trade | the Trades tab's tag strip for the selected trade, # over the ledger | `session.journal.set` | — |
 | `trade.lock.day.read` | See the day against the trading lock: loss used, size allowed, pause, why locked | the toolbar's day signal and the day card it opens, the entry buttons' padlock | `trade.lock.read` | — |
-| `trade.lock.rules.edit` | Choose the trading lock's rules, from the next session | window menu, Panels; the day card's button; the price axis menu's day-lock section; the Discipline window's Save | `trade.lock.set` | — |
+| `trade.lock.rules.edit` | Choose the trading lock's rules, from the next session | window menu, Panels; the day card's button; the price axis menu's day-lock section; the Discipline window's Save; the unreadable rules banner's Open lock settings | `trade.lock.set` | — |
+| `trade.lock.rules.restore` | Put back the trading lock's last rules while its rules file does not read | the banner that stands while the rules file does not read: Restore last rules | `trade.lock.restore_last_good` | — |
 | `trade.market.buy` | Buy at market, simulated | toolbar trade group, Trading panel, Shift+B | `trade.order.place` | — |
 | `trade.market.sell` | Sell at market, simulated | toolbar trade group, Trading panel, Shift+S | `trade.order.place` | — |
 | `trade.order.place_at_price` | Rest an order at the price under the pointer | the canvas right-click menu's trade section | `trade.order.place` | — |
@@ -369,6 +370,7 @@ declares nothing here is a guard failure.
 | `trade.journal.session.rename` | the Trades tab session menu and F2 over the ledger |
 | `trade.journal.trade.tag` | the Trades tab tag strip and # over the ledger |
 | `trade.lock.day.read` | the toolbar day signal and its card, painted from the read |
+| `trade.lock.rules.restore` | the unreadable rules banner's Restore last rules |
 | `trade.order.place_at_price` | the canvas right-click menu trade section, resolved per click |
 | `trade.position.breakeven` | the position card Breakeven button |
 | `trade.position.bracket` | the position card SL and TP rows, their Set and clear buttons |

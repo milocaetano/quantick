@@ -54,11 +54,14 @@ generated list is
   down to the owner crates, and until that finishes the app test figure
   overstates what only the shell can test.
 - The 12,357 non-egui `app` lines are not all misplaced. Part of them is wiring
-  that must stay: only `app` may link the `feed` runtime, so the adapters that
-  hand a tab's feed link to the headless owners live here. The rest is logic
+  that must stay in the shell layer: only it may link the `feed` runtime, so
+  the adapters that hand a tab's feed link to the headless owners live there,
+  in `app` until `shell-runtime` exists. The rest is logic
   that belongs in a headless crate, and it moves when a change touches it.
 - The rule files and CI are heavy for a newcomer. [START_HERE.md](../START_HERE.md)
   says what you can ignore.
+
+Where shell wiring and chart painting go next: [ADR 0001](decisions/0001-shell-layer-and-painter-extraction.md).
 
 ## Remeasure
 

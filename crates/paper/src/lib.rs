@@ -21,8 +21,10 @@ pub mod trading_lock;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_broker;
-#[cfg(test)]
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
 
 pub use account::PaperAccount;
+
+#[cfg(test)]
+mod scratch {
+    quantick_test_support::scratch!();
+}

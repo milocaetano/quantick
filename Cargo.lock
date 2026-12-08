@@ -2957,6 +2957,7 @@ dependencies = [
  "quantick-replay",
  "quantick-sim",
  "quantick-strategy",
+ "quantick-test-support",
  "quantick-trading",
  "rust_decimal",
 ]
@@ -3046,6 +3047,7 @@ dependencies = [
  "quantick-sim",
  "quantick-sources",
  "quantick-stores",
+ "quantick-test-support",
  "quantick-trading",
  "quantick-workspace",
  "rust_decimal",
@@ -3062,6 +3064,7 @@ dependencies = [
  "crossbeam-channel",
  "quantick-control",
  "quantick-engine",
+ "quantick-test-support",
  "rust_decimal",
  "schemars",
  "serde",
@@ -3075,6 +3078,7 @@ dependencies = [
  "dirs",
  "libc",
  "quantick-control",
+ "quantick-test-support",
  "serde_json",
  "windows-sys 0.61.2",
 ]
@@ -3089,6 +3093,7 @@ dependencies = [
  "quantick-chart-interaction",
  "quantick-engine",
  "quantick-indicators",
+ "quantick-test-support",
  "quantick-workspace",
  "rust_decimal",
  "serde",
@@ -3122,6 +3127,7 @@ dependencies = [
  "quantick-orderflow",
  "quantick-replay",
  "quantick-sources",
+ "quantick-test-support",
  "quantick-trading",
  "rust_decimal",
  "serde",
@@ -3224,6 +3230,7 @@ version = "0.1.0"
 dependencies = [
  "quantick-control",
  "quantick-control-local",
+ "quantick-test-support",
  "serde",
  "serde_json",
 ]
@@ -3261,6 +3268,7 @@ version = "0.1.0"
 dependencies = [
  "quantick-engine",
  "quantick-sim",
+ "quantick-test-support",
  "quantick-trading",
  "quantick-workspace",
  "rust_decimal",
@@ -3296,6 +3304,7 @@ name = "quantick-replay"
 version = "0.1.0"
 dependencies = [
  "quantick-engine",
+ "quantick-test-support",
  "rust_decimal",
  "serde_json",
 ]
@@ -3316,6 +3325,7 @@ dependencies = [
  "quantick-sources",
  "quantick-stores",
  "quantick-strategy",
+ "quantick-test-support",
  "quantick-trading",
  "quantick-workspace",
  "rust_decimal",
@@ -3358,6 +3368,7 @@ dependencies = [
  "quantick-orderbook",
  "quantick-orderflow",
  "quantick-sources",
+ "quantick-test-support",
  "quantick-trading",
  "quantick-workspace",
  "rust_decimal",
@@ -3376,6 +3387,7 @@ dependencies = [
  "quantick-indicators",
  "quantick-pine",
  "quantick-sim",
+ "quantick-test-support",
  "quantick-trading",
  "quantick-workspace",
  "rust_decimal",
@@ -3383,6 +3395,10 @@ dependencies = [
  "toml 0.8.20",
  "tracing",
 ]
+
+[[package]]
+name = "quantick-test-support"
+version = "0.1.0"
 
 [[package]]
 name = "quantick-trading"
@@ -3431,6 +3447,7 @@ dependencies = [
  "quantick-sim",
  "quantick-stores",
  "quantick-strategy",
+ "quantick-test-support",
  "quantick-trading",
  "quantick-ui-model",
  "quantick-workspace",
@@ -3470,6 +3487,7 @@ dependencies = [
  "quantick-sources",
  "quantick-stores",
  "quantick-strategy",
+ "quantick-test-support",
  "quantick-trading",
  "quantick-workspace",
  "rust_decimal",
@@ -3484,6 +3502,7 @@ dependencies = [
 name = "quantick-workspace"
 version = "0.1.0"
 dependencies = [
+ "quantick-test-support",
  "serde",
  "toml 0.8.20",
  "tracing",

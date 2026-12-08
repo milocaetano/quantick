@@ -97,6 +97,12 @@ impl WireU64 {
     pub const fn get(self) -> u64 {
         self.0
     }
+
+    /// A count, `u64::MAX` where it would not fit.
+    #[must_use]
+    pub fn count(value: usize) -> Self {
+        Self(u64::try_from(value).unwrap_or(u64::MAX))
+    }
 }
 
 impl fmt::Display for WireU64 {
@@ -499,6 +505,12 @@ impl AuthorizedRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_count_is_carried_whole() {
+        assert_eq!(WireU64::count(0).get(), 0);
+        assert_eq!(WireU64::count(usize::MAX).get(), usize::MAX as u64);
+    }
 
     #[test]
     fn full_range_u64_is_a_decimal_string_on_the_wire() {

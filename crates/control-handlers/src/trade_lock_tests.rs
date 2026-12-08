@@ -490,3 +490,79 @@ fn an_agents_loosening_set_waits_for_the_next_session_and_its_tightening_is_toda
     assert_eq!(standard["edit_takes_effect"], "today");
     assert_eq!(standard["rules"]["mode"], "refuse", "today's mode stays");
 }
+
+#[test]
+fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules() {
+    use quantick_paper::trading_lock::store;
+    let home = crate::scratch::ScratchDir::new("trade-lock-restore");
+    let (rules_path, day_path) = (
+        home.path().join(store::RULES_FILE),
+        home.path().join(store::DAY_FILE),
+    );
+    std::fs::write(&rules_path, "[max_size]\nenabled = true\n").expect("rules written");
+    drop(store::HostedLock::open(
+        rules_path.clone(),
+        day_path.clone(),
+    ));
+    std::fs::write(&rules_path, "[max_size]\nenabled = \"yes\"\n").expect("broken by hand");
+    let hosted = store::HostedLock::open(rules_path, day_path);
+    hosted.handle.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    let mut account = PaperAccount::with_trades_dir(home.path().join("paper"));
+    account.set_symbol("LOCKX");
+    account.seed(&print(0));
+    account.set_trading_lock(hosted.handle.clone());
+    let mut window = DeskWindow::new(account);
+
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let read = registry
+        .lookup(READ_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let restore = registry
+        .lookup(RESTORE_CAPABILITY_ID, CAPABILITY_VERSION)
+        .expect("docked with the trade calls");
+    assert!(!restore.descriptor.read_only);
+    let required: Vec<_> = (restore.descriptor.required_permissions.iter())
+        .map(|permission| permission.as_str())
+        .collect();
+    assert_eq!(required, ["trade"]);
+
+    let (agent, mut access) = (FakeWindow::assistant(), FakeAccess::with_budget(0));
+    let before = (read.handler)(&mut window, &mut access, &agent, &json!({})).expect("read");
+    read.output.validate(&before).expect("the published result");
+    assert_eq!(before["rules_file"]["state"], "unreadable");
+    assert_eq!(before["rules_file"]["last_good"], true);
+    assert!(
+        before["rules_file"]["reason"]
+            .as_str()
+            .is_some_and(|reason| !reason.is_empty())
+    );
+    assert_eq!(
+        before["rules"]["max_size"]["enabled"], false,
+        "every rule off"
+    );
+
+    let answer = (restore.handler)(&mut window, &mut access, &agent, &json!({})).expect("restored");
+    restore
+        .output
+        .validate(&answer)
+        .expect("the published result");
+    assert_eq!(answer["rules_file"]["state"], "read");
+    assert_eq!(
+        answer["rules"]["max_size"]["enabled"], true,
+        "today's again"
+    );
+    let event = access.events.last().expect("journaled");
+    assert_eq!(event.kind.as_str(), RESTORED_EVENT_KIND);
+    assert_eq!(event.payload["asked"], json!({}));
+
+    let again = (restore.handler)(&mut window, &mut access, &agent, &json!({})).unwrap_err();
+    assert_eq!(
+        again.code.as_str(),
+        quantick_control::error::codes::INVALID_REQUEST
+    );
+    assert_eq!(
+        again.message,
+        "the rules file reads - there is nothing to restore"
+    );
+}

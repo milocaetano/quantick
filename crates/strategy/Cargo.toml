@@ -23,6 +23,8 @@ toml = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
 # `tests/full_operation.rs` runs the kernel against the paper simulator.
 quantick-sim = { path = "../sim" }
 
