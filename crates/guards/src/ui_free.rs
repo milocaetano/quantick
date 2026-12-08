@@ -100,8 +100,10 @@ pub const DENSITY: usize = 100;
 
 /// What the guard asks for when the total is over, or far under, its ceiling.
 pub const REMEDY: &str = "Over the ceiling, the UI crate gained code in items that never name \
-    the UI library. Such code belongs in a headless crate below `app`, where the headless guard scans \
-    it and backtest and the bot can reuse it — move it there, or move as many UI-free lines out \
+    the UI library. Such code belongs below `app`: in its headless owner, where the headless guard \
+    scans it and backtest and the bot can reuse it, or, when it is shell wiring (threads, feed \
+    links, the control listener, OS calls), in a shell-layer crate ranked below `app` (`SHELL_LAYER` in \
+    crates/guards/src/graph.rs) — move it there, or move as many UI-free lines out \
     of crates/app in the same change. A file only `app` can hold is exempted by one line in \
     crates/guards/ui-free-exemptions.txt with its reason; a deliberate raise is a new file in \
     crates/guards/ui-free-baseline.d/ named for the branch, `crates/app +N` and `!budget +N` with \
