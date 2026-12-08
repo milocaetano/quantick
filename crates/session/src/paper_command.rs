@@ -23,10 +23,10 @@ use quantick_paper::PaperAccount;
 use quantick_paper::account::EntryRefusal;
 use quantick_paper::trading_lock::LockRefusal;
 use quantick_sources::sync::Desync;
-use quantick_trading::{Bracket, Command, OrderId, OrderIntent, VenueEvent};
+use quantick_trading::{Bracket, Command, OrderId, OrderIntent, TradeOrigin, VenueEvent};
 use rust_decimal::Decimal;
 
-use super::TabPaper;
+use super::{ProtectInput, TabPaper};
 
 /// Why a reversal of no position is refused.
 pub const NOTHING_TO_REVERSE: &str = "the account is flat: there is no position to reverse";
@@ -61,9 +61,13 @@ pub enum TradeCommand {
     },
     /// Remove every working order without trading.
     CancelAll,
-    /// Replace the open position's protection: each level, or `None` for
-    /// no leg — the position card's ✕, `Set`, and Breakeven (the stop at the
-    /// average entry).
+    /// Move the open position's protection as `trade.position.protect`
+    /// states it — the position card's ✕, `Set` and Breakeven: the legs it
+    /// names move, the others stay, and under a ladder one leg alone is
+    /// refused aloud rather than replacing the rungs.
+    Protect(Box<ProtectInput>),
+    /// Replace the open position's protection whole: each level, or `None`
+    /// for no leg — what [`Self::Protect`] resolves to.
     SetBracket {
         /// The protective stop.
         stop_loss: Option<Decimal>,
@@ -82,6 +86,30 @@ pub enum TradeCommand {
     Reverse,
     /// Exit the open position and remove every working order.
     Flatten,
+}
+
+impl TradeCommand {
+    /// The card's ✕ and `Set`: the stop, or the target, at `level` (`None`
+    /// removes it), named alone so [`Self::Protect`]'s rule keeps the other.
+    #[must_use]
+    pub fn protect_leg(stop: bool, level: Option<Decimal>) -> Self {
+        let leg = Some(level.map(|level| level.to_string()));
+        let (stop_loss, take_profit) = if stop { (leg, None) } else { (None, leg) };
+        Self::Protect(Box::new(ProtectInput {
+            stop_loss,
+            take_profit,
+            breakeven: false,
+        }))
+    }
+
+    /// The card's Breakeven: the stop to the average entry, the target kept.
+    #[must_use]
+    pub fn breakeven() -> Self {
+        Self::Protect(Box::new(ProtectInput {
+            breakeven: true,
+            ..ProtectInput::default()
+        }))
+    }
 }
 
 /// What one [`TradeCommand`] did.
@@ -170,6 +198,10 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             }
             TradeCommand::Cancel { id } => TradeOutcome::sent(self.core_mut().cancel_order(id)),
             TradeCommand::CancelAll => TradeOutcome::sent(self.core_mut().cancel_all_orders()),
+            TradeCommand::Protect(input) => match TradeCommand::try_from((*input, self.core())) {
+                Ok(bracket) => self.execute(bracket),
+                Err(sentence) => self.refused_aloud(sentence),
+            },
             TradeCommand::SetBracket {
                 stop_loss,
                 take_profit,
@@ -181,6 +213,16 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             TradeCommand::Reverse => self.reverse(),
             TradeCommand::Flatten => TradeOutcome::sent(self.core_mut().flatten()),
         }
+    }
+
+    /// [`Self::execute`] on behalf of `origin`: what it places, and the
+    /// positions and round trips that opens, read as `origin`'s. Every other
+    /// surface is the trader's own hand, so the account goes back to it.
+    pub fn execute_as(&mut self, command: TradeCommand, origin: TradeOrigin) -> TradeOutcome {
+        self.core_mut().set_origin(origin);
+        let outcome = self.execute(command);
+        self.core_mut().set_origin(TradeOrigin::Trader);
+        outcome
     }
 
     /// [`Self::execute`] for a surface whose answer the toast already
@@ -270,6 +312,14 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 TradeOutcome::refused_entry(EntryRefusal::Lock(refusal))
             }
         }
+    }
+
+    /// A refusal a press would otherwise meet in silence, toasted in the
+    /// route's word.
+    fn refused_aloud(&mut self, sentence: String) -> TradeOutcome {
+        let word = self.core().route_kind().word();
+        self.show_toast(format!("{word}: {sentence}"));
+        TradeOutcome::refused(sentence)
     }
 
     /// A command that only reduces the position, straight to

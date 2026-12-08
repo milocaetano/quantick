@@ -4,15 +4,14 @@
 //! lends the addressed pane's marks and the preset bank
 //! ([`DrawingDefaultsHost`]).
 
-use crate::call::{answer, parse};
+use crate::call::{journal_answer, parse};
 use crate::wire::chart::PRICE_DECIMAL_PLACES;
 pub use crate::wire::drawing_position::*;
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
-use quantick_control::wire::{ActorContext, CanonicalDecimal, WireU64};
+use quantick_control::wire::{CanonicalDecimal, WireU64};
 use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::journal::NewEvent;
 use quantick_control_host::wire::canonical_f64;
 use quantick_drawings::position_edit::{
     PositionDefault, PositionEdit, PositionLeg, apply_position_default, edited_position,
@@ -23,7 +22,6 @@ use quantick_drawings::{
     Drawing, DrawingId, DrawingTool, Drawings, PositionPayload, PositionSide, PresetContext,
     PresetHost, parse_rgb_hex, position_plan, rgb_hex,
 };
-use serde_json::Value;
 
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
@@ -67,7 +65,14 @@ where
             if let Some(index) = pane.marks().shown_index_of(id).filter(|_| result.changed) {
                 pane.restamp_mark(index);
             }
-            journal(access, actor, SET_EVENT_KIND, "position", &result)
+            journal_answer(
+                access,
+                actor,
+                ANNOTATE_MODULE_ID,
+                SET_EVENT_KIND,
+                Some("position"),
+                &result,
+            )
         },
     )?;
     registry.register(
@@ -84,28 +89,16 @@ where
                 &drawing,
                 input.action,
             )?;
-            journal(
+            journal_answer(
                 access,
                 actor,
+                ANNOTATE_MODULE_ID,
                 DEFAULT_EVENT_KIND,
-                "position_default",
+                Some("position_default"),
                 &result,
             )
         },
     )
-}
-
-fn journal<A: JournalAccess, T: serde::Serialize>(
-    access: &mut A,
-    actor: &ActorContext,
-    kind: &'static str,
-    key: &str,
-    result: &T,
-) -> Result<Value, ControlError> {
-    let value = answer(&result)?;
-    let payload = serde_json::json!({ key: value.clone() });
-    access.record_event(NewEvent::by(ANNOTATE_MODULE_ID, kind, actor, payload));
-    Ok(value)
 }
 
 fn drawing<'a>(

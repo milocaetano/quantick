@@ -397,6 +397,7 @@ impl BrokerCore {
             role: OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: None,
         };
         let kind = match intent.kind {
             EntryKind::Market => "market",

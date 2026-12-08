@@ -17,7 +17,7 @@ use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::IdempotencyPolicy::Forbidden;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::ActorContext;
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID};
 use quantick_paper::PaperAccount;
@@ -53,7 +53,7 @@ fn run(
     }
     let desk = paper.active_desk_mut().ok_or_else(no_chart_open)?;
     let command = state(desk.account()).map_err(ControlError::invalid_request)?;
-    let outcome = desk.execute(command);
+    let outcome = desk.execute_as(command, crate::trade_account::origin_of(actor));
     if let Some(refusal) = outcome.refusal {
         return Err(match refusal {
             TradeRefusal::Ticket(sentence) => ControlError::invalid_request(sentence),
@@ -88,8 +88,8 @@ impl<H: PaperHost + ?Sized> Call<H> for ClosePositionInput {
     type Input = Self;
     type Answer = TradeResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
+    const SPEC: CallSpec = CallSpec::journaled(
+        Spec {
             id: CLOSE_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Close the simulated position, or part of it",
@@ -101,9 +101,8 @@ impl<H: PaperHost + ?Sized> Call<H> for ClosePositionInput {
             posture: RISK_REDUCING,
             pagination: None,
         },
-        event: Some(CLOSE_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
-    };
+        CLOSE_EVENT_KIND,
+    );
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -124,8 +123,8 @@ impl<H: PaperHost + ?Sized> Call<H> for ProtectInput {
     type Input = Self;
     type Answer = TradeResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
+    const SPEC: CallSpec = CallSpec::journaled(
+        Spec {
             id: PROTECT_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Set the simulated position's stop and target",
@@ -137,9 +136,8 @@ impl<H: PaperHost + ?Sized> Call<H> for ProtectInput {
             posture: TRADE,
             pagination: None,
         },
-        event: Some(PROTECT_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
-    };
+        PROTECT_EVENT_KIND,
+    );
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -160,8 +158,8 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelAllInput {
     type Input = Self;
     type Answer = TradeResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
+    const SPEC: CallSpec = CallSpec::journaled(
+        Spec {
             id: CANCEL_ALL_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Cancel every working order",
@@ -175,9 +173,8 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelAllInput {
             posture: TRADE,
             pagination: None,
         },
-        event: Some(CANCEL_ALL_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
-    };
+        CANCEL_ALL_EVENT_KIND,
+    );
 
     fn run<A: JournalAccess>(
         input: Self,

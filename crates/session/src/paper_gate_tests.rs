@@ -119,10 +119,7 @@ fn growing_orders_wait(paper: &mut TabPaper, resting: OrderId) {
 
 /// The position card's stop edit: a protective leg, never an entry.
 fn protect_at(stop: i64) -> TradeCommand {
-    TradeCommand::SetBracket {
-        stop_loss: Some(Decimal::from(stop)),
-        take_profit: None,
-    }
+    TradeCommand::protect_leg(true, Some(Decimal::from(stop)))
 }
 
 fn goes(paper: &mut TabPaper, command: TradeCommand) {
@@ -169,6 +166,10 @@ fn reducing_orders_go(paper: &mut TabPaper, resting: OrderId) {
     goes(paper, TradeCommand::Cancel { id: resting });
     for exit in [
         protect_at(95),
+        TradeCommand::SetBracket {
+            stop_loss: Some(Decimal::from(95)),
+            take_profit: None,
+        },
         TradeCommand::ClosePartial {
             quantity: Decimal::ONE,
         },

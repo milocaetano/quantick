@@ -284,6 +284,7 @@ mod tests {
             role: OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: None,
         }
     }
 

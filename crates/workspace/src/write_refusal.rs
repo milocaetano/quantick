@@ -60,6 +60,28 @@ pub fn refuse_writes_on_this_thread(refused: Option<WritesRefused>) {
     THREAD_WRITES_REFUSED.with(|slot| *slot.borrow_mut() = refused);
 }
 
+/// A refusal of every store write on one test thread, lifted when dropped.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use = "the refusal lifts when the guard drops"]
+pub struct ThreadWritesRefused(());
+
+/// Refuse every store write on the calling test thread, as a session
+/// launched with an unread hook does, until the guard drops.
+#[cfg(any(test, feature = "test-support"))]
+pub fn refuse_test_writes() -> ThreadWritesRefused {
+    refuse_writes_on_this_thread(Some(WritesRefused {
+        hooks: vec!["QUANTICK_TEST_HOOK".to_owned()],
+    }));
+    ThreadWritesRefused(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Drop for ThreadWritesRefused {
+    fn drop(&mut self) {
+        refuse_writes_on_this_thread(None);
+    }
+}
+
 /// Why store writes are refused this session, if they are.
 #[must_use]
 pub fn writes_refused() -> Option<WritesRefused> {
