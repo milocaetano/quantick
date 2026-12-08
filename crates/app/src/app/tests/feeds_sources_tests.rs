@@ -172,6 +172,80 @@ fn a_reconnect_refill_reads_back_on_feed_status_with_its_remaining_gap() {
     assert_eq!(status["tape_gaps"][0], refill["remaining_gap"]);
 }
 
+/// Reconnect the active tab onto a fresh feed, as the Reconnect button
+/// does: the new feed's event sender and command receiver.
+fn reconnect_onto_fresh_feed(
+    app: &mut QuantickApp,
+) -> (mpsc::Sender<FeedEvent>, mpsc::Receiver<FeedCommand>) {
+    let (events, event_rx) = mpsc::channel(64);
+    let (_book, books) = mpsc::channel(64);
+    let (commands, command_rx) = mpsc::channel(16);
+    let mut handle = Some(FeedHandle {
+        events: event_rx,
+        book_events: books,
+        notices: feed::silent_notices(),
+        capabilities: feed::fixed_capabilities(ProviderKind::MetaTrader.capabilities()),
+        latency: feed::unsplit_latency(),
+        commands,
+        replay: None,
+    });
+    let mut spawn = |_, _: &str, _: &quantick_feed::config::MetaTraderSettings, _| {
+        handle.take().expect("spawned once")
+    };
+    let (tab, config) = app.active_with_config();
+    assert!(tab.reconnect_feed_with_spawn(config, &mut spawn));
+    (events, command_rx)
+}
+
+/// Finding: a Reconnect pressed while the old feed was refilling left
+/// `feed.status` reading `filling` for good — the feed that would have
+/// finished the report was gone with its channel.
+#[test]
+fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
+    use quantick_feed::config::{BackfillState, TapeBackfill};
+    let (mut app, _notices, (events, _book)) = test_app_with_notices();
+    let tab_id = app.runtime.tabs.active_id();
+    let filling = TapeBackfill {
+        from_ms: 1_100,
+        to_ms: 90_000,
+        state: BackfillState::Filling,
+        received: 10,
+    };
+    events
+        .blocking_send(FeedEvent::LiveBatch(vec![trade(1)]))
+        .unwrap();
+    events
+        .blocking_send(FeedEvent::RefillStatus(filling))
+        .unwrap();
+    app.active_tab_mut().drain_feed(tab_id);
+    assert_eq!(
+        app.active_tab().link.feed_integrity.last_refill,
+        Some(filling)
+    );
+
+    let (events, _commands) = reconnect_onto_fresh_feed(&mut app);
+    assert_eq!(
+        app.active_tab().link.feed_integrity.last_refill,
+        None,
+        "the new feed refills from the chart's seam and reports for itself"
+    );
+
+    // A finished report is a fact about the chart, and survives one.
+    let filled = TapeBackfill {
+        state: BackfillState::Filled,
+        ..filling
+    };
+    events
+        .blocking_send(FeedEvent::RefillStatus(filled))
+        .unwrap();
+    app.active_tab_mut().drain_feed(tab_id);
+    let _still_attached = reconnect_onto_fresh_feed(&mut app);
+    assert_eq!(
+        app.active_tab().link.feed_integrity.last_refill,
+        Some(filled)
+    );
+}
+
 /// Wiring only: the link owns which notice wins (`quantick_feed::link`).
 #[test]
 fn the_tab_drains_its_feed_notices_onto_the_link() {
@@ -406,6 +480,33 @@ fn a_recovered_feed_puts_the_popup_away() {
     assert!(app.chrome_reads().feed_drawn().chip.is_none());
 }
 
+/// A floor and a seam both belong to the timeline that made them. Carried
+/// into another market they filter its prints against the old clock and
+/// paint a gap on a chart that never reconnected.
+#[test]
+fn a_market_switch_leaves_no_floor_and_no_seam_behind() {
+    let (mut app, _notices, (events, _book)) = test_app_with_notices();
+    events
+        .blocking_send(FeedEvent::LiveBatch(vec![trade(1)]))
+        .unwrap();
+    let tab_id = app.runtime.tabs.active_id();
+    app.active_tab_mut().drain_feed(tab_id);
+    let floor = app.active_tab().link.latest_trade_ms;
+    app.active_tab_mut().link.seams.arm(floor);
+    app.active_tab_mut().link.seams.retain(
+        quantick_feed::FeedGap {
+            from_ms: 1,
+            to_ms: 1_000_000,
+        },
+        "",
+        "",
+    );
+
+    app.active_tab_mut().reset_market_state(true);
+    assert_eq!(app.active_tab().link.seams.floor(), None);
+    assert!(app.active_tab().link.seams.gaps().is_empty());
+}
+
 /// Finer, not coarser: the series grows and the same market time moves to
 /// a much higher index. Following that is what keeps the user's place.
 #[test]
@@ -612,6 +713,50 @@ fn a_window_that_opens_on_the_timeframe_alone_focuses_it() {
     run_frame(&mut app, &ctx);
 
     assert_eq!(app.active_tab().focused_side(), PaneSide::Time(0));
+}
+
+/// The venue's record starts somewhere, and the only way to find that out
+/// is to ask. A provider that answers a *load older* by re-sending what is
+/// already held is not answering empty — so the test is whether the oldest
+/// bucket moved, and a run that did not move it stops offering the button.
+#[test]
+fn a_load_older_that_brings_nothing_older_stops_offering() {
+    let ctx = egui::Context::default();
+    let (mut app, events, mut commands) = history_app(&ctx);
+    drain_ohlcv_before_requests(&mut commands);
+    let held = venue_history_range(-120, -20);
+    events
+        .try_send(FeedEvent::OhlcvHistory {
+            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            bars: held.clone(),
+            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+        })
+        .unwrap();
+    app.drain_tabs();
+
+    app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
+    assert_eq!(drain_ohlcv_before_requests(&mut commands).len(), 1);
+    // The same candles again — an honest answer from a provider serving
+    // from a block it already holds, and not an empty one.
+    events
+        .try_send(FeedEvent::OhlcvHistory {
+            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            bars: held,
+            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+        })
+        .unwrap();
+    app.drain_tabs();
+
+    assert!(
+        !app.active_tab()
+            .can_load_older_candles(app.active_tab().capabilities(&app.config)),
+        "nothing older came back, so there is nothing older to offer"
+    );
+    app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
+    assert!(
+        drain_ohlcv_before_requests(&mut commands).is_empty(),
+        "and pressing it again asks the venue nothing"
+    );
 }
 
 /// The progressive answer: each slice paints when it lands, the chart

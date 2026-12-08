@@ -94,6 +94,18 @@ pub(super) fn drain_ohlcv_slice_requests(
         .collect()
 }
 
+/// The `before_ms` every queued FetchOhlcv asked for, in order — what says
+/// whether the tab asked for the opening span or reached back past what it
+/// already holds.
+pub(super) fn drain_ohlcv_before_requests(
+    commands: &mut mpsc::Receiver<FeedCommand>,
+) -> Vec<Option<i64>> {
+    drain_ohlcv_fetches(commands)
+        .into_iter()
+        .map(|ask| ask.before_ms)
+        .collect()
+}
+
 /// A split app whose feed reports candle history, with the channel ends
 /// the test drives.
 pub(super) fn history_app(
