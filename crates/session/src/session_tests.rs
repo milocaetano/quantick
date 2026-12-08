@@ -399,19 +399,209 @@ fn load_older_candles_says_why_it_cannot_and_reaches_behind_the_oldest_when_it_c
         now,
     );
     assert!(session.snapshot().older_exhausted);
-    let panes = [PaneView {
-        interval_ms: Some(5 * MINUTE),
+    assert_eq!(
+        session.older_candles(shell.capabilities, &[time_pane(5 * MINUTE)]),
+        OlderCandles::RecordStartsHere
+    );
+}
+
+/// A pane cut at `interval_ms`, as `older_candles` reads it.
+fn time_pane(interval_ms: i64) -> PaneView<'static> {
+    PaneView {
+        interval_ms: Some(interval_ms),
         first_print_open_ms: None,
         first_bar: None,
         partial: None,
         rebuild_pending: false,
         rebuild_failed: false,
         first_visible_slot: None,
-    }];
-    assert_eq!(
-        session.older_candles(shell.capabilities, &panes),
-        OlderCandles::RecordStartsHere
+    }
+}
+
+/// The venue answers the request out with `bars` at `interval_ms`.
+fn answer(
+    shell: &mut Shell,
+    session: &mut TabSession,
+    interval_ms: i64,
+    bars: Vec<Bar>,
+    slice: OhlcvSlice,
+) {
+    let reply = Act::CandleReply {
+        tab_id: TAB,
+        interval_ms,
+        bars,
+        slice,
+    };
+    shell.dispatch(session, reply, Instant::now());
+}
+
+fn poll(shell: &mut Shell, session: &mut TabSession) {
+    shell.dispatch(session, Act::PollCandles { tab_id: TAB }, Instant::now());
+}
+
+/// `count` minute candles ending at `end_ms`.
+fn minutes_before(end_ms: i64, count: i64) -> Vec<Bar> {
+    (1..=count)
+        .rev()
+        .map(|back| candle(end_ms - back * MINUTE))
+        .collect()
+}
+
+/// Every candle request sent, as `(interval_ms, span_ms, slice_ms)`.
+fn candle_asks(shell: &Shell) -> Vec<(i64, i64, Option<i64>)> {
+    let asks = shell.sent.iter().filter_map(|request| match request {
+        FeedRequest::Candles { ask, .. } => Some((ask.interval_ms, ask.span_ms, ask.slice_ms)),
+        _ => None,
+    });
+    asks.collect()
+}
+
+/// A stack cut only at a day or longer — a pane restored on 1mo or moved to
+/// 1w — asks for years of days from its very first request, in one
+/// unsliced reply: never a week of minutes thrown away a frame later.
+#[test]
+fn a_calendar_stack_asks_for_years_of_days_from_its_first_request() {
+    use quantick_engine::time_bucket::{CALENDAR_MONTH_MS, WEEK_MS};
+    use quantick_sources::ohlcv::{DAILY_HISTORY_SPAN_MS, OHLCV_DAILY_INTERVAL_MS};
+    for interval_ms in [CALENDAR_MONTH_MS, WEEK_MS] {
+        let mut session = TabSession::new();
+        let mut shell = Shell::new(&[Some(interval_ms)]);
+        poll(&mut shell, &mut session);
+        assert_eq!(
+            candle_asks(&shell),
+            [(OHLCV_DAILY_INTERVAL_MS, DAILY_HISTORY_SPAN_MS, None)],
+            "{interval_ms}"
+        );
+    }
+}
+
+/// 5m to 1d and back: the days are asked for once, the minutes *load older*
+/// paged in come back under the 5m pane without a request, and the days
+/// come back in turn.
+#[test]
+fn a_trip_to_a_daily_pane_and_back_keeps_the_paged_minutes() {
+    use quantick_sources::ohlcv::{OHLCV_BASE_INTERVAL_MS, OHLCV_DAILY_INTERVAL_MS};
+    let whole = OhlcvSlice::Last { complete: true };
+    let mut session = TabSession::new();
+    let mut shell = Shell::new(&[Some(5 * MINUTE)]);
+    poll(&mut shell, &mut session);
+    let opening = minutes_before(19 * DAY + 120 * MINUTE, 120);
+    answer(
+        &mut shell,
+        &mut session,
+        OHLCV_BASE_INTERVAL_MS,
+        opening,
+        whole,
     );
+    shell.dispatch(
+        &mut session,
+        Act::LoadOlderCandles { tab_id: TAB },
+        Instant::now(),
+    );
+    let older = minutes_before(19 * DAY, 120);
+    answer(
+        &mut shell,
+        &mut session,
+        OHLCV_BASE_INTERVAL_MS,
+        older,
+        whole,
+    );
+    assert_eq!(session.venue_candles_held(), 240);
+    assert_eq!(shell.prefixes, [48], "240 minutes are 48 five-minute bars");
+    let asked = shell.sent.len();
+
+    shell.intervals = vec![Some(DAY)];
+    poll(&mut shell, &mut session);
+    let days = candle_asks(&shell)[asked..]
+        .iter()
+        .map(|ask| ask.0)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        days,
+        [OHLCV_DAILY_INTERVAL_MS],
+        "the days are asked for once"
+    );
+    let days = (9..19).map(|day| Bar {
+        close_time: day * DAY + DAY - 1,
+        ..candle(day * DAY)
+    });
+    answer(
+        &mut shell,
+        &mut session,
+        OHLCV_DAILY_INTERVAL_MS,
+        days.collect(),
+        whole,
+    );
+    assert_eq!(shell.prefixes, [10]);
+    let asked = shell.sent.len();
+
+    shell.intervals = vec![Some(5 * MINUTE)];
+    poll(&mut shell, &mut session);
+    assert_eq!(shell.prefixes, [48], "the paged minutes are back");
+    assert_eq!(session.venue_candles_held(), 240);
+    shell.intervals = vec![Some(DAY)];
+    poll(&mut shell, &mut session);
+    assert_eq!(shell.prefixes, [10], "and the days in turn");
+    assert_eq!(shell.sent.len(), asked, "nothing is fetched again");
+}
+
+/// A *load older* answered short — a failed fetch, a venue that stopped
+/// answering — says nothing about where the record starts, and one at an
+/// interval the panes cannot fold from is refused: either way the history
+/// already paged in stands and the reach is still offered.
+#[test]
+fn an_older_reply_cut_short_or_unfoldable_keeps_the_reach_and_the_history() {
+    use quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
+    let rows = [
+        (
+            "short",
+            OHLCV_BASE_INTERVAL_MS,
+            OhlcvSlice::Last { complete: false },
+        ),
+        (
+            "5m candles",
+            5 * MINUTE,
+            OhlcvSlice::Last { complete: true },
+        ),
+    ];
+    for (row, interval_ms, slice) in rows {
+        let mut session = TabSession::new();
+        let mut shell = Shell::new(&[Some(5 * MINUTE)]);
+        poll(&mut shell, &mut session);
+        let opening = minutes_before(19 * DAY + 100 * MINUTE, 100);
+        let whole = OhlcvSlice::Last { complete: true };
+        answer(
+            &mut shell,
+            &mut session,
+            OHLCV_BASE_INTERVAL_MS,
+            opening,
+            whole,
+        );
+        shell.dispatch(
+            &mut session,
+            Act::LoadOlderCandles { tab_id: TAB },
+            Instant::now(),
+        );
+        let older = if slice == whole {
+            minutes_before(19 * DAY, 80)
+        } else {
+            Vec::new()
+        };
+        answer(&mut shell, &mut session, interval_ms, older, slice);
+        assert_eq!(session.venue_candles_held(), 100, "{row}");
+        assert_eq!(
+            session.older_candles(shell.capabilities, &[time_pane(5 * MINUTE)]),
+            OlderCandles::Available,
+            "{row}: a reason to try again, not to stop offering"
+        );
+        let asked = shell.sent.len();
+        shell.dispatch(
+            &mut session,
+            Act::LoadOlderCandles { tab_id: TAB },
+            Instant::now(),
+        );
+        assert_eq!(shell.sent.len(), asked + 1, "{row}: a press really asks");
+    }
 }
 
 #[test]

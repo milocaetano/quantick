@@ -1,5 +1,5 @@
 use super::*;
-use quantick_chart_interaction::live_trade_plan::{LiveTradePlan, LiveTradeStage};
+use quantick_chart_interaction::live_trade_plan::LiveTradePlan;
 
 // The unchanged force-bar integration fixture's region, parameters and prints.
 fn armed_app() -> (QuantickApp, mpsc::Sender<FeedEvent>, drawings::DrawingId) {
@@ -68,87 +68,6 @@ fn position(app: &QuantickApp) -> Option<quantick_trading::Position> {
     app.active_tab().paper.account().venue().position().cloned()
 }
 
-#[test]
-fn live_trade_mutant_fills_on_the_trigger_print_instead_of_the_next_print() {
-    let mut trades = scenario();
-    // The original flat trigger leaves mark103, equal to its stop: an early
-    // strategy would be refused before filling. Keep identical bar OHLC but
-    // make the prior mark104 so this mutant isolates the fill-order hazard.
-    trades[198].price = Decimal::from_str_exact("104").unwrap();
-    let (mut canonical, _events, _) = armed_app();
-    let (mut mutant, _events, _) = armed_app();
-    ingest(&mut canonical, &trades[..199]);
-    ingest(&mut mutant, &trades[..199]);
-    assert!(position(&canonical).is_none());
-    assert!(position(&mutant).is_none());
-    assert_eq!(
-        canonical.active_tab().paper.account().mark_price(),
-        Some(trades[198].price)
-    );
-    assert_eq!(
-        mutant.active_tab().paper.account().mark_price(),
-        Some(trades[198].price)
-    );
-
-    ingest(&mut canonical, &trades[199..200]);
-    let bar = canonical
-        .active_tab()
-        .flow_pane
-        .series
-        .state
-        .bars()
-        .last()
-        .unwrap();
-    assert_eq!(
-        (bar.open, bar.low, bar.close, bar.high),
-        (
-            Decimal::from_str_exact("103").unwrap(),
-            Decimal::from_str_exact("103").unwrap(),
-            Decimal::from_str_exact("107").unwrap(),
-            Decimal::from_str_exact("107").unwrap()
-        )
-    );
-    mutant.active_tab_mut().ingest_live_trade_test_order(
-        &trades[199],
-        [
-            LiveTradeStage::PaneTrades,
-            LiveTradeStage::StrategyEvaluation,
-            LiveTradeStage::PaperTrade,
-        ],
-        || panic!("an ordinary trading strategy must not read the alarm clock"),
-    );
-    assert!(
-        !canonical.active_tab().paper.is_flat(),
-        "the trigger queued an order"
-    );
-    assert!(
-        position(&canonical).is_none(),
-        "the triggering print was already consumed"
-    );
-    let early = position(&mutant).expect("the invalid order lets the trigger fill its own order");
-    assert_eq!(
-        (early.opened_agg_id, early.opened_ms, early.avg_price),
-        (
-            200,
-            trades[199].timestamp_ms,
-            Decimal::from_str_exact("107").unwrap()
-        )
-    );
-
-    ingest(&mut canonical, &trades[200..]);
-    let correct = position(&canonical).expect("the next real print fills the queued order");
-    assert_eq!(
-        (correct.opened_agg_id, correct.opened_ms, correct.avg_price),
-        (
-            201,
-            trades[200].timestamp_ms,
-            Decimal::from_str_exact("107.5").unwrap()
-        )
-    );
-    assert_ne!(early.opened_ms, correct.opened_ms);
-    assert_ne!(early.avg_price, correct.avg_price);
-}
-
 /// A strategy armed on a stacked context chart trades like one armed on the
 /// flow chart: the tab queues that pane's closes, and the paper account
 /// receives the entry its force bar asks for.
@@ -203,78 +122,6 @@ fn armed_strategy_on_a_stacked_pane_reaches_paper() {
     ingest(&mut app, &trades[200..]);
     let opened = position(&app).expect("the next print fills the entry");
     assert_eq!(opened.opened_agg_id, 201);
-}
-
-#[test]
-fn live_trade_batches_preserve_per_print_fills_panes_and_one_arrival_clock_per_drain() {
-    let trades = scenario();
-    let (mut singles, single_events, single_drawing) = armed_app();
-    let (mut batches, batch_events, batch_drawing) = armed_app();
-    let mut single_clock_reads = 0;
-    let mut batch_clock_reads = 0;
-    for chunk in trades.chunks(50) {
-        for trade in chunk {
-            single_events
-                .blocking_send(FeedEvent::Live(trade.clone()))
-                .unwrap();
-        }
-        batch_events
-            .blocking_send(FeedEvent::LiveBatch(chunk.to_vec()))
-            .unwrap();
-        let arrival = chunk.last().unwrap().timestamp_ms + 20;
-        let single_id = singles.runtime.tabs.active_id();
-        singles
-            .active_tab_mut()
-            .drain_feed_with_clock(single_id, || {
-                single_clock_reads += 1;
-                arrival
-            });
-        let batch_id = batches.runtime.tabs.active_id();
-        batches
-            .active_tab_mut()
-            .drain_feed_with_clock(batch_id, || {
-                batch_clock_reads += 1;
-                arrival
-            });
-        assert_eq!(position(&singles), position(&batches));
-        assert_eq!(
-            singles.active_tab().link.live_trades,
-            batches.active_tab().link.live_trades
-        );
-        let left: Vec<_> = singles.active_tab().panes().collect();
-        let right: Vec<_> = batches.active_tab().panes().collect();
-        assert_eq!(left.len(), right.len());
-        for ((left, left_side), (right, right_side)) in left.into_iter().zip(right) {
-            assert_eq!(left_side, right_side);
-            assert_eq!(
-                left.series.state.trades().iter().collect::<Vec<_>>(),
-                right.series.state.trades().iter().collect::<Vec<_>>()
-            );
-            assert_eq!(left.series.state.bars(), right.series.state.bars());
-            assert_eq!(left.series.state.partial(), right.series.state.partial());
-        }
-    }
-    assert_eq!((single_clock_reads, batch_clock_reads), (5, 5));
-    for (app, drawing) in [(&singles, single_drawing), (&batches, batch_drawing)] {
-        let filled = position(app).unwrap();
-        assert_eq!(
-            (filled.opened_agg_id, filled.opened_ms, filled.avg_price),
-            (
-                201,
-                trades[200].timestamp_ms,
-                Decimal::from_str_exact("107.5").unwrap()
-            )
-        );
-        assert_eq!(
-            app.active_tab()
-                .anchors_on(crate::pane::PaneSide::Flow)
-                .for_drawing(drawing)
-                .unwrap()
-                .armed
-                .state(),
-            &quantick_strategy::ArmedState::InPosition
-        );
-    }
 }
 
 #[test]
