@@ -26,6 +26,8 @@ toml.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
 # `SavedDrawing::level`, the file-form fixture the round-trip tests build on.
 quantick-workspace = { path = "../workspace", features = ["test-support"] }
 quantick-chart-interaction = { path = "../chart-interaction", features = ["test-support"] }

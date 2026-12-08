@@ -204,13 +204,15 @@ pub fn next_test_home() {
     TEST_HOME_EPOCH.with(|epoch| epoch.set(epoch.get() + 1));
 }
 
-/// A scratch home for stores built by a test, per thread and per epoch.
+/// A scratch home for stores built by a test, per thread and per epoch, in
+/// the caller's own `thread_dir` (its `quantick_test_support::scratch!`), so
+/// the path opens with the caller's package name.
 ///
 /// Stable within a process and distinct per file, so a `default_path()` a
 /// test calls twice answers twice the same — and no test can reach the real
 /// documents folder.
 #[cfg(any(test, feature = "test-support"))]
-pub fn test_path(file: &str) -> PathBuf {
+pub fn test_path(file: &str, thread_dir: fn(&str) -> PathBuf) -> PathBuf {
     // Two requirements pull against each other. A path resolved twice inside
     // one test must answer twice the same, or the bundle would write to a
     // different file than the app is reading. And two tests must never share
@@ -223,7 +225,7 @@ pub fn test_path(file: &str) -> PathBuf {
     // `thread_dir` supplies the rest: a token no other run can reproduce, the
     // thread, creation, and removal when the test's thread ends. The epoch is
     // this module's own contribution to the label.
-    let home = crate::scratch::thread_dir(&format!(
+    let home = thread_dir(&format!(
         "home-{}",
         TEST_HOME_EPOCH.with(std::cell::Cell::get)
     ));

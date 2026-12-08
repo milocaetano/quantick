@@ -23,6 +23,7 @@ pub mod client;
 pub mod discovery;
 mod retry;
 #[cfg(test)]
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 pub mod secret_file;

@@ -51,8 +51,9 @@ mod tools;
 mod update;
 
 #[cfg(test)]
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 
 pub use color::{RgbaExt, TRANSPARENT, WHITE, opaque, rgba_premultiplied, rgba_unmultiplied};
 pub use context::{AxisLevels, DrawContext, Handles, ValueUnit};

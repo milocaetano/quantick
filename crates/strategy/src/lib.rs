@@ -73,8 +73,9 @@ pub mod presets;
 mod region;
 pub mod runner;
 #[cfg(test)]
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 pub mod script;
 mod signal_action;
 pub mod sound;

@@ -52,6 +52,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
 # The store write gate's per-thread refusal, to fail a sidecar write in memory.
 quantick-workspace = { path = "../workspace", features = ["test-support"] }
 # The preset bank's values, for a test bank that remembers defaults in memory.

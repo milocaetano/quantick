@@ -37,8 +37,9 @@ pub mod home;
 pub mod library;
 pub mod recorder;
 #[cfg(test)]
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 pub mod session;
 
 pub use clock::{Batch, PlaybackConfig, Playhead, SPEEDS};
