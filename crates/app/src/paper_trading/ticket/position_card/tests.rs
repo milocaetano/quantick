@@ -52,3 +52,28 @@ fn light_pnl_ink_preserves_dark_palette_on_profitable_stop() {
         );
     }
 }
+
+/// Wiring only: a leg's press names that leg alone, so the session's rule
+/// decides what happens to the other one (and to a ladder's rungs).
+#[test]
+fn a_leg_press_names_only_its_own_leg() {
+    let leg = |stop| BracketLeg {
+        stop,
+        word: "",
+        level: None,
+        offset: None,
+        clear_hover: "",
+    };
+    let protect = |stop_loss, take_profit| {
+        TradeCommand::Protect(Box::new(quantick_session::paper::ProtectInput {
+            stop_loss,
+            take_profit,
+            breakeven: false,
+        }))
+    };
+    assert_eq!(
+        leg(true).with_level(Some(Decimal::from(97))),
+        protect(Some(Some("97".to_owned())), None)
+    );
+    assert_eq!(leg(false).with_level(None), protect(None, Some(None)));
+}
