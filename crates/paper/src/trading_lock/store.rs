@@ -16,7 +16,7 @@
 //! for its date only, so a restart that day adopts nothing; a file of its
 //! own, so a build that predates it still reads the day.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -110,11 +110,13 @@ pub fn save_day(path: &Path, day: &LockDay) {
 }
 
 /// Write the trader's `rules` over the saved ones, and their copy beside
-/// them once they are written.
-pub fn save_rules(path: &Path, rules: &LockRules) {
-    if let Some(text) = write(path, rules) {
-        write_text(&beside(path, "last-good"), &text);
+/// them once they are written: whether they were.
+pub fn save_rules(path: &Path, rules: &LockRules) -> bool {
+    let text = write(path, rules);
+    if let Some(text) = &text {
+        write_text(&beside(path, "last-good"), text);
     }
+    text.is_some()
 }
 
 /// The host's one lock and the two files it is kept in.
@@ -125,9 +127,9 @@ pub struct HostedLock {
     rules: PathBuf,
     day: PathBuf,
     wait: PathBuf,
-    /// The rules file did not read and is still there: kept aside before a
-    /// save replaces it.
-    unreadable: Cell<bool>,
+    /// Why the rules file did not read, while it is still there: kept
+    /// aside before a save replaces it.
+    unreadable: RefCell<Option<String>>,
 }
 
 impl HostedLock {
@@ -145,6 +147,7 @@ impl HostedLock {
                     .is_some_and(|day| day.session_date == file.session_date)
             });
         let last_good = beside(&rules, "last-good");
+        let mut unreadable = None;
         let mut lock = match read_rules(&rules) {
             Ok(read) => {
                 let (wanted, text) = read.unzip();
@@ -162,12 +165,13 @@ impl HostedLock {
                     .ok()
                     .flatten()
                     .map(|(rules, _)| rules);
-                lock.unreadable(rules.display().to_string(), reason, copy);
+                lock.unreadable(rules.display().to_string(), reason.clone(), copy);
+                unreadable = Some(reason);
                 lock
             }
         };
         lock.wait = waits;
-        let unreadable = Cell::new(lock.rules_file != super::LockRulesState::Read);
+        let unreadable = RefCell::new(unreadable);
         Self {
             handle: LockHandle::new(lock),
             rules,
@@ -188,17 +192,29 @@ impl HostedLock {
                 let _ = std::fs::remove_file(&self.wait);
             }
         }
-        if let Some(rules) = self.handle.take_rules_changed() {
-            if self.unreadable.get() {
-                if let Err(error) = self.keep_unreadable_aside() {
+        let Some(rules) = self.handle.take_rules_changed() else {
+            return;
+        };
+        let broken = self.unreadable.borrow().clone();
+        if let Some(why) = broken {
+            let failed = match self.keep_unreadable_aside() {
+                Err(error) => {
                     not_kept_aside(&self.rules, &error);
-                    let path = self.rules.display().to_string();
-                    let reason = format!("it could not be kept aside to be replaced: {error}");
-                    self.handle.0.borrow_mut().unreadable_still(path, reason);
-                    return;
+                    Some(format!(
+                        "it could not be kept aside to be replaced: {error}"
+                    ))
                 }
-                self.unreadable.set(false);
+                Ok(()) => (!save_rules(&self.rules, &rules))
+                    .then(|| "the rules could not be written over it".to_owned()),
+            };
+            if let Some(failed) = failed {
+                let path = self.rules.display().to_string();
+                let reason = format!("{why}; {failed}");
+                self.handle.0.borrow_mut().unreadable_still(path, reason);
+                return;
             }
+            *self.unreadable.borrow_mut() = None;
+        } else {
             save_rules(&self.rules, &rules);
         }
     }

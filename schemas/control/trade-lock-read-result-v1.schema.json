@@ -418,7 +418,7 @@
     },
     "rules_file": {
       "$ref": "#/$defs/LockRulesState",
-      "description": "Whether the trader's rules file read. While it is `unreadable`\nevery rule is off and nothing is blocked: the reason, and whether\nthe last rules that read can be restored."
+      "description": "Whether the trader's rules file read. While it is `unreadable`\nevery rule is off, except the rules a day saved before the file\nbroke still stands under (see `rules`): the reason, and whether the\nlast rules that read can be restored."
     },
     "session_date": {
       "description": "`YYYY-MM-DD`; `None` until the host first told the date.",

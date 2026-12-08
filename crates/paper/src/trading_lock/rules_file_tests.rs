@@ -306,8 +306,13 @@ fn a_broken_file_that_cannot_be_kept_aside_is_not_replaced_and_still_said() {
         panic!("still unreadable: {:?}", hosted.handle.rules_file());
     };
     assert!(
-        reason.starts_with("it could not be kept aside to be replaced"),
-        "{reason}"
+        reason.ends_with("could not be kept aside to be replaced: ")
+            || reason.contains("; it could not be kept aside to be replaced: "),
+        "the first reason, then why it stays: {reason}"
+    );
+    assert!(
+        hosted.handle.restorable().is_none(),
+        "no copy was ever kept, and none appears"
     );
     assert!(home.rules.is_dir(), "nothing replaced it");
     assert!(home.set_aside().is_empty());
@@ -332,4 +337,57 @@ fn a_second_broken_file_at_the_same_time_never_overwrites_the_first() {
     let read = |name: &str| std::fs::read_to_string(home.rules.with_file_name(name));
     assert_eq!(read(&first).expect("kept"), BROKEN);
     assert_eq!(read(&second).expect("kept"), "[stop]\nenabled = 1\n");
+}
+
+#[test]
+fn rules_that_cannot_be_written_over_the_broken_file_leave_it_said() {
+    let home = Home::new("trading-lock-not-written");
+    std::fs::write(&home.rules, BROKEN).expect("broken by hand");
+    let hosted = home.open();
+    hosted.handle.tell(at(5), today());
+    // The file can be kept aside, but the durable write over it cannot
+    // stage its temporary file: a folder holds that name.
+    let mut staged = home.rules.clone().into_os_string();
+    staged.push(".tmp");
+    std::fs::create_dir(&staged).expect("a folder where the write stages");
+    std::fs::write(std::path::Path::new(&staged).join("inside"), "x").expect("not empty");
+
+    hosted.handle.set_rules(profile()).expect("valid rules");
+    hosted.save();
+    let LockRulesState::Unreadable { reason, .. } = hosted.handle.rules_file() else {
+        panic!("still unreadable: {:?}", hosted.handle.rules_file());
+    };
+    assert!(
+        reason.ends_with("; the rules could not be written over it"),
+        "{reason}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&home.rules).expect("still there"),
+        BROKEN,
+        "nothing replaced it"
+    );
+    assert_eq!(home.set_aside().len(), 1, "but it is kept aside");
+}
+
+#[test]
+fn restore_waits_for_tomorrow_while_a_position_is_open() {
+    let home = Home::new("trading-lock-restore-open");
+    write_rules(&home.rules, &loss_on(LossBasis::Net, 1200));
+    drop(home.open());
+    std::fs::write(&home.rules, BROKEN).expect("broken by hand");
+
+    let hosted = home.open();
+    hosted.handle.tell(OPEN_MS, today());
+    hosted
+        .handle
+        .record_close(Route::Sim, &closed(OPEN_MS, 1, -100));
+    let seat = hosted.handle.seat();
+    seat.tell_open(Route::Sim, Some(Decimal::from(-10)));
+    hosted
+        .handle
+        .restore_last_good(Actor::Trader)
+        .expect("restored");
+    let report = hosted.handle.report();
+    assert_eq!(report.rules, LockRules::default(), "today unchanged");
+    assert_eq!(report.next_rules, Some(loss_on(LossBasis::Net, 1200)));
 }

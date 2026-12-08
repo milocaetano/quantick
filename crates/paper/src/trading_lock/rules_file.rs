@@ -84,9 +84,10 @@ impl TradingLock {
     }
 
     /// Put back the last rules that read, as `actor` sets them. They were
-    /// off by accident, not by an edit, so they are today's too unless that
-    /// loosens today's rules (a day the store kept from before the file
-    /// broke).
+    /// off by accident, not by an edit, so they are today's too, unless a
+    /// position is open (rules that tighten under it wait, as any edit's
+    /// do) or that loosens today's rules (a day the store kept from before
+    /// the file broke).
     ///
     /// # Errors
     ///
@@ -100,7 +101,8 @@ impl TradingLock {
             return Err("no copy of the last rules that read is kept".to_owned());
         };
         self.set_rules_by(rules.clone(), actor)?;
-        if let Some(day) = self.day.as_mut()
+        if self.open.is_empty()
+            && let Some(day) = self.day.as_mut()
             && day.rules != rules
             && !rules.loosens(&day.rules)
         {

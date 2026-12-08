@@ -31,8 +31,9 @@ pub struct LockReport {
     /// SIM, DEMO and REAL, in that order.
     pub routes: Vec<RouteLockView>,
     /// Whether the trader's rules file read. While it is `unreadable`
-    /// every rule is off and nothing is blocked: the reason, and whether
-    /// the last rules that read can be restored.
+    /// every rule is off, except the rules a day saved before the file
+    /// broke still stands under (see `rules`): the reason, and whether the
+    /// last rules that read can be restored.
     pub rules_file: LockRulesState,
 }
 
