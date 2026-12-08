@@ -7846,7 +7846,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why, and when an edit made now would take effect (today while the day has no activity and no position is held, else the next session; an agent's loosening waits for the next session whatever it says). Changes nothing.",
+      "description": "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why, and when an edit made now would take effect (today while the day has no activity and no position is held, else the next session; an agent's loosening waits for the next session whatever it says), and whether the trader's rules file read: while rules_file is unreadable every rule is off (from the next session when a day saved before the file broke still stands under its rules, as rules says), and it names the file, the reason and whether the last rules that read can be put back (trade.lock.restore_last_good). Changes nothing.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "observe",
@@ -7875,6 +7875,43 @@
       "risk_flags": [],
       "risk_reducing": false,
       "title": "Read the trading lock",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "While trade.lock.read says rules_file is unreadable (every rule off, or from the next session while a saved day still stands) and last_good is true, puts back the last rules the trader's file held when it read: they become the rules wanted and, like any set by the same actor, today's while the day is quiet; and today's even after activity while no position is open, unless that would loosen rules today already stands under. The unreadable file is kept aside as trading-lock.unreadable-<ms>.toml before the rules are written back. The rules are the trader's own, so an agent's call takes effect like his. Refused while the file reads or no copy is kept; nothing changes then. Answers the lock as trade.lock.read does.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "trade",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "trade.lock.restore_last_good",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "trade-lock-restore-last-good-input-v1.schema.json"
+      },
+      "module": "trade",
+      "output_schema": {
+        "$ref": "trade-lock-restore-last-good-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "trade"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "The call names no rules: it puts back only the copy kept, and only while the rules file does not read; a repeat after it took effect is refused and changes nothing.",
+      "title": "Restore the trading lock's last rules",
       "version": 1
     },
     {

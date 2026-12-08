@@ -6,7 +6,9 @@ use serde::Serialize;
 
 use crate::route::Route;
 
-use super::{Flattened, LockDay, LockRule, LockRules, ROUTES, RouteDay, budget, fmt};
+use super::{
+    Flattened, LockDay, LockRule, LockRules, LockRulesState, ROUTES, RouteDay, budget, fmt,
+};
 
 /// The rules in force, what they make of each route's day, and the rules
 /// the next session date starts with when the trader changed them.
@@ -28,6 +30,11 @@ pub struct LockReport {
     pub edit_takes_effect: EditTakesEffect,
     /// SIM, DEMO and REAL, in that order.
     pub routes: Vec<RouteLockView>,
+    /// Whether the trader's rules file read. While it is `unreadable`
+    /// every rule is off, except the rules a day saved before the file
+    /// broke still stands under (see `rules`): the reason, and whether the
+    /// last rules that read can be restored.
+    pub rules_file: LockRulesState,
 }
 
 /// One route's day.
@@ -126,6 +133,7 @@ pub(super) fn of(
             EditTakesEffect::NextSession
         },
         routes,
+        rules_file: LockRulesState::Read,
     }
 }
 

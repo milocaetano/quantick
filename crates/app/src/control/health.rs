@@ -5,7 +5,6 @@
 use crate::app::control_host::ControlPort;
 use crate::{control::pane_side_dto, tab::Tab};
 use quantick_chart::loading::LoadingTracker;
-use quantick_control::wire::WireU64;
 use quantick_control_handlers::health::{FrameReading, HealthScopePort, HealthTab, PaneHealthRead};
 use quantick_control_handlers::wire::health::{FeedIntegritySnapshot, IntakeLagSnapshot};
 use quantick_feed::FeedLatency;
@@ -20,13 +19,7 @@ impl HealthScopePort for dyn ControlPort {
 
 impl HealthTab for Tab {
     fn feed_integrity(&self) -> FeedIntegritySnapshot {
-        let integrity = self.link.feed_integrity;
-        FeedIntegritySnapshot {
-            anomalies: WireU64::new(integrity.anomalies),
-            missing_messages: WireU64::new(integrity.missing_messages),
-            unknown_loss: WireU64::new(integrity.unknown_loss),
-            non_monotonic: WireU64::new(integrity.non_monotonic),
-        }
+        self.link.feed_integrity.into()
     }
     fn loading(&self) -> &LoadingTracker {
         &self.loading

@@ -417,6 +417,32 @@ fn pane_drawings(pane: &dyn AnalysisPane, side: PaneSideDto) -> PaneDrawingsSnap
     }
 }
 
+/// The selected drawing as the selection scope reads it: the `index`th mark
+/// of the pane `pane_id` on `pane_side`.
+#[must_use]
+pub fn drawing_selection(
+    pane_id: u64,
+    pane_side: PaneSideDto,
+    index: usize,
+    drawing: &Drawing<DrawingTool>,
+) -> crate::wire::interaction::DrawingSelectionSnapshot {
+    crate::wire::interaction::DrawingSelectionSnapshot {
+        pane_id: WireU64::new(pane_id),
+        pane_side,
+        drawing_id: WireU64::new(drawing.id.0),
+        tool_id: drawing.tool.id().to_owned(),
+        label: drawing.public_label(index),
+        user_label_present: drawing.has_typed_name(),
+        band: drawing_band_name(&drawing.band).to_owned(),
+        annotation_band: crate::annotate::annotation_band(&drawing.band),
+        scope: scope_name(drawing).to_owned(),
+        locked: drawing.locked,
+        hidden: drawing.hidden,
+        foreign_market: drawing.foreign_market,
+        off_series: drawing.off_series,
+    }
+}
+
 pub(crate) fn drawing_snapshot(drawings: &Drawings<DrawingTool>, index: usize) -> DrawingSnapshot {
     let drawing = &drawings.items()[index];
     DrawingSnapshot {

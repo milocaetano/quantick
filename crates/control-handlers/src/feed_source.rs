@@ -241,6 +241,29 @@ pub struct FeedBackfillSnapshot {
     pub stop_reason: Option<String>,
 }
 
+impl FeedStallSnapshot {
+    /// The stall the chart decided on: the recovery it offers first, and
+    /// whether it needs attention; its words stay out.
+    #[must_use]
+    pub fn new(primary: quantick_sources::recovery::Recovery, needs_attention: bool) -> Self {
+        Self {
+            primary_recovery: primary.wire_name().to_owned(),
+            needs_attention,
+            text_availability: "redacted_pending_attention_scope".to_owned(),
+        }
+    }
+}
+
+impl From<&quantick_sources::feed_event::FeedGap> for FeedGapSnapshot {
+    fn from(gap: &quantick_sources::feed_event::FeedGap) -> Self {
+        Self {
+            from_unix_ms: gap.from_ms,
+            to_unix_ms: gap.to_ms,
+            duration_ms: gap.duration_ms(),
+        }
+    }
+}
+
 impl From<quantick_stores::config::TapeBackfill> for FeedBackfillSnapshot {
     fn from(fill: quantick_stores::config::TapeBackfill) -> Self {
         let (remaining_gap, stop_reason) = match fill.state {
