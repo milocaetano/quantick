@@ -12,7 +12,7 @@ use quantick_engine::Bar;
 use quantick_sources::candle_base::{CandleAsk, CandleBaseInterval, SeamMinutesTaken};
 use quantick_sources::candle_series::{SeriesState, SeriesStatus};
 use quantick_sources::candles::{
-    OlderCandles, fold, is_foldable, merge_older_candles, starts_inside_bucket,
+    OlderCandles, fold, fold_counting_late, is_foldable, merge_older_candles, starts_inside_bucket,
     trim_borrowed_to_seam, trim_to_seam,
 };
 use quantick_sources::config::FeedCapabilities;
@@ -584,8 +584,10 @@ impl VenueCandles {
         self.take_reply(step, tab_id, interval_ms, bars, slice);
     }
 
-    /// The base a pane cut at `interval_ms` folds from, and where asking for
-    /// more stands; `None` for a pane that reads no candles.
+    /// The base a pane cut at `interval_ms` folds from, where asking for
+    /// more stands, and the candles out of order in the fold
+    /// [`Self::fold_into_panes`] makes of it; `None` for a pane that reads no
+    /// candles.
     pub(crate) fn status(&self, interval_ms: Option<i64>) -> Option<SeriesStatus> {
         let wants = match interval_ms {
             Some(interval_ms) => is_foldable(OHLCV_BASE_INTERVAL_MS, interval_ms),
@@ -603,7 +605,20 @@ impl VenueCandles {
             candles_held: self.candles_held(),
             oldest_open_ms: self.oldest(),
             last_reply_short: self.last_reply_short,
+            late_candles: self.late_candles(interval_ms),
         })
+    }
+
+    /// The base's candles out of order once folded to `interval_ms`; the
+    /// lead-in's unfolded minutes count none.
+    fn late_candles(&self, interval_ms: Option<i64>) -> u64 {
+        let base_interval_ms = self.interval.held_ms();
+        match (self.base.as_deref(), interval_ms) {
+            (Some(base), Some(interval_ms)) => {
+                fold_counting_late(base, base_interval_ms, interval_ms).1
+            }
+            _ => 0,
+        }
     }
 
     pub(crate) fn candles_held(&self) -> usize {
