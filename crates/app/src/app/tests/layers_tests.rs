@@ -9,11 +9,12 @@ fn test_app_on_layers_file(path: &std::path::Path) -> (QuantickApp, impl Sized) 
     (app, (events, commands, book))
 }
 
-/// Open a second market beside the first, the way a trader adds a tab.
-fn open_second_market(app: &mut QuantickApp) {
-    let (_evt_tx, evt_rx) = mpsc::channel(4);
-    let (_book_tx, book_rx) = mpsc::channel(4);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(4);
+/// Open a second market beside the first, the way a trader adds a tab; its
+/// feed's other ends come back for the caller to keep open.
+fn open_second_market(app: &mut QuantickApp) -> impl Sized + use<> {
+    let (evt_tx, evt_rx) = mpsc::channel(4);
+    let (book_tx, book_rx) = mpsc::channel(4);
+    let (cmd_tx, cmd_rx) = mpsc::channel(4);
     app.arrangement_adapter().adopt_tab(
         "binance".to_owned(),
         "OTHERUSDT".to_owned(),
@@ -28,6 +29,7 @@ fn open_second_market(app: &mut QuantickApp) {
         },
         None,
     );
+    (evt_tx, book_tx, cmd_rx)
 }
 
 #[test]
@@ -259,7 +261,7 @@ fn a_new_tab_opens_on_the_layers_the_user_left_showing() {
     // A fresh app reads the file, then opens a second market.
     let (mut restored, _restored_ends) = test_app_on_layers_file(&path);
     restored.layers().restore();
-    open_second_market(&mut restored);
+    let _second = open_second_market(&mut restored);
     assert_eq!(restored.runtime.tabs.len(), 2, "the second market opened");
     assert!(
         !layer_on(&restored, ChartLayer::Crosshair),
@@ -346,7 +348,7 @@ crosshair = false
     assert!(!layer_on(&app, ChartLayer::Crosshair), "the file was read");
     // ...then the trader switches it back on, and opens a second market.
     switch_layer(&mut app, ChartLayer::Crosshair, true);
-    open_second_market(&mut app);
+    let _second = open_second_market(&mut app);
     assert!(
         layer_on(&app, ChartLayer::Crosshair),
         "the new tab reached past the session and brought back the startup file's answer"

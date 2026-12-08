@@ -772,6 +772,7 @@ fn split_on_moving_caps(
     mpsc::Sender<FeedEvent>,
     mpsc::Receiver<FeedCommand>,
     tokio::sync::watch::Sender<FeedCapabilities>,
+    impl Sized,
 ) {
     let mut caps = FeedCapabilities {
         transport: true,
@@ -781,7 +782,7 @@ fn split_on_moving_caps(
     };
     more(&mut caps);
     let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (_book_tx, book_rx) = mpsc::channel(64);
+    let (book_tx, book_rx) = mpsc::channel(64);
     let (cmd_tx, cmd_rx) = mpsc::channel(16);
     let (caps_tx, caps_rx) = tokio::sync::watch::channel(caps);
     let mut app = QuantickApp::new(
@@ -806,7 +807,7 @@ fn split_on_moving_caps(
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     run_frame(&mut app, ctx);
     run_frame(&mut app, ctx);
-    (app, evt_tx, cmd_rx, caps_tx)
+    (app, evt_tx, cmd_rx, caps_tx, book_tx)
 }
 
 /// (g) MetaTrader narrows into serving candles after the bridge says
@@ -815,7 +816,7 @@ fn split_on_moving_caps(
 #[test]
 fn a_capability_that_rises_later_is_asked_again() {
     let ctx = egui::Context::default();
-    let (mut app, evt_tx, mut cmd_rx, caps_tx) = split_on_moving_caps(&ctx, |_| {});
+    let (mut app, evt_tx, mut cmd_rx, caps_tx, _book_tx) = split_on_moving_caps(&ctx, |_| {});
 
     assert_eq!(
         drain_ohlcv_requests(&mut cmd_rx),
@@ -866,7 +867,7 @@ fn a_capability_that_rises_later_is_asked_again() {
 #[test]
 fn a_new_candle_generation_is_asked_for_again_and_installed() {
     let ctx = egui::Context::default();
-    let (mut app, evt_tx, mut cmd_rx, caps_tx) = split_on_moving_caps(&ctx, |caps| {
+    let (mut app, evt_tx, mut cmd_rx, caps_tx, _book_tx) = split_on_moving_caps(&ctx, |caps| {
         caps.ohlcv_history = true;
         caps.ohlcv_generation = 1;
     });

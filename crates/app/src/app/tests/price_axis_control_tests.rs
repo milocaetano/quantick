@@ -304,6 +304,44 @@ fn the_live_centre_calls_match_the_canvas_double_and_triple_click() {
     disable_test_gateway(&mut app, &ctx);
 }
 
+/// Tape only has no candles to centre: the real pane refuses the live centre
+/// and moves nothing. The answer's words are the handler's
+/// (`time_axis_tests::a_pane_without_candles_refuses_the_live_centre_and_says_why`);
+/// the gate is `ChartPane::live_centre`'s.
+#[test]
+fn the_live_centre_call_refuses_a_tape_only_pane() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands) = app_with_history(200);
+    enable_tape(&mut app);
+    (app.active_tab_mut().tape_mut())
+        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
+    run_frame(&mut app, &ctx);
+    run_frame(&mut app, &ctx);
+    let pane = &mut app.active_tab_mut().flow_pane;
+    let pane_id = pane.id.to_string();
+    pane.model.viewport.pan_pixels(640.0, 200);
+    let before = pane.price_view.manual_range();
+    let tab_id = app.runtime.tabs.active_id().to_string();
+    for to in ["live_centre", "live_centre_zoom_in"] {
+        let input = json!({"tab_id": tab_id, "pane_id": pane_id, "axis": "candles", "to": to});
+        let origin = crate::control::ActionOrigin::Human;
+        let refused = app.control_action("chart.time_axis.reset", 1, origin, input);
+        assert_eq!(
+            refused.unwrap_err().code.as_str(),
+            codes::INVALID_REQUEST,
+            "{to}"
+        );
+        run_frame(&mut app, &ctx);
+        let pane = &app.active_tab().flow_pane;
+        assert!(!pane.model.viewport.follows_live(), "{to}: nothing moved");
+        assert_eq!(
+            pane.price_view.manual_range(),
+            before,
+            "{to}: nor the price"
+        );
+    }
+}
+
 /// `to: live_overview`, kept for callers that ask for it: the candles back
 /// to the live edge at the overview spacing the real pane works out.
 #[test]

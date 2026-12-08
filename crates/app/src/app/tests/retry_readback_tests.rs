@@ -446,7 +446,7 @@ fn a_dropped_layout_answer_is_replayed_and_the_layout_is_made_once() {
     let (mut app, _commands) = app_with_history(4);
     run_frame(&mut app, &ctx);
     let directory = open_cockpit_gateway(&mut app, &ctx, "retry-layout");
-    let cockpit = options("cockpit", &["cockpit", "cockpit.layout"]);
+    let cockpit = options("cockpit", COCKPIT_SCOPES);
     let mut client = connect(&directory, &cockpit);
     let before = readback(&mut app, &ctx, &mut client, "layout.tab.create").len();
 
