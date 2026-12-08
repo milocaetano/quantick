@@ -36,7 +36,8 @@ pub fn risk_edit(input: &SetRiskInput) -> Result<RiskEdit, ControlError> {
 ///
 /// `invalid_request` with the account's sentence for a refused field, and
 /// `permission_denied` for an agent's declaration that shrinks the risk an
-/// entry measures; a refusal changes nothing.
+/// entry measures or relaxes its size limits on any feed; a refusal changes
+/// nothing.
 pub fn declare_money(
     account: &mut PaperAccount,
     input: &SetInstrumentMoneyInput,

@@ -128,3 +128,37 @@ fn opening_intervals_keep_the_top_for_every_later_slot() {
         [60_000, 300_000]
     );
 }
+
+/// Collapse reports whether it changed anything, so a caller that retried
+/// a dropped call can tell "nothing happened" from "it worked".
+#[test]
+fn collapsing_reports_change_and_is_idempotent() {
+    let mut model = CanvasModel::default();
+    // A fold needs two sides: the flow pane alone has nothing to put away.
+    assert!(!model.fold(false, true), "nothing beside the flow pane");
+    model.switch_layout(CanvasLayout::TimeAndFlow, 0, FLOW);
+    assert!(model.fold(false, true), "the first collapse changes it");
+    assert!(
+        !model.fold(false, true),
+        "the second is a no-op and says so"
+    );
+    assert!(model.fold(false, false), "and it comes back");
+    assert!(!model.fold(false, false));
+}
+
+/// The width the column springs back to is never spent by putting it away
+/// — however many times it is put away.
+#[test]
+fn collapsing_never_spends_the_remembered_width() {
+    let mut model = CanvasModel::default();
+    model.switch_layout(CanvasLayout::TimeAndFlow, 0, FLOW);
+    model.split_fraction = 0.42;
+    for _ in 0..3 {
+        assert!(model.fold(false, true), "it folds");
+        assert!(model.fold(false, false), "and opens");
+    }
+    assert_eq!(
+        model.split_fraction, 0.42,
+        "the column came back at a width the trader never chose"
+    );
+}

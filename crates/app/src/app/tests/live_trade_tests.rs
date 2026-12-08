@@ -1,5 +1,5 @@
 use super::*;
-use quantick_chart_interaction::live_trade_plan::{LiveTradePlan, LiveTradeStage};
+use quantick_chart_interaction::live_trade_plan::LiveTradeStage;
 
 // The unchanged force-bar integration fixture's region, parameters and prints.
 fn armed_app() -> (QuantickApp, mpsc::Sender<FeedEvent>, drawings::DrawingId) {
@@ -206,78 +206,6 @@ fn armed_strategy_on_a_stacked_pane_reaches_paper() {
 }
 
 #[test]
-fn live_trade_batches_preserve_per_print_fills_panes_and_one_arrival_clock_per_drain() {
-    let trades = scenario();
-    let (mut singles, single_events, single_drawing) = armed_app();
-    let (mut batches, batch_events, batch_drawing) = armed_app();
-    let mut single_clock_reads = 0;
-    let mut batch_clock_reads = 0;
-    for chunk in trades.chunks(50) {
-        for trade in chunk {
-            single_events
-                .blocking_send(FeedEvent::Live(trade.clone()))
-                .unwrap();
-        }
-        batch_events
-            .blocking_send(FeedEvent::LiveBatch(chunk.to_vec()))
-            .unwrap();
-        let arrival = chunk.last().unwrap().timestamp_ms + 20;
-        let single_id = singles.runtime.tabs.active_id();
-        singles
-            .active_tab_mut()
-            .drain_feed_with_clock(single_id, || {
-                single_clock_reads += 1;
-                arrival
-            });
-        let batch_id = batches.runtime.tabs.active_id();
-        batches
-            .active_tab_mut()
-            .drain_feed_with_clock(batch_id, || {
-                batch_clock_reads += 1;
-                arrival
-            });
-        assert_eq!(position(&singles), position(&batches));
-        assert_eq!(
-            singles.active_tab().link.live_trades,
-            batches.active_tab().link.live_trades
-        );
-        let left: Vec<_> = singles.active_tab().panes().collect();
-        let right: Vec<_> = batches.active_tab().panes().collect();
-        assert_eq!(left.len(), right.len());
-        for ((left, left_side), (right, right_side)) in left.into_iter().zip(right) {
-            assert_eq!(left_side, right_side);
-            assert_eq!(
-                left.series.state.trades().iter().collect::<Vec<_>>(),
-                right.series.state.trades().iter().collect::<Vec<_>>()
-            );
-            assert_eq!(left.series.state.bars(), right.series.state.bars());
-            assert_eq!(left.series.state.partial(), right.series.state.partial());
-        }
-    }
-    assert_eq!((single_clock_reads, batch_clock_reads), (5, 5));
-    for (app, drawing) in [(&singles, single_drawing), (&batches, batch_drawing)] {
-        let filled = position(app).unwrap();
-        assert_eq!(
-            (filled.opened_agg_id, filled.opened_ms, filled.avg_price),
-            (
-                201,
-                trades[200].timestamp_ms,
-                Decimal::from_str_exact("107.5").unwrap()
-            )
-        );
-        assert_eq!(
-            app.active_tab()
-                .anchors_on(crate::pane::PaneSide::Flow)
-                .for_drawing(drawing)
-                .unwrap()
-                .armed
-                .state(),
-            &quantick_strategy::ArmedState::InPosition
-        );
-    }
-}
-
-#[test]
 fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
     let trades = scenario();
     let (mut app, events, drawing) = armed_app();
@@ -411,41 +339,4 @@ fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency()
         "a bar closed inside the hole never reaches the strategy"
     );
     assert!(position(&app).is_none());
-}
-
-#[test]
-fn live_trade_clock_is_read_only_when_an_alarm_is_present() {
-    let (mut app, _events, drawing) = armed_app();
-    let mut reads = 0;
-    app.active_tab_mut().ingest_live_trade_test_order(
-        &print(1, "100"),
-        LiveTradePlan::stages(),
-        || {
-            reads += 1;
-            1_000
-        },
-    );
-    assert_eq!(reads, 0);
-    let mut form =
-        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
-    form.alarm = true;
-    let setup = form.to_kernel().unwrap().alarm.unwrap();
-    let instance = app
-        .active_tab_mut()
-        .strategies_on(crate::pane::PaneSide::Flow)
-        .anchors
-        .instances
-        .iter_mut()
-        .find(|instance| instance.drawing == drawing)
-        .unwrap();
-    instance.alarm = Some(quantick_strategy::SignalAlarm::new(setup.params));
-    app.active_tab_mut().ingest_live_trade_test_order(
-        &print(2, "100"),
-        LiveTradePlan::stages(),
-        || {
-            reads += 1;
-            2_000
-        },
-    );
-    assert_eq!(reads, 1);
 }

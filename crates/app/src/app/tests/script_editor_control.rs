@@ -26,10 +26,7 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
             .iter()
             .any(|(id, _)| id == capability)
     );
-    let mut denied = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut denied = cockpit_client(&directory);
     let refusal = unkeyed_call(
         &mut app,
         &mut denied,

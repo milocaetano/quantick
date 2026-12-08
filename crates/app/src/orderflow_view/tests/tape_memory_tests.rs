@@ -297,31 +297,6 @@ fn retained_weighted_prices_participate_in_fit_after_an_old_member_expires() {
 }
 
 #[test]
-fn an_axis_change_moves_neither_the_tape_time_inset_nor_the_radius() {
-    let (mut view, hold) = memory_view();
-    let prints = [
-        print(1, 1_011, 100, 1, Side::Buy),
-        print(2, 1_211, 110, 4, Side::Buy),
-        print(3, 4_011, 180, 16, Side::Buy),
-    ];
-    for trade in &prints {
-        view.record_trade(trade);
-    }
-    let shown = frame(&mut view, &prints).unwrap();
-    let before = paint(&mut view, &shown, 5_000, (90.0, 190.0));
-    let after = paint(&mut view, &shown, 5_040, (0.0, 1_000.0));
-    let horizontal = TapeHorizontalGeometry::resolve(640.0, 400.0, &view.config.bubbles);
-    hold.release();
-    assert_eq!(before.len(), 3);
-    assert_eq!(after.len(), 3, "axis changes cannot regroup closed dots");
-    let shift = 40.0 / WINDOW_MS as f32 * horizontal.span_px;
-    for (old, new) in before.iter().zip(&after) {
-        assert!((old.0.x - new.0.x - shift).abs() < 0.001);
-        assert_eq!(new.1, old.1, "a compressed axis shrinks no disc");
-    }
-}
-
-#[test]
 fn hiding_a_side_cannot_repaint_its_retained_historical_members() {
     let (mut view, hold) = memory_view();
     let shown = seed_closed_history(&mut view);

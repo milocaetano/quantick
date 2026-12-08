@@ -1,4 +1,4 @@
-use quantick_layers::{ChartLayer, LayerFacts, LayerRegistry, LayerSource, LayerState};
+use quantick_layers::{ChartLayer, LayerFacts, LayerRegistry, LayerScope, LayerSource, LayerState};
 
 #[test]
 fn candle_aggression_is_a_named_default_off_pane_layer() {
@@ -7,6 +7,11 @@ fn candle_aggression_is_a_named_default_off_pane_layer() {
         .expect("the candle overlay is discoverable by its stable ID");
     assert_eq!(layer, ChartLayer::CandleAggression);
     assert_eq!(layer.0.source, LayerSource::Local);
+    assert_eq!(
+        layer.0.scope,
+        LayerScope::Pane,
+        "any pane shows it, not the flow pane alone"
+    );
     assert!(!layer.0.default_on);
     assert!(!layer.0.projection_demand, "no second order-flow worker");
     assert!(

@@ -132,3 +132,30 @@ fn a_fresh_refusal_stands_alone_and_an_older_one_rides_behind_the_ruler() {
     );
     assert!(badge.contains('×'), "the ruler's number: {badge}");
 }
+
+/// A band that visibly runs back to the chart's left edge is a region the
+/// strategy seat reads as active there too, as `extend_right` is forward.
+#[test]
+fn extend_left_makes_the_region_active_before_its_left_anchor() {
+    let rectangle = DrawingTool::by_id(RECTANGLE_TOOL_ID).expect("registered");
+    let mut drawings = Drawings::default();
+    drawings.place(rectangle, ChartPoint::at_time(5.0, 100.0, None));
+    drawings.place(rectangle, ChartPoint::at_time(8.0, 110.0, None));
+    let id = drawings.items()[0].id;
+    let active = |drawings: &Drawings<DrawingTool>| {
+        drawing_region(drawings, id, 2)
+            .expect("the region is testable")
+            .1
+    };
+    assert!(
+        !active(&drawings),
+        "before the left anchor the region waits"
+    );
+    drawings.items_mut()[0]
+        .payload
+        .as_any_mut()
+        .downcast_mut::<quantick_drawings::RectanglePayload>()
+        .expect("a rectangle carries a rectangle payload")
+        .extend_left = true;
+    assert!(active(&drawings), "extended left, it is active there");
+}

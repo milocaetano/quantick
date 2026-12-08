@@ -46,9 +46,8 @@ pub(crate) use drawing_magnet::{flip_rail_magnet, journal_own_magnet_flip};
 pub(crate) use evidence::{RawScreenshot, ScreenshotPixels};
 #[cfg(test)]
 pub(crate) use quantick_control::annotation::{
-    FIB_CAPABILITY_VERSION, FIB_PROJECTION_CAPABILITY_ID, FIB_RETRACEMENT_CAPABILITY_ID,
-    HORIZONTAL_LEVELS_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_ID, PROFILE_CAPABILITY_ID,
-    PROFILE_CAPABILITY_VERSION, RECTANGLE_CAPABILITY_ID, TREND_LINE_CAPABILITY_ID,
+    FIB_PROJECTION_CAPABILITY_ID, FIB_RETRACEMENT_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_ID,
+    PROFILE_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID, TREND_LINE_CAPABILITY_ID,
 };
 pub(crate) use quantick_control_handlers::wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
 #[cfg(test)]

@@ -64,3 +64,22 @@ fn in_order_prints_count_no_late_print() {
     let _ = golden::replay(&mut builder, &trades);
     assert_eq!(builder.diagnostics().late_prints, 0);
 }
+
+const OUT_OF_ORDER_TRADES: &str = include_str!("fixtures/time_out_of_order_trades.csv");
+const OUT_OF_ORDER_EXPECTED: &str = include_str!("fixtures/time_out_of_order_i1000_expected.csv");
+
+/// #1355: a print inside the forming bucket stamped before the bar's close folds in like a late
+/// print. The close and its stamp stay the latest print's, and the print is counted.
+#[test]
+fn in_bucket_out_of_order_prints_never_move_the_close_back() {
+    golden::assert_golden(
+        || TimeBarBuilder::new(1000),
+        OUT_OF_ORDER_TRADES,
+        OUT_OF_ORDER_EXPECTED,
+    );
+
+    let trades = fixture::parse_trades(OUT_OF_ORDER_TRADES).unwrap();
+    let mut builder = TimeBarBuilder::new(1000);
+    let _ = golden::replay(&mut builder, &trades);
+    assert_eq!(builder.diagnostics().late_prints, 2, "trades 3 and 7");
+}

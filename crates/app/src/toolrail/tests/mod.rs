@@ -100,37 +100,6 @@ fn the_rail_never_borrows_the_provenance_amber() {
     );
 }
 
-/// The egui key path reaches the rail's model, which owns the chord table
-/// and the hidden-rail gate (audit M9).
-#[test]
-fn shortcuts_cannot_arm_a_tool_while_the_rail_is_hidden() {
-    let ctx = egui::Context::default();
-    let mut rail = ToolRail::new_rail();
-    for (visible, expected) in [
-        (false, Tool::Pointer),
-        (true, Tool::Drawing(DRAWING_TOOLS[0])),
-    ] {
-        rail.set_visible(visible);
-        let shortcut = DRAWING_TOOLS[0].shortcut().expect("the first tool has one");
-        let key = crate::drawings::shortcut_key(shortcut).expect("a letter key");
-        // Pressed and released, so the next round is a fresh press, not
-        // a repeat egui would mark as one.
-        let key_event = |pressed| egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let press = egui::RawInput {
-            events: vec![key_event(true), key_event(false)],
-            ..Default::default()
-        };
-        let _ = ctx.run(press, |ctx| rail.handle_keys(ctx));
-        assert_eq!(rail.tool(), expected, "visible={visible}");
-    }
-}
-
 /// egui's held modifiers reach the model's chord: `Shift+F` is *flatten* and
 /// arms nothing, `Shift+T` arms the ray, and a held command keeps letters out.
 #[test]
@@ -192,95 +161,57 @@ fn primary_button(position: egui::Pos2, pressed: bool) -> egui::Event {
     }
 }
 
+/// The real grip docks at each screen edge it is carried to, and Esc during
+/// a drag keeps the dock the rail had.
 #[test]
-fn dragging_the_real_grip_docks_at_each_screen_edge() {
+fn dragging_the_real_grip_docks_at_each_screen_edge_and_escape_keeps_the_dock() {
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
     let ctx = egui::Context::default();
     let mut rail = ToolRail::new_rail();
-    draw_rail_frame(&mut rail, &ctx, screen, Vec::new());
+    let frame =
+        |rail: &mut ToolRail, events: Vec<egui::Event>| draw_rail_frame(rail, &ctx, screen, events);
+    frame(&mut rail, Vec::new());
+    let drag = |rail: &mut ToolRail, target: egui::Pos2, escape: bool| {
+        let start = rail.view.grip_rect.expect("grip was rendered").center();
+        frame(
+            rail,
+            vec![
+                egui::Event::PointerMoved(start),
+                primary_button(start, true),
+            ],
+        );
+        frame(rail, vec![egui::Event::PointerMoved(target)]);
+        if escape {
+            assert!(rail.drag_active());
+            let escape = egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(rail, vec![escape]);
+            assert!(!rail.drag_active());
+        }
+        frame(
+            rail,
+            vec![
+                egui::Event::PointerMoved(target),
+                primary_button(target, false),
+            ],
+        );
+    };
 
     for (target, expected) in [
         (egui::pos2(400.0, 10.0), ToolboxDock::Top),
         (egui::pos2(400.0, 590.0), ToolboxDock::Bottom),
         (egui::pos2(10.0, 300.0), ToolboxDock::Left),
     ] {
-        let start = rail.view.grip_rect.expect("grip was rendered").center();
-        draw_rail_frame(
-            &mut rail,
-            &ctx,
-            screen,
-            vec![
-                egui::Event::PointerMoved(start),
-                primary_button(start, true),
-            ],
-        );
-        draw_rail_frame(
-            &mut rail,
-            &ctx,
-            screen,
-            vec![egui::Event::PointerMoved(target)],
-        );
-        draw_rail_frame(
-            &mut rail,
-            &ctx,
-            screen,
-            vec![
-                egui::Event::PointerMoved(target),
-                primary_button(target, false),
-            ],
-        );
+        drag(&mut rail, target, false);
         assert_eq!(rail.model_state.dock, expected);
-        draw_rail_frame(&mut rail, &ctx, screen, Vec::new());
+        frame(&mut rail, Vec::new());
     }
-}
-
-#[test]
-fn escape_during_a_grip_drag_keeps_the_current_dock() {
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
-    let ctx = egui::Context::default();
-    let mut rail = ToolRail::new_rail();
-    draw_rail_frame(&mut rail, &ctx, screen, Vec::new());
-
-    let start = rail.view.grip_rect.expect("grip was rendered").center();
-    draw_rail_frame(
-        &mut rail,
-        &ctx,
-        screen,
-        vec![
-            egui::Event::PointerMoved(start),
-            primary_button(start, true),
-        ],
-    );
-    let target = egui::pos2(400.0, 590.0);
-    draw_rail_frame(
-        &mut rail,
-        &ctx,
-        screen,
-        vec![egui::Event::PointerMoved(target)],
-    );
-    assert!(rail.drag_active());
-    draw_rail_frame(
-        &mut rail,
-        &ctx,
-        screen,
-        vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-    );
-    assert!(!rail.drag_active());
-    draw_rail_frame(
-        &mut rail,
-        &ctx,
-        screen,
-        vec![
-            egui::Event::PointerMoved(target),
-            primary_button(target, false),
-        ],
-    );
+    drag(&mut rail, egui::pos2(400.0, 590.0), true);
     assert_eq!(
         rail.model_state.dock,
         ToolboxDock::Left,
@@ -860,9 +791,10 @@ fn tools_on_screen(rail: &ToolRail) -> Vec<DrawingTool> {
 
 /// The bug this branch closes: starring past the rail's height used to
 /// drop the entire tool run for the More menu. Now every tool is still
-/// reachable by scrolling, and every pin still exists.
+/// reachable by scrolling, every pin still exists, and each chevron is live
+/// only while its own end of the band has travel.
 #[test]
-fn no_tool_is_unreachable_once_favorites_overflow_the_rail() {
+fn no_tool_is_unreachable_and_each_chevron_is_live_only_while_its_end_has_travel() {
     let screen = scrolling_screen();
     let ctx = egui::Context::default();
     let mut rail = ToolRail::new_rail();
@@ -879,22 +811,37 @@ fn no_tool_is_unreachable_once_favorites_overflow_the_rail() {
         rail.view.more_rect.is_none(),
         "no tool was swallowed into More"
     );
+    let live = |arrow: Option<(egui::Rect, bool)>| arrow.expect("chevron rendered").1;
+    assert!(
+        !live(rail.view.band_leading_arrow),
+        "nothing above the band at rest"
+    );
+    assert!(
+        live(rail.view.band_trailing_arrow),
+        "the run overflows, so the band can descend"
+    );
 
     let mut seen: Vec<DrawingTool> = tools_on_screen(&rail);
     for _ in 0..40 {
-        let Some((arrow, live)) = rail.view.band_trailing_arrow else {
+        let Some((arrow, true)) = rail.view.band_trailing_arrow else {
             break;
         };
-        if !live {
-            break;
-        }
         click_chevron(&mut rail, &mut drawings, &ctx, screen, arrow);
+        assert!(rail.view.band_offset > 0.0, "the click moved the band");
+        assert!(
+            live(rail.view.band_leading_arrow),
+            "the way back opens as soon as the band moves"
+        );
         for tool in tools_on_screen(&rail) {
             if !seen.contains(&tool) {
                 seen.push(tool);
             }
         }
     }
+    assert!(
+        !live(rail.view.band_trailing_arrow),
+        "the chevron dies at the end of travel"
+    );
 
     for tool in DRAWING_TOOLS {
         let folded = tool_slots().iter().any(|slot| match slot {
@@ -909,55 +856,6 @@ fn no_tool_is_unreachable_once_favorites_overflow_the_rail() {
             tool.id()
         );
     }
-}
-
-/// Both ends of the band travel, and each chevron is live only while its
-/// own direction has somewhere to go.
-#[test]
-fn each_chevron_is_live_only_while_its_end_has_travel() {
-    let screen = scrolling_screen();
-    let ctx = egui::Context::default();
-    let mut rail = ToolRail::new_rail();
-    let mut drawings = Drawings::default();
-    rail_frame_with(&mut rail, &mut drawings, &ctx, screen, Vec::new());
-
-    let (_, up_live) = rail
-        .view
-        .band_leading_arrow
-        .expect("leading chevron rendered");
-    let (down, down_live) = rail
-        .view
-        .band_trailing_arrow
-        .expect("trailing chevron rendered");
-    assert!(!up_live, "nothing above the band at rest");
-    assert!(down_live, "the run overflows, so the band can descend");
-
-    click_chevron(&mut rail, &mut drawings, &ctx, screen, down);
-    assert!(rail.view.band_offset > 0.0, "the click moved the band");
-    let (_, up_live) = rail
-        .view
-        .band_leading_arrow
-        .expect("leading chevron rendered");
-    assert!(up_live, "the way back opens as soon as the band moves");
-
-    for _ in 0..40 {
-        let Some((arrow, live)) = rail.view.band_trailing_arrow else {
-            break;
-        };
-        if !live {
-            break;
-        }
-        click_chevron(&mut rail, &mut drawings, &ctx, screen, arrow);
-    }
-    let (_, down_live) = rail
-        .view
-        .band_trailing_arrow
-        .expect("trailing chevron rendered");
-    assert!(!down_live, "the chevron dies at the end of travel");
-    assert!(
-        rail.view.band_leading_arrow.is_some_and(|(_, live)| live),
-        "and the way back stays open"
-    );
 }
 
 /// Arming a tool by shortcut pulls the band to it. Without this the

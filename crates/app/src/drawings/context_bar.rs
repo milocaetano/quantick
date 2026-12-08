@@ -23,14 +23,12 @@
 use crate::drawings::StyleColor32;
 use eframe::egui;
 use egui_phosphor::regular as icons;
+#[cfg(test)]
+use quantick_drawings::context_bar::Capabilities;
 pub use quantick_drawings::context_bar::{BAR_HEIGHT_PX, Slot, slots};
 use quantick_drawings::context_bar::{
     BAR_PAD_X_PX, BAR_PAD_Y_PX, BarAsk, BarButton, BarFacts, BarPress, GRIP_WIDTH_PX, ITEM_GAP_PX,
     RISK_REWARD_WIDTH_PX, SEPARATOR_WIDTH_PX, button,
-};
-#[cfg(test)]
-use quantick_drawings::context_bar::{
-    Capabilities, DUPLICATE_HOVER_TEXT, SHARING_HOVER, magnet_control,
 };
 use quantick_drawings::position_edit::{
     PositionAsk, PositionDefault, PositionEdit, PositionFace, PositionLeg,

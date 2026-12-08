@@ -39,7 +39,7 @@ use smallvec::SmallVec;
 use crate::chart::{self, PriceScale};
 use crate::theme;
 use crate::timezone::TzOffset;
-pub(crate) use quantick_chart::price_tag::{self, claimed, price_tag_claims};
+pub(crate) use quantick_chart::price_tag::{self, TimeChip, price_tag_claims, price_text};
 
 /// How far the tick leading into a tag reaches out of the chart, in pixels.
 ///
@@ -54,20 +54,6 @@ const TAG_PAD: egui::Vec2 = egui::vec2(price_tag::TAG_PAD_X_PX, 1.0);
 
 /// Corner radius of a tag.
 const TAG_ROUNDING: f32 = 2.0;
-
-/// How a price is written on the price axis, wherever it is written.
-///
-/// One owner for every mark that shares this gutter — the round-number
-/// labels, the last-price chip, the crosshair's tag, the compass's, and the
-/// level a drawing declares. Five spellings of one price an inch apart is how
-/// a gutter starts disagreeing with itself, and it is also why the precision
-/// is a single edit away: this is two decimals because every instrument the
-/// app has shipped against quotes in halves or cents, and an instrument finer
-/// than that needs this function changed rather than five call sites found.
-#[must_use]
-pub(crate) fn price_text(price: f64) -> String {
-    format!("{price:.2}")
-}
 
 /// Coordinates on an axis already spoken for by a chip — a `y` on the price
 /// axis, an `x` on the time strip.
@@ -92,22 +78,6 @@ pub(crate) fn second_line_height(painter: &egui::Painter) -> f32 {
     let font = egui::FontId::monospace(price_tag::SECOND_LINE_PX);
     let line = painter.layout_no_wrap("0".to_owned(), font, palette.text_muted());
     line.size().y
-}
-
-/// The pointer's time chip on the time strip: where it is centred and how
-/// wide its text is, as [`time_tag`] laid it out this frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct TimeChip {
-    pub centre: f32,
-    pub width: f32,
-}
-
-/// Whether a strip label `label` wide centred at `at` would share pixels with
-/// the pointer's chip, when there is one. The one width both the day
-/// separator and the time labels stand aside for: the chip's real text.
-#[must_use]
-pub(crate) fn time_claimed(chip: Option<TimeChip>, at: f32, label: f32) -> bool {
-    chip.is_some_and(|chip| claimed(at, label, chip.width, [chip.centre]))
 }
 
 /// Where the pointer's time chip will sit on `strip`, how wide it is, and
@@ -228,33 +198,17 @@ pub(crate) fn paint_price_tag(
     fill: egui::Color32,
     ink: egui::Color32,
 ) {
+    use crate::scene_painter::{self, FontMeasure, premultiplied};
     let palette = theme::axes(painter.ctx());
-    let font = |size| palette.axis_font(size);
-    let galley = painter.layout_no_wrap(text, font(chart::AXIS_LABEL_FONT_PX), ink);
-    let under = second.map(|text| {
-        let line = painter.layout_no_wrap(text.clone(), font(price_tag::SECOND_LINE_PX), ink);
-        match price_tag::second_line_font_px(line.size().x) {
-            size if size < price_tag::SECOND_LINE_PX => {
-                painter.layout_no_wrap(text, font(size), ink)
-            }
-            _ => line,
-        }
-    });
-    let text_pos = egui::pos2(axis_x + chart::AXIS_LABEL_GAP_PX, y - galley.size().y / 2.0);
-    let under_size = under.as_ref().map_or(egui::Vec2::ZERO, |line| line.size());
-    let size = egui::vec2(
-        galley.size().x.max(under_size.x),
-        galley.size().y + under_size.y,
-    );
-    let background = egui::Rect::from_min_size(text_pos - TAG_PAD, size + TAG_PAD * 2.0);
-    if fill.a() > 0 {
-        painter.rect_filled(background, egui::Rounding::same(TAG_ROUNDING), fill);
-    }
-    let under_pos = text_pos + egui::vec2(0.0, galley.size().y);
-    painter.galley(text_pos, galley, ink);
-    if let Some(line) = under {
-        painter.galley(under_pos, line, ink);
-    }
+    let tag = quantick_chart::axis_scene::Tag {
+        text,
+        second,
+        fill: premultiplied(fill),
+        ink: premultiplied(ink),
+    };
+    let measure = FontMeasure(painter.ctx(), &palette);
+    let prims = quantick_chart::axis_scene::price_tag(axis_x, y, tag, &measure);
+    scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
 }
 
 /// The pointer's price on the price axis: a tick out of the canvas and the

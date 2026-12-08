@@ -363,31 +363,77 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
         )
     );
 }
+/// `WINZ25` on `feed`, under a catalog pricing the WIN series at 0.2 BRL
+/// with a minimum of 2 on every feed, and `WINZ25` at 0.5 BRL with a
+/// minimum of 5 on feed `b`.
+fn catalog_account(feed: &str) -> PaperAccount {
+    let catalog = crate::instruments::InstrumentCatalog::parse(
+        r#"
+version = 1
+[instruments.WIN]
+series = "b3"
+currency = "BRL"
+point_value = "0.2"
+size_step = "1"
+min_size = "2"
+[instruments.WINZ25]
+feeds = ["b"]
+currency = "BRL"
+point_value = "0.5"
+size_step = "1"
+min_size = "5"
+"#,
+    )
+    .expect("fixture catalog");
+    let mut account = account("WINZ25");
+    account.set_pnl_settings(crate::pnl::PnlSettings {
+        catalog: std::sync::Arc::new(catalog),
+        ..crate::pnl::PnlSettings::default()
+    });
+    account.set_feed(feed);
+    account
+}
 
 #[test]
 fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measures() {
     use crate::route::Actor;
-    // Each row starts from 0.2 BRL a point declared on WINZ25 and declares
-    // `money`: `None` goes for anyone, a sentence is what an agent is
-    // refused with; the trader's goes always.
-    let cases: [(&str, MoneyText<'_>, Option<&str>); 5] = [
+    // Each row opens WINZ25 with no catalog (`feed` `None`) or on that feed
+    // of [`catalog_account`], has the trader declare `declared` BRL a point
+    // when named, then declares `money`: `None` goes for anyone, a sentence
+    // is what an agent is refused with; the trader's goes always.
+    type Row<'a> = (
+        &'a str,
+        Option<&'a str>,
+        Option<&'a str>,
+        MoneyText<'a>,
+        Option<&'a str>,
+    );
+    let cases: [Row<'_>; 11] = [
         (
             "a higher point value",
+            None,
+            Some("0.2"),
             [Some("0.4"), Some("1"), Some("BRL")],
             None,
         ),
         (
             "another size step",
+            None,
+            Some("0.2"),
             [Some("0.2"), Some("5"), Some("BRL")],
             None,
         ),
         (
             "a lower point value",
+            None,
+            Some("0.2"),
             [Some("0.1"), Some("1"), Some("BRL")],
             Some("an agent may not lower what a point of WINZ25 is worth below 0.2 BRL"),
         ),
         (
             "another currency",
+            None,
+            Some("0.2"),
             [Some("0.2"), Some("1"), Some("USD")],
             Some(
                 "an agent may not move WINZ25's point value to another currency - only the trader can",
@@ -395,14 +441,67 @@ fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measure
         ),
         (
             "a cleared declaration",
+            None,
+            Some("0.2"),
             [None, None, None],
             Some("an agent may not clear what a point of WINZ25 is worth - only the trader can"),
         ),
+        (
+            "a raise on this feed that lowers feed b's catalog money",
+            Some("a"),
+            None,
+            [Some("0.3"), Some("1"), Some("BRL")],
+            Some("on feed b: an agent may not lower what a point of WINZ25 is worth below 0.5 BRL"),
+        ),
+        (
+            "a first declaration from a feed with a looser catalog minimum",
+            Some("a"),
+            None,
+            [Some("0.5"), Some("1"), Some("BRL")],
+            None,
+        ),
+        (
+            "a first declaration no feed's catalog is above",
+            Some("b"),
+            None,
+            [Some("0.5"), Some("1"), Some("BRL")],
+            None,
+        ),
+        (
+            "a clear onto this feed's looser catalog minimum",
+            Some("a"),
+            Some("0.2"),
+            [None, None, None],
+            Some("an agent may not relax WINZ25's size limits - only the trader can"),
+        ),
+        (
+            "a clear onto this feed's cheaper catalog money",
+            Some("a"),
+            Some("0.4"),
+            [None, None, None],
+            Some("an agent may not lower what a point of WINZ25 is worth below 0.4 BRL"),
+        ),
+        (
+            "a clear only another feed's catalog money is below",
+            Some("b"),
+            Some("0.4"),
+            [None, None, None],
+            Some(
+                "on a feed no catalog entry names: an agent may not lower what a point of WINZ25 is worth below 0.4 BRL",
+            ),
+        ),
     ];
-    for (name, money, refusal) in cases {
+    for (name, feed, declared, money, refusal) in cases {
         for actor in [Actor::Agent, Actor::Trader] {
-            let mut account = account("WINZ25");
-            declare(&mut account, None, [Some("0.2"), Some("1"), Some("BRL")]).expect("declared");
+            let mut account = feed.map_or_else(|| account("WINZ25"), catalog_account);
+            if let Some(point_value) = declared {
+                declare(
+                    &mut account,
+                    None,
+                    [Some(point_value), Some("1"), Some("BRL")],
+                )
+                .expect("declared");
+            }
             let before = account.instrument_money().clone();
             let [point_value, size_step, currency] = money;
             let edit = (account.money_edit(None, point_value, size_step, currency))
@@ -422,6 +521,22 @@ fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measure
             }
         }
     }
+    // A clear onto catalog money with no maximum lifts the trader's cap.
+    let mut capped_account = catalog_account("a");
+    declare(
+        &mut capped_account,
+        None,
+        [Some("0.2"), Some("1"), Some("BRL")],
+    )
+    .expect("declared");
+    let mut capped = capped_account.instrument_money().clone();
+    capped.get_mut("WINZ25").expect("declared").max_size = Some(dec("10"));
+    capped_account.set_instrument_money(capped);
+    let clear = (capped_account.money_edit(None, None, None, None)).expect("a valid clear");
+    assert_eq!(
+        capped_account.apply_money_edit(clear, Actor::Agent),
+        Err("an agent may not relax WINZ25's size limits - only the trader can".to_owned())
+    );
     // A first declaration gives the risk something to measure: it tightens.
     let mut account = account("WINZ25");
     let edit = (account.money_edit(None, Some("0.2"), Some("1"), Some("BRL")))
@@ -429,4 +544,20 @@ fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measure
     account
         .apply_money_edit(edit, Actor::Agent)
         .expect("an agent's first declaration");
+}
+
+#[test]
+fn a_first_declaration_keeps_the_strictest_catalog_minimum_of_any_feed() {
+    let mut account = catalog_account("a");
+    let edit = (account.money_edit(None, Some("0.5"), Some("1"), Some("BRL")))
+        .expect("a valid declaration");
+    account
+        .apply_money_edit(edit, crate::route::Actor::Agent)
+        .expect("no feed's catalog money is above it");
+    let money = &account.instrument_money()["WINZ25"];
+    assert_eq!(
+        (money.min_size, money.max_size),
+        (dec("5"), None),
+        "feed b's catalog minimum stands, not feed a's nor the size step"
+    );
 }

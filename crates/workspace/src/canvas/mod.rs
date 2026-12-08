@@ -82,6 +82,8 @@ mod guide_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
+mod presets_tests;
+#[cfg(test)]
 mod rail_look_tests;
 #[cfg(test)]
 mod rail_tests;

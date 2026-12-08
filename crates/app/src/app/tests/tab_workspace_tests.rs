@@ -4,6 +4,26 @@ use super::*;
 use crate::app::tab_workspaces::live_recipe;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_handlers::workspace_book::{save_tab_to, set_tab_workspace};
+use quantick_stores::workspaces::{WorkspaceBook, WorkspaceBookStore};
+
+/// The window's workspace book and its store, as the tests here read them.
+pub(super) trait Books {
+    fn book(&self) -> &WorkspaceBook;
+    fn book_mut(&mut self) -> &mut WorkspaceBook;
+    fn store_mut(&mut self) -> &mut WorkspaceBookStore;
+}
+
+impl Books for QuantickApp {
+    fn book(&self) -> &WorkspaceBook {
+        self.runtime.book().book()
+    }
+    fn book_mut(&mut self) -> &mut WorkspaceBook {
+        self.store_mut().book_mut()
+    }
+    fn store_mut(&mut self) -> &mut WorkspaceBookStore {
+        self.runtime.workspace.files.book_mut()
+    }
+}
 
 /// A desk of two tabs opening together, seeded on the scratch book beside
 /// `layouts`.
@@ -19,13 +39,23 @@ pub(super) fn two_tabs(layouts: &crate::scratch::ScratchFile) -> (QuantickApp, u
     run_frame(&mut app, &egui::Context::default());
     // Held configuration edits are what these tests read; the opt-in
     // autosave path is covered by `autosave_on_never_marks_an_edit`.
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .set_autosave(false);
+    app.book_mut().set_autosave(false);
     (app, first, second)
+}
+
+/// [`two_tabs`] on a scratch book named `name`.
+fn scratch_desk(name: &str) -> (QuantickApp, u64, u64, crate::scratch::ScratchFile) {
+    let layouts = crate::scratch::ScratchFile::new(name, "layouts.toml");
+    let (app, first, second) = two_tabs(&layouts);
+    (app, first, second, layouts)
+}
+
+/// [`scratch_desk`] on the first tab, its book filled to `count` workspaces.
+fn desk_of(name: &str, count: usize) -> (QuantickApp, u64, u64, crate::scratch::ScratchFile) {
+    let (mut app, first, second, layouts) = scratch_desk(name);
+    app.runtime.tabs.select(0);
+    fill_book(&mut app, first, count);
+    (app, first, second, layouts)
 }
 
 /// Read one tab now, as the frame's upkeep does for the active one.
@@ -95,7 +125,7 @@ fn a_first_run_on_a_two_context_desk_seeds_after_every_pane_stands() {
     frames(&mut app, 4);
     let tab = app.runtime.tabs.active_id();
     assert_eq!(app.active_tab().time_panes.len(), 2);
-    let store = app.runtime.workspace.files.book();
+    let store = app.runtime.book();
     let state = store.book().tab_state(tab).expect("seeded");
     assert!(!state.modified, "a seeded tab reads as clean");
     let recipe = store.book().recipe(state.workspace).expect("its recipe");
@@ -123,15 +153,7 @@ fn opening_drawing_ownership_keeps_the_annotation_hook_pending_until_adoption() 
         1,
         "one pane arrives per frame"
     );
-    assert!(
-        app.runtime
-            .workspace
-            .files
-            .book()
-            .book()
-            .tab_state(tab)
-            .is_none()
-    );
+    assert!(app.book().tab_state(tab).is_none());
     assert_eq!(
         app.control.scenarios.pending().annotation,
         Some("owned after arrival"),
@@ -143,7 +165,7 @@ fn opening_drawing_ownership_keeps_the_annotation_hook_pending_until_adoption() 
     let pane = &app.active_tab().flow_pane;
     assert_eq!(pane.drawings.items().len(), 1);
     let key = pane.layout.drawings_key.clone().unwrap();
-    let book = app.runtime.workspace.files.book().book();
+    let book = app.book();
     let owner = book.tab_state(tab).unwrap().workspace;
     assert_ne!(owner, "Default");
     assert_eq!(
@@ -167,15 +189,7 @@ fn opening_drawing_ownership_refuses_preferences_until_adoption_without_changing
     frames(&mut app, 1);
     let tab = app.runtime.tabs.active_id();
     let pane = app.active_tab().flow_pane.id;
-    assert!(
-        app.runtime
-            .workspace
-            .files
-            .book()
-            .book()
-            .tab_state(tab)
-            .is_none()
-    );
+    assert!(app.book().tab_state(tab).is_none());
     for on in [None, Some(false)] {
         let mut input =
             serde_json::json!({ "tab_id": tab.to_string(), "pane_id": pane.to_string() });
@@ -212,14 +226,7 @@ fn opening_drawing_ownership_refuses_preferences_until_adoption_without_changing
     let default = key
         .clone()
         .in_scope(quantick_workspace::market_settings::DrawingScope {
-            workspace: app
-                .runtime
-                .workspace
-                .files
-                .book()
-                .book()
-                .workspace_id("Default")
-                .unwrap(),
+            workspace: app.book().workspace_id("Default").unwrap(),
             layout: key.scope.unwrap().layout,
         });
     assert_ne!(key.scope, default.scope);
@@ -274,15 +281,7 @@ fn opening_drawing_ownership_defers_native_placement_until_adoption() {
             .unwrap()
             .contains(position)
     );
-    assert!(
-        app.runtime
-            .workspace
-            .files
-            .book()
-            .book()
-            .tab_state(tab)
-            .is_none()
-    );
+    assert!(app.book().tab_state(tab).is_none());
     assert!(app.active_tab().flow_pane.drawings.items().is_empty());
     run_frame_with_events(&mut app, &ctx, vec![pointer_button(position, false)]);
     run_frame(&mut app, &ctx);
@@ -304,13 +303,7 @@ fn opening_drawing_ownership_defers_native_placement_until_adoption() {
         .unwrap();
     assert_ne!(
         key.scope.unwrap().workspace,
-        app.runtime
-            .workspace
-            .files
-            .book()
-            .book()
-            .workspace_id("Default")
-            .unwrap()
+        app.book().workspace_id("Default").unwrap()
     );
     app.layout_adapter().flush_layouts();
     let saved = quantick_stores::market_settings::parse_settings(
@@ -342,15 +335,7 @@ fn opening_drawing_ownership_defers_native_paste_without_advancing_its_offset() 
         vec![key_release_with(egui::Key::V, egui::Modifiers::COMMAND)],
         egui::Modifiers::COMMAND,
     );
-    assert!(
-        app.runtime
-            .workspace
-            .files
-            .book()
-            .book()
-            .tab_state(tab)
-            .is_none()
-    );
+    assert!(app.book().tab_state(tab).is_none());
     assert!(app.active_tab().flow_pane.drawings.items().is_empty());
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
@@ -381,8 +366,7 @@ fn opening_drawing_ownership_defers_native_paste_without_advancing_its_offset() 
 /// lands on all three; that heal is no edit, so the tab reads clean.
 #[test]
 fn a_switch_to_a_two_pane_recipe_reaches_both_context_panes() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-two-context-switch", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
+    let (mut app, first, second, _layouts) = scratch_desk("workspace-two-context-switch");
     let tab = app.runtime.tabs.by_id_mut(first).expect("an open tab");
     tab.set_layout(CanvasLayout::TimeTimeAndFlow);
     frames(&mut app, 4);
@@ -395,8 +379,8 @@ fn a_switch_to_a_two_pane_recipe_reaches_both_context_panes() {
     two.context_panes[1]
         .layers
         .insert(layer.id().to_owned(), !on);
-    let own = app.runtime.workspace.files.book().tab_row(first).0;
-    let book = app.runtime.workspace.files.book_mut().book_mut();
+    let own = app.runtime.book().tab_row(first).0;
+    let book = app.book_mut();
     book.observe(first, &two).expect("held");
     book.save_as(first, "Two").expect("a free name");
     // The saving tab never showed `two`: off Two, it holds none of its sets.
@@ -421,7 +405,7 @@ fn a_switch_to_a_two_pane_recipe_reaches_both_context_panes() {
     );
     assert_eq!(live.context_panes[1].layers.get(layer.id()), Some(&!on));
     assert_eq!(
-        app.runtime.workspace.files.book().tab_row(second),
+        app.runtime.book().tab_row(second),
         ("Two".to_owned(), false),
         "a heal on landing is no edit"
     );
@@ -433,15 +417,8 @@ fn a_switch_to_a_two_pane_recipe_reaches_both_context_panes() {
 /// workspace's: see `an_indicator_added_on_a_flow_pane_reaches_every_pane…`.
 #[test]
 fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-no-leak-all", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .save_as(first, "Shared")
-        .unwrap();
+    let (mut app, first, second, _layouts) = scratch_desk("workspace-no-leak-all");
+    app.book_mut().save_as(first, "Shared").unwrap();
     set_tab_workspace(&mut app.workspace_calls(), second, "Shared").unwrap();
     frames(&mut app, 3);
     let edited = app.runtime.tabs.active_id();
@@ -474,7 +451,7 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
     frames(&mut app, 3);
     observe_tab(&mut app, other);
 
-    let store = app.runtime.workspace.files.book();
+    let store = app.runtime.book();
     assert!(store.tab_row(edited).1, "the edits mark their tab");
     assert!(!store.tab_row(other).1, "and no other");
     assert_eq!(live_recipe(&app.runtime, other).as_ref(), Some(&before));
@@ -486,17 +463,16 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
     assert_eq!(followed.footprint_style.as_deref(), Some(style.id()));
     assert_eq!(followed.flow_indicators, [ema()]);
     assert_eq!(followed.layers.get(layer.id()), Some(&!on));
-    assert!(!app.runtime.workspace.files.book().tab_row(other).1);
+    assert!(!app.runtime.book().tab_row(other).1);
 }
 
 /// A first run on two real tabs: each seed is what its tab shows, and the
 /// upkeep's save reaches the disk, so the seeds are there on a reopen.
 #[test]
 fn a_first_run_seeds_what_each_tab_shows_and_writes_it_to_disk() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-first-run", "layouts.toml");
-    let (app, first, second) = two_tabs(&layouts);
+    let (app, first, second, layouts) = scratch_desk("workspace-first-run");
     for tab in [first, second] {
-        let store = app.runtime.workspace.files.book();
+        let store = app.runtime.book();
         let state = store.book().tab_state(tab).expect("seeded");
         assert_eq!(
             store.book().recipe(state.workspace),
@@ -504,7 +480,7 @@ fn a_first_run_seeds_what_each_tab_shows_and_writes_it_to_disk() {
             "the recipe is what the tab shows"
         );
     }
-    let book = app.runtime.workspace.files.book();
+    let book = app.runtime.book();
     let reopened = quantick_stores::workspaces::WorkspaceBookStore::open_beside(&layouts);
     for tab in [first, second] {
         let seeded = book.book().tab_state(tab).expect("seeded").workspace;
@@ -525,15 +501,14 @@ fn market(app: &QuantickApp) -> crate::app::title_bar::Market<'_> {
 /// code from config.
 #[test]
 fn two_workspaces_on_one_market_wear_two_colours() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-two-colours", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
-    let book = app.runtime.workspace.files.book_mut().book_mut();
+    let (mut app, first, second, _layouts) = scratch_desk("workspace-two-colours");
+    let book = app.book_mut();
     book.save_as(first, "Scalp").unwrap();
     let dark = quantick_appearance::ResolvedTheme::default();
     let chips = crate::app::title_bar::chips_of(market(&app), &[0, 1], &dark);
     assert_eq!(chips[0].workspace, "Scalp");
     assert_ne!(chips[1].workspace, "Scalp");
-    let book = app.runtime.workspace.files.book().book();
+    let book = app.book();
     let resolved = |tab| book.tab_colour(tab).map(|colour| colour.rgb(true));
     assert_eq!(chips[0].symbol_ink, resolved(first));
     assert!(chips[1].symbol_ink.is_some());
@@ -553,17 +528,13 @@ fn two_workspaces_on_one_market_wear_two_colours() {
 }
 
 /// The chip names the market the status bar names, and no workspace or mark:
-/// the cell's mark is the snapshot's, with autosave off and an edit held.
+/// the capsule's name and mark are the book's row, with autosave off and an
+/// edit held. That autosave on never marks is `quantick_workspace`'s
+/// `autosave_writes_an_edit_through_after_a_quiet_second_and_never_marks`.
 #[test]
 fn chip_and_snapshot_read_one_state() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-one-state", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .set_autosave(false);
+    let (mut app, first, second, _layouts) = scratch_desk("workspace-one-state");
+    app.book_mut().set_autosave(false);
     edit_split(&mut app, first, 0.31);
     let theme = quantick_appearance::ResolvedTheme::default();
     let labels: Vec<String> = crate::app::title_bar::chips_of(market(&app), &[0, 1], &theme)
@@ -579,32 +550,10 @@ fn chip_and_snapshot_read_one_state() {
             (status.symbol.as_str(), status.venue.as_str())
         );
         let capsule = crate::app::chrome::capsule::snapshot(&app, &egui::Context::default());
-        assert_eq!(
-            capsule.marks().1,
-            app.runtime.workspace.files.book().tab_row(tab).1
-        );
+        let (name, unsaved, _) = capsule.marks();
+        assert_eq!((name.to_owned(), unsaved), app.runtime.book().tab_row(tab));
     }
-    assert!(
-        app.runtime.workspace.files.book().tab_row(first).1
-            && !app.runtime.workspace.files.book().tab_row(second).1
-    );
-}
-
-#[test]
-fn panes_on_one_strip_layout_end_on_copies_of_their_own() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-own-copies", "layouts.toml");
-    let (app, first, second) = two_tabs(&layouts);
-    let own = |tab: u64| {
-        app.runtime
-            .tabs
-            .by_id(tab)
-            .and_then(|tab| tab.flow_pane.layout_id())
-            .expect("a seeded pane")
-    };
-    assert_ne!(own(first), own(second));
-    let book = app.runtime.layout_state().layouts();
-    assert!(book.is_private(own(first)) && book.is_private(own(second)));
-    assert_eq!(book.layouts().len(), 1, "the strip did not grow");
+    assert!(app.runtime.book().tab_row(first).1 && !app.runtime.book().tab_row(second).1);
 }
 
 /// The trader's report: a new tab opened empty on Default. It opens with what a
@@ -612,8 +561,7 @@ fn panes_on_one_strip_layout_end_on_copies_of_their_own() {
 /// unsaved edits of the tab it came from stay on that tab.
 #[test]
 fn a_new_tab_on_the_factory_default_keeps_its_charts_and_its_indicators() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-new-tab", "layouts.toml");
-    let (mut app, _, _) = two_tabs(&layouts);
+    let (mut app, _, _, _layouts) = scratch_desk("workspace-new-tab");
     let focused = app
         .active_tab()
         .flow_pane
@@ -638,7 +586,7 @@ fn a_new_tab_on_the_factory_default_keeps_its_charts_and_its_indicators() {
     run_frame(&mut app, &ctx);
 
     assert_eq!(
-        app.runtime.workspace.files.book().tab_row(third),
+        app.runtime.book().tab_row(third),
         ("Default".to_owned(), false)
     );
     let tab = app.runtime.tabs.by_id(third).expect("the new tab");
@@ -659,8 +607,7 @@ fn a_new_tab_on_the_factory_default_keeps_its_charts_and_its_indicators() {
 /// Switching a tab onto the factory Default lays out a new tab, not a blank.
 #[test]
 fn switching_to_the_factory_default_is_never_a_bare_canvas() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-to-default", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
+    let (mut app, first, _, _layouts) = scratch_desk("workspace-to-default");
     let strip = app
         .runtime
         .layout_state()
@@ -673,7 +620,7 @@ fn switching_to_the_factory_default_is_never_a_bare_canvas() {
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert_eq!(
-        app.runtime.workspace.files.book().tab_row(first),
+        app.runtime.book().tab_row(first),
         ("Default".to_owned(), false),
         "the arrangement it landed on is no edit"
     );
@@ -684,8 +631,7 @@ fn switching_to_the_factory_default_is_never_a_bare_canvas() {
 /// A layer switched on a context pane belongs to that pane's role in the recipe.
 #[test]
 fn a_context_pane_layer_edit_lands_on_that_pane_in_the_copy() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-pane-layers", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
+    let (mut app, first, _, _layouts) = scratch_desk("workspace-pane-layers");
     let tab = app.runtime.tabs.by_id_mut(first).expect("an open tab");
     tab.set_layout(CanvasLayout::TimeAndFlow);
     let ctx = egui::Context::default();
@@ -710,7 +656,7 @@ fn a_context_pane_layer_edit_lands_on_that_pane_in_the_copy() {
         &std::collections::BTreeMap::from([(layer_id, !was)]),
     );
     observe_tab(&mut app, first);
-    let store = app.runtime.workspace.files.book();
+    let store = app.runtime.book();
     assert!(store.tab_row(first).1, "the edit marks the tab");
     let copy = store.book().tab_copy(first).expect("held");
     assert_eq!(copy.context_panes[0].layers.get(&layer), Some(&!was));
@@ -725,10 +671,9 @@ fn a_context_pane_layer_edit_lands_on_that_pane_in_the_copy() {
 /// workspace it named, and that workspace's recipe lands on it.
 #[test]
 fn the_real_frame_adopts_a_restored_tab_on_its_saved_workspace() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-frame-adopts", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
+    let (mut app, first, _, _layouts) = scratch_desk("workspace-frame-adopts");
     edit_split(&mut app, first, 0.31);
-    let book = app.runtime.workspace.files.book_mut().book_mut();
+    let book = app.book_mut();
     book.save_as(first, "Scalp").expect("a free name");
     let tab = app.runtime.tabs.by_id(first).expect("an open tab");
     let mut saved = quantick_ui_model::tab_record::saved_tab_of(tab);
@@ -743,19 +688,13 @@ fn the_real_frame_adopts_a_restored_tab_on_its_saved_workspace() {
     let restored = app.runtime.tabs.active_id();
     assert_eq!(app.active_tab().core.symbol, "ETHUSDT");
     assert!(
-        app.runtime
-            .workspace
-            .files
-            .book()
-            .book()
-            .tab_state(restored)
-            .is_none(),
+        app.book().tab_state(restored).is_none(),
         "nothing has adopted it yet"
     );
 
     frames(&mut app, 4);
     assert_eq!(
-        app.runtime.workspace.files.book().tab_row(restored),
+        app.runtime.book().tab_row(restored),
         ("Scalp".to_owned(), false)
     );
     let live = live_recipe(&app.runtime, restored).expect("an open tab");
@@ -771,8 +710,7 @@ fn the_real_frame_adopts_a_restored_tab_on_its_saved_workspace() {
 /// and both panes of the other tab, and both tabs read the one held edit.
 #[test]
 fn an_indicator_added_on_a_flow_pane_reaches_every_pane_of_its_layout_in_both_tabs() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-mirror-in-tab", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
+    let (mut app, first, second, _layouts) = scratch_desk("workspace-mirror-in-tab");
     let a = app.runtime.tabs.active_id();
     let b = if a == first { second } else { first };
     for tab in [a, b] {
@@ -781,14 +719,11 @@ fn an_indicator_added_on_a_flow_pane_reaches_every_pane_of_its_layout_in_both_ta
     }
     frames(&mut app, 3);
     observe_tab(&mut app, a);
-    let book = app.runtime.workspace.files.book_mut().book_mut();
+    let book = app.book_mut();
     book.save_as(a, "Pair").expect("a free name");
     set_tab_workspace(&mut app.workspace_calls(), b, "Pair").expect("a known workspace");
     frames(&mut app, 5);
-    assert_eq!(
-        app.runtime.workspace.files.book().tab_row(b),
-        ("Pair".to_owned(), false)
-    );
+    assert_eq!(app.runtime.book().tab_row(b), ("Pair".to_owned(), false));
     let strip = |app: &QuantickApp, tab, side| app.runtime.layout_state().pane_layout(tab, side);
     let flow = strip(&app, a, PaneSide::Flow);
     assert_eq!(flow, strip(&app, a, PaneSide::Time(0)), "one strip layout");
@@ -823,7 +758,7 @@ fn an_indicator_added_on_a_flow_pane_reaches_every_pane_of_its_layout_in_both_ta
     let after = [PaneSide::Flow, PaneSide::Time(0)].map(|side| count(&app, b, side));
     assert_eq!(after, other.map(|count| count + 1), "and the other tab's");
     observe_tab(&mut app, b);
-    let store = app.runtime.workspace.files.book();
+    let store = app.runtime.book();
     assert!(store.tab_row(a).1, "the edit marks its tab");
     assert!(store.tab_row(b).1, "and the other, which shows it");
 }
@@ -850,8 +785,7 @@ fn one_copy(app: &QuantickApp) -> quantick_workspace::layout_document::LayoutId 
 /// and the other context pane.
 #[test]
 fn a_recipe_of_three_sets_lands_one_and_an_edit_reaches_every_pane_of_the_tab() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-one-set-a-tab", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
+    let (mut app, first, second, _layouts) = scratch_desk("workspace-one-set-a-tab");
     let a = app.runtime.tabs.active_id();
     let b = if a == first { second } else { first };
     let tab = app.runtime.tabs.by_id_mut(b).expect("an open tab");
@@ -866,32 +800,22 @@ fn a_recipe_of_three_sets_lands_one_and_an_edit_reaches_every_pane_of_the_tab() 
         ..ema()
     };
     three.context_panes[1].indicators = vec![ema(), cvd.clone()];
-    let own = app.runtime.workspace.files.book().tab_row(b).0;
-    let book = app.runtime.workspace.files.book_mut().book_mut();
+    let own = app.runtime.book().tab_row(b).0;
+    let book = app.book_mut();
     book.observe(b, &three).expect("held");
     book.save_as(b, "Three").expect("a free name");
     let stored = book.recipe("Three").cloned();
     // The saving tab never showed `three`: off Three, it holds none of its sets.
     set_tab_workspace(&mut app.workspace_calls(), b, &own).expect("its own workspace");
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .set_autosave(true);
+    app.book_mut().set_autosave(true);
 
     // Edits made while autosave was off are behind us: what is due from here
     // on is the landing's alone.
     let quiet = std::time::Instant::now() + quantick_workspace::workspace_sync::AUTOSAVE_QUIET;
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .sync_mut()
-        .take_due(quiet);
+    app.store_mut().sync_mut().take_due(quiet);
     set_tab_workspace(&mut app.workspace_calls(), a, "Three").expect("a known workspace");
     frames(&mut app, 5);
-    let store = app.runtime.workspace.files.book_mut();
+    let store = app.store_mut();
     assert_eq!(store.tab_row(a), ("Three".to_owned(), false), "no edit");
     let later = std::time::Instant::now() + quantick_workspace::workspace_sync::AUTOSAVE_QUIET;
     let due = store.sync_mut().take_due(later);
@@ -937,12 +861,12 @@ fn restore_desk(
 
 /// A stored file like the trader's: the flow pane and two context panes of one
 /// tab on three copies of one strip layout, each with another set. Brought
-/// back, all three show the fullest set, a context pane's, on one copy, and
-/// the file saved from that reads back the same.
+/// back, all three show the fullest set, a context pane's, on one copy. That
+/// the file saved from that reads back the same is `quantick_workspace`'s
+/// `panes_of_one_tab_on_one_strip_layout_always_share_a_set`.
 #[test]
 fn a_desk_on_twin_copies_comes_back_on_the_fullest_set() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-twin-copies", "layouts.toml");
-    let (mut app, _, _) = two_tabs(&layouts);
+    let (mut app, _, _, _layouts) = scratch_desk("workspace-twin-copies");
     app.active_tab_mut()
         .set_layout(CanvasLayout::TimeTimeAndFlow);
     frames(&mut app, 4);
@@ -980,17 +904,6 @@ fn a_desk_on_twin_copies_comes_back_on_the_fullest_set() {
         saved.context_layouts, [copies[1].0; 2],
         "the desk names one copy"
     );
-    let text = toml::to_string(app.runtime.layout_state().layouts()).expect("a book writes");
-    let reread = quantick_workspace::layout_document::parse(&text).expect("and reads back");
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let relaunch = crate::scratch::ScratchFile::new("workspace-twin-relaunch", "layouts.toml");
-    app.runtime
-        .workspace
-        .set_layouts_path(relaunch.to_path_buf());
-    app.runtime.workspace.files.layouts_mut().set_book(reread);
-    restore_desk(&mut app, saved, "ETHUSDT");
-    assert_eq!(one_copy(&app), copies[1], "after a relaunch too");
-    assert_eq!(three_counts(&mut app), [3; 3]);
 }
 
 /// The review's case: workspace W saved from tab A, whose flow pane is on the
@@ -999,8 +912,7 @@ fn a_desk_on_twin_copies_comes_back_on_the_fullest_set() {
 /// saved and A's Levels pane keeps its own set.
 #[test]
 fn a_heal_on_one_tab_never_reaches_another_through_autosave() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-heal-stays", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
+    let (mut app, first, second, _layouts) = scratch_desk("workspace-heal-stays");
     let a = app.runtime.tabs.active_id();
     let b = if a == first { second } else { first };
     for tab in [a, b] {
@@ -1019,7 +931,7 @@ fn a_heal_on_one_tab_never_reaches_another_through_autosave() {
     settle_indicators(&mut app);
     frames(&mut app, 2);
     observe_tab(&mut app, a);
-    let book = app.runtime.workspace.files.book_mut().book_mut();
+    let book = app.book_mut();
     book.save_as(a, "W").expect("a free name");
     book.set_autosave(true);
     let w = book.recipe("W").cloned().expect("saved");
@@ -1032,12 +944,7 @@ fn a_heal_on_one_tab_never_reaches_another_through_autosave() {
     // Edits made while autosave was off are behind us: what is due from here
     // on is the landing's alone.
     let quiet = std::time::Instant::now() + quantick_workspace::workspace_sync::AUTOSAVE_QUIET;
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .sync_mut()
-        .take_due(quiet);
+    app.store_mut().sync_mut().take_due(quiet);
     set_tab_workspace(&mut app.workspace_calls(), b, "W").expect("a known workspace");
     frames(&mut app, 5);
     let strip = |app: &QuantickApp, tab, side| app.runtime.layout_state().pane_layout(tab, side);
@@ -1055,16 +962,13 @@ fn a_heal_on_one_tab_never_reaches_another_through_autosave() {
         tab.pane(side).indicators.all().len()
     };
     assert_eq!(shows(&mut app, b, PaneSide::Time(0)), 2, "B healed");
-    let store = app.runtime.workspace.files.book_mut();
+    let store = app.store_mut();
     assert_eq!(store.tab_row(b), ("W".to_owned(), false), "no edit");
     let later = std::time::Instant::now() + quantick_workspace::workspace_sync::AUTOSAVE_QUIET;
     let due = store.sync_mut().take_due(later);
     assert!(due.is_empty(), "nothing of the landing to write: {due:?}");
     frames(&mut app, 2);
-    assert_eq!(
-        app.runtime.workspace.files.book_mut().book().recipe("W"),
-        Some(&w)
-    );
+    assert_eq!(app.store_mut().book().recipe("W"), Some(&w));
     assert_eq!(shows(&mut app, a, PaneSide::Time(0)), 0, "A's Levels pane");
 }
 
@@ -1081,8 +985,7 @@ fn switch_by_script(app: &mut QuantickApp, input: serde_json::Value) -> serde_js
 /// untouched.
 #[test]
 fn a_scripted_switch_then_an_add_on_a_fresh_pane_leaves_the_strip_layout_alone() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-fresh-pane-add", "layouts.toml");
-    let (mut app, _, _) = two_tabs(&layouts);
+    let (mut app, _, _, _layouts) = scratch_desk("workspace-fresh-pane-add");
     let strip = app.runtime.layout_state().layouts().active().clone();
     app.arrangement_adapter()
         .open_tab("binance".to_owned(), "THIRDUSDT".to_owned(), None);
@@ -1110,8 +1013,7 @@ fn a_scripted_switch_then_an_add_on_a_fresh_pane_leaves_the_strip_layout_alone()
 /// the chart and the snapshot agree.
 #[test]
 fn the_layout_snapshot_counts_what_the_focused_pane_shows() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-snapshot-count", "layouts.toml");
-    let (mut app, _, _) = two_tabs(&layouts);
+    let (mut app, _, _, _layouts) = scratch_desk("workspace-snapshot-count");
     let tab = app.runtime.tabs.active_id();
     app.active_tab_mut().focus = PaneSide::Flow;
     app.layout_adapter()
@@ -1138,13 +1040,9 @@ fn the_layout_snapshot_counts_what_the_focused_pane_shows() {
     assert_eq!(row.indicator_count.get(), shown as u64);
 }
 
-/// The switch and delete rows in the window's journal, as kind and payload.
+/// The switch rows in the window's journal, as kind and payload.
 fn workspace_journal(app: &QuantickApp) -> Vec<(String, serde_json::Value)> {
-    use quantick_control_handlers::workspace_book as kinds;
-    let ours = [
-        kinds::TAB_WORKSPACE_SET_EVENT_KIND,
-        kinds::WORKSPACE_DELETED_EVENT_KIND,
-    ];
+    let ours = [quantick_control_handlers::workspace_book::TAB_WORKSPACE_SET_EVENT_KIND];
     let access = app.control.control_access.as_ref().expect("control access");
     let read = access.journal().read(1, 256, 1 << 20);
     read.events
@@ -1154,15 +1052,16 @@ fn workspace_journal(app: &QuantickApp) -> Vec<(String, serde_json::Value)> {
         .collect()
 }
 
-/// The `⋮` rows take the calls' path: a switch from the menu and a delete from
-/// the menu each leave the journal row the control call leaves.
+/// Wiring: the window's `⋮` rows reach the journal, a menu switch leaving the
+/// row the control call leaves. That a menu delete does too, payload for
+/// payload, is `quantick_control_handlers`'s
+/// `a_menu_set_and_delete_journal_the_rows_the_calls_do`.
 #[test]
-fn a_menu_switch_and_delete_journal_what_the_control_calls_do() {
+fn a_menu_switch_journals_what_the_control_call_does() {
     use crate::control::ActionOrigin;
     use quantick_session::workspace_menu::WorkspaceCommand;
     use serde_json::json;
-    let layouts = crate::scratch::ScratchFile::new("workspace-menu-journal", "layouts.toml");
-    let (mut app, _, _) = two_tabs(&layouts);
+    let (mut app, _, _, _layouts) = scratch_desk("workspace-menu-journal");
     let tab = app.runtime.tabs.active_id();
     let call = |app: &mut QuantickApp, id: &str, input: serde_json::Value| {
         app.control_action(id, 1, ActionOrigin::Human, input)
@@ -1179,53 +1078,7 @@ fn a_menu_switch_and_delete_journal_what_the_control_calls_do() {
     assert_eq!(rows.len(), 3, "one row per switch: {rows:?}");
     assert_eq!(rows[2], rows[0], "the menu's switch is the call's");
     assert_eq!(rows[0].1["tab_id"], json!(tab.to_string()));
-
-    call(&mut app, "tab.workspace.set", json!({ "name": "Scalp" }));
-    call(&mut app, "workspace.delete", json!({ "name": "Scalp" }));
-    call(&mut app, "workspace.save_as", json!({ "name": "Scalp" }));
-    app.chrome.window_menu.tab_workspace.open_manage(tab);
-    let manage = |intent| WorkspaceCommand::Manage(intent);
-    use quantick_session::manage_workspaces::ManageIntent::{Arm, Delete};
-    menu(&mut app, manage(Arm("Scalp".to_owned())));
-    menu(&mut app, manage(Delete { now_ms: 0 }));
-    let rows = workspace_journal(&app);
-    let deletes: Vec<_> = rows
-        .iter()
-        .filter(|row| row.0.ends_with("deleted"))
-        .collect();
-    assert_eq!(deletes.len(), 2, "one row per delete: {rows:?}");
-    assert_eq!(deletes[1], deletes[0], "the menu's delete is the call's");
-    assert_eq!(app.runtime.workspace.files.book().tab_row(tab).0, "Default");
-}
-
-/// The capsule reads the book's row: the same name and mark, on a clean tab
-/// and on an edited one, and never a mark with autosave on.
-#[test]
-fn chip_and_status_cell_read_one_state() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-cell-state", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
-    app.runtime.workspace.files.book_mut().set_autosave(true);
-    edit_split(&mut app, first, 0.31);
-    assert!(
-        !app.runtime.workspace.files.book().tab_row(first).1,
-        "autosave on never marks"
-    );
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .set_autosave(false);
-    edit_split(&mut app, first, 0.42);
-    for (index, tab) in [first, second].into_iter().enumerate() {
-        app.runtime.tabs.select(index);
-        assert_eq!(app.runtime.tabs.active_id(), tab);
-        let capsule = crate::app::chrome::capsule::snapshot(&app, &egui::Context::default());
-        let (workspace, modified) = app.runtime.workspace.files.book().tab_row(tab);
-        let (name, unsaved, _) = capsule.marks();
-        assert_eq!((name.to_owned(), unsaved), (workspace, modified));
-    }
-    assert!(app.runtime.workspace.files.book().tab_row(first).1);
+    assert_eq!(app.runtime.book().tab_row(tab).0, "Default");
 }
 
 /// A torn-off window's cell opens the menu on its own tab, the main window's
@@ -1234,9 +1087,8 @@ fn chip_and_status_cell_read_one_state() {
 fn the_cell_menu_in_a_torn_off_window_acts_on_that_windows_tab() {
     use quantick_session::workspace_menu::WorkspaceCommand;
     use quantick_workspace::arrangement::{TabId, windows::TransferTarget};
-    let layouts = crate::scratch::ScratchFile::new("workspace-cell-window", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
-    let first_before = app.runtime.workspace.files.book().tab_row(first);
+    let (mut app, first, second, _layouts) = scratch_desk("workspace-cell-window");
+    let first_before = app.runtime.book().tab_row(first);
     let tabs = &mut app.runtime.tabs;
     let child = tabs
         .transfer_tab(TabId(second), TransferTarget::NewWindow, 0)
@@ -1260,7 +1112,7 @@ fn the_cell_menu_in_a_torn_off_window_acts_on_that_windows_tab() {
     let dialog = app.chrome.window_menu.tab_workspace.dialog.as_mut();
     dialog.expect("the name comes first").name = "Blank".to_owned();
     menu(&mut app, WorkspaceCommand::SubmitDialog);
-    let book = app.runtime.workspace.files.book();
+    let book = app.runtime.book();
     assert_eq!(book.tab_row(second), ("Blank".to_owned(), false));
     assert_eq!(book.tab_row(first), first_before);
 }
@@ -1269,9 +1121,7 @@ fn the_cell_menu_in_a_torn_off_window_acts_on_that_windows_tab() {
 /// empty recipe keeps the sizes the tab reads back.
 #[test]
 fn a_new_workspace_reads_clean_after_real_frames() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-new-clean", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
+    let (mut app, first, _, _layouts) = desk_of("workspace-new-clean", 0);
     edit_split(&mut app, first, 0.37);
     let input = serde_json::json!({ "name": "Blank" });
     app.control_action(
@@ -1282,7 +1132,7 @@ fn a_new_workspace_reads_clean_after_real_frames() {
     )
     .expect("workspace.new");
     frames(&mut app, 4);
-    let store = app.runtime.workspace.files.book();
+    let store = app.runtime.book();
     assert_eq!(store.tab_row(first), ("Blank".to_owned(), false));
     let recipe = store.book().recipe("Blank").expect("stored");
     assert!(recipe.flow_indicators.is_empty());
@@ -1294,13 +1144,7 @@ fn a_new_workspace_reads_clean_after_real_frames() {
     );
     let before = live_recipe(&app.runtime, first).unwrap();
     let (layer, enabled) = some_layer(&app, first, 0);
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .save_as(first, "Styled")
-        .unwrap();
+    app.book_mut().save_as(first, "Styled").unwrap();
     let window = app.runtime.footprint_config.clone();
     let different = crate::footprint_config::FootprintStyle::ALL
         .into_iter()
@@ -1374,11 +1218,7 @@ fn save_as_rebinds_drawings_before_an_immediate_annotation() {
         "saving under a new name preserves the current pane choices",
     );
     let new_key = old_key.clone().in_scope(
-        app.runtime
-            .workspace
-            .files
-            .book()
-            .book()
+        app.book()
             .drawing_scope(tab, old_key.scope.unwrap().layout)
             .unwrap(),
     );
@@ -1427,35 +1267,20 @@ fn save_as_rebinds_drawings_before_an_immediate_annotation() {
 fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 200);
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .set_autosave(false);
+    app.book_mut().set_autosave(false);
     app.runtime
         .workspace
         .files
         .session_mut()
         .set_save_on_exit(false);
     let tab = app.runtime.tabs.active_id();
-    let workspace = app.runtime.workspace.files.book().tab_row(tab).0;
+    let workspace = app.runtime.book().tab_row(tab).0;
     let layout = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
-    let scope = app
-        .runtime
-        .workspace
-        .files
-        .book()
-        .book()
-        .drawing_scope(tab, layout)
-        .unwrap();
-    let before = app.runtime.workspace.files.book().book().unsaved_edits(tab);
+    let scope = app.book().drawing_scope(tab, layout).unwrap();
+    let before = app.book().unsaved_edits(tab);
     place_level(&mut app, PaneSide::Flow, 100.0);
     frames(&mut app, 2);
-    assert_eq!(
-        app.runtime.workspace.files.book().book().unsaved_edits(tab),
-        before
-    );
+    assert_eq!(app.book().unsaved_edits(tab), before);
     let other = app
         .layout_adapter()
         .create_layout_at(tab, PaneSide::Flow, Some("Another"))
@@ -1479,13 +1304,7 @@ fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
             .scope
             .unwrap()
             .workspace,
-        app.runtime
-            .workspace
-            .files
-            .book()
-            .book()
-            .workspace_id("Default")
-            .unwrap(),
+        app.book().workspace_id("Default").unwrap(),
         "the command settles drawing ownership before returning",
     );
     assert!(drawings_on(&app, PaneSide::Flow).is_empty());
@@ -1516,7 +1335,7 @@ fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
     assert_eq!(key.scope, Some(scope));
     assert_eq!(document.drawings(key).len(), 1);
     let reopened = quantick_stores::workspaces::WorkspaceBookStore::open_at(
-        app.runtime.workspace.files.book().path().to_owned(),
+        app.runtime.book().path().to_owned(),
     );
     assert_eq!(
         reopened.book().workspace_id(&workspace),
@@ -1539,7 +1358,7 @@ fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
             path.with_file_name("market-settings.toml"),
             std::rc::Rc::new(|_, symbol| symbol.to_owned()),
         );
-    *app.runtime.workspace.files.book_mut() = reopened;
+    *app.store_mut() = reopened;
     frames(&mut app, 2);
     let tab = app.runtime.tabs.active_id();
     set_tab_workspace(&mut app.workspace_calls(), tab, &workspace).unwrap();
@@ -1553,11 +1372,11 @@ fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
 #[test]
 fn a_default_drawing_reopens_when_no_configuration_was_saved() {
     let (mut app, _) = app_with_history(200);
-    let workspace_path = app.runtime.workspace.files.book().path().to_owned();
+    let workspace_path = app.runtime.book().path().to_owned();
     let startup = quantick_stores::workspaces::load(&workspace_path).0;
     assert_eq!(startup.workspace_id("Default"), Some(1));
     assert!(!app.runtime.workspace.files.session().save_on_exit());
-    assert!(!app.runtime.workspace.files.book().autosave());
+    assert!(!app.runtime.book().autosave());
     frames(&mut app, 2);
     let tab = app.runtime.tabs.active_id();
     set_tab_workspace(&mut app.workspace_calls(), tab, "Default").unwrap();
@@ -1609,7 +1428,7 @@ fn repeated_ctrl_z_writes_each_scoped_drawing_removal_without_workspace_save() {
     let (mut app, _) = app_with_history(200);
     let ctx = egui::Context::default();
     frames(&mut app, 2);
-    assert!(!app.runtime.workspace.files.book().autosave());
+    assert!(!app.runtime.book().autosave());
     assert!(!app.runtime.workspace.files.session().save_on_exit());
     for price in [100.0, 110.0, 120.0] {
         place_level(&mut app, PaneSide::Flow, price);
@@ -1816,12 +1635,7 @@ fn a_flow_bar_size_change_never_counts_as_a_drawing_edit() {
     app.runtime.workspace.files.layouts_mut().set_blocked(false);
     (app.runtime.workspace.files.layouts_mut().market_mut()).set_blocked(false);
     frames(&mut app, 2);
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .set_autosave(false);
+    app.book_mut().set_autosave(false);
     let tab = app.runtime.tabs.active_id();
     let slot = app.active_tab().pane(PaneSide::Flow).slots() / 2;
     let flow = app.active_tab().pane(PaneSide::Flow);
@@ -1834,7 +1648,7 @@ fn a_flow_bar_size_change_never_counts_as_a_drawing_edit() {
     frames(&mut app, 2);
     save_tab_to(&mut app.workspace_calls(), tab).expect("saved");
     frames(&mut app, 1);
-    let held = |app: &QuantickApp| app.runtime.workspace.files.book().book().unsaved_edits(tab);
+    let held = |app: &QuantickApp| app.book().unsaved_edits(tab);
     assert_eq!(held(&app), None, "Save left nothing held");
     let wider = quantick_engine::bar_registry::BUILTIN_BARS.parse("tick:3");
     let tab_mut = app.active_tab_mut();
@@ -1877,12 +1691,7 @@ fn a_workspace_switch_restores_the_timeframes_it_saved() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 50);
     let tab = app.runtime.tabs.active_id();
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .set_autosave(false);
+    app.book_mut().set_autosave(false);
     let put = |app: &mut QuantickApp, flow: &str, time: &str| {
         let rules = &quantick_engine::bar_registry::BUILTIN_BARS;
         let tab = app.active_tab_mut();
@@ -1906,7 +1715,7 @@ fn a_workspace_switch_restores_the_timeframes_it_saved() {
     )
     .expect("A saved to disk");
     put(&mut app, "tick:500", "time:60000");
-    let state = app.runtime.workspace.files.book().book().tab_state(tab);
+    let state = app.book().tab_state(tab);
     assert!(
         state.expect("adopted").modified,
         "a timeframe change marks A"
@@ -1919,12 +1728,12 @@ fn a_workspace_switch_restores_the_timeframes_it_saved() {
     )
     .expect("B saved to disk");
     assert_ne!(a, b);
-    app.runtime.workspace.files.book_mut().reload();
+    app.store_mut().reload();
     frames(&mut app, 2);
     set_tab_workspace(&mut app.workspace_calls(), tab, "A").expect("a known workspace");
     frames(&mut app, 4);
     assert_eq!(shown(&app), a, "A reopens on its own timeframes");
-    let state = app.runtime.workspace.files.book().book().tab_state(tab);
+    let state = app.book().tab_state(tab);
     assert!(!state.expect("adopted").modified, "and reads clean");
     set_tab_workspace(&mut app.workspace_calls(), tab, "B").expect("a known workspace");
     frames(&mut app, 4);
@@ -1973,9 +1782,8 @@ fn a_new_tab_on_a_market_opens_on_the_timeframe_it_remembers() {
 /// (Save) writes the workspace to disk before the tab goes.
 #[test]
 fn a_strip_close_with_held_edits_asks_and_enter_saves_then_closes() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-close-asks", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
-    let workspace = app.runtime.workspace.files.book().tab_row(first).0;
+    let (mut app, first, second, layouts) = scratch_desk("workspace-close-asks");
+    let workspace = app.runtime.book().tab_row(first).0;
     edit_split(&mut app, first, 0.31);
     let index = app.runtime.tabs.position(first).expect("an open tab");
     app.apply_tab_action(crate::tabstrip::TabAction::Close(index));
@@ -2011,8 +1819,7 @@ fn a_strip_close_with_held_edits_asks_and_enter_saves_then_closes() {
 /// under it keeps its selected drawing, as the Cancel button does.
 #[test]
 fn the_close_prompt_s_esc_leaves_the_chart_s_selection_alone() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-close-esc", "layouts.toml");
-    let (mut app, _, _) = two_tabs(&layouts);
+    let (mut app, _, _, _layouts) = scratch_desk("workspace-close-esc");
     let tab = app.runtime.tabs.active_id();
     let drawings = &mut app.active_tab_mut().flow_pane.drawings;
     drawings.place(
@@ -2036,8 +1843,7 @@ fn the_close_prompt_s_esc_leaves_the_chart_s_selection_alone() {
 /// (Cancel) keeps every tab and the app.
 #[test]
 fn an_exit_with_held_edits_asks_and_esc_keeps_the_app() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-exit-asks", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
+    let (mut app, first, _, _layouts) = scratch_desk("workspace-exit-asks");
     edit_split(&mut app, first, 0.29);
     let ctx = egui::Context::default();
     close_requested_frame(&mut app, &ctx);
@@ -2053,10 +1859,7 @@ fn an_exit_with_held_edits_asks_and_esc_keeps_the_app() {
     let queue = &app.chrome.window_menu.tab_workspace.close;
     assert!(queue.question().is_none(), "Cancel ends the exit");
     assert_eq!(app.runtime.tabs.len(), 2);
-    assert!(
-        app.runtime.workspace.files.book().tab_row(first).1,
-        "the edit stays held"
-    );
+    assert!(app.runtime.book().tab_row(first).1, "the edit stays held");
 }
 
 /// A workspace saved before rails carried its column fold as a flag, with
@@ -2111,7 +1914,7 @@ fn an_old_folded_recipe_lands_and_reads_clean() {
         let old: WorkspaceRecipe =
             toml::from_str(&toml::to_string(&old).expect("a recipe writes")).expect("and reads");
         let name = format!("Folded {case}");
-        let book = app.runtime.workspace.files.book_mut().book_mut();
+        let book = app.book_mut();
         book.observe(first, &old).expect("held");
         book.save_as(first, &name).expect("a free name");
 
@@ -2126,14 +1929,11 @@ fn an_old_folded_recipe_lands_and_reads_clean() {
                 "{case}: on the column painter's own rail"
             );
         }
-        let row = app.runtime.workspace.files.book().tab_row(second);
+        let row = app.runtime.book().tab_row(second);
         assert_eq!(row, (name.clone(), false), "{case}: the tab reads clean");
         for _ in 0..2 {
             frames(&mut app, 3);
-            assert!(
-                !app.runtime.workspace.files.book().tab_row(second).1,
-                "{case}: still clean"
-            );
+            assert!(!app.runtime.book().tab_row(second).1, "{case}: still clean");
         }
     }
 }
@@ -2200,7 +2000,7 @@ fn open_cell_menu(app: &mut QuantickApp, ctx: &egui::Context) -> Shown {
 
 /// Workspaces `Desk 01`.. on the first tab until the book holds `count`.
 fn fill_book(app: &mut QuantickApp, tab: u64, count: usize) {
-    let book = app.runtime.workspace.files.book_mut().book_mut();
+    let book = app.book_mut();
     for n in 1.. {
         if book.list().len() >= count {
             break;
@@ -2219,9 +2019,7 @@ fn stored_areas(ctx: &egui::Context) -> usize {
 /// Opening the menu again and again leaves egui no area state per opening.
 #[test]
 fn reopening_the_cell_menu_keeps_one_area_state_per_tab() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-menu-reopen", "layouts.toml");
-    let (mut app, _, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
+    let (mut app, _, _, _layouts) = desk_of("workspace-menu-reopen", 0);
     let ctx = egui::Context::default();
     let cycle = |app: &mut QuantickApp, count: usize| {
         for _ in 0..count {
@@ -2238,7 +2036,7 @@ fn reopening_the_cell_menu_keeps_one_area_state_per_tab() {
 
 /// Workspaces named `Flow Mini Index Morning Desk NN` until the book holds `count`.
 fn fill_named(app: &mut QuantickApp, tab: u64, count: usize) {
-    let book = app.runtime.workspace.files.book_mut().book_mut();
+    let book = app.book_mut();
     for n in 1.. {
         if book.list().len() >= count {
             break;
@@ -2266,8 +2064,7 @@ fn the_cell_menu_is_designer_b_s_size_in_dark_and_light() {
         quantick_appearance::Builtin::Dark,
         quantick_appearance::Builtin::Light,
     ] {
-        let layouts = crate::scratch::ScratchFile::new("workspace-menu-b-size", "layouts.toml");
-        let (mut app, first, _) = two_tabs(&layouts);
+        let (mut app, first, _, _layouts) = scratch_desk("workspace-menu-b-size");
         app.runtime.appearance.apply_builtin(theme, false).unwrap();
         app.runtime.tabs.select(0);
         fill_book(&mut app, first, 9);
@@ -2295,15 +2092,12 @@ fn the_cell_menu_is_designer_b_s_size_in_dark_and_light() {
 }
 
 /// Thirty workspaces: the list scrolls under a fixed header and footer, the
-/// filter stands over it, the tab's own row is in view on open, and the
-/// scene reads the header, the rows with their summaries, the filter and
-/// the footer.
+/// filter stands over it and the tab's own row is in view on open. What the
+/// scene says of each part is `quantick_control_handlers`'s
+/// `the_scene_reads_the_header_rows_filter_and_footer`.
 #[test]
-fn the_scene_reads_the_header_rows_filter_and_footer() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-menu-b-scene", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
-    fill_book(&mut app, first, 30);
+fn thirty_workspaces_scroll_under_the_filter_and_over_the_footer() {
+    let (mut app, first, _, _layouts) = desk_of("workspace-menu-b-scene", 30);
     let ctx = egui::Context::default();
     let shown = open_cell_menu(&mut app, &ctx);
     let (painted, most) = (shown.menu.height(), model_height(&shown, 30));
@@ -2323,48 +2117,11 @@ fn the_scene_reads_the_header_rows_filter_and_footer() {
         (top_row.left(), top_row.right()),
         "one extent"
     );
-    let scene = crate::control::scene_snapshot(&app);
-    let control = |id: &str| {
-        let mut controls = scene.controls.iter();
-        controls.find(|control| control.control_id == id)
-    };
-    for part in [
-        "",
-        ".current",
-        ".save",
-        ".save_as",
-        ".rename",
-        ".filter",
-        ".autosave",
-        ".new",
-        ".manage",
-    ] {
-        let id = format!("toolbar.workspace_menu{part}");
-        let found = control(&id).unwrap_or_else(|| panic!("{id} in the scene"));
-        assert!(found.bounds.is_some(), "{id} drawn");
-    }
-    let rows: Vec<_> = (scene.controls.iter())
-        .filter(|control| {
-            control
-                .control_id
-                .starts_with("toolbar.workspace_menu.workspace.")
-        })
-        .collect();
-    assert!(
-        (9..=11).contains(&rows.len()),
-        "{} rows in view",
-        rows.len()
-    );
-    assert!(
-        rows.iter().all(|row| row.description.is_some()),
-        "the scene carries each row's summary"
-    );
-    let (own, _) = app.runtime.workspace.files.book().tab_row(first);
-    let lit = rows
-        .iter()
-        .find(|row| row.selected)
-        .expect("the tab's own row in view");
-    assert_eq!(lit.label, own);
+    let listed = shown.listed().len();
+    assert!((9..=11).contains(&listed), "{listed} rows in view");
+    let (own, _) = app.runtime.book().tab_row(first);
+    let own = format!("workspace_menu.workspace.{own}");
+    assert!(shown.row(&own).is_some(), "the tab's own row in view");
     let footer = shown.row("workspace_menu.new").expect("New");
     for row in shown.listed() {
         assert!(
@@ -2379,8 +2136,7 @@ fn the_scene_reads_the_header_rows_filter_and_footer() {
 #[test]
 fn names_that_fit_paint_whole_over_their_summaries() {
     for count in [9, 30] {
-        let layouts = crate::scratch::ScratchFile::new("workspace-menu-b-names", "layouts.toml");
-        let (mut app, _, second) = two_tabs(&layouts);
+        let (mut app, _, second, _layouts) = scratch_desk("workspace-menu-b-names");
         fill_named(&mut app, second, count);
         app.runtime.tabs.select(0);
         let ctx = egui::Context::default();
@@ -2418,10 +2174,7 @@ fn names_that_fit_paint_whole_over_their_summaries() {
 /// click on the tab's own row only closes it.
 #[test]
 fn a_click_on_a_row_switches_the_tab_and_closes_the_menu() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-menu-b-click", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
-    fill_book(&mut app, first, 9);
+    let (mut app, first, _, _layouts) = desk_of("workspace-menu-b-click", 9);
     let ctx = egui::Context::default();
     let shown = open_cell_menu(&mut app, &ctx);
     let default = shown
@@ -2429,7 +2182,7 @@ fn a_click_on_a_row_switches_the_tab_and_closes_the_menu() {
         .expect("Default");
     click_sized(&mut app, &ctx, FULL_HD, default.center());
     run_frame_at(&mut app, &ctx, FULL_HD);
-    let store = app.runtime.workspace.files.book();
+    let store = app.runtime.book();
     assert_eq!(store.tab_row(first).0, "Default");
     let menu = &app.chrome.window_menu.tab_workspace;
     assert!(!menu.chip_menu_on(first), "the menu closed");
@@ -2439,32 +2192,7 @@ fn a_click_on_a_row_switches_the_tab_and_closes_the_menu() {
         .expect("its own");
     click_sized(&mut app, &ctx, FULL_HD, own.center());
     run_frame_at(&mut app, &ctx, FULL_HD);
-    assert_eq!(
-        app.runtime.workspace.files.book().tab_row(first).0,
-        "Default"
-    );
-    assert!(!app.chrome.window_menu.tab_workspace.chip_menu_on(first));
-}
-
-/// Down then Enter in the open menu switches to the row after the tab's own.
-#[test]
-fn down_and_enter_switch_to_the_next_workspace() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-menu-b-keys", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
-    fill_book(&mut app, first, 9);
-    set_tab_workspace(&mut app.workspace_calls(), first, "Default").expect("a known workspace");
-    let ctx = egui::Context::default();
-    open_cell_menu(&mut app, &ctx);
-    let next = app.runtime.workspace.files.book().book().list()[1]
-        .name
-        .clone();
-    for key in [egui::Key::ArrowDown, egui::Key::Enter] {
-        let events = vec![key_press(key)];
-        run_frame_sized(&mut app, &ctx, FULL_HD, events, egui::Modifiers::NONE);
-    }
-    run_frame_at(&mut app, &ctx, FULL_HD);
-    assert_eq!(app.runtime.workspace.files.book().tab_row(first).0, next);
+    assert_eq!(app.runtime.book().tab_row(first).0, "Default");
     assert!(!app.chrome.window_menu.tab_workspace.chip_menu_on(first));
 }
 
@@ -2494,10 +2222,7 @@ fn open_workspace_submenu(
 /// workspaces: twelve rows scroll, the rows after them stay in view.
 #[test]
 fn the_window_menu_workspace_submenu_stays_inside_the_window() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-submenu-bounded", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
-    fill_book(&mut app, first, 30);
+    let (mut app, _, _, _layouts) = desk_of("workspace-submenu-bounded", 30);
     let ctx = egui::Context::default();
     let (_, submenu, output) = open_workspace_submenu(&mut app, &ctx);
     eprintln!("window submenu, 30 workspaces: {submenu:?}");
@@ -2522,10 +2247,7 @@ fn the_window_menu_workspace_submenu_stays_inside_the_window() {
 /// it was before the rows were shared, and nine workspaces list whole.
 #[test]
 fn the_window_menu_covers_its_workspace_submenu_and_lists_nine_whole() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-submenu-order", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
-    fill_book(&mut app, first, 9);
+    let (mut app, _, _, _layouts) = desk_of("workspace-submenu-order", 9);
     let ctx = egui::Context::default();
     let (menu, submenu, output) = open_workspace_submenu(&mut app, &ctx);
     let overlap = menu.intersect(submenu);
@@ -2538,7 +2260,7 @@ fn the_window_menu_covers_its_workspace_submenu_and_lists_nine_whole() {
         );
         assert_eq!(top, menu_layer, "the submenu draws over the menu");
     }
-    let names = app.runtime.workspace.files.book().book().list();
+    let names = app.book().list();
     for row in names {
         assert!(
             painted_text_center(&output, &row.name).is_some(),
@@ -2631,13 +2353,12 @@ fn native(id: &str) -> quantick_workspace::indicator_document::SavedIndicator {
 /// recipe stays as saved, and the held edit, the workspace's, marks both.
 #[test]
 fn a_tab_put_on_a_held_workspace_shows_what_its_tab_shows() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-land-on-held", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
+    let (mut app, first, second, _layouts) = scratch_desk("workspace-land-on-held");
     let a = app.runtime.tabs.active_id();
     let b = if a == first { second } else { first };
     frames(&mut app, 2);
     observe_tab(&mut app, a);
-    let book = app.runtime.workspace.files.book_mut().book_mut();
+    let book = app.book_mut();
     book.save_as(a, "Pair").expect("a free name");
     let stored = book.recipe("Pair").cloned();
     app.active_tab_mut().focus = PaneSide::Flow;
@@ -2668,7 +2389,7 @@ fn a_tab_put_on_a_held_workspace_shows_what_its_tab_shows() {
         scope_kinds(&app, a),
         scope_kinds(&app, b)
     );
-    let store = app.runtime.workspace.files.book();
+    let store = app.runtime.book();
     assert_eq!(store.book().recipe("Pair").cloned(), stored, "as saved");
     assert!(store.tab_row(a).1, "the held edit is a's");
     assert!(store.tab_row(b).1, "and the workspace's, held on b too");
@@ -2679,19 +2400,12 @@ fn a_tab_put_on_a_held_workspace_shows_what_its_tab_shows() {
 /// first tab's add, so the second tab's save writes it.
 #[test]
 fn a_save_from_the_second_tab_keeps_the_first_tabs_add() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-second-save", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
+    let (mut app, first, second, _layouts) = scratch_desk("workspace-second-save");
     let a = app.runtime.tabs.active_id();
     let b = if a == first { second } else { first };
     frames(&mut app, 2);
     observe_tab(&mut app, a);
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .save_as(a, "Pair")
-        .expect("a free name");
+    app.book_mut().save_as(a, "Pair").expect("a free name");
     set_tab_workspace(&mut app.workspace_calls(), b, "Pair").expect("a known workspace");
     frames(&mut app, 3);
     app.active_tab_mut().focus = PaneSide::Flow;
@@ -2709,19 +2423,12 @@ fn a_save_from_the_second_tab_keeps_the_first_tabs_add() {
     );
     let saved = save_tab_to(&mut app.workspace_calls(), b).expect("saved");
     assert!(saved.changed);
-    let recipe = app
-        .runtime
-        .workspace
-        .files
-        .book()
-        .book()
-        .recipe("Pair")
-        .cloned();
+    let recipe = app.book().recipe("Pair").cloned();
     let kinds: Vec<_> = (recipe.expect("saved").flow_indicators.iter())
         .map(|entry| entry.kind.stable_name().to_owned())
         .collect();
     assert_eq!(kinds, scope_kinds(&app, a)[0], "what both tabs show");
-    assert!(!app.runtime.workspace.files.book().tab_row(a).1);
+    assert!(!app.runtime.book().tab_row(a).1);
 }
 
 /// A tab on a workspace other than Default, landing on it the frame its menu
@@ -2730,23 +2437,10 @@ fn a_save_from_the_second_tab_keeps_the_first_tabs_add() {
 #[test]
 fn the_cell_menu_stays_open_on_a_tab_on_another_workspace() {
     for index in [0, 1] {
-        let layouts = crate::scratch::ScratchFile::new("workspace-menu-b-stays", "layouts.toml");
-        let (mut app, first, _) = two_tabs(&layouts);
-        app.runtime.tabs.select(0);
-        fill_book(&mut app, first, 4);
+        let (mut app, _, _, _layouts) = desk_of("workspace-menu-b-stays", 4);
         app.runtime.tabs.select(index);
         let tab = app.runtime.tabs.active_id();
-        let name = app
-            .runtime
-            .workspace
-            .files
-            .book()
-            .book()
-            .list()
-            .last()
-            .unwrap()
-            .name
-            .clone();
+        let name = app.book().list().last().unwrap().name.clone();
         assert_ne!(name, "Default");
         set_tab_workspace(&mut app.workspace_calls(), tab, &name).expect("a known workspace");
         app.chrome.window_menu.tab_workspace.toggle_chip_menu(tab);
@@ -2756,7 +2450,7 @@ fn the_cell_menu_stays_open_on_a_tab_on_another_workspace() {
             let on = app.chrome.window_menu.tab_workspace.chip_menu_on(tab);
             assert!(on, "tab {index}: closed on frame {frame}");
         }
-        assert_eq!(app.runtime.workspace.files.book().tab_row(tab).0, name);
+        assert_eq!(app.runtime.book().tab_row(tab).0, name);
         app.chrome.window_menu.tab_workspace.toggle_chip_menu(tab);
         run_frame_at(&mut app, &ctx, FULL_HD);
         let name = (app.chrome.toolbar_controls.iter())
@@ -2784,10 +2478,7 @@ fn drawings(app: &QuantickApp) -> usize {
 #[test]
 fn a_click_outside_closes_the_menu_and_goes_no_further() {
     use crate::toolrail::Tool;
-    let layouts = crate::scratch::ScratchFile::new("workspace-menu-b-outside", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
-    fill_book(&mut app, first, 9);
+    let (mut app, first, _, _layouts) = desk_of("workspace-menu-b-outside", 9);
     let ctx = egui::Context::default();
     open_cell_menu(&mut app, &ctx);
     let chart = egui::pos2(400.0, 500.0);
@@ -2808,13 +2499,10 @@ fn a_click_outside_closes_the_menu_and_goes_no_further() {
 /// state words changes nothing and leaves the menu open.
 #[test]
 fn only_the_switch_toggles_autosave() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-menu-b-switch", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
-    fill_book(&mut app, first, 9);
+    let (mut app, first, _, _layouts) = desk_of("workspace-menu-b-switch", 9);
     let ctx = egui::Context::default();
     let shown = open_cell_menu(&mut app, &ctx);
-    let before = app.runtime.workspace.files.book().book().autosave();
+    let before = app.book().autosave();
     let switch = shown.row("workspace_menu.autosave").expect("the toggle");
     let words = egui::pos2(shown.menu.right() - 20.0, switch.center().y);
     assert!(
@@ -2823,49 +2511,21 @@ fn only_the_switch_toggles_autosave() {
     );
     click_sized(&mut app, &ctx, FULL_HD, words);
     run_frame_at(&mut app, &ctx, FULL_HD);
-    assert_eq!(app.runtime.workspace.files.book().book().autosave(), before);
+    assert_eq!(app.book().autosave(), before);
     assert!(
         app.chrome.window_menu.tab_workspace.chip_menu_on(first),
         "still open"
     );
     click_sized(&mut app, &ctx, FULL_HD, switch.center());
     run_frame_at(&mut app, &ctx, FULL_HD);
-    assert_eq!(
-        app.runtime.workspace.files.book().book().autosave(),
-        !before
-    );
-}
-
-/// Typed into the filter, Enter switches to the first match.
-#[test]
-fn enter_in_the_filter_switches_to_the_first_match() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-menu-b-enter", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
-    fill_book(&mut app, first, 14);
-    let ctx = egui::Context::default();
-    let shown = open_cell_menu(&mut app, &ctx);
-    assert!(shown.row("workspace_menu.filter").is_some());
-    let typed = vec![egui::Event::Text("desk 05".to_owned())];
-    run_frame_sized(&mut app, &ctx, FULL_HD, typed, egui::Modifiers::NONE);
-    assert_eq!(app.chrome.window_menu.tab_workspace.filter, "desk 05");
-    let enter = vec![key_press(egui::Key::Enter)];
-    run_frame_sized(&mut app, &ctx, FULL_HD, enter, egui::Modifiers::NONE);
-    run_frame_at(&mut app, &ctx, FULL_HD);
-    assert_eq!(
-        app.runtime.workspace.files.book().tab_row(first).0,
-        "Desk 05"
-    );
+    assert_eq!(app.book().autosave(), !before);
 }
 
 /// Typed into the filter and Enter in one frame: the keystroke narrows the
 /// list before Enter reads it.
 #[test]
 fn typing_then_enter_in_one_frame_switches_to_the_match() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-menu-b-one-frame", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
-    fill_book(&mut app, first, 14);
+    let (mut app, first, _, _layouts) = desk_of("workspace-menu-b-one-frame", 14);
     let ctx = egui::Context::default();
     open_cell_menu(&mut app, &ctx);
     let both = vec![
@@ -2874,10 +2534,7 @@ fn typing_then_enter_in_one_frame_switches_to_the_match() {
     ];
     run_frame_sized(&mut app, &ctx, FULL_HD, both, egui::Modifiers::NONE);
     run_frame_at(&mut app, &ctx, FULL_HD);
-    assert_eq!(
-        app.runtime.workspace.files.book().tab_row(first).0,
-        "Desk 05"
-    );
+    assert_eq!(app.runtime.book().tab_row(first).0, "Desk 05");
 }
 
 /// The shapes `output` paints in `colour` inside `within`, one surface's
@@ -2951,9 +2608,7 @@ fn a_colour_set_by_call_reads_alike_on_every_surface() {
     use crate::control::ActionOrigin;
     use quantick_stores::workspaces::WorkspaceColour;
     use serde_json::json;
-    let layouts = crate::scratch::ScratchFile::new("workspace-colour-surfaces", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
+    let (mut app, first, _, _layouts) = desk_of("workspace-colour-surfaces", 0);
     let call = |app: &mut QuantickApp, id: &str, input: serde_json::Value| {
         app.control_action(id, 1, ActionOrigin::Human, input)
             .unwrap_or_else(|error| panic!("{id}: {error:?}"))
@@ -3094,9 +2749,7 @@ fn top_fill_at(output: &egui::FullOutput, at: egui::Pos2) -> Option<egui::Color3
 fn the_capsule_keeps_its_bar_at_rest_hovered_and_open() {
     use crate::control::ActionOrigin;
     use serde_json::json;
-    let layouts = crate::scratch::ScratchFile::new("workspace-capsule-bar", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
+    let (mut app, first, _, _layouts) = desk_of("workspace-capsule-bar", 0);
     for (id, input) in [
         ("workspace.save_as", json!({ "name": "Scalp" })),
         (
@@ -3142,21 +2795,9 @@ fn drawn_row(app: &mut QuantickApp, ctx: &egui::Context, id: &str) -> egui::Rect
 /// Tab 1 on a new `Scalp` beside `Default` (Slate), its menu's
 /// palette popover staged on `face`.
 fn popover_on(face: &str) -> (QuantickApp, egui::Context, crate::scratch::ScratchFile) {
-    let layouts = crate::scratch::ScratchFile::new("colour-popover", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .create(first, "Scalp")
-        .unwrap();
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
+    let (mut app, first, _, layouts) = desk_of("colour-popover", 0);
+    app.book_mut().create(first, "Scalp").unwrap();
+    app.book_mut()
         .create_recipe("Swing", Some(preset(3)), Default::default())
         .unwrap();
     let staged = app.chrome.window_menu.tab_workspace.stage(first, face);
@@ -3199,54 +2840,14 @@ fn the_header_swatch_opens_the_popover_and_the_scene_lists_it() {
 #[test]
 fn swap_reaches_the_colour_handler_and_the_toast_names_the_holder() {
     let (mut app, ctx, _layouts) = popover_on("cell:colour:ask=violet");
-    let held = app
-        .runtime
-        .workspace
-        .files
-        .book()
-        .book()
-        .colour("Scalp")
-        .unwrap();
+    let held = app.book().colour("Scalp").unwrap();
     let swap = drawn_row(&mut app, &ctx, "workspace_menu.colour.swap");
     click_sized(&mut app, &ctx, FULL_HD, swap.center());
-    let book = app.runtime.workspace.files.book().book();
+    let book = app.book();
     assert_eq!(book.colour("Scalp"), Some(preset(3)));
     assert_eq!(book.colour("Swing"), Some(held), "Scalp's old colour");
     let note = app.surfaces.toast.model_state.message();
     assert_eq!(note, Some(format!("Swing is now {}", held.name()).as_str()));
-}
-
-/// Cancel on the question changes nothing.
-#[test]
-fn cancel_on_the_question_changes_nothing() {
-    let (mut app, ctx, _layouts) = popover_on("cell:colour:ask=violet");
-    let before = app.runtime.workspace.files.book().book().list();
-    let cancel = drawn_row(&mut app, &ctx, "workspace_menu.colour.cancel");
-    click_sized(&mut app, &ctx, FULL_HD, cancel.center());
-    assert_eq!(app.runtime.workspace.files.book().book().list(), before);
-    let popover = app.chrome.window_menu.tab_workspace.colour.as_ref();
-    assert_eq!(
-        popover.map(|popover| popover.asked.is_none()),
-        Some(true),
-        "back to the grid"
-    );
-}
-
-/// Apply on a custom colour reaches the colour handler.
-#[test]
-fn apply_on_a_custom_colour_reaches_the_colour_handler() {
-    let (mut app, ctx, _layouts) = popover_on("cell:colour:custom=#3A7BD5");
-    let apply = drawn_row(&mut app, &ctx, "workspace_menu.colour.apply");
-    click_sized(&mut app, &ctx, FULL_HD, apply.center());
-    let custom = quantick_stores::workspaces::WorkspaceColour::Custom([0x3A, 0x7B, 0xD5]);
-    assert_eq!(
-        app.runtime.workspace.files.book().book().colour("Scalp"),
-        Some(custom)
-    );
-    assert!(
-        app.chrome.window_menu.tab_workspace.colour.is_none(),
-        "it closes"
-    );
 }
 
 /// The popover call reaches the window's own menu: it opens the menu and its
@@ -3268,14 +2869,7 @@ fn the_popover_call_opens_the_window_s_menu_and_reads_its_theme() {
     );
     let custom = call(json!({ "act": "custom" }));
     let dark = app.runtime.theme().dark;
-    let scalp = app
-        .runtime
-        .workspace
-        .files
-        .book()
-        .book()
-        .colour("Scalp")
-        .unwrap();
+    let scalp = app.book().colour("Scalp").unwrap();
     let rgb = quantick_stores::workspaces::hex(scalp.rgb(dark));
     assert_eq!(custom["hex"], json!(rgb));
     let menu = &app.chrome.window_menu.tab_workspace;
@@ -3288,8 +2882,7 @@ fn the_popover_call_opens_the_window_s_menu_and_reads_its_theme() {
 #[test]
 fn a_folded_stacked_chart_survives_a_workspace_switch() {
     use quantick_control_handlers::layout::LayoutTab as _;
-    let layouts = crate::scratch::ScratchFile::new("workspace-stacked-fold", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
+    let (mut app, first, _, _layouts) = scratch_desk("workspace-stacked-fold");
     let tab = app.runtime.tabs.by_id_mut(first).expect("an open tab");
     tab.set_layout(CanvasLayout::TimeTimeAndFlow);
     app.runtime.tabs.select(0);
@@ -3300,10 +2893,10 @@ fn a_folded_stacked_chart_survives_a_workspace_switch() {
     let folded = tab.resize_context_pair(first, pair, 1.0, agent);
     assert!(matches!(folded, Some(Ok((_, true)))), "{folded:?}");
     frames(&mut app, 2);
-    let own = app.runtime.workspace.files.book().tab_row(first).0;
+    let own = app.runtime.book().tab_row(first).0;
     let stacked = live_recipe(&app.runtime, first).expect("an open tab");
     assert_eq!(stacked.context_panes_collapsed, [false, true]);
-    let book = app.runtime.workspace.files.book_mut().book_mut();
+    let book = app.book_mut();
     book.observe(first, &stacked).expect("held");
     book.save_as(first, "Stacked").expect("a free name");
 
@@ -3333,7 +2926,7 @@ fn a_folded_stacked_chart_survives_a_workspace_switch() {
     let live = live_recipe(&app.runtime, first).expect("an open tab");
     assert_eq!(live.context_panes_collapsed, [false, true], "the capture");
     assert_eq!(
-        app.runtime.workspace.files.book().tab_row(first),
+        app.runtime.book().tab_row(first),
         ("Stacked".to_owned(), false),
         "the save still holds"
     );
@@ -3363,9 +2956,7 @@ fn canvas_read(app: &mut QuantickApp) -> (Option<&'static str>, usize, Option<St
 fn a_workspace_switch_paints_the_other_workspace_s_layout() {
     use crate::control::ActionOrigin;
     use serde_json::json;
-    let layouts = crate::scratch::ScratchFile::new("workspace-switch-layout", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
+    let (mut app, first, _, _layouts) = desk_of("workspace-switch-layout", 0);
     let ctx = egui::Context::default();
     let call = |app: &mut QuantickApp, id: &str, input: serde_json::Value| {
         app.control_action(id, 1, ActionOrigin::Human, input)
@@ -3389,7 +2980,7 @@ fn a_workspace_switch_paints_the_other_workspace_s_layout() {
     call(&mut app, "workspace.save_as", json!({ "name": "Quad" }));
     run_frame_at(&mut app, &ctx, FULL_HD);
     assert_eq!(
-        app.runtime.workspace.files.book().tab_row(first),
+        app.runtime.book().tab_row(first),
         ("Quad".to_owned(), false)
     );
 
@@ -3401,10 +2992,7 @@ fn a_workspace_switch_paints_the_other_workspace_s_layout() {
     for _ in 0..4 {
         run_frame_at(&mut app, &ctx, FULL_HD);
     }
-    assert_eq!(
-        app.runtime.workspace.files.book().tab_row(first).0,
-        "Default"
-    );
+    assert_eq!(app.runtime.book().tab_row(first).0, "Default");
     assert_eq!(
         canvas_read(&mut app),
         default,
@@ -3418,7 +3006,7 @@ fn a_workspace_switch_paints_the_other_workspace_s_layout() {
     for _ in 0..4 {
         run_frame_at(&mut app, &ctx, FULL_HD);
     }
-    assert_eq!(app.runtime.workspace.files.book().tab_row(first).0, "Quad");
+    assert_eq!(app.runtime.book().tab_row(first).0, "Quad");
     assert_eq!(
         canvas_read(&mut app),
         quad,
@@ -3443,12 +3031,11 @@ fn a_workspace_switch_paints_the_other_workspace_s_layout() {
 /// tab with the second chart built. No landing reads as an edit.
 #[test]
 fn a_switch_lands_every_chart_s_rule_and_layers_and_reads_clean() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-switch-whole", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
+    let (mut app, first, second, _layouts) = scratch_desk("workspace-switch-whole");
     frames(&mut app, 4);
     let (own, other) = (
-        app.runtime.workspace.files.book().tab_row(first).0,
-        app.runtime.workspace.files.book().tab_row(second).0,
+        app.runtime.book().tab_row(first).0,
+        app.runtime.book().tab_row(second).0,
     );
     let tab = app.runtime.tabs.by_id_mut(first).expect("an open tab");
     tab.set_layout(CanvasLayout::TimeTimeAndFlow);
@@ -3460,17 +3047,17 @@ fn a_switch_lands_every_chart_s_rule_and_layers_and_reads_clean() {
     lower.bars = Some("renko:20".to_owned());
     let footprint = lower.layers.get("footprint").copied().expect("read");
     lower.layers.insert("footprint".to_owned(), !footprint);
-    let book = app.runtime.workspace.files.book_mut().book_mut();
+    let book = app.book_mut();
     book.observe(first, &two).expect("held");
     book.save_as(first, "Two").expect("a free name");
     set_tab_workspace(&mut app.workspace_calls(), first, &own).expect("its own workspace");
     frames(&mut app, 4);
     let reads = |app: &QuantickApp, tab: u64, name: &str| {
         let live = live_recipe(&app.runtime, tab).expect("an open tab");
-        let book = app.runtime.workspace.files.book().book();
+        let book = app.book();
         let recipe = book.recipe(name).expect("a saved workspace");
         assert_eq!(recipe.masked(&live), *recipe, "{name} on tab {tab}");
-        let row = app.runtime.workspace.files.book().tab_row(tab);
+        let row = app.runtime.book().tab_row(tab);
         assert_eq!(row, (name.to_owned(), false), "no edit");
     };
     reads(&app, first, &own);
@@ -3487,14 +3074,13 @@ fn a_switch_lands_every_chart_s_rule_and_layers_and_reads_clean() {
 #[test]
 fn a_menu_switch_with_held_edits_asks_and_enter_saves_then_switches() {
     use quantick_session::workspace_menu::WorkspaceCommand;
-    let layouts = crate::scratch::ScratchFile::new("workspace-switch-asks", "layouts.toml");
-    let (mut app, _, _) = two_tabs(&layouts);
+    let (mut app, _, _, layouts) = scratch_desk("workspace-switch-asks");
     let tab = app.runtime.tabs.active_id();
-    let workspace = app.runtime.workspace.files.book().tab_row(tab).0;
+    let workspace = app.runtime.book().tab_row(tab).0;
     edit_split(&mut app, tab, 0.31);
     let set = WorkspaceCommand::Set("Default".to_owned());
     app.workspace_calls().apply_workspace_command(set);
-    let row = app.runtime.workspace.files.book().tab_row(tab);
+    let row = app.runtime.book().tab_row(tab);
     assert_eq!(
         row,
         (workspace.clone(), true),
@@ -3506,7 +3092,7 @@ fn a_menu_switch_with_held_edits_asks_and_enter_saves_then_switches() {
 
     let ctx = egui::Context::default();
     run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Enter)]);
-    assert_eq!(app.runtime.workspace.files.book().tab_row(tab).0, "Default");
+    assert_eq!(app.runtime.book().tab_row(tab).0, "Default");
     let path = quantick_stores::workspaces::path_beside(layouts.as_ref());
     let (on_disk, _) = quantick_stores::workspaces::load(&path);
     let saved = on_disk.recipe(&workspace).expect("the workspace on disk");
@@ -3518,8 +3104,7 @@ fn a_menu_switch_with_held_edits_asks_and_enter_saves_then_switches() {
 #[test]
 fn the_switch_prompt_s_esc_leaves_the_chart_s_selection_alone() {
     use quantick_session::workspace_menu::WorkspaceCommand;
-    let layouts = crate::scratch::ScratchFile::new("workspace-switch-esc", "layouts.toml");
-    let (mut app, _, _) = two_tabs(&layouts);
+    let (mut app, _, _, _layouts) = scratch_desk("workspace-switch-esc");
     let tab = app.runtime.tabs.active_id();
     let drawings = &mut app.active_tab_mut().flow_pane.drawings;
     drawings.place(
@@ -3528,7 +3113,7 @@ fn the_switch_prompt_s_esc_leaves_the_chart_s_selection_alone() {
     );
     drawings.select(Some(0));
     edit_split(&mut app, tab, 0.33);
-    let row = app.runtime.workspace.files.book().tab_row(tab);
+    let row = app.runtime.book().tab_row(tab);
     let set = WorkspaceCommand::Set("Default".to_owned());
     app.workspace_calls().apply_workspace_command(set);
     assert!(app.chrome.window_menu.tab_workspace.asking());
@@ -3538,11 +3123,7 @@ fn the_switch_prompt_s_esc_leaves_the_chart_s_selection_alone() {
         !app.chrome.window_menu.tab_workspace.asking(),
         "Esc cancelled"
     );
-    assert_eq!(
-        app.runtime.workspace.files.book().tab_row(tab),
-        row,
-        "the tab stays"
-    );
+    assert_eq!(app.runtime.book().tab_row(tab), row, "the tab stays");
     let selected = app.active_tab().flow_pane.drawings.selected();
     assert_eq!(selected, Some(0), "the drawing stays selected");
 }

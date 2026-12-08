@@ -396,13 +396,8 @@ fn the_tape_view_call_moves_the_tape_end_and_window_and_reads_them_back() {
     let ctx = egui::Context::default();
     let (mut app, _, _) = split_app(&ctx);
     let before = candles_view(&app);
-    let directory = gateway_test_directory("tape-view-control");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "tape-view-control");
+    let mut client = cockpit_client(&directory);
     let live = read_tape(&mut app, &mut client);
     assert_eq!(live["follows_live"], true);
     assert_eq!(live["retained_from_unix_ms"], RETAINED_FROM);
@@ -823,13 +818,8 @@ fn the_tape_view_window_moves_the_view_and_is_not_filed() {
     let filed = asset_window(&app);
     let window = quantick_orderflow::LaneWindow::Fixed { ms: 3_000 };
     assert_ne!(filed, window);
-    let directory = gateway_test_directory("tape-view-navigation");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "tape-view-navigation");
+    let mut client = cockpit_client(&directory);
     let payload = input(&app, json!({"window": {"kind":"fixed","ms":3_000}}));
     let (response, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, payload);
     assert_eq!(
@@ -1375,14 +1365,9 @@ fn the_tape_fold_is_an_alias_over_the_view_retry_safe_and_read_back() {
     let ctx = egui::Context::default();
     let (mut app, _, _) = split_app(&ctx);
     let share = lane_of(&app).width_share;
-    let directory = gateway_test_directory("tape-fold-control");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "tape-fold-control");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut cockpit = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut cockpit = cockpit_client(&directory);
     assert_eq!(read_fold(&mut app, &mut observer), "open");
 
     let candles = input(&app, json!({"fold": "candles"}));
@@ -1552,14 +1537,9 @@ fn the_tape_view_is_named_retry_safe_refused_without_a_lane_and_read_back() {
     let ctx = egui::Context::default();
     let (mut app, _, _) = split_app(&ctx);
     let share = lane_of(&app).width_share;
-    let directory = gateway_test_directory("tape-view-control");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "tape-view-control");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut cockpit = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut cockpit = cockpit_client(&directory);
     assert_eq!(read_view(&mut app, &mut observer), "beside");
 
     let tape = input(&app, json!({"view": "tape"}));
@@ -1641,13 +1621,8 @@ fn the_tape_window_selector_and_the_filing_call_are_one_setting() {
     let ctx = egui::Context::default();
     let (mut app, _, _) = split_app(&ctx);
     app.layers().maintain(&ctx);
-    let directory = gateway_test_directory("tape-window-selector");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "tape-window-selector");
+    let mut client = cockpit_client(&directory);
     // What a double click on the tape returns to: the window filed as the asset's.
     let setting = |app: &mut QuantickApp| {
         app.active_tab_mut().tape_mut().reset_live_lane_window();
