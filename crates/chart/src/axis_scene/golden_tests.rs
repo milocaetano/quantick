@@ -5,19 +5,11 @@
 use super::*;
 use crate::candle_pixels::crisp_line;
 use crate::price_tag::TimeChip;
+use crate::scene_golden::{FixedMeasure, assert_golden};
 use crate::style::CandlePreset;
 use crate::time_marks::{MarkWeight, TimeMark};
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use rust_decimal::Decimal;
-
-/// Half an em wide per character, one em tall: sizes a test can work out.
-struct FixedMeasure;
-
-impl TextMeasure for FixedMeasure {
-    fn measure(&self, text: &str, _font: FontRole, size: f32) -> [f32; 2] {
-        [text.chars().count() as f32 * size / 2.0, size]
-    }
-}
 
 const CHART: FlowRect = FlowRect {
     left: 0.0,
@@ -51,70 +43,6 @@ fn bar(open: i64, close: i64) -> quantick_engine::Bar {
         sell_volume: Decimal::ZERO,
         trade_count: 1,
     }
-}
-
-fn ink(ink: Ink) -> String {
-    match ink {
-        Ink::Token(token, opacity) => format!("{token:?}*{opacity}"),
-        Ink::Rgba(rgba) => {
-            let [r, g, b, a] = rgba.to_array();
-            format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
-        }
-    }
-}
-
-fn point([x, y]: [f32; 2]) -> String {
-    format!("{x},{y}")
-}
-
-/// One line per prim, every number as written.
-fn describe(prims: &[ScenePrim]) -> Vec<String> {
-    prims
-        .iter()
-        .map(|prim| match prim {
-            ScenePrim::Segment([from, to], line) => format!(
-                "segment {} {} w{} {}",
-                point(*from),
-                point(*to),
-                line.width,
-                ink(line.ink)
-            ),
-            ScenePrim::Dashed(points, line, dash, gap) => format!(
-                "dashed {} w{} {} {dash}/{gap}",
-                points
-                    .iter()
-                    .map(|p| point(*p))
-                    .collect::<Vec<_>>()
-                    .join(" "),
-                line.width,
-                ink(line.ink)
-            ),
-            ScenePrim::Rect([l, t, r, b], radius, fill) => {
-                format!("rect {l},{t} {r},{b} r{radius} {}", ink(*fill))
-            }
-            ScenePrim::Text(run) => format!(
-                "text {:?} {} {:?} {:?}@{} {}",
-                run.text,
-                point(run.at),
-                run.align,
-                run.font,
-                run.size,
-                ink(run.ink)
-            ),
-            other => format!("{other:?}"),
-        })
-        .collect()
-}
-
-#[track_caller]
-fn assert_golden(prims: &[ScenePrim], expected: &[&str]) {
-    let actual = describe(prims);
-    assert_eq!(
-        actual,
-        expected,
-        "golden drifted; the scene is now:\n{}",
-        actual.join("\n")
-    );
 }
 
 fn axis(scale: &PriceScale) -> PriceAxis<'_> {

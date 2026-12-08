@@ -84,7 +84,7 @@ pub use quantick_drawings::gesture::ParkedHand;
 
 // The compass is painted by several of the leaves and by the axes registry,
 // which all reach it as `pane::PointerCompass`.
-use crate::pointer_compass::PointerCompass;
+use quantick_chart::pointer_compass::PointerCompass;
 
 #[cfg(test)]
 mod tests;

@@ -19,6 +19,10 @@ pub struct FontSpec {
     pub size: f32,
 }
 
+/// The bundled fonts have one weight; text painted again this far right
+/// reads bold.
+pub const BOLD_STRIKE_PX: f32 = 0.4;
+
 /// Omitted properties inherit that role's Dark setting independently.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

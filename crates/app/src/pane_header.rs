@@ -201,6 +201,7 @@ pub fn draw_marked(
     let slot = row.slot.as_ref().map(|(text, job)| loading::Slot {
         job: *job,
         text: text.as_str(),
+        glyph: loading::JOB_GLYPH,
     });
     let (chip_with_words, chip_dots) = row
         .chip

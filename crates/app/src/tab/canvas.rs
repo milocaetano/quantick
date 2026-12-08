@@ -475,9 +475,11 @@ impl Tab {
         let rebuilding = self
             .loading
             .is_active(crate::loading::LoadingTask::BarRebuild);
-        let job_slot = job_slot
-            .as_ref()
-            .map(|(text, job)| crate::loading::Slot { job: *job, text });
+        let job_slot = job_slot.as_ref().map(|(text, job)| crate::loading::Slot {
+            job: *job,
+            text,
+            glyph: crate::loading::JOB_GLYPH,
+        });
         // The capsule docks at the right end after the chart draws; the slot stands
         // left of it.
         let capsule_px = quantick_chart::flow_band::docked_reserve_px(CapsuleSide::Time);

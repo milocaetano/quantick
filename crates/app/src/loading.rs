@@ -1,16 +1,19 @@
-//! Paints what [`quantick_chart::connection_state`] decides: the overlay over
-//! empty panes, the header's chip and slot, and the small spinner embedded in
-//! windows. All of it grey; none of it above a menu.
+//! Paints what [`quantick_chart::connection_state`] decides, as the paint
+//! lists [`quantick_chart::loading_scene`] lays out: the overlay over empty
+//! panes, the header's chip and slot, and the small spinner embedded in
+//! windows. This keeps the layer under a menu, the hover, the press and the
+//! motion clock. All of it grey; none of it above a menu.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
-use eframe::egui::{self, text::Fonts};
-use egui_phosphor::regular as icons;
+use eframe::egui;
 use quantick_chart::connection_state::{ATTEMPT_DOT_MS, Dot, DotLook, OverlayWords};
 pub use quantick_chart::loading::{LoadingTask, LoadingTracker};
+pub use quantick_chart::loading_scene::Slot;
+use quantick_chart::loading_scene::{self as scene, ChipLook};
 use quantick_chart::logo_shatter::{LogoRun, symbol_seed};
 
-use crate::theme::BOLD_STRIKE_PX;
+use crate::scene_painter::{self, FontMeasure, flow_rect, premultiplied};
 
 /// `menu > tooltip > loading-slot, overlay > chart`; keep the chart below this
 /// layer, and suppress chip tooltips while a popup is open ([`dot_hover`]).
@@ -19,31 +22,8 @@ const LOADING_ORDER: egui::Order = egui::Order::PanelResizeLine;
 /// The inline spinner's diameter, in pixels.
 const SPINNER_SIZE: f32 = 14.0;
 
-/// The overlay's words start at this share of its height, under the logo.
-const TEXT_AT: f32 = 0.66;
-const TITLE_PT: f32 = 14.0;
-const TITLE_GAP_PX: f32 = 6.0;
-const META_PT: f32 = 11.0;
-const CONTROL_GAP_PX: f32 = 12.0;
-const CONTROL_PT: f32 = 12.0;
-
-/// The chip: 10 pt monospace in a 1 px pill.
-const CHIP_PT: f32 = 10.0;
-const CHIP_HEIGHT_PX: f32 = 18.0;
-const CHIP_PAD_PX: f32 = 7.0;
-const DOT_PX: f32 = 6.0;
-const DOT_WORD_GAP_PX: f32 = 4.0;
-const DOT_GAP_PX: f32 = 8.0;
-const DOT_ONLY_GAP_PX: f32 = 6.0;
-/// The chip's grades of its one ink: the words and a trying dot, a waiting
-/// dot, and the pill's border. An ok dot takes the ink whole.
-const CHIP_WORD_SHARE: f32 = 0.75;
-const CHIP_FAINT_SHARE: f32 = 0.4;
-const CHIP_BORDER_SHARE: f32 = 0.35;
-
-/// The slot: a static glyph and 11 pt words.
-const SLOT_PT: f32 = 11.0;
-const SLOT_ICON_GAP_PX: f32 = 4.0;
+/// The glyph a slot shows while a job runs.
+pub const JOB_GLYPH: &str = egui_phosphor::regular::ARROW_CLOCKWISE;
 
 /// One chip pulse, in seconds; how often it asks for a frame while pulsing.
 const PULSE_PERIOD_S: f64 = 2.4;
@@ -114,24 +94,22 @@ fn decode_alpha(bytes: &[u8]) -> Option<(Vec<u8>, usize)> {
 }
 
 /// The tab's logo run as one mesh, asking for a frame only when it next changes.
-fn logo_mesh(ui: &egui::Ui, rect: egui::Rect, symbol: &str, now: i64, tab: u64) -> egui::Mesh {
-    let palette = crate::theme::get(ui.ctx());
-    let ((alpha, side), ctx, still) = (logo_alpha(), ui.ctx(), reduced_motion());
+fn logo_mesh(
+    ctx: &egui::Context,
+    rect: egui::Rect,
+    symbol: &str,
+    now: i64,
+    tab: u64,
+) -> egui::Mesh {
+    let palette = crate::theme::get(ctx);
+    let ((alpha, side), still) = (logo_alpha(), reduced_motion());
     let (pass, size) = (ctx.cumulative_pass_nr(), rect.size().into());
     let (mesh, next) = ctx.data_mut(|data| {
         let run = data.get_temp_mut_or_default::<LogoRun>(egui::Id::new(("connection_logo", tab)));
         let (poses, next) = run.frame(size, symbol_seed(symbol), (alpha, *side), now, pass, still);
-        let mut mesh = egui::Mesh::default();
-        for pose in poses {
-            let colour = palette.loading_logo[usize::from(pose.grey)].gamma_multiply(pose.alpha);
-            let base = mesh.vertices.len() as u32;
-            for [x, y] in pose.corners() {
-                mesh.colored_vertex(rect.min + egui::vec2(x, y), colour);
-            }
-            mesh.add_triangle(base, base + 1, base + 2);
-            mesh.add_triangle(base, base + 2, base + 3);
-        }
-        (mesh, next)
+        let origin = rect.min.into();
+        let mesh = quantick_chart::logo_shatter::mesh(poses, origin, &palette.loading_logo);
+        (scene_painter::egui_mesh(&mesh, egui::Pos2::ZERO), next)
     });
     if let Some(next) = next {
         ctx.request_repaint_after(LOGO_REPAINT.max(std::time::Duration::from_secs_f64(next)));
@@ -139,89 +117,18 @@ fn logo_mesh(ui: &egui::Ui, rect: egui::Rect, symbol: &str, now: i64, tab: u64) 
     mesh
 }
 
-/// Reserve the walking dots' full width with clear ink so words never shift.
-fn steady(
-    ink: egui::Color32,
-    fonts: &Fonts,
-    text: &str,
-    font: egui::FontId,
-    wrap: f32,
-) -> Arc<egui::Galley> {
-    let dots = text.len() - text.trim_end_matches('.').len();
-    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font.clone(), ink, wrap);
-    let clear = egui::TextFormat::simple(font, egui::Color32::TRANSPARENT);
-    let pad = ".".repeat((3 - dots.min(3)) * usize::from(dots > 0));
-    job.append(&pad, 0.0, clear);
-    fonts.layout_job(job)
-}
-
-/// The overlay's group, measured.
-struct OverlayGroup {
-    title: std::sync::Arc<egui::Galley>,
-    meta: std::sync::Arc<egui::Galley>,
-    /// The control and the rect it answers in.
-    control: Option<(std::sync::Arc<egui::Galley>, egui::Rect)>,
-    top: f32,
-}
-
+/// The overlay laid out in the surface palette this frame.
 fn lay_out_overlay(
     ctx: &egui::Context,
     rect: egui::Rect,
     symbol: &str,
     words: &OverlayWords,
     control: Option<&str>,
-) -> OverlayGroup {
+) -> scene::Overlay {
     let palette = crate::theme::get(ctx);
-    let mut title = egui::text::LayoutJob::default();
-    let font = palette.body_font(TITLE_PT);
-    title.append(
-        words.verb,
-        0.0,
-        egui::TextFormat::simple(font.clone(), palette.loading_title()),
-    );
-    title.append(
-        symbol,
-        4.0,
-        egui::TextFormat::simple(font, palette.loading_meta()),
-    );
-    title.wrap.max_width = rect.width();
-    let mono = palette.mono_font(META_PT);
-    let meta_ink = palette.loading_meta();
-    let (title, meta, control) = ctx.fonts(|fonts| {
-        (
-            fonts.layout_job(title),
-            steady(meta_ink, fonts, &words.meta, mono, rect.width()),
-            control.map(|label| {
-                fonts.layout_no_wrap(
-                    label.to_owned(),
-                    palette.body_font(CONTROL_PT),
-                    egui::Color32::PLACEHOLDER,
-                )
-            }),
-        )
-    });
-    let mut height = title.size().y + TITLE_GAP_PX + meta.size().y;
-    if let Some(control) = &control {
-        height += CONTROL_GAP_PX + control.size().y;
-    }
-    let top = rect.top()
-        + (rect.height() * TEXT_AT)
-            .min(rect.height() - height)
-            .max(0.0);
-    let control = control.map(|galley| {
-        let at = egui::pos2(
-            rect.center().x - galley.size().x / 2.0,
-            top + height - galley.size().y,
-        );
-        let hit = egui::Rect::from_min_size(at, galley.size()).expand2(egui::vec2(6.0, 3.0));
-        (galley, hit)
-    });
-    OverlayGroup {
-        title,
-        meta,
-        control,
-        top,
-    }
+    let measure = FontMeasure(ctx, &palette);
+    let (rect, words) = (flow_rect(rect), (symbol, words));
+    scene::overlay(rect, words, control, &palette.resolved, &measure)
 }
 
 /// A clipped control is omitted; the status bar then offers it instead.
@@ -232,9 +139,7 @@ pub fn reconnect_fits(
     words: &OverlayWords,
     label: &str,
 ) -> bool {
-    lay_out_overlay(ctx, rect, symbol, words, Some(label))
-        .control
-        .is_some_and(|(_, hit)| rect.contains_rect(hit))
+    lay_out_overlay(ctx, rect, symbol, words, Some(label)).control_fits(flow_rect(rect))
 }
 
 /// Paint the words straight on the surface, then the logo, so its flying cells
@@ -247,65 +152,34 @@ pub fn draw_overlay(
     label: &str,
     (now_ms, tab): (i64, u64),
 ) -> (Option<egui::Rect>, bool) {
-    let palette = crate::theme::get(ui.ctx());
+    let ctx = ui.ctx().clone();
+    let palette = crate::theme::get(&ctx);
     let layer = egui::LayerId::new(LOADING_ORDER, egui::Id::new("connection_overlay"));
-    let painter = ui.ctx().layer_painter(layer).with_clip_rect(rect);
-    let fits = words.reconnect && reconnect_fits(ui.ctx(), rect, symbol, words, label);
-    let group = lay_out_overlay(ui.ctx(), rect, symbol, words, fits.then_some(label));
-    let mut y = group.top;
-    let centred = |width: f32| rect.center().x - width / 2.0;
-    let size = group.title.size();
-    painter.galley(
-        egui::pos2(centred(size.x), y),
-        group.title,
-        palette.loading_title(),
-    );
-    y += size.y + TITLE_GAP_PX;
-    let meta_size = group.meta.size();
-    painter.galley(
-        egui::pos2(centred(meta_size.x), y),
-        group.meta,
-        palette.loading_meta(),
-    );
-    let answer = group.control.map(|(control, hit)| {
-        let at = hit.shrink2(egui::vec2(6.0, 3.0)).min;
+    let painter = ctx.layer_painter(layer).with_clip_rect(rect);
+    let fits = words.reconnect && reconnect_fits(&ctx, rect, symbol, words, label);
+    let overlay = lay_out_overlay(&ctx, rect, symbol, words, fits.then_some(label));
+    let answer = overlay.control.as_ref().map(|control| {
+        let hit = egui::Rect::from_min_max(
+            egui::pos2(control.hit.left, control.hit.top),
+            egui::pos2(control.hit.right, control.hit.bottom),
+        );
         let response = ui.interact(hit, ui.id().with("overlay_reconnect"), egui::Sense::click());
-        let lit = response.hovered();
-        let ink = if lit {
-            palette.loading_title()
-        } else {
-            palette.connection_action()
-        };
-        if !palette.resolved.dark {
-            painter.galley(at + egui::vec2(BOLD_STRIKE_PX, 0.0), control.clone(), ink);
+        if response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        painter.galley(at, control, ink);
-        if lit {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        (hit, response.clicked())
+        (hit, response.hovered(), response.clicked())
     });
-    painter.add(logo_mesh(ui, rect, symbol, now_ms, tab));
-    answer.map_or((None, false), |(hit, clicked)| (Some(hit), clicked))
+    let lit = answer.is_some_and(|(_, lit, _)| lit);
+    let prims = overlay.prims(lit, &palette.resolved);
+    scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
+    painter.add(logo_mesh(&ctx, rect, symbol, now_ms, tab));
+    answer.map_or((None, false), |(hit, _, clicked)| (Some(hit), clicked))
 }
 
 /// The width of the chip with its words, and with its dots alone.
 pub fn chip_widths(ui: &egui::Ui, dots: &[Dot; 3]) -> (f32, f32) {
-    let any = egui::Color32::PLACEHOLDER;
-    let words: f32 = dots
-        .iter()
-        .map(|dot| DOT_PX + DOT_WORD_GAP_PX + word_galley(ui, dot.name, any).size().x)
-        .sum();
-    let pad = 2.0 * CHIP_PAD_PX;
-    (
-        pad + words + 2.0 * DOT_GAP_PX,
-        pad + 3.0 * DOT_PX + 2.0 * DOT_ONLY_GAP_PX,
-    )
-}
-
-fn word_galley(ui: &egui::Ui, word: &str, ink: egui::Color32) -> std::sync::Arc<egui::Galley> {
-    let font = crate::theme::get(ui.ctx()).mono_font(CHIP_PT);
-    ui.fonts(|fonts| fonts.layout_no_wrap(word.to_owned(), font, ink))
+    let palette = crate::theme::get(ui.ctx());
+    scene::chip_widths(dots, &FontMeasure(ui.ctx(), &palette))
 }
 
 /// The chip, with its right edge at `right`, graded off `ink`, the surface's
@@ -319,41 +193,23 @@ pub fn draw_chip(
     words: bool,
     ink: egui::Color32,
 ) {
-    let (with_words, alone) = chip_widths(ui, dots);
-    let width = if words { with_words } else { alone };
-    let word_ink = ink.gamma_multiply(CHIP_WORD_SHARE);
-    let height = CHIP_HEIGHT_PX.max(if words {
-        word_galley(ui, dots[0].name, word_ink).size().y + 4.0
-    } else {
-        0.0
-    });
-    let rect = egui::Rect::from_min_size(
-        egui::pos2(right - width, strip.center().y - height / 2.0),
-        egui::vec2(width, height),
-    );
-    let painter = ui.painter();
-    painter.rect_stroke(
-        rect,
-        egui::Rounding::same(height / 2.0),
-        egui::Stroke::new(1.0_f32, ink.gamma_multiply(CHIP_BORDER_SHARE)),
-    );
-    let mut x = rect.left() + CHIP_PAD_PX;
-    for (index, dot) in dots.iter().enumerate() {
-        let center = egui::pos2(x + DOT_PX / 2.0, rect.center().y);
-        painter.circle_filled(center, DOT_PX / 2.0, dot_colour(ui, dot.look, ink));
-        let start = x;
-        x += DOT_PX;
-        if words {
-            let galley = word_galley(ui, dot.name, word_ink);
-            let size = galley.size();
-            let at = egui::pos2(x + DOT_WORD_GAP_PX, rect.center().y - size.y / 2.0);
-            painter.galley(at, galley, word_ink);
-            x += DOT_WORD_GAP_PX + size.x;
-        }
-        let area =
-            egui::Rect::from_x_y_ranges(start..=x, rect.y_range()).expand2(egui::vec2(2.0, 0.0));
+    let palette = crate::theme::get(ui.ctx());
+    // Only an attempt moves, and only it asks for the next frame.
+    let pulsing = dots.iter().any(|dot| dot.look == DotLook::Pulsing);
+    let look = ChipLook {
+        ink: premultiplied(ink),
+        words,
+        pulse: if pulsing { pulse(ui.ctx()) } else { 1.0 },
+    };
+    let measure = FontMeasure(ui.ctx(), &palette);
+    let (prims, areas) = scene::chip(right, flow_rect(strip), dots, look, &measure);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+    for (index, (dot, area)) in dots.iter().zip(areas).enumerate() {
+        let area = egui::Rect::from_min_max(
+            egui::pos2(area.left, area.top),
+            egui::pos2(area.right, area.bottom),
+        );
         dot_hover(ui, area, index, dot);
-        x += if words { DOT_GAP_PX } else { DOT_ONLY_GAP_PX };
     }
 }
 
@@ -372,16 +228,6 @@ fn dot_hover(ui: &egui::Ui, area: egui::Rect, index: usize, dot: &Dot) {
     }
 }
 
-/// The dot's ink, graded off the chip's. Waiting is faint, ok is solid, and only
-/// an attempt moves.
-fn dot_colour(ui: &egui::Ui, look: DotLook, ink: egui::Color32) -> egui::Color32 {
-    match look {
-        DotLook::Faint => ink.gamma_multiply(CHIP_FAINT_SHARE),
-        DotLook::Solid => ink,
-        DotLook::Pulsing => ink.gamma_multiply(CHIP_WORD_SHARE * pulse(ui.ctx())),
-    }
-}
-
 /// How lit a pulsing thing is this frame, asking for the next frame only while
 /// it moves.
 #[must_use]
@@ -394,32 +240,10 @@ pub fn pulse(ctx: &egui::Context) -> f32 {
     0.25 + 0.75 * ((phase * std::f32::consts::TAU).cos() + 1.0) / 2.0
 }
 
-/// The slot's content: words, with the static glyph while a job runs.
-pub struct Slot<'a> {
-    pub job: bool,
-    pub text: &'a str,
-}
-
 /// How wide a slot is.
 pub fn slot_width(ui: &egui::Ui, slot: &Slot<'_>) -> f32 {
-    let (glyph, words) = slot_galleys(ui, slot, egui::Color32::PLACEHOLDER);
-    words.size().x + glyph.map_or(0.0, |glyph| glyph.size().x + SLOT_ICON_GAP_PX)
-}
-
-type SlotGalleys = (
-    Option<std::sync::Arc<egui::Galley>>,
-    std::sync::Arc<egui::Galley>,
-);
-
-/// The slot's galleys in `ink`; the walking dots' padding stays clear.
-fn slot_galleys(ui: &egui::Ui, slot: &Slot<'_>, ink: egui::Color32) -> SlotGalleys {
-    let font = crate::theme::get(ui.ctx()).body_font(SLOT_PT);
-    ui.fonts(|fonts| {
-        let glyph = slot
-            .job
-            .then(|| fonts.layout_no_wrap(icons::ARROW_CLOCKWISE.to_owned(), font.clone(), ink));
-        (glyph, steady(ink, fonts, slot.text, font, f32::INFINITY))
-    })
+    let palette = crate::theme::get(ui.ctx());
+    scene::slot_width(slot, &FontMeasure(ui.ctx(), &palette))
 }
 
 /// The slot, with its right edge at `right`, on its own layer so a menu wins;
@@ -431,23 +255,16 @@ pub fn draw_slot(
     slot: &Slot<'_>,
     ink: Option<egui::Color32>,
 ) {
-    let ink = ink.unwrap_or(crate::theme::get(ui.ctx()).loading_meta());
+    let palette = crate::theme::get(ui.ctx());
+    let ink = ink.unwrap_or(palette.loading_meta());
     let layer = egui::LayerId::new(LOADING_ORDER, ui.id().with("loading_slot"));
     let painter = ui.ctx().layer_painter(layer).with_clip_rect(strip);
     if slot.job && !reduced_motion() {
         ui.ctx().request_repaint_after(DOT_REPAINT);
     }
-    let (glyph, words) = slot_galleys(ui, slot, ink);
-    let width = slot_width(ui, slot);
-    let mut x = right - width;
-    let y = strip.center().y;
-    if let Some(glyph) = glyph {
-        let size = glyph.size();
-        painter.galley(egui::pos2(x, y - size.y / 2.0), glyph, ink);
-        x += size.x + SLOT_ICON_GAP_PX;
-    }
-    let size = words.size();
-    painter.galley(egui::pos2(x, y - size.y / 2.0), words, ink);
+    let measure = FontMeasure(ui.ctx(), &palette);
+    let prims = scene::slot(right, flow_rect(strip), slot, premultiplied(ink), &measure);
+    scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
 }
 
 #[cfg(test)]

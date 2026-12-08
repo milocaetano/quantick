@@ -4,7 +4,20 @@
 use eframe::egui;
 
 use crate::drawings;
-use crate::pointer_compass;
+
+/// Coordinates on an axis already spoken for by a chip — a `y` on the price
+/// axis, an `x` on the time strip.
+///
+/// A gridline label is the lowest-priority thing an axis says: it names what a
+/// round number is worth, which is exactly what a chip landing on it is
+/// already saying about a price or an instant that *matters*. Two of them
+/// sharing a row is not two facts, it is an unreadable row.
+///
+/// Four, and no more: the chips an axis draws *itself* — the pointer's tag,
+/// the crosshair's and the last price's, two rows while it carries progress.
+/// The levels a drawing declares are chained in at the check rather than
+/// copied in here, which keeps this off the heap once per frame.
+pub(crate) type AxisClaims = smallvec::SmallVec<[f32; 4]>;
 
 /// One price a drawing declares for the price axis to tag.
 ///
@@ -59,7 +72,7 @@ pub(crate) fn price_axis_levels(
 /// painting, borrowed rather than copied into a third container once a frame.
 pub struct PriceAxisClaims<'a> {
     /// The pointer's tag and the last-price chip.
-    pub(super) marks: pointer_compass::AxisClaims,
+    pub(super) marks: AxisClaims,
     /// One per level a drawing declared.
     pub(super) levels: &'a [PriceAxisLevel],
 }

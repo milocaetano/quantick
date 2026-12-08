@@ -65,7 +65,6 @@ mod paper_report;
 mod paper_state;
 mod paper_trading;
 mod plot_area;
-mod pointer_compass;
 mod popup;
 mod replay_get_data;
 mod replay_home;
