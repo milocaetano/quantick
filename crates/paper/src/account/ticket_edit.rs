@@ -308,7 +308,9 @@ impl MoneyEdit {
     /// feed the money the symbol is then read in (the declared, else that
     /// feed's catalog entry) sizes an entry's risk smaller than today's -
     /// none at all, another currency (a budget in another sizes nothing, so
-    /// the risk lock lets every entry by), or a lower point value. `None`
+    /// the risk lock lets every entry by), or a lower point value - or
+    /// relaxes its size limits: a lower minimum, a higher or no maximum.
+    /// A refusal earned on another feed than `book`'s names it. `None`
     /// while it raises or keeps what an entry measures on every feed, or
     /// gives a symbol that had none its first money.
     #[must_use]
@@ -318,7 +320,14 @@ impl MoneyEdit {
         // caller's own feed first, so its refusal is the one read.
         std::iter::once(book.feed)
             .chain(book.catalog.feeds())
-            .find_map(|feed| self.loosening_on(&PnlBook { feed, ..*book }))
+            .find_map(|feed| {
+                let refusal = self.loosening_on(&PnlBook { feed, ..*book })?;
+                Some(match feed {
+                    _ if feed == book.feed => refusal,
+                    "" => format!("on a feed no catalog entry names: {refusal}"),
+                    _ => format!("on feed {feed}: {refusal}"),
+                })
+            })
     }
 
     /// [`Self::loosening`] on the one feed `book` reads.
@@ -336,13 +345,18 @@ impl MoneyEdit {
                 "an agent may not move {symbol}'s point value to another currency - only the trader can"
             ));
         }
-        (now.point_value < was.point_value).then(|| {
-            format!(
+        if now.point_value < was.point_value {
+            return Some(format!(
                 "an agent may not lower what a point of {symbol} is worth below {} {}",
                 crate::format::fmt_decimal(was.point_value),
                 was.currency.code()
-            )
-        })
+            ));
+        }
+        let max_relaxed = was
+            .max_size
+            .is_some_and(|was| now.max_size.is_none_or(|now| now > was));
+        (now.min_size < was.min_size || max_relaxed)
+            .then(|| format!("an agent may not relax {symbol}'s size limits - only the trader can"))
     }
 }
 
