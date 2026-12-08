@@ -28,7 +28,8 @@ fn the_rows_resolve_in_the_window_palette_not_the_axes() {
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => Some(rect.fill),
+            // The plate is the one rounded box; the panel's ground is square.
+            egui::Shape::Rect(rect) if rect.rounding.nw > 0.0 => Some(rect.fill),
             _ => None,
         });
     assert_eq!(
