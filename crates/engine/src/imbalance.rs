@@ -6,8 +6,10 @@
 
 use rust_decimal::Decimal;
 
+use crate::builder::LatePrints;
 use crate::{
-    Bar, BarBuilder, DollarMeasure, Measure as _, Side, TickMeasure, Trade, VolumeMeasure,
+    Bar, BarBuilder, BarBuilderDiagnostics, DollarMeasure, Measure as _, Side, TickMeasure, Trade,
+    VolumeMeasure,
 };
 
 /// `sqrt(n)` rounded to the nearest integer, in exact integer arithmetic.
@@ -95,6 +97,7 @@ pub struct ImbalanceBarBuilder {
     /// Whether the warm-up bar has closed and the adaptive rule is active.
     warmed_up: bool,
     current: Option<Bar>,
+    late_prints: LatePrints,
 }
 
 impl ImbalanceBarBuilder {
@@ -127,6 +130,7 @@ impl ImbalanceBarBuilder {
             count: 0,
             warmed_up: false,
             current: None,
+            late_prints: LatePrints::default(),
         }
     }
 
@@ -214,6 +218,7 @@ impl ImbalanceBarBuilder {
 
 impl BarBuilder for ImbalanceBarBuilder {
     fn push(&mut self, trade: &Trade) -> Option<Bar> {
+        self.late_prints.observe(trade.timestamp_ms);
         match &mut self.current {
             None => self.current = Some(Bar::opened_by(trade)),
             Some(bar) => bar.extend(trade),
@@ -252,6 +257,13 @@ impl BarBuilder for ImbalanceBarBuilder {
     /// `theta` itself: zero right after a close, since the close resets it.
     fn running_imbalance(&self) -> Option<Decimal> {
         Some(self.theta)
+    }
+
+    fn diagnostics(&self) -> BarBuilderDiagnostics {
+        BarBuilderDiagnostics {
+            late_prints: self.late_prints.count(),
+            ..BarBuilderDiagnostics::default()
+        }
     }
 }
 

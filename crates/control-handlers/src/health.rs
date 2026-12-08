@@ -238,6 +238,17 @@ fn pane_health(pane: &PaneHealthRead<'_>) -> PaneHealthSnapshot {
     )
 }
 
+impl From<quantick_sources::feed_event::FeedIntegrity> for FeedIntegritySnapshot {
+    fn from(integrity: quantick_sources::feed_event::FeedIntegrity) -> Self {
+        Self {
+            anomalies: WireU64::new(integrity.anomalies),
+            missing_messages: WireU64::new(integrity.missing_messages),
+            unknown_loss: WireU64::new(integrity.unknown_loss),
+            non_monotonic: WireU64::new(integrity.non_monotonic),
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "health_tests.rs"]
 mod tests;

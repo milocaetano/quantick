@@ -230,6 +230,7 @@ capability that cannot change application state.
 | `trade.instrument.set_money` | 1 | `trade` | no | `trade` |
 | `trade.lock.mark.read` | 1 | `trade` | yes | `observe` |
 | `trade.lock.read` | 1 | `trade` | yes | `observe` |
+| `trade.lock.restore_last_good` | 1 | `trade` | no | `trade` |
 | `trade.lock.set` | 1 | `trade` | no | `trade` |
 | `trade.order.bracket` | 1 | `trade` | no | `trade` |
 | `trade.order.cancel` | 1 | `trade` | no | `trade` |

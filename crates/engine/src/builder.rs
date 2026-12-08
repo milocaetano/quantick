@@ -10,7 +10,7 @@ pub trait DealCounterInput {
 }
 
 /// What a builder could not do with its prints (uncounted, held, off-grid, late), counted rather than
-/// hidden. All zero when every print is cut on arrival.
+/// hidden. All zero when every print is cut on arrival, in stamp order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BarBuilderDiagnostics {
     /// Prints placed in no bar: the rule had nothing to count them against (deal bar before its
@@ -21,9 +21,33 @@ pub struct BarBuilderDiagnostics {
     pub held_prints: u64,
     /// Prints off the frozen price grid: cut on that grid and counted, never snapped onto it.
     pub off_grid_prints: u64,
-    /// Prints stamped before the forming time bar's close, arriving after it: folded into that bar
-    /// (volume and extremes, not its open, close or stamps), never a bar back in time.
+    /// Prints stamped before the latest print the rule took, arriving after it, counted on
+    /// arrival whatever the rule does with them. A time rule folds one into its forming bar
+    /// (volume and extremes, not its open, close or stamps), never a bar back in time; every other
+    /// rule takes it in arrival order (Renko holds it with the rest until its step freezes), so a
+    /// bar it opens may open before the previous bar's close. A stamp tie is not late.
     pub late_prints: u64,
+}
+
+/// The stamp-order half of [`BarBuilderDiagnostics::late_prints`], one rule for every builder.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct LatePrints {
+    latest_ms: Option<i64>,
+    count: u64,
+}
+
+impl LatePrints {
+    /// Take one arriving print's stamp: late when before the latest stamp taken.
+    pub(crate) fn observe(&mut self, timestamp_ms: i64) {
+        match self.latest_ms {
+            Some(latest) if timestamp_ms < latest => self.count = self.count.saturating_add(1),
+            _ => self.latest_ms = Some(timestamp_ms),
+        }
+    }
+
+    pub(crate) fn count(&self) -> u64 {
+        self.count
+    }
 }
 
 /// How far the in-progress bar is from closing. Both figures are in the rule's own measure (trades,
@@ -103,8 +127,8 @@ pub trait BarBuilder: Send {
         None
     }
 
-    /// Prints this builder could not place in any bar, held until measurable, or off its frozen
-    /// grid. Reported rather than hidden. All zero when every print is cut on arrival.
+    /// Prints this builder could not place in any bar, held until measurable, off its frozen
+    /// grid, or stamped out of order. Reported rather than hidden. All zero when every print is cut on arrival.
     fn diagnostics(&self) -> BarBuilderDiagnostics {
         BarBuilderDiagnostics::default()
     }

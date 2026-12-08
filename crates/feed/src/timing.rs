@@ -30,6 +30,15 @@ pub struct ReplayFigures {
     pub progress: f32,
 }
 
+impl From<&crate::replay::ReplayStatus> for ReplayFigures {
+    fn from(status: &crate::replay::ReplayStatus) -> Self {
+        Self {
+            speed: status.speed(),
+            progress: status.progress(),
+        }
+    }
+}
+
 /// The tape cell: `clock 123 ms` for an unsplit wall-clock difference,
 /// `arrival 123 ms` for provider breakdowns, `stale 12 s` / `stale 14 h` when the
 /// tape has gone

@@ -64,6 +64,7 @@ mod day;
 mod edit;
 mod mark;
 mod report;
+mod rules_file;
 pub mod store;
 
 #[cfg(test)]
@@ -73,6 +74,7 @@ pub use day::{Flattened, RouteDay};
 pub use edit::Preset;
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use report::{EditTakesEffect, LockReport, RouteLockView};
+pub use rules_file::LockRulesState;
 
 /// Every route a day is kept for, in the order the read lists them.
 pub const ROUTES: [Route; 3] = [Route::Sim, Route::Demo, Route::Real];
@@ -357,6 +359,10 @@ pub struct TradingLock {
     due: BTreeMap<&'static str, i64>,
     /// Broker routes whose due flatten was sent ([`Self::claim_flatten`]).
     sent: BTreeSet<&'static str>,
+    /// Whether the rules file read (`rules_file.rs`).
+    rules_file: LockRulesState,
+    /// The last rules that read, kept to restore while the file does not.
+    last_good: Option<LockRules>,
 }
 
 impl TradingLock {
@@ -379,6 +385,8 @@ impl TradingLock {
             sent: BTreeSet::new(),
             live: BTreeSet::new(),
             told: BTreeSet::new(),
+            rules_file: LockRulesState::Read,
+            last_good: None,
         }
     }
 
@@ -527,13 +535,16 @@ impl TradingLock {
     /// The day as a caller reads it.
     #[must_use]
     pub fn report(&self) -> LockReport {
-        report::of(
-            &self.wanted,
-            self.day.as_ref(),
-            self.quiet_now(),
-            self.now_ms,
-            &|route| self.open_points(route),
-        )
+        LockReport {
+            rules_file: self.rules_file.clone(),
+            ..report::of(
+                &self.wanted,
+                self.day.as_ref(),
+                self.quiet_now(),
+                self.now_ms,
+                &|route| self.open_points(route),
+            )
+        }
     }
 
     /// The lock as a set answers it: [`Self::report`], whose
@@ -617,7 +628,7 @@ impl TradingLock {
 
     /// `rules` become the rules wanted, today's too while an edit is.
     fn want(&mut self, rules: LockRules) -> Result<(), String> {
-        if self.wanted != rules {
+        if self.replaces_unreadable() || self.wanted != rules {
             self.wanted = rules;
             self.rules_changed = true;
         }
@@ -741,6 +752,27 @@ impl LockHandle {
     /// date was told.
     pub fn set_rules_by(&self, rules: LockRules, actor: Actor) -> Result<(), String> {
         self.0.borrow_mut().set_rules_by(rules, actor)
+    }
+
+    /// [`TradingLock::rules_file`].
+    #[must_use]
+    pub fn rules_file(&self) -> LockRulesState {
+        self.0.borrow().rules_file().clone()
+    }
+
+    /// [`TradingLock::restorable`].
+    #[must_use]
+    pub fn restorable(&self) -> Option<LockRules> {
+        self.0.borrow().restorable().cloned()
+    }
+
+    /// [`TradingLock::restore_last_good`].
+    ///
+    /// # Errors
+    ///
+    /// The file reads, no copy is kept, or the set is refused.
+    pub fn restore_last_good(&self, actor: Actor) -> Result<(), String> {
+        self.0.borrow_mut().restore_last_good(actor)
     }
 
     /// Whether the rules wanted are an agent's loosening waiting for the

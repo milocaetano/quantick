@@ -104,14 +104,7 @@ impl HealthCounters {
                 tab.core.feed_display_name(config).to_owned()
             },
             symbol: tab.core.symbol.clone(),
-            replay: tab
-                .link
-                .replay
-                .as_ref()
-                .map(|link| statusbar::ReplayFigures {
-                    speed: link.status.speed(),
-                    progress: link.status.progress(),
-                }),
+            replay: tab.link.replay.as_ref().map(|link| (&*link.status).into()),
             feed_arrival_ms: tab.link.trade_arrival_ms(),
             feed_latency: tab.link.latency_split(),
             tape_age_ms: tab.tape_age_at(metrics::wall_clock_ms()),

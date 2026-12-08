@@ -1841,8 +1841,10 @@ fn observer_per_scope_capture_cost() {
 /// allocations, 94144 bytes on Windows once each closed trade carried its
 /// `fees_points` and the report its gross / fees / net row (93632 without
 /// the trade field); the byte ceiling sits about 3.5% above that again.
+/// 1455 allocations, 97432 bytes on Windows once each chart pane carried its
+/// `late_prints`; the byte ceiling keeps the same few hundred bytes of room.
 const CORE_CAPTURE_MAX_ALLOCS: u64 = 1480;
-const CORE_CAPTURE_MAX_ALLOC_BYTES: u64 = 97400;
+const CORE_CAPTURE_MAX_ALLOC_BYTES: u64 = 97700;
 
 #[test]
 fn observer_core_capture_stays_within_the_ui_budget() {

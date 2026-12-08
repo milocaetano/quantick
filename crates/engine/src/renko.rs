@@ -7,6 +7,7 @@
 
 use rust_decimal::Decimal;
 
+use crate::builder::LatePrints;
 use crate::{Bar, BarBuilder, BarBuilderDiagnostics, PriceGrid, Trade};
 
 /// How many price distances a builder's prints must show before it freezes its step.
@@ -94,6 +95,7 @@ pub struct RenkoBarBuilder {
     forming: Option<Forming>,
     /// Prints cut on the frozen step although they are off its grid.
     off_grid: u64,
+    late_prints: LatePrints,
 }
 
 impl RenkoBarBuilder {
@@ -114,6 +116,7 @@ impl RenkoBarBuilder {
             cell: None,
             forming: None,
             off_grid: 0,
+            late_prints: LatePrints::default(),
         }
     }
 
@@ -290,6 +293,7 @@ impl BarBuilder for RenkoBarBuilder {
     }
 
     fn push_into(&mut self, trade: &Trade, closed: &mut Vec<Bar>) -> usize {
+        self.late_prints.observe(trade.timestamp_ms);
         if let Some(measure) = self.measure {
             self.cut(trade, measure, closed);
             return 0;
@@ -321,6 +325,7 @@ impl BarBuilder for RenkoBarBuilder {
         BarBuilderDiagnostics {
             held_prints: self.held.len() as u64,
             off_grid_prints: self.off_grid,
+            late_prints: self.late_prints.count(),
             ..BarBuilderDiagnostics::default()
         }
     }

@@ -5,12 +5,18 @@
 //! file, comments included. The day ([`DAY_FILE`]) is written by the host
 //! after every change. Both are written temp file and rename, so a restart
 //! resumes the same day and the same rules. Anything unreadable is skipped
-//! with a warning: rules fall back to all off, a day to none, which starts
-//! the session date afresh under the rules wanted. An agent's loosening
+//! with a warning: a day falls back to none, which starts the session date
+//! afresh under the rules wanted; rules fall back to all off, and the lock
+//! says so ([`super::LockRulesState::Unreadable`]). Every load and save of
+//! the rules that reads keeps a copy beside them ([`LAST_GOOD_FILE`]) to
+//! restore from, and the first save over a file that did not read keeps it
+//! aside first, stamped with the time the host told
+//! (`trading-lock.unreadable-<ms>.toml`). An agent's loosening
 //! waiting for the next session date is marked beside them ([`WAIT_FILE`]),
 //! for its date only, so a restart that day adopts nothing; a file of its
 //! own, so a build that predates it still reads the day.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -19,6 +25,9 @@ use super::{LockDay, LockHandle, LockRules, TradingLock};
 
 /// The trader's rules, beside the other stores in the cockpit home.
 pub const RULES_FILE: &str = "trading-lock.toml";
+/// The last rules that read, beside them, to restore while they do not
+/// ([`beside`] names it for rules kept elsewhere).
+pub const LAST_GOOD_FILE: &str = "trading-lock.last-good.toml";
 /// The lock's day ledger, beside the rules.
 pub const DAY_FILE: &str = "trading-lock-day.toml";
 /// Present while an agent's loosening waits, naming the date it waits out.
@@ -44,13 +53,34 @@ struct WaitFile {
 /// not read.
 #[must_use]
 pub fn load_rules(path: &Path) -> LockRules {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return LockRules::default();
+    read_rules(path).ok().flatten().unwrap_or_default().0
+}
+
+/// The rules at `path` and the text they read from; `None` without a file.
+///
+/// # Errors
+///
+/// Why a file that is there does not read, on one line.
+pub fn read_rules(path: &Path) -> Result<Option<(LockRules, String)>, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
     };
-    toml::from_str(&text).unwrap_or_else(|error| {
-        warn_unreadable(path, &error.to_string());
-        LockRules::default()
-    })
+    match toml::from_str(&text) {
+        Ok(rules) => Ok(Some((rules, text))),
+        Err(error) => Err(one_line(&error.to_string())),
+    }
+}
+
+/// A parse error's first and last lines: where, and what.
+fn one_line(error: &str) -> String {
+    let mut lines = error.lines().map(str::trim).filter(|line| !line.is_empty());
+    let first = lines.next().unwrap_or_default();
+    match lines.next_back() {
+        Some(last) if last != first => format!("{first}: {last}"),
+        _ => first.to_owned(),
+    }
 }
 
 /// The day saved last, if one reads.
@@ -79,9 +109,14 @@ pub fn save_day(path: &Path, day: &LockDay) {
     write(path, &file);
 }
 
-/// Write the trader's `rules` over the saved ones.
-pub fn save_rules(path: &Path, rules: &LockRules) {
-    write(path, rules);
+/// Write the trader's `rules` over the saved ones, and their copy beside
+/// them once they are written: whether they were.
+pub fn save_rules(path: &Path, rules: &LockRules) -> bool {
+    let text = write(path, rules);
+    if let Some(text) = &text {
+        write_text(&beside(path, "last-good"), text);
+    }
+    text.is_some()
 }
 
 /// The host's one lock and the two files it is kept in.
@@ -92,6 +127,9 @@ pub struct HostedLock {
     rules: PathBuf,
     day: PathBuf,
     wait: PathBuf,
+    /// Why the rules file did not read, while it is still there: kept
+    /// aside before a save replaces it.
+    unreadable: RefCell<Option<String>>,
 }
 
 impl HostedLock {
@@ -108,13 +146,38 @@ impl HostedLock {
                     .as_ref()
                     .is_some_and(|day| day.session_date == file.session_date)
             });
-        let mut lock = TradingLock::new(load_rules(&rules), saved);
+        let last_good = beside(&rules, "last-good");
+        let mut unreadable = None;
+        let mut lock = match read_rules(&rules) {
+            Ok(read) => {
+                let (wanted, text) = read.unzip();
+                if let Some(text) = text
+                    && std::fs::read_to_string(&last_good).ok() != Some(text.clone())
+                {
+                    write_text(&last_good, &text);
+                }
+                TradingLock::new(wanted.unwrap_or_default(), saved)
+            }
+            Err(reason) => {
+                warn_unreadable(&rules, &reason);
+                let mut lock = TradingLock::new(LockRules::default(), saved);
+                let copy = read_rules(&last_good)
+                    .ok()
+                    .flatten()
+                    .map(|(rules, _)| rules);
+                lock.unreadable(rules.display().to_string(), reason.clone(), copy);
+                unreadable = Some(reason);
+                lock
+            }
+        };
         lock.wait = waits;
+        let unreadable = RefCell::new(unreadable);
         Self {
             handle: LockHandle::new(lock),
             rules,
             day,
             wait,
+            unreadable,
         }
     }
 
@@ -129,34 +192,106 @@ impl HostedLock {
                 let _ = std::fs::remove_file(&self.wait);
             }
         }
-        if let Some(rules) = self.handle.take_rules_changed() {
+        let Some(rules) = self.handle.take_rules_changed() else {
+            return;
+        };
+        let broken = self.unreadable.borrow().clone();
+        if let Some(why) = broken {
+            let failed = match self.keep_unreadable_aside() {
+                Err(error) => {
+                    not_kept_aside(&self.rules, &error);
+                    Some(format!(
+                        "it could not be kept aside to be replaced: {error}"
+                    ))
+                }
+                Ok(()) => (!save_rules(&self.rules, &rules))
+                    .then(|| "the rules could not be written over it".to_owned()),
+            };
+            if let Some(failed) = failed {
+                let path = self.rules.display().to_string();
+                let reason = format!("{why}; {failed}");
+                self.handle.0.borrow_mut().unreadable_still(path, reason);
+                return;
+            }
+            *self.unreadable.borrow_mut() = None;
+        } else {
             save_rules(&self.rules, &rules);
         }
     }
+
+    /// Copy the rules file that did not read aside, stamped with the time
+    /// the host told and never over a copy kept before; an error while it
+    /// could not be, so it is not replaced.
+    fn keep_unreadable_aside(&self) -> Result<(), String> {
+        let bytes = match std::fs::read(&self.rules) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.to_string()),
+        };
+        let now_ms = self.handle.0.borrow().now_ms;
+        let mut aside = beside(&self.rules, &format!("unreadable-{now_ms}"));
+        let mut again = 1_u32;
+        while aside.exists() {
+            aside = beside(&self.rules, &format!("unreadable-{now_ms}-{again}"));
+            again += 1;
+        }
+        quantick_workspace::write_refusal::guard_write(&aside)
+            .map_err(|error| error.to_string())?;
+        quantick_workspace::durable_file::replace(&aside, bytes).map_err(|error| error.to_string())
+    }
 }
 
-/// Write `value` to `path` durably; a failure is logged and leaves the saved
-/// file as it was.
-fn write<T: Serialize>(path: &Path, value: &T) {
+/// The file beside the rules at `rules` that `tag` names:
+/// `trading-lock.<tag>.toml` beside `trading-lock.toml`.
+#[must_use]
+pub fn beside(rules: &Path, tag: &str) -> PathBuf {
+    let stem = rules.file_stem().unwrap_or_default().to_string_lossy();
+    rules.with_file_name(format!("{stem}.{tag}.toml"))
+}
+
+fn not_kept_aside(path: &Path, error: &str) {
+    tracing::warn!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "TRADING_LOCK_UNREADABLE_NOT_KEPT",
+        path = %path.display(),
+        %error,
+        action = "rules_not_saved",
+        "could not keep the unreadable trading lock rules aside, so they were not replaced"
+    );
+}
+
+/// Write `value` to `path` durably, answering the text written; a failure
+/// is logged and leaves the saved file as it was.
+fn write<T: Serialize>(path: &Path, value: &T) -> Option<String> {
+    let text =
+        toml::to_string_pretty(value).map_err(|error| warn_not_saved(path, &error.to_string()));
+    let text = text.ok()?;
+    write_text(path, &text).then_some(text)
+}
+
+/// Write `text` to `path` durably; `false`, logged, when it was not.
+fn write_text(path: &Path, text: &str) -> bool {
     if quantick_workspace::write_refusal::guard_write(path).is_err() {
-        return;
+        return false;
     }
-    let written = toml::to_string_pretty(value)
-        .map_err(|error| error.to_string())
-        .and_then(|text| {
-            quantick_workspace::durable_file::replace(path, text).map_err(|error| error.to_string())
-        });
-    if let Err(error) = written {
-        tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "TRADING_LOCK_WRITE_FAILED",
-            path = %path.display(),
-            %error,
-            action = "not_saved",
-            "could not save a trading lock file"
-        );
+    let written = quantick_workspace::durable_file::replace(path, text);
+    if let Err(error) = &written {
+        warn_not_saved(path, &error.to_string());
     }
+    written.is_ok()
+}
+
+fn warn_not_saved(path: &Path, error: &str) {
+    tracing::warn!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "TRADING_LOCK_WRITE_FAILED",
+        path = %path.display(),
+        %error,
+        action = "not_saved",
+        "could not save a trading lock file"
+    );
 }
 
 fn warn_unreadable(path: &Path, error: &str) {

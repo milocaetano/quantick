@@ -579,3 +579,23 @@ fn the_side_origin_follows_the_feed_config_and_the_recording() {
         assert_eq!(SideOrigin::of(&config, feed, recording), expected, "{row}");
     }
 }
+
+#[test]
+fn a_tape_gap_reads_as_its_market_time_bounds_and_length() {
+    let gap = quantick_sources::feed_event::FeedGap {
+        from_ms: 1_000,
+        to_ms: 4_500,
+    };
+    let snapshot = FeedGapSnapshot::from(&gap);
+    assert_eq!(snapshot.from_unix_ms, 1_000);
+    assert_eq!(snapshot.to_unix_ms, 4_500);
+    assert_eq!(snapshot.duration_ms, 3_500);
+}
+
+#[test]
+fn a_stall_names_its_first_recovery_and_publishes_none_of_its_words() {
+    let stall = FeedStallSnapshot::new(Recovery::Reload, true);
+    assert_eq!(stall.primary_recovery, Recovery::Reload.wire_name());
+    assert!(stall.needs_attention);
+    assert_eq!(stall.text_availability, "redacted_pending_attention_scope");
+}
