@@ -23,7 +23,7 @@ use quantick_paper::PaperAccount;
 use quantick_paper::account::EntryRefusal;
 use quantick_paper::trading_lock::LockRefusal;
 use quantick_sources::sync::Desync;
-use quantick_trading::{Bracket, Command, OrderId, OrderIntent, VenueEvent};
+use quantick_trading::{Bracket, Command, OrderId, OrderIntent, TradeOrigin, VenueEvent};
 use rust_decimal::Decimal;
 
 use super::TabPaper;
@@ -181,6 +181,16 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             TradeCommand::Reverse => self.reverse(),
             TradeCommand::Flatten => TradeOutcome::sent(self.core_mut().flatten()),
         }
+    }
+
+    /// [`Self::execute`] on behalf of `origin`: what it places, and the
+    /// positions and round trips that opens, read as `origin`'s. Every other
+    /// surface is the trader's own hand, so the account goes back to it.
+    pub fn execute_as(&mut self, command: TradeCommand, origin: TradeOrigin) -> TradeOutcome {
+        self.core_mut().set_origin(origin);
+        let outcome = self.execute(command);
+        self.core_mut().set_origin(TradeOrigin::Trader);
+        outcome
     }
 
     /// [`Self::execute`] for a surface whose answer the toast already

@@ -109,6 +109,7 @@ pub(crate) fn resting<D>(drawing: D) -> AnchoredInstance<D> {
         role: OrderRole::Entry,
         oco: None,
         reduce_only: false,
+        origin: None,
     })]);
     riding
 }

@@ -423,9 +423,13 @@ fn a_maximized_railed_chart_draws_and_restores_to_its_rail() {
             "{id}: the first chart folded"
         );
         assert_eq!(canvas.state.maximize(first), Ok(true), "{id}");
-        let seat = quantick_workspace::canvas::slot_seat(&canvas.state, &mut canvas.seats, first)
-            .flatten()
-            .expect("a chart");
+        let seat = quantick_workspace::canvas::slot_seat(
+            &canvas.model.state,
+            &mut canvas.model.seats,
+            first,
+        )
+        .flatten()
+        .expect("a chart");
         for _ in 0..3 {
             run_frame(&mut app, &ctx);
         }

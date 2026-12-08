@@ -8,11 +8,11 @@
 //! silently dropping.
 //!
 //! ```text
-//! # quantick-trades 3
+//! # quantick-trades 4
 //! # symbol=BTCUSDT
 //! # source=live
-//! opened_ms,closed_ms,side,quantity,entry_price,exit_price,pnl_points,exit_reason,entry_agg_id,exit_agg_id,mae_points,mfe_points,fees_points
-//! 1700000000000,1700000060000,long,2,100.5,103.25,5.5,take_profit,41,57,1.5,6.0,0.4
+//! opened_ms,closed_ms,side,quantity,entry_price,exit_price,pnl_points,exit_reason,entry_agg_id,exit_agg_id,mae_points,mfe_points,fees_points,origin
+//! 1700000000000,1700000060000,long,2,100.5,103.25,5.5,take_profit,41,57,1.5,6.0,0.4,trader
 //! ```
 //!
 //! `# source=` records where the whole session's trades came from (a
@@ -35,9 +35,15 @@
 //! unknown is not zero. `fees_points` (version 3) is the commission the
 //! round trip paid; `pnl_points` stays gross of it. A version-2 row has no
 //! fees column and reads as fee-free, which it was: fees did not exist when
-//! it was written. A journal begun as version 2 keeps taking appended
-//! version-3 rows, so a row's own width, not the file's header, says which
-//! it is.
+//! it was written. A journal begun as version 2 or 3 keeps taking appended
+//! rows of a later version, so a row's own width, not the file's header,
+//! says which it is.
+//!
+//! `origin` (version 4) says who opened the position: `trader`, or
+//! `agent:<client name>` with `%`, `,` and whitespace percent-encoded. A row
+//! without it, and an empty field, read as unrecorded: agents could already
+//! trade before the column existed, so such a row is never laundered into
+//! the trader's own.
 //!
 //! The trader's own words about a session ride the same file as append-only
 //! comment lines, so the CSV columns never change and a reader that skips
@@ -60,18 +66,20 @@ use std::collections::BTreeMap;
 use quantick_engine::Side;
 use rust_decimal::Decimal;
 
-use quantick_trading::{ClosedTrade, ExitReason, TradeMode};
+use quantick_trading::{ClosedTrade, ExitReason, TradeMode, TradeOrigin};
 
 /// Magic token on the first line, naming the format.
 pub const FORMAT_NAME: &str = "quantick-trades";
 /// Version written. Version 1 is still read; anything newer than
 /// [`FORMAT_VERSION`] is an error, never a guess.
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 /// Extension the app uses for history files.
 pub const FILE_EXTENSION: &str = "csv";
-/// The version-3 column header, fixed order. Each version's header is a
+/// The version-4 column header, fixed order. Each version's header is a
 /// prefix of the next one's, so a version bump only ever appends.
-pub const HEADER: &str = "opened_ms,closed_ms,side,quantity,entry_price,exit_price,pnl_points,exit_reason,entry_agg_id,exit_agg_id,mae_points,mfe_points,fees_points";
+pub const HEADER: &str = "opened_ms,closed_ms,side,quantity,entry_price,exit_price,pnl_points,exit_reason,entry_agg_id,exit_agg_id,mae_points,mfe_points,fees_points,origin";
+/// The version-3 column header, still accepted on read.
+const HEADER_V3: &str = "opened_ms,closed_ms,side,quantity,entry_price,exit_price,pnl_points,exit_reason,entry_agg_id,exit_agg_id,mae_points,mfe_points,fees_points";
 /// The version-2 column header, still accepted on read.
 const HEADER_V2: &str = "opened_ms,closed_ms,side,quantity,entry_price,exit_price,pnl_points,exit_reason,entry_agg_id,exit_agg_id,mae_points,mfe_points";
 /// The version-1 column header, still accepted on read.
@@ -266,7 +274,7 @@ pub fn write_trade(trade: &ClosedTrade) -> String {
         Side::Sell => "short",
     };
     format!(
-        "{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
+        "{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
         trade.opened_ms,
         trade.closed_ms,
         side,
@@ -280,7 +288,58 @@ pub fn write_trade(trade: &ClosedTrade) -> String {
         opt_decimal(trade.mae_points),
         opt_decimal(trade.mfe_points),
         trade.fees_points,
+        trade.origin.as_ref().map(write_origin).unwrap_or_default(),
     )
+}
+
+/// The `origin` cell: `trader`, or `agent:` and the client name with every
+/// character that could end the cell or be trimmed off the row
+/// percent-encoded.
+#[must_use]
+pub fn write_origin(origin: &TradeOrigin) -> String {
+    let TradeOrigin::Agent(client) = origin else {
+        return "trader".to_owned();
+    };
+    let mut cell = String::from("agent:");
+    for ch in client.chars() {
+        if ch == '%' || ch == ',' || ch.is_whitespace() || ch.is_control() {
+            let mut bytes = [0; 4];
+            for byte in ch.encode_utf8(&mut bytes).bytes() {
+                cell.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            cell.push(ch);
+        }
+    }
+    cell
+}
+
+/// The inverse of [`write_origin`]; an empty cell is unrecorded.
+fn parse_origin(cell: &str) -> Result<Option<TradeOrigin>, String> {
+    let refused = || format!("origin must be `trader`, `agent:<client>` or empty, found `{cell}`");
+    if cell.is_empty() {
+        return Ok(None);
+    }
+    if cell == "trader" {
+        return Ok(Some(TradeOrigin::Trader));
+    }
+    let encoded = cell.strip_prefix("agent:").ok_or_else(refused)?;
+    let mut bytes = Vec::with_capacity(encoded.len());
+    let mut rest = encoded.as_bytes();
+    while let Some((&byte, tail)) = rest.split_first() {
+        rest = tail;
+        if byte == b'%' {
+            let hex = rest.get(..2).ok_or_else(refused)?;
+            let hex = std::str::from_utf8(hex).map_err(|_| refused())?;
+            bytes.push(u8::from_str_radix(hex, 16).map_err(|_| refused())?);
+            rest = &rest[2..];
+        } else {
+            bytes.push(byte);
+        }
+    }
+    // An empty client name is what was written, so it reads back as written.
+    let client = String::from_utf8(bytes).map_err(|_| refused())?;
+    Ok(Some(TradeOrigin::Agent(client)))
 }
 
 /// The line that names a session (newline included). The name is cleaned
@@ -394,7 +453,7 @@ fn opt_decimal(value: Option<Decimal>) -> String {
     value.map(|value| value.to_string()).unwrap_or_default()
 }
 
-/// Read a history file back (version 1 or 2). Fatal errors are reserved for
+/// Read a history file back (version 1 to [`FORMAT_VERSION`]). Fatal errors are reserved for
 /// "this is not a quantick-trades file"; a bad *row* becomes a
 /// [`HistoryProblem`] and the rest of the file still loads.
 pub fn parse(text: &str) -> Result<TradeHistory, HistoryError> {
@@ -420,6 +479,7 @@ pub fn parse(text: &str) -> Result<TradeHistory, HistoryError> {
     let expected_header = match version {
         1 => HEADER_V1,
         2 => HEADER_V2,
+        3 => HEADER_V3,
         _ => HEADER,
     };
 
@@ -542,13 +602,14 @@ fn parse_magic(line: &str) -> Option<u32> {
 
 fn parse_row(row: &str, version: u32) -> Result<ClosedTrade, String> {
     let fields: Vec<&str> = row.split(',').collect();
-    // A version-2 journal takes version-3 rows appended after an upgrade,
-    // and a row's width says which it is. A version-3 file was always
-    // written whole, so a short row there is torn, never fee-free.
+    // A journal takes rows of a later version appended after an upgrade: a
+    // row's width says which it is. Within its own version a file was always
+    // written whole, so a short row is torn, never fee-free or unrecorded.
     let widths: &[usize] = match version {
         1 => &[8],
-        2 => &[12, 13],
-        _ => &[13],
+        2 => &[12, 13, 14],
+        3 => &[13, 14],
+        _ => &[14],
     };
     if !widths.contains(&fields.len()) {
         let expected = widths
@@ -593,6 +654,10 @@ fn parse_row(row: &str, version: u32) -> Result<ClosedTrade, String> {
             "fees_points must not be negative, found `{fees_points}`"
         ));
     }
+    let origin = match fields.get(13) {
+        Some(field) => parse_origin(field)?,
+        None => None,
+    };
     Ok(ClosedTrade {
         side,
         quantity,
@@ -607,6 +672,7 @@ fn parse_row(row: &str, version: u32) -> Result<ClosedTrade, String> {
         mae_points,
         mfe_points,
         fees_points,
+        origin,
     })
 }
 
@@ -722,7 +788,7 @@ mod tests {
         assert_eq!(history.source, Some(SessionSource::Replay));
 
         // A file from before `# source=` existed: unrecorded, not "live".
-        let legacy = format!("# quantick-trades 3\n# symbol=X\n{HEADER}\n");
+        let legacy = format!("# quantick-trades 4\n# symbol=X\n{HEADER}\n");
         let history = parse(&legacy).expect("legacy files still parse");
         assert_eq!(history.source, None, "unrecorded is not guessed");
         assert!(history.problems.is_empty());
@@ -730,7 +796,7 @@ mod tests {
 
     #[test]
     fn an_unknown_source_token_is_reported_and_stays_unrecorded() {
-        let text = format!("# quantick-trades 3\n# symbol=X\n# source=backtest\n{HEADER}\n");
+        let text = format!("# quantick-trades 4\n# symbol=X\n# source=backtest\n{HEADER}\n");
         let history = parse(&text).expect("the file still loads");
         assert_eq!(history.source, None);
         assert_eq!(history.problems.len(), 1);
@@ -770,19 +836,82 @@ mod tests {
 
     #[test]
     fn a_version_3_row_cut_before_its_fee_is_torn_not_free() {
-        let mut text = write_header("X", SessionSource::Live);
-        let row = write_trade(&sample(Side::Buy, 5, ExitReason::Manual));
-        text.push_str(&row.replace(",6,0\n", ",6\n"));
+        let text = format!(
+            "# quantick-trades 3\n# symbol=X\n{HEADER_V3}\n\
+             1700000000000,1700000060000,long,2,100.5,103.25,5,manual,41,57,1.5,6\n"
+        );
         let history = parse(&text).expect("the file still loads");
         assert!(history.trades.is_empty());
-        assert!(history.problems[0].message.contains("expected 13 fields"));
+        assert!(
+            history.problems[0]
+                .message
+                .contains("expected 13 or 14 fields")
+        );
+    }
+
+    #[test]
+    fn origins_round_trip_and_a_client_name_cannot_break_its_row() {
+        let named = |client: &str| ClosedTrade {
+            origin: Some(TradeOrigin::Agent(client.to_owned())),
+            ..sample(Side::Buy, 5, ExitReason::Manual)
+        };
+        let trader = ClosedTrade {
+            origin: Some(TradeOrigin::Trader),
+            ..sample(Side::Sell, -2, ExitReason::StopLoss)
+        };
+        let trades = [
+            trader,
+            named("claude"),
+            named(" 50%, then\tsome "),
+            named(""),
+        ];
+        let mut text = write_header("X", SessionSource::Live);
+        for trade in &trades {
+            text.push_str(&write_trade(trade));
+        }
+        assert!(text.contains(",trader\n") && text.contains(",agent:claude\n"));
+        assert!(text.contains(",agent:%2050%25%2C%20then%09some%20\n"));
+        let history = parse(&text).expect("round trips");
+        assert!(history.problems.is_empty(), "{:?}", history.problems);
+        assert_eq!(history.trades, trades.to_vec());
+    }
+
+    #[test]
+    fn a_version_3_row_reads_unrecorded_never_the_traders() {
+        let mut agent = sample(Side::Buy, 5, ExitReason::Manual);
+        agent.origin = Some(TradeOrigin::Agent("claude".to_owned()));
+        let text = format!(
+            "# quantick-trades 3\n# symbol=X\n{HEADER_V3}\n\
+             1700000000000,1700000060000,long,2,100.5,103.25,5,manual,41,57,1.5,6,0\n{}",
+            write_trade(&agent)
+        );
+        let history = parse(&text).expect("a version-3 journal still parses");
+        assert!(history.problems.is_empty(), "{:?}", history.problems);
+        assert_eq!(history.trades[0].origin, None, "unknown, not the trader");
+        assert_eq!(
+            history.trades[1], agent,
+            "an appended version-4 row keeps its origin"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_origin_is_a_reported_row() {
+        let mut text = write_header("X", SessionSource::Live);
+        for cell in ["robot", "agent:%2", "agent:%ZZ", "agent:%FF"] {
+            let row = write_trade(&sample(Side::Buy, 5, ExitReason::Manual));
+            text.push_str(&row.replace(",0,\n", &format!(",0,{cell}\n")));
+        }
+        let history = parse(&text).expect("the file still loads");
+        assert!(history.trades.is_empty());
+        assert_eq!(history.problems.len(), 4);
+        assert!(history.problems[0].message.contains("origin must be"));
     }
 
     #[test]
     fn a_negative_fee_is_a_reported_row() {
         let mut text = write_header("X", SessionSource::Live);
         let row = write_trade(&sample(Side::Buy, 5, ExitReason::Manual));
-        text.push_str(&row.replace(",6,0\n", ",6,-1\n"));
+        text.push_str(&row.replace(",6,0,\n", ",6,-1,\n"));
         let history = parse(&text).expect("the file still loads");
         assert!(history.trades.is_empty());
         assert!(history.problems[0].message.contains("fees_points"));
@@ -797,7 +926,7 @@ mod tests {
         trade.mfe_points = None;
         let line = write_trade(&trade);
         assert!(
-            line.trim_end().ends_with("manual,,,,,0"),
+            line.trim_end().ends_with("manual,,,,,0,"),
             "unknown fields stay empty: {line}"
         );
         let mut text = write_header("X", SessionSource::Live);
@@ -819,7 +948,7 @@ mod tests {
             history.problems[0].line, 6,
             "magic + symbol + source + header + row, then the tear"
         );
-        assert!(history.problems[0].message.contains("expected 13 fields"));
+        assert!(history.problems[0].message.contains("expected 14 fields"));
     }
 
     #[test]
@@ -833,11 +962,11 @@ mod tests {
     #[test]
     fn unknown_version_is_fatal_not_guessed() {
         let error =
-            parse("# quantick-trades 4\nopened_ms\n").expect_err("future versions are refused");
+            parse("# quantick-trades 5\nopened_ms\n").expect_err("future versions are refused");
         assert!(
             error
                 .message
-                .contains("not a quantick-trades version 1 to 3 file")
+                .contains("not a quantick-trades version 1 to 4 file")
         );
     }
 
@@ -857,7 +986,7 @@ mod tests {
     #[test]
     fn unknown_exit_reason_is_a_problem_row() {
         let mut text = write_header("X", SessionSource::Live);
-        text.push_str("1,2,long,1,100,101,1,liquidated,,,,,0\n");
+        text.push_str("1,2,long,1,100,101,1,liquidated,,,,,0,\n");
         let history = parse(&text).expect("file loads");
         assert!(history.trades.is_empty());
         assert!(history.problems[0].message.contains("liquidated"));

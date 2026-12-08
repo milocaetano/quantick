@@ -1,5 +1,6 @@
-//! A click activates whichever pane it lands in, in every layout and every
-//! collapse state the canvas can draw, and only a split marks focus.
+//! A click activates whichever pane it lands in and only a split marks focus.
+//! Which panes each layout and fold draws is the canvas model's
+//! (`quantick_session::canvas_model`); these arrangements wire it.
 
 use super::*;
 
@@ -27,28 +28,12 @@ const ARRANGEMENTS: &[Arrangement] = &[
         drawn: &[TOP, FLOW],
     },
     Arrangement {
-        name: "time+flow, flow put away",
-        layout: CanvasLayout::TimeAndFlow,
-        flow_collapsed: true,
-        context_collapsed: false,
-        slots_collapsed: &[false],
-        drawn: &[TOP],
-    },
-    Arrangement {
         name: "time+flow, context put away",
         layout: CanvasLayout::TimeAndFlow,
         flow_collapsed: false,
         context_collapsed: true,
         slots_collapsed: &[false],
         drawn: &[FLOW],
-    },
-    Arrangement {
-        name: "time+time+flow",
-        layout: CanvasLayout::TimeTimeAndFlow,
-        flow_collapsed: false,
-        context_collapsed: false,
-        slots_collapsed: &[false, false],
-        drawn: &[TOP, BOTTOM, FLOW],
     },
     Arrangement {
         name: "time+time+flow, flow put away",
@@ -67,36 +52,12 @@ const ARRANGEMENTS: &[Arrangement] = &[
         drawn: &[BOTTOM, FLOW],
     },
     Arrangement {
-        name: "time+time+flow, bottom chart collapsed",
-        layout: CanvasLayout::TimeTimeAndFlow,
-        flow_collapsed: false,
-        context_collapsed: false,
-        slots_collapsed: &[false, true],
-        drawn: &[TOP, FLOW],
-    },
-    Arrangement {
         name: "time+time+flow, flow and top chart put away",
         layout: CanvasLayout::TimeTimeAndFlow,
         flow_collapsed: true,
         context_collapsed: false,
         slots_collapsed: &[true, false],
         drawn: &[BOTTOM],
-    },
-    Arrangement {
-        name: "time+time+flow, context put away",
-        layout: CanvasLayout::TimeTimeAndFlow,
-        flow_collapsed: false,
-        context_collapsed: true,
-        slots_collapsed: &[false, false],
-        drawn: &[FLOW],
-    },
-    Arrangement {
-        name: "time",
-        layout: CanvasLayout::Time,
-        flow_collapsed: false,
-        context_collapsed: false,
-        slots_collapsed: &[false],
-        drawn: &[TOP],
     },
     Arrangement {
         name: "flow",

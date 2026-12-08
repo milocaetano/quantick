@@ -61,7 +61,7 @@ use quantick_session::paper::{
     FlattenInput, PLACE_EVENT_KIND, PlaceInput, REVERSE_EVENT_KIND, ReverseInput, SharedChange,
     TabPaper, TradeCommand, TradeOutcome, TradeRefusal, TradeResult,
 };
-use quantick_trading::{Order, VenueEvent};
+use quantick_trading::{Order, TradeOrigin, VenueEvent};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -272,8 +272,13 @@ pub trait TradeDesk: DeskReport {
     /// Set the ruler to `ticks`.
     fn set_ruler_ticks(&mut self, ticks: u32);
     /// Run one trade command exactly as the tab's own surfaces run it:
-    /// `quantick_session::paper::TabPaper::execute`.
-    fn execute(&mut self, command: TradeCommand) -> TradeOutcome;
+    /// `quantick_session::paper::TabPaper::execute`, the trader's own hand.
+    fn execute(&mut self, command: TradeCommand) -> TradeOutcome {
+        self.execute_as(command, TradeOrigin::Trader)
+    }
+    /// [`Self::execute`] on behalf of `origin`:
+    /// `quantick_session::paper::TabPaper::execute_as`.
+    fn execute_as(&mut self, command: TradeCommand, origin: TradeOrigin) -> TradeOutcome;
     /// The resting orders.
     fn working_orders(&self) -> &[Order];
     /// The risk sizing's state and whether it blocks an entry, asked once.
@@ -302,8 +307,8 @@ where
     fn set_ruler_ticks(&mut self, ticks: u32) {
         (**self).set_ruler_ticks(ticks);
     }
-    fn execute(&mut self, command: TradeCommand) -> TradeOutcome {
-        (**self).execute(command)
+    fn execute_as(&mut self, command: TradeCommand, origin: TradeOrigin) -> TradeOutcome {
+        (**self).execute_as(command, origin)
     }
     fn working_orders(&self) -> &[Order] {
         (**self).working_orders()
@@ -434,7 +439,7 @@ fn run(
     let outcome = paper
         .active_desk_mut()
         .ok_or_else(no_chart_open)?
-        .execute(command);
+        .execute_as(command, crate::trade_account::origin_of(actor));
     if let Some(refusal) = outcome.refusal {
         return Err(match refusal {
             TradeRefusal::Paused(gate) => paused_error(&gate),
