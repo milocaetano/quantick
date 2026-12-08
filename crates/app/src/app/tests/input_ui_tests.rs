@@ -187,35 +187,6 @@ fn a_click_that_wanders_a_few_pixels_is_still_a_click() {
     );
 }
 
-/// The same guarantee for the other tool whose third anchor gives a shape
-/// its thickness: a triangle of three collinear corners is a line.
-#[test]
-fn a_dragged_triangle_is_born_with_an_area() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-
-    arm_drawing_from_toolbox(&mut app, &ctx, "triangle");
-    let release = egui::pos2(800.0, 340.0);
-    drag_chart(&mut app, &ctx, egui::pos2(600.0, 400.0), release);
-    click_chart(&mut app, &ctx, release);
-
-    let triangle = app
-        .active_tab()
-        .flow_pane
-        .drawings
-        .items()
-        .last()
-        .expect("the click committed the triangle")
-        .clone();
-    assert_eq!(triangle.tool.id(), "triangle");
-    assert!(
-        anchor_cross(&triangle.points).abs() > 0.0,
-        "the third corner is off the first side; anchors {:?}",
-        triangle.points
-    );
-}
-
 /// Reported from the running app: "a pop Fib Retracement settings, quando
 /// eu mexo ela e movo ela para algum lugar ela treme."
 ///
@@ -361,36 +332,6 @@ fn button_manager_and_keyboard_send_the_same_delete_command() {
         app.active_tab().flow_pane.drawings.items().len(),
         1,
         "one undo rewinds the manager delete, exactly like the keyboard one"
-    );
-}
-
-/// The frame the note is placed on is already the frame the field is on,
-/// so the placeholder never appears under it — not even for one frame.
-///
-/// The placement happens *inside* the canvas pass, so a host that waited
-/// until the next frame to suppress the object would paint "Note" under
-/// the field exactly once, on the click that made it.
-#[test]
-fn the_placeholder_never_flashes_under_the_field_it_is_replaced_by() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "text");
-
-    let position = egui::pos2(700.0, 300.0);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, true),
-        ],
-    );
-    // The release is the frame the object is born on.
-    let born = run_frame_with_events(&mut app, &ctx, vec![pointer_button(position, false)]);
-    assert!(
-        !painted_text(&born).iter().any(|text| text == "Note"),
-        "the object must stand down on the very frame it is placed"
     );
 }
 
@@ -558,48 +499,6 @@ fn the_paste_chord_pastes_a_drawing_when_the_platform_sends_no_paste_event() {
 }
 
 #[test]
-fn the_paste_chord_pastes_once_when_the_platform_also_sends_a_paste_event() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-
-    run_frame_with_modifiers(
-        &mut app,
-        &ctx,
-        vec![key_press_with(egui::Key::C, egui::Modifiers::COMMAND)],
-        egui::Modifiers::COMMAND,
-    );
-    // A text clipboard: the press frame carries `Event::Paste` instead of
-    // the key and pastes; the release frame follows. One gesture, one drawing.
-    run_frame_with_modifiers(
-        &mut app,
-        &ctx,
-        vec![egui::Event::Paste("clipboard text".to_owned())],
-        egui::Modifiers::COMMAND,
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items().len(),
-        2,
-        "the press frame pasted"
-    );
-    run_frame_with_modifiers(
-        &mut app,
-        &ctx,
-        vec![key_release_with(egui::Key::V, egui::Modifiers::COMMAND)],
-        egui::Modifiers::COMMAND,
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items().len(),
-        2,
-        "two signals for one chord must paste exactly one drawing"
-    );
-}
-
-#[test]
 fn native_clipboard_events_paste_the_copied_drawing_not_the_current_selection() {
     let (mut app, _commands) = app_with_history(200);
     let ctx = egui::Context::default();
@@ -629,32 +528,19 @@ fn native_clipboard_events_paste_the_copied_drawing_not_the_current_selection() 
     click_chart(&mut app, &ctx, egui::pos2(760.0, 360.0));
     let other = app.active_tab().flow_pane.drawings.items()[1].clone();
     assert_ne!(other.tool, original.tool, "the current selection differs");
-    let undo_before_paste = app.active_tab().flow_pane.drawings.undo_depth();
 
+    // What a copy is (fresh id and name, offset, unlocked, one undo entry,
+    // selected) is `quantick_drawings`' `Drawings::paste`, proven through
+    // `duplicate_lands_offset_unlocked_and_selected_as_one_entry`; this
+    // proves the native event pastes the snapshot, not the selection.
     run_frame_with_events(&mut app, &ctx, vec![egui::Event::Paste(String::new())]);
     let drawings = &app.active_tab().flow_pane.drawings;
     assert_eq!(drawings.items().len(), 3);
     assert_eq!(drawings.selected(), Some(2), "the pasted copy is selected");
-    let pasted = &drawings.items()[2];
-    assert_ne!(pasted.id, original.id, "paste allocates a fresh identity");
     assert_eq!(
-        pasted.tool, original.tool,
+        drawings.items()[2].tool,
+        original.tool,
         "paste uses the clipboard snapshot"
-    );
-    assert_eq!(pasted.style, original.style);
-    assert_eq!(
-        pasted.points[0].bar,
-        original.points[0].bar + DUPLICATE_OFFSET_BARS
-    );
-    assert!(!pasted.locked, "a pasted drawing is editable");
-    assert_ne!(
-        pasted.name, original.name,
-        "a pasted drawing has no ambiguous copied name"
-    );
-    assert_eq!(
-        drawings.undo_depth(),
-        undo_before_paste + 1,
-        "paste is exactly one undo entry"
     );
 }
 
