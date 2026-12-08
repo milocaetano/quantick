@@ -27,9 +27,11 @@
 //!
 //! Production code is [`window_reach::production`]: comments and literal
 //! contents blanked, test files skipped, items under a bare `#[cfg(test)]`
-//! blanked. The heuristic is lexical: a painter reached under another name
-//! (a struct field `ink`, a closure argument) is not seen, and the count is a
-//! floor, not a census.
+//! blanked. The heuristic is lexical: a painter reached under a name no
+//! binding in the same file types or assigns (a field declared in another
+//! file, an untyped closure argument) is not seen, nor is a shape built
+//! through an unqualified `use egui::Shape`, and the count is a floor, not a
+//! census.
 //!
 //! Each file's count must stay at its own entry in [`BASELINE_FILE`], on the
 //! shared [`Policy`], with the slack at zero: a count that falls is a finding
