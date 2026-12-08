@@ -14,7 +14,11 @@ fn every_rule_counts_the_earlier_stamped_prints() {
         for (tape, csv, late) in [
             ("in order", IN_ORDER, 0),
             ("late, trades 4 and 7", LATE, 2),
-            ("out of order, trades 3 and 7; a stamp tie is not late", OUT_OF_ORDER, 2),
+            (
+                "out of order, trades 3 and 7; a stamp tie is not late",
+                OUT_OF_ORDER,
+                2,
+            ),
         ] {
             let trades = fixture::parse_trades(csv).unwrap();
             let mut builder = definition.default_config().build();

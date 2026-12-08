@@ -43,7 +43,13 @@ const OUT_OF_ORDER_EXPECTED: &str = include_str!("fixtures/time_out_of_order_i10
 fn earlier_stamped_prints_fold_into_the_forming_bar_and_are_counted() {
     for (name, trades_csv, expected_csv, late, buckets) in [
         ("in order", TRADES, EXPECTED, 0, &[1000, 2000, 4000][..]),
-        ("late, trades 4 and 7", LATE_TRADES, LATE_EXPECTED, 2, &[1000, 2000, 3000][..]),
+        (
+            "late, trades 4 and 7",
+            LATE_TRADES,
+            LATE_EXPECTED,
+            2,
+            &[1000, 2000, 3000][..],
+        ),
         (
             "out of order, trades 3 and 7",
             OUT_OF_ORDER_TRADES,
@@ -70,6 +76,9 @@ fn earlier_stamped_prints_fold_into_the_forming_bar_and_are_counted() {
             .map(|b| b.buy_volume + b.sell_volume)
             .sum();
         let traded: Decimal = trades.iter().map(|t| t.quantity).sum();
-        assert_eq!(binned, traded, "{name}: an earlier-stamped print keeps its volume");
+        assert_eq!(
+            binned, traded,
+            "{name}: an earlier-stamped print keeps its volume"
+        );
     }
 }

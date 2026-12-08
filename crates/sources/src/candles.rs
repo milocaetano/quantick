@@ -83,6 +83,7 @@ pub fn placement_ms(bar: &Bar) -> i64 {
 /// One out of order never opens a bar back in time or moves a close back: a
 /// bar placed in an earlier bucket joins the forming one (extremes, volume),
 /// and a close follows [`Bar::absorb`]'s latest-stamp rule.
+/// [`fold_counting_late`] also counts those bars.
 /// Buckets with nothing in them are skipped rather than emitted flat — the
 /// engine's empty-interval rule, kept across the fold: a gap is the honest
 /// record that nothing traded.
@@ -102,8 +103,21 @@ pub fn placement_ms(bar: &Bar) -> i64 {
 /// on its first trading day.
 #[must_use]
 pub fn fold(base: &[Bar], base_interval_ms: i64, interval_ms: i64) -> Vec<Bar> {
+    fold_counting_late(base, base_interval_ms, interval_ms).0
+}
+
+/// [`fold`], with how many `base` bars arrived out of order: placed in a bucket
+/// before the forming one, or closing before the forming bar's close. Each
+/// joined the forming bar without moving its close, as the live builder takes
+/// a late print (`BarBuilderDiagnostics::late_prints`); the count labels them.
+#[must_use]
+pub fn fold_counting_late(
+    base: &[Bar],
+    base_interval_ms: i64,
+    interval_ms: i64,
+) -> (Vec<Bar>, u64) {
     if !is_foldable(base_interval_ms, interval_ms) || base.is_empty() {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
     let mut out: Vec<Bar> = Vec::with_capacity(
         base.len()
@@ -113,9 +127,10 @@ pub fn fold(base: &[Bar], base_interval_ms: i64, interval_ms: i64) -> Vec<Bar> {
             + 1,
     );
     let Some(law) = TimeBucketLaw::of(interval_ms) else {
-        return Vec::new();
+        return (Vec::new(), 0);
     };
     let mut open_bucket: Option<(i64, i64)> = None;
+    let mut late = 0_u64;
     for bar in base {
         let bucket = law.start(placement_ms(bar));
         match (open_bucket, out.last_mut()) {
@@ -123,6 +138,9 @@ pub fn fold(base: &[Bar], base_interval_ms: i64, interval_ms: i64) -> Vec<Bar> {
             // earlier bucket joins too, as the live builder takes a late
             // print: never a bar back in time, never a close moved back.
             (Some((current, end)), Some(folded)) if bucket <= current => {
+                if bucket < current || bar.close_time < folded.close_time {
+                    late = late.saturating_add(1);
+                }
                 merge_into(folded, bar);
                 folded.close_time = folded.close_time.min(end - 1);
             }
@@ -145,7 +163,7 @@ pub fn fold(base: &[Bar], base_interval_ms: i64, interval_ms: i64) -> Vec<Bar> {
     if base_interval_ms >= DAY_MS {
         stamp_on_buckets(&mut out, interval_ms);
     }
-    out
+    (out, late)
 }
 
 /// Stamp each bar on the `interval_ms` bucket it is placed in: opening at

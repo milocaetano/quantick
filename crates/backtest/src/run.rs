@@ -47,7 +47,9 @@ pub struct Anomalies {
     /// Prints the bar rule could not cut as it measures, by reason code:
     /// `prints_held_uncut`, a session that never showed a Renko builder its
     /// price step, so every print was held and none cut; `prints_off_grid`,
-    /// prints off the step it froze, cut on that step and counted.
+    /// prints off the step it froze, cut on that step and counted;
+    /// `prints_late`, prints stamped before one the rule already took, folded
+    /// or cut where they arrived and counted.
     pub bar_rule: BTreeMap<&'static str, u64>,
 }
 
@@ -106,6 +108,7 @@ impl Anomalies {
         for (code, count) in [
             ("prints_held_uncut", diagnostics.held_prints),
             ("prints_off_grid", diagnostics.off_grid_prints),
+            ("prints_late", diagnostics.late_prints),
         ] {
             if count > 0 {
                 *self.bar_rule.entry(code).or_default() += count;

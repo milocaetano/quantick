@@ -287,6 +287,7 @@ fn pane_snapshot(entry: &ChartPaneEntry<'_>, framing: PaneFraming, on: bool) -> 
         inferred_price_step: state.inferred_price_step().map(canonical_decimal),
         held_prints: Some(WireU64::new(rule.held_prints)),
         off_grid_prints: Some(WireU64::new(rule.off_grid_prints)),
+        late_prints: Some(WireU64::new(rule.late_prints)),
         venue_history_bar_count: wire_usize(seam),
         backfill_boundary_slot: state
             .backfill_boundary()

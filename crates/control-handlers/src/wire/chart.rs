@@ -76,6 +76,12 @@ pub struct ChartPaneSnapshot {
     /// counted, never snapped onto it. Zero for every rule that freezes none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off_grid_prints: Option<WireU64>,
+    /// Prints stamped before one the pane's rule already took: a time rule
+    /// folds them into its forming bar without moving its close, a rule
+    /// driven by a count cuts them where they arrive. Counted, never
+    /// reordered. Optional on the wire, as `uncounted_prints` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub late_prints: Option<WireU64>,
     pub venue_history_bar_count: WireU64,
     pub backfill_boundary_slot: Option<WireU64>,
     pub has_in_progress_bar: bool,
