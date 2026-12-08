@@ -20,7 +20,7 @@ pub(super) use axes::{
 mod drawings;
 pub(in crate::pane) use drawings::{TextFonts, paint_scene};
 #[cfg(test)]
-mod drawings_scene_golden_tests;
+mod drawings_wiring_tests;
 mod paper;
 pub(super) use candles::CandlePass;
 pub(super) use drawings::DrawingPass;

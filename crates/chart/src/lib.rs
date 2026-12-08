@@ -67,5 +67,5 @@ static TEST_ALLOCATOR: work_meter::Counting = work_meter::Counting;
 pub mod pane_series;
 pub mod pane_style;
 pub mod pointer_compass;
-#[cfg(test)]
-mod scene_golden;
+#[cfg(any(test, feature = "test-support"))]
+pub mod scene_golden;

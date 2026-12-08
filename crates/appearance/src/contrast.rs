@@ -227,6 +227,31 @@ impl crate::ResolvedTheme {
         }
     }
 
+    /// The backing a drawing's bare text gets on a Light surface where its ink
+    /// falls short of [`MIN_BARE_TEXT_CONTRAST`] on `background`: black or
+    /// white, whichever reads better. Dark surfaces and invisible ink get none,
+    /// and strokes and authored ink stay as they are.
+    #[must_use]
+    pub fn drawing_text_backing(
+        &self,
+        color: PremultipliedRgba,
+        background: PremultipliedRgba,
+    ) -> Option<PremultipliedRgba> {
+        if self.dark || color.a() == 0 {
+            return None;
+        }
+        let ratio = |back| contrast_ratio(over(color, back), back);
+        if ratio(background) >= MIN_BARE_TEXT_CONTRAST {
+            return None;
+        }
+        let (black, white) = (PremultipliedRgba::from_rgb(0, 0, 0), crate::color::WHITE);
+        Some(if ratio(black) >= ratio(white) {
+            black
+        } else {
+            white
+        })
+    }
+
     /// A drawing's authored colour as it is painted on this theme's canvas;
     /// see [`legible`].
     #[must_use]

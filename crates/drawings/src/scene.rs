@@ -42,7 +42,8 @@ pub enum MarkShape {
     /// A straight segment between two points.
     Line { from: Px, to: Px, stroke: Stroke },
     /// A chain of segments through `points`, closed back to the first when
-    /// `closed`; `fill` paints the interior of a closed, convex path.
+    /// `closed`; `fill` paints the interior of a closed, convex path, and an
+    /// open one stays unfilled.
     Path {
         points: Vec<Px>,
         closed: bool,

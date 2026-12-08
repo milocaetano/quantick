@@ -57,6 +57,8 @@ quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 quantick-trading = { path = "../trading" }
 quantick-sim = { path = "../sim" }
 quantick-drawings = { path = "../drawings", features = ["test-support"] }
+# The scene goldens' fixed measure and prim describer.
+quantick-chart = { path = "../chart", features = ["test-support"] }
 # The pane stack a print folds across, on the test host's threads.
 quantick-session = { path = "../session", features = ["test-support"] }
 
