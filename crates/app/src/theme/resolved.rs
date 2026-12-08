@@ -24,7 +24,7 @@ pub struct Palette {
     pub resolved: ResolvedTheme,
     colors: quantick_appearance::RenderPalette<egui::Color32>,
     pub footprint_text: quantick_chart::footprint_lod::typography::FootprintText,
-    pub loading_logo: [egui::Color32; 256],
+    pub loading_logo: [PremultipliedRgba; 256],
 }
 
 impl std::ops::Deref for Palette {
@@ -40,7 +40,7 @@ impl Palette {
             footprint_text: quantick_chart::footprint_lod::typography::FootprintText::new(
                 &resolved.typography,
             ),
-            loading_logo: quantick_chart::logo_shatter::palette(resolved).map(rendered),
+            loading_logo: quantick_chart::logo_shatter::palette(resolved),
             resolved: resolved.clone(),
             colors: quantick_appearance::RenderPalette::from_fn(|token| {
                 rendered(resolved.color(token))
@@ -58,9 +58,6 @@ impl Palette {
     }
     pub fn mono_font(&self, size: f32) -> egui::FontId {
         self.font_at(FontRole::Monospace, size)
-    }
-    pub fn axis_font(&self, size: f32) -> egui::FontId {
-        self.font_at(FontRole::ChartAxis, size)
     }
     pub fn label_font(&self, size: f32) -> egui::FontId {
         self.font_at(FontRole::ChartLabel, size)

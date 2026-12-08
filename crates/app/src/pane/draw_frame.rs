@@ -9,9 +9,10 @@ use eframe::egui;
 
 use crate::chart::PriceScale;
 use crate::plot_area::PlotAreas;
-use crate::pointer_compass;
+use quantick_chart::price_tag::TimeChip;
 
 use super::PointerCompass;
+use super::price_axis::AxisClaims;
 
 /// What one paint frame has resolved by the time the layers go down: the
 /// geometry, the visible slices of both series and the price scale.
@@ -55,7 +56,7 @@ pub(super) struct DrawFrame<'a> {
 /// strip's be swapped by a `let` that still compiles.
 pub(super) struct AxisChips {
     pub(super) compass: Option<PointerCompass>,
-    pub(super) price: pointer_compass::AxisClaims,
+    pub(super) price: AxisClaims,
     /// The pointer's chip on the time strip, its real width included.
-    pub(super) time: Option<pointer_compass::TimeChip>,
+    pub(super) time: Option<TimeChip>,
 }

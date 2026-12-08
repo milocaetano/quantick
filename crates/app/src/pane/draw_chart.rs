@@ -33,12 +33,13 @@ use crate::chart::PriceScale;
 use crate::config::FeedCapabilities;
 use crate::orderflow_view::{LiveLane, OrderflowView};
 use crate::plot_area::{PlotAreas, split_time_strip};
-use crate::pointer_compass;
-use crate::scene_painter::{EguiRect, flow_rect};
+use crate::scene_painter::{EguiRect, FontMeasure, flow_rect};
 use crate::theme;
 use crate::toolrail::Tool;
 use quantick_chart::day_turn::DayTurn;
 use quantick_chart::pane_split::{self, PaneSplit};
+use quantick_chart::pointer_compass;
+use quantick_chart::price_tag::TimeChip;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::{LaneView, reserved_span_ms};
@@ -817,13 +818,12 @@ impl ChartPane {
             } else {
                 None
             };
-            crate::pointer_compass::PointerCompass::resolve(
-                self.hover_pos,
-                chart_rect,
+            super::PointerCompass::resolve(
+                self.hover_pos.map(<[f32; 2]>::from),
+                flow_rect(chart_rect),
                 &scale,
                 bar,
-                price_on,
-                time_on,
+                [price_on, time_on],
                 chrome.toolrail.tool() == crate::toolrail::Tool::Crosshair || chrome.paper.aiming(),
             )
         };
@@ -836,16 +836,18 @@ impl ChartPane {
         // the reason each one repeats its painter's own gate rather than
         // assuming it.
         let on_axis = |y: f32| (chart_rect.y_range().contains(y)).then_some(y);
-        let mut price_claims = pointer_compass::AxisClaims::new();
+        let axes = theme::axes(painter.ctx());
+        let measure = FontMeasure(painter.ctx(), &axes);
+        let mut price_claims = super::price_axis::AxisClaims::new();
         let mut time_chip = None;
         if let Some(compass) = compass.as_ref() {
             if compass.price {
-                price_claims.extend(on_axis(compass.readout.position.y));
+                price_claims.extend(on_axis(compass.readout.position[1]));
             }
             if compass.time {
-                time_chip =
-                    pointer_compass::time_tag(painter, history_strip, &compass.readout, chrome.tz)
-                        .map(|(chip, _)| chip);
+                let strip = flow_rect(history_strip);
+                time_chip = pointer_compass::time_tag(strip, &compass.readout, chrome.tz, &measure)
+                    .map(|(chip, _)| chip);
             }
         }
         // The armed crosshair writes its own price tag on this axis, on the
@@ -870,8 +872,8 @@ impl ChartPane {
             let progress = chrome
                 .price_tag
                 .reading(|at| self.series.state.bar_progress_at(at));
-            let second = progress.map(|_| pointer_compass::second_line_height(painter));
-            price_claims.extend(pointer_compass::price_tag_claims(y, second));
+            let second = progress.map(|_| pointer_compass::second_line_height(&measure));
+            price_claims.extend(quantick_chart::price_tag::price_tag_claims(y, second));
         }
         AxisChips {
             compass,
@@ -946,7 +948,7 @@ impl ChartPane {
         &'s self,
         frame: &'s DrawFrame<'_>,
         chrome: &'s PaneChrome<'_>,
-        chip: Option<pointer_compass::TimeChip>,
+        chip: Option<TimeChip>,
     ) -> crate::pane::render_registry::TimeStripPass<'s> {
         crate::pane::render_registry::TimeStripPass {
             painter: frame.painter,
@@ -971,7 +973,7 @@ impl ChartPane {
         frame: &DrawFrame<'_>,
         axis_x: f32,
         levels: &[PriceAxisLevel],
-        time_chip: Option<pointer_compass::TimeChip>,
+        time_chip: Option<TimeChip>,
         chrome: &PaneChrome<'_>,
         time_marks: &crate::pane::render_registry::StripMarks,
     ) {
