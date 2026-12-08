@@ -6,7 +6,6 @@ use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::desk::{DESK_FORGOTTEN_EVENT_KIND, DESK_SAVED_EVENT_KIND};
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
 
-const COCKPIT_SCOPES: &[&str] = &["cockpit", "cockpit.layout"];
 const DESK_SCOPES: &[&str] = &["cockpit", "cockpit.layout", "cockpit.desk"];
 
 fn failure(response: &quantick_control::wire::ResponseEnvelope) -> &ControlError {
@@ -50,7 +49,7 @@ fn settings_open_needs_a_grant_shows_each_section_and_the_scene_says_which() {
     const CAPABILITY: &str = "settings.open";
     let (mut app, ctx, directory) = granted("settings-open-control");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut client = connect(&directory, &options("cockpit", COCKPIT_SCOPES));
+    let mut client = cockpit_client(&directory);
 
     let (denied, _) = unkeyed_call(&mut app, &mut observer, CAPABILITY, json!({}));
     assert_eq!(failure(&denied).code.as_str(), codes::PERMISSION_DENIED);
@@ -106,7 +105,7 @@ fn desk_save_writes_the_file_and_forget_removes_it() {
     assert_eq!(failure(&denied).code.as_str(), codes::PERMISSION_DENIED);
     assert!(!app.runtime.workspace.files.session().saved());
 
-    let mut layout = connect(&directory, &options("cockpit", COCKPIT_SCOPES));
+    let mut layout = cockpit_client(&directory);
     for capability in ["desk.save", "desk.forget", "desk.export", "desk.import"] {
         let (denied, _) = unkeyed_call(&mut app, &mut layout, capability, json!({}));
         assert_eq!(
@@ -212,7 +211,7 @@ fn immediate_drawing_preference_uses_the_just_selected_manual_configuration_poli
 #[test]
 fn the_reopen_choice_leaves_the_saved_desk_alone() {
     let (mut app, ctx, directory) = granted("desk-reopen-standing");
-    let mut client = connect(&directory, &options("cockpit", COCKPIT_SCOPES));
+    let mut client = cockpit_client(&directory);
     let before = app.runtime.workspace.files.session().save_on_exit();
     let input = json!({ "reopen": !before });
     let (moved, _) = unkeyed_call(&mut app, &mut client, "desk.reopen_on_launch.set", input);
@@ -268,7 +267,7 @@ fn the_agent_on_pill_is_amber_and_opens_agent_access() {
 #[test]
 fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
     let (mut app, ctx, directory) = granted("settings-set");
-    let mut client = connect(&directory, &options("cockpit", COCKPIT_SCOPES));
+    let mut client = cockpit_client(&directory);
     let (perf, progressive) = (
         !app.health.show_perf,
         !app.runtime.history.progressive_history,

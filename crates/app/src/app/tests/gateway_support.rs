@@ -316,6 +316,16 @@ pub(super) fn disable_test_gateway(app: &mut QuantickApp, ctx: &egui::Context) {
     }
 }
 
+/// [`disable_test_gateway`], then the gateway's directory goes, if it can.
+pub(super) fn close_test_gateway(
+    app: &mut QuantickApp,
+    ctx: &egui::Context,
+    directory: &std::path::Path,
+) {
+    disable_test_gateway(app, ctx);
+    std::fs::remove_dir_all(directory).ok();
+}
+
 pub(super) fn response_error(
     response: &quantick_control::wire::ResponseEnvelope,
 ) -> &quantick_control::error::ControlError {

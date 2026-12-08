@@ -117,6 +117,26 @@ fn connect(directory: &std::path::Path, options: &ConnectOptions) -> LocalClient
         .unwrap()
 }
 
+/// The layout tier most of these tests drive the window with.
+const COCKPIT_SCOPES: &[&str] = &["cockpit", "cockpit.layout"];
+
+/// Grant the layout tier and open a gateway in a directory of its own.
+fn open_cockpit_gateway(
+    app: &mut QuantickApp,
+    ctx: &egui::Context,
+    name: &str,
+) -> std::path::PathBuf {
+    let directory = gateway_test_directory(name);
+    grant_annotate_for_test(app, "all-reads,cockpit,cockpit.layout");
+    enable_test_gateway(app, ctx, &directory, 4);
+    directory
+}
+
+/// A client on the layout tier.
+fn cockpit_client(directory: &std::path::Path) -> LocalClient {
+    connect(directory, &options("cockpit", COCKPIT_SCOPES))
+}
+
 /// Lend the control host to `act` with the application beside it, the way a
 /// frame does.
 fn with_access<R>(
@@ -425,10 +445,8 @@ fn a_dropped_layout_answer_is_replayed_and_the_layout_is_made_once() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(4);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("retry-layout");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let cockpit = options("cockpit", &["cockpit", "cockpit.layout"]);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "retry-layout");
+    let cockpit = options("cockpit", COCKPIT_SCOPES);
     let mut client = connect(&directory, &cockpit);
     let before = readback(&mut app, &ctx, &mut client, "layout.tab.create").len();
 
@@ -474,8 +492,7 @@ fn a_dropped_layout_answer_is_replayed_and_the_layout_is_made_once() {
         before + 1,
         "a new connection reconciles by readback: the layout is there"
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// Feed recovery: the same guarantee, on a tab whose feed has left the feed
@@ -487,13 +504,8 @@ fn a_dropped_feed_recovery_answer_is_replayed_and_the_recovery_runs_once() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(4);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("retry-feed");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "retry-feed");
+    let mut client = cockpit_client(&directory);
     let before = readback(&mut app, &ctx, &mut client, "feed.reconnect");
     // Retired after the frames above, which re-sync the tab's feed id, and
     // before the calls below, which the seam serves without running one.
@@ -525,8 +537,7 @@ fn a_dropped_feed_recovery_answer_is_replayed_and_the_recovery_runs_once() {
     let after = readback(&mut app, &ctx, &mut client, "feed.reconnect");
     assert!(!after.is_empty(), "the feed state reads back");
     assert_eq!(after, before, "nothing was respawned, and the state agrees");
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// Trade shaping declares `Optional` and no production grant reaches it, so
@@ -594,8 +605,7 @@ fn a_dropped_trade_shaping_answer_is_replayed_and_the_ticket_changes_once() {
         ruler_after.contains(&json!(7)),
         "and reads back where it was set: {ruler_after:?}"
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// The version the matrix's layout rows are called at: the newest, which is
@@ -1382,8 +1392,7 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
             .market_palette
             .update(quantick_ui_model::market_palette::Intent::Close);
     }
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// D15's regression: version 2 answers every layout call that version 1
@@ -1396,13 +1405,8 @@ fn layout_v2_answers_with_the_exact_share_and_v1_is_still_there() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(4);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("layout-v2");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "layout-v2");
+    let mut client = cockpit_client(&directory);
 
     let (resized, _) = unkeyed_call_at(
         &mut app,
@@ -1508,8 +1512,7 @@ fn layout_v2_answers_with_the_exact_share_and_v1_is_still_there() {
         served.len() == 1 && served[0].began,
         "v1 still dispatches to the same handler"
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// A version-1 layout call still acts and still cannot put its answer on the
@@ -1528,13 +1531,8 @@ fn a_v1_layout_answer_the_wire_refuses_says_the_call_may_have_acted() {
         crate::canvas_layout::preset("time+flow").expect("registered"),
     );
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("layout-v1-refusal");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "layout-v1-refusal");
+    let mut client = cockpit_client(&directory);
     let before = readback(&mut app, &ctx, &mut client, "layout.pane.collapse");
 
     let (refused, first) = keyed_call(
@@ -1582,8 +1580,7 @@ fn a_v1_layout_answer_the_wire_refuses_says_the_call_may_have_acted() {
     let after = readback(&mut app, &ctx, &mut client, "layout.pane.collapse");
     assert_ne!(after, before, "and the readback shows the collapse applied");
     assert_eq!(after, vec![json!(true)]);
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// D16's regression: every feed session a tab takes over advances the
@@ -1628,8 +1625,7 @@ fn the_feed_generation_advances_on_every_respawn_and_reads_back() {
             "respawn {respawn} advanced the generation by one"
         );
     }
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// Every reachable `forbidden` row refuses a key on the socket, before the
@@ -1692,8 +1688,7 @@ fn every_reachable_forbidden_row_refuses_a_key_before_the_application() {
         );
         assert!(!error.retryable, "{}", row.capability);
     }
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 // ---------------------------------------------------------------------------
@@ -1715,10 +1710,7 @@ fn a_keyed_action_held_past_its_deadline_is_refused_as_unknown_and_reconciled_by
     // deadline on a loaded machine; the test waits two of these in total.
     let window = Duration::from_millis(750);
     enable_test_gateway_with_limits(&mut app, &ctx, &directory, 4, window, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut client = cockpit_client(&directory);
     let before = readback(&mut app, &ctx, &mut client, "layout.tab.create").len();
 
     client
@@ -1804,8 +1796,7 @@ fn a_keyed_action_held_past_its_deadline_is_refused_as_unknown_and_reconciled_by
     );
     assert!(served.is_empty());
     assert_eq!(again.outcome, refused.outcome, "the refusal is stable");
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 // ---------------------------------------------------------------------------
@@ -1887,8 +1878,7 @@ fn an_interrupted_annotation_is_resolved_by_its_readback() {
             "annotate.remove, lost {lost:?}: the readback says applied = {applied}"
         );
     }
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// A mark is an append to the journal and nothing else, so the journal is its
@@ -1926,8 +1916,7 @@ fn an_interrupted_attention_mark_is_resolved_by_its_readback() {
             "attention.mark.create, lost {lost:?}: the readback says applied = {applied}"
         );
     }
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// A lost attach resolves by a script slot the pre-call reading lacked; a lost
@@ -1993,8 +1982,7 @@ fn an_interrupted_script_attach_or_detach_is_resolved_by_its_readback() {
             "indicator.script.detach, lost {lost:?}: the readback says applied = {applied}"
         );
     }
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// A notification leaves nothing on the chart to read, so the journal entry
@@ -2032,8 +2020,7 @@ fn an_interrupted_notification_is_resolved_by_its_readback() {
             );
         }
     }
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 // ---------------------------------------------------------------------------
@@ -2110,8 +2097,7 @@ fn no_production_grant_reaches_a_trade_capability_keyed_or_not() {
         tickets_before,
         "nothing reached the ticket"
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// Focus on a pane that is not on screen is refused, never reported as a
@@ -2128,13 +2114,8 @@ fn layout_focus_refuses_a_hidden_pane_and_takes_a_drawn_one() {
     run_frame(&mut app, &ctx);
     app.active_tab_mut().canvas.fold(true, true);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("layout-focus-hidden");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "layout-focus-hidden");
+    let mut client = cockpit_client(&directory);
     let (hidden, _) = unkeyed_call_at(
         &mut app,
         &mut client,
@@ -2153,8 +2134,7 @@ fn layout_focus_refuses_a_hidden_pane_and_takes_a_drawn_one() {
     success_result(&bottom);
     run_frame(&mut app, &ctx);
     assert_eq!(app.active_tab().focused_side(), PaneSide::Time(1));
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// On the flow pane alone there is nothing to fold, and the four collapse
@@ -2166,13 +2146,8 @@ fn a_collapse_with_nothing_to_fold_answers_as_before() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(4);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("layout-nothing-to-fold");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "layout-nothing-to-fold");
+    let mut client = cockpit_client(&directory);
     for capability in ["layout.pane.collapse", "layout.pane.expand"] {
         let (answer, _) = unkeyed_call_at(&mut app, &mut client, capability, LAYOUT_V2, json!({}));
         let ResponseOutcome::Success { result } = &answer.outcome else {
@@ -2195,8 +2170,7 @@ fn a_collapse_with_nothing_to_fold_answers_as_before() {
         );
         assert_eq!(error.context.details, None, "{capability}: no refusal code");
     }
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// On a charts-only layout every chart is a context chart, and expanding the
@@ -2208,13 +2182,8 @@ fn expanding_a_charts_only_layout_reopens_its_rails() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(4);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("layout-expand-charts-only");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "layout-expand-charts-only");
+    let mut client = cockpit_client(&directory);
     for id in [
         "charts-2", "charts-3", "charts-4", "charts-5", "charts-6", "charts-7", "charts-8",
     ] {
@@ -2256,6 +2225,5 @@ fn expanding_a_charts_only_layout_reopens_its_rails() {
             assert!(state.railed().is_empty(), "{id}: every rail reopened");
         }
     }
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }

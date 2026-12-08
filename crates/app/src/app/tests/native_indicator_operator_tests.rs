@@ -175,6 +175,5 @@ fn an_agent_flips_a_native_slot_and_reconciles_it_from_reads_alone() {
     );
     assert_eq!(changes_since(&mut app, &mut agent, &cursor).len(), 1);
     assert_eq!(committed(&mut app, &mut agent, &targets[0]), target_after);
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }

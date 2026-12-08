@@ -55,7 +55,14 @@ fn a_script_that_does_not_compile_never_reaches_the_owner() {
     let input = json!({ "name": "broken", "source": "plot(" });
     let error = attach(&mut window, &mut access, &FakeWindow::assistant(), &input)
         .expect_err("a syntax error is refused");
-    assert!(error.context.details.is_some(), "the diagnostics are data");
+    assert_eq!(error.code.as_str(), codes::INVALID_REQUEST);
+    let details = error.context.details.expect("the diagnostics are data");
+    let first = &details["diagnostics"][0];
+    assert!(first["code"].as_str().is_some_and(|code| !code.is_empty()));
+    assert!(first["line"].as_u64().unwrap() >= 1);
+    assert!(first["column"].as_u64().unwrap() >= 1);
+    assert!(first["end"].as_u64().unwrap() >= first["start"].as_u64().unwrap());
+    assert!(first["message"].as_str().is_some());
     assert!(window.indicators.attached.is_empty());
     assert!(access.events.is_empty());
 }

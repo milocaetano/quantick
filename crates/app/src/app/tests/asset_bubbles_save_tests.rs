@@ -52,14 +52,9 @@ fn save_changes_is_the_assets_permission_checked_retry_safe_and_read_back() {
     let (mut app, _commands) = app_with_history(4);
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("save-changes");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "save-changes");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut cockpit = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut cockpit = cockpit_client(&directory);
     let before = asset_read(&mut app, &mut observer);
     assert_eq!(before["save_changes"], true, "on until switched off");
 
