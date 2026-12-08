@@ -73,10 +73,7 @@ pub use chart_pane::ChartPane;
 pub(crate) use chart_pane::{PaneCore, SideChrome, SideRowChrome};
 pub use chrome::PaneChrome;
 use hint::paint_placement_hint;
-use painting::{
-    LANE_HANDLE_HALF_WIDTH_PX, SEAM_DASH_PX, SEAM_GAP_PX, SEAM_LABEL_INSET_PX, SEAM_LABEL_PT,
-    draw_dashed_vertical, draw_live_chip, lane_rungs,
-};
+use painting::{LANE_HANDLE_HALF_WIDTH_PX, draw_live_chip, lane_rungs};
 pub use painting::{background_color, grid_color};
 use price_axis::PriceAxisClaims;
 pub(crate) use price_axis::PriceAxisLevel;
@@ -87,7 +84,7 @@ pub use quantick_drawings::gesture::ParkedHand;
 
 // The compass is painted by several of the leaves and by the axes registry,
 // which all reach it as `pane::PointerCompass`.
-use crate::pointer_compass::PointerCompass;
+use quantick_chart::pointer_compass::PointerCompass;
 
 #[cfg(test)]
 mod tests;

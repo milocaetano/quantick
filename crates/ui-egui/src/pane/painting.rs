@@ -1,57 +1,9 @@
-//! The pane's own decoration: the history seam, the live chip and the
-//! lane's divider.
+//! The pane's own decoration: the live chip and the lane's divider.
 
 use eframe::egui;
 
 use crate::style::ChartStyle;
 use crate::theme;
-
-/// Dash length, in pixels, of the venue↔prints seam marker. Long enough to
-/// read as deliberate beside the solid backfill divider, short enough not to
-/// be mistaken for one.
-pub const SEAM_DASH_PX: f32 = 5.0;
-
-/// See [`SEAM_DASH_PX`].
-pub const SEAM_GAP_PX: f32 = 4.0;
-
-/// Font size of the caption beside a dashed vertical mark, in points.
-///
-/// Shared by the venue seam and the tape-gap mark rather than written at each:
-/// they are the same kind of caption answering the same question about the bars
-/// either side of a line, and two copies would drift the first time one moved.
-pub const SEAM_LABEL_PT: f32 = 11.0;
-
-/// Gap between a dashed vertical mark and its caption, in pixels — and the
-/// caption's drop from the top of the pane.
-pub const SEAM_LABEL_INSET_PX: f32 = 4.0;
-
-/// A dashed vertical rule down `rect` at `x`.
-///
-/// The same construction the heatmap's own boundary marks use: egui has no
-/// dashed line primitive for a single segment, so the dashes are drawn.
-pub fn draw_dashed_vertical(
-    painter: &egui::Painter,
-    x: f32,
-    rect: egui::Rect,
-    dash: f32,
-    gap: f32,
-    color: egui::Color32,
-) {
-    let dash = dash.max(0.5);
-    let gap = gap.max(0.0);
-    let stroke = egui::Stroke::new(1.0_f32, color);
-    let mut y = rect.top();
-    while y < rect.bottom() {
-        painter.line_segment(
-            [
-                egui::pos2(x, y),
-                egui::pos2(x, (y + dash).min(rect.bottom())),
-            ],
-            stroke,
-        );
-        y += dash + gap;
-    }
-}
 
 /// Half-width, in pixels, of the grab area over the live lane's divider.
 ///

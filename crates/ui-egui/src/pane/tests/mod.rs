@@ -730,13 +730,12 @@ fn the_armed_crosshair_keeps_the_price_tag_to_itself() {
             } else {
                 None
             };
-            crate::pointer_compass::PointerCompass::resolve(
-                pane.hover_pos,
-                areas.chart,
+            quantick_chart::pointer_compass::PointerCompass::resolve(
+                pane.hover_pos.map(<[f32; 2]>::from),
+                crate::scene_painter::flow_rect(areas.chart),
                 &scale,
                 bar,
-                price_on,
-                time_on,
+                [price_on, time_on],
                 chrome.toolrail.tool() == crate::toolrail::Tool::Crosshair || chrome.paper.aiming(),
             )
         } {
