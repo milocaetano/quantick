@@ -5,8 +5,8 @@
 //! toolbar's configured source catalog.
 
 use eframe::egui;
+use quantick_appearance::Token;
 use quantick_appearance::tab_strip::{home_glow_strength, tab_ink};
-use quantick_appearance::{FontRole, Token};
 use quantick_session::tab_chip::{self as face_layout, CloseSlot, FaceLayout, Squeeze};
 use quantick_ui_model::chrome_tab_strip::{scene, squeezed_faces};
 use quantick_workspace::arrangement::strip::{
@@ -87,7 +87,9 @@ pub(crate) fn draw(
     let after_q = label.iter().map(|galley| galley.size().x).sum::<f32>() + HOME_LOGO_GAP_PX;
     let labelled = HOME_PADDING_LEFT_PX + HOME_Q.x + after_q + HOME_PADDING_RIGHT_PX;
     let (gap, scale) = (ui.spacing().item_spacing.x, ui.ctx().pixels_per_point());
-    let width = |text: &str, pt: f32| laid(ui, text, pt).size().x;
+    // Measured in the face's own font, the one the scene paints it in.
+    let face_font = |pt: f32| root.font_at(scene::FACE_FONT, pt / face_scale(root));
+    let width = |text: &str, pt: f32| laid(ui, text, face_font(pt)).size().x;
     let room = ui.available_width() - controls_width - gap;
     let active_chip = surface.active_chip(active);
     // A compact strip has no room for the margins: the Q alone in a square tab.
@@ -238,9 +240,13 @@ pub(crate) fn draw(
     action
 }
 
-/// One line of text at `pt` points.
-fn laid(ui: &egui::Ui, text: &str, pt: f32) -> Arc<egui::Galley> {
-    let font = egui::FontId::proportional(pt);
+/// The theme's scale of the face's role: the scene divides fixed sizes by it.
+fn face_scale(palette: &Palette) -> f32 {
+    palette.resolved.typography.scale(scene::FACE_FONT)
+}
+
+/// One line of text in `font`.
+fn laid(ui: &egui::Ui, text: &str, font: egui::FontId) -> Arc<egui::Galley> {
     ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER))
 }
 
@@ -253,14 +259,12 @@ fn paint_chip_face(
     lit_open: (bool, bool),
 ) {
     let painter = ui.painter().with_clip_rect(body.intersect(ui.clip_rect()));
-    let scale = palette.resolved.typography.scale(FontRole::Body);
-    let runs = scene::face((chip, face), boxed(body), lit_open, scale);
+    let runs = scene::face((chip, face), boxed(body), lit_open, face_scale(palette));
     for run in &runs {
         let clip = |[l, t, r, b]: [f32; 4]| egui::Rect::from_min_max((l, t).into(), (r, b).into());
-        let painter = run.clip.map_or_else(
-            || painter.clone(),
-            |at| painter.with_clip_rect(clip(at)),
-        );
+        let painter = run
+            .clip
+            .map_or_else(|| painter.clone(), |at| painter.with_clip_rect(clip(at)));
         scene_painter::paint(&painter, egui::Pos2::ZERO, &run.prims, palette);
     }
 }

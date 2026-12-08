@@ -17,15 +17,16 @@ use super::{Chip, feed_mark};
 
 /// How far a second strike of the symbol sits from the first. The bundled face
 /// has one weight, and this is what reads as 600 at 13 pt.
-pub const SEMIBOLD_STRIKE_PT: f32 = 0.35;
+const SEMIBOLD_STRIKE_PT: f32 = 0.35;
 /// How far the sheet runs past the strip's floor, onto the toolbar.
 const SHEET_OVERHANG_PT: f32 = 2.0;
 const TAG_RADIUS_PT: f32 = 3.0;
 const FOCUS_RING_PT: f32 = 2.0;
 
 /// The face's text role; its sizes are fixed points, so each is divided by
-/// the role's scale to paint at exactly that size.
-const FACE_FONT: FontRole = FontRole::Body;
+/// the role's scale to paint at exactly that size. The strip measures the
+/// face in it too.
+pub const FACE_FONT: FontRole = FontRole::Body;
 
 /// A run of a tab's face, clipped to `clip` (inside the face's own) when set.
 #[derive(Debug, Clone, PartialEq, Default)]

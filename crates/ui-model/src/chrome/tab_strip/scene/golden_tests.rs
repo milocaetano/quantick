@@ -151,8 +151,8 @@ fn the_focus_ring_and_the_close_disc_wear_the_accent_and_the_hover_wash() {
 }
 
 /// The open tab: the asset's disc, the symbol twice in its workspace's ink,
-/// the outlined tag, the price and the change in the gain ink; a healthy live
-/// feed shows no mark even where the layout leaves room for one.
+/// the outlined tag, the live mark where the layout puts one, the price and
+/// the change in the gain ink.
 #[test]
 fn the_open_face_wears_its_colours_and_strikes_the_symbol_twice() {
     let [lead, code, tail] = face((&chip(TabFeed::Live), &layout()), BODY, (true, true), 1.0);
