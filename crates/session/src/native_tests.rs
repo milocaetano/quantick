@@ -217,6 +217,7 @@ fn a_15m_pane_opens_with_one_request_at_its_own_interval() {
             candles_held: CANDLE_PAGE_BARS,
             oldest_open_ms: Some(EDGE - CANDLE_PAGE_BARS as i64 * QUARTER),
             last_reply_short: false,
+            late_candles: 0,
         })
     );
 }
@@ -464,6 +465,24 @@ fn a_page_boundary_inside_a_folded_bucket_leaves_that_bucket_out() {
     shell.reply(&mut session, page(EDGE, CANDLE_PAGE_BARS, two_hours));
     assert_eq!(shell.prefixes[0].len(), 333, "the partial bucket waits");
     assert_eq!(shell.prefixes[0][0].open_time % (3 * two_hours), 0);
+}
+
+/// A candle the venue sent after one from a later bucket joins the forming
+/// 6h bar and is counted on the pane's status, never moved back in time.
+#[test]
+fn a_candle_out_of_order_is_counted_on_the_folded_panes_status() {
+    let mut session = TabSession::new();
+    let two_hours = 2 * 60 * MINUTE;
+    let mut shell = Shell::new(&[Some(3 * two_hours)]);
+    shell.poll(&mut session);
+    let mut candles = page(EDGE, 9, two_hours);
+    // The third 2h candle of the first 6h bucket arrives after the second
+    // bucket opened.
+    candles.swap(2, 3);
+    shell.reply(&mut session, candles);
+    let status = session.candle_status(Some(3 * two_hours));
+    assert_eq!(status.map(|status| status.late_candles), Some(1));
+    assert_eq!(shell.prefixes[0].len(), 3, "never a bar back in time");
 }
 
 #[test]
