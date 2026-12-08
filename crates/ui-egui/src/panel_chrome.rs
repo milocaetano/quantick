@@ -8,7 +8,8 @@ use eframe::egui;
 use quantick_appearance::panel_chrome::band_scene::{self, BandState};
 use quantick_appearance::panel_chrome::{
     self as chrome, BLOCK_EDGE_PX, BLOCK_PAD_PX, BLOCK_RADIUS_PX, CAPTION_GAP_PX, CAPTION_SIZE,
-    CAPTION_TRACKING_PX, PANEL_MARGIN_X_PX, PANEL_MARGIN_Y_PX, PLATE_PAD_X_PX, PLATE_PAD_Y_PX, Plate,
+    CAPTION_TRACKING_PX, PANEL_MARGIN_X_PX, PANEL_MARGIN_Y_PX, PLATE_PAD_X_PX, PLATE_PAD_Y_PX,
+    Plate,
 };
 use quantick_appearance::scene::ScenePrim;
 
@@ -148,7 +149,10 @@ pub(crate) fn band<R>(
     let openness = fold.openness(ui.ctx());
     let ctx = ui.ctx().clone();
     let measure = FontMeasure(&ctx, &palette);
-    let size = egui::vec2(ui.available_width(), band_scene::band_height(title, &measure));
+    let size = egui::vec2(
+        ui.available_width(),
+        band_scene::band_height(title, &measure),
+    );
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let kind = egui::WidgetType::CollapsingHeader;

@@ -151,7 +151,11 @@ pub fn drop_scene(
         };
         let tint = if hot { ZONE_TINT.1 } else { ZONE_TINT.0 };
         let badge = bounds(guide.badge);
-        prims.push(ScenePrim::Rect(bounds(guide.zone), ZONE_RADIUS_PX, accent(tint)));
+        prims.push(ScenePrim::Rect(
+            bounds(guide.zone),
+            ZONE_RADIUS_PX,
+            accent(tint),
+        ));
         prims.push(ScenePrim::Rect(badge, BADGE_RADIUS_PX, fill));
         let edge = outline(if hot { ink } else { Token::Border.into() });
         prims.push(ScenePrim::RectStroke(badge, BADGE_RADIUS_PX, edge));
@@ -169,8 +173,16 @@ pub fn drop_scene(
     let (font, size) = body(HINT_PX, typography);
     let [width, height] = measure.measure(DOCK_HINT, font, size);
     let at = [area.x + area.w / 2.0, area.bottom() - HINT_LIFT_PX];
-    let half = [(width + HINT_PAD_PX[0]) * 0.5, (height + HINT_PAD_PX[1]) * 0.5];
-    let plate = [at[0] - half[0], at[1] - half[1], at[0] + half[0], at[1] + half[1]];
+    let half = [
+        (width + HINT_PAD_PX[0]) * 0.5,
+        (height + HINT_PAD_PX[1]) * 0.5,
+    ];
+    let plate = [
+        at[0] - half[0],
+        at[1] - half[1],
+        at[0] + half[0],
+        at[1] + half[1],
+    ];
     let [left, top, right, bottom] = plate;
     let placed = CanvasRect::new(left, top, right - left, bottom - top);
     if hint_fits(area, placed, guides) {

@@ -42,7 +42,10 @@ fn doubled_body() -> Typography {
             size: Some(size),
         },
     );
-    document.resolve().expect("a doubled body resolves").typography
+    document
+        .resolve()
+        .expect("a doubled body resolves")
+        .typography
 }
 
 const BUTTON: [f32; 4] = [100.0, 0.0, 146.0, 36.0];
@@ -53,11 +56,15 @@ fn window_buttons_draw_their_glyphs_muted_at_rest() {
     let at_rest = |button| window_button(button, BUTTON, false, &dark);
     golden(
         &at_rest(WindowButton::Minimize),
-        &["Segment([[118.0, 18.0], [128.0, 18.0]], Stroke { width: 1.0, ink: Token(TextMuted, 1.0) })"],
+        &[
+            "Segment([[118.0, 18.0], [128.0, 18.0]], Stroke { width: 1.0, ink: Token(TextMuted, 1.0) })",
+        ],
     );
     golden(
         &at_rest(WindowButton::Maximize),
-        &["RectStroke([118.0, 13.0, 128.0, 23.0], 0.0, Stroke { width: 1.0, ink: Token(TextMuted, 1.0) })"],
+        &[
+            "RectStroke([118.0, 13.0, 128.0, 23.0], 0.0, Stroke { width: 1.0, ink: Token(TextMuted, 1.0) })",
+        ],
     );
     golden(
         &at_rest(WindowButton::Restore),
@@ -112,7 +119,9 @@ fn a_glyph_centres_on_an_odd_button() {
     let odd = [10.5, 3.25, 57.0, 40.0];
     golden(
         &window_button(WindowButton::Minimize, odd, false, &dark()),
-        &["Segment([[28.75, 21.625], [38.75, 21.625]], Stroke { width: 1.0, ink: Token(TextMuted, 1.0) })"],
+        &[
+            "Segment([[28.75, 21.625], [38.75, 21.625]], Stroke { width: 1.0, ink: Token(TextMuted, 1.0) })",
+        ],
     );
 }
 
@@ -120,7 +129,9 @@ fn a_glyph_centres_on_an_odd_button() {
 fn the_agent_pill_and_the_menu_press() {
     golden(
         &[agent_pill([200.0, 4.0, 272.0, 32.0])],
-        &["RectStroke([203.0, 9.0, 269.0, 27.0], 28.0, Stroke { width: 1.0, ink: Token(Amber, 1.0) })"],
+        &[
+            "RectStroke([203.0, 9.0, 269.0, 27.0], 28.0, Stroke { width: 1.0, ink: Token(Amber, 1.0) })",
+        ],
     );
     golden(
         &[menu_press([272.0, 4.0, 308.0, 32.0])],
@@ -177,7 +188,10 @@ fn calm<'a>(word: &'a str, figures: &'a str, fill: Option<f32>) -> Lamp<'a> {
 fn a_calm_lamp_fills_its_bar_with_the_days_loss() {
     let typography = Typography::default();
     let lamp_ = calm("DAY", "-340 / -1200", Some(0.25));
-    assert_eq!(lamp_width(&lamp_, &typography, &FixedMeasure), LAMP_WIDTH_PX);
+    assert_eq!(
+        lamp_width(&lamp_, &typography, &FixedMeasure),
+        LAMP_WIDTH_PX
+    );
     golden(
         &lamp([0.0, 0.0, 190.0, 26.0], &lamp_, &typography, &FixedMeasure),
         &[
@@ -231,7 +245,9 @@ fn the_lamp_bar_narrows_then_hides_and_long_words_widen_the_lamp() {
     let bars = |word| {
         let lamp_ = calm(word, "-1140 / -1200", Some(0.5));
         let prims = lamp([0.0, 0.0, 190.0, 26.0], &lamp_, &typography, &FixedMeasure);
-        let bars = prims.into_iter().filter(|prim| matches!(prim, ScenePrim::Rect(..)));
+        let bars = prims
+            .into_iter()
+            .filter(|prim| matches!(prim, ScenePrim::Rect(..)));
         bars.map(|prim| format!("{prim:?}")).collect::<Vec<_>>()
     };
     // The word ends at 53 and the figures start at 97.5: 28.5 points of bar.
@@ -242,7 +258,10 @@ fn the_lamp_bar_narrows_then_hides_and_long_words_widen_the_lamp() {
             "Rect([61.0, 10.5, 75.25, 15.5], 2.5, Token(TextMuted, 1.0))",
         ]
     );
-    assert!(bars("PAUSE 2:41").is_empty(), "under 16 points the bar hides");
+    assert!(
+        bars("PAUSE 2:41").is_empty(),
+        "under 16 points the bar hides"
+    );
     let long = calm("A WARNING THAT RUNS LONG", "-1140 / -1200", Some(0.9));
     // 6.5 + 6 + 156 + 8 + 84.5 of words, and the air at both ends.
     assert_eq!(lamp_width(&long, &typography, &FixedMeasure), 277.0);

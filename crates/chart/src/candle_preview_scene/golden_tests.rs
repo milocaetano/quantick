@@ -53,11 +53,14 @@ fn an_unset_ground_takes_the_themes_and_the_time_grid_crosses_it() {
     let mut style = ChartStyle::default();
     style.canvas.background_enabled = false;
     style.canvas.time_grid_enabled = true;
-    for (name, theme) in [("dark", ResolvedTheme::bundled_dark().clone()), ("light", light())] {
+    for (name, theme) in [
+        ("dark", ResolvedTheme::bundled_dark().clone()),
+        ("light", light()),
+    ] {
         let lines = describe(&preview_scene(BOX, &style, &theme, None));
         let ground = match name {
             "dark" => "rect 10,20 310,132 r4 #0c0f16ff",
-            _ => "rect 10,20 310,132 r4 #ffffffff",
+            _ => "rect 10,20 310,132 r4 #fffcf7ff",
         };
         let expected = [
             ground,
@@ -114,7 +117,10 @@ fn pixel_candles_snap_at_each_scale() {
             };
             for edge in bounds {
                 let device = edge * ppp;
-                assert!((device - device.round()).abs() < 1e-3, "ppp {ppp}: {bounds:?}");
+                assert!(
+                    (device - device.round()).abs() < 1e-3,
+                    "ppp {ppp}: {bounds:?}"
+                );
             }
         }
     }

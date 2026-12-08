@@ -45,7 +45,11 @@ fn each_destination_wears_a_zone_a_badge_and_its_mark_and_the_hint_sits_clear() 
     let guides = held_at(CanvasPoint::new(500.0, 300.0));
     let typography = Typography::default();
     let prims = drop_scene(&guides, AREA, None, false, &typography, &FixedMeasure);
-    assert_eq!(prims.len(), 13 * 4 + 2, "thirteen destinations and the hint");
+    assert_eq!(
+        prims.len(),
+        13 * 4 + 2,
+        "thirteen destinations and the hint"
+    );
     golden(
         &prims[..4],
         &[
@@ -82,7 +86,8 @@ fn each_destination_wears_a_zone_a_badge_and_its_mark_and_the_hint_sits_clear() 
 /// were drawn at: the builder divides by the scale the painter applies.
 #[test]
 fn marks_keep_their_size_under_a_scaled_body_face() {
-    let mut document = quantick_appearance::ThemeDocument::parse(quantick_appearance::DARK).unwrap();
+    let mut document =
+        quantick_appearance::ThemeDocument::parse(quantick_appearance::DARK).unwrap();
     let doubled = quantick_appearance::FontOverride {
         family: None,
         size: Some(FontRole::Body.reference_size() * 2.0),

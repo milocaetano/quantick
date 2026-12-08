@@ -84,15 +84,31 @@ pub fn preview_scene(
     let width = right - left;
     let rising = CandleYs::new(top + 17.0, top + 41.0, bottom - 35.0, bottom - 14.0);
     let paint = style.candles.resolved(true, false);
-    candle(&mut prims, left + width * 0.36, rising, &paint, pixels_per_point);
+    candle(
+        &mut prims,
+        left + width * 0.36,
+        rising,
+        &paint,
+        pixels_per_point,
+    );
     let falling = CandleYs::new(top + 14.0, top + 34.0, bottom - 29.0, bottom - 12.0);
     let paint = style.candles.resolved(false, true);
-    candle(&mut prims, left + width * 0.64, falling, &paint, pixels_per_point);
+    candle(
+        &mut prims,
+        left + width * 0.64,
+        falling,
+        &paint,
+        pixels_per_point,
+    );
     // Aggression bubbles remain the top layer, mirroring the real chart.
     let buy = [left + width * 0.43, middle[1]];
     prims.push(ScenePrim::Circle(buy, 5.0, colour(Token::CandlePreviewBuy)));
     let sell = [left + width * 0.69, middle[1] + 8.0];
-    prims.push(ScenePrim::Circle(sell, 6.0, colour(Token::CandlePreviewSell)));
+    prims.push(ScenePrim::Circle(
+        sell,
+        6.0,
+        colour(Token::CandlePreviewSell),
+    ));
     prims
 }
 

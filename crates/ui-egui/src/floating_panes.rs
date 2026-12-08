@@ -193,7 +193,12 @@ pub(crate) fn preview(
     let (dark, typography) = (ctx.style().visuals.dark_mode, &palette.resolved.typography);
     let measure = FontMeasure(ctx, &palette);
     let prims = canvas_guides::drop_scene(&guides, area, slot, dark, typography, &measure);
-    scene_painter::paint(&ctx.layer_painter(layer), egui::Pos2::ZERO, &prims, &palette);
+    scene_painter::paint(
+        &ctx.layer_painter(layer),
+        egui::Pos2::ZERO,
+        &prims,
+        &palette,
+    );
 }
 
 /// A chart in its own OS window at `rect` (desktop points), drawn by

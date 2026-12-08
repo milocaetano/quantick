@@ -261,7 +261,9 @@ pub fn lamp(
     measure: &dyn TextMeasure,
 ) -> Vec<ScenePrim> {
     let [left, _, right, _] = rect;
-    let tone = lamp.tone.map(|[r, g, b]| Ink::Rgba(PremultipliedRgba::from_rgb(r, g, b)));
+    let tone = lamp
+        .tone
+        .map(|[r, g, b]| Ink::Rgba(PremultipliedRgba::from_rgb(r, g, b)));
     let ink = match tone {
         _ if lamp.locked => Ink::Rgba(PremultipliedRgba::from_rgb(255, 255, 255)),
         Some(tone) => tone,
@@ -278,8 +280,11 @@ pub fn lamp(
     };
     let mut prims = vec![ScenePrim::OutlinedRect(rect, 4.0, fill, edge)];
     let mid = centre(rect)[1];
-    let [(glyph, glyph_size), (word, word_size), (figures, figures_size)] =
-        lamp_words(lamp, typography, measure);
+    let [
+        (glyph, glyph_size),
+        (word, word_size),
+        (figures, figures_size),
+    ] = lamp_words(lamp, typography, measure);
     let word_x = left + LAMP_AIR_PX + glyph_size[0] + 6.0;
     let figures_x = right - LAMP_AIR_PX - figures_size[0];
     let bar_x = word_x + word_size[0] + LAMP_AIR_PX;

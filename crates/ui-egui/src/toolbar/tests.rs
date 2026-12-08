@@ -693,6 +693,9 @@ fn the_lamp_padlocks_are_the_icon_fonts() {
     use quantick_appearance::chrome_scene::{LOCK, LOCK_OPEN};
     assert_eq!(
         [LOCK, LOCK_OPEN],
-        [egui_phosphor::regular::LOCK, egui_phosphor::regular::LOCK_OPEN]
+        [
+            egui_phosphor::regular::LOCK,
+            egui_phosphor::regular::LOCK_OPEN
+        ]
     );
 }

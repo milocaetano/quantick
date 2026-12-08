@@ -608,6 +608,11 @@ fn drop_badges_draw_the_icon_fonts_arrows() {
     let arrows = [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom];
     assert_eq!(
         arrows.map(|edge| GuideMark::Split(edge).glyph().0),
-        [icons::ARROW_LEFT, icons::ARROW_RIGHT, icons::ARROW_UP, icons::ARROW_DOWN]
+        [
+            icons::ARROW_LEFT,
+            icons::ARROW_RIGHT,
+            icons::ARROW_UP,
+            icons::ARROW_DOWN
+        ]
     );
 }
