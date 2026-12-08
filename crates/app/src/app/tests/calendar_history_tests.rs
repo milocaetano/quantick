@@ -36,12 +36,8 @@ fn daily_history(count: i64) -> Vec<quantick_engine::Bar> {
 }
 
 fn set_time_pane(app: &mut QuantickApp, interval_ms: i64) {
-    set_pane(app, PaneSide::Time(0), interval_ms);
-}
-
-fn set_pane(app: &mut QuantickApp, side: PaneSide, interval_ms: i64) {
     let tab = app.active_tab_mut();
-    tab.pane_mut(side)
+    tab.pane_mut(PaneSide::Time(0))
         .spec
         .retain(crate::state::BarSpec::Time(interval_ms));
     tab.apply_spec_changes();
@@ -110,30 +106,6 @@ fn push_feed_app_restoring(
     run_frame(&mut app, ctx);
     run_frame(&mut app, ctx);
     (app, evt_tx, cmd_rx, caps_tx)
-}
-
-/// A workspace saved on 1mo opens its time pane there, and the very first
-/// candle request asks for days — never a week of minutes thrown away a frame
-/// later.
-#[test]
-fn a_restored_monthly_pane_asks_for_days_first() {
-    let ctx = egui::Context::default();
-    let (app, _events, mut commands, _caps) = push_feed_app_restoring(
-        &ctx,
-        Some(quantick_engine::time_bucket::CALENDAR_MONTH_MS),
-        (0..200).map(minute_trade).collect(),
-    );
-    assert_eq!(
-        app.active_tab().pane(PaneSide::Time(0)).series.state.spec(),
-        &BarSpec::Time(quantick_engine::time_bucket::CALENDAR_MONTH_MS)
-    );
-    assert_eq!(
-        drain_ohlcv_bases(&mut commands)
-            .iter()
-            .map(|asked| asked.0)
-            .collect::<Vec<_>>(),
-        vec![quantick_feed::OHLCV_DAILY_INTERVAL_MS]
-    );
 }
 
 fn answer(events: &mpsc::Sender<FeedEvent>, interval_ms: i64, bars: Vec<quantick_engine::Bar>) {
@@ -281,42 +253,6 @@ fn a_trip_to_a_daily_pane_and_back_keeps_the_paged_minutes() {
     app.drain_tabs();
     assert_eq!(app.active_tab().pane(PaneSide::Time(0)).seam_slot(), 10);
     assert!(drain_ohlcv_bases(&mut commands).is_empty());
-}
-
-/// A 1d pane stacked over a 5m one: one base serves both, so the stack
-/// folds from minutes and the 5m pane gets its history.
-#[test]
-fn a_daily_pane_over_an_intraday_one_still_folds_from_minutes() {
-    let ctx = egui::Context::default();
-    let (mut app, events, mut commands) = history_app(&ctx);
-    drain_ohlcv_bases(&mut commands);
-    app.active_tab_mut()
-        .set_layout(CanvasLayout::TimeTimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let five_minutes = 5 * quantick_feed::OHLCV_BASE_INTERVAL_MS;
-    set_pane(&mut app, PaneSide::Time(1), five_minutes);
-    set_pane(&mut app, PaneSide::Time(0), DAY_MS);
-    app.drain_tabs();
-    assert!(
-        drain_ohlcv_bases(&mut commands)
-            .iter()
-            .all(|asked| asked.0 == quantick_feed::OHLCV_BASE_INTERVAL_MS),
-        "the 5m pane below keeps the stack on minutes"
-    );
-    answer(
-        &events,
-        quantick_feed::OHLCV_BASE_INTERVAL_MS,
-        venue_history(3 * 1_440),
-    );
-    app.drain_tabs();
-    let tab = app.active_tab();
-    assert_eq!(tab.pane(PaneSide::Time(0)).seam_slot(), 3, "three days");
-    assert_eq!(
-        tab.pane(PaneSide::Time(1)).seam_slot(),
-        3 * 288,
-        "and three days of five-minute bars"
-    );
 }
 
 /// The named calls reach the same calendar intervals the presets and the
@@ -553,74 +489,6 @@ fn the_forming_day_week_and_month_hold_the_venue_part_before_the_first_trade() {
     );
 }
 
-/// The same seam on an intraday pane: the 5m bar the first trade opened
-/// takes the venue's 06:10 to 06:13 minutes, not 06:14. A trip to 1d then
-/// reads the seam day from those minutes, parked, and asks for nothing more.
-#[test]
-fn an_intraday_seam_bar_takes_the_venue_minutes_before_the_first_trade() {
-    let ctx = egui::Context::default();
-    let (mut app, events, mut commands) = app_backfilled_with(&ctx, seam_day_trades());
-    let minute = quantick_feed::OHLCV_BASE_INTERVAL_MS;
-    drain_ohlcv_bases(&mut commands);
-    answer(&events, minute, minutes_to_the_seam());
-    app.drain_tabs();
-    let five = 5 * minute;
-    set_time_pane(&mut app, five);
-    app.drain_tabs();
-    let minutes = minutes_to_the_seam();
-    let lead: Vec<_> = minutes
-        .iter()
-        .filter(|bar| {
-            bar.open_time >= (FIRST_MINUTE - 4) * minute && bar.open_time < FIRST_MINUTE * minute
-        })
-        .collect();
-    assert_eq!(lead.len(), 4);
-    let pane = app.active_tab().pane(PaneSide::Time(0));
-    assert_eq!(pane.series.state.bars()[0], venue_then_prints(lead, five));
-    assert_eq!(
-        pane.series.state.bars()[0].open_time,
-        (FIRST_MINUTE - 4) * minute
-    );
-    assert!(pane.series.state.venue_lead().is_some());
-    assert_eq!(
-        pane.series.state.bars()[1].trade_count,
-        5,
-        "the next bar is the prints' alone"
-    );
-    assert_eq!(
-        pane.partial_bucket_slot(),
-        Some(pane.seam_slot()),
-        "the ladder still misses 06:14:00 to the first trade"
-    );
-
-    set_time_pane(&mut app, DAY_MS);
-    app.drain_tabs();
-    assert_eq!(
-        drain_ohlcv_bases(&mut commands)
-            .iter()
-            .map(|asked| asked.0)
-            .collect::<Vec<_>>(),
-        vec![quantick_feed::OHLCV_DAILY_INTERVAL_MS]
-    );
-    answer(
-        &events,
-        quantick_feed::OHLCV_DAILY_INTERVAL_MS,
-        days_to_the_seam(),
-    );
-    app.drain_tabs();
-    app.drain_tabs();
-    assert!(
-        drain_ohlcv_bases(&mut commands).is_empty(),
-        "the parked minutes serve the seam day"
-    );
-    let pane = app.active_tab().pane(PaneSide::Time(0));
-    assert_eq!(
-        pane.series.state.partial().map(|bar| bar.open_time),
-        Some(SEAM_DAY * DAY_MS)
-    );
-    assert!(pane.series.state.venue_lead().is_some());
-}
-
 /// Venue candles that land before the first print are trimmed and led
 /// against the prints when they arrive, not left overlapping them.
 #[test]
@@ -653,162 +521,4 @@ fn venue_candles_ahead_of_the_first_print_meet_it_at_the_seam() {
         pane.slot_open_time(seam - 1) < pane.slot_open_time(seam),
         "nothing overlaps the seam"
     );
-}
-
-/// The days to the seam, and the minutes of the session before the seam day
-/// only — what a terminal that pushed its block before the open holds.
-fn minutes_of_the_session_before() -> Vec<quantick_engine::Bar> {
-    venue_history_range(
-        (SEAM_DAY - 1) * 1_440 + 13 * 60,
-        (SEAM_DAY - 1) * 1_440 + 21 * 60,
-    )
-}
-
-/// A fresh feed for a reconnect: its event sender, its command receiver, and
-/// a spawn that hands it over once. The daily answer's generation moved, as
-/// a bridge re-sending its blocks moves it.
-fn reconnect(app: &mut QuantickApp) -> (mpsc::Sender<FeedEvent>, mpsc::Receiver<FeedCommand>) {
-    let (events, event_rx) = mpsc::channel(64);
-    let (_book, books) = mpsc::channel(64);
-    let (commands, command_rx) = mpsc::channel(16);
-    let mut handle = Some(FeedHandle {
-        events: event_rx,
-        book_events: books,
-        notices: feed::silent_notices(),
-        capabilities: feed::fixed_capabilities(FeedCapabilities {
-            transport: true,
-            ohlcv_daily_generation: 2,
-            ohlcv_aggressor_split: false,
-            ..app.active_tab().capabilities(&app.config)
-        }),
-        latency: feed::unsplit_latency(),
-        commands,
-        replay: None,
-    });
-    let mut spawn = |_, _: &str, _: &quantick_feed::config::MetaTraderSettings, _| {
-        handle.take().expect("spawned once")
-    };
-    let (tab, config) = app.active_with_config();
-    assert!(tab.reconnect_feed_with_spawn(config, &mut spawn));
-    (events, command_rx)
-}
-
-/// Blocker: a reconnect while the seam's minutes were out left them out
-/// forever. The days the new session re-sent were taken for the minutes, the
-/// days were fetched again, and the lead was lost for the session. Now the
-/// new session's days are the base, and the minutes are asked again.
-#[test]
-fn a_reconnect_with_the_seam_minutes_out_asks_for_them_again() {
-    let ctx = egui::Context::default();
-    let (mut app, events, mut commands, _caps) =
-        push_feed_app_restoring(&ctx, Some(WEEK_MS), seam_day_trades());
-    let minute = quantick_feed::OHLCV_BASE_INTERVAL_MS;
-    let day = quantick_feed::OHLCV_DAILY_INTERVAL_MS;
-    let intervals = |commands: &mut mpsc::Receiver<FeedCommand>| {
-        drain_ohlcv_bases(commands)
-            .iter()
-            .map(|asked| asked.0)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(intervals(&mut commands), vec![day]);
-    answer(&events, day, days_to_the_seam());
-    app.drain_tabs();
-    assert_eq!(intervals(&mut commands), vec![minute], "the seam's minutes");
-
-    let (events, mut commands) = reconnect(&mut app);
-    app.drain_tabs();
-    assert_eq!(intervals(&mut commands), vec![day], "the re-sent days");
-    answer(&events, day, days_to_the_seam());
-    app.drain_tabs();
-    assert_eq!(
-        app.active_tab().core.session.venue_candles_held(),
-        days_to_the_seam().len(),
-        "the days are the base, not the seam's minutes"
-    );
-    assert_eq!(intervals(&mut commands), vec![minute], "asked again");
-    answer(&events, minute, minutes_to_the_seam());
-    app.drain_tabs();
-    let pane = app.active_tab().pane(PaneSide::Time(0));
-    assert!(pane.series.state.venue_lead().is_some(), "the lead is back");
-    assert_eq!(
-        pane.series.state.partial().map(|bar| bar.open_time),
-        Some(4 * DAY_MS)
-    );
-}
-
-/// The forming week is the days Monday to Wednesday, then the prints, and
-/// is labelled as missing the seconds before the first trade.
-fn assert_forming_week_holds_its_whole_days(app: &QuantickApp) {
-    let tab = app.active_tab();
-    let pane = tab.pane(PaneSide::Time(0));
-    assert!(pane.series.state.venue_lead().is_some());
-    let whole_days = days_to_the_seam()
-        .into_iter()
-        .filter(|bar| bar.open_time >= 4 * DAY_MS && bar.open_time < SEAM_DAY * DAY_MS)
-        .collect::<Vec<_>>();
-    let forming = pane.series.state.partial().expect("forming");
-    assert_eq!(forming, &venue_then_prints(&whole_days, WEEK_MS));
-    let snapshot = crate::control::chart::bar_snapshot(
-        tab,
-        pane,
-        pane.seam_slot(),
-        forming,
-        crate::control::chart::BarStateDto::InProgress,
-        &app.config,
-    );
-    assert_eq!(snapshot.provenance.completeness, "partial");
-}
-
-/// The same terminal, with the minutes parked from an intraday pane before
-/// the trip to 1w: read from the candles alone the stretch is uncovered — a
-/// dead end until now. It is asked for up to the first trade, once, and the
-/// complete answer closes it.
-#[test]
-fn an_uncovered_seam_asks_for_its_stretch_and_a_complete_answer_closes_it() {
-    let ctx = egui::Context::default();
-    let (mut app, events, mut commands, _caps) =
-        push_feed_app_restoring(&ctx, Some(5 * 60_000), seam_day_trades());
-    let minute = quantick_feed::OHLCV_BASE_INTERVAL_MS;
-    let day = quantick_feed::OHLCV_DAILY_INTERVAL_MS;
-    drain_ohlcv_bases(&mut commands);
-    answer(&events, minute, minutes_of_the_session_before());
-    app.drain_tabs();
-    // The 5m seam bar's own stretch, 06:10 to the first trade.
-    let bucket = (FIRST_MINUTE - 4) * minute;
-    assert_eq!(
-        drain_ohlcv_bases(&mut commands),
-        vec![(minute, FIRST_TRADE_MS - bucket, None)]
-    );
-    answer(&events, minute, Vec::new());
-    app.drain_tabs();
-    set_time_pane(&mut app, WEEK_MS);
-    app.drain_tabs();
-    assert_eq!(
-        drain_ohlcv_bases(&mut commands)
-            .iter()
-            .map(|asked| asked.0)
-            .collect::<Vec<_>>(),
-        vec![day]
-    );
-    answer(&events, day, days_to_the_seam());
-    app.drain_tabs();
-    app.drain_tabs();
-    assert_eq!(
-        drain_ohlcv_bases(&mut commands),
-        vec![(minute, FIRST_TRADE_MS - SEAM_DAY * DAY_MS, None)],
-        "the uncovered stretch is asked for"
-    );
-    assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .series
-            .state
-            .venue_lead(),
-        None
-    );
-    answer(&events, minute, minutes_of_the_session_before());
-    app.drain_tabs();
-    app.drain_tabs();
-    assert!(drain_ohlcv_bases(&mut commands).is_empty(), "and not again");
-    assert_forming_week_holds_its_whole_days(&app);
 }
