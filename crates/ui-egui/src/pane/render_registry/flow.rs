@@ -43,8 +43,6 @@ pub(in crate::pane) struct LegendPass<'a> {
     pub owner: &'a OrderflowView,
     pub painter: &'a egui::Painter,
     pub rect: egui::Rect,
-    pub viewport: &'a Viewport,
-    pub total: usize,
     pub projection: &'a VisibleOrderflow,
     pub background: egui::Color32,
     pub lane_width: f32,
@@ -91,8 +89,6 @@ fn legend(p: &mut LegendPass<'_>) {
     *p.bounds = p.owner.draw_legend(
         p.painter,
         p.rect,
-        p.viewport,
-        p.total,
         p.projection,
         p.background,
         p.lane_width,

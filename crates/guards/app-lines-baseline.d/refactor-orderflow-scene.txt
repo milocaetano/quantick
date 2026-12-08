@@ -1,0 +1,5 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+# Cut to this branch's own share: the order-flow view's depth, bubble and key
+# passes moved to quantick_chart::flow_scene::pane (65133 -> 65075 at base 25212a58b).
+crates/ui-egui -58
+!budget -58
