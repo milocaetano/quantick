@@ -32,7 +32,7 @@ use serde_json::json;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use crate::spec_text::spec_text;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
 use crate::wire::replay::{
@@ -59,26 +59,12 @@ pub trait ReplayTransportPort {
     fn replay_folder(&self) -> PathBuf;
 }
 
-/// The window lends its [`ReplayTransportPort`] for one call.
-pub trait ReplayHost {
-    fn replay(&mut self) -> Box<dyn ReplayTransportPort + '_>;
-}
-
-/// Every window that lends its calls lends its replay.
-impl<H: WorkspaceLender + ?Sized> ReplayHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn ReplayTransportPort + 'a>>,
-{
-    fn replay(&mut self) -> Box<dyn ReplayTransportPort + '_> {
-        self.calls().into()
+lent_host! {
+    /// The window lends its [`ReplayTransportPort`] for one call.
+    pub trait ReplayHost {
+        fn replay(&mut self) -> Box<dyn ReplayTransportPort + '_>;
     }
-}
-
-/// Lent calls that are themselves the port convert as they are.
-impl<'a, T: ReplayTransportPort + 'a> From<T> for Box<dyn ReplayTransportPort + 'a> {
-    fn from(port: T) -> Self {
-        Box::new(port)
-    }
+    impl From;
 }
 
 /// `replay.transport.set`: its speed bounds are the clock's own constants.

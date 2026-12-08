@@ -46,6 +46,7 @@ fn the_toolbar_switches_move_the_candles_and_never_the_tape() {
     view.switch_layer(OrderflowSwitch::Depth, false);
     view.switch_layer(OrderflowSwitch::Bubbles, false);
     assert!(!view.depth_visible() && !view.bubbles_enabled());
+    assert!(view.enabled(), "hiding the book never stops its recorder");
     assert!(
         view.config.lane_depth_visible(),
         "the tape still has the book — the whole point"

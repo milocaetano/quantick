@@ -7,14 +7,9 @@ fn native_window_requests_validate_authority_and_retry_without_repeating_the_eff
     let ctx = egui::Context::default();
     let (mut app, _, _, _) = test_app();
     let identity = app.runtime.tabs.active_id();
-    let directory = gateway_test_directory("native-window-control");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "native-window-control");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut client = cockpit_client(&directory);
     let payload = json!({"state":"maximized"});
     let (denied, _) = unkeyed_call(&mut app, &mut observer, CAPABILITY, payload.clone());
     assert!(matches!(denied.outcome, ResponseOutcome::Failure { .. }));

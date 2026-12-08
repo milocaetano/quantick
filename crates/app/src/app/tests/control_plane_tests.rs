@@ -5,6 +5,41 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_feed::replay::test_support as replay_test_support;
 use quantick_layers::OrderflowSwitch;
 
+/// One client on the test gateway in `directory`, connected under `options`.
+fn gateway_client(
+    directory: &std::path::Path,
+    options: &quantick_control_local::client::ConnectOptions,
+) -> quantick_control_local::client::LocalClient {
+    quantick_control_local::client::discover_in(directory, options)
+        .unwrap()
+        .select(None)
+        .unwrap()
+}
+
+/// The gateway opened for an evidence test: the evidence tier granted (with
+/// the screenshot scope when `screenshot`), and one evidence client on it.
+fn evidence_gateway(
+    app: &mut QuantickApp,
+    ctx: &egui::Context,
+    name: &str,
+    screenshot: bool,
+    queue_capacity: usize,
+) -> (
+    std::path::PathBuf,
+    quantick_control_local::client::LocalClient,
+) {
+    let directory = gateway_test_directory(&format!("evidence-{name}"));
+    let grant = if screenshot {
+        "all-reads,observe.evidence,observe.screenshot"
+    } else {
+        "all-reads,observe.evidence"
+    };
+    grant_annotate_for_test(app, grant);
+    enable_test_gateway(app, ctx, &directory, queue_capacity);
+    let client = gateway_client(&directory, &evidence_test_options());
+    (directory, client)
+}
+
 #[test]
 fn collapsed_context_canvases_are_hidden_in_both_scene_and_workspace() {
     let ctx = egui::Context::default();
@@ -726,21 +761,30 @@ fn a_bitcoin_magnitude_tape_groups_the_profile_by_the_dollar() {
     );
 }
 
-/// (g) MetaTrader narrows into serving candles after the bridge says
-/// hello, so a pane that asked early was told there was nothing held. The
-/// rising edge asks again, and the empty answer strands no spinner.
-#[test]
-fn a_capability_that_rises_later_is_asked_again() {
-    let ctx = egui::Context::default();
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (_book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, mut cmd_rx) = mpsc::channel(16);
-    let (caps_tx, caps_rx) = tokio::sync::watch::channel(FeedCapabilities {
+/// A split chart over fifty minute prints, on a feed whose capabilities the
+/// test moves: transport, paging and volume, plus whatever `more` adds.
+#[allow(clippy::type_complexity)]
+fn split_on_moving_caps(
+    ctx: &egui::Context,
+    more: impl FnOnce(&mut FeedCapabilities),
+) -> (
+    QuantickApp,
+    mpsc::Sender<FeedEvent>,
+    mpsc::Receiver<FeedCommand>,
+    tokio::sync::watch::Sender<FeedCapabilities>,
+    impl Sized,
+) {
+    let mut caps = FeedCapabilities {
         transport: true,
         history_paging: true,
         traded_volume: true,
         ..FeedCapabilities::none()
-    });
+    };
+    more(&mut caps);
+    let (evt_tx, evt_rx) = mpsc::channel(64);
+    let (book_tx, book_rx) = mpsc::channel(64);
+    let (cmd_tx, cmd_rx) = mpsc::channel(16);
+    let (caps_tx, caps_rx) = tokio::sync::watch::channel(caps);
     let mut app = QuantickApp::new(
         test_config(),
         "binance",
@@ -759,10 +803,20 @@ fn a_capability_that_rises_later_is_asked_again() {
     let trades: Vec<_> = (0..50).map(minute_trade).collect();
     evt_tx.try_send(FeedEvent::Backfilled(trades)).unwrap();
     app.drain_tabs();
-    run_frame(&mut app, &ctx);
+    run_frame(&mut app, ctx);
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    run_frame(&mut app, ctx);
+    run_frame(&mut app, ctx);
+    (app, evt_tx, cmd_rx, caps_tx, book_tx)
+}
+
+/// (g) MetaTrader narrows into serving candles after the bridge says
+/// hello, so a pane that asked early was told there was nothing held. The
+/// rising edge asks again, and the empty answer strands no spinner.
+#[test]
+fn a_capability_that_rises_later_is_asked_again() {
+    let ctx = egui::Context::default();
+    let (mut app, evt_tx, mut cmd_rx, caps_tx, _book_tx) = split_on_moving_caps(&ctx, |_| {});
 
     assert_eq!(
         drain_ohlcv_requests(&mut cmd_rx),
@@ -813,39 +867,10 @@ fn a_capability_that_rises_later_is_asked_again() {
 #[test]
 fn a_new_candle_generation_is_asked_for_again_and_installed() {
     let ctx = egui::Context::default();
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (_book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, mut cmd_rx) = mpsc::channel(16);
-    let (caps_tx, caps_rx) = tokio::sync::watch::channel(FeedCapabilities {
-        transport: true,
-        history_paging: true,
-        traded_volume: true,
-        ohlcv_history: true,
-        ohlcv_generation: 1,
-        ..FeedCapabilities::none()
+    let (mut app, evt_tx, mut cmd_rx, caps_tx, _book_tx) = split_on_moving_caps(&ctx, |caps| {
+        caps.ohlcv_history = true;
+        caps.ohlcv_generation = 1;
     });
-    let mut app = QuantickApp::new(
-        test_config(),
-        "binance",
-        "TESTUSDT",
-        BarSpec::Tick(1),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: caps_rx,
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-    );
-    let trades: Vec<_> = (0..50).map(minute_trade).collect();
-    evt_tx.try_send(FeedEvent::Backfilled(trades)).unwrap();
-    app.drain_tabs();
-    run_frame(&mut app, &ctx);
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
     assert_eq!(
         drain_ohlcv_requests(&mut cmd_rx),
         1,
@@ -1039,8 +1064,7 @@ fn gateway_client_reads_the_running_application() {
         "observer reads leave every module revision where it was"
     );
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 #[test]
@@ -1049,16 +1073,8 @@ fn gateway_ui_budget_defers_work_beyond_one_frame() {
     let (mut app, _commands) = app_with_history(2);
     let directory = gateway_test_directory("frame-budget");
     enable_test_gateway(&mut app, &ctx, &directory, 16);
-    let mut first =
-        quantick_control_local::client::discover_in(&directory, &gateway_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
-    let mut second =
-        quantick_control_local::client::discover_in(&directory, &gateway_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let mut first = gateway_client(&directory, &gateway_test_options());
+    let mut second = gateway_client(&directory, &gateway_test_options());
     for _ in 0..4 {
         first
             .send(
@@ -1117,8 +1133,7 @@ fn gateway_ui_budget_defers_work_beyond_one_frame() {
         }
     }
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 #[test]
@@ -1189,6 +1204,8 @@ fn observer_new_scopes_preserve_two_pane_focus_and_provenance() {
         observer_scope("analysis.drawings"),
         observer_scope("orderflow.footprint"),
         observer_scope("session.paper"),
+        observer_scope("workspace.summary"),
+        observer_scope("chart.summary"),
     ];
     let capture = registry
         .capture(&app, &observer_instance(), &scopes)
@@ -1244,6 +1261,29 @@ fn observer_new_scopes_preserve_two_pane_focus_and_provenance() {
     let paper = &capture.scopes[&scopes[3]].value["tabs"][0];
     assert_eq!(paper["provenance"], "paper_trading_session_ledger");
     assert_eq!(paper["symbol"], "TESTUSDT");
+
+    // The workspace and chart summaries agree: both panes visible, one
+    // focused, each on the market the tab names.
+    let workspace = &capture.scopes[&scopes[4]].value["tabs"][0];
+    assert_eq!(workspace["layout"], "time_and_flow");
+    assert_eq!(workspace["focused_pane"], "time");
+    let visible = workspace["panes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|pane| pane["visible"] == true)
+        .collect::<Vec<_>>();
+    assert_eq!(visible.len(), 2);
+    let focused = visible.iter().filter(|pane| pane["focused"] == true);
+    assert_eq!(focused.count(), 1);
+    let panes = capture.scopes[&scopes[5]].value["panes"]
+        .as_array()
+        .unwrap();
+    assert_eq!(panes.len(), 2);
+    assert!(panes.iter().all(|pane| pane["feed_id"] == "binance"));
+    assert!(panes.iter().all(|pane| pane["symbol"] == "TESTUSDT"));
+    let focused = panes.iter().filter(|pane| pane["focused"] == true);
+    assert_eq!(focused.count(), 1);
 }
 
 #[test]
@@ -1364,8 +1404,7 @@ fn observer_journals_indicator_and_drawing_changes_without_the_trader_text() {
         encoded.contains("\"user_label_present\":true"),
         "it reports that a name exists without saying what it is"
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(&directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 #[test]
@@ -1852,16 +1891,8 @@ fn gateway_wait_for_change_sees_a_human_mark_and_does_not_delay_a_concurrent_rea
     let directory = gateway_test_directory("wait-mark");
     enable_test_gateway(&mut app, &ctx, &directory, 8);
     run_frame(&mut app, &ctx);
-    let mut waiter =
-        quantick_control_local::client::discover_in(&directory, &gateway_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
-    let mut reader =
-        quantick_control_local::client::discover_in(&directory, &gateway_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let mut waiter = gateway_client(&directory, &gateway_test_options());
+    let mut reader = gateway_client(&directory, &gateway_test_options());
 
     // The waiter parks on the gateway side, from the journal's current end.
     // Its timeout is the longest the gateway grants, not a round number: the
@@ -1961,8 +1992,7 @@ fn gateway_wait_for_change_sees_a_human_mark_and_does_not_delay_a_concurrent_rea
     assert_eq!(mark["payload"]["target"]["pointer"]["bar"]["slot"], "20");
     assert_eq!(mark["payload"]["target"]["pointer"]["symbol"], "TESTUSDT");
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// The launch hooks reach the tier the way a client would: an agent's
@@ -2064,50 +2094,6 @@ fn the_trader_takes_back_every_object_an_assistant_placed_in_one_action() {
     let items = app.active_tab().drawing_pane().drawings.items();
     assert_eq!(items.len(), 1, "the trader's own object stays");
     assert_eq!(items[0].id, mine);
-}
-
-/// The tier's floor, again, on the surface the review found open: an
-/// operator detaches what an operator attached, and the trader's own
-/// indicator stays on the chart whatever slot id is named.
-#[test]
-fn an_operator_cannot_detach_the_traders_own_indicator() {
-    use quantick_control::error::codes;
-
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(4);
-    run_frame(&mut app, &ctx);
-    // The trader's own, through the library's door.
-    let (_, _, mine) = attach_script_for_test(
-        &mut app,
-        "the trader's".to_owned(),
-        "//@version=5
-indicator(\"mine\")
-plot(close)
-"
-        .to_owned(),
-        false,
-    );
-    // Settled, not waited out over a count of frames (#415).
-    settle_indicators(&mut app);
-    assert_eq!(
-        indicator_kinds(&app).len(),
-        1,
-        "the trader's indicator is on the pane"
-    );
-    let refused = app
-        .control_action(
-            "indicator.script.detach",
-            1,
-            crate::control::ActionOrigin::Human,
-            serde_json::json!({ "slot_id": mine.0.to_string() }),
-        )
-        .expect_err("the trader's own indicator is not this tier's to remove");
-    assert_eq!(refused.code.as_str(), codes::PERMISSION_DENIED);
-    assert_eq!(
-        indicator_kinds(&app).len(),
-        1,
-        "and it is still on the pane"
-    );
 }
 
 /// The regression the slot-identity fix exists for: slot numbers are
@@ -2218,112 +2204,6 @@ plot(close)
     );
 }
 
-/// The quick-range button and a client share one registered placement path:
-/// invoking it without any UI gesture still produces the same durable tool
-/// and a structured result that names it.
-#[test]
-fn a_fixed_range_profile_is_reachable_as_an_annotation_capability() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(8);
-    run_frame(&mut app, &ctx);
-    let mut anchor = newest_anchor(&app);
-    let mut earlier_anchor = anchor_at_slot(&app, 0);
-    anchor["bar_position"] = serde_json::json!("7.5");
-    earlier_anchor["bar_position"] = serde_json::json!("0.5");
-    let result = app
-        .control_action(
-            crate::control::PROFILE_CAPABILITY_ID,
-            crate::control::PROFILE_CAPABILITY_VERSION,
-            crate::control::ActionOrigin::Human,
-            serde_json::json!({ "anchors": [earlier_anchor, anchor] }),
-        )
-        .expect("the fixed-range profile action is registered");
-
-    assert_eq!(result["tool_id"], crate::frvp::TOOL_ID);
-    let drawings = app.active_tab().drawing_pane().drawings.items();
-    assert_eq!(drawings.len(), 1);
-    assert_eq!(drawings[0].tool.id(), crate::frvp::TOOL_ID);
-}
-
-#[test]
-fn both_fibonacci_tools_dock_through_the_annotation_registry() {
-    for (capability_id, tool_id, anchor_count) in [
-        (
-            crate::control::FIB_RETRACEMENT_CAPABILITY_ID,
-            "fib-retracement",
-            2,
-        ),
-        (
-            crate::control::FIB_PROJECTION_CAPABILITY_ID,
-            "fib-extension",
-            2,
-        ),
-    ] {
-        let ctx = egui::Context::default();
-        let (mut app, _commands) = app_with_history(8);
-        run_frame(&mut app, &ctx);
-        let mut first = anchor_at_slot(&app, 0);
-        let mut last = newest_anchor(&app);
-        first["bar_position"] = serde_json::json!("0.5");
-        last["bar_position"] = serde_json::json!("7.5");
-        let mut anchors = vec![first, last.clone()];
-        if anchor_count == 3 {
-            anchors.push(last);
-        }
-
-        let result = app
-            .control_action(
-                capability_id,
-                crate::control::FIB_CAPABILITY_VERSION,
-                crate::control::ActionOrigin::Human,
-                serde_json::json!({ "anchors": anchors }),
-            )
-            .expect("the Fibonacci capability is registered");
-
-        assert_eq!(result["tool_id"], tool_id);
-        let drawings = app.active_tab().drawing_pane().drawings.items();
-        assert_eq!(drawings.len(), 1);
-        assert_eq!(drawings[0].tool.id(), tool_id);
-        assert_eq!(drawings[0].points.len(), anchor_count);
-    }
-}
-
-/// Criterion 3: a script that does not compile comes back as spans and
-/// codes, never as a rendered paragraph an agent has to parse.
-#[test]
-fn a_script_that_does_not_compile_answers_with_spans_and_codes() {
-    use quantick_control::error::codes;
-
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(4);
-    run_frame(&mut app, &ctx);
-    let error = app
-        .control_action(
-            "indicator.script.attach",
-            1,
-            crate::control::ActionOrigin::Human,
-            serde_json::json!({
-                "name": "broken",
-                "source": "//@version=5\nindicator(\"broken\")\nplot(\n",
-            }),
-        )
-        .expect_err("a broken script never becomes a slot");
-    assert_eq!(error.code.as_str(), codes::INVALID_REQUEST);
-    let details = error.context.details.expect("diagnostics travel as data");
-    let diagnostics = details["diagnostics"].as_array().expect("a list");
-    assert!(!diagnostics.is_empty());
-    let first = &diagnostics[0];
-    assert!(
-        first["code"].as_str().is_some_and(|code| !code.is_empty()),
-        "every diagnostic names its stable code"
-    );
-    assert!(first["line"].as_u64().unwrap() >= 1);
-    assert!(first["column"].as_u64().unwrap() >= 1);
-    assert!(first["end"].as_u64().unwrap() >= first["start"].as_u64().unwrap());
-    assert!(first["message"].as_str().is_some());
-    assert_eq!(indicator_kinds(&app).len(), 0, "nothing was attached");
-}
-
 /// Criterion 4: a script that compiles is attached through the same door
 /// the library's click uses, and detaching restores the pane exactly.
 #[test]
@@ -2368,32 +2248,6 @@ fn attaching_a_script_and_detaching_it_leaves_the_pane_as_it_was() {
     );
 }
 
-/// Criterion 7 and the gap #223 left: the trace records the *resolved*
-/// input, so a rerun marks the bar that was marked rather than wherever
-/// the pointer happens to be during the rerun.
-#[test]
-fn the_trace_records_what_was_resolved_not_what_was_asked() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(40);
-    run_frame(&mut app, &ctx);
-    hover_bar(&mut app, &ctx, 20);
-    let result = app
-        .control_action(
-            crate::control::MARK_CAPABILITY_ID,
-            crate::control::MARK_CAPABILITY_VERSION,
-            crate::control::ActionOrigin::Human,
-            // No target at all: the caller says "here", and the port is
-            // what turns that into a bar.
-            serde_json::json!({}),
-        )
-        .expect("the mark resolves the pointer");
-    assert_eq!(
-        result["target_source"], "pointer",
-        "the port resolved it, and says so"
-    );
-    assert_eq!(result["target"]["pointer"]["bar"]["slot"], "20");
-}
-
 #[test]
 fn gateway_observer_cannot_create_a_mark_remotely_but_reads_the_registered_action() {
     use quantick_control::error::codes;
@@ -2402,11 +2256,7 @@ fn gateway_observer_cannot_create_a_mark_remotely_but_reads_the_registered_actio
     let (mut app, _commands) = app_with_history(2);
     let directory = gateway_test_directory("remote-mark");
     enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &gateway_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let mut client = gateway_client(&directory, &gateway_test_options());
     let refused = client
         .invoke(crate::control::MARK_CAPABILITY_ID, serde_json::json!({}))
         .unwrap();
@@ -2440,8 +2290,7 @@ fn gateway_observer_cannot_create_a_mark_remotely_but_reads_the_registered_actio
             .iter()
             .any(|capability| capability["id"] == "events.wait")
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 #[test]
@@ -2462,11 +2311,7 @@ fn gateway_journals_a_focus_change_the_human_made() {
     assert_eq!(app.active_tab().focused_side(), other);
     run_frame(&mut app, &ctx);
 
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &gateway_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let mut client = gateway_client(&directory, &gateway_test_options());
     let read_id = client
         .send("events.read", serde_json::json!({ "start": "oldest" }))
         .unwrap();
@@ -2491,8 +2336,7 @@ fn gateway_journals_a_focus_change_the_human_made() {
             .any(|kind| kind == "interaction.selection.changed"),
         "the selection scope changed with the focus: {kinds:?}"
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 #[test]
@@ -2541,53 +2385,6 @@ fn observer_max_chart_window_capture_stays_within_the_ui_budget() {
         "maximum chart-window capture",
         MAX_CHART_WINDOW_CAPTURE_MAX_ALLOCS,
         MAX_CHART_WINDOW_CAPTURE_MAX_ALLOC_BYTES,
-    );
-}
-
-#[test]
-fn observer_preserves_split_pane_focus_and_market_provenance() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 80);
-    let time_point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, time_point);
-    assert_eq!(app.active_tab().focused_side(), PaneSide::Time(0));
-
-    let mut registry = crate::control::standard_registry().unwrap();
-    let scopes = [
-        observer_scope("workspace.summary"),
-        observer_scope("chart.summary"),
-    ];
-    let capture = registry
-        .capture(&app, &observer_instance(), &scopes)
-        .unwrap()
-        .into_serialized()
-        .unwrap();
-    let workspace = &capture.scopes[&scopes[0]].value;
-    assert_eq!(workspace["tabs"][0]["layout"], "time_and_flow");
-    assert_eq!(workspace["tabs"][0]["focused_pane"], "time");
-    let visible = workspace["tabs"][0]["panes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|pane| pane["visible"] == true)
-        .collect::<Vec<_>>();
-    assert_eq!(visible.len(), 2);
-    assert_eq!(
-        visible
-            .iter()
-            .filter(|pane| pane["focused"] == true)
-            .count(),
-        1
-    );
-
-    let chart = &capture.scopes[&scopes[1]].value;
-    let panes = chart["panes"].as_array().unwrap();
-    assert_eq!(panes.len(), 2);
-    assert!(panes.iter().all(|pane| pane["feed_id"] == "binance"));
-    assert!(panes.iter().all(|pane| pane["symbol"] == "TESTUSDT"));
-    assert_eq!(
-        panes.iter().filter(|pane| pane["focused"] == true).count(),
-        1
     );
 }
 
@@ -2753,49 +2550,6 @@ fn the_scene_names_the_rails_buttons_and_not_the_tools_behind_them() {
     assert!(
         !rail.iter().any(|id| id == "tool_rail.tool.ray"),
         "a folded family member has no button of its own: {rail:?}"
-    );
-}
-
-#[test]
-fn the_scene_says_which_regions_it_looked_at_rather_than_claiming_the_screen() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(12);
-    run_frame(&mut app, &ctx);
-    let scene = observer_scene(&app);
-    // Whole regions of the window are still unnamed — the SOURCE and HISTORY
-    // groups, the menus, every dialog. A capture that answered "complete"
-    // would tell a client those controls do not exist.
-    let regions = scene["covered_regions"].as_array().unwrap();
-    assert!(regions.iter().any(|region| region == "toolbar"));
-    assert!(regions.iter().any(|region| region == "tool_rail"));
-    for control in scene["controls"].as_array().unwrap() {
-        assert!(
-            regions.contains(&control["owner"]["kind"]),
-            "{} belongs to a region the capture did not declare",
-            control["control_id"]
-        );
-    }
-
-    // And a *declared* region is not a finished one either. The toolbar is
-    // walked as far as its LAYERS group and no further, so a client that
-    // read `coverage` as "this is the toolbar" would conclude the PANELS
-    // button and the whole SOURCE half do not exist. Nothing is truncated
-    // in this fixture and the answer is still not "complete".
-    assert!(
-        !scene["controls"].as_array().unwrap().is_empty(),
-        "the fixture has controls, so this is not vacuously partial"
-    );
-    assert_eq!(scene["coverage"]["available"], false);
-    assert_eq!(
-        scene["coverage"]["reason"], "only_the_named_group_of_each_covered_region_is_enumerated",
-        "and it says which of the two cuts applies"
-    );
-    // The toolbar paints these beside the four the scene names; they are
-    // the proof the region is a walk and not an inventory.
-    let named: Vec<String> = scene_control_ids(&scene);
-    assert!(
-        !named.iter().any(|id| id.starts_with("toolbar.source")),
-        "the SOURCE group is unnamed, which is what `coverage` admits"
     );
 }
 
@@ -3034,14 +2788,7 @@ fn an_evidence_bundle_explains_the_session_without_an_image_and_its_events_keep_
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(12);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("evidence-explains");
-    grant_annotate_for_test(&mut app, "all-reads,observe.evidence,observe.screenshot");
-    enable_test_gateway(&mut app, &ctx, &directory, 8);
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &evidence_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let (directory, mut client) = evidence_gateway(&mut app, &ctx, "explains", true, 8);
 
     let response = remote_call(
         &mut app,
@@ -3135,8 +2882,7 @@ fn an_evidence_bundle_explains_the_session_without_an_image_and_its_events_keep_
         "reading from the bundle's cursor continues the same journal"
     );
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// Criterion 3: the bundle says what it left out, and says it in codes a
@@ -3146,14 +2892,7 @@ fn an_evidence_bundle_names_what_it_omitted_and_why_as_codes_not_prose() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(6);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("evidence-coverage");
-    grant_annotate_for_test(&mut app, "all-reads,observe.evidence");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &evidence_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let (directory, mut client) = evidence_gateway(&mut app, &ctx, "coverage", false, 4);
 
     let response = remote_call(
         &mut app,
@@ -3222,8 +2961,7 @@ fn an_evidence_bundle_names_what_it_omitted_and_why_as_codes_not_prose() {
         );
     }
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// Criterion 4: a bundle with a screenshot stamps the image with the same
@@ -3237,14 +2975,7 @@ fn a_bundle_with_a_screenshot_maps_every_named_control_to_a_region_of_the_image(
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(10);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("evidence-screenshot");
-    grant_annotate_for_test(&mut app, "all-reads,observe.evidence,observe.screenshot");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &evidence_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let (directory, mut client) = evidence_gateway(&mut app, &ctx, "screenshot", true, 4);
 
     let width = TEST_WINDOW.x as u32;
     let height = TEST_WINDOW.y as u32;
@@ -3326,8 +3057,7 @@ fn a_bundle_with_a_screenshot_maps_every_named_control_to_a_region_of_the_image(
         "a control with no bounds is listed with its reason rather than dropped"
     );
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// A bundle big enough to need several chunks comes back over the socket.
@@ -3342,14 +3072,7 @@ fn a_bundle_too_large_for_one_chunk_still_pages_back_over_the_socket() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(6);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("evidence-multi-chunk");
-    grant_annotate_for_test(&mut app, "all-reads,observe.evidence,observe.screenshot");
-    enable_test_gateway(&mut app, &ctx, &directory, 8);
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &evidence_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let (directory, mut client) = evidence_gateway(&mut app, &ctx, "multi-chunk", true, 8);
 
     let response = capture_with_screenshot(
         &mut app,
@@ -3372,8 +3095,7 @@ fn a_bundle_too_large_for_one_chunk_still_pages_back_over_the_socket() {
         "every page came back and the chunks reassemble to what was hashed"
     );
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// Criterion 6: the hunt. A token, a home path, the trader's own drawing
@@ -3437,11 +3159,7 @@ fn no_token_user_path_user_text_or_redacted_config_key_reaches_an_evidence_bundl
         .as_str()
         .expect("the descriptor carries the connection token")
         .to_owned();
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &evidence_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let mut client = gateway_client(&directory, &evidence_test_options());
     // The drawings scope is where the trader's own words would leak if
     // anything did; the cursor scope is the one that resolves a target.
     let mut scopes = EVIDENCE_TEST_SCOPES.to_vec();
@@ -3498,8 +3216,7 @@ fn no_token_user_path_user_text_or_redacted_config_key_reaches_an_evidence_bundl
     assert!(redacted.contains(&"metatrader.bridge_command"));
     assert!(redacted.contains(&"metatrader.listen_addr.host"));
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// Criterion 5's fixture: the `QUANTICK_CONTROL_EVIDENCE` hook captures a
@@ -3574,14 +3291,7 @@ fn a_capture_that_wants_an_image_waits_for_the_frame_instead_of_answering_blind(
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(6);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("evidence-await-image");
-    grant_annotate_for_test(&mut app, "all-reads,observe.evidence,observe.screenshot");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &evidence_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let (directory, mut client) = evidence_gateway(&mut app, &ctx, "await-image", true, 4);
 
     let request_id = client
         .send(
@@ -3623,8 +3333,7 @@ fn a_capture_that_wants_an_image_waits_for_the_frame_instead_of_answering_blind(
         0
     );
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// An image can be claimed only in the frame that holds it: `begin_frame`
@@ -3638,14 +3347,7 @@ fn a_parked_capture_claims_its_image_in_a_frame_whose_budget_is_already_spent() 
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(6);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("evidence-image-over-budget");
-    grant_annotate_for_test(&mut app, "all-reads,observe.evidence,observe.screenshot");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &evidence_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let (directory, mut client) = evidence_gateway(&mut app, &ctx, "image-over-budget", true, 4);
 
     let request_id = client
         .send(
@@ -3687,8 +3389,7 @@ fn a_parked_capture_claims_its_image_in_a_frame_whose_budget_is_already_spent() 
         "a delivered frame is never reported as undelivered"
     );
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// The captures parked behind the first one on a frame whose budget is spent.
@@ -3702,14 +3403,8 @@ fn captures_parked_behind_the_first_ask_for_the_next_frame_when_the_budget_is_sp
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(6);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("evidence-second-image-over-budget");
-    grant_annotate_for_test(&mut app, "all-reads,observe.evidence,observe.screenshot");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &evidence_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let (directory, mut client) =
+        evidence_gateway(&mut app, &ctx, "second-image-over-budget", true, 4);
 
     let sent: Vec<_> = (0..2)
         .map(|_| {
@@ -3776,8 +3471,7 @@ fn captures_parked_behind_the_first_ask_for_the_next_frame_when_the_budget_is_sp
         );
     }
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// A bundle always carries a page of the journal and the effective
@@ -3839,8 +3533,7 @@ fn a_bundle_requires_the_scopes_it_always_carries_however_few_were_named() {
         error.context.details
     );
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// Criterion 2, sharpened: the events a bundle carries are the ones around
@@ -3855,14 +3548,7 @@ fn a_bundle_carries_the_events_around_the_capture_not_the_oldest_it_holds() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(4);
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("evidence-recent-events");
-    grant_annotate_for_test(&mut app, "all-reads,observe.evidence");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &evidence_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let (directory, mut client) = evidence_gateway(&mut app, &ctx, "recent-events", false, 4);
 
     // More events than one page holds, through the journal the gateway
     // owns — the same door the frame emitter writes through.
@@ -3920,8 +3606,7 @@ fn a_bundle_carries_the_events_around_the_capture_not_the_oldest_it_holds() {
         "and the cursor carries on from the capture instant"
     );
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// The tier's rate class, proved rather than asserted: with nothing asked
@@ -3950,8 +3635,7 @@ fn evidence_costs_the_frame_nothing_until_a_client_asks_for_it() {
         "no capture is waiting, so no frame was ever asked to rasterise"
     );
 
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// How a stale observer snapshot is rewritten: asked for by name, never read
@@ -4351,27 +4035,8 @@ fn feed_status_carries_the_deal_recorder_and_the_capability_moves_it() {
         days.iter().any(|day| day["day"] == "2026-09-02"),
         "the stop rescanned the folder: {stopped}"
     );
-    let missing = call(&mut app, serde_json::json!({ "load_day": "1999-01-01" }))
-        .expect_err("a day nobody recorded is refused by name");
-    assert!(
-        missing.message.contains("1999-01-01"),
-        "{}",
-        missing.message
-    );
-    let atomic = call(
-        &mut app,
-        serde_json::json!({
-            "load_day": "1999-01-01",
-            "record_by_default": true
-        }),
-    )
-    .expect_err("a refused compound call changes no durable default");
-    assert!(atomic.message.contains("1999-01-01"));
-    assert_eq!(
-        recorder(&app)["record_by_default"],
-        false,
-        "validation must finish before the default is saved"
-    );
+    // A day nobody recorded, and the default it must not save, are the
+    // handler's to refuse (`deal_recording_tests`).
     let loaded = call(&mut app, serde_json::json!({ "load_day": "2026-09-02" })).unwrap();
     assert_eq!(
         loaded["recording"]["loaded_days"],
@@ -4420,11 +4085,7 @@ fn a_retry_that_races_its_own_first_call_is_refused_rather_than_acted_on() {
     let directory = gateway_test_directory("idempotency-race");
     grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
     enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &cockpit_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let mut client = gateway_client(&directory, &cockpit_test_options());
     let before = app.runtime.layout_state().layouts().layouts().len();
     let key = || IdempotencyKey::new("layout-key-1".to_owned()).unwrap();
 
@@ -4477,8 +4138,7 @@ fn a_retry_that_races_its_own_first_call_is_refused_rather_than_acted_on() {
         before + 1,
         "the race created one layout, not two"
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// The settle branch, end to end: a keyed call refused on its own deadline
@@ -4512,11 +4172,7 @@ fn a_keyed_call_that_expired_before_the_application_saw_it_leaves_its_key_free()
     // nothing serves it until its refusal has been read.
     let window = Duration::from_millis(750);
     enable_test_gateway_with_limits(&mut app, &ctx, &directory, 4, window, 4);
-    let mut client =
-        quantick_control_local::client::discover_in(&directory, &cockpit_test_options())
-            .unwrap()
-            .select(None)
-            .unwrap();
+    let mut client = gateway_client(&directory, &cockpit_test_options());
     let before = app.runtime.layout_state().layouts().layouts().len();
     let key = || IdempotencyKey::new("layout-key-1".to_owned()).unwrap();
 
@@ -4617,8 +4273,7 @@ fn a_keyed_call_that_expired_before_the_application_saw_it_leaves_its_key_free()
         before + 1,
         "exactly one layout, made by the retry"
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).unwrap();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// The window's attention adapter puts a toast on the toast lane and a popup

@@ -5,8 +5,9 @@
 //! discovery, the real `LocalClient`, the real `LocalLink` and the real
 //! `McpServer` run over it — only the application is replaced.
 
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 
 use std::{
     collections::{BTreeMap, BTreeSet},

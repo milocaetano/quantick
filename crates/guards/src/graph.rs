@@ -33,7 +33,7 @@
 //! # Where each finding's rule is written
 //!
 //! Every violation names the sentence it enforces, so the agent that trips one
-//! reads that sentence rather than the whole of `CLAUDE.md`. Five of the eight
+//! reads that sentence rather than the whole of `CLAUDE.md`. Six of the nine
 //! checks cite `CLAUDE.md`'s *Architecture* section. The rest cite where their
 //! rule is honestly written: the cap on `app` is [`APP_DEPENDENCY_CEILING`],
 //! and the two manifest-hygiene checks cite the root `Cargo.toml`, whose
@@ -72,6 +72,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("feed", 3),
     ("paper", 3),
     ("strategy", 3),
+    ("alerts", 2),
     ("broker-mt5", 2),
     ("chart-interaction", 2),
     ("feed-binance", 2),
@@ -79,7 +80,6 @@ pub const RANK: &[(&str, u8)] = &[
     ("mcp", 2),
     ("pine", 2),
     ("sim", 2),
-    ("alerts", 1),
     ("control-host", 1),
     ("control-local", 1),
     ("feed-mt5", 1),
@@ -88,6 +88,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("replay", 1),
     ("sources", 1),
     ("trading", 1),
+    ("workspace", 1),
     ("appearance", 0),
     ("backpressure", 0),
     ("control", 0),
@@ -97,8 +98,12 @@ pub const RANK: &[(&str, u8)] = &[
     ("operability", 0),
     ("orderbook", 0),
     ("platform", 0),
-    ("workspace", 0),
+    ("test-support", 0),
 ];
+
+/// The crates a manifest may name only in a `[dev-dependencies]` table, never
+/// in a plain, target or build one: test code no shipped binary may carry.
+const DEV_ONLY: &[&str] = &["test-support"];
 
 /// The crate whose shipped sibling dependencies are capped.
 const TOP_OF_THE_GRAPH: &str = "app";
@@ -175,6 +180,10 @@ const RULE_DIRECTION: &str = "CLAUDE.md: Architecture, dependency direction";
 /// architecture list is what a reader is pointed at.
 const RULE_CRATE_LIST: &str = "CLAUDE.md: Architecture, the crate list";
 
+/// The rule a dev-only finding cites.
+const RULE_DEV_ONLY: &str =
+    "CLAUDE.md: Architecture, leaves stay leaves and `test-support` is dev-only";
+
 /// The rule a restricted-consumer finding cites.
 const RULE_CONSUMERS: &str = "CLAUDE.md: Architecture, leaves stay leaves and the `feed`, `gateway` and `platform` exceptions";
 
@@ -207,6 +216,12 @@ pub const REMEDY_CONSUMERS: &str = "The crate this manifest links is one only na
      the shell layer opens; `SHELL_LAYER` names its crates. Remove the edge and reach the capability through \
      a port the lower crate defines. `CONSUMED_ONLY_BY` in `crates/guards/src/graph.rs` is the \
      list.";
+
+/// What the guard asks for when test code would ship.
+pub const REMEDY_DEV_ONLY: &str = "A dev-only crate holds test code a shipped binary must never carry, so a manifest may \
+     name it only under `[dev-dependencies]` (or a target's dev table). Move the entry there; \
+     if production code needs what it holds, that code belongs in a crate that ships. \
+     `DEV_ONLY` in `crates/guards/src/graph.rs` is the list.";
 
 /// What the guard asks for when a crate has no rank at all.
 pub const REMEDY_COVERAGE: &str = "A crate is not covered by the dependency table, so the one-way direction is unenforced for \
@@ -249,6 +264,7 @@ fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
     let mut findings = Vec::new();
     findings.extend(feeds_reach_the_domain_only(&manifests));
     findings.extend(restricted_crates_keep_their_consumers(&manifests));
+    findings.extend(dev_only_crates_stay_in_dev_tables(&manifests));
     findings.extend(nothing_depends_upwards(&manifests));
     findings.extend(every_crate_is_ranked(&manifests));
     findings.extend(the_top_stays_under_its_ceiling(&manifests, app_ceiling));
@@ -449,6 +465,30 @@ fn restricted_crates_keep_their_consumers(manifests: &[Manifest]) -> Vec<Finding
     findings
 }
 
+/// Every crate [`DEV_ONLY`] names is linked from a dev table alone.
+fn dev_only_crates_stay_in_dev_tables(manifests: &[Manifest]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for manifest in manifests {
+        let mut shipped: Vec<String> = dependency_entries_in(&manifest.text, is_non_dev_section)
+            .iter()
+            .filter_map(|(_, value)| path_target(value))
+            .filter(|dependency| DEV_ONLY.contains(&dependency.as_str()))
+            .collect();
+        shipped.dedup();
+        for dependency in shipped {
+            findings.push(Finding::new(
+                format!(
+                    "crates/{}/Cargo.toml: names `{dependency}` outside `[dev-dependencies]`, \
+                     so its test code would build into the crate — {RULE_DEV_ONLY}",
+                    manifest.name
+                ),
+                REMEDY_DEV_ONLY,
+            ));
+        }
+    }
+    findings
+}
+
 /// Every edge a ranked crate declares, in any dependency table, points at a
 /// crate of a strictly lower rank.
 fn nothing_depends_upwards(manifests: &[Manifest]) -> Vec<Finding> {
@@ -641,6 +681,12 @@ fn is_production_section(header: &str) -> bool {
     is_dependency_section(header)
         && !header.ends_with("dev-dependencies]")
         && !header.ends_with("build-dependencies]")
+}
+
+/// Whether a section header opens a dependency table that is not a dev one:
+/// plain, build or target-specific. What a [`DEV_ONLY`] crate may not appear in.
+fn is_non_dev_section(header: &str) -> bool {
+    is_dependency_section(header) && !header.ends_with("dev-dependencies]")
 }
 
 /// Whether every bracket a value opened has been closed.
@@ -881,6 +927,38 @@ mod tests {
             findings[0].line.ends_with(RULE_DIRECTION),
             "the finding names the rule it enforces: {}",
             findings[0].line
+        );
+    }
+
+    #[test]
+    fn a_dev_only_crate_is_refused_outside_a_dev_table() {
+        let dev = format!("\n[dev-dependencies]\n{}", edge("test-support"));
+        let build = format!("\n[build-dependencies]\n{}", edge("test-support"));
+        let root = workspace(
+            "graph-dev-only",
+            &[
+                ("test-support", ""),
+                ("engine", &dev),
+                ("orderbook", &build),
+                ("indicators", &edge("test-support")),
+                ("app", ""),
+            ],
+        );
+        let findings = dev_only_crates_stay_in_dev_tables(&crate_manifests(root.path()));
+        let lines: Vec<&str> = findings.iter().map(|f| f.line.as_str()).collect();
+        assert_eq!(
+            lines.len(),
+            2,
+            "the plain and the build edge, not the dev one: {lines:#?}"
+        );
+        assert!(
+            lines.iter().any(|l| l.starts_with("crates/indicators/"))
+                && lines.iter().any(|l| l.starts_with("crates/orderbook/")),
+            "each offending manifest is named: {lines:#?}"
+        );
+        assert!(
+            lines.iter().all(|l| l.ends_with(RULE_DEV_ONLY)),
+            "each finding names the rule it enforces: {lines:#?}"
         );
     }
 

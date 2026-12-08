@@ -29,6 +29,32 @@ fn missing_ticks_and_unknown_interruptions_have_distinct_saturating_counters() {
     assert_eq!(integrity.missing_messages, u64::MAX);
 }
 
+/// A Reconnect pressed while the old feed was refilling left `filling` on
+/// the report for good: the feed that would have finished it went with its
+/// channel. A finished report is a fact about the chart, and survives one.
+#[test]
+fn a_replaced_feed_drops_an_unfinished_refill_and_keeps_a_finished_one() {
+    use config::{BackfillState, TapeBackfill};
+    let filling = TapeBackfill {
+        from_ms: 1_100,
+        to_ms: 90_000,
+        state: BackfillState::Filling,
+        received: 10,
+    };
+    let filled = TapeBackfill {
+        state: BackfillState::Filled,
+        ..filling
+    };
+    for (row, report, kept) in [("filling", filling, None), ("filled", filled, Some(filled))] {
+        let mut integrity = FeedIntegrity {
+            last_refill: Some(report),
+            ..FeedIntegrity::default()
+        };
+        integrity.feed_replaced();
+        assert_eq!(integrity.last_refill, kept, "{row}");
+    }
+}
+
 /// A batch at three timestamps, so the split can be read off the result.
 fn batch(stamps: &[i64]) -> Vec<Trade> {
     stamps

@@ -17,7 +17,7 @@
 //! whose every act is the one the window's own gesture makes.
 
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot};
 use crate::wire::{chart, workspace};
 use crate::{JournalAccess, TabDirectory, tabs::tab_closed};
@@ -324,18 +324,11 @@ pub trait LayoutOwner: TabDirectory {
     fn layout_tab(&mut self, index: usize) -> Option<&mut dyn LayoutTab>;
 }
 
-/// What the window lends the layout calls, as the owner the family reads and
-/// writes through for the length of one call.
-pub trait LayoutHost {
-    fn layout(&mut self) -> Box<dyn LayoutOwner + '_>;
-}
-
-impl<H: WorkspaceLender + ?Sized> LayoutHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn LayoutOwner + 'a>>,
-{
-    fn layout(&mut self) -> Box<dyn LayoutOwner + '_> {
-        self.calls().into()
+lent_host! {
+    /// What the window lends the layout calls, as the owner the family reads and
+    /// writes through for the length of one call.
+    pub trait LayoutHost {
+        fn layout(&mut self) -> Box<dyn LayoutOwner + '_>;
     }
 }
 
