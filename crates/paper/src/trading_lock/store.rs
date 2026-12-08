@@ -190,7 +190,11 @@ impl HostedLock {
         }
         if let Some(rules) = self.handle.take_rules_changed() {
             if self.unreadable.get() {
-                if !self.keep_unreadable_aside() {
+                if let Err(error) = self.keep_unreadable_aside() {
+                    not_kept_aside(&self.rules, &error);
+                    let path = self.rules.display().to_string();
+                    let reason = format!("it could not be kept aside to be replaced: {error}");
+                    self.handle.0.borrow_mut().unreadable_still(path, reason);
                     return;
                 }
                 self.unreadable.set(false);
@@ -200,22 +204,24 @@ impl HostedLock {
     }
 
     /// Copy the rules file that did not read aside, stamped with the time
-    /// the host told; `false` while it could not be, so it is not replaced.
-    fn keep_unreadable_aside(&self) -> bool {
+    /// the host told and never over a copy kept before; an error while it
+    /// could not be, so it is not replaced.
+    fn keep_unreadable_aside(&self) -> Result<(), String> {
         let bytes = match std::fs::read(&self.rules) {
             Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
-            Err(error) => return not_kept_aside(&self.rules, &error.to_string()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.to_string()),
         };
         let now_ms = self.handle.0.borrow().now_ms;
-        let aside = beside(&self.rules, &format!("unreadable-{now_ms}"));
-        if quantick_workspace::write_refusal::guard_write(&aside).is_err() {
-            return false;
+        let mut aside = beside(&self.rules, &format!("unreadable-{now_ms}"));
+        let mut again = 1_u32;
+        while aside.exists() {
+            aside = beside(&self.rules, &format!("unreadable-{now_ms}-{again}"));
+            again += 1;
         }
-        match quantick_workspace::durable_file::replace(&aside, bytes) {
-            Ok(()) => true,
-            Err(error) => not_kept_aside(&self.rules, &error.to_string()),
-        }
+        quantick_workspace::write_refusal::guard_write(&aside)
+            .map_err(|error| error.to_string())?;
+        quantick_workspace::durable_file::replace(&aside, bytes).map_err(|error| error.to_string())
     }
 }
 
@@ -227,7 +233,7 @@ pub fn beside(rules: &Path, tag: &str) -> PathBuf {
     rules.with_file_name(format!("{stem}.{tag}.toml"))
 }
 
-fn not_kept_aside(path: &Path, error: &str) -> bool {
+fn not_kept_aside(path: &Path, error: &str) {
     tracing::warn!(
         target: "quantick::app",
         schema_version = 1_u8,
@@ -237,7 +243,6 @@ fn not_kept_aside(path: &Path, error: &str) -> bool {
         action = "rules_not_saved",
         "could not keep the unreadable trading lock rules aside, so they were not replaced"
     );
-    false
 }
 
 /// Write `value` to `path` durably, answering the text written; a failure

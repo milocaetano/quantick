@@ -231,3 +231,22 @@ fn a_paused_tab_reports_its_cause_and_the_revision_moves_on_its_edges_only() {
     window.tabs[0].gate = Some(paused(7_500));
     assert!(revision(&window) == entered, "an ageing tape is not news");
 }
+
+#[test]
+fn feed_integrity_counts_are_carried_whole() {
+    let integrity = quantick_sources::feed_event::FeedIntegrity {
+        anomalies: 4,
+        missing_messages: 3,
+        unknown_loss: 2,
+        non_monotonic: 1,
+        last_refill: None,
+    };
+    let read = FeedIntegritySnapshot::from(integrity);
+    let counts = [
+        read.anomalies,
+        read.missing_messages,
+        read.unknown_loss,
+        read.non_monotonic,
+    ];
+    assert_eq!(counts.map(WireU64::get), [4, 3, 2, 1]);
+}

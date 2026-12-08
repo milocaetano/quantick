@@ -754,6 +754,18 @@ impl LockHandle {
         self.0.borrow_mut().set_rules_by(rules, actor)
     }
 
+    /// [`TradingLock::rules_file`].
+    #[must_use]
+    pub fn rules_file(&self) -> LockRulesState {
+        self.0.borrow().rules_file().clone()
+    }
+
+    /// [`TradingLock::restorable`].
+    #[must_use]
+    pub fn restorable(&self) -> Option<LockRules> {
+        self.0.borrow().restorable().cloned()
+    }
+
     /// [`TradingLock::restore_last_good`].
     ///
     /// # Errors

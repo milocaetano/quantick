@@ -221,3 +221,115 @@ fn without_a_copy_restore_is_refused_and_a_save_still_keeps_the_broken_file() {
     );
     assert_eq!(store::load_rules(&home.last_good()), LockRules::default());
 }
+
+/// A day saved under 500 points before the file broke, and a copy of the
+/// looser 1,200 kept after it: the lock reopened on the broken file.
+fn a_stricter_saved_day(name: &str) -> (Home, store::HostedLock) {
+    let home = Home::new(name);
+    write_rules(&home.rules, &loss_on(LossBasis::Net, 500));
+    let first = home.open();
+    first.handle.tell(OPEN_MS, today());
+    first
+        .handle
+        .record_close(Route::Sim, &closed(OPEN_MS, 1, -100));
+    first.save();
+    drop(first);
+    write_rules(&home.rules, &loss_on(LossBasis::Net, 1200));
+    drop(home.open());
+    std::fs::write(&home.rules, BROKEN).expect("broken by hand");
+
+    let hosted = home.open();
+    hosted.handle.tell(at(1), today());
+    let report = hosted.handle.report();
+    assert_eq!(report.rules, loss_on(LossBasis::Net, 500), "the day stands");
+    assert!(matches!(
+        report.rules_file,
+        LockRulesState::Unreadable {
+            last_good: true,
+            ..
+        }
+    ));
+    (home, hosted)
+}
+
+#[test]
+fn the_traders_restore_never_loosens_a_saved_day() {
+    let (_home, hosted) = a_stricter_saved_day("trading-lock-restore-stricter-trader");
+    hosted
+        .handle
+        .restore_last_good(Actor::Trader)
+        .expect("restored");
+    let report = hosted.handle.report();
+    assert_eq!(
+        report.rules,
+        loss_on(LossBasis::Net, 500),
+        "today unchanged"
+    );
+    assert_eq!(report.next_rules, Some(loss_on(LossBasis::Net, 1200)));
+    assert!(!hosted.handle.agent_loosening_waits());
+}
+
+#[test]
+fn an_agents_restore_never_loosens_a_saved_day_and_waits() {
+    let (home, hosted) = a_stricter_saved_day("trading-lock-restore-stricter-agent");
+    hosted
+        .handle
+        .restore_last_good(Actor::Agent)
+        .expect("restored");
+    let report = hosted.handle.report();
+    assert_eq!(
+        report.rules,
+        loss_on(LossBasis::Net, 500),
+        "today unchanged"
+    );
+    assert_eq!(report.next_rules, Some(loss_on(LossBasis::Net, 1200)));
+    assert!(hosted.handle.agent_loosening_waits(), "the loosening waits");
+    hosted.save();
+    assert!(home.rules.with_file_name(store::WAIT_FILE).exists());
+    assert_eq!(home.set_aside().len(), 1, "the broken file is kept");
+}
+
+#[test]
+fn a_broken_file_that_cannot_be_kept_aside_is_not_replaced_and_still_said() {
+    let home = Home::new("trading-lock-not-kept");
+    std::fs::create_dir(&home.rules).expect("a folder where the rules go");
+    let hosted = home.open();
+    hosted.handle.tell(at(3), today());
+    assert!(matches!(
+        hosted.handle.rules_file(),
+        LockRulesState::Unreadable { .. }
+    ));
+
+    hosted.handle.set_rules(profile()).expect("valid rules");
+    hosted.save();
+    let LockRulesState::Unreadable { reason, .. } = hosted.handle.rules_file() else {
+        panic!("still unreadable: {:?}", hosted.handle.rules_file());
+    };
+    assert!(
+        reason.starts_with("it could not be kept aside to be replaced"),
+        "{reason}"
+    );
+    assert!(home.rules.is_dir(), "nothing replaced it");
+    assert!(home.set_aside().is_empty());
+}
+
+#[test]
+fn a_second_broken_file_at_the_same_time_never_overwrites_the_first() {
+    let home = Home::new("trading-lock-aside-twice");
+    for broken in [BROKEN, "[stop]\nenabled = 1\n"] {
+        std::fs::write(&home.rules, broken).expect("broken by hand");
+        let hosted = home.open();
+        hosted.handle.tell(at(4), today());
+        hosted
+            .handle
+            .set_rules(LockRules::default())
+            .expect("valid rules");
+        hosted.save();
+    }
+    let first = format!("trading-lock.unreadable-{}.toml", at(4));
+    let second = format!("trading-lock.unreadable-{}-1.toml", at(4));
+    assert_eq!(home.set_aside(), [second.clone(), first.clone()], "by name");
+    let read = |name: &str| std::fs::read_to_string(home.rules.with_file_name(name));
+    assert_eq!(read(&first).expect("kept"), BROKEN);
+    assert_eq!(read(&second).expect("kept"), "[stop]\nenabled = 1\n");
+}

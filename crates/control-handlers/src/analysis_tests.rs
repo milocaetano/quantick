@@ -176,3 +176,25 @@ fn the_drawings_scope_reads_each_open_tab_and_the_rails_magnet() {
         [4, 9]
     );
 }
+
+#[test]
+fn a_selected_drawing_reads_its_pane_band_and_scope() {
+    let mut drawings = Drawings::default();
+    level(&mut drawings, 100.0);
+    let drawing = &drawings.items()[0];
+    let read = drawing_selection(7, PaneSideDto::Flow, 0, drawing);
+    assert_eq!(read.pane_id.get(), 7);
+    assert_eq!(read.pane_side, PaneSideDto::Flow);
+    assert_eq!(read.drawing_id.get(), drawing.id.0);
+    assert_eq!(read.tool_id, "horizontal-line");
+    assert_eq!(read.label, drawing.public_label(0));
+    assert_eq!(
+        (read.band.as_str(), read.scope.as_str()),
+        ("price", "all_charts")
+    );
+    assert!(
+        read.annotation_band.is_some(),
+        "a price mark has a value axis"
+    );
+    assert!(!read.locked && !read.hidden && !read.foreign_market && !read.off_series);
+}

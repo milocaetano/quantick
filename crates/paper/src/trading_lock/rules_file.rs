@@ -2,7 +2,8 @@
 //! that did.
 //!
 //! Contract: a rules file that is there but does not read leaves every rule
-//! off, so no order waits on rules nobody can see - and the lock says so
+//! off (from the next session when a saved day already stands under its
+//! own), so no order waits on rules nobody can see - and the lock says so
 //! ([`LockRulesState::Unreadable`], in every [`super::LockReport`]) until
 //! the trader replaces the file. A missing file is no rules, said nowhere.
 //! [`super::store`] keeps a copy of the last rules that read; restoring it
@@ -23,8 +24,9 @@ pub enum LockRulesState {
     /// The rules are the file's, or all off when there is no file.
     #[default]
     Read,
-    /// The file is there but does not read: every rule is off and no order
-    /// is blocked until the trader restores the last rules that read
+    /// The file is there but does not read: every rule is off, except the
+    /// rules a day saved before it broke still stands under, until the
+    /// trader restores the last rules that read
     /// (`trade.lock.restore_last_good`) or saves new ones.
     Unreadable {
         /// The rules file.
@@ -57,6 +59,22 @@ impl TradingLock {
             last_good: last_good.is_some(),
         };
         self.last_good = last_good;
+    }
+
+    /// The last rules that read, while the file does not and a copy is
+    /// kept: what a rules form opens on, so saving it unchanged keeps them.
+    #[must_use]
+    pub fn restorable(&self) -> Option<&LockRules> {
+        (self.rules_file != LockRulesState::Read)
+            .then_some(self.last_good.as_ref())
+            .flatten()
+    }
+
+    /// The file at `path` still does not read: replacing it failed for
+    /// `reason`. The next set tries again.
+    pub(super) fn unreadable_still(&mut self, path: String, reason: String) {
+        let last_good = self.last_good.take();
+        self.unreadable(path, reason, last_good);
     }
 
     /// Any set replaces a file that did not read, even with the rules it

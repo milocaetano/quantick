@@ -156,7 +156,7 @@
           "type": "object"
         },
         {
-          "description": "The file is there but does not read: every rule is off and no order\nis blocked until the trader restores the last rules that read\n(`trade.lock.restore_last_good`) or saves new ones.",
+          "description": "The file is there but does not read: every rule is off, except the\nrules a day saved before it broke still stands under, until the\ntrader restores the last rules that read\n(`trade.lock.restore_last_good`) or saves new ones.",
           "properties": {
             "last_good": {
               "description": "A copy of the last rules that read is kept to restore.",

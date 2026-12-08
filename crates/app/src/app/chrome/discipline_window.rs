@@ -53,7 +53,7 @@ pub(in crate::app) fn settle(window: &mut impl GatewayPort, ctx: &egui::Context)
 /// The unreadable-rules banner; Restore is `trade.lock.restore_last_good`.
 fn unreadable(window: &mut impl GatewayPort, ctx: &egui::Context) {
     let lock = window.workspace_calls().runtime.lock.handle.clone();
-    let Some(banner) = discipline::UnreadableBanner::of(&lock.report()) else {
+    let Some(banner) = discipline::UnreadableBanner::read(&lock) else {
         return;
     };
     let area = egui::Area::new(egui::Id::new("lock-unreadable"));
@@ -73,7 +73,7 @@ fn unreadable(window: &mut impl GatewayPort, ctx: &egui::Context) {
 /// The banner's words on the locked red; which of its actions was pressed.
 fn banner_body(ui: &mut egui::Ui, banner: &discipline::UnreadableBanner) -> [bool; 2] {
     use discipline::unreadable::{RESTORE, SETTINGS};
-    let [r, g, b] = Tone::Locked.rgb(true).unwrap_or_default();
+    let [r, g, b] = Tone::Locked.rgb(ui.visuals().dark_mode).unwrap_or_default();
     let frame = egui::Frame::popup(ui.style()).fill(egui::Color32::from_rgb(r, g, b));
     let ink = egui::Color32::WHITE;
     let body = frame.show(ui, |ui| {

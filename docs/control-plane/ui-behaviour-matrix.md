@@ -159,7 +159,7 @@ The three exclusion classes are closed:
 | `trade.journal.session.rename` | Name a trading session | a session row's menu in the Trades tab, F2 over the ledger | `session.journal.set` | — |
 | `trade.journal.trade.tag` | Tag a closed trade | the Trades tab's tag strip for the selected trade, # over the ledger | `session.journal.set` | — |
 | `trade.lock.day.read` | See the day against the trading lock: loss used, size allowed, pause, why locked | the toolbar's day signal and the day card it opens, the entry buttons' padlock | `trade.lock.read` | — |
-| `trade.lock.rules.edit` | Choose the trading lock's rules, from the next session | window menu, Panels; the day card's button; the price axis menu's day-lock section; the Discipline window's Save; the unreadable rules banner's Open                 lock settings | `trade.lock.set` | — |
+| `trade.lock.rules.edit` | Choose the trading lock's rules, from the next session | window menu, Panels; the day card's button; the price axis menu's day-lock section; the Discipline window's Save; the unreadable rules banner's Open lock settings | `trade.lock.set` | — |
 | `trade.lock.rules.restore` | Put back the trading lock's last rules while its rules file does not read | the banner that stands while the rules file does not read: Restore last rules | `trade.lock.restore_last_good` | — |
 | `trade.market.buy` | Buy at market, simulated | toolbar trade group, Trading panel, Shift+B | `trade.order.place` | — |
 | `trade.market.sell` | Sell at market, simulated | toolbar trade group, Trading panel, Shift+S | `trade.order.place` | — |
