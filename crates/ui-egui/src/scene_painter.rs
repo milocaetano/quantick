@@ -146,7 +146,10 @@ pub(crate) fn paint_under(
             let fill = RectShape::filled(bounds, *radius, color(palette, *ink));
             Some(Shape::from(fill))
         }
-        _ => None,
+        other => {
+            debug_assert!(false, "an underlay is plain fills, not {other:?}");
+            None
+        }
     });
     let mut fills: Vec<Shape> = fills.collect();
     let fill = if fills.len() == 1 {

@@ -26,14 +26,8 @@ pub(crate) fn draw(ui: &mut egui::Ui, day: &DayView, actions: &mut Vec<Action>) 
     let width = chrome_scene::lamp_width(&lamp, typography, &measure);
     let size = egui::vec2(width, LAMP_HEIGHT_PX);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let rect = scene_painter::bounds(rect);
-    let prims = chrome_scene::lamp(rect, &lamp, typography, &measure);
-    scene_painter::paint(
-        &ui.painter_at(response.rect),
-        egui::Pos2::ZERO,
-        &prims,
-        &palette,
-    );
+    let prims = chrome_scene::lamp(scene_painter::bounds(rect), &lamp, typography, &measure);
+    scene_painter::paint(&ui.painter_at(rect), egui::Pos2::ZERO, &prims, &palette);
     if signal.tone == Tone::Pause {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs(1));
