@@ -305,6 +305,43 @@ fn a_time_pane_asks_for_candles_once_and_installs_what_arrives() {
     );
 }
 
+/// The minutes fold to each time pane's interval; one sent after a minute of
+/// a later bucket is counted per pane, labelled rather than reordered.
+#[test]
+fn a_minute_out_of_order_is_counted_on_each_folded_panes_status() {
+    let mut session = TabSession::new();
+    let mut shell = Shell::new(&[None, Some(5 * MINUTE)]);
+    poll(&mut shell, &mut session);
+    let mut bars = minutes_before(20 * DAY, 60);
+    // Minute 4 of the first 5m bucket lands after minute 5 opened the next.
+    bars.swap(4, 5);
+    let complete = OhlcvSlice::Last { complete: true };
+    answer(
+        &mut shell,
+        &mut session,
+        quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
+        bars,
+        complete,
+    );
+    let late = |interval_ms| {
+        session
+            .candle_status(interval_ms)
+            .map(|status| status.late_candles)
+    };
+    assert_eq!(
+        late(Some(5 * MINUTE)),
+        Some(1),
+        "5m: a bucket behind the forming one"
+    );
+    assert_eq!(
+        late(Some(15 * MINUTE)),
+        Some(1),
+        "15m: closes before the forming bar's close"
+    );
+    assert_eq!(late(Some(HOUR)), Some(1), "1h: one bucket, the close kept");
+    assert_eq!(late(None), None, "a pane reading no candles has no status");
+}
+
 /// A push feed replacing its block mid-run: the slices of the abandoned answer
 /// still in flight are dropped rather than folded onto a base they no longer
 /// belong to, what is drawn stays drawn, and only the abandoned run's closing

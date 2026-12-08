@@ -1,5 +1,4 @@
 use super::*;
-use quantick_layers::OrderflowSwitch;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use quantick_orderflow::{BubbleSizeReference, BubbleStyle, ConsumptionMark};
 
@@ -516,97 +515,39 @@ fn the_live_strip_paints_into_its_rect() {
     }
 }
 
-/// The canvas's key is chrome about the canvas, not a tail of the
-/// bubbles: it names the depth layers too. It draws in a pass of its own,
-/// so hiding the bubbles leaves it standing, and the trader can silence it
-/// from the canvas's right-click menu without touching a single layer.
+/// Which palette the flow layers' tokens resolve in: the pane's own surface,
+/// not the axes'. What each pass draws is pinned by
+/// `quantick_chart::flow_scene::pane`'s goldens.
 #[test]
-fn the_legend_draws_on_its_own_pass_and_the_trader_can_silence_it() {
+fn the_lane_boundary_resolves_in_the_pane_surface_palette_not_the_axes() {
+    use quantick_appearance::{Appearance, LIGHT, Token};
     let ctx = egui::Context::default();
-    let viewport = Viewport::new();
+    let mut appearance = Appearance::default();
+    appearance.apply(LIGHT).unwrap();
+    crate::theme::sync(&ctx, &appearance);
+    let (surface, axes) = (crate::theme::bookmap(&ctx), crate::theme::axes(&ctx));
+    let (pane, axis) = (surface.get(Token::Border), axes.get(Token::Border));
+    assert_ne!(
+        pane, axis,
+        "the palettes must disagree for this test to tell them apart"
+    );
+    let _scope = crate::theme::scope(&ctx, surface.clone());
+    let view = OrderflowView::new("BTCUSDT");
     let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
-    let mut view = OrderflowView::new("BTCUSDT");
-    view.set_enabled(true, 10);
-    view.handle_depth_event(snapshot_event(10));
-    view.flush_for_test();
-    let bars = [bar(900, 1_100)];
-    view.project_visible(
-        visible_timeline(&bars),
-        true,
-        true,
-        None,
-        (98.0, 102.0),
-        None,
-    );
-    view.flush_for_test();
-    let frame = view
-        .project_visible(
-            visible_timeline(&bars),
-            true,
-            true,
-            None,
-            (98.0, 102.0),
-            None,
-        )
-        .expect("published frame");
-
-    let text_of = |view: &OrderflowView, legend: bool| {
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                if legend {
-                    view.draw_legend(
-                        ui.painter(),
-                        rect,
-                        &viewport,
-                        1,
-                        &frame,
-                        egui::Color32::BLACK,
-                        0.0,
-                        quantick_orderflow::config::theme::LEGEND_HEADER_CLEARANCE_PX,
-                        None,
-                    );
-                } else {
-                    view.draw_aggressions(
-                        ui.painter(),
-                        rect,
-                        &viewport,
-                        1,
-                        &frame,
-                        egui::Color32::BLACK,
-                        0.0,
-                        false,
-                        (90.0, 110.0),
-                        true,
-                    );
-                }
-            });
-        });
-        let mut text = String::new();
-        for shape in output.shapes {
-            if let egui::epaint::Shape::Text(galley) = shape.shape {
-                text.push_str(galley.galley.text());
-                text.push(' ');
-            }
-        }
-        text
-    };
-
-    // The bubble pass writes no key…
-    assert!(
-        !text_of(&view, false).contains("liquidity"),
-        "the bubbles must not carry the legend on their back"
-    );
-    // …the key's own pass does, with the bubble layer off.
-    view.switch_layer(OrderflowSwitch::Bubbles, false);
-    assert!(
-        text_of(&view, true).contains("liquidity"),
-        "the key stands with the bubbles hidden"
-    );
-    // And the right-click switch silences it outright.
-    view.switch_layer(OrderflowSwitch::Legend, false);
-    assert!(!view.legend_visible());
-    assert!(
-        text_of(&view, true).is_empty(),
-        "a silenced key draws no text at all"
-    );
+    let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let painter = ctx.layer_painter(egui::LayerId::background());
+        view.draw_lane_boundary(&painter, rect, 200.0, egui::Color32::BLACK);
+    });
+    let colors: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { stroke, .. } => match stroke.color {
+                egui::epaint::ColorMode::Solid(color) => Some(color),
+                egui::epaint::ColorMode::UV(_) => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(colors, [*pane]);
 }

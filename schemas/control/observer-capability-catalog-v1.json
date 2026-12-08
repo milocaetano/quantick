@@ -10634,6 +10634,17 @@
                 "description": "Whether the last answer was cut short (a failed or throttled fetch):\nthe candles held are real, and more are asked for after a backoff.",
                 "type": "boolean"
               },
+              "late_candles": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WireU64"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Candles the venue sent out of order, counted as they fold to the\npane's interval: each joined the forming bar without moving its close,\nas `late_prints` counts prints. Labelled, never reordered; zero for\ncandles read unfolded. Optional on the wire, as `late_prints` is."
+              },
               "oldest_open_time_unix_ms": {
                 "format": "int64",
                 "type": [
