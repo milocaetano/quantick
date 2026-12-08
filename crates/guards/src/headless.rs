@@ -744,6 +744,16 @@ fn z() { let f = std::collections::HashSet::new(); }
         assert_eq!(check(root.path()), Vec::new());
     }
 
+    /// A kebab-case name is one token; a minus with a space or a sign is not.
+    #[test]
+    fn a_hyphen_joins_only_two_word_characters() {
+        assert_eq!(identifiers("\"crates/ui-egui\""), ["crates", "ui-egui"]);
+        assert_eq!(identifiers("a - egui"), ["a", "egui"]);
+        assert_eq!(identifiers("-egui"), ["egui"]);
+        assert_eq!(identifiers("a--egui"), ["a", "egui"]);
+        assert_eq!(identifiers("egui-"), ["egui"]);
+    }
+
     /// Documentation stays free to name what the rule forbids.
     #[test]
     fn a_forbidden_identifier_inside_a_comment_is_not_a_hit() {
