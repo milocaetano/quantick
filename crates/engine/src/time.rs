@@ -56,9 +56,7 @@ impl TimeBarBuilder {
 impl BarBuilder for TimeBarBuilder {
     fn push(&mut self, trade: &Trade) -> Option<Bar> {
         let time = trade.timestamp_ms;
-        // Same interval, or a late print: fold into the forming bar (the hot path). A print stamped
-        // before the bar's close (always so before its bucket) keeps its volume and extremes there,
-        // but the close and stamps stay the latest print's (`Bar::extend`); it is counted.
+        // Same interval, or a late print (see the type docs): fold into the forming bar.
         if let Some(bar) = &mut self.current
             && time < self.bucket_end
         {

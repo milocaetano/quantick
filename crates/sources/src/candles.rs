@@ -179,8 +179,8 @@ pub fn starts_inside_bucket(base: &[Bar], base_interval_ms: i64, interval_ms: i6
 /// engine's one summary of a run of bars. Exact arithmetic on the numbers
 /// already held: a folded bar states nothing the bars in it did not.
 ///
-/// `bar` must come after `folded` in time, which every caller guarantees by
-/// walking an ascending series.
+/// `bar` may close before `folded` (an out-of-order candle): it then adds its
+/// extremes and volume, and `folded` keeps its close and stamp.
 pub fn merge_into(folded: &mut Bar, bar: &Bar) {
     folded.absorb(bar);
 }
