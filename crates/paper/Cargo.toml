@@ -10,6 +10,8 @@ publish.workspace = true
 # the bot drive one account. It links the domain crates and nothing that
 # draws, runs a thread or reads a clock: the host tells it what time it is.
 [dependencies]
+# The scene paint list the equity curve is laid out as, and its theme.
+quantick-appearance = { path = "../appearance" }
 quantick-engine = { path = "../engine" }
 quantick-sim = { path = "../sim" }
 # The order vocabulary from its owner; `sim` stays for the venue and the history.

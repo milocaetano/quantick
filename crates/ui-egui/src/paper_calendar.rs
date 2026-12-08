@@ -24,7 +24,7 @@ use crate::timezone::TzOffset;
 
 // Re-export the shared civil-date types and formatting for app consumers.
 // Selection parsing lives with the calendar policy in `quantick-paper`.
-pub(crate) use quantick_engine::civil::{CivilDate, WEEK_DAYS, fmt_offset_minute, weekday_abbr};
+pub(crate) use quantick_engine::civil::{CivilDate, WEEK_DAYS, weekday_abbr};
 
 /// Rows a month grid always paints. Six is the worst case (a 31-day month
 /// starting on a Sunday), and painting a fixed six keeps the calendar from
