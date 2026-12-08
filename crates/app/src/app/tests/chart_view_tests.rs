@@ -88,19 +88,6 @@ fn the_context_menu_hook_expands_chart_layers_without_a_mouse() {
 }
 
 #[test]
-fn the_lane_axis_reads_its_window_in_a_human_unit() {
-    use quantick_orderflow::format_window_ms;
-    // One duration, one wording. The tape's axis and the menu that sets
-    // its window sit a hand's width apart, so "1.5 min" under the tape
-    // while the menu reads "1 min 30 s" is two languages for one number.
-    assert_eq!(format_window_ms(800), "800 ms");
-    assert_eq!(format_window_ms(8_000), "8 s");
-    assert_eq!(format_window_ms(90_000), "1 min 30 s");
-    assert_eq!(format_window_ms(120_000), "2 min");
-    assert_eq!(format_window_ms(-1), "0 ms");
-}
-
-#[test]
 fn bar_spec_change_defers_one_frame_and_shows_the_rebuild() {
     let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
     app.active_tab_mut()

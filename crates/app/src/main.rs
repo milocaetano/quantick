@@ -71,8 +71,9 @@ mod replay_get_data;
 mod replay_home;
 mod replay_view;
 mod risk_sizing;
+#[cfg(test)]
 // Test paths that remove themselves: `stores`' shared copy, reached through
-// its `test-support` feature.
+// its `test-support` feature, which only the test build turns on.
 use quantick_stores::scratch;
 mod scene_painter;
 mod statusbar;

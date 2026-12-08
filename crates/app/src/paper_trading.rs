@@ -203,28 +203,25 @@ impl std::ops::DerefMut for PaperTrading {
     }
 }
 
+#[cfg(test)]
 impl Default for PaperTrading {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(test)]
 impl PaperTrading {
-    /// A host on the default journal folder (environment override, then
-    /// `paper-trades`) — tests and standalone use. The app itself goes
-    /// through [`Self::with_trades_dir`] with the configured folder.
+    /// A host on a scratch journal folder of its own: tests never journal
+    /// into a real documents folder. The app always injects its folder
+    /// through [`Self::with_trades_dir`].
     #[must_use]
     pub fn new() -> Self {
-        if cfg!(test) {
-            // Tests must never journal into a real documents folder — the
-            // same scratch discipline `store_home::path(STATE_FILE)` applies.
-            return Self::with_trades_dir(test_scratch_dir());
-        }
-        Self::with_trades_dir(crate::paper_account::PaperAccount::resolve_trades_dir(
-            None, None,
-        ))
+        Self::with_trades_dir(test_scratch_dir())
     }
+}
 
+impl PaperTrading {
     /// A host journaling to `dir`, already resolved from config and
     /// environment.
     ///
@@ -337,6 +334,7 @@ pub(crate) fn reveal_folder(path: &Path) {
     }
 }
 
+#[cfg(test)]
 /// A journal folder of its own per host under test — tests must never
 /// touch a real documents folder, nor see one another's files.
 fn test_scratch_dir() -> PathBuf {
