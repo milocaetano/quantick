@@ -5,7 +5,8 @@ use rust_decimal::Decimal;
 
 use quantick_trading::{
     Bracket, CancelReason, ClosedTrade, Command, EntryKind, ExitPart, ExitReason, Fill, FillCosts,
-    FillRole, OcoId, Order, OrderId, OrderRole, Position, RejectReason, VenueEvent, signed_points,
+    FillRole, OcoId, Order, OrderId, OrderRole, Position, RejectReason, TradeOrigin, VenueEvent,
+    signed_points,
 };
 
 /// A market action waiting for the next print.
@@ -47,12 +48,21 @@ pub struct Simulator {
     realized_points: Decimal,
     /// What each fill costs beyond its print; free by default.
     costs: FillCosts,
+    /// Who the entries placed from now on are for. Unrecorded until a host
+    /// says: a backtest's strategy is nobody's hand, and its trades say so.
+    origin: Option<TradeOrigin>,
 }
 
 impl Simulator {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Stamp the entries placed from now on with `origin`; an order already
+    /// working keeps the one it was placed with.
+    pub fn set_origin(&mut self, origin: TradeOrigin) {
+        self.origin = Some(origin);
     }
 
     /// A simulator whose fills pay `costs`.
@@ -568,6 +578,7 @@ impl Simulator {
             role: OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: self.origin.clone(),
         }
     }
 
@@ -600,6 +611,11 @@ impl Simulator {
             role,
             oco: Some(oco),
             reduce_only: true,
+            // A leg protects the position, so it is the position's.
+            origin: self
+                .position
+                .as_ref()
+                .and_then(|position| position.origin.clone()),
         }
     }
 
@@ -818,13 +834,7 @@ impl Simulator {
         let bracket = Self::admissible_bracket(order.side, at, order.bracket, events);
         match self.position.take() {
             None => {
-                self.position = Some(opened_position(
-                    order.side,
-                    order.quantity,
-                    at,
-                    print,
-                    bracket,
-                ));
+                self.position = Some(opened_position(order, order.quantity, at, print, bracket));
                 self.install_protection(
                     order.side,
                     order.quantity,
@@ -898,8 +908,7 @@ impl Simulator {
                     self.sweep_protective(CancelReason::PositionClosed, events);
                     let remainder = order.quantity.saturating_sub(close_quantity);
                     if remainder > Decimal::ZERO {
-                        self.position =
-                            Some(opened_position(order.side, remainder, at, print, bracket));
+                        self.position = Some(opened_position(order, remainder, at, print, bracket));
                         self.install_protection(
                             order.side,
                             remainder,
@@ -1044,6 +1053,7 @@ impl Simulator {
             fees_points: self
                 .costs
                 .round_trip_fees(position.avg_price, at, close_quantity),
+            origin: position.origin.clone(),
         };
         self.realized_points = self.realized_points.saturating_add(closed.net_points());
         events.push(VenueEvent::Closed {
@@ -1054,17 +1064,18 @@ impl Simulator {
     }
 }
 
-/// A brand-new position opened by an entry fill at `at`: its exposure range
-/// starts at the fill price, and its audit trail starts at the causing print.
+/// A brand-new position opened by `order`'s fill at `at`: its exposure range
+/// starts at the fill price, its audit trail at the causing print, and its
+/// origin is the order's.
 fn opened_position(
-    side: Side,
+    order: &Order,
     quantity: Decimal,
     at: Decimal,
     print: &Trade,
     bracket: Bracket,
 ) -> Position {
     Position {
-        side,
+        side: order.side,
         quantity,
         avg_price: at,
         opened_ms: print.timestamp_ms,
@@ -1076,6 +1087,7 @@ fn opened_position(
         // the legs in `working_orders` carry the truth instead.
         stop_loss: bracket.stop_loss(),
         take_profit: bracket.take_profit(),
+        origin: order.origin.clone(),
     }
 }
 
@@ -2353,5 +2365,43 @@ mod tests {
             "a paper trade must be replayable to the letter"
         );
         assert!(!first.0.is_empty(), "the script actually traded");
+    }
+
+    #[test]
+    fn a_position_and_its_round_trips_are_whoever_placed_its_opening_order() {
+        let agent = TradeOrigin::Agent("claude".to_owned());
+        let mut sim = seeded(100);
+        sim.set_origin(agent.clone());
+        sim.apply(Command::PlaceLimit {
+            side: Side::Buy,
+            quantity: dec(2),
+            price: dec(95),
+            bracket: Bracket::none(),
+            cancel_at: None,
+            flat_only: false,
+        });
+        // The agent's order rests past the call that placed it.
+        sim.set_origin(TradeOrigin::Trader);
+        assert_eq!(sim.orders()[0].origin, Some(agent.clone()));
+        sim.on_trade(&print(1, 95));
+        let held = sim.position().and_then(|position| position.origin.clone());
+        assert_eq!(held, Some(agent.clone()));
+        // The trader's partial close leaves it the agent's; the trader's
+        // reversal closes the rest and opens the trader's own.
+        sim.apply(Command::ClosePartial { quantity: dec(1) });
+        sim.on_trade(&print(2, 97));
+        sim.apply(Command::PlaceMarket {
+            side: Side::Sell,
+            quantity: dec(3),
+            bracket: Bracket::none(),
+        });
+        sim.on_trade(&print(3, 98));
+        sim.apply(Command::ClosePosition);
+        sim.on_trade(&print(4, 96));
+        let origins: Vec<_> = (sim.closed_trades().iter())
+            .map(|trade| trade.origin.clone())
+            .collect();
+        let trader = Some(TradeOrigin::Trader);
+        assert_eq!(origins, [Some(agent.clone()), Some(agent), trader]);
     }
 }

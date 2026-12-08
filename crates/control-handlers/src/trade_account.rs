@@ -20,6 +20,7 @@ use quantick_control_host::journal::NewEvent;
 use quantick_paper::route::{
     Actor, Leave, Refusal, Route, RouteRead, RouteRequest, RowGesture, RowState,
 };
+use quantick_trading::TradeOrigin;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -124,6 +125,16 @@ pub fn actor_of(actor: &ActorContext) -> Actor {
     match actor.actor_kind {
         ActorKind::HumanUi => Actor::Trader,
         ActorKind::Agent | ActorKind::Automation => Actor::Agent,
+    }
+}
+
+/// Whose order a caller places: the trader's own hand, or the agent its
+/// client name says it is.
+#[must_use]
+pub fn origin_of(actor: &ActorContext) -> TradeOrigin {
+    match actor_of(actor) {
+        Actor::Trader => TradeOrigin::Trader,
+        Actor::Agent => TradeOrigin::Agent(actor.client_name.clone()),
     }
 }
 

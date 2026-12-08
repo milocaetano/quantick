@@ -53,7 +53,7 @@ fn run(
     }
     let desk = paper.active_desk_mut().ok_or_else(no_chart_open)?;
     let command = state(desk.account()).map_err(ControlError::invalid_request)?;
-    let outcome = desk.execute(command);
+    let outcome = desk.execute_as(command, crate::trade_account::origin_of(actor));
     if let Some(refusal) = outcome.refusal {
         return Err(match refusal {
             TradeRefusal::Ticket(sentence) => ControlError::invalid_request(sentence),

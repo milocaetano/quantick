@@ -22,7 +22,7 @@ use quantick_paper::PaperAccount;
 use quantick_replay::format::ParseOptions;
 use quantick_replay::session::Session;
 use quantick_sim::history;
-use quantick_trading::{Bracket, Command, ExitReason};
+use quantick_trading::{Bracket, ClosedTrade, Command, ExitReason};
 use rust_decimal::Decimal;
 
 use scratch::ScratchDir;
@@ -136,9 +136,16 @@ fn the_backtest_drives_the_same_paper_account_the_chart_trades_through() {
     }
 
     assert_eq!(bars, reference.bars, "the same bars closed");
+    // The account stamps the trader's hand; the harness, nobody's. The
+    // fills are what must agree.
+    let unstamped: Vec<_> = (account.session_trades().iter())
+        .map(|trade| ClosedTrade {
+            origin: None,
+            ..trade.clone()
+        })
+        .collect();
     assert_eq!(
-        account.session_trades(),
-        reference.trades.as_slice(),
+        unstamped, reference.trades,
         "the account and the harness filled and closed the same round trips"
     );
     let reasons: Vec<ExitReason> = reference
@@ -173,7 +180,8 @@ fn the_backtest_drives_the_same_paper_account_the_chart_trades_through() {
     let parsed = history::parse(&text).expect("the journal parses back");
     assert_eq!(parsed.source, Some(history::SessionSource::Replay));
     assert_eq!(
-        parsed.trades, reference.trades,
-        "the journal holds the harness's trades, byte-exact decimals"
+        parsed.trades,
+        account.session_trades(),
+        "the journal holds the account's trades, byte-exact decimals"
     );
 }
