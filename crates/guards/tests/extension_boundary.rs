@@ -7,8 +7,8 @@ use std::fs;
 use std::process::Command;
 
 use quantick_guards::{
-    GUARDS, app_lines, extension_boundary as boundary, impl_spread, single_consumer, struct_width,
-    ui_free, window_reach,
+    GUARDS, app_lines, direct_paint, extension_boundary as boundary, impl_spread, single_consumer,
+    struct_width, ui_free, window_reach,
 };
 use scratch_dir::ScratchDir;
 
@@ -102,6 +102,13 @@ crates/ui-egui {ceiling}
     .unwrap();
     fs::write(
         root.join(struct_width::BASELINE_FILE),
+        "!budget 0
+",
+    )
+    .unwrap();
+    // The fixture source calls no painter, so no file needs a ceiling.
+    fs::write(
+        root.join(direct_paint::BASELINE_FILE),
         "!budget 0
 ",
     )

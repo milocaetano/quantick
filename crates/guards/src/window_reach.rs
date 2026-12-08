@@ -97,7 +97,7 @@ pub const POLICY: Policy = Policy {
 
 /// Every production `.rs` file under `dir`, sorted; directories that could
 /// not be listed go to `missed`, never read as empty.
-fn files(root: &Path, dir: &str, found: &mut Vec<String>, missed: &mut Vec<String>) {
+pub(crate) fn files(root: &Path, dir: &str, found: &mut Vec<String>, missed: &mut Vec<String>) {
     let listed = fs::read_dir(root.join(dir)).and_then(|entries| {
         entries
             .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
@@ -166,7 +166,7 @@ const ITEMS: [&str; 12] = [
 
 /// One file's production view as bytes: comments and literal contents
 /// blanked, then every item under a bare `#[cfg(test)]`, newlines kept.
-fn production(source: &str) -> Vec<u8> {
+pub(crate) fn production(source: &str) -> Vec<u8> {
     let source: Vec<char> = source.replace("\r\n", "\n").chars().collect();
     let masked: String = lex::mask(&source).into_iter().collect();
     let mut text = masked.into_bytes();
@@ -317,12 +317,12 @@ pub fn tighten(root: &Path) -> Result<Vec<String>, String> {
     POLICY.tighten(root, &[(LABEL.to_owned(), reach)], 0)
 }
 
-fn is_ident(byte: u8) -> bool {
+pub(crate) fn is_ident(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
 /// Every offset where `word` stands as a whole word.
-fn words<'a>(text: &'a [u8], word: &'a str) -> impl Iterator<Item = usize> + 'a {
+pub(crate) fn words<'a>(text: &'a [u8], word: &'a str) -> impl Iterator<Item = usize> + 'a {
     let needle = word.as_bytes();
     (0..text.len().saturating_sub(needle.len() - 1)).filter(move |&at| {
         text[at..].starts_with(needle)
@@ -332,7 +332,7 @@ fn words<'a>(text: &'a [u8], word: &'a str) -> impl Iterator<Item = usize> + 'a 
 }
 
 /// The offset of the bracket closing the one opened at `open`.
-fn closing(text: &[u8], open: usize) -> Option<usize> {
+pub(crate) fn closing(text: &[u8], open: usize) -> Option<usize> {
     let (opener, closer) = (
         text[open],
         match text[open] {
@@ -356,7 +356,7 @@ fn closing(text: &[u8], open: usize) -> Option<usize> {
     None
 }
 
-fn skip_space(text: &[u8], mut at: usize) -> usize {
+pub(crate) fn skip_space(text: &[u8], mut at: usize) -> usize {
     while text.get(at).is_some_and(u8::is_ascii_whitespace) {
         at += 1;
     }
