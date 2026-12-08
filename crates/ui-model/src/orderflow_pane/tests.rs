@@ -64,3 +64,28 @@ fn a_divider_drag_resizes_the_lane_and_the_menu_door_switches_its_view() {
     assert!(PaneMenuFlow::set_lane_view(&mut pane, LaneView::TapeOnly));
     assert_eq!(pane.cached_config().live_lane.view(), LaneView::TapeOnly);
 }
+
+/// Only the independent tape runs a clock between prints; an ordinary lane
+/// keeps its event-anchored clock and is never handed the host's instant.
+#[test]
+fn an_ordinary_lane_never_receives_the_new_clock() {
+    let mut pane = pane();
+    pane.set_live_clock_at(Some(1_000), 10_000);
+    assert_eq!(pane.lane_now_ms(), None);
+    pane.set_live_clock_at(Some(1_000), 20_000);
+    assert_eq!(pane.lane_now_ms(), None);
+}
+
+/// A tape-only lane keeps moving on the host's clock with no new print, and
+/// a new symbol never carries the previous market's clock.
+#[test]
+fn a_tape_only_live_frame_keeps_moving_without_new_events_and_resets_on_source_change() {
+    let mut pane = pane_on("WINV26");
+    pane.switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
+    pane.set_live_clock_at(Some(1_000), 10_000);
+    assert_eq!(pane.lane_now_ms(), Some(1_000));
+    pane.set_live_clock_at(Some(1_000), 10_016);
+    assert_eq!(pane.lane_now_ms(), Some(1_016));
+    pane.reset_for_symbol("WINV26");
+    assert_eq!(pane.lane_now_ms(), None);
+}

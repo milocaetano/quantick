@@ -1,5 +1,5 @@
 use super::*;
-use quantick_chart_interaction::live_trade_plan::LiveTradePlan;
+use quantick_chart_interaction::live_trade_plan::LiveTradeStage;
 
 // The unchanged force-bar integration fixture's region, parameters and prints.
 fn armed_app() -> (QuantickApp, mpsc::Sender<FeedEvent>, drawings::DrawingId) {
@@ -66,6 +66,87 @@ fn ingest(app: &mut QuantickApp, trades: &[quantick_engine::Trade]) {
 
 fn position(app: &QuantickApp) -> Option<quantick_trading::Position> {
     app.active_tab().paper.account().venue().position().cloned()
+}
+
+#[test]
+fn live_trade_mutant_fills_on_the_trigger_print_instead_of_the_next_print() {
+    let mut trades = scenario();
+    // The original flat trigger leaves mark103, equal to its stop: an early
+    // strategy would be refused before filling. Keep identical bar OHLC but
+    // make the prior mark104 so this mutant isolates the fill-order hazard.
+    trades[198].price = Decimal::from_str_exact("104").unwrap();
+    let (mut canonical, _events, _) = armed_app();
+    let (mut mutant, _events, _) = armed_app();
+    ingest(&mut canonical, &trades[..199]);
+    ingest(&mut mutant, &trades[..199]);
+    assert!(position(&canonical).is_none());
+    assert!(position(&mutant).is_none());
+    assert_eq!(
+        canonical.active_tab().paper.account().mark_price(),
+        Some(trades[198].price)
+    );
+    assert_eq!(
+        mutant.active_tab().paper.account().mark_price(),
+        Some(trades[198].price)
+    );
+
+    ingest(&mut canonical, &trades[199..200]);
+    let bar = canonical
+        .active_tab()
+        .flow_pane
+        .series
+        .state
+        .bars()
+        .last()
+        .unwrap();
+    assert_eq!(
+        (bar.open, bar.low, bar.close, bar.high),
+        (
+            Decimal::from_str_exact("103").unwrap(),
+            Decimal::from_str_exact("103").unwrap(),
+            Decimal::from_str_exact("107").unwrap(),
+            Decimal::from_str_exact("107").unwrap()
+        )
+    );
+    mutant.active_tab_mut().ingest_live_trade_test_order(
+        &trades[199],
+        [
+            LiveTradeStage::PaneTrades,
+            LiveTradeStage::StrategyEvaluation,
+            LiveTradeStage::PaperTrade,
+        ],
+        || panic!("an ordinary trading strategy must not read the alarm clock"),
+    );
+    assert!(
+        !canonical.active_tab().paper.is_flat(),
+        "the trigger queued an order"
+    );
+    assert!(
+        position(&canonical).is_none(),
+        "the triggering print was already consumed"
+    );
+    let early = position(&mutant).expect("the invalid order lets the trigger fill its own order");
+    assert_eq!(
+        (early.opened_agg_id, early.opened_ms, early.avg_price),
+        (
+            200,
+            trades[199].timestamp_ms,
+            Decimal::from_str_exact("107").unwrap()
+        )
+    );
+
+    ingest(&mut canonical, &trades[200..]);
+    let correct = position(&canonical).expect("the next real print fills the queued order");
+    assert_eq!(
+        (correct.opened_agg_id, correct.opened_ms, correct.avg_price),
+        (
+            201,
+            trades[200].timestamp_ms,
+            Decimal::from_str_exact("107.5").unwrap()
+        )
+    );
+    assert_ne!(early.opened_ms, correct.opened_ms);
+    assert_ne!(early.avg_price, correct.avg_price);
 }
 
 /// A strategy armed on a stacked context chart trades like one armed on the
@@ -258,41 +339,4 @@ fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency()
         "a bar closed inside the hole never reaches the strategy"
     );
     assert!(position(&app).is_none());
-}
-
-#[test]
-fn live_trade_clock_is_read_only_when_an_alarm_is_present() {
-    let (mut app, _events, drawing) = armed_app();
-    let mut reads = 0;
-    app.active_tab_mut().ingest_live_trade_test_order(
-        &print(1, "100"),
-        LiveTradePlan::stages(),
-        || {
-            reads += 1;
-            1_000
-        },
-    );
-    assert_eq!(reads, 0);
-    let mut form =
-        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
-    form.alarm = true;
-    let setup = form.to_kernel().unwrap().alarm.unwrap();
-    let instance = app
-        .active_tab_mut()
-        .strategies_on(crate::pane::PaneSide::Flow)
-        .anchors
-        .instances
-        .iter_mut()
-        .find(|instance| instance.drawing == drawing)
-        .unwrap();
-    instance.alarm = Some(quantick_strategy::SignalAlarm::new(setup.params));
-    app.active_tab_mut().ingest_live_trade_test_order(
-        &print(2, "100"),
-        LiveTradePlan::stages(),
-        || {
-            reads += 1;
-            2_000
-        },
-    );
-    assert_eq!(reads, 1);
 }

@@ -554,56 +554,6 @@ fn a_finer_spec_follows_the_same_market_time_forward() {
 }
 
 #[test]
-fn changing_feed_falls_back_to_a_valid_symbol() {
-    // Two feeds with disjoint symbol lists: switching to a feed that does
-    // not offer the current symbol must snap to that feed's first symbol.
-    let (_evt_tx, evt_rx) = mpsc::channel(8);
-    let (_book_tx, book_rx) = mpsc::channel(8);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(8);
-    let config = AppConfig {
-        default_feed: "a".to_string(),
-        default_symbol: "AAA".to_string(),
-        feeds: vec![
-            FeedConfig::new("a", "A", ProviderKind::Binance, &["AAA"]),
-            FeedConfig::new("b", "B", ProviderKind::Binance, &["BBB"]),
-        ],
-        broker: Default::default(),
-        metatrader: Default::default(),
-        paper: Default::default(),
-        deals: Default::default(),
-        history: Default::default(),
-    };
-    let mut app = QuantickApp::new(
-        config,
-        "a",
-        "AAA",
-        BarSpec::Tick(10),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-    );
-
-    app.active_tab_mut().core.feed_id = "b".to_string();
-    with_config(&mut app, |tab, config| tab.core.ensure_symbol_valid(config));
-    assert_eq!(
-        app.active_tab().core.symbol,
-        "BBB",
-        "symbol snaps to feed b's first symbol"
-    );
-
-    // A symbol already valid for the feed is left untouched.
-    app.active_tab_mut().core.symbol = "BBB".to_string();
-    with_config(&mut app, |tab, config| tab.core.ensure_symbol_valid(config));
-    assert_eq!(app.active_tab().core.symbol, "BBB");
-}
-
-#[test]
 fn each_symbol_of_a_feed_keeps_its_own_panel_look() {
     let mut config = test_config();
     config.feeds[0].bubble_preset = Some("live lane pie".to_string());

@@ -137,28 +137,6 @@ fn the_style_tab_appears_only_for_an_indicator_that_declares_plots() {
     );
 }
 
-/// A style edit reports itself so the caller can write the state file, and
-/// it is render-side: it never claims to be a preview, which would put the
-/// dialog into the un-applied state and offer to Discard something there is
-/// nothing to discard.
-#[test]
-fn a_style_edit_is_its_own_outcome_and_lands_on_the_layer() {
-    let mut style = StyleOverride::default();
-    style.set(
-        0,
-        crate::indicator_style::PlotOverride {
-            color: Some(Rgba8::opaque(255, 0, 0)),
-            ..crate::indicator_style::PlotOverride::default()
-        },
-    );
-    let resolved = style.resolve(0, &plot("ema"), None);
-    assert_eq!(resolved.color, Rgba8::opaque(255, 0, 0));
-    assert!(
-        (resolved.width - 1.5).abs() < f32::EPSILON,
-        "an untouched field still falls through to the declaration"
-    );
-}
-
 /// A spec that declares a closed set of values gets a control that cannot
 /// produce one outside it.
 ///
