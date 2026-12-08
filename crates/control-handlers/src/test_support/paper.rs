@@ -210,6 +210,8 @@ impl DeskReport for PaperDesk {
 pub(crate) struct DeskWindow {
     pub desk: PaperDesk,
     pub persisted: Vec<SharedChange>,
+    /// The trades folder's owner, kept so the journal outlives the account.
+    pub scratch: Option<crate::scratch::ScratchDir>,
 }
 
 impl DeskWindow {
@@ -217,6 +219,7 @@ impl DeskWindow {
         Self {
             desk: PaperDesk::new(account),
             persisted: Vec::new(),
+            scratch: None,
         }
     }
 }
