@@ -2,7 +2,7 @@
 """Print the measured rows the outside-score rubric grades, for one tree.
 
 Usage:
-    python tools/edit_loop/lexer.py <tree> [--ui-crate app] [--top 10]
+    python tools/edit_loop/lexer.py <tree> [--ui-crate ui-egui] [--top 10]
         [--ui-toolkit egui,eframe]
 
 <tree> is a checkout or an exported revision (`git archive <sha>`). An unknown
@@ -337,7 +337,7 @@ def ratio(num, den, scale=1.0, places=2):
     return f"{scale * num / den:.{places}f}" if den else "n/a"
 
 
-def render(tree, ui_crate="app", top=10, toolkit=DEFAULT_UI_TOOLKIT):
+def render(tree, ui_crate="ui-egui", top=10, toolkit=DEFAULT_UI_TOOLKIT):
     """The rows for one tree. Raises UnknownCrate when ui_crate is absent, so
     a misspelt crate never reads as an empty one. When no file of the UI crate
     names the toolkit, the UI-free rows are `n/a`, not 100 percent."""
@@ -398,7 +398,7 @@ def usage():
 
 def main(argv):
     args = list(argv[1:])
-    options = {"--ui-crate": "app", "--top": "10", "--ui-toolkit": DEFAULT_UI_TOOLKIT}
+    options = {"--ui-crate": "ui-egui", "--top": "10", "--ui-toolkit": DEFAULT_UI_TOOLKIT}
     for flag in options:
         if flag in args:
             k = args.index(flag)

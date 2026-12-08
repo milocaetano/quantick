@@ -28,7 +28,7 @@ use std::path::Path;
 use crate::{Finding, headless};
 
 /// The crates whose production source writes the trader's state.
-pub const SCANNED_CRATES: &[&str] = &["stores", "paper", "workspace", "app"];
+pub const SCANNED_CRATES: &[&str] = &["stores", "paper", "workspace", "ui-egui"];
 
 /// One raw write call: how a finding names it, the identifier sequence that
 /// finds it, and what it gets wrong.
@@ -425,20 +425,20 @@ fn h(a: &Path, b: &Path) { std::fs::copy(a, b).ok(); }
     #[test]
     fn the_hook_reads_scanned_production_source_and_skips_allowlist_problems() {
         let root = workspace(
-            "crates/app/src/export.rs",
+            "crates/ui-egui/src/export.rs",
             "fn e(p: &Path) { std::fs::write(p, \"\").ok(); }\n",
-            "crates/app/src/gone.rs fs::write a removed export\n\
-             crates/app/src/gone.rs fs::write signed twice\n\
-             crates/app/src/other.rs fs::copy\n",
+            "crates/ui-egui/src/gone.rs fs::write a removed export\n\
+             crates/ui-egui/src/gone.rs fs::write signed twice\n\
+             crates/ui-egui/src/other.rs fs::copy\n",
         );
-        let found = check_file(root.path(), "crates/app/src/export.rs");
+        let found = check_file(root.path(), "crates/ui-egui/src/export.rs");
         assert_eq!(found.len(), 1, "{:#?}", lines(&found));
         assert!(
             found[0]
                 .line
-                .starts_with("crates/app/src/export.rs:1: `fs::write`")
+                .starts_with("crates/ui-egui/src/export.rs:1: `fs::write`")
         );
-        assert!(check_file(root.path(), "crates/app/src/export_tests.rs").is_empty());
+        assert!(check_file(root.path(), "crates/ui-egui/src/export_tests.rs").is_empty());
         assert!(check_file(root.path(), "crates/feed/src/rates.rs").is_empty());
     }
 }

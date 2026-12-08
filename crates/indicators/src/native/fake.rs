@@ -3,7 +3,7 @@
 //! a test driving it end to end shows a new native needs no edit above this
 //! crate.
 //!
-//! Enabled only by `quantick-app`'s `[dev-dependencies]`; never enable it
+//! Enabled only by `quantick-ui-egui`'s `[dev-dependencies]`; never enable it
 //! anywhere a trader can reach (`--all-features` would).
 
 use super::{CVD_COLOR, PLOT_WIDTH_PT};

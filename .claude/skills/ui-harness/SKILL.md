@@ -19,19 +19,19 @@ grep -i 'heatmap\|book' .claude/skills/ui-harness/references/hook-registry.md
 ```
 
 Guards require `declare_hooks!` and `docs/ui-harness/hook-prose.md`.
-Edit prose only; regenerate with `cargo run -p quantick-app --features harness -- --dump-hook-registry`.
+Edit prose only; regenerate with `cargo run -p quantick-ui-egui --features harness -- --dump-hook-registry`.
 *Declared in* locates hooks; `app/launch_hooks.rs` documents launch order.
 
 **Hooks require a harness feature.**
 `--features harness` enables all four families (`scenario-`, `control-`, `drawing-`, `quick-range-harness`).
-Default builds read only operator config captured by `crates/app/src/launch.rs`.
+Default builds read only operator config captured by `crates/ui-egui/src/launch.rs`.
 Unregistered `QUANTICK_*` logs `UNKNOWN_HOOK` and disables session saving (`SAVES OFF` in the status line).
 
 **Adding one** — a new surface gets its hook in the same commit: read the var, call the manual toggle's function, default off; add the name to that module's `crate::hooks::declare_hooks![…]` and a row to `hook-prose.md`; regenerate.
 Read ownership:
 
-- a hook the window owns (menu opened, pointer parked, demo staged, history page asked, a frame budget) → `crates/app/src/harness.rs`: one `Harness` field, one `Harness::capture` line, one accessor named for its purpose;
-- a floating surface's hook → that surface's module under `crates/app/src/surfaces/`, as an `apply_env_hook` the registry calls (`size.rs` fails one added to the trunk);
+- a hook the window owns (menu opened, pointer parked, demo staged, history page asked, a frame budget) → `crates/ui-egui/src/harness.rs`: one `Harness` field, one `Harness::capture` line, one accessor named for its purpose;
+- a floating surface's hook → that surface's module under `crates/ui-egui/src/surfaces/`, as an `apply_env_hook` the registry calls (`size.rs` fails one added to the trunk);
 - other setters: `ui-model` `launch_scenario`, a named call (`Op::Call`) where one exists, values read by `launch_values`; stateful hooks needing only their own parsed value belong in their owner.
 
 `main` captures declared names once; owners use `crate::hooks::captured::var`, never `std::env::var`.
@@ -44,7 +44,7 @@ Raw captures stay outside Git; results and artifact links go in the PR.
 
 1. **Own target dir with free space**: `CARGO_TARGET_DIR=D:\quantick-agent-target`, to avoid locking the user's exe.
    First check `Get-PSDrive -PSProvider FileSystem` for space; ENOSPC resembles a compile error.
-2. **Fresh exe, proven**: run `cargo build -p quantick-app --features harness` before capture; compare `LastWriteTime` to the last edit.
+2. **Fresh exe, proven**: run `cargo build -p quantick-ui-egui --features harness` before capture; compare `LastWriteTime` to the last edit.
    Tests do not rebuild it.
 3. **Launch with PowerShell `Start-Process`**, hooks set, `RUST_LOG=quantick=info`, stderr logged.
    Bash background jobs produce white captures.

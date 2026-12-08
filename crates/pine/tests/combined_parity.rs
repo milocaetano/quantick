@@ -53,7 +53,7 @@ fn combined_app_script_regression() {
         "exhaustion_reversal",
     ];
     for name in originals {
-        let path = root().join(format!("../../app/scripts/{name}.pine"));
+        let path = root().join(format!("../../ui-egui/scripts/{name}.pine"));
         let source = std::fs::read_to_string(&path).unwrap();
         golden(
             &format!("app-{}.txt", path.file_stem().unwrap().to_str().unwrap()),

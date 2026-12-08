@@ -3,5 +3,5 @@
 # wrote -215, the slack of main at the time; #1513 tightened the same slack,
 # so this fragment keeps only this branch's cut and the ceiling meets the
 # merged total.
-crates/app -26
+crates/ui-egui -26
 !budget -26

@@ -16,7 +16,7 @@
 //! consumer must be signed for ([`single_consumer`]),
 //! a test's temporary directory is minted by its
 //! crate's scratch module rather than spelled by hand ([`scratch`]), the
-//! crate graph runs one way ([`graph`]), everything below `app` stays
+//! crate graph runs one way ([`graph`]), everything below `ui-egui` stays
 //! headless ([`headless`]), the trader's files are written through the one
 //! durable helper ([`durable_write`]), and execution evidence stays out of
 //! Git ([`evidence`]).
@@ -28,8 +28,8 @@
 //!
 //! # Why this is a crate rather than three test files
 //!
-//! It used to be three test files under `crates/app/tests/`. None of them
-//! imported anything from `quantick-app` — they read files and count lines,
+//! It used to be three test files under `crates/ui-egui/tests/`. None of them
+//! imported anything from `quantick-ui-egui` — they read files and count lines,
 //! and `std` is the whole dependency — but an integration test living in a
 //! crate's `tests/` directory makes cargo build that crate first. So asking
 //! the cheapest question in the repo meant building the largest crate in it:

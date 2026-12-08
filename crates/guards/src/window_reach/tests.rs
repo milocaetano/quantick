@@ -61,11 +61,11 @@ mod tests {
 
 fn tree(app: &str, baseline: &str) -> ScratchDir {
     let root = ScratchDir::new("window-reach");
-    fs::create_dir_all(root.join("crates/app/src/app/tests")).unwrap();
+    fs::create_dir_all(root.join("crates/ui-egui/src/app/tests")).unwrap();
     fs::create_dir_all(root.join("crates/guards")).unwrap();
-    fs::write(root.join("crates/app/src/app.rs"), app).unwrap();
+    fs::write(root.join("crates/ui-egui/src/app.rs"), app).unwrap();
     fs::write(
-        root.join("crates/app/src/app/tests/app_tests.rs"),
+        root.join("crates/ui-egui/src/app/tests/app_tests.rs"),
         "impl QuantickApp {}\n",
     )
     .unwrap();
@@ -98,7 +98,7 @@ fn a_new_impl_on_the_window_fails_naming_the_target_shape() {
     for exemplar in ["WorkspaceLender", "paper_wiring.rs", "alert_runtime"] {
         assert!(findings[0].remedy.contains(exemplar));
     }
-    assert_eq!(check_file(&root, "crates/app/src/app.rs").len(), 1);
+    assert_eq!(check_file(&root, "crates/ui-egui/src/app.rs").len(), 1);
 }
 
 #[test]
@@ -121,8 +121,8 @@ fn an_edit_outside_the_app_source_asks_nothing() {
         "!budget 0\n",
     );
     assert!(check_file(&root, "crates/chart/src/lib.rs").is_empty());
-    assert!(check_file(&root, "crates/app/src/app/tests/app_tests.rs").is_empty());
-    assert!(!check_file(&root, "crates/app/src/app.rs").is_empty());
+    assert!(check_file(&root, "crates/ui-egui/src/app/tests/app_tests.rs").is_empty());
+    assert!(!check_file(&root, "crates/ui-egui/src/app.rs").is_empty());
 }
 
 #[test]

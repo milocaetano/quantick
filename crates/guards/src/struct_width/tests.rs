@@ -16,20 +16,20 @@ fn declare(visibility: &str, name: &str, fields: usize) -> String {
     source
 }
 
-/// A scratch workspace with `crates/app/src/tab.rs` declaring `Tab` at
+/// A scratch workspace with `crates/ui-egui/src/tab.rs` declaring `Tab` at
 /// `fields`, and a baseline recording `ceiling` for it.
 fn tree(fields: usize, ceiling: usize) -> ScratchDir {
     let root = ScratchDir::new("struct-width");
-    fs::create_dir_all(root.join("crates/app/src")).expect("app source is creatable");
+    fs::create_dir_all(root.join("crates/ui-egui/src")).expect("app source is creatable");
     fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
     fs::write(
-        root.join("crates/app/src/tab.rs"),
+        root.join("crates/ui-egui/src/tab.rs"),
         declare("pub ", "Tab", fields),
     )
     .expect("source is writable");
     fs::write(
         root.join(BASELINE_FILE),
-        format!("!budget {ceiling}\napp::Tab {ceiling}\n"),
+        format!("!budget {ceiling}\nui-egui::Tab {ceiling}\n"),
     )
     .expect("baseline is writable");
     root
@@ -96,11 +96,11 @@ fn one_field_past_the_ceiling_fails() {
     let root = tree(68, 67);
     let found = lines(&check(root.path()));
     assert!(
-        found.contains("app::Tab: 68 fields, ceiling 67 (+1)"),
+        found.contains("ui-egui::Tab: 68 fields, ceiling 67 (+1)"),
         "{found}"
     );
     assert!(
-        !check_file(root.path(), "crates/app/src/tab.rs").is_empty(),
+        !check_file(root.path(), "crates/ui-egui/src/tab.rs").is_empty(),
         "the edit-time check sees the widened struct in its own file"
     );
 }
@@ -113,7 +113,7 @@ fn one_field_fewer_must_be_tightened_and_tighten_writes_it() {
     tighten(root.path()).expect("tighten runs");
     let recorded = POLICY.baseline(root.path()).expect("parses");
     assert_eq!(
-        recorded.entry("app::Tab").map(|entry| entry.ceiling),
+        recorded.entry("ui-egui::Tab").map(|entry| entry.ceiling),
         Some(66)
     );
     assert_eq!(recorded.budget.map(|budget| budget.allowed), Some(66));
@@ -126,7 +126,7 @@ fn a_field_taken_out_cannot_quietly_come_back() {
     let root = tree(66, 67);
     tighten(root.path()).expect("tighten runs");
     fs::write(
-        root.join("crates/app/src/tab.rs"),
+        root.join("crates/ui-egui/src/tab.rs"),
         declare("pub ", "Tab", 67),
     )
     .expect("source is writable");
@@ -148,23 +148,23 @@ fn a_struct_that_narrows_below_the_width_is_tightened_not_stale() {
 fn a_newly_wide_struct_needs_an_entry() {
     let root = tree(67, 67);
     fs::write(
-        root.join("crates/app/src/wide.rs"),
+        root.join("crates/ui-egui/src/wide.rs"),
         declare("", "Other", 30),
     )
     .expect("source is writable");
     let found = lines(&check(root.path()));
-    assert!(found.contains("app::Other: 30 fields"), "{found}");
+    assert!(found.contains("ui-egui::Other: 30 fields"), "{found}");
     assert!(found.contains("absent from the baseline"), "{found}");
 }
 
 #[test]
 fn a_struct_that_is_gone_leaves_a_stale_entry() {
     let root = tree(67, 67);
-    fs::write(root.join("crates/app/src/tab.rs"), "pub struct Unit;\n")
+    fs::write(root.join("crates/ui-egui/src/tab.rs"), "pub struct Unit;\n")
         .expect("source is writable");
     let found = lines(&check(root.path()));
     assert!(
-        found.contains("app::Tab: in the baseline but no longer"),
+        found.contains("ui-egui::Tab: in the baseline but no longer"),
         "{found}"
     );
 }
@@ -174,7 +174,7 @@ fn a_struct_that_is_gone_leaves_a_stale_entry() {
 fn a_struct_in_a_test_module_is_not_counted() {
     let root = tree(67, 67);
     fs::write(
-        root.join("crates/app/src/fixture.rs"),
+        root.join("crates/ui-egui/src/fixture.rs"),
         format!(
             "#[cfg(test)]\nmod tests {{\n{}}}\n",
             declare("", "Fixture", 40)
@@ -187,15 +187,18 @@ fn a_struct_in_a_test_module_is_not_counted() {
 #[test]
 fn two_structs_sharing_a_label_are_held_to_the_wider() {
     let root = tree(67, 67);
-    fs::write(root.join("crates/app/src/other.rs"), declare("", "Tab", 40))
-        .expect("source is writable");
+    fs::write(
+        root.join("crates/ui-egui/src/other.rs"),
+        declare("", "Tab", 40),
+    )
+    .expect("source is writable");
     let counts = counts(root.path()).expect("tree measures");
     assert_eq!(
         counts
             .iter()
-            .filter(|(label, _)| label == "app::Tab")
+            .filter(|(label, _)| label == "ui-egui::Tab")
             .count(),
         1
     );
-    assert!(counts.contains(&("app::Tab".to_owned(), 67)));
+    assert!(counts.contains(&("ui-egui::Tab".to_owned(), 67)));
 }

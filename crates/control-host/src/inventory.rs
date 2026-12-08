@@ -27,7 +27,7 @@ pub fn render(capabilities: &[&CapabilityDescriptor]) -> String {
         "a correction. To change a row, change the capability and regenerate:\n",
         "\n",
         "```sh\n",
-        "cargo run -p quantick-app -- --dump-capability-inventory \\\n",
+        "cargo run -p quantick-ui-egui -- --dump-capability-inventory \\\n",
         "  > docs/control-plane/capability-inventory.md\n",
         "```\n",
         "\n",

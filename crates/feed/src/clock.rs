@@ -5,7 +5,7 @@
 //! below it reads one: the engine is *told* what time it is by the trades it
 //! receives, which is what keeps one fixture producing one set of bars.
 //!
-//! `quantick-app`'s `metrics` module re-exports [`wall_clock_ms`], so every
+//! `quantick-ui-egui`'s `metrics` module re-exports [`wall_clock_ms`], so every
 //! caller above still reaches it by one name.
 
 use std::time::{SystemTime, UNIX_EPOCH};

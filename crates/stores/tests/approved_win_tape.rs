@@ -11,7 +11,7 @@
 //! the candles (`native_tape`) and alone (`tape_only`), at the same lane width.
 //!
 //! The harness is the app's tape path without a window: the order-flow view
-//! (`crates/app/src/orderflow_view*`), its book worker run synchronously after
+//! (`crates/ui-egui/src/orderflow_view*`), its book worker run synchronously after
 //! each frame (`orderflow_worker.rs`), the pane's lay-out, price fit and
 //! projection request (`pane/draw_chart.rs`, `frame_layout.rs`,
 //! `frame_stages.rs`), the replay clock (`tab/tape_clock.rs`) and the painter's
@@ -192,8 +192,8 @@ fn tape_padding_px(config: &HeatmapConfig, chart_width: f32, chart_height: f32) 
 /// What a WINV26 tab opens on: the shipped feed config's WIN asset, resolved
 /// with nothing stored for it — the same resolution the app's tab runs.
 fn win_asset_settings() -> AssetBubbles {
-    let feeds: AppConfig =
-        toml::from_str(include_str!("../../app/config/feeds.toml")).expect("shipped feeds parse");
+    let feeds: AppConfig = toml::from_str(include_str!("../../ui-egui/config/feeds.toml"))
+        .expect("shipped feeds parse");
     let (track, settings) = AssetBinding::bind(
         AssetBubblesStore::default().shared(),
         &feeds,

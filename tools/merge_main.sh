@@ -49,7 +49,7 @@ fi
 # A stale live bubbles file breaks the launch the generators run.
 # Written beside, then moved: a build failure must not truncate the file.
 dump() {
-    env -u QUANTICK_BUBBLES cargo run -q -p quantick-app --features harness -- "$1" >"$2.new"
+    env -u QUANTICK_BUBBLES cargo run -q -p quantick-ui-egui --features harness -- "$1" >"$2.new"
     mv "$2.new" "$2"
 }
 
@@ -60,7 +60,7 @@ regenerate() {
         --ignored regenerate_public_contracts >/dev/null 2>&1 || true
     env -u QUANTICK_BUBBLES cargo test -q -p quantick-control --test schema_snapshots -- \
         generated_public_contracts_match_committed_files
-    env -u QUANTICK_BUBBLES cargo test -q -p quantick-app --features harness -- \
+    env -u QUANTICK_BUBBLES cargo test -q -p quantick-ui-egui --features harness -- \
         --ignored regenerate_observer_schemas
     dump --dump-hook-registry "$registry"
     dump --dump-capability-inventory "$inventory"

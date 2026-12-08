@@ -27,7 +27,7 @@
 # app`. Untouched by the branch that introduced this guard: the fix is a
 # port for the control plane to hold its own surface state behind, which is
 # a design change, not a move. Recorded so it cannot grow while it waits.
-crates/app 1
+crates/ui-egui 1
 
 # `wire.rs` names `error::ControlError` and `error.rs` names
 # `wire::ModuleRevision` — an error type that carries a wire value, and a wire

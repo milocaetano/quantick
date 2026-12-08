@@ -1,7 +1,7 @@
 # Signed exceptions to the durable-write rule.
 #
 # `crates/guards/src/durable_write.rs` fails a raw file write in the
-# production source of `stores`, `paper`, `workspace` and `app`: the trader's
+# production source of `stores`, `paper`, `workspace` and `ui-egui`: the trader's
 # files are replaced through `quantick_workspace::durable_file` (in `stores`,
 # through `atomic_write`, which gates it first). A remaining call is
 # legitimate only with a reason written here.
@@ -40,7 +40,7 @@ crates/paper/src/home.rs fs::write the consolidation marker: its existence is th
 crates/stores/src/home.rs fs::write the consolidation marker: its existence is the signal and its text is never read, so a torn write still marks the home, and a failed one only re-runs the idempotent rescue next launch.
 
 # Exports the trader asked for.
-crates/app/src/paper_account/export.rs fs::write the timestamped CSV export: a file named for the second the trader pressed Export, never a store the app reads back; a second press in the same second rewrites that same export.
+crates/ui-egui/src/paper_account/export.rs fs::write the timestamped CSV export: a file named for the second the trader pressed Export, never a store the app reads back; a second press in the same second rewrites that same export.
 
 # Test support.
 crates/stores/src/scratch.rs fs::write test-only helper; every crate's tests mount this one file with `#[path]` to write fixtures into a scratch directory.

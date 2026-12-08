@@ -62,7 +62,7 @@ and a link to the follow-up that removes it.
 
 A ratchet raise is a new file in the baseline's `.d/` directory named for the
 branch (`crates/guards/app-lines-baseline.d/<branch>.txt` holding
-`crates/app +N`, `!budget +N` and a comment saying why), never an edit to the
+`crates/ui-egui +N`, `!budget +N` and a comment saying why), never an edit to the
 baseline, so two open branches cannot conflict on it; `--tighten` writes its
 cuts there the same way. PR aggregate guards compare measured growth with the
 merge base through `python tools/ci/ratchet_delta.py --base origin/main`.

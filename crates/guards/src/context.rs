@@ -664,7 +664,7 @@ mod tests {
 
     #[test]
     fn code_and_documentation_belong_to_other_guards() {
-        assert!(!tracked("crates/app/src/app.rs"));
+        assert!(!tracked("crates/ui-egui/src/app.rs"));
         assert!(!tracked("docs/agentic-development.md"));
         assert!(!tracked(".claude/hooks/README.md"));
     }
@@ -737,7 +737,7 @@ mod tests {
 
     #[test]
     fn an_untracked_path_is_silent_rather_than_clean() {
-        assert!(check_file(&workspace_root(), "crates/app/src/app.rs").is_empty());
+        assert!(check_file(&workspace_root(), "crates/ui-egui/src/app.rs").is_empty());
     }
 
     #[test]

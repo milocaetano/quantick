@@ -50,7 +50,7 @@ class Fixture(unittest.TestCase):
         self.write("Cargo.toml", "[workspace]\nmembers=[]\n")
         self.write("Cargo.lock", "# Offline fixture, never compiled.\n")
         self.write("rust-toolchain.toml", '[toolchain]\nchannel="fixture"\n')
-        self.write("crates/app/config/bubbles.toml", "# Offline tracked configuration.\n")
+        self.write("crates/ui-egui/config/bubbles.toml", "# Offline tracked configuration.\n")
         self.write("tools/edit_loop/measure.py", "# Offline identity fixture; never executed.\n")
         self.write("tools/edit_loop/budgets.json", '{"schema":1,"status":"uncalibrated"}')
         self.write("tools/edit_loop/lexer.py", inputs.FROZEN_LEXER.read_text(encoding="utf-8"))
@@ -117,7 +117,7 @@ class SelectionTests(Fixture):
     def test_environment_normalizes_only_declared_fixture_and_rejects_build_overrides(self):
         env, changes = inputs.command_environment(self.repo, self.root / "target", 2,
                                                   {"PATH": "bin", "QUANTICK_BUBBLES": "personal"})
-        self.assertEqual(env["QUANTICK_BUBBLES"], str(self.repo / "crates/app/config/bubbles.toml"))
+        self.assertEqual(env["QUANTICK_BUBBLES"], str(self.repo / "crates/ui-egui/config/bubbles.toml"))
         self.assertEqual(env["CARGO_BUILD_JOBS"], "2")
         self.assertEqual(env["CARGO_PROFILE_DEV_DEBUG"], "line-tables-only")
         self.assertIn("QUANTICK_BUBBLES", changes)

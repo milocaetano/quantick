@@ -4,11 +4,11 @@ This is the **authored** half of the hook registry, and the file to edit.
 
 `.claude/skills/ui-harness/references/hook-registry.md` is generated from this
 file fused with the `HOOKS` slices declared beside the reads in
-`crates/app/src`. That generated file is what a session loads; this one is
+`crates/ui-egui/src`. That generated file is what a session loads; this one is
 where the writing happens. After editing here, regenerate:
 
 ```sh
-cargo run -p quantick-app --features harness -- --dump-hook-registry \
+cargo run -p quantick-ui-egui --features harness -- --dump-hook-registry \
   > .claude/skills/ui-harness/references/hook-registry.md
 ```
 

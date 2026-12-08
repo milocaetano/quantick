@@ -25,7 +25,7 @@
 //!
 //! A raise is written as a file of its own, never as an edit to the baseline.
 //! Beside every baseline sits a raises directory ([`Policy::raises_dir`]):
-//! each file in it holds signed deltas, `crates/app +239` and `!budget +239`,
+//! each file in it holds signed deltas, `crates/ui-egui +239` and `!budget +239`,
 //! with the comment saying why, and the parser adds them to the numbers the
 //! baseline records. A baseline of one total used to take an edit to the same
 //! two lines from every branch that grew `app` — nine of fifteen merged pull

@@ -1,6 +1,6 @@
 # Signed exceptions to the headless rule.
 #
-# CLAUDE.md, Architecture: "Everything below `app` is headless -- no UI, no
+# CLAUDE.md, Architecture: "Everything below `ui-egui` is headless -- no UI, no
 # network, no async, no wall clock." `crates/guards/src/headless.rs` enforces
 # it over the production source of the crates that sentence names. A remaining
 # site is legitimate only with a reason written here.

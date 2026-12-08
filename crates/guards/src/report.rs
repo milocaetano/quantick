@@ -1,7 +1,7 @@
 //! The repository's health numbers, as one stable text table.
 //!
 //! Every mission of the refactor sprint has been graded on the same dozen
-//! numbers — how much of the workspace is `app`, which files are still the
+//! numbers — how much of the workspace is `ui-egui`, which files are still the
 //! largest, how wide the widest structs are, what the two ratchets have signed
 //! for against what the tree actually weighs — and each grading re-derived
 //! them by hand from ad-hoc `wc`, `grep` and `awk` runs. Re-derivation is not
@@ -97,7 +97,7 @@ pub fn site_counts(production: &[&str]) -> Vec<usize> {
 const TEST_MODULE_SITE: &str = concat!("#[cfg(te", "st)]");
 
 /// The crate whose share of the workspace the sprint is trying to shrink.
-const TRUNK_CRATE: &str = "app";
+const TRUNK_CRATE: &str = "ui-egui";
 
 /// The whole report, ready to print.
 ///
@@ -118,7 +118,7 @@ pub fn render(root: &Path) -> Rendered {
     sites_section(&mut out, &scanned);
     // The number the `app-ui-free` ratchet rations, under the label it had
     // before it was rationed. It used to count *lines* not spelling the
-    // library, which scored 97% of `app` as portable; the guard's measurement
+    // library, which scored 97% of `ui-egui` as portable; the guard's measurement
     // (whole files, or items in files under its UI density cut) is the one
     // definition now. A failure prints `failed` and is counted once, by the
     // ratchet's own row above.

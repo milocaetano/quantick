@@ -18,15 +18,15 @@ adapters that run one:
 - `config` — the feed-shaped half of the TOML config: `ProviderKind`,
   `FeedCapabilities`, `MetaTraderSettings`, `Mt5SideSource` and `Mt5Endpoint`.
   They describe these adapters, so they are declared beside them;
-  `quantick-app`'s `config` re-exports them for its own callers.
+  `quantick-ui-egui`'s `config` re-exports them for its own callers.
 - `replay::test_support` — published on purpose rather than test-only, the
   way `engine::fixture` is: a detached `ReplayLink` and
   the two published-state setters a worker drives. The tests that need them
-  live in `quantick-app`, where `#[cfg(test)]` cannot reach.
+  live in `quantick-ui-egui`, where `#[cfg(test)]` cannot reach.
 - `hooks` — `HookSpec` and `declare_hooks!`, the one-line declaration a module
   makes beside the `QUANTICK_*` it reads. Declared here rather than in the
   application because four of these adapters read a hook and the application's
-  registry has to hold one `HookSpec` type for all of them; `quantick-app`'s
+  registry has to hold one `HookSpec` type for all of them; `quantick-ui-egui`'s
   `hooks` module re-exports both and keeps the `OWNERS` table.
 
 ## This is the level that owns runtimes
@@ -50,5 +50,5 @@ reaches this crate, which is what lets a headless consumer — a backtest, a bot
 issue #273's native adapter protocol — be tested against the same port the
 chart drains.
 
-`quantick-app` is the first consumer: it calls `spawn` and drains the resulting
+`quantick-ui-egui` is the first consumer: it calls `spawn` and drains the resulting
 `FeedHandle` once a frame.

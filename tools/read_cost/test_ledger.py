@@ -56,7 +56,7 @@ class Rows(unittest.TestCase):
             "base": "main",
             "read_cost": 1234,
             "changed": 7,
-            "top": "`crates/app/src/a.rs` (900)",
+            "top": "`crates/ui-egui/src/a.rs` (900)",
         }
 
         parsed = ledger.parse_rows(ledger.format_row(row))

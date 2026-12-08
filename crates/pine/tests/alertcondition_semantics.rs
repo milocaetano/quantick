@@ -5,7 +5,7 @@
 use quantick_indicators::{Ctx, FiredAlert, Indicator, IndicatorBar};
 use quantick_pine::{ScriptIndicator, compile};
 
-const RENKO_POC_FLIP: &str = include_str!("../../app/scripts/renko_poc_flip.pine");
+const RENKO_POC_FLIP: &str = include_str!("../../ui-egui/scripts/renko_poc_flip.pine");
 
 /// A brick from `open` to `close` whose footprint POC is `poc`.
 fn brick(index: usize, open: f64, close: f64, poc: Option<f64>) -> IndicatorBar {

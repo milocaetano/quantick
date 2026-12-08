@@ -1,5 +1,5 @@
 # The order-flow view's state, doors and port impls left app for
 # quantick_ui_model::orderflow_pane. This branch's own fall against the
 # merge base (68930 -> 67769).
-crates/app -1161
+crates/ui-egui -1161
 !budget -1161

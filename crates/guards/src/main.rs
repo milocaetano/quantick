@@ -25,7 +25,7 @@ use quantick_guards::{
 /// Turn whatever the caller typed into the workspace-relative spelling with
 /// forward slashes that every guard is keyed on.
 ///
-/// Without this, `--file ./crates/app/src/app.rs` and an absolute path — both
+/// Without this, `--file ./crates/ui-egui/src/app.rs` and an absolute path — both
 /// of which a shell tab-completes — fell out of scope in every guard and
 /// exited 0 with no output. That is the silent all-clear this crate's own doc
 /// comments spend paragraphs forbidding: a developer asks about a real file

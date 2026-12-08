@@ -143,7 +143,7 @@ pub struct Cycle {
 
 /// What a walk of `crates/` found.
 pub struct Measured {
-    /// Cycle counts by crate path (`crates/app`), sorted.
+    /// Cycle counts by crate path (`crates/ui-egui`), sorted.
     pub counts: Vec<(String, usize)>,
     /// The components behind those counts, by the same crate path.
     pub cycles: BTreeMap<String, Vec<Cycle>>,
@@ -1022,13 +1022,16 @@ mod tests {
 
     #[test]
     fn only_rust_sources_inside_a_crate_are_routed_to_a_crate() {
-        assert_eq!(crate_of("crates/app/src/pane.rs").as_deref(), Some("app"));
+        assert_eq!(
+            crate_of("crates/ui-egui/src/pane.rs").as_deref(),
+            Some("ui-egui")
+        );
         assert_eq!(
             crate_of("crates/guards/src/cycle.rs").as_deref(),
             Some("guards")
         );
-        assert_eq!(crate_of("crates/app/Cargo.toml"), None);
-        assert_eq!(crate_of("crates/app/tests/guards.rs"), None);
+        assert_eq!(crate_of("crates/ui-egui/Cargo.toml"), None);
+        assert_eq!(crate_of("crates/ui-egui/tests/guards.rs"), None);
         assert_eq!(crate_of("docs/README.md"), None);
     }
 }

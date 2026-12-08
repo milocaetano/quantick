@@ -13,7 +13,7 @@
 # and the halo switches on at `max/φ`. Radius is area-proportional to quantity,
 # so a φ step in radius is a φ² ≈ 2.6× step in quantity — the ladder is a
 # measuring stick, not an ornament. See `PHI` in
-# `crates/app/src/orderflow/config.rs`.
+# `crates/ui-egui/src/orderflow/config.rs`.
 #
 # `consumption_mark` replaces the older `show_consumption_front` switch. A
 # preset written before the crown existed simply does not carry the key and

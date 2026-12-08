@@ -32,7 +32,7 @@ body:
       options:
         - engine
         - feed-binance
-        - app
+        - ui-egui
         - project / tooling
     validations:
       required: true

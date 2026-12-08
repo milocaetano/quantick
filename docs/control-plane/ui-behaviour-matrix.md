@@ -11,7 +11,7 @@ This file is generated; a hand edit is a guard failure, not a
 correction. To change a row, change the table and regenerate:
 
 ```sh
-cargo run -p quantick-app -- --dump-ui-behaviour-matrix \
+cargo run -p quantick-ui-egui -- --dump-ui-behaviour-matrix \
   > docs/control-plane/ui-behaviour-matrix.md
 ```
 
@@ -20,7 +20,7 @@ The rows live one file per family under
 of a declared control call, joined by `FAMILIES` in
 `crates/control-handlers/src/wire/ui_behaviours.rs`; the guard that compares
 them against the interface and against the capability registry runs as
-`cargo test -p quantick-app operability`.
+`cargo test -p quantick-ui-egui operability`.
 
 **Reach** names every door into the behaviour — a toolbar button, a menu
 entry and a hotkey are three doors into one room, and the row is the

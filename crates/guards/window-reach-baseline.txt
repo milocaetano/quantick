@@ -4,7 +4,7 @@
 # writes its cuts there too.
 #
 # The window-reach ratchet's one ceiling (`crates/guards/src/window_reach.rs`):
-# in crates/app/src production code, the impl blocks for QuantickApp,
+# in crates/ui-egui/src production code, the impl blocks for QuantickApp,
 # ControlWindow or dyn ControlPort, the functions taking either by reference,
 # and the structs or enums holding either by reference. Harness-feature code
 # counts; only items under a bare #[cfg(test)] and test files do not. The

@@ -41,7 +41,7 @@ Measurement counts the union of production line spans per root per file, then su
 
 The independent measurement uses anchored origin-only formatted item headers and column-zero item terminators, with the existing top-level production classifier. It is a source-specific independent check, not the enforcing parser or a general Rust tool. Both unsorted inventories survive in `origin-independent-measurement.json` and `011-origin-inventory.log`. `crosscheck-origin.py`, `014-origin-crosscheck.log` and `origin-crosscheck.json` prove exact agreement. The origin source snapshot was copied while HEAD and tracked source were clean, before native source edits.
 
-| Root | File under `crates/app/src/` | Origin span | Origin contribution | Candidate contribution |
+| Root | File under `crates/ui-egui/src/` | Origin span | Origin contribution | Candidate contribution |
 | --- | --- | --- | ---: | ---: |
 | QuantickApp | `app/chart_layers_wiring.rs` | 16-270 | 255 | 255 |
 | QuantickApp | `app/control_host.rs` | 61-530 | 470 | 470 |
@@ -72,7 +72,7 @@ The adapter span changes from `indicator_manager.rs:99-890` to `99-887`; all oth
 
 ## Supported formatted-source grammar
 
-The dependency-free scanner walks all `.rs` files under `crates/app/src` and `crates/chart/src` (where `ChartState` lives), including ordinary unregistered sibling files and inline modules. It omits `tests/` and `target/` directories, and reuses `size::production_flags` exactly for top-level `#[cfg(test)]` items. It first lexes the complete file and checks that classifier markers/exclusion ends occur at valid lexical boundaries, so a marker or column-zero brace inside string data cannot silently suppress production scope. Indented test helpers stay conservatively counted as in the existing classifier.
+The dependency-free scanner walks all `.rs` files under `crates/ui-egui/src` and `crates/chart/src` (where `ChartState` lives), including ordinary unregistered sibling files and inline modules. It omits `tests/` and `target/` directories, and reuses `size::production_flags` exactly for top-level `#[cfg(test)]` items. It first lexes the complete file and checks that classifier markers/exclusion ends occur at valid lexical boundaries, so a marker or column-zero brace inside string data cannot silently suppress production scope. Indented test helpers stay conservatively counted as in the existing classifier.
 
 Lexing supports UTF-8, LF/CRLF, whitespace, line comments, nested block comments, ordinary/byte/C strings, raw strings with matching hash delimiters, character/byte-character literals, lifetime/label identifiers, and balanced parentheses, brackets and braces. Strings remain single tokens; comments and inter-token whitespace disappear from the shape. Delimiter and unterminated lexical input errors name the source path/line. This is not a full Rust expression/type checker.
 

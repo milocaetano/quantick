@@ -35,7 +35,7 @@
 //! Every violation names the sentence it enforces, so the agent that trips one
 //! reads that sentence rather than the whole of `CLAUDE.md`. Five of the eight
 //! checks cite `CLAUDE.md`'s *Architecture* section. The rest cite where their
-//! rule is honestly written: the cap on `app` is [`APP_DEPENDENCY_CEILING`],
+//! rule is honestly written: the cap on `ui-egui` is [`APP_DEPENDENCY_CEILING`],
 //! and the two manifest-hygiene checks cite the root `Cargo.toml`, whose
 //! `[workspace.dependencies]` and `[workspace.lints]` are the statement, and
 //! no prose restates them.
@@ -60,7 +60,7 @@ use crate::Finding;
 /// and what they own and points here for ranks; this is the copy a review
 /// cites, because it is the copy that can fail.
 pub const RANK: &[(&str, u8)] = &[
-    ("app", 8),
+    ("ui-egui", 8),
     ("gateway", 7),
     ("ui-model", 7),
     ("control-handlers", 6),
@@ -101,9 +101,9 @@ pub const RANK: &[(&str, u8)] = &[
 ];
 
 /// The crate whose shipped sibling dependencies are capped.
-const TOP_OF_THE_GRAPH: &str = "app";
+const TOP_OF_THE_GRAPH: &str = "ui-egui";
 
-/// How many sibling crates `app` may ship with: non-optional path entries of
+/// How many sibling crates `ui-egui` may ship with: non-optional path entries of
 /// its plain and target tables, never dev or build ones.
 ///
 /// Shrink-only, like the size ratchet: going over is a finding, and so is
@@ -123,15 +123,15 @@ const FEEDS_MAY_REACH: &[&str] = &["engine", "orderbook", "sources"];
 /// gateway's exceptions where `CLAUDE.md` puts them. A name ending in `*`
 /// covers every crate it prefixes.
 const CONSUMED_ONLY_BY: &[(&str, &[&str])] = &[
-    ("app", &[]),
+    ("ui-egui", &[]),
     ("backtest", &[]),
     ("guards", &[]),
     ("mcp", &[]),
-    ("platform", &["app"]),
-    ("feed", &["app"]),
-    ("gateway", &["app"]),
-    ("broker-mt5", &["app", "feed"]),
-    ("feed-*", &["app", "feed"]),
+    ("platform", &["ui-egui"]),
+    ("feed", &["ui-egui"]),
+    ("gateway", &["ui-egui"]),
+    ("broker-mt5", &["ui-egui", "feed"]),
+    ("feed-*", &["ui-egui", "feed"]),
 ];
 
 /// A crate's rank, if [`RANK`] names it.
@@ -162,7 +162,7 @@ const RULE_CRATE_LIST: &str = "CLAUDE.md: Architecture, the crate list";
 /// The rule a restricted-consumer finding cites.
 const RULE_CONSUMERS: &str = "CLAUDE.md: Architecture, leaves stay leaves and the `feed`, `gateway` and `platform` exceptions";
 
-/// Where the cap on `app` is written: the constant is the rule.
+/// Where the cap on `ui-egui` is written: the constant is the rule.
 const RULE_APP_CEILING: &str = "crates/guards/src/graph.rs: APP_DEPENDENCY_CEILING";
 
 /// Where a third-party version may be stated. Not prose anywhere: the root
@@ -187,7 +187,7 @@ pub const REMEDY_FEEDS: &str = "A `feed-*` venue may link only `engine`, `orderb
 /// What the guard asks for when a crate links one it is not allowed to.
 pub const REMEDY_CONSUMERS: &str = "The crate this manifest links is one only named crates may link: a leaf nothing links, \
      `platform` for the window alone, the feed host and its venues, the one place below \
-     `app` with runtimes, threads and network, or `gateway`, the control listener `app` \
+     `ui-egui` with runtimes, threads and network, or `gateway`, the control listener `ui-egui` \
      opens. Remove the edge and reach the capability through \
      a port the lower crate defines. `CONSUMED_ONLY_BY` in `crates/guards/src/graph.rs` is the \
      list.";
@@ -198,14 +198,14 @@ pub const REMEDY_COVERAGE: &str = "A crate is not covered by the dependency tabl
      `crates/guards/src/graph.rs`, above everything it depends on and below everything that \
      depends on it, and name it in `CLAUDE.md`'s architecture section.";
 
-/// What the guard asks for when `app` ships with more siblings than its cap.
-pub const REMEDY_CEILING_OVER: &str = "`app` ships with more sibling crates than `APP_DEPENDENCY_CEILING` in \
+/// What the guard asks for when `ui-egui` ships with more siblings than its cap.
+pub const REMEDY_CEILING_OVER: &str = "`ui-egui` ships with more sibling crates than `APP_DEPENDENCY_CEILING` in \
      `crates/guards/src/graph.rs` allows. Move a crate only tests use to `[dev-dependencies]`, \
      make one only a harness uses optional behind its feature, or move the code that needs it \
-     into a crate below `app`. The ceiling only shrinks.";
+     into a crate below `ui-egui`. The ceiling only shrinks.";
 
-/// What the guard asks for when `app` ships with fewer siblings than its cap.
-pub const REMEDY_CEILING_UNDER: &str = "`app` ships with fewer sibling crates than `APP_DEPENDENCY_CEILING` in \
+/// What the guard asks for when `ui-egui` ships with fewer siblings than its cap.
+pub const REMEDY_CEILING_UNDER: &str = "`ui-egui` ships with fewer sibling crates than `APP_DEPENDENCY_CEILING` in \
      `crates/guards/src/graph.rs`. Lower the constant to the measured number, so the crate \
      that left cannot come back unnoticed.";
 
@@ -800,7 +800,7 @@ mod tests {
     }
 
     /// Check a fixture workspace against the repository's ranks and the
-    /// `app` ceiling the test states.
+    /// `ui-egui` ceiling the test states.
     fn check_fixture(root: &Path, app_ceiling: usize) -> Vec<Finding> {
         check_against(root, app_ceiling)
     }
@@ -818,7 +818,7 @@ mod tests {
                 ("engine", ""),
                 ("indicators", &edge("engine")),
                 ("pine", &edge("indicators")),
-                ("app", &edge("pine")),
+                ("ui-egui", &edge("pine")),
             ],
         );
         assert_eq!(check_fixture(root.path(), 1), Vec::new());
@@ -832,7 +832,7 @@ mod tests {
                 ("engine", &edge("pine")),
                 ("indicators", &edge("engine")),
                 ("pine", &edge("indicators")),
-                ("app", ""),
+                ("ui-egui", ""),
             ],
         );
         let findings = check_fixture(root.path(), 0);
@@ -872,7 +872,7 @@ mod tests {
                     "feed-mt5",
                     &format!("{}{}", edge("pine"), edge("feed-binance")),
                 ),
-                ("app", ""),
+                ("ui-egui", ""),
             ],
         );
         let findings = feeds_reach_the_domain_only(&crate_manifests(root.path()));
@@ -899,7 +899,7 @@ mod tests {
     fn a_crate_with_no_rule_is_reported_rather_than_left_unguarded() {
         let root = workspace(
             "graph-uncovered",
-            &[("engine", ""), ("app", ""), ("newcomer", "")],
+            &[("engine", ""), ("ui-egui", ""), ("newcomer", "")],
         );
         let findings = check_fixture(root.path(), 0);
         assert_eq!(findings.len(), 1, "one crate has no rank: {findings:#?}");
@@ -913,8 +913,9 @@ mod tests {
 
     #[test]
     fn a_crate_absent_from_the_architecture_list_is_a_finding() {
-        let root = workspace("graph-unlisted", &[("engine", ""), ("app", "")]);
-        fs::write(root.join("CLAUDE.md"), "# fixture\n\n- `app`\n").expect("CLAUDE.md is writable");
+        let root = workspace("graph-unlisted", &[("engine", ""), ("ui-egui", "")]);
+        fs::write(root.join("CLAUDE.md"), "# fixture\n\n- `ui-egui`\n")
+            .expect("CLAUDE.md is writable");
         let findings = check_fixture(root.path(), 0);
         assert_eq!(findings.len(), 1, "one crate is unnamed: {findings:#?}");
         assert!(
@@ -934,7 +935,7 @@ mod tests {
                     "engine",
                     "serde = { workspace = true }\nrust_decimal=\"1\"\n",
                 ),
-                ("app", ""),
+                ("ui-egui", ""),
             ],
         );
         let findings = check_fixture(root.path(), 0);
@@ -962,7 +963,7 @@ mod tests {
                     "engine",
                     "tokio = {\n    features = [\"rt\"],\n    version = \"1\",\n}\n",
                 ),
-                ("app", ""),
+                ("ui-egui", ""),
             ],
         );
         let findings = check_fixture(root.path(), 0);
@@ -988,7 +989,7 @@ mod tests {
                 ),
                 ("indicators", &edge("engine")),
                 ("pine", &edge("indicators")),
-                ("app", ""),
+                ("ui-egui", ""),
             ],
         );
         let findings = check_fixture(root.path(), 0);
@@ -1022,7 +1023,7 @@ mod tests {
 }
 ",
                 ),
-                ("app", ""),
+                ("ui-egui", ""),
             ],
         );
         let findings = check_fixture(root.path(), 0);
@@ -1036,7 +1037,7 @@ mod tests {
 
     #[test]
     fn a_crate_that_does_not_inherit_the_lints_is_a_finding() {
-        let root = workspace("graph-lints", &[("engine", ""), ("app", "")]);
+        let root = workspace("graph-lints", &[("engine", ""), ("ui-egui", "")]);
         fs::write(
             root.join("crates/engine/Cargo.toml"),
             "[package]\nname = \"x\"\n\n[dependencies]\n",
@@ -1081,7 +1082,7 @@ mod tests {
                 ("indicators", &edge("engine")),
                 ("pine", &edge("indicators")),
                 ("sim", &edge("pine")),
-                ("app", ""),
+                ("ui-egui", ""),
             ],
         );
         let findings = check_fixture(root.path(), 0);
@@ -1105,7 +1106,7 @@ mod tests {
                 ("engine", &format!("\n[dev-dependencies]\n{}", edge("pine"))),
                 ("indicators", &edge("engine")),
                 ("pine", &edge("indicators")),
-                ("app", ""),
+                ("ui-egui", ""),
             ],
         );
         let findings = check_fixture(root.path(), 0);
@@ -1119,7 +1120,7 @@ mod tests {
         );
     }
 
-    /// `app`'s cap counts shipped, non-optional sibling entries once each:
+    /// `ui-egui`'s cap counts shipped, non-optional sibling entries once each:
     /// a dev entry, an optional one and a crate named twice add nothing.
     #[test]
     fn the_app_ceiling_fails_above_and_asks_to_shrink_below() {
@@ -1138,7 +1139,7 @@ mod tests {
                 ("indicators", &edge("engine")),
                 ("pine", &edge("indicators")),
                 ("sim", ""),
-                ("app", &app),
+                ("ui-egui", &app),
             ],
         );
         assert_eq!(check_fixture(root.path(), 2), Vec::new());
@@ -1188,7 +1189,7 @@ mod tests {
                 ("indicators", &edge("engine")),
                 ("pine", &edge("indicators")),
                 (
-                    "app",
+                    "ui-egui",
                     &format!("{}\n[dev-dependencies]\n{}", edge("pine"), edge("pine")),
                 ),
             ],
@@ -1224,7 +1225,7 @@ mod tests {
                 ("chart", &edge("mcp")),
                 ("paper", &edge("broker-mt5")),
                 ("feed", &edge("broker-mt5")),
-                ("app", ""),
+                ("ui-egui", ""),
             ],
         );
         let findings = check_fixture(root.path(), 0);
@@ -1237,7 +1238,7 @@ mod tests {
         assert!(
             lines[0].starts_with("crates/chart/Cargo.toml: depends on `mcp`, which no crate may link")
                 && lines[1].starts_with(
-                    "crates/paper/Cargo.toml: depends on `broker-mt5`, which only `app`, `feed` may link"
+                    "crates/paper/Cargo.toml: depends on `broker-mt5`, which only `ui-egui`, `feed` may link"
                 )
                 && lines.iter().all(|line| line.ends_with(RULE_CONSUMERS)),
             "each names the edge and the rule: {lines:#?}"
@@ -1252,7 +1253,7 @@ mod tests {
             "graph-outside",
             &[
                 ("engine", "vendored = { path = \"../../vendor/x\" }\n"),
-                ("app", ""),
+                ("ui-egui", ""),
             ],
         );
         let findings = check_fixture(root.path(), 0);

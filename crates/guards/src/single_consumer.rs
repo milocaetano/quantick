@@ -1,8 +1,8 @@
 //! A crate that exactly one other crate links, signed for.
 //!
-//! Extracting code from `app` into its own crate is how the refactor sprints
+//! Extracting code from `ui-egui` into its own crate is how the refactor sprints
 //! scored the architecture, and a crate is only as good as the boundary it
-//! draws. A crate whose one consumer is `app` is `app` with a manifest: it
+//! draws. A crate whose one consumer is `ui-egui` is `ui-egui` with a manifest: it
 //! moves the lines out of the trunk's count while nothing else in the
 //! workspace can reuse it, and backtest and the bot — the other two consumers
 //! `CLAUDE.md` promises — stay exactly as far from it as before. Crate count
@@ -150,11 +150,11 @@ mod tests {
             .join("\n")
     }
 
-    /// `engine` has two consumers; `feed` has one; `app` and `backtest` are
+    /// `engine` has two consumers; `feed` has one; `ui-egui` and `backtest` are
     /// leaves with none.
     fn graph() -> Vec<(&'static str, String)> {
         vec![
-            ("app", uses(&["engine", "feed"])),
+            ("ui-egui", uses(&["engine", "feed"])),
             ("backtest", uses(&["engine"])),
             ("engine", String::new()),
             ("feed", uses(&["engine"])),
@@ -167,12 +167,12 @@ mod tests {
         let root = workspace(&crates, "");
         let found = lines(&check(root.path()));
         assert_eq!(
-            found, "  crates/feed: its only consumer is `app`, and it is not exempt",
+            found, "  crates/feed: its only consumer is `ui-egui`, and it is not exempt",
             "leaves and multi-consumer crates are not findings"
         );
         assert_eq!(
             single_consumers(root.path()),
-            vec![("feed".to_owned(), "app".to_owned())]
+            vec![("feed".to_owned(), "ui-egui".to_owned())]
         );
     }
 
@@ -236,7 +236,7 @@ mod tests {
         let root = workspace(&crates, "");
         let found = lines(&check(root.path()));
         assert!(
-            found.contains("crates/feed: its only consumer is `app`"),
+            found.contains("crates/feed: its only consumer is `ui-egui`"),
             "{found}"
         );
     }
@@ -256,8 +256,8 @@ mod tests {
     fn manifests_and_the_exemptions_are_in_scope_at_edit_time() {
         let crates = graph();
         let root = workspace(&crates, "");
-        assert!(!check_file(root.path(), "crates/app/Cargo.toml").is_empty());
+        assert!(!check_file(root.path(), "crates/ui-egui/Cargo.toml").is_empty());
         assert!(!check_file(root.path(), EXEMPTIONS_FILE).is_empty());
-        assert!(check_file(root.path(), "crates/app/src/lib.rs").is_empty());
+        assert!(check_file(root.path(), "crates/ui-egui/src/lib.rs").is_empty());
     }
 }

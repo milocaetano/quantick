@@ -36,7 +36,7 @@ use crate::Finding;
 /// What a test-side path has to go through: modules whose whole job is
 /// minting scratch paths that remove themselves. `crates/stores/src/scratch.rs`
 /// is the shared copy, which other crates' tests mount with `#[path]` and
-/// `app` reaches through `stores`' `test-support` feature. `guards` keeps its
+/// `ui-egui` reaches through `stores`' `test-support` feature. `guards` keeps its
 /// own because it depends on nothing at all.
 const SCRATCH_MODULES: &[&str] = &[
     "crates/guards/src/scratch_dir.rs",
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn only_a_scratch_module_may_ask_for_the_temporary_directory() {
         let root = crate::scratch_dir::ScratchDir::new("scratch-guard");
-        fs::create_dir_all(root.join("crates/app/src")).expect("scratch dirs are creatable");
+        fs::create_dir_all(root.join("crates/ui-egui/src")).expect("scratch dirs are creatable");
         fs::create_dir_all(root.join("crates/stores/src")).expect("scratch dirs are creatable");
         fs::write(
             root.join("crates/stores/src/scratch.rs"),
@@ -208,12 +208,12 @@ mod tests {
         )
         .expect("the scratch module is writable");
         fs::write(
-            root.join("crates/app/src/leaky.rs"),
+            root.join("crates/ui-egui/src/leaky.rs"),
             format!("#[test]\nfn t() {{\n    let d = std::{NEEDLE}.join(\"x\");\n}}\n"),
         )
         .expect("the leaky test is writable");
         fs::write(
-            root.join("crates/app/src/clean.rs"),
+            root.join("crates/ui-egui/src/clean.rs"),
             "fn t() { let d = crate::scratch::ScratchDir::new(\"x\"); }\n",
         )
         .expect("the clean test is writable");
@@ -225,7 +225,9 @@ mod tests {
             "one file asks and should not: {findings:#?}"
         );
         assert!(
-            findings[0].line.starts_with("crates/app/src/leaky.rs:3:"),
+            findings[0]
+                .line
+                .starts_with("crates/ui-egui/src/leaky.rs:3:"),
             "the finding names the file and the line: {}",
             findings[0].line
         );
@@ -238,11 +240,11 @@ mod tests {
     #[test]
     fn every_spelling_of_the_call_is_caught() {
         let root = crate::scratch_dir::ScratchDir::new("scratch-guard-spellings");
-        fs::create_dir_all(root.join("crates/app/src")).expect("scratch dirs are creatable");
+        fs::create_dir_all(root.join("crates/ui-egui/src")).expect("scratch dirs are creatable");
         // Built from `NEEDLE` rather than spelled out: a fixture that names
         // the call literally makes this file its own first finding.
         fs::write(
-            root.join("crates/app/src/spellings.rs"),
+            root.join("crates/ui-egui/src/spellings.rs"),
             format!(
                 "use std::env::temp_dir;
                  fn a() {{ let _ = std::env::{NEEDLE}); }}
@@ -260,7 +262,7 @@ mod tests {
         assert_eq!(lines.len(), 3, "one per call, not per import: {lines:#?}");
         for (index, line) in lines.iter().enumerate() {
             assert!(
-                line.starts_with(&format!("crates/app/src/spellings.rs:{}:", index + 2)),
+                line.starts_with(&format!("crates/ui-egui/src/spellings.rs:{}:", index + 2)),
                 "the calls are on lines 2, 3 and 4: {line}"
             );
         }
@@ -272,16 +274,16 @@ mod tests {
     #[test]
     fn check_file_agrees_with_the_scan_about_every_file() {
         let root = crate::scratch_dir::ScratchDir::new("scratch-guard-agree");
-        fs::create_dir_all(root.join("crates/app/src")).expect("scratch dirs are creatable");
+        fs::create_dir_all(root.join("crates/ui-egui/src")).expect("scratch dirs are creatable");
         for name in ["scratch.rs", "leaky.rs"] {
             fs::write(
-                root.join(format!("crates/app/src/{name}")),
+                root.join(format!("crates/ui-egui/src/{name}")),
                 format!("fn dir() {{ std::{NEEDLE}; }}\n"),
             )
             .expect("the source is writable");
         }
         for name in ["scratch.rs", "leaky.rs"] {
-            let relative = format!("crates/app/src/{name}");
+            let relative = format!("crates/ui-egui/src/{name}");
             let from_scan: Vec<_> = check(root.path())
                 .into_iter()
                 .filter(|finding| finding.line.starts_with(&relative))
@@ -302,8 +304,8 @@ mod tests {
     #[test]
     fn a_source_that_cannot_be_read_is_reported_by_both_the_scan_and_the_hook() {
         let root = crate::scratch_dir::ScratchDir::new("scratch-guard-unreadable");
-        fs::create_dir_all(root.join("crates/app/src")).expect("scratch dirs are creatable");
-        let relative = "crates/app/src/undecodable.rs";
+        fs::create_dir_all(root.join("crates/ui-egui/src")).expect("scratch dirs are creatable");
+        let relative = "crates/ui-egui/src/undecodable.rs";
         // Not UTF-8, so `read_to_string` fails the way a locked or corrupt
         // file does, without needing platform-specific permissions.
         fs::write(root.join(relative), [0x66, 0x6e, 0xff, 0xfe, 0x0a])

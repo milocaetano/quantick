@@ -1,4 +1,4 @@
 # This branch's own fall: the axis and pane gestures route through the one navigate sink,
 # and the wheel zoom left app for chart-interaction (68158 -> 68076 at base 1541fff66).
-crates/app -82
+crates/ui-egui -82
 !budget -82

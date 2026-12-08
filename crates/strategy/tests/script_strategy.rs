@@ -11,7 +11,7 @@ use quantick_strategy::{DisarmReason, Region, SignalAction};
 use quantick_trading::{Command, VenueEvent};
 use rust_decimal::Decimal;
 
-const RENKO_POC_FLIP: &str = include_str!("../../app/scripts/renko_poc_flip.pine");
+const RENKO_POC_FLIP: &str = include_str!("../../ui-egui/scripts/renko_poc_flip.pine");
 
 /// The drawing key a region rides; a test needs only to tell two apart.
 type Drawing = u32;

@@ -25,7 +25,7 @@ __pycache__/
 /paper-state.toml
 # Instruments added from the app's source picker (its own header says so)
 /quantick-symbols.toml
-crates/app/indicators-state.toml
+crates/ui-egui/indicators-state.toml
 
 # Footprint settings the app writes at runtime (like chart-layers.toml).
 footprint-settings.toml

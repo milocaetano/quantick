@@ -1,16 +1,16 @@
 //! UI-free code in the UI crate, rationed.
 //!
-//! `app` is the only crate allowed to know the UI library, and the only one
+//! `ui-egui` is the only crate allowed to know the UI library, and the only one
 //! the [`headless`](crate::headless) guard does not scan. So a module that
 //! never names the library — a paper account, a gateway server, an
-//! idempotency store — can live in `app` for ever with no wall-clock rule, no
+//! idempotency store — can live in `ui-egui` for ever with no wall-clock rule, no
 //! UI rule and no second consumer, and every change to it rebuilds the
 //! largest crate in the workspace. Nothing stopped that code from
 //! accumulating: `--report` measured it and enforced nothing.
 //!
-//! This guard caps it. The quantity is the production lines `crates/app/src`
+//! This guard caps it. The quantity is the production lines `crates/ui-egui/src`
 //! charges as UI-free (below), summed, minus the files [`EXEMPTIONS_FILE`]
-//! signs for. It is recorded once, as the `crates/app` entry of
+//! signs for. It is recorded once, as the `crates/ui-egui` entry of
 //! [`BASELINE_FILE`], on the same [`Policy`] the size and cycle ratchets run
 //! on: over the ceiling fails, more than [`SLACK`] below it asks for
 //! `--tighten`, and a raise is two signed edits a reviewer can argue with.
@@ -27,9 +27,9 @@
 //!
 //! The dense case is a UI module with helpers: its helpers sit next to the
 //! painter that calls them, and counting lines that merely do not spell the
-//! library — `ui.label(...)` does not — scored 97% of `app` as portable.
+//! library — `ui.label(...)` does not — scored 97% of `ui-egui` as portable.
 //! Charging per item everywhere is wrong for the same reason: it scores 46k
-//! of 77k lines, because it counts the fields, calls and input `app` is
+//! of 77k lines, because it counts the fields, calls and input `ui-egui` is
 //! supposed to keep. Below the cut the file is logic with a UI seam: the one
 //! item that takes an `egui::Rect` is UI, the rest is the seam's logic, and
 //! charging the file whole used to let one signature take a thousand lines
@@ -37,7 +37,7 @@
 //!
 //! # What counts as naming the library
 //!
-//! Exactly what the headless guard forbids below `app` for the UI toolkit,
+//! Exactly what the headless guard forbids below `ui-egui` for the UI toolkit,
 //! asked through its own matcher ([`headless::forbidden_on`], entries marked
 //! [`headless::UI_TOOLKIT`]): a whole identifier, comments stripped with
 //! quotes respected. One list and one matcher, so the two guards cannot
@@ -83,10 +83,10 @@ pub const BASELINE_FILE: &str = "crates/guards/ui-free-baseline.txt";
 pub const EXEMPTIONS_FILE: &str = "crates/guards/ui-free-exemptions.txt";
 
 /// The one baseline entry: the UI crate, whose UI-free total is rationed.
-pub const ENTRY: &str = "crates/app";
+pub const ENTRY: &str = "crates/ui-egui";
 
 /// The source tree the total is taken over.
-const SOURCE: &str = "crates/app/src/";
+const SOURCE: &str = "crates/ui-egui/src/";
 
 /// How far below its ceiling the total may sit before the entry must be
 /// tightened. The size ratchet's number, for the size ratchet's reason: a
@@ -100,11 +100,11 @@ pub const DENSITY: usize = 100;
 
 /// What the guard asks for when the total is over, or far under, its ceiling.
 pub const REMEDY: &str = "Over the ceiling, the UI crate gained code in items that never name \
-    the UI library. Such code belongs in a headless crate below `app`, where the headless guard scans \
+    the UI library. Such code belongs in a headless crate below `ui-egui`, where the headless guard scans \
     it and backtest and the bot can reuse it — move it there, or move as many UI-free lines out \
-    of crates/app in the same change. A file only `app` can hold is exempted by one line in \
+    of crates/ui-egui in the same change. A file only `ui-egui` can hold is exempted by one line in \
     crates/guards/ui-free-exemptions.txt with its reason; a deliberate raise is a new file in \
-    crates/guards/ui-free-baseline.d/ named for the branch, `crates/app +N` and `!budget +N` with \
+    crates/guards/ui-free-baseline.d/ named for the branch, `crates/ui-egui +N` and `!budget +N` with \
     a comment saying why, never an edit to the baseline. A total that fell needs no argument: `cargo run -p quantick-guards -- \
     --tighten` writes the new number.";
 
@@ -118,25 +118,25 @@ pub const BUDGET_SLACK_REMEDY: &str = "The recorded ceiling fell and the !budget
 /// What the guard asks for when the baseline itself cannot be read as data.
 pub const BASELINE_REMEDY: &str = "crates/guards/ui-free-baseline.txt could not be read as data, \
     so no ceiling was checked. Every line is blank, a `#` comment, the one `!budget <count>` \
-    directive, or `crates/app <count>`. Fix the line the finding names.";
+    directive, or `crates/ui-egui <count>`. Fix the line the finding names.";
 
 /// What the guard asks for when the total could not be taken at all. Neither
 /// ceiling remedy applies: nothing grew and nothing shrank that anyone knows.
 pub const UNMEASURED_REMEDY: &str = "The UI-free total could not be taken, so no ceiling was \
-    checked: a path under crates/app/src could not be listed, read or decoded. Fix the path the \
+    checked: a path under crates/ui-egui/src could not be listed, read or decoded. Fix the path the \
     finding names. Until then the guard is not reporting a clean tree; it is reporting that it \
     could not look.";
 
 /// What the guard asks for when an exemption line is malformed or stale.
 pub const EXEMPTION_REMEDY: &str = "Every line in crates/guards/ui-free-exemptions.txt is blank, a \
-    `#` comment, or `<path> <reason>`: a crates/app/src file that must be UI-free and must live \
-    in `app`, and why. An exemption whose file is gone or is now charged nothing permits \
+    `#` comment, or `<path> <reason>`: a crates/ui-egui/src file that must be UI-free and must live \
+    in `ui-egui`, and why. An exemption whose file is gone or is now charged nothing permits \
     nothing — delete the line.";
 
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
-    // Zero: the one entry is always required, so a missing `crates/app` line
+    // Zero: the one entry is always required, so a missing `crates/ui-egui` line
     // is a finding rather than a free pass.
     threshold: 0,
     slack: SLACK,
@@ -188,7 +188,7 @@ fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), String> {
 ///
 /// The walk and the definition of production are the size guard's, so the
 /// two ratchets can never disagree about which lines ship. An error rather
-/// than a smaller list when anything under `crates/app` could not be read:
+/// than a smaller list when anything under `crates/ui-egui` could not be read:
 /// a partial walk is the flattering number.
 fn files(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     let mut missed = Vec::new();
@@ -249,7 +249,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
     };
     for exemption in &exempt {
         let stale = match files.iter().find(|(path, ..)| path == &exemption.key) {
-            None => Some("is not a production file under crates/app/src"),
+            None => Some("is not a production file under crates/ui-egui/src"),
             Some((_, 0)) => Some("is charged nothing"),
             Some(_) => None,
         };

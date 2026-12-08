@@ -20,19 +20,19 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import windows_test_coverage as guard  # noqa: E402
 
-MEMBERS = {"quantick-app", "quantick-engine", "quantick-chart"}
+MEMBERS = {"quantick-ui-egui", "quantick-engine", "quantick-chart"}
 
 SPLIT = """
   windows:
     runs-on: windows-latest
     steps:
       - name: Test
-        run: cargo test --workspace --exclude quantick-app
+        run: cargo test --workspace --exclude quantick-ui-egui
   windows-app:
     runs-on: windows-latest
     steps:
       - name: Test
-        run: cargo test -p quantick-app
+        run: cargo test -p quantick-ui-egui
   ci:
     runs-on: ubuntu-latest
     steps:
@@ -52,12 +52,12 @@ THREE_WAY = """
     runs-on: windows-latest
     steps:
       - name: Test
-        run: cargo test --workspace --exclude quantick-app --exclude quantick-engine
+        run: cargo test --workspace --exclude quantick-ui-egui --exclude quantick-engine
   windows-app-tests:
     runs-on: windows-latest
     steps:
       - name: Test
-        run: cargo test -p quantick-app
+        run: cargo test -p quantick-ui-egui
 """
 
 
@@ -67,9 +67,9 @@ class Coverage(unittest.TestCase):
 
     def test_a_peeled_crate_with_no_job_is_missed(self):
         orphaned = SPLIT.replace(
-            "cargo test -p quantick-app", "cargo test -p quantick-chart"
+            "cargo test -p quantick-ui-egui", "cargo test -p quantick-chart"
         )
-        self.assertNotIn("quantick-app", guard.covered(orphaned, MEMBERS))
+        self.assertNotIn("quantick-ui-egui", guard.covered(orphaned, MEMBERS))
 
     def test_a_linux_job_does_not_count_as_windows_coverage(self):
         linux_only = """
@@ -92,12 +92,12 @@ class Coverage(unittest.TestCase):
         self.assertEqual(MEMBERS, guard.covered(nocapture, MEMBERS))
 
     def test_an_exclude_naming_no_member_is_refused(self):
-        typo = SPLIT.replace("--exclude quantick-app", "--exclude quantick-ap")
+        typo = SPLIT.replace("--exclude quantick-ui-egui", "--exclude quantick-ap")
         with self.assertRaises(ValueError):
             guard.covered(typo, MEMBERS)
 
     def test_a_package_naming_no_member_is_refused(self):
-        typo = SPLIT.replace("-p quantick-app", "-p quantick-ap")
+        typo = SPLIT.replace("-p quantick-ui-egui", "-p quantick-ap")
         with self.assertRaises(ValueError):
             guard.covered(typo, MEMBERS)
 
@@ -107,20 +107,20 @@ class Shares(unittest.TestCase):
 
     def test_three_shares_partition_the_workspace(self):
         self.assertEqual(
-            {"quantick-app": 1, "quantick-engine": 1, "quantick-chart": 1},
+            {"quantick-ui-egui": 1, "quantick-engine": 1, "quantick-chart": 1},
             dict(guard.shares(THREE_WAY, MEMBERS)),
         )
 
     def test_a_crate_two_shares_both_claim_is_counted_twice(self):
         overlapping = THREE_WAY.replace(
-            "--exclude quantick-app --exclude quantick-engine",
-            "--exclude quantick-app",
+            "--exclude quantick-ui-egui --exclude quantick-engine",
+            "--exclude quantick-ui-egui",
         )
         self.assertEqual(2, guard.shares(overlapping, MEMBERS)["quantick-engine"])
 
     def test_a_crate_no_share_claims_is_absent(self):
         dropped = THREE_WAY.replace(
-            "cargo test -p quantick-engine", "cargo test -p quantick-app"
+            "cargo test -p quantick-engine", "cargo test -p quantick-ui-egui"
         )
         self.assertNotIn("quantick-engine", guard.shares(dropped, MEMBERS))
 
@@ -143,7 +143,7 @@ class Shares(unittest.TestCase):
 
     def test_a_missed_crate_fails_the_report(self):
         dropped = THREE_WAY.replace(
-            "cargo test -p quantick-engine", "cargo test -p quantick-app"
+            "cargo test -p quantick-engine", "cargo test -p quantick-ui-egui"
         )
         self.assertTrue(
             any("no tests for" in line for line in guard.problems(dropped, MEMBERS))
@@ -151,8 +151,8 @@ class Shares(unittest.TestCase):
 
     def test_a_doubly_tested_crate_fails_the_report(self):
         overlapping = THREE_WAY.replace(
-            "--exclude quantick-app --exclude quantick-engine",
-            "--exclude quantick-app",
+            "--exclude quantick-ui-egui --exclude quantick-engine",
+            "--exclude quantick-ui-egui",
         )
         problems = guard.problems(overlapping, MEMBERS)
         self.assertTrue(
@@ -166,8 +166,8 @@ class Shares(unittest.TestCase):
         # exist — and deleting the diagnostic would drop it outright.
         diagnostic_only = (
             THREE_WAY.replace(
-                "--exclude quantick-app --exclude quantick-engine",
-                "--exclude quantick-app --exclude quantick-engine --exclude quantick-chart",
+                "--exclude quantick-ui-egui --exclude quantick-engine",
+                "--exclude quantick-ui-egui --exclude quantick-engine --exclude quantick-chart",
             )
             + """
   windows:
@@ -208,11 +208,11 @@ class Shares(unittest.TestCase):
         # It is a real run of those tests, so it must not read as a crate
         # nothing tests; it is simply not a share anyone budgeted for.
         unnamed = THREE_WAY.replace(
-            "      - name: Test\n        run: cargo test -p quantick-app",
-            "      - run: cargo test -p quantick-app",
+            "      - name: Test\n        run: cargo test -p quantick-ui-egui",
+            "      - run: cargo test -p quantick-ui-egui",
         )
-        self.assertIn("quantick-app", guard.covered(unnamed, MEMBERS))
-        self.assertNotIn("quantick-app", guard.shares(unnamed, MEMBERS))
+        self.assertIn("quantick-ui-egui", guard.covered(unnamed, MEMBERS))
+        self.assertNotIn("quantick-ui-egui", guard.shares(unnamed, MEMBERS))
 
     def test_a_workspace_partition_has_no_problems(self):
         self.assertEqual([], guard.problems(THREE_WAY, MEMBERS))
@@ -237,8 +237,8 @@ class TheCommandCiRuns(unittest.TestCase):
 
     def test_a_broken_partition_exits_non_zero_and_says_so_on_stderr(self):
         overlapping = THREE_WAY.replace(
-            "--exclude quantick-app --exclude quantick-engine",
-            "--exclude quantick-app",
+            "--exclude quantick-ui-egui --exclude quantick-engine",
+            "--exclude quantick-ui-egui",
         )
         stderr = io.StringIO()
         with self._guarding(overlapping), contextlib.redirect_stderr(stderr):

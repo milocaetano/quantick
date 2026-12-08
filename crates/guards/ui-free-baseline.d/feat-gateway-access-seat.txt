@@ -1,5 +1,5 @@
 # The access lifecycle and request authority left app for
 # quantick_gateway::seat. This branch's own fall against the merge base
 # (14075 -> 13436 at 3db1f7b5a).
-crates/app -639
+crates/ui-egui -639
 !budget -639

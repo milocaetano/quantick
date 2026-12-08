@@ -5,9 +5,9 @@
 # from conflicting on the same line.
 #
 # The app-lines ratchet's ceiling (`crates/guards/src/app_lines.rs`): the
-# production lines of every tracked file under crates/app/, as the size guard
+# production lines of every tracked file under crates/ui-egui/, as the size guard
 # counts them (top-level `#[cfg(test)]` items and `tests/` excluded). One
-# `crates/app <ceiling>` entry and the `!budget` capping it; `#` starts a
+# `crates/ui-egui <ceiling>` entry and the `!budget` capping it; `#` starts a
 # comment.
 #
 # An absolute count rather than `app`'s share of the workspace: a share falls
@@ -75,4 +75,4 @@
 # and pointer now share the corrected visible-pane walk.
 # Folded by `--tighten --fold` at origin/main 1411a8063 (fix/honest-tighten): effective ceiling 79,359 -> 76,181.
 !budget 76181
-crates/app 76181
+crates/ui-egui 76181

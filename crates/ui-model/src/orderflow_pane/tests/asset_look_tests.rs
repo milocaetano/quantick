@@ -126,7 +126,8 @@ fn ignore_opening(view: &mut OrderflowPane<TestThreads>, on: bool) -> bool {
 fn bound_to(store: &SharedAssetBubbles, market: (&str, &str)) -> OrderflowPane<TestThreads> {
     let mut view = from_document(embedded());
     let config: quantick_stores::config::AppConfig =
-        toml::from_str(include_str!("../../../../app/config/feeds.toml")).expect("shipped feeds");
+        toml::from_str(include_str!("../../../../ui-egui/config/feeds.toml"))
+            .expect("shipped feeds");
     let (binding, settings) =
         AssetBinding::bind(store.clone(), &config, market, view.look.presets(), false);
     view.bind_asset(binding, &settings);

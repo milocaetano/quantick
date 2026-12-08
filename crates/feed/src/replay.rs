@@ -1675,7 +1675,7 @@ mod tests {
 /// Test support, published on purpose.
 ///
 /// The tests that need to drive a replay's published state live in
-/// `quantick-app`, which owns the tab the state is published to — so
+/// `quantick-ui-egui`, which owns the tab the state is published to — so
 /// `#[cfg(test)]` cannot serve them: the attribute is false when this crate is
 /// compiled as a dependency, and the items would vanish exactly where they are
 /// wanted. This repo's answer to that is a module declared as test support and

@@ -1,6 +1,6 @@
 //! The headless rule, checked instead of remembered.
 //!
-//! `CLAUDE.md` states it in one sentence: **everything below `app` is
+//! `CLAUDE.md` states it in one sentence: **everything below `ui-egui` is
 //! headless — no UI, no network, no async, no wall clock**, and it names the
 //! eleven crates it binds. Until this guard existed the sentence was enforced
 //! by review alone, and review is exactly what it survived: `quantick-orderflow`
@@ -27,7 +27,7 @@
 //! `feed` and the `feed-*` venue crates are out of scope by the same sentence
 //! that puts the others in: the feed level *owns* the runtimes, the threads and
 //! the clock, and stamps arrival. So is `gateway`, which owns the loopback
-//! control listener, its threads and its clock for `app`. So are `app`, which
+//! control listener, its threads and its clock for `ui-egui`. So are `ui-egui`, which
 //! owns the UI, and `backtest` and `mcp`, whose single wall-clock reads
 //! `CLAUDE.md` documents by name. Widening the scan to them would produce
 //! findings the rule does not ask for, which is how a guard gets switched off.
@@ -193,7 +193,7 @@ const RULE: &str = "CLAUDE.md: Architecture, headless";
 /// What the guard asks for when production source in a headless crate reaches
 /// something the rule forbids.
 pub const REMEDY: &str = "Production source in a crate `CLAUDE.md` calls headless reaches a runtime, a thread, the \
-     wall clock, the UI toolkit or a non-deterministic map. Invert it: let the caller in `app` \
+     wall clock, the UI toolkit or a non-deterministic map. Invert it: let the caller in `ui-egui` \
      or `feed` own the runtime and *tell* this crate what it needs, the way `replay` and \
      `strategy` are told how much time passed, and use `BTreeMap`/`Vec` where order must be \
      stable. If the site genuinely cannot ship a wrong answer, sign it in \
@@ -386,7 +386,7 @@ fn relative_to(path: &Path, root: &Path) -> String {
 /// twelve `*_tests.rs` files beside its `mod.rs`. [`crate::cycle::module_of`]
 /// is the existing owner of that pair and the rule copied here; excluding
 /// only the directory would leave the guard blind to the other half the day
-/// a headless crate splits a suite the way `app` did.
+/// a headless crate splits a suite the way `ui-egui` did.
 fn in_scope(relative: &str) -> bool {
     relative.ends_with(".rs")
         && !is_test_path(relative)
@@ -521,10 +521,29 @@ pub(crate) fn code_identifiers(line: &str) -> Vec<&str> {
 
 /// The identifiers on a line, in order. Everything else — punctuation,
 /// operators, the `::` between two halves of a path — is separator.
+///
+/// A hyphen between two word characters joins them into one token: that is a
+/// kebab-case name (`ui-egui`, a package or a directory), which no Rust path
+/// can spell, and rustfmt puts spaces around a binary minus. Without it the
+/// shell crate's own path, `crates/ui-egui`, would read as the toolkit.
 fn identifiers(line: &str) -> Vec<&str> {
-    line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .filter(|token| !token.is_empty())
-        .collect()
+    let bytes = line.as_bytes();
+    let word = |at: usize| {
+        bytes
+            .get(at)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+    };
+    let mut found = Vec::new();
+    let mut start = None;
+    for at in 0..=bytes.len() {
+        let joins = start.is_some() && bytes.get(at) == Some(&b'-') && word(at + 1);
+        if word(at) || joins {
+            start.get_or_insert(at);
+        } else if let Some(begin) = start.take() {
+            found.push(&line[begin..at]);
+        }
+    }
+    found
 }
 
 /// Whether `needle` appears as consecutive elements of `tokens`.
@@ -923,7 +942,7 @@ fn z() { let f = std::collections::HashSet::new(); }
         assert!(!in_scope(
             "crates/orderflow/src/projection/lane_heat/tests.rs"
         ));
-        assert!(!in_scope("crates/app/src/app.rs"));
+        assert!(!in_scope("crates/ui-egui/src/app.rs"));
         assert!(!in_scope("crates/feed/src/lib.rs"));
         assert!(!in_scope("crates/feed-mt5/src/lib.rs"));
         assert!(!in_scope("crates/backtest/src/main.rs"));

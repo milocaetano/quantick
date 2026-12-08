@@ -115,7 +115,7 @@ impl AppConfig {
 mod tests {
     use super::*;
 
-    const SHIPPED: &str = include_str!("../../../app/config/feeds.toml");
+    const SHIPPED: &str = include_str!("../../../ui-egui/config/feeds.toml");
 
     fn shipped() -> AppConfig {
         toml::from_str(SHIPPED).expect("the shipped config parses")

@@ -6,8 +6,8 @@ use rust_decimal::Decimal;
 
 use super::*;
 
-/// The file `crates/app` compiles in as the default.
-const SHIPPED: &str = include_str!("../../app/config/instruments.toml");
+/// The file `crates/ui-egui` compiles in as the default.
+const SHIPPED: &str = include_str!("../../ui-egui/config/instruments.toml");
 
 fn d(text: &str) -> Decimal {
     Decimal::from_str_exact(text).expect("test decimal literal")

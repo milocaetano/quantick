@@ -740,7 +740,7 @@ allocation, no new lock, and no measurable change in `frame_cpu_ms` against
 - [`ChartState`](../crates/chart/src/state.rs): Existing headless chart state.
 - [Feed protocol](../crates/feed/src/lib.rs): Existing events, commands,
   notices, and capabilities.
-- [Drawing registry](../crates/app/src/drawings/mod.rs): An existing shared,
+- [Drawing registry](../crates/ui-egui/src/drawings/mod.rs): An existing shared,
   extensible registry.
 - [OpenAI Model Context Protocol documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli):
   STDIO and Streamable HTTP transports, plus MCP configuration in Codex.

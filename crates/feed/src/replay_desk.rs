@@ -1,5 +1,5 @@
 //! The **Get data** tab's model: the symbol, the days picked, the download in
-//! flight and what it landed. `crates/app`'s `replay_get_data` paints it.
+//! flight and what it landed. `crates/ui-egui`'s `replay_get_data` paints it.
 //!
 //! The calendar's empty days are dead on arrival: the provider is asked what it
 //! holds before the trader clicks, so a holiday cannot be chosen and then fail.

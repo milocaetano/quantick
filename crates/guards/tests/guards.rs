@@ -3,8 +3,8 @@
 //! Each is a thin shell over the library: the logic, its rationale and its
 //! unit tests live in the module the failure names, and this file exists so
 //! `cargo test --workspace` fails on a violation exactly as it did when these
-//! were three files under `crates/app/tests/`. Nothing about the enforcement
-//! moved — only the four minutes of `quantick-app` that used to stand between
+//! were three files under `crates/ui-egui/tests/`. Nothing about the enforcement
+//! moved — only the four minutes of `quantick-ui-egui` that used to stand between
 //! an author and the answer.
 
 use quantick_guards::{GUARDS, remedies, workspace_root};
@@ -129,7 +129,7 @@ fn no_test_mints_a_temporary_path_outside_its_scratch_module() {
 }
 
 /// UI-free code keeps out of the UI crate: the production lines in
-/// `crates/app` items that never name the UI library (whole files with no UI
+/// `crates/ui-egui` items that never name the UI library (whole files with no UI
 /// line, items of files under the density cut) may not grow past the recorded
 /// ceiling, and a ceiling left far above them asks for `--tighten`.
 #[test]
@@ -363,7 +363,7 @@ fn the_report_is_byte_identical_across_runs() {
     );
 }
 
-/// `app.lines.without_egui` is the number the `app-ui-free` ratchet rations,
+/// `ui-egui.lines.without_egui` is the number the `app-ui-free` ratchet rations,
 /// not a second count of the same idea: two definitions of "UI-free" would
 /// let the report and the guard disagree with nothing to fail.
 #[test]
@@ -377,12 +377,12 @@ fn the_report_row_is_the_number_the_ui_free_ratchet_rations() {
             .to_owned()
     };
     assert_eq!(
-        value("app.lines.without_egui"),
+        value("ui-egui.lines.without_egui"),
         value("ratchet.app-ui-free.measured")
     );
 }
 
-/// `crate.lines.app` is the number the `app-lines` ratchet rations: one
+/// `crate.lines.ui-egui` is the number the `app-lines` ratchet rations: one
 /// definition of the size of the UI crate, not two that can drift.
 #[test]
 fn the_report_row_is_the_number_the_app_lines_ratchet_rations() {
@@ -400,7 +400,7 @@ fn the_report_row_is_the_number_the_app_lines_ratchet_rations() {
             .to_owned()
     };
     assert_eq!(
-        value("crate.lines.app"),
+        value("crate.lines.ui-egui"),
         value("ratchet.app-lines.measured")
     );
 }
@@ -419,7 +419,10 @@ fn the_report_names_every_single_consumer_crate() {
         .find_map(|line| line.strip_prefix("graph.single_consumer	"))
         .expect("the count row is printed");
     assert_eq!(listed.len().to_string(), counted, "{listed:?}");
-    assert!(listed.contains(&"single_consumer.feed	app"), "{listed:?}");
+    assert!(
+        listed.contains(&"single_consumer.feed	ui-egui"),
+        "{listed:?}"
+    );
 }
 
 /// The modes are alternatives. `--report` with anything beside it is refused
