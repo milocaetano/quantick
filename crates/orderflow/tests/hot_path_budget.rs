@@ -17,9 +17,12 @@
 //! buffer per print or per update, crosses them. A slowdown that allocates
 //! nothing is invisible here.
 //!
-//! `app`'s `session_length_tests` hold the same book paths through the app's
-//! test binary, against session length; these hold them where they live,
-//! without building the app.
+//! The book paths are also held against session length: the same windows
+//! after a short and a ten times longer session must cost the same per unit
+//! ([`book_work_is_independent_of_session_length`]; the `#[ignore]`d
+//! [`book_work_at_the_envelope_edge`] holds it at the live envelope's
+//! retained-history edge, CPU time included). `app`'s `session_length_tests`
+//! keep the whole application frame, whose book worker runs these paths.
 //!
 //! The budgets are declared first, each with the calibration it was set
 //! from, and never read back from a measurement.
@@ -29,6 +32,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use quantick_backpressure::envelope::RETAINED_TRADES_PER_PANE;
 use quantick_engine::work_meter::{self, Counting, Tally};
 use quantick_engine::{Bar, BarBuilder, Side, TickBarBuilder, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent};
@@ -316,8 +320,10 @@ fn holds_to_budget(budget: Budget, work: Tally, units: usize) {
 struct PrintWork {
     /// `record_trade`.
     record: Tally,
+    record_took: Duration,
     /// Every `handle_depth_event_at` the print brought due.
     depth: Tally,
+    depth_took: Duration,
     depth_updates: usize,
 }
 
@@ -386,17 +392,22 @@ impl Book {
         self.prints += 1;
         self.clock_ms = trade.timestamp_ms;
         let engine = &mut self.engine;
+        let started = Instant::now();
         let ((), record) = counted(|| engine.record_trade(&trade));
+        let record_took = started.elapsed();
         self.bars.push_into(&trade, &mut self.closed);
         let due = (self.prints * DEPTH_UPDATES_PER_S / TRADES_PER_S)
             .saturating_sub((self.next_depth - GENERATION - 1) as usize);
         let mut depth = Tally::default();
+        let started = Instant::now();
         for _ in 0..due {
             depth = add(depth, self.depth());
         }
         PrintWork {
             record,
+            record_took,
             depth,
+            depth_took: started.elapsed(),
             depth_updates: due,
         }
     }
@@ -491,6 +502,258 @@ fn book_projection_holds_to_budget() {
         "every counted frame rebuilds the projection"
     );
     holds_to_budget(FRAME_BOOK, work, MEASURED_FRAMES);
+}
+
+// ---------------------------------------------------------------------------
+// Session length: the same windows after a short and a long session.
+// ---------------------------------------------------------------------------
+
+/// How much more work per unit the long session may cost than the short one:
+/// a tenth, plus the path's absolute [`Slack`]. Work that grows with history
+/// grows by the session ratio, tenfold here, so a tenth separates the two
+/// with room for rounding.
+const GROWTH_TOLERANCE: f64 = 0.10;
+/// The long variant's bound on CPU time per unit, long over short: time
+/// moves with caches and load where counts do not, so it gets half again.
+const TIME_GROWTH_TOLERANCE: f64 = 0.50;
+/// Rounds a window is split into. The short and the long session take them
+/// in turn (short, long, long, short, ...), so load on a shared host lands
+/// on both alike instead of on whichever ran second.
+const ROUNDS: usize = 6;
+
+/// The absolute per-unit growth a path's check tolerates on top of
+/// [`GROWTH_TOLERANCE`]; bytes allocated and copied alike.
+#[derive(Clone, Copy, Debug)]
+struct Slack {
+    allocs: f64,
+    bytes: f64,
+}
+
+const TRADE_BOOK_SLACK: Slack = Slack {
+    allocs: 0.05,
+    bytes: 32.0,
+};
+const DEPTH_BOOK_SLACK: Slack = Slack {
+    allocs: 0.05,
+    bytes: 32.0,
+};
+const FRAME_BOOK_SLACK: Slack = Slack {
+    allocs: 20.0,
+    bytes: 16_384.0,
+};
+
+/// One path's work over its window on one session: the heap work, the units
+/// it covered and one lap per print or frame, for the median time.
+#[derive(Default)]
+struct Window {
+    work: Tally,
+    units: usize,
+    laps: Vec<Duration>,
+}
+
+impl Window {
+    fn add(&mut self, work: Tally, units: usize, took: Duration) {
+        self.work = add(self.work, work);
+        self.units += units;
+        if units > 0 {
+            self.laps.push(took / units as u32);
+        }
+    }
+
+    /// Allocations, bytes and copy bytes per unit.
+    fn per_unit(&self) -> [f64; 3] {
+        let n = self.units as f64;
+        [
+            self.work.allocs as f64 / n,
+            self.work.alloc_bytes as f64 / n,
+            self.work.realloc_copy_bytes as f64 / n,
+        ]
+    }
+
+    /// The median lap per unit, in nanoseconds: robust to the interrupt that
+    /// lands in one lap.
+    fn median_ns(&self) -> f64 {
+        let mut laps = self.laps.clone();
+        laps.sort_unstable();
+        laps.get(laps.len() / 2)
+            .map_or(0.0, |lap| lap.as_nanos() as f64)
+    }
+}
+
+/// A book after a session, and its three paths' windows.
+struct Session {
+    book: Book,
+    trade: Window,
+    depth: Window,
+    frame: Window,
+    base: Instant,
+    frames: u32,
+}
+
+impl Session {
+    /// The book after `prints` of history, warmed up as the budget tests are.
+    fn after(prints: usize) -> Self {
+        let mut session = Self {
+            book: Book::after(prints),
+            trade: Window::default(),
+            depth: Window::default(),
+            frame: Window::default(),
+            base: Instant::now(),
+            frames: 0,
+        };
+        for _ in 0..WARMUP_FRAMES {
+            session.project();
+        }
+        session
+    }
+
+    fn trades(&mut self, prints: usize) {
+        for _ in 0..prints {
+            let print = self.book.print();
+            self.trade.add(print.record, 1, print.record_took);
+        }
+    }
+
+    fn depths(&mut self, updates: usize) {
+        let target = self.depth.units + updates;
+        while self.depth.units < target {
+            let print = self.book.print();
+            self.depth
+                .add(print.depth, print.depth_updates, print.depth_took);
+        }
+    }
+
+    /// One rebuild a frame, [`PROJECTION_STEP`] apart on the test's clock.
+    fn project(&mut self) -> (Tally, Duration) {
+        for _ in 0..PRINTS_PER_PROJECTION {
+            self.book.print();
+        }
+        let request = self.book.request();
+        let now = self.base + PROJECTION_STEP * self.frames;
+        self.frames += 1;
+        let engine = &mut self.book.engine;
+        let started = Instant::now();
+        let (visible, spent) = counted(|| engine.project_at(&request, now));
+        let took = started.elapsed();
+        assert!(visible.is_some(), "every frame projects");
+        (spent, took)
+    }
+
+    fn frames(&mut self, frames: usize) {
+        for _ in 0..frames {
+            let (spent, took) = self.project();
+            self.frame.add(spent, 1, took);
+        }
+    }
+}
+
+/// Run `units` of work on the short and the long session in alternating
+/// rounds.
+fn alternate(sessions: &mut [Session; 2], units: usize, run: fn(&mut Session, usize)) {
+    for round in 0..ROUNDS {
+        let order = if round % 2 == 0 { [0, 1] } else { [1, 0] };
+        for index in order {
+            run(&mut sessions[index], units / ROUNDS);
+        }
+    }
+}
+
+/// Every way the long session's per-unit work outgrew the short one's on
+/// each book path; with `time`, CPU time per unit too. The ceilings are the
+/// budget tests' above, at one session length.
+fn session_growth(lengths: [usize; 2], windows: [usize; 3], time: bool) -> Vec<String> {
+    let mut sessions = lengths.map(Session::after);
+    alternate(&mut sessions, windows[0], Session::trades);
+    alternate(&mut sessions, windows[1], Session::depths);
+    alternate(&mut sessions, windows[2], Session::frames);
+    let mut found = Vec::new();
+    let [s, l] = &sessions;
+    for (budget, slack, [short, long]) in [
+        (TRADE_BOOK, TRADE_BOOK_SLACK, [&s.trade, &l.trade]),
+        (DEPTH_BOOK, DEPTH_BOOK_SLACK, [&s.depth, &l.depth]),
+        (FRAME_BOOK, FRAME_BOOK_SLACK, [&s.frame, &l.frame]),
+    ] {
+        for (length, window) in lengths.iter().zip([short, long]) {
+            let [allocs, bytes, copy] = window.per_unit();
+            println!(
+                "{}: {allocs:.3} allocs, {bytes:.1} bytes, {copy:.1} copy bytes per {} over {} \
+                 at {length} prints",
+                budget.path, budget.unit, window.units
+            );
+        }
+        let named = ["allocs", "bytes", "copy bytes"];
+        let slacks = [slack.allocs, slack.bytes, slack.bytes];
+        for (((name, slack), short), long) in named
+            .into_iter()
+            .zip(slacks)
+            .zip(short.per_unit())
+            .zip(long.per_unit())
+        {
+            let allowed = short * (1.0 + GROWTH_TOLERANCE) + slack;
+            if long > allowed {
+                found.push(format!(
+                    "{}: {name} grew with the session: {short:.3}/{} at {} prints, {long:.3} at {} \
+                     (allowed {allowed:.3})",
+                    budget.path, budget.unit, lengths[0], lengths[1]
+                ));
+            }
+        }
+        let (short_ns, long_ns) = (short.median_ns(), long.median_ns());
+        println!(
+            "{}: median {short_ns:.0} ns/{} at {} prints, {long_ns:.0} at {}",
+            budget.path, budget.unit, lengths[0], lengths[1]
+        );
+        let allowed = short_ns * (1.0 + TIME_GROWTH_TOLERANCE);
+        if time && long_ns > allowed {
+            found.push(format!(
+                "{}: CPU time grew with the session: {short_ns:.0} ns/{} at {} prints, \
+                 {long_ns:.0} at {} (allowed {allowed:.0})",
+                budget.path, budget.unit, lengths[0], lengths[1]
+            ));
+        }
+    }
+    for session in &sessions {
+        assert_eq!(
+            session.book.engine.health().gaps,
+            0,
+            "no delta may open a gap, or the check measures a broken feed"
+        );
+    }
+    found
+}
+
+/// The book's paths cost the same per unit after twenty seconds of the
+/// envelope's sustained rate as after two hundred: an O(history) cost grows
+/// tenfold. Counts only; time is the long variant's.
+#[test]
+fn book_work_is_independent_of_session_length() {
+    let short = 20 * TRADES_PER_S;
+    let found = session_growth(
+        [short, 10 * short],
+        [MEASURED_PRINTS, MEASURED_DEPTH_UPDATES, MEASURED_FRAMES],
+        false,
+    );
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// The long variant: one minute of the sustained rate against the live
+/// envelope's retained-history edge, counts and CPU time.
+///
+/// ```sh
+/// cargo test --release -p quantick-orderflow --test hot_path_budget \
+///     book_work_at_the_envelope_edge -- --ignored --nocapture --test-threads=1
+/// ```
+#[test]
+#[ignore = "long variant: builds a book over the envelope's retained history; run with --ignored"]
+fn book_work_at_the_envelope_edge() {
+    let started = Instant::now();
+    let found = session_growth(
+        [60 * TRADES_PER_S, RETAINED_TRADES_PER_PANE],
+        [30 * TRADES_PER_S, 30 * DEPTH_UPDATES_PER_S, 120],
+        true,
+    );
+    println!("{:.0} s", started.elapsed().as_secs_f64());
+    assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
 // ---------------------------------------------------------------------------

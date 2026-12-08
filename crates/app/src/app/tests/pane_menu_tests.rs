@@ -64,8 +64,8 @@ fn saved_tab(id: &str) -> (QuantickApp, egui::Context) {
 }
 
 /// C14: ⋯ → Minimize folds a chart to a named strip the others fill around,
-/// and » restores it; ⋯ → Maximize fills the canvas, the row then reads
-/// "Restore size", and choosing it or Esc brings the chart back.
+/// and » restores it; ⋯ → Maximize fills the canvas, and the row that then
+/// takes its place, or Esc, brings the chart back.
 #[test]
 fn minimize_strip_and_maximize_restore() {
     let (mut app, ctx) = saved_tab("time+flow");
@@ -76,21 +76,8 @@ fn minimize_strip_and_maximize_restore() {
             "every header wears ⋯"
         );
     }
+    // The rows and their words are the canvas menu's (`menu_tests`).
     press(&mut app, &ctx, &format!("pane_menu.{time}"));
-    let rows: Vec<_> = (app.active_tab().canvas.menus.drawn.iter())
-        .filter(|control| control.id.starts_with(&format!("pane_menu.{time}.")))
-        .map(|control| control.label.as_str())
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            "Minimize",
-            "Maximize",
-            "Float",
-            "Open in new window",
-            "Remove chart"
-        ]
-    );
     let output = press(&mut app, &ctx, &format!("pane_menu.{time}.minimize"));
     assert_eq!(mode(&app, time), Some(PaneMode::Minimized));
     let texts = painted_text(&output);
@@ -118,10 +105,6 @@ fn minimize_strip_and_maximize_restore() {
     press(&mut app, &ctx, &format!("pane_menu.{flow}.maximize"));
     assert_eq!(mode(&app, flow), Some(PaneMode::Maximized));
     press(&mut app, &ctx, &format!("pane_menu.{flow}"));
-    let restore = (app.active_tab().canvas.menus.drawn.iter())
-        .find(|control| control.id == format!("pane_menu.{flow}.restore"))
-        .map(|control| control.label.clone());
-    assert_eq!(restore.as_deref(), Some("Restore size"));
     press(&mut app, &ctx, &format!("pane_menu.{flow}.restore"));
     assert_eq!(mode(&app, flow), Some(PaneMode::Docked), "the row restores");
 
@@ -164,16 +147,13 @@ fn remove_asks_only_for_saved_panes() {
     press(&mut app, &ctx, &format!("pane_menu.{time}"));
     let output = press(&mut app, &ctx, &format!("pane_menu.{time}.remove"));
     assert_eq!(pending(&mut app), Some(time), "it asks");
+    // The dialog's words are the canvas menu's (`menu_tests`); here they paint.
     let texts = painted_text(&output);
-    let said = |line: &str| texts.iter().any(|text| text == line);
-    let lines = [
+    for line in [
         format!("Remove this chart from “{name}”?"),
         format!("“{name}” is saved with this chart (1 TF + Flow)."),
-        "Removing it changes the layout to Flow.".to_owned(),
-        format!("The saved “{name}” keeps the chart until you save."),
-    ];
-    for line in &lines {
-        assert!(said(line), "{line} in {texts:?}");
+    ] {
+        assert!(texts.contains(&line), "{line} in {texts:?}");
     }
     press(&mut app, &ctx, "remove_chart.minimize_instead");
     assert_eq!(
@@ -331,14 +311,6 @@ fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
         None,
         "closed scope was pruned"
     );
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "THIRDUSDT".to_owned(), None);
-    frames(&mut app, &ctx, 2);
-    assert!(
-        app.runtime.tabs.active_id() > second,
-        "tab IDs are not recycled"
-    );
-    assert_eq!(pending(&mut app), None);
 }
 
 #[test]

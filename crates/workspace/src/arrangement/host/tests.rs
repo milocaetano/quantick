@@ -84,6 +84,16 @@ fn closing_removes_closes_and_hands_back_the_runtime() {
 }
 
 #[test]
+fn a_closed_tabs_id_is_never_handed_out_again() {
+    let mut tabs = three();
+    let plan = tabs.plan_close(2).unwrap();
+    assert_eq!(tabs.close_planned(plan).unwrap().id, 9);
+    let plan = tabs.plan_open();
+    tabs.append(plan, fake("D"));
+    assert_eq!(tabs.active_id(), 10, "tab IDs are not recycled");
+}
+
+#[test]
 fn the_last_tab_cannot_be_closed_and_a_stale_plan_is_refused() {
     let single = Arrangement::new(crate::lifetime::WorkspaceId(0), TabId(0), fake("A"));
     assert_eq!(single.plan_close(0).err(), Some(ArrangementError::LastTab));

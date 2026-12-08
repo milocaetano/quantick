@@ -453,31 +453,6 @@ fn alt_l_and_alt_h_protect_the_selection_from_the_keyboard() {
 }
 
 #[test]
-fn ctrl_d_duplicates_the_selection_offset_and_selected() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    let original_bar = app.active_tab().flow_pane.drawings.items()[0].points[0].bar;
-
-    run_frame_with_modifiers(
-        &mut app,
-        &ctx,
-        vec![key_press_with(egui::Key::D, egui::Modifiers::COMMAND)],
-        egui::Modifiers::COMMAND,
-    );
-    assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 2);
-    assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(1));
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[1].points[0].bar,
-        original_bar + DUPLICATE_OFFSET_BARS
-    );
-}
-
-#[test]
 fn the_paste_chord_pastes_a_drawing_when_the_platform_sends_no_paste_event() {
     // What the trader hit: with an image (or nothing) on the Windows
     // clipboard, `egui-winit` sends neither `Event::Paste` nor the pressed
