@@ -240,46 +240,6 @@ fn painted(draw: impl Fn(&egui::Painter)) -> String {
     format!("{:?}", output.shapes)
 }
 
-/// Wiring only; the fit, the yield and the warning's end are
-/// `quantick_chart::time_marks::lane_axis`'s. Each caption the layout keeps
-/// is painted inside the tape's own strip and nowhere else, and no lane
-/// means no axis.
-#[test]
-fn the_tape_axis_clips_to_its_strip_and_needs_a_lane() {
-    let clips = |lane_strip, tape_age| {
-        let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            crate::pane::render_registry::LaneTimeAxisPass {
-                painter: &ctx.layer_painter(egui::LayerId::background()),
-                lane_strip,
-                window_ms: 30_000,
-                tape_age,
-                clock: None,
-            }
-            .paint();
-        });
-        output
-            .shapes
-            .iter()
-            .map(|shape| shape.clip_rect)
-            .collect::<Vec<_>>()
-    };
-    let lagging = Some(quantick_orderflow::TapeAge::NothingYet(90_000));
-    for (right, tape_age, row) in [
-        (640.0, lagging, "a lagging tape's warning on a hair strip"),
-        (1_000.0, None, "a current tape's window caption"),
-    ] {
-        let strip = egui::Rect::from_min_max(egui::pos2(600.0, 980.0), egui::pos2(right, 1000.0));
-        let painted = clips(Some(strip), tape_age);
-        assert_eq!(painted.len(), 1, "{row}: one caption painted, {painted:?}");
-        assert_eq!(painted[0], strip, "{row}: clipped to the tape's own strip");
-    }
-    assert!(
-        clips(None, lagging).is_empty(),
-        "a chart with no tape drew a tape axis"
-    );
-}
-
 /// The tape's lane is a live region, not a canvas. A drawing that ran
 /// across it painted over the flow — and worse, the painted end and the
 /// grabbable end were different pixels, because paint used the whole

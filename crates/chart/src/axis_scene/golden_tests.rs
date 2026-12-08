@@ -1,0 +1,524 @@
+//! Golden paint lists of the axes over fixed inputs: a 500x300 chart priced
+//! 100..110, its gutter at x 500, in Dark and in Light. Each list is pinned
+//! prim by prim, so a moved pixel, a changed colour or a reordered mark shows
+//! up as a diff of this file and not as a pixel hunt.
+use super::*;
+use crate::candle_pixels::crisp_line;
+use crate::price_tag::TimeChip;
+use crate::style::CandlePreset;
+use crate::time_marks::{MarkWeight, TimeMark};
+use quantick_orderflow::projection::TapeHorizontalGeometry;
+use rust_decimal::Decimal;
+
+/// Half an em wide per character, one em tall: sizes a test can work out.
+struct FixedMeasure;
+
+impl TextMeasure for FixedMeasure {
+    fn measure(&self, text: &str, _font: FontRole, size: f32) -> [f32; 2] {
+        [text.chars().count() as f32 * size / 2.0, size]
+    }
+}
+
+const CHART: FlowRect = FlowRect {
+    left: 0.0,
+    top: 0.0,
+    right: 500.0,
+    bottom: 300.0,
+};
+
+fn dark() -> ResolvedTheme {
+    ResolvedTheme::default()
+}
+
+fn light() -> ResolvedTheme {
+    ResolvedTheme::parse(quantick_appearance::LIGHT).expect("the bundled light theme parses")
+}
+
+fn scale() -> PriceScale {
+    PriceScale::from_range(100.0, 110.0, 0.0, 300.0)
+}
+
+fn bar(open: i64, close: i64) -> quantick_engine::Bar {
+    let (open, close) = (Decimal::from(open), Decimal::from(close));
+    quantick_engine::Bar {
+        open_time: 0,
+        close_time: 0,
+        open,
+        high: open.max(close),
+        low: open.min(close),
+        close,
+        buy_volume: Decimal::ZERO,
+        sell_volume: Decimal::ZERO,
+        trade_count: 1,
+    }
+}
+
+fn ink(ink: Ink) -> String {
+    match ink {
+        Ink::Token(token, opacity) => format!("{token:?}*{opacity}"),
+        Ink::Rgba(rgba) => {
+            let [r, g, b, a] = rgba.to_array();
+            format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+        }
+    }
+}
+
+fn point([x, y]: [f32; 2]) -> String {
+    format!("{x},{y}")
+}
+
+/// One line per prim, every number as written.
+fn describe(prims: &[ScenePrim]) -> Vec<String> {
+    prims
+        .iter()
+        .map(|prim| match prim {
+            ScenePrim::Segment([from, to], line) => format!(
+                "segment {} {} w{} {}",
+                point(*from),
+                point(*to),
+                line.width,
+                ink(line.ink)
+            ),
+            ScenePrim::Dashed(points, line, dash, gap) => format!(
+                "dashed {} w{} {} {dash}/{gap}",
+                points
+                    .iter()
+                    .map(|p| point(*p))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                line.width,
+                ink(line.ink)
+            ),
+            ScenePrim::Rect([l, t, r, b], radius, fill) => {
+                format!("rect {l},{t} {r},{b} r{radius} {}", ink(*fill))
+            }
+            ScenePrim::Text(run) => format!(
+                "text {:?} {} {:?} {:?}@{} {}",
+                run.text,
+                point(run.at),
+                run.align,
+                run.font,
+                run.size,
+                ink(run.ink)
+            ),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+#[track_caller]
+fn assert_golden(prims: &[ScenePrim], expected: &[&str]) {
+    let actual = describe(prims);
+    assert_eq!(
+        actual,
+        expected,
+        "golden drifted; the scene is now:\n{}",
+        actual.join("\n")
+    );
+}
+
+fn axis(scale: &PriceScale) -> PriceAxis<'_> {
+    PriceAxis {
+        chart: CHART,
+        axis_x: 500.0,
+        scale,
+    }
+}
+
+#[test]
+fn dark_grid_labels_every_line_but_the_claimed_and_the_clipped() {
+    let scale = scale();
+    let mut style = ChartStyle::default();
+    style.canvas.time_grid_enabled = true;
+    let look = GridLook {
+        style: &style,
+        flow: false,
+        time_grid_xs: &[120.0, 360.5],
+        pixels_per_point: 1.0,
+    };
+    // The pointer's chip sits on 106.
+    let claims = [scale.y(106.0)].into_iter();
+    let prims = grid(&axis(&scale), &look, &dark(), claims, &FixedMeasure);
+    assert_golden(
+        &prims,
+        &[
+            "segment 120,0 120,300 w1 #1b202ba6",
+            "segment 360.5,0 360.5,300 w1 #1b202ba6",
+            "segment 0,300 500,300 w1 #1b202ba6",
+            "segment 0,270 500,270 w1 #1b202ba6",
+            "text \"101.00\" 506,270 Left ChartAxis@11 TextMuted*1",
+            "segment 0,240 500,240 w1 #1b202ba6",
+            "text \"102.00\" 506,240 Left ChartAxis@11 TextMuted*1",
+            "segment 0,210 500,210 w1 #1b202ba6",
+            "text \"103.00\" 506,210 Left ChartAxis@11 TextMuted*1",
+            "segment 0,180 500,180 w1 #1b202ba6",
+            "text \"104.00\" 506,180 Left ChartAxis@11 TextMuted*1",
+            "segment 0,150 500,150 w1 #1b202ba6",
+            "text \"105.00\" 506,150 Left ChartAxis@11 TextMuted*1",
+            "segment 0,120 500,120 w1 #1b202ba6",
+            "segment 0,90 500,90 w1 #1b202ba6",
+            "text \"107.00\" 506,90 Left ChartAxis@11 TextMuted*1",
+            "segment 0,60 500,60 w1 #1b202ba6",
+            "text \"108.00\" 506,60 Left ChartAxis@11 TextMuted*1",
+            "segment 0,30 500,30 w1 #1b202ba6",
+            "text \"109.00\" 506,30 Left ChartAxis@11 TextMuted*1",
+            "segment 0,0 500,0 w1 #1b202ba6",
+            "segment 500,0 500,300 w1 #1b202ba6",
+        ],
+    );
+}
+
+#[test]
+fn light_grid_snaps_to_device_pixels_at_its_own_spacing_and_size() {
+    let scale = scale();
+    let theme = light();
+    let style = ChartStyle::default();
+    let look = GridLook {
+        style: &style,
+        flow: false,
+        time_grid_xs: &[],
+        pixels_per_point: 1.5,
+    };
+    let prims = grid(
+        &axis(&scale),
+        &look,
+        &theme,
+        std::iter::empty(),
+        &FixedMeasure,
+    );
+    assert_golden(
+        &prims,
+        &[
+            "segment 0,300 500,300 w1.3333334 #1b202ba6",
+            "segment 0,240 500,240 w1.3333334 #1b202ba6",
+            "text \"102.00\" 506,240 Left ChartAxis@11.5 AxisInk*1",
+            "segment 0,180 500,180 w1.3333334 #1b202ba6",
+            "text \"104.00\" 506,180 Left ChartAxis@11.5 AxisInk*1",
+            "segment 0,120 500,120 w1.3333334 #1b202ba6",
+            "text \"106.00\" 506,120 Left ChartAxis@11.5 AxisInk*1",
+            "segment 0,60 500,60 w1.3333334 #1b202ba6",
+            "text \"108.00\" 506,60 Left ChartAxis@11.5 AxisInk*1",
+            "segment 0,0 500,0 w1.3333334 #1b202ba6",
+            "segment 500,0 500,300 w1.3333334 PriceAxisRule*1",
+        ],
+    );
+}
+
+#[test]
+fn last_price_dashes_to_the_axis_and_carries_the_progress_line() {
+    let scale = scale();
+    let candles = CandlePreset::OrderFlow.style();
+    let progress = BarProgressReading::Count {
+        done: Decimal::from(37),
+        target: Decimal::from(100),
+        unit: "ticks",
+    };
+    let up = last_price(
+        &axis(&scale),
+        &bar(104, 105),
+        Some(progress),
+        &candles,
+        &dark(),
+        &FixedMeasure,
+    );
+    assert_golden(
+        &up,
+        &[
+            "dashed 0,150 500,150 w1 #397b6f8c 4/4",
+            "rect 503,143.5 542,166.5 r2 #68e0c9ff",
+            "text \"105.00\" 506,144.5 TopLeft ChartAxis@11 #0e121aff",
+            "text \"37/100\" 506,155.5 TopLeft ChartAxis@10 #0e121aff",
+        ],
+    );
+    let down = last_price(
+        &axis(&scale),
+        &bar(105, 104),
+        None,
+        &candles,
+        &light(),
+        &FixedMeasure,
+    );
+    assert_golden(
+        &down,
+        &[
+            "dashed 0,180 500,180 w1 #0000008c 4/4",
+            "rect 503,173.5 542,186.5 r2 #000000ff",
+            "text \"104.00\" 506,174.5 TopLeft ChartAxis@11 #ffffffff",
+        ],
+    );
+    let off_pane = last_price(
+        &axis(&scale),
+        &bar(120, 121),
+        None,
+        &candles,
+        &dark(),
+        &FixedMeasure,
+    );
+    assert!(off_pane.is_empty(), "a close off the pane draws nothing");
+}
+
+#[test]
+fn a_progress_line_too_wide_for_the_gutter_is_set_smaller() {
+    let tag = Tag {
+        text: "104.00".to_owned(),
+        second: Some("999.9K/999.9K".to_owned()),
+        fill: PremultipliedRgba::from_rgb(1, 2, 3),
+        ink: PremultipliedRgba::from_rgb(250, 250, 250),
+    };
+    assert_golden(
+        &price_tag(500.0, 120.0, tag, &FixedMeasure),
+        &[
+            "rect 503,113.5 561,134.5 r2 #010203ff",
+            "text \"104.00\" 506,114.5 TopLeft ChartAxis@11 #fafafaff",
+            "text \"999.9K/999.9K\" 506,125.5 TopLeft ChartAxis@8 #fafafaff",
+        ],
+    );
+}
+
+#[test]
+fn crosshair_rules_cross_at_the_pointer_and_tag_its_price() {
+    let scale = scale();
+    let theme = light();
+    let prims = crosshair(
+        &axis(&scale),
+        [250.0, 75.0],
+        &theme,
+        theme.bookmap(),
+        &FixedMeasure,
+    );
+    assert_golden(
+        &prims,
+        &[
+            "segment 250,0 250,300 w1 #bbc6d0ff",
+            "segment 0,75 500,75 w1 #bbc6d0ff",
+            "rect 503,68.5 542,81.5 r2 #e2e2e2ff",
+            "text \"107.50\" 506,69.5 TopLeft ChartAxis@11 #202020ff",
+        ],
+    );
+    let outside = crosshair(&axis(&scale), [501.0, 75.0], &theme, &theme, &FixedMeasure);
+    assert!(outside.is_empty(), "a pointer off the chart draws no cross");
+}
+
+#[test]
+fn level_tags_wear_the_drawing_colour_and_skip_levels_off_the_pane() {
+    let scale = scale();
+    let levels = [
+        AxisLevel {
+            y: 150.0,
+            price: 105.0,
+            color: PremultipliedRgba::from_rgb(20, 30, 90),
+        },
+        AxisLevel {
+            y: 301.0,
+            price: 99.9,
+            color: PremultipliedRgba::from_rgb(200, 30, 30),
+        },
+    ];
+    assert_golden(
+        &level_tags(&axis(&scale), levels, &dark(), &FixedMeasure),
+        &[
+            "rect 503,143.5 542,156.5 r2 #141e5aff",
+            "text \"105.00\" 506,144.5 TopLeft ChartAxis@11 #d2dae2ff",
+        ],
+    );
+    assert_golden(
+        &level_tags(&axis(&scale), levels, &light(), &FixedMeasure),
+        &["text \"105.00\" 506,144.5 TopLeft ChartAxis@11 #141e5aff"],
+    );
+}
+
+#[test]
+fn time_strip_rules_its_top_and_steps_its_labels_aside_for_the_chip() {
+    let style = ChartStyle::default();
+    let mark = |x: f32, text: &str| TimeMark {
+        slot: 0,
+        x,
+        text: text.to_owned(),
+        weight: MarkWeight::Clock,
+    };
+    let marks = [
+        mark(60.0, "09:30"),
+        mark(200.0, "10:00"),
+        mark(340.0, "10:30"),
+    ];
+    let strip = FlowRect {
+        left: 0.0,
+        top: 300.0,
+        right: 500.0,
+        bottom: 322.0,
+    };
+    let chip = Some(TimeChip {
+        centre: 205.0,
+        width: 40.0,
+    });
+    let dark_strip: &[&str] = &[
+        "segment 0,300 500,300 w1 #1b202ba6",
+        "text \"09:30\" 60,311 Centre ChartAxis@10 TextMuted*1",
+        "text \"10:30\" 340,311 Centre ChartAxis@10 TextMuted*1",
+    ];
+    // Light snaps its rule to a device pixel and writes at its own size.
+    let light_strip: &[&str] = &[
+        "segment 0,300.4 500,300.4 w0.8 TimeAxisRule*1",
+        "text \"09:30\" 60,311 Centre ChartAxis@11.5 AxisInk*1",
+        "text \"10:30\" 340,311 Centre ChartAxis@11.5 AxisInk*1",
+    ];
+    for (theme, ppp, expected) in [(dark(), 1.0, dark_strip), (light(), 1.25, light_strip)] {
+        let prims = time_strip(
+            &TimeStrip {
+                strip,
+                marks: &marks,
+                chip,
+                style: &style,
+                pixels_per_point: ppp,
+            },
+            &theme,
+            &FixedMeasure,
+        );
+        assert_golden(&prims, expected);
+    }
+}
+
+#[test]
+fn lane_axis_centres_the_window_pins_the_warning_and_clips_to_its_strip() {
+    let strip = FlowRect {
+        left: 380.0,
+        top: 300.0,
+        right: 500.0,
+        bottom: 322.0,
+    };
+    let lagging = LaneAxis {
+        strip,
+        window_ms: 60_000,
+        tape_age: Some(quantick_orderflow::TapeAge::Behind(90_000)),
+        clock: None,
+    };
+    let layer = lane_axis(&lagging, &dark(), &FixedMeasure);
+    assert_eq!(layer.clip, Some(strip));
+    assert!(layer.axes, "the lane's axis wears the axis palette");
+    assert_golden(
+        &layer.prims,
+        &["text \"no print for 1 min 30 s\" 388,306 TopLeft ChartAxis@10 Warn*1"],
+    );
+    let wide = FlowRect { left: 0.0, ..strip };
+    let geometry = TapeHorizontalGeometry {
+        max_radius: 10.0,
+        price_inset_px: 4.0,
+        inset_px: 10.0,
+        span_px: 480.0,
+        display_gain: 1.0,
+    };
+    let clocked = LaneAxis {
+        strip: wide,
+        window_ms: 60_000,
+        tape_age: None,
+        clock: Some((
+            1_700_000_000_000,
+            quantick_engine::civil::TzOffset::new(-180),
+            geometry,
+        )),
+    };
+    assert_golden(
+        &lane_axis(&clocked, &light(), &FixedMeasure).prims,
+        &[
+            "text \"tape · 1 min\" 220,306 TopLeft ChartAxis@10 AxisInk*1",
+            "text \"19:12:30\" 90,311 Centre ChartAxis@10 AxisInk*1",
+            "text \"19:12:40\" 170,311 Centre ChartAxis@10 AxisInk*1",
+            "text \"19:13:00\" 330,311 Centre ChartAxis@10 AxisInk*1",
+            "text \"19:13:10\" 410,311 Centre ChartAxis@10 AxisInk*1",
+        ],
+    );
+}
+
+/// The horizontal gridlines of `prims`, as `(y, width)`, and the price
+/// labels' heights.
+fn grid_rows(prims: &[ScenePrim], chart: FlowRect) -> (Vec<(f32, f32)>, Vec<f32>) {
+    let mut lines = Vec::new();
+    let mut labels = Vec::new();
+    for prim in prims {
+        match prim {
+            ScenePrim::Segment([from, to], line)
+                if from[0] == chart.left && to[0] == chart.right =>
+            {
+                lines.push((from[1], line.width));
+            }
+            ScenePrim::Text(run) => labels.push(run.at[1]),
+            _ => {}
+        }
+    }
+    (lines, labels)
+}
+
+/// Light lands a theme-owned candle grid on whole device pixels at every
+/// scale, moving each line by under half a device pixel and never a label;
+/// a grid the trader coloured, an order-flow pane's and Dark's keep their
+/// raw price coordinates at one point wide.
+#[test]
+fn light_grid_aligns_at_each_dpi_without_moving_prices_or_excluded_grids() {
+    let scale = PriceScale::from_range(92.345, 113.28, 0.0, 300.0);
+    let explicit = {
+        let mut style = ChartStyle::default();
+        style.ownership.grid = Inheritance::Explicit;
+        style
+    };
+    let inherited = ChartStyle::default();
+    for dpi in [1.0, 1.5, 2.0] {
+        let paint = |theme: &ResolvedTheme, style: &ChartStyle, flow: bool| {
+            let look = GridLook {
+                style,
+                flow,
+                time_grid_xs: &[],
+                pixels_per_point: dpi,
+            };
+            grid(
+                &axis(&scale),
+                &look,
+                theme,
+                std::iter::empty(),
+                &FixedMeasure,
+            )
+        };
+        // Every line at its price's own height, one point wide.
+        let unsnapped = |theme: &ResolvedTheme| -> Vec<(f32, f32)> {
+            let (lo, hi) = scale.range();
+            price_grid_ticks(theme, lo, hi, 300.0)
+                .into_iter()
+                .map(|tick| (scale.y(tick), 1.0))
+                .filter(|&(y, _)| (0.0..=300.0).contains(&y))
+                .collect()
+        };
+        let (raw, raw_labels) = grid_rows(&paint(&light(), &explicit, false), CHART);
+        assert_eq!(
+            raw,
+            unsnapped(&light()),
+            "{dpi}: a grid the trader coloured"
+        );
+        for (theme, style, flow) in [
+            (light(), &inherited, true),
+            (dark(), &inherited, false),
+            (dark(), &explicit, false),
+        ] {
+            let kept = grid_rows(&paint(&theme, style, flow), CHART).0;
+            assert_eq!(kept, unsnapped(&theme), "{dpi}: an excluded grid");
+        }
+        let (aligned, labels) = grid_rows(&paint(&light(), &inherited, false), CHART);
+        assert_eq!(labels, raw_labels, "{dpi}: the labels stay on their prices");
+        assert_eq!(aligned.len(), raw.len());
+        let width = crisp_line(0.0, 1.0, dpi).1;
+        let mut displaced = false;
+        for (&(y, line), &(raw_y, raw_width)) in aligned.iter().zip(&raw) {
+            assert_eq!(raw_width, 1.0, "an explicit grid keeps its stroke");
+            assert_eq!(line, width, "{dpi}: as thick as the candle contour");
+            let top_edge = (y - width / 2.0) * dpi;
+            assert!(
+                (top_edge - top_edge.round()).abs() < 0.001,
+                "{dpi}: {top_edge}"
+            );
+            assert!((y - raw_y).abs() <= 0.5001 / dpi, "{dpi}: {y} from {raw_y}");
+            displaced |= (y - raw_y).abs() > 0.0001;
+        }
+        assert!(
+            displaced,
+            "{dpi}: the fixture must land between device pixels"
+        );
+    }
+}

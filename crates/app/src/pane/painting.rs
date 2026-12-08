@@ -1,21 +1,10 @@
-//! The pane's own decoration: the last-price line, the history seam, the
-//! live chip and the lane's axis furniture.
+//! The pane's own decoration: the history seam, the live chip and the
+//! lane's divider.
 
 use eframe::egui;
 
 use crate::style::ChartStyle;
 use crate::theme;
-
-/// Alpha of the last-price line: legible at a glance without competing with a
-/// candle or a bubble for attention.
-pub const LAST_PRICE_LINE_ALPHA: f32 = 0.55;
-
-/// Dash length, in pixels, of the last-price line. Dashed so it never reads as
-/// a level someone drew.
-pub const LAST_PRICE_DASH_PX: f32 = 4.0;
-
-/// See [`LAST_PRICE_DASH_PX`].
-pub const LAST_PRICE_GAP_PX: f32 = 4.0;
 
 /// Dash length, in pixels, of the venue↔prints seam marker. Long enough to
 /// read as deliberate beside the solid backfill divider, short enough not to
@@ -71,13 +60,6 @@ pub fn draw_dashed_vertical(
 /// what makes it draggable, and the resize cursor is the only thing that says
 /// so.
 pub const LANE_HANDLE_HALF_WIDTH_PX: f32 = 5.0;
-
-/// Type size of the axis under the tape.
-pub const LANE_AXIS_FONT_PX: f32 = 10.0;
-
-/// Breathing room between the tape's two axis labels, and between the warning
-/// and the strip's own right edge.
-pub const LANE_AXIS_GAP_PX: f32 = 8.0;
 
 pub use quantick_session::pane_core::lane_rungs;
 
