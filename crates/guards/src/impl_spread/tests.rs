@@ -45,11 +45,11 @@ fn the_shared_corpus_measures_as_the_script_counts_it() {
 
 #[test]
 fn test_files_are_the_scripts_test_files() {
-    assert!(lex::is_test_file("crates/app/tests/flow.rs"));
-    assert!(lex::is_test_file("crates/app/src/pane/tests.rs"));
-    assert!(lex::is_test_file("crates/app/src/view_tests.rs"));
-    assert!(lex::is_test_file("crates/app/src/pane_tests/draw.rs"));
-    assert!(!lex::is_test_file("crates/app/src/testsuite.rs"));
+    assert!(lex::is_test_file("crates/ui-egui/tests/flow.rs"));
+    assert!(lex::is_test_file("crates/ui-egui/src/pane/tests.rs"));
+    assert!(lex::is_test_file("crates/ui-egui/src/view_tests.rs"));
+    assert!(lex::is_test_file("crates/ui-egui/src/pane_tests/draw.rs"));
+    assert!(!lex::is_test_file("crates/ui-egui/src/testsuite.rs"));
 }
 
 #[test]

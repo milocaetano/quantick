@@ -15,7 +15,7 @@ use crate::strategies_tests::{DrawingId, RecordingPort};
 
 const PANE: u64 = 4;
 
-const RENKO_POC_FLIP: &str = include_str!("../../app/scripts/renko_poc_flip.pine");
+const RENKO_POC_FLIP: &str = include_str!("../../ui-egui/scripts/renko_poc_flip.pine");
 
 const BREAKS_ON_THE_THIRD_BAR: &str = "//@version=5\n\
     indicator(\"breaks\")\n\
@@ -185,7 +185,7 @@ fn a_failing_script_disarms_alone_and_its_sibling_keeps_ringing() {
 #[test]
 fn arming_refuses_a_script_with_no_alert_and_a_side_no_title_names() {
     let mut strategies = TabStrategies::default();
-    let rsi = ("rsi.pine", include_str!("../../app/scripts/rsi.pine"));
+    let rsi = ("rsi.pine", include_str!("../../ui-egui/scripts/rsi.pine"));
     let silent = arm(&mut strategies, rsi, ScriptPlacement::Anywhere);
     assert!(
         silent.is_err_and(|refusal| refusal.contains("`rsi.pine` cannot be armed")),

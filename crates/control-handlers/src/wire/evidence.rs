@@ -1242,7 +1242,7 @@ mod tests {
     ///
     /// The manifest to read is the workspace root's, not this crate's: every
     /// third-party version and feature set is stated once under
-    /// `[workspace.dependencies]`, so `crates/app/Cargo.toml` now says only
+    /// `[workspace.dependencies]`, so `crates/ui-egui/Cargo.toml` now says only
     /// `eframe = { workspace = true }`. Aimed at the crate manifest this test
     /// does not quietly pass — both `expect`s still find something, and the
     /// assertion below fails naming what it read instead, which is how the

@@ -3,7 +3,7 @@
 The documents in this tree, grouped by what they are for. Design records
 state their own status in their first lines. **No document here tells you what
 has shipped** — for that, ask the code: the registry under
-`crates/app/src/control/` is authoritative for what exists, and the two indexes
+`crates/ui-egui/src/control/` is authoritative for what exists, and the two indexes
 that describe it are generated from it rather than written beside it. What a
 document does own is the rules the code must satisfy, and
 [`control-plane/README.md`](control-plane/README.md) §Precedence draws that
@@ -93,4 +93,4 @@ to their owners and records intentional renderer/authored-value exclusions.
 | [`ux/drawing-tools-2026-08.md`](ux/drawing-tools-2026-08.md) | The design review that reshaped the drawing rail into a price-action toolbox |
 | [`ux/drawing-tools-ux-spec.html`](ux/drawing-tools-ux-spec.html) | The detailed interaction target for user-authored chart objects: toolbox, non-modal inspector, selection, lock/visibility/delete semantics, keyboard grammar and the Fibonacci level editor. Pre-dates the English rule and is allowlisted by the language guard |
 | [`ux/img/`](ux/img/) | The shell diagrams `ui-design-model.md` refers to as part of the spec, not decoration |
-| [`ux/ux-audit-2026-08.md`](ux/ux-audit-2026-08.md) | The August 2026 audit of the whole `crates/app` surface — six reviewers; the per-area reports live in git history |
+| [`ux/ux-audit-2026-08.md`](ux/ux-audit-2026-08.md) | The August 2026 audit of the whole `crates/ui-egui` surface — six reviewers; the per-area reports live in git history |

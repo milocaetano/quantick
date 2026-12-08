@@ -1,5 +1,5 @@
 # Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
 # Cut to this branch's own share: the report trade cells, the exit-reason word
 # and the HUD drift words moved to quantick_paper (68370 -> 68311 at base 827a58fcb).
-crates/app -59
+crates/ui-egui -59
 !budget -59

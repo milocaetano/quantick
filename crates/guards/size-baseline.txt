@@ -39,7 +39,7 @@
 # `app.rs` is the reason the guard exists: it grew to over 36,000 lines in
 # five weeks, and the sprints before campaign #367 cut it to 769 production
 # lines by moving `impl QuantickApp` groups to siblings under
-# `crates/app/src/app/` and its 56 fields into six owner structs. The
+# `crates/ui-egui/src/app/` and its 56 fields into six owner structs. The
 # reasoning behind each of those cuts, and behind the raises signed along the
 # way, is in this file's git history and in the PR bodies it cites.
 #

@@ -780,7 +780,7 @@ fn a_strategy_that_declares_no_indicator_reads_na_instead_of_panicking() {
 /// The backtest's half of the one-vocabulary proof: given the spec string a
 /// trader would type and the engine's hand-computed golden tape, the bars a
 /// strategy is shown are exactly the engine's committed bars. The chart asserts
-/// its half against the same files (`crates/app/src/state/bar_spec_parity_tests.rs`),
+/// its half against the same files (`crates/ui-egui/src/state/bar_spec_parity_tests.rs`),
 /// and the engine pins `BarSpec::build` to them (`crates/engine/tests/bar_spec.rs`).
 #[test]
 fn the_backtest_cuts_every_golden_the_chart_cuts() {

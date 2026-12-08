@@ -6,8 +6,8 @@ working directory it runs in (the repository root, for `cargo run`).
 | File | What it is | Tracked? |
 |---|---|---|
 | `config/bubbles.toml` | Named looks for the **aggression bubbles** panel (bubble size, the consumption mark, the trail, colours, labels). Written by the panel's `save` button; safe to edit by hand. | yes — this is the point |
-| `crates/app/config/feeds.toml` | Built-in feed/symbol list, compiled into the binary as the fallback. | yes |
-| `crates/app/config/bubbles.toml` | Built-in bubble presets, compiled in as the fallback. | yes |
+| `crates/ui-egui/config/feeds.toml` | Built-in feed/symbol list, compiled into the binary as the fallback. | yes |
+| `crates/ui-egui/config/bubbles.toml` | Built-in bubble presets, compiled in as the fallback. | yes |
 | `./quantick.toml` | **Local** feed/symbol override for one machine (which broker contracts your terminal really has). | no — gitignored |
 
 Rule of thumb: anything that describes *how the project reads the market* is

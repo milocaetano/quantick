@@ -1,5 +1,5 @@
 # Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
 # This branch's own fall: one gateway lend path and the history
 # projection moved to control-handlers (66683 -> 66647 at base f69e8aabc).
-crates/app -36
+crates/ui-egui -36
 !budget -36

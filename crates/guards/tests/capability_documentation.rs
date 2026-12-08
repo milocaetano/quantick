@@ -53,7 +53,7 @@ const TOAST_ROW: &str = "| `notify.toast` | 1 | forbidden | key refused | `annot
 /// constant the inventory guard wants behind it.
 fn with_a_mutable_capability(root: &Path) {
     fs::write(
-        root.join("crates/app/src/control/notify.rs"),
+        root.join("crates/ui-egui/src/control/notify.rs"),
         "const TOAST_CAPABILITY_ID: &str = \"notify.toast\";\n",
     )
     .unwrap();
@@ -71,7 +71,7 @@ fn with_a_mutable_capability(root: &Path) {
 fn fixture() -> ScratchDir {
     let root = ScratchDir::new("capability-documentation");
     for directory in [
-        "crates/app/src/control",
+        "crates/ui-egui/src/control",
         "crates/feed/src",
         "docs/control-plane",
         "docs/ui-harness",
@@ -80,7 +80,7 @@ fn fixture() -> ScratchDir {
         fs::create_dir_all(root.join(directory)).unwrap();
     }
     fs::write(
-        root.join("crates/app/src/control/chart.rs"),
+        root.join("crates/ui-egui/src/control/chart.rs"),
         "const SUMMARY_CAPABILITY_ID: &str = \"chart.summary.read\";\n",
     )
     .unwrap();
@@ -96,7 +96,7 @@ fn fixture() -> ScratchDir {
     .unwrap();
     fs::write(root.join(generated::PROSE_PATH), "# No launch hooks\n").unwrap();
     fs::write(
-        root.join("crates/app/src/hooks.rs"),
+        root.join("crates/ui-egui/src/hooks.rs"),
         "const NOT_HOOKS: &[&str] = &[\n    \"QUANTICK_FIXTURE_CONFIG\",\n];\n",
     )
     .unwrap();
@@ -116,7 +116,7 @@ fn assert_only_finding(root: &Path, expected: &str) {
 #[test]
 fn the_next_owner_requires_documentation_and_removal_leaves_an_orphan() {
     let root = fixture();
-    let owner = root.join("crates/app/src/control/orderflow.rs");
+    let owner = root.join("crates/ui-egui/src/control/orderflow.rs");
     fs::write(
         &owner,
         "const L2_CAPABILITY_ID: &str = \"orderflow.l2.read\";\n",
@@ -124,7 +124,7 @@ fn the_next_owner_requires_documentation_and_removal_leaves_an_orphan() {
     .unwrap();
     assert_only_finding(
         &root,
-        "crates/app/src/control/orderflow.rs:1: `orderflow.l2.read` is registered but has no row in docs/control-plane/capability-inventory.md",
+        "crates/ui-egui/src/control/orderflow.rs:1: `orderflow.l2.read` is registered but has no row in docs/control-plane/capability-inventory.md",
     );
 
     fs::write(root.join(generated::INVENTORY_PATH), TWO_CAPABILITIES).unwrap();
@@ -136,7 +136,7 @@ fn the_next_owner_requires_documentation_and_removal_leaves_an_orphan() {
     fs::write(&owner, "").unwrap();
     assert_only_finding(
         &root,
-        "docs/control-plane/capability-inventory.md:5: `orderflow.l2.read` is documented but no `*_CAPABILITY_ID` constant under crates/app/src/control, crates/control-host/src, crates/control-handlers/src or crates/control/src/annotation.rs declares it",
+        "docs/control-plane/capability-inventory.md:5: `orderflow.l2.read` is documented but no `*_CAPABILITY_ID` constant under crates/ui-egui/src/control, crates/control-host/src, crates/control-handlers/src or crates/control/src/annotation.rs declares it",
     );
 }
 

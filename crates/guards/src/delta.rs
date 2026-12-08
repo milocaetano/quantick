@@ -59,6 +59,14 @@ pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
     if !selected(guard.name) {
         return findings;
     }
+    let base = match renamed::view(base) {
+        Ok(view) => view,
+        Err(error) => {
+            findings.push(Finding::new(error, REMEDY));
+            return findings;
+        }
+    };
+    let base = base.as_path();
     // Compared first, so the base is a valid separate checkout before it is scanned.
     let compared = compare(root, base, guard);
     if compared.is_ok()
@@ -196,6 +204,8 @@ fn validate_fragments(
     }
     Ok(false)
 }
+
+mod renamed;
 
 #[cfg(test)]
 mod tests;

@@ -7,7 +7,7 @@ use quantick_engine::BarSpec;
 use serde_json::{Value, json};
 
 /// The bundled scripts, `renko_poc_flip.pine` among them.
-const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../app/scripts");
+const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui-egui/scripts");
 
 const TAB: u64 = 31;
 const FLOW: u64 = 5;

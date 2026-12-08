@@ -13,11 +13,11 @@ fn ui_free(count: usize) -> String {
         .collect()
 }
 
-/// A scratch workspace holding `crates/app/src` with `files`, the baseline
+/// A scratch workspace holding `crates/ui-egui/src` with `files`, the baseline
 /// recording `ceiling` for both the entry and the budget, and `exemptions`.
 fn tree(files: &[(&str, String)], ceiling: usize, exemptions: &str) -> ScratchDir {
     let root = ScratchDir::new("ui-free");
-    fs::create_dir_all(root.join("crates/app/src")).expect("app source is creatable");
+    fs::create_dir_all(root.join("crates/ui-egui/src")).expect("app source is creatable");
     fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
     for (path, source) in files {
         write(&root, path, source);
@@ -28,7 +28,7 @@ fn tree(files: &[(&str, String)], ceiling: usize, exemptions: &str) -> ScratchDi
 }
 
 fn write(root: &ScratchDir, path: &str, source: &str) {
-    let path = root.join("crates/app/src").join(path);
+    let path = root.join("crates/ui-egui/src").join(path);
     fs::create_dir_all(path.parent().expect("a source has a parent")).expect("dir is creatable");
     fs::write(path, source).expect("source is writable");
 }
@@ -129,10 +129,13 @@ fn a_new_ui_free_file_fails_until_as_many_lines_leave_another() {
 
     let findings = check(&root);
     let found = lines(&findings);
-    assert!(found.contains("crates/app: 14"), "{found}");
+    assert!(found.contains("crates/ui-egui: 14"), "{found}");
     assert!(found.contains("ceiling 10 (+4)"), "{found}");
     assert_eq!(findings[0].remedy, REMEDY);
-    assert_eq!(check_file(&root, "crates/app/src/account/new.rs"), findings);
+    assert_eq!(
+        check_file(&root, "crates/ui-egui/src/account/new.rs"),
+        findings
+    );
 
     write(&root, "free.rs", &ui_free(6));
     assert_eq!(check(&root), Vec::new());
@@ -146,7 +149,7 @@ fn a_file_that_drops_its_last_ui_line_is_charged_whole() {
     assert_eq!(check(&root), Vec::new());
     write(&root, "chart.rs", "pub fn draw() {}\npub fn label() {}\n");
     let found = lines(&check(&root));
-    assert!(found.contains("crates/app: 2"), "{found}");
+    assert!(found.contains("crates/ui-egui: 2"), "{found}");
 }
 
 #[test]
@@ -175,8 +178,8 @@ fn a_ui_name_inside_a_test_module_does_not_make_a_file_ui_code() {
 #[test]
 fn a_file_outside_the_app_source_is_not_counted() {
     let root = tree(&[("free.rs", ui_free(2))], 2, "");
-    fs::create_dir_all(root.join("crates/app/tests")).expect("tests dir");
-    fs::write(root.join("crates/app/tests/it.rs"), ui_free(50)).expect("test file");
+    fs::create_dir_all(root.join("crates/ui-egui/tests")).expect("tests dir");
+    fs::write(root.join("crates/ui-egui/tests/it.rs"), ui_free(50)).expect("test file");
     fs::create_dir_all(root.join("crates/engine/src")).expect("engine dir");
     fs::write(root.join("crates/engine/src/lib.rs"), ui_free(50)).expect("engine file");
     assert_eq!(measured(&root), Ok(2));
@@ -188,7 +191,7 @@ fn an_exempt_file_is_not_charged() {
     let root = tree(
         &[("scratch.rs", ui_free(30)), ("free.rs", ui_free(2))],
         2,
-        "# comment\ncrates/app/src/scratch.rs test scratch directories, required by the scratch guard\n",
+        "# comment\ncrates/ui-egui/src/scratch.rs test scratch directories, required by the scratch guard\n",
     );
     assert_eq!(measured(&root), Ok(2));
     assert_eq!(check(&root), Vec::new());
@@ -199,7 +202,7 @@ fn an_exemption_without_a_reason_is_a_finding() {
     let root = tree(
         &[("scratch.rs", ui_free(3))],
         0,
-        "crates/app/src/scratch.rs\n",
+        "crates/ui-egui/src/scratch.rs\n",
     );
     let findings = check(&root);
     let found = lines(&findings);
@@ -207,7 +210,7 @@ fn an_exemption_without_a_reason_is_a_finding() {
     assert!(found.contains("no reason"), "{found}");
     assert_eq!(findings[0].remedy, EXEMPTION_REMEDY);
     // A malformed line exempts nothing, so a typo cannot widen the list.
-    assert!(found.contains("crates/app: 3"), "{found}");
+    assert!(found.contains("crates/ui-egui: 3"), "{found}");
 }
 
 #[test]
@@ -218,7 +221,7 @@ fn an_exemption_outside_the_app_source_is_a_finding() {
         "crates/engine/src/lib.rs headless by construction\n",
     );
     let found = lines(&check(&root));
-    assert!(found.contains("not under crates/app/src/"), "{found}");
+    assert!(found.contains("not under crates/ui-egui/src/"), "{found}");
 }
 
 #[test]
@@ -226,7 +229,7 @@ fn an_exemption_listed_twice_is_a_finding() {
     let root = tree(
         &[("scratch.rs", ui_free(3))],
         0,
-        "crates/app/src/scratch.rs one\ncrates/app/src/scratch.rs two\n",
+        "crates/ui-egui/src/scratch.rs one\ncrates/ui-egui/src/scratch.rs two\n",
     );
     let found = lines(&check(&root));
     assert!(found.contains("already exempt on line 1"), "{found}");
@@ -236,9 +239,9 @@ fn an_exemption_listed_twice_is_a_finding() {
 /// which the next author reads as precedent.
 #[test]
 fn an_exemption_for_a_file_that_is_gone_is_stale() {
-    let root = tree(&[], 0, "crates/app/src/gone.rs was wiring once\n");
+    let root = tree(&[], 0, "crates/ui-egui/src/gone.rs was wiring once\n");
     let found = lines(&check(&root));
-    assert!(found.contains("crates/app/src/gone.rs"), "{found}");
+    assert!(found.contains("crates/ui-egui/src/gone.rs"), "{found}");
     assert!(found.contains("delete the line"), "{found}");
 }
 
@@ -247,7 +250,7 @@ fn an_exemption_for_a_file_charged_nothing_is_stale() {
     let root = tree(
         &[("chart.rs", UI_FILE.to_owned())],
         0,
-        "crates/app/src/chart.rs wiring\n",
+        "crates/ui-egui/src/chart.rs wiring\n",
     );
     let found = lines(&check(&root));
     assert!(found.contains("is charged nothing"), "{found}");
@@ -402,7 +405,11 @@ fn a_budget_left_far_above_the_entry_asks_to_follow_it_down() {
 #[test]
 fn a_baseline_that_does_not_parse_says_so_rather_than_passing() {
     let root = tree(&[("free.rs", ui_free(10))], 10, "");
-    fs::write(root.join(BASELINE_FILE), "!budget 10\ncrates/app lots\n").expect("writable");
+    fs::write(
+        root.join(BASELINE_FILE),
+        "!budget 10\ncrates/ui-egui lots\n",
+    )
+    .expect("writable");
     let findings = check(&root);
     assert_eq!(findings.len(), 1, "{}", lines(&findings));
     assert_eq!(findings[0].remedy, BASELINE_REMEDY);
@@ -419,7 +426,7 @@ fn tighten_never_raises_the_ceiling() {
     let root = tree(&[("free.rs", ui_free(10))], 5, "");
     assert_eq!(tighten(&root), Ok(Vec::new()));
     let text = fs::read_to_string(root.join(BASELINE_FILE)).expect("baseline readable");
-    assert!(text.contains("crates/app 5"), "{text}");
+    assert!(text.contains("crates/ui-egui 5"), "{text}");
 }
 
 /// A tree whose app source cannot be walked has no total, and a partial
@@ -428,7 +435,7 @@ fn tighten_never_raises_the_ceiling() {
 #[test]
 fn a_tree_without_app_source_has_no_measurement_and_tightens_nothing() {
     let root = tree(&[], 7 + SLACK + 1, "");
-    fs::remove_dir_all(root.join("crates/app")).expect("app removable");
+    fs::remove_dir_all(root.join("crates/ui-egui")).expect("app removable");
     assert!(measured(&root).is_err());
     let findings = check(&root);
     assert_eq!(findings.len(), 1, "{}", lines(&findings));
@@ -436,7 +443,7 @@ fn a_tree_without_app_source_has_no_measurement_and_tightens_nothing() {
     assert!(tighten(&root).is_err());
     let text = fs::read_to_string(root.join(BASELINE_FILE)).expect("baseline readable");
     assert!(
-        text.contains(&format!("crates/app {}", 7 + SLACK + 1)),
+        text.contains(&format!("crates/ui-egui {}", 7 + SLACK + 1)),
         "{text}"
     );
 }
@@ -447,13 +454,17 @@ fn a_tree_without_app_source_has_no_measurement_and_tightens_nothing() {
 #[test]
 fn a_source_that_does_not_decode_has_no_measurement_and_tightens_nothing() {
     let root = tree(&[("free.rs", ui_free(10))], 10 + SLACK + 1, "");
-    fs::write(root.join("crates/app/src/bad.rs"), [0x66, 0x6e, 0xff, 0xfe]).expect("writable");
+    fs::write(
+        root.join("crates/ui-egui/src/bad.rs"),
+        [0x66, 0x6e, 0xff, 0xfe],
+    )
+    .expect("writable");
     let unmeasured = measured(&root).expect_err("an undecodable source is not measured");
     assert!(
         unmeasured
             .missed
             .iter()
-            .any(|line| line.contains("crates/app/src/bad.rs")),
+            .any(|line| line.contains("crates/ui-egui/src/bad.rs")),
         "{unmeasured}"
     );
     let findings = check(&root);
@@ -462,7 +473,7 @@ fn a_source_that_does_not_decode_has_no_measurement_and_tightens_nothing() {
     assert!(tighten(&root).is_err());
     let text = fs::read_to_string(root.join(BASELINE_FILE)).expect("baseline readable");
     assert!(
-        text.contains(&format!("crates/app {}", 10 + SLACK + 1)),
+        text.contains(&format!("crates/ui-egui {}", 10 + SLACK + 1)),
         "{text}"
     );
 }
@@ -470,10 +481,10 @@ fn a_source_that_does_not_decode_has_no_measurement_and_tightens_nothing() {
 #[test]
 fn only_app_source_and_the_two_data_files_trigger_the_edit_time_check() {
     let root = tree(&[("free.rs", ui_free(4))], 2, "");
-    assert!(!check_file(&root, "crates/app/src/free.rs").is_empty());
+    assert!(!check_file(&root, "crates/ui-egui/src/free.rs").is_empty());
     assert!(!check_file(&root, BASELINE_FILE).is_empty());
     assert!(!check_file(&root, EXEMPTIONS_FILE).is_empty());
     assert!(check_file(&root, "crates/engine/src/lib.rs").is_empty());
-    assert!(check_file(&root, "crates/app/tests/it.rs").is_empty());
+    assert!(check_file(&root, "crates/ui-egui/tests/it.rs").is_empty());
     assert!(check_file(&root, "docs/notes.md").is_empty());
 }

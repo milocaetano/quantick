@@ -125,7 +125,7 @@
 | Hyperliquid perpetuals (`BTC`, `ETH`, `HYPE`, `SOL`, `ZEC`) | ✅ | ✅ up to 20 levels | No, public data |
 | MetaTrader 5 (for example B3 mini index and mini dollar) | ✅ | ✅ DOM | A broker account and a MetaTrader 5 terminal (Windows) running the bridge EA |
 
-Feeds and symbols are configuration, not code: [`crates/app/config/feeds.toml`](crates/app/config/feeds.toml). Hyperliquid serves only a short recent-trades window, so history paging is disabled there.
+Feeds and symbols are configuration, not code: [`crates/ui-egui/config/feeds.toml`](crates/ui-egui/config/feeds.toml). Hyperliquid serves only a short recent-trades window, so history paging is disabled there.
 
 ## Quick start
 
@@ -134,7 +134,7 @@ No exchange account, API key or credentials. Out of the box the chart connects t
 ```sh
 git clone https://github.com/milocaetano/quantick.git
 cd quantick
-cargo run --release -p quantick-app
+cargo run --release -p quantick-ui-egui
 ```
 
 <details>
@@ -157,7 +157,7 @@ There are no prebuilt binaries yet: you build from source in one command.
 ```sh
 git clone https://github.com/milocaetano/quantick.git
 cd quantick
-cargo build --release -p quantick-app
+cargo build --release -p quantick-ui-egui
 ```
 
 The first build compiles every dependency and takes a few minutes; later builds are incremental. Contributors also run `cargo test --workspace`.
@@ -165,7 +165,7 @@ The first build compiles every dependency and takes a few minutes; later builds 
 #### 3. Run it
 
 ```sh
-cargo run --release -p quantick-app
+cargo run --release -p quantick-ui-egui
 ```
 
 A native window opens, recovers the recent trades the source provides and then streams live trades, forming bars as they happen. The liquidity heatmap and the aggression bubbles are off by default: turn them on from the chart toolbar to get the view in the recording above.
@@ -179,10 +179,10 @@ For a one-off startup selection, set `QUANTICK_DEFAULT_FEED` and `QUANTICK_DEFAU
 ```sh
 QUANTICK_DEFAULT_FEED=hyperliquid \
 QUANTICK_DEFAULT_SYMBOL=BTC \
-cargo run --release -p quantick-app
+cargo run --release -p quantick-ui-egui
 ```
 
-For a custom catalog, point `QUANTICK_CONFIG` at a TOML file or place a git-ignored `quantick.toml` in the working directory. Either replaces the built-in catalog rather than merging with it, so start from a copy of [`crates/app/config/feeds.toml`](crates/app/config/feeds.toml). The same file documents the MetaTrader 5 bridge, L2 options and logging; the L2 and logging environment variables are in [docs/liquidity-map.md](docs/liquidity-map.md).
+For a custom catalog, point `QUANTICK_CONFIG` at a TOML file or place a git-ignored `quantick.toml` in the working directory. Either replaces the built-in catalog rather than merging with it, so start from a copy of [`crates/ui-egui/config/feeds.toml`](crates/ui-egui/config/feeds.toml). The same file documents the MetaTrader 5 bridge, L2 options and logging; the L2 and logging environment variables are in [docs/liquidity-map.md](docs/liquidity-map.md).
 
 </details>
 
@@ -280,7 +280,7 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 | Trading, paper and backtest | `trading`, `sim`, `paper`, `strategy`, `backtest` |
 | Feeds and replay | `feed`, `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `replay`, `sources` |
 | Agent control plane | `control`, `control-host`, `control-handlers`, `control-local`, `mcp` |
-| Desktop app | `app`, `platform` |
+| Desktop app | `ui-egui`, `platform` |
 | Shared support | `session`, `stores`, `backpressure`, `operability`, `guards` |
 
 ### Design principles

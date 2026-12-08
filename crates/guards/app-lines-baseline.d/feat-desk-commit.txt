@@ -1,4 +1,4 @@
 # This branch's own fall: WorkspaceSaveAdapter left app for workspace_commit and stores::desk_commit.
 # Set so the ceiling meets the merged total; the first --tighten also counted drift other fragments took.
-crates/app -461
+crates/ui-egui -461
 !budget -461

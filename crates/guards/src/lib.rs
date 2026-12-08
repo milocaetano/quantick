@@ -28,8 +28,8 @@
 //!
 //! # Why this is a crate rather than three test files
 //!
-//! It used to be three test files under `crates/app/tests/`. None of them
-//! imported anything from `quantick-app` — they read files and count lines,
+//! It used to be three test files under `crates/ui-egui/tests/`. None of them
+//! imported anything from `quantick-ui-egui` — they read files and count lines,
 //! and `std` is the whole dependency — but an integration test living in a
 //! crate's `tests/` directory makes cargo build that crate first. So asking
 //! the cheapest question in the repo meant building the largest crate in it:

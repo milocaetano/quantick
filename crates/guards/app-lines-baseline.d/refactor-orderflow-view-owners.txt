@@ -1,4 +1,4 @@
 # This branch's own fall: OrderflowView's config commit, capture-bucket mirror, publication
 # admission, tape range and cursor cell hit moved to orderflow and chart owners (70308 -> 70142).
-crates/app -166
+crates/ui-egui -166
 !budget -166

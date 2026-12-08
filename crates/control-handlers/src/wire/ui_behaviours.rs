@@ -109,7 +109,7 @@ mod tests {
             committed,
             ui_behaviour_matrix_markdown(),
             "the committed UI behaviour matrix is stale. Regenerate it:\n  \
-             cargo run -p quantick-app -- --dump-ui-behaviour-matrix > \
+             cargo run -p quantick-ui-egui -- --dump-ui-behaviour-matrix > \
              docs/control-plane/ui-behaviour-matrix.md"
         );
     }

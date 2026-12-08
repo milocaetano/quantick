@@ -1,5 +1,5 @@
 # This branch's own fall: the live strip's look moved to quantick_chart::live_strip::strip_scene
 # (69626 -> 69527 at 5edda1a58). The train's main merge left main's own slack past 200, so only
 # this branch's measured fall is signed here.
-crates/app -99
+crates/ui-egui -99
 !budget -99

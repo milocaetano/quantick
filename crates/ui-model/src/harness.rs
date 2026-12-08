@@ -15,7 +15,7 @@
 //! names from the composition root's [`CapturedInputs`], once, and the host
 //! *asks* it through named accessors and one-shot `take_*` / `*_staged` /
 //! `spend_*` calls rather than reading fields. Everything here parses strings
-//! and counts frames; positions are `[x, y]` arrays. `quantick-app`'s
+//! and counts frames; positions are `[x, y]` arrays. `quantick-ui-egui`'s
 //! `harness` module wraps it with the egui input injection alone — the
 //! scripted presses and releases that need a `RawInput`.
 //!

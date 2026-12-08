@@ -60,7 +60,7 @@ fn sign_window_reach(root: &std::path::Path) {
 
 fn fixture() -> ScratchDir {
     let root = ScratchDir::new("extension-boundary");
-    fs::create_dir_all(root.join("crates/app/src")).unwrap();
+    fs::create_dir_all(root.join("crates/ui-egui/src")).unwrap();
     // The second tree the guard walks; the specimens keep every root in app.
     fs::create_dir_all(root.join("crates/chart/src")).unwrap();
     fs::create_dir_all(root.join("crates/guards")).unwrap();
@@ -85,7 +85,7 @@ fn fixture() -> ScratchDir {
     let ceiling = ui_free::SLACK;
     fs::write(
         root.join(ui_free::BASELINE_FILE),
-        format!("!budget {ceiling}\ncrates/app {ceiling}\n"),
+        format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     )
     .unwrap();
     fs::write(root.join(ui_free::EXEMPTIONS_FILE), "").unwrap();
@@ -95,7 +95,7 @@ fn fixture() -> ScratchDir {
         root.join(app_lines::BASELINE_FILE),
         format!(
             "!budget {ceiling}
-crates/app {ceiling}
+crates/ui-egui {ceiling}
 "
         ),
     )
@@ -114,7 +114,7 @@ crates/app {ceiling}
     )
     .unwrap();
     fs::write(root.join(single_consumer::EXEMPTIONS_FILE), "").unwrap();
-    fs::write(root.join("crates/app/src/app.rs"), SOURCE).unwrap();
+    fs::write(root.join("crates/ui-egui/src/app.rs"), SOURCE).unwrap();
     // Lexical tokens deliberately keep & and the lifetime separate.
     fs::write(
         root.join(boundary::SHAPES_FILE),
@@ -135,7 +135,7 @@ fn findings(root: &std::path::Path) -> String {
         .find(|guard| guard.name == "extension-boundary")
         .unwrap();
     let full = (guard.check)(root);
-    let file = (guard.check_file)(root, "crates/app/src/new_owner.rs");
+    let file = (guard.check_file)(root, "crates/ui-egui/src/new_owner.rs");
     assert_eq!(
         full, file,
         "a new sibling file triggers the same whole-boundary check"
@@ -148,14 +148,14 @@ fn findings(root: &std::path::Path) -> String {
 
 fn assert_rejected(source: &str, evidence: &str) {
     let root = fixture();
-    fs::write(root.join("crates/app/src/app.rs"), source).unwrap();
+    fs::write(root.join("crates/ui-egui/src/app.rs"), source).unwrap();
     let result = findings(&root);
     assert!(result.contains(evidence), "expected {evidence}: {result}");
     assert!(
-        result.contains("crates/app/src"),
+        result.contains("crates/ui-egui/src"),
         "source path is evidence: {result}"
     );
-    assert_cli_rejected(&root, "crates/app/src/app.rs", evidence);
+    assert_cli_rejected(&root, "crates/ui-egui/src/app.rs", evidence);
 }
 
 fn assert_cli_rejected(root: &std::path::Path, relative: &str, evidence: &str) {
@@ -177,7 +177,7 @@ fn independent_shape_contract_accepts_original_and_lexical_formatting() {
     let root = fixture();
     assert!(findings(&root).is_empty());
     let source = SOURCE.replace("window: usize", "window /* comment */ : usize");
-    fs::write(root.join("crates/app/src/app.rs"), source).unwrap();
+    fs::write(root.join("crates/ui-egui/src/app.rs"), source).unwrap();
     assert!(findings(&root).is_empty());
 }
 
@@ -256,7 +256,7 @@ fn const_expression_blocks_cannot_hide_root_deposits() {
     }
     let root = fixture();
     fs::write(
-        root.join("crates/app/src/app.rs"),
+        root.join("crates/ui-egui/src/app.rs"),
         format!("{SOURCE}const _: () = ({{}});\nconst _: [(); {{ 0 }}] = [];\nfn register(value: impl Into<String>, callback: fn(&QuantickApp)) {{}}\n"),
     )
     .unwrap();
@@ -265,7 +265,7 @@ fn const_expression_blocks_cannot_hide_root_deposits() {
     let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
         .env_remove("QUANTICK_GUARDS_BASE_ROOT")
         .env("QUANTICK_GUARDS_ROOT", root.path())
-        .args(["--file", "crates/app/src/app.rs"])
+        .args(["--file", "crates/ui-egui/src/app.rs"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
@@ -276,11 +276,11 @@ fn moving_a_root_impl_preserves_union_and_new_sibling_deposits_fail() {
     let root = fixture();
     let existing = "impl QuantickApp {\n    fn existing(&self) {}\n}\n";
     fs::write(
-        root.join("crates/app/src/app.rs"),
+        root.join("crates/ui-egui/src/app.rs"),
         SOURCE.replace(existing, ""),
     )
     .unwrap();
-    fs::write(root.join("crates/app/src/owner.rs"), existing).unwrap();
+    fs::write(root.join("crates/ui-egui/src/owner.rs"), existing).unwrap();
     assert!(findings(&root).is_empty());
     let measured = boundary::inventory(&root).unwrap();
     assert_eq!(
@@ -288,14 +288,17 @@ fn moving_a_root_impl_preserves_union_and_new_sibling_deposits_fail() {
         [("ChartState".into(), 4), ("QuantickApp".into(), 4)]
     );
     fs::write(
-        root.join("crates/app/src/extra.rs"),
+        root.join("crates/ui-egui/src/extra.rs"),
         "impl QuantickApp { fn another(&mut self) {} }\n",
     )
     .unwrap();
     let rejected = findings(&root);
     assert!(rejected.contains("QuantickApp: 5"), "{rejected}");
-    assert!(rejected.contains("crates/app/src/extra.rs"), "{rejected}");
-    assert_cli_rejected(&root, "crates/app/src/extra.rs", "QuantickApp: 5");
+    assert!(
+        rejected.contains("crates/ui-egui/src/extra.rs"),
+        "{rejected}"
+    );
+    assert_cli_rejected(&root, "crates/ui-egui/src/extra.rs", "QuantickApp: 5");
 }
 
 #[test]
@@ -303,9 +306,9 @@ fn cross_root_shrink_cannot_buy_growth_and_tighten_only_lowers() {
     let root = fixture();
     let source = SOURCE.replace("impl ChartState {\n    fn existing(&self) {}\n}\n", "")
         + "impl QuantickApp { fn deposit(&mut self) {} }\n";
-    fs::write(root.join("crates/app/src/app.rs"), source).unwrap();
+    fs::write(root.join("crates/ui-egui/src/app.rs"), source).unwrap();
     assert!(findings(&root).contains("QuantickApp: 5"));
-    assert_cli_rejected(&root, "crates/app/src/app.rs", "QuantickApp: 5");
+    assert_cli_rejected(&root, "crates/ui-egui/src/app.rs", "QuantickApp: 5");
     boundary::tighten(&root).unwrap();
     let baseline = boundary::POLICY.baseline(&root).unwrap();
     let ceiling = |name: &str| baseline.entry(name).map(|entry| entry.ceiling);
@@ -332,12 +335,16 @@ fn realistic_native_owner_grows_in_same_or_new_file_but_root_deposit_fails() {
         let root = fixture();
         if same_file {
             fs::write(
-                root.join("crates/app/src/app.rs"),
+                root.join("crates/ui-egui/src/app.rs"),
                 format!("{SOURCE}{OWNED_NATIVE}"),
             )
             .unwrap();
         } else {
-            fs::write(root.join("crates/app/src/native_owner.rs"), OWNED_NATIVE).unwrap();
+            fs::write(
+                root.join("crates/ui-egui/src/native_owner.rs"),
+                OWNED_NATIVE,
+            )
+            .unwrap();
         }
         assert!(findings(&root).is_empty());
         sign_window_reach(root.path());
@@ -347,9 +354,9 @@ fn realistic_native_owner_grows_in_same_or_new_file_but_root_deposit_fails() {
             .args([
                 "--file",
                 if same_file {
-                    "crates/app/src/app.rs"
+                    "crates/ui-egui/src/app.rs"
                 } else {
-                    "crates/app/src/native_owner.rs"
+                    "crates/ui-egui/src/native_owner.rs"
                 },
             ])
             .output()
@@ -369,23 +376,23 @@ fn skipped_directory_modules_require_test_classification_or_scanned_inline_bodie
     for name in ["tests", "target", "r#tests", "r#target"] {
         let root = fixture();
         let directory = name.trim_start_matches("r#");
-        fs::create_dir_all(root.join(format!("crates/app/src/{directory}"))).unwrap();
+        fs::create_dir_all(root.join(format!("crates/ui-egui/src/{directory}"))).unwrap();
         fs::write(
-            root.join(format!("crates/app/src/{directory}/mod.rs")),
+            root.join(format!("crates/ui-egui/src/{directory}/mod.rs")),
             "impl QuantickApp { fn hidden_deposit(&self) {} }\n",
         )
         .unwrap();
         fs::write(
-            root.join("crates/app/src/app.rs"),
+            root.join("crates/ui-egui/src/app.rs"),
             format!("{SOURCE}pub(crate) mod {name};\n"),
         )
         .unwrap();
         let evidence = "out-of-line production module";
         assert!(findings(&root).contains(evidence));
-        assert_cli_rejected(&root, "crates/app/src/app.rs", evidence);
+        assert_cli_rejected(&root, "crates/ui-egui/src/app.rs", evidence);
 
         fs::write(
-            root.join("crates/app/src/app.rs"),
+            root.join("crates/ui-egui/src/app.rs"),
             format!("{SOURCE}#[cfg(test)]\nmod {name};\n"),
         )
         .unwrap();
@@ -394,13 +401,13 @@ fn skipped_directory_modules_require_test_classification_or_scanned_inline_bodie
         let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
             .env_remove("QUANTICK_GUARDS_BASE_ROOT")
             .env("QUANTICK_GUARDS_ROOT", root.path())
-            .args(["--file", "crates/app/src/app.rs"])
+            .args(["--file", "crates/ui-egui/src/app.rs"])
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
 
         fs::write(
-            root.join("crates/app/src/app.rs"),
+            root.join("crates/ui-egui/src/app.rs"),
             format!("{SOURCE}mod {name} {{ struct FocusedOwner; }}\n"),
         )
         .unwrap();
@@ -494,7 +501,7 @@ fn corrupt_or_unreadable_inputs_are_findings() {
             "already recorded",
         ),
         (
-            "crates/app/src/app.rs",
+            "crates/ui-egui/src/app.rs",
             b"\xff".as_slice(),
             "unreadable source",
         ),
@@ -524,11 +531,11 @@ fn a_failed_scan_is_not_measured_as_zero() {
     let root = fixture();
     assert_eq!(boundary::measured(&root), Ok(8));
 
-    fs::write(root.join("crates/app/src/app.rs"), b"\xff").unwrap();
+    fs::write(root.join("crates/ui-egui/src/app.rs"), b"\xff").unwrap();
     let failure = boundary::measured(&root).expect_err("an unreadable source has no count");
     assert_eq!(failure.missed.len(), 1, "{failure}");
     assert!(
-        failure.missed[0].starts_with("  crates/app/src/app.rs: unreadable source"),
+        failure.missed[0].starts_with("  crates/ui-egui/src/app.rs: unreadable source"),
         "{failure}"
     );
     sign_window_reach(root.path());
@@ -554,7 +561,7 @@ fn a_failed_scan_is_not_measured_as_zero() {
     assert!(
         stderr.contains(
             "extension-boundary: 1 path(s) could not be measured:
-  crates/app/src/app.rs: unreadable source"
+  crates/ui-egui/src/app.rs: unreadable source"
         ),
         "{stderr}"
     );

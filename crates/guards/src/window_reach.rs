@@ -6,7 +6,7 @@
 //! coexisted on that path and an agent copies the nearest one, so every new
 //! impl on the window was a precedent for the next.
 //!
-//! So the reach is a ratchet. In `crates/app/src` production code it counts:
+//! So the reach is a ratchet. In `crates/ui-egui/src` production code it counts:
 //!
 //! - every `impl` block, inherent or trait, whose self type is the window:
 //!   `QuantickApp`, `ControlWindow`, or `dyn ControlPort`, which
@@ -42,19 +42,19 @@ pub const BASELINE_FILE: &str = "crates/guards/window-reach-baseline.txt";
 pub const LABEL: &str = "window-reach";
 
 /// The tree the reach is counted in.
-const SOURCE: &str = "crates/app/src";
+const SOURCE: &str = "crates/ui-egui/src";
 
 /// The names the window goes by: the app, its control alias, and the trait
 /// object that alias stands for.
 const WINDOW: [&str; 3] = ["QuantickApp", "ControlWindow", "ControlPort"];
 
 /// What the guard asks for when the reach grows.
-pub const REMEDY: &str = "The window reaches further into crates/app than its signed ceiling. \
+pub const REMEDY: &str = "The window reaches further into crates/ui-egui than its signed ceiling. \
     The target shape is Lent Owner: the window only lends and owners do the work. A family that \
     writes through the window declares its owner port and a blanket host over the one \
     WorkspaceLender (crates/control-handlers/src/lend.rs), as PaperHost does in \
     crates/control-handlers/src/trade.rs, and the app implements that owner on WorkspaceCalls \
-    in the family's wiring file, as crates/app/src/app/paper_wiring.rs does. A port whose \
+    in the family's wiring file, as crates/ui-egui/src/app/paper_wiring.rs does. A port whose \
     state has one owner asks for it, as AlertDefinitionsPort::alert_runtime hands over \
     quantick_stores::alerts::AlertRuntime. QuantickApp builds owners and implements no domain \
     methods: no new impl block for QuantickApp or ControlWindow, no new function taking either by \
@@ -76,7 +76,7 @@ pub const BASELINE_REMEDY: &str = "crates/guards/window-reach-baseline.txt could
 
 /// What the guard asks for when the tree could not be scanned whole.
 pub const UNMEASURED_REMEDY: &str = "The window's reach could not be taken: a path under \
-    crates/app/src could not be listed, read or decoded. Fix the path the finding names. Until \
+    crates/ui-egui/src could not be listed, read or decoded. Fix the path the finding names. Until \
     then the guard is not reporting a clean tree; it is reporting that it could not look.";
 
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
@@ -252,7 +252,7 @@ fn item_end(text: &[u8], from: usize) -> Option<usize> {
     None
 }
 
-/// The whole reach of `crates/app/src`.
+/// The whole reach of `crates/ui-egui/src`.
 pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
     let (mut found, mut missed) = (Vec::new(), Vec::new());
     // A missing source tree is a scan that failed, never a reach of zero.
@@ -300,7 +300,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
 }
 
 /// The edit-time question: the whole check, for an edit that can move the
-/// reach — a production file under `crates/app/src` or the baseline.
+/// reach — a production file under `crates/ui-egui/src` or the baseline.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     let counted =
         relative.starts_with(SOURCE) && size::tracked(relative) && !lex::is_test_file(relative);

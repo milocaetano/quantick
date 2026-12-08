@@ -311,7 +311,7 @@ fn a_missing_trader_catalog_loads_the_shipped_one_silently() {
     );
 }
 
-const SHIPPED: &str = include_str!("../../app/config/instruments.toml");
+const SHIPPED: &str = include_str!("../../ui-egui/config/instruments.toml");
 
 fn shipped() -> InstrumentCatalog {
     InstrumentCatalog::parse(SHIPPED).expect("shipped catalog parses")

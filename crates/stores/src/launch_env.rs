@@ -3,7 +3,7 @@
 //! hands in.
 //!
 //! Contract: [`LaunchEnv::capture`] reads only through its `lookup` and only
-//! the names in the app's launch hook registration (`crates/app/src/launch.rs`
+//! the names in the app's launch hook registration (`crates/ui-egui/src/launch.rs`
 //! declares them; its test checks every read is declared). Nothing here reads
 //! the process environment. A value that is not Unicode is ignored, except
 //! the opening market, which [`LaunchEnv::selection`] refuses by variable

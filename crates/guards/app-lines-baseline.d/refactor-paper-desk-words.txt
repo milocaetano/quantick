@@ -1,5 +1,5 @@
 # This branch's own fall: the drag-follow price, the order and rung tag words and
 # the ticket's words moved to quantick-paper's desk.
 # Measured against the same tree with this branch's app files at origin/main.
-crates/app -168
+crates/ui-egui -168
 !budget -168

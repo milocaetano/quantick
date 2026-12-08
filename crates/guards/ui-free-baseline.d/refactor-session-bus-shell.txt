@@ -1,4 +1,4 @@
 # Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
 # Cut to this branch's own share (feed.rs bus shell and history publication moved to session).
-crates/app -97
+crates/ui-egui -97
 !budget -97

@@ -31,7 +31,7 @@ NAME_BYTES = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
 PROSE_ONLY = frozenset({"QUANTICK_LOAD_OLDER"})
 
 DEFAULT_BINARY = pathlib.Path("target/debug/quantick-app")
-DEFAULT_LAUNCH = pathlib.Path("crates/app/src/launch.rs")
+DEFAULT_LAUNCH = pathlib.Path("crates/ui-egui/src/launch.rs")
 DEFAULT_REGISTRY = pathlib.Path(
     ".claude/skills/ui-harness/references/hook-registry.md"
 )

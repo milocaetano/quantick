@@ -1,7 +1,7 @@
 //! The instrument catalog: what one point of each instrument is worth, read
 //! from shipped config rather than typed per symbol.
 //!
-//! The shipped `crates/app/config/instruments.toml` is the default; a trader's own
+//! The shipped `crates/ui-egui/config/instruments.toml` is the default; a trader's own
 //! `instruments.toml` overlays it key by key. Decimals travel as strings (a TOML
 //! float would round a point value); a bad entry fails the whole file by name.
 

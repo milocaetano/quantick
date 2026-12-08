@@ -33,7 +33,7 @@ pub fn load_operator(
 }
 
 /// Built-in presets, compiled in so the app works with no external file.
-const EMBEDDED_DEFAULT: &str = include_str!("../../app/config/bubbles.toml");
+const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/bubbles.toml");
 
 const fn default_cluster_ms() -> i64 {
     DEFAULT_BUBBLE_CLUSTER_MS

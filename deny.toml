@@ -41,7 +41,7 @@ ignore = [
     # `zvariant`, `zbus_names` and `zvariant_derive` are unmaintained because
     # upstream merged them into `zbus` 6. They arrive only on the Linux
     # file-dialog path, as
-    # `quantick-app → rfd 0.15 → ashpd 0.11 → zbus 5 → zbus_names, zvariant → zvariant_derive`.
+    # `quantick-ui-egui → rfd 0.15 → ashpd 0.11 → zbus 5 → zbus_names, zvariant → zvariant_derive`.
     # `zbus` 5 needs them and they have no patched release, so no lockfile bump
     # clears them; `rfd` 0.17 drops `ashpd` and `zbus`, and that is a manifest
     # upgrade touching every file dialog, not part of a lockfile fix. There is no

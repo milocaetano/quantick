@@ -5,9 +5,9 @@
 # from conflicting on the same line.
 #
 # The app-ui-free ratchet's ceiling (`crates/guards/src/ui_free.rs`): the
-# production lines of every crates/app/src file that never names `egui` or
+# production lines of every crates/ui-egui/src file that never names `egui` or
 # `eframe` in code, summed, less the files `ui-free-exemptions.txt` signs for.
-# One `crates/app <ceiling>` entry and the `!budget` capping it; `#` starts a
+# One `crates/ui-egui <ceiling>` entry and the `!budget` capping it; `#` starts a
 # comment.
 #
 # `app` is the one crate the headless guard does not scan, so code that never
@@ -41,4 +41,4 @@
 # the branch's true growth over its base is 170 lines.
 # Folded by `--tighten --fold` at origin/main 1eff021b6 (fix/honest-tighten): effective ceiling 12,418 -> 9,863.
 !budget 9863
-crates/app 9863
+crates/ui-egui 9863

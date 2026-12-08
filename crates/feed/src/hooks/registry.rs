@@ -4,7 +4,7 @@
 //! Beside [`super::HookSpec`] for the reason that type is here — the lowest
 //! crate that declares a hook — and because nothing in it needs the
 //! application: it is string work over a declaration table and a document,
-//! testable without a window. `quantick-app`'s `hooks` module owns the table,
+//! testable without a window. `quantick-ui-egui`'s `hooks` module owns the table,
 //! the file reads and the refusal to render from a partial build.
 
 use super::HookSpec;
@@ -15,11 +15,11 @@ pub const GENERATED_MARKER: &str =
 
 /// The path a reader opens, with the part every hook shares taken off.
 ///
-/// `crates/app/src/` in front of a hundred and twenty-nine rows is two
+/// `crates/ui-egui/src/` in front of a hundred and twenty-nine rows is two
 /// kilobytes of the context budget spent saying the same eleven words, in a
 /// file whose whole argument is that a targeted run should cost less to
 /// answer, not more.
-const OWNER_PREFIX: &str = "crates/app/src/";
+const OWNER_PREFIX: &str = "crates/ui-egui/src/";
 
 /// Fuse the declared hooks into the authored prose.
 ///
@@ -45,7 +45,7 @@ pub fn render_registry(hooks: &[(&'static str, &'static HookSpec)], prose: &str)
     out.push_str(concat!(
         "Declared `QUANTICK_*` inputs: behavior, feature requirements and owners.
 ",
-        "Paths relative to `crates/app/src/`. Harness hooks need `--features
+        "Paths relative to `crates/ui-egui/src/`. Harness hooks need `--features
 ",
         "harness`; a default build reads configuration only.
 ",
@@ -55,7 +55,7 @@ pub fn render_registry(hooks: &[(&'static str, &'static HookSpec)], prose: &str)
 ",
         "`docs/ui-harness/hook-prose.md` — edit there, then `cargo run -p
 ",
-        "quantick-app --features harness -- --dump-hook-registry > <this file>`.
+        "quantick-ui-egui --features harness -- --dump-hook-registry > <this file>`.
 ",
         "`cargo test -p quantick-guards` checks source/declaration/prose parity.
 ",
@@ -223,8 +223,8 @@ mod tests {
         static A: HookSpec = HookSpec::new("QUANTICK_ALPHA");
         static B: HookSpec = HookSpec::new("QUANTICK_BETA");
         let hooks = [
-            ("crates/app/src/first_owner.rs", &A),
-            ("crates/app/src/second_owner.rs", &B),
+            ("crates/ui-egui/src/first_owner.rs", &A),
+            ("crates/ui-egui/src/second_owner.rs", &B),
         ];
         let prose = "Intro\n| Hook | Reaches |\n| --- | --- |\n\
             | `QUANTICK_ALPHA=one` | Complete \\| escaped pipe, `code`, and Unicode — kept. |\n\
@@ -250,9 +250,9 @@ mod tests {
         static B: HookSpec = HookSpec::new("QUANTICK_BETA");
         static C: HookSpec = HookSpec::new("QUANTICK_GAMMA");
         let hooks = [
-            ("crates/app/src/a/shared_owner.rs", &A),
-            ("crates/app/src/b/shared_owner.rs", &B),
-            ("crates/app/src/c/shared_owner.rs", &C),
+            ("crates/ui-egui/src/a/shared_owner.rs", &A),
+            ("crates/ui-egui/src/b/shared_owner.rs", &B),
+            ("crates/ui-egui/src/c/shared_owner.rs", &C),
         ];
         let prose = "| Hook | Reaches |\n| --- | --- |\n\
             | `QUANTICK_ALPHA=one` | A one. |\n\
@@ -296,7 +296,7 @@ mod tests {
     fn singleton_or_missing_owners_need_no_legend() {
         static A: HookSpec = HookSpec::new("QUANTICK_ALPHA");
         let rendered = render_registry(
-            &[("crates/app/src/one.rs", &A)],
+            &[("crates/ui-egui/src/one.rs", &A)],
             "| Hook | Reaches |\n| --- | --- |\n| `QUANTICK_ALPHA` | One. |\n| `QUANTICK_MISSING` | None. |\n",
         );
         assert!(!rendered.contains("Owner keys"));

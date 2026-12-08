@@ -1,5 +1,5 @@
 # Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
 # Cut to this branch's own share: the access lifecycle and request authority
 # moved to quantick_gateway::seat (69289 -> 68897 at base 3db1f7b5a).
-crates/app -392
+crates/ui-egui -392
 !budget -392

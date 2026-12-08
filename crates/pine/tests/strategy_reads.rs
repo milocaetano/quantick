@@ -6,7 +6,7 @@
 use quantick_indicators::{Ctx, Indicator, IndicatorBar};
 use quantick_pine::{AlertTitle, ErrorCode, ScriptIndicator, alert_titles, compile};
 
-const RENKO_POC_FLIP: &str = include_str!("../../app/scripts/renko_poc_flip.pine");
+const RENKO_POC_FLIP: &str = include_str!("../../ui-egui/scripts/renko_poc_flip.pine");
 
 fn bar(index: usize, close: f64) -> IndicatorBar {
     let t = 1_700_000_000_000 + index as i64 * 1_000;

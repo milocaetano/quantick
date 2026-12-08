@@ -92,7 +92,7 @@ def ranked_crates(repo):
     # Reuse the campaign-frozen definition rather than inventing a faster proxy.
     for path in (repo / "crates").rglob("*.rs"):
         regular_path(repo, path)
-    stats, files, *_ = LEXER.measure(str(repo), "app", LEXER.toolkit_pattern("egui,eframe"))
+    stats, files, *_ = LEXER.measure(str(repo), "ui-egui", LEXER.toolkit_pattern("egui,eframe"))
     result = []
     for name, values in sorted(stats.items(), key=lambda item: (-item[1]["prod"], item[0])):
         manifest = repo / "crates" / name / "Cargo.toml"
@@ -121,13 +121,13 @@ def command_environment(repo, target, jobs, inherited=None):
     changes = ["QUANTICK_BUBBLES"] if "QUANTICK_BUBBLES" in env else []
     env.update(CARGO_TERM_COLOR="never", CARGO_TARGET_DIR=str(target), CARGO_BUILD_JOBS=str(jobs),
                CARGO_PROFILE_DEV_DEBUG=DEBUG_INFO,
-               QUANTICK_BUBBLES=str(repo / "crates/app/config/bubbles.toml"))
+               QUANTICK_BUBBLES=str(repo / "crates/ui-egui/config/bubbles.toml"))
     return env, changes
 
 
 def input_hashes(repo):
     paths = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
-             "crates/app/config/bubbles.toml", "tools/edit_loop/budgets.json"]
+             "crates/ui-egui/config/bubbles.toml", "tools/edit_loop/budgets.json"]
     paths += [path.relative_to(repo).as_posix() for path in (repo / "tools/edit_loop").glob("*.py")]
     paths += [path.relative_to(repo).as_posix() for path in (repo / "crates").glob("*/Cargo.toml")]
     return {path: digest((repo / path).read_bytes()) for path in sorted(paths)}

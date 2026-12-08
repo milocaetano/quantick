@@ -2,5 +2,5 @@
 # brought main in: this branch's own fall is 7 (14483 -> 14476 against its
 # first merge base); the rest is main's drift no other fragment had taken.
 # The entry meets the measured total, never below it.
-crates/app -204
+crates/ui-egui -204
 !budget -204

@@ -346,7 +346,7 @@ pub struct Measured {
     ///
     /// The failure message names the directory; the entries at risk name
     /// files inside it, and no substring of one is the other. Without this,
-    /// an unlistable `crates/app/src/drawings/` reported every ceiling under
+    /// an unlistable `crates/ui-egui/src/drawings/` reported every ceiling under
     /// it stale — and the stated remedy for a stale entry is to drop it,
     /// after which the file is re-added at whatever size it has grown to.
     /// [`crate::context::Measured::blind`] is the same field for the same
@@ -436,8 +436,8 @@ pub fn measured(root: &Path) -> Result<usize, ratchet::Unmeasured> {
 /// Production-line counts for every file under one workspace-relative
 /// prefix, or everything under it the walk could not measure.
 ///
-/// The ratchets that ration a slice of the tree — the UI-free code in `app`,
-/// all of `app`, the width of every struct — share this rather than each
+/// The ratchets that ration a slice of the tree — the UI-free code in `ui-egui`,
+/// all of `ui-egui`, the width of every struct — share this rather than each
 /// filtering [`measure`] its own way: an error rather than a smaller list
 /// when anything inside the prefix, or an ancestor hiding it, could not be
 /// listed, read or decoded, because a partial walk is the flattering number.
@@ -875,9 +875,9 @@ mod tests {
         for path in [
             "docs/README.md",
             "crates/guards/tests/guards.rs",
-            "crates/app/src/toolbar/tests.rs",
-            "crates/app/src/indicator_worker/fold_tests.rs",
-            "crates/app/target/debug/build/probe/src/vendored.rs",
+            "crates/ui-egui/src/toolbar/tests.rs",
+            "crates/ui-egui/src/indicator_worker/fold_tests.rs",
+            "crates/ui-egui/target/debug/build/probe/src/vendored.rs",
             "Cargo.toml",
         ] {
             assert!(
@@ -894,7 +894,7 @@ mod tests {
     /// like a clean result.
     #[test]
     fn check_file_says_so_when_a_tracked_path_cannot_be_read() {
-        let findings = check_file(&workspace_root(), "crates/app/src/does_not_exist.rs");
+        let findings = check_file(&workspace_root(), "crates/ui-egui/src/does_not_exist.rs");
         assert_eq!(findings.len(), 1, "expected one finding, got {findings:?}");
         assert!(
             findings[0].line.contains("could not be read"),

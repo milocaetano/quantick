@@ -1,4 +1,4 @@
 # This branch's own fall: the defaults row moved to ui-model. Set so the ceiling meets
 # the merged total; earlier --tighten runs also counted drift other fragments had taken.
-crates/app -50
+crates/ui-egui -50
 !budget -50

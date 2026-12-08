@@ -7,7 +7,7 @@ reports it. This file is generated; a hand edit is a guard failure, not
 a correction. To change a row, change the capability and regenerate:
 
 ```sh
-cargo run -p quantick-app -- --dump-capability-inventory \
+cargo run -p quantick-ui-egui -- --dump-capability-inventory \
   > docs/control-plane/capability-inventory.md
 ```
 

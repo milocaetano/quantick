@@ -72,7 +72,7 @@
 # file, so the number follows the code rather than the other way round.
 #
 # +650 more, for the same reason and paid for in the same change. The launch
-# hooks left the constructor for `crates/app/src/app/launch_hooks.rs`, and
+# hooks left the constructor for `crates/ui-egui/src/app/launch_hooks.rs`, and
 # `declare_hooks!` had to follow them, because `hooks::OWNERS` names the file a
 # reader should open and the guard checks the two agree. So fifty rows'
 # *Declared in* went from `app.rs` to `app/launch_hooks.rs` -- thirteen bytes

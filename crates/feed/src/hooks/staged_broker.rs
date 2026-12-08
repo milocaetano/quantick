@@ -1,6 +1,6 @@
 //! The MetaTrader venue's staged fake, built for the account-route scenarios.
 //!
-//! `quantick-app`'s `scenario-harness` stages a broker route through this one
+//! `quantick-ui-egui`'s `scenario-harness` stages a broker route through this one
 //! call, so the app names the trading port and never the venue crate.
 
 use quantick_trading::BrokerConnector;

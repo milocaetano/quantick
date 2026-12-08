@@ -14,7 +14,7 @@ const NATIVE_PRESET: &str = "mini index regions";
 const CRYPTO_PRESET: &str = "Crypto default";
 
 fn shipped_config() -> AppConfig {
-    toml::from_str(include_str!("../../app/config/feeds.toml")).expect("shipped feeds parse")
+    toml::from_str(include_str!("../../ui-egui/config/feeds.toml")).expect("shipped feeds parse")
 }
 
 fn asset(feed: &str, symbol: &str) -> BubbleAsset {

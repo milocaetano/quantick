@@ -113,7 +113,7 @@ and explains the separate window grant and recovery effects.
 From the task checkout, build both executables. In PowerShell:
 
 ```powershell
-cargo build -p quantick-app -p quantick-mcp --features quantick-app/harness
+cargo build -p quantick-ui-egui -p quantick-mcp --features quantick-ui-egui/harness
 & .\target\debug\quantick-mcp.exe setup --client codex --profile observer
 ```
 

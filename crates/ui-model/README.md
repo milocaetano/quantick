@@ -11,7 +11,7 @@ model can retain its projection when the source has not changed.
 view_module = "view_module.rs", view_module::effects, Overlay, Host; }`.
 The two metadata lists apply to the model and view declarations respectively;
 empty lists ship normally, while fixtures use conditional compilation.
-This declares `src/model_module.rs` here and `app/src/surfaces/view_module.rs`
+This declares `src/model_module.rs` here and `ui-egui/src/surfaces/view_module.rs`
 in the app, creates the stored adapter, and routes its slot and effects.
 Neither crate root needs another module declaration. The model module exports
 `Model`; the view module exports a default-constructible `View` implementing
@@ -55,7 +55,7 @@ catalog-loaded model/view source (and its nested tests). Successor migrations mu
 include that explicit check in their validation evidence.
 
 The two app View fixtures are test-only catalog rows under
-`app/src/surfaces/tests/fixtures/`. Their relocation from `surfaces/fixtures/`
+`ui-egui/src/surfaces/tests/fixtures/`. Their relocation from `surfaces/fixtures/`
 corrects production classification; it is not behavioral extraction and removes
 no app-owned test. Compare final feature counts to the original pinned baseline,
 and report this classification correction separately from policy migration.

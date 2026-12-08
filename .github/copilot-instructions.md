@@ -13,11 +13,11 @@ Check every PR for:
 1. **Determinism**: engine paths gain no wall clock, randomness or
    iteration-order-dependent output (`HashMap` iteration feeding output).
    Same trades in, same bars out.
-2. **Headless below `app`**: no crate below `app` gains UI, network, async or
+2. **Headless below `ui-egui`**: no crate below `ui-egui` gains UI, network, async or
    a wall clock. `CLAUDE.md` lists the headless crates.
 3. **Rank guard**: every new dependency edge points to a lower rank in `RANK`
    (`crates/guards/src/graph.rs`). There is no reverse edge, nothing depends
-   on a leaf (`app`, `backtest`, `mcp`, `guards`), and `guards` has no
+   on a leaf (`ui-egui`, `backtest`, `mcp`, `guards`), and `guards` has no
    dependencies.
 4. **Schema contract**: files under `schemas/` stay byte-identical, unless the
    PR body declares the contract change and the diff shows its producer and

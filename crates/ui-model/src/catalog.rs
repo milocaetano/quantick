@@ -1,7 +1,7 @@
 //! One registration owns module declarations, storage, effects and frame slot.
 //! Register a surface with `models { [] [] field: Name => model_module = "model.rs",
 //! view_module = "view.rs", effect_conversion, Slot, Host; }`. Model files live beside lib.rs; view files
-//! live under app/src/surfaces. Implement View and convert typed effects into
+//! live under ui-egui/src/surfaces. Implement View and convert typed effects into
 //! the existing SurfaceResponse; its host dispatch remains authoritative.
 //! No projection is rebuilt by the adapter: the view borrows cached State.
 #[macro_export]

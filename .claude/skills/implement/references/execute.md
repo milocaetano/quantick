@@ -14,11 +14,11 @@ Past ~50 build or repair tool calls since the last commit or handoff, commit a g
    Else update by `sh tools/merge_main.sh`.
    Preserve unrelated changes.
    Run tools with its explicit working directory.
-   Note `cargo run -q -p quantick-guards -- --report` crate.lines.app and .total (production, tests excluded) at base.
+   Note `cargo run -q -p quantick-guards -- --report` crate.lines.ui-egui and .total (production, tests excluded) at base.
    Declare the tier there: `echo "$(git branch --show-current) implement" > "$(git rev-parse --absolute-git-dir)/mission-tier"`.
 2. **Build:** first find the owning module, its types, contracts and tests; reuse what the dependency graph lets you import, never mirror it, and delete what the change replaces.
    The owner's command and result types are the wire types; a DTO only where the wire must differ.
-   New state and decisions go in a headless crate outside `crates/app`, with their tests; in `crates/app` a feature adds only a field holding that state on its owner, one-line calls into it, and egui painting and input.
+   New state and decisions go in a headless crate outside `ui-egui`, with their tests; in `ui-egui` a feature adds only a field holding that state on its owner, one-line calls into it, and egui painting and input.
    When the ui-free ratchet fires, move the cause out; raise only for code touching app-only state.
    Keep APIs narrow and concrete: no enum for a bool, no struct or parser beside an existing one.
    Functions <=200 lines.

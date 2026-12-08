@@ -16,11 +16,11 @@ with the registry. To change a row, change it in its family module, or
 change the capability, and regenerate:
 
 ```sh
-cargo run -p quantick-app -- --dump-retry-matrix \
+cargo run -p quantick-ui-egui -- --dump-retry-matrix \
   > docs/control-plane/retry-matrix.md
 ```
 
-`cargo test -p quantick-app retry_matrix` compares this file with the
+`cargo test -p quantick-ui-egui retry_matrix` compares this file with the
 generator and every row with the registry; `cargo test -p quantick-guards`
 compares it with the [capability inventory](capability-inventory.md) in a
 second.
@@ -64,7 +64,7 @@ instead, and its row says which further scope its readback needs.
 or `events.read` filtered to one journal event kind — and **Field** the
 path within it, `[]` stepping into an array. **Applied when** says what the
 field shows if the call took effect. **Proven by** names the tests that
-exercise the row: transport tests under `crates/app/src/app/tests/` that
+exercise the row: transport tests under `crates/ui-egui/src/app/tests/` that
 drive it through the real local gateway, or a `control-handlers` test that
 drives its handler through a fake host.
 
@@ -106,7 +106,7 @@ enforces the row's key policy. The MCP adapter learns read-only retry
 classification from the runtime registry; unknown metadata is conservative.
 
 Real post-start deadline and post-execution socket-loss proofs live in
-`crates/app/src/app/tests/mutation_uncertainty_tests.rs`; adapter-to-wire
+`crates/ui-egui/src/app/tests/mutation_uncertainty_tests.rs`; adapter-to-wire
 key and lost-reply proofs live in `crates/mcp/tests/fake_gateway.rs`.
 
 ## Capabilities

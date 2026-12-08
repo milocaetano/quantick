@@ -2,7 +2,7 @@
 //!
 //! The size ratchet rations lines per file, so a deposit into a file that
 //! still has headroom is free. PR #306 put 216 production lines of one bar
-//! kind's series into `crates/app/src/state.rs` — the state every bar kind
+//! kind's series into `crates/ui-egui/src/state.rs` — the state every bar kind
 //! shares — and no guard fired, because `state.rs` had room. Nothing was
 //! broken; the change was simply larger in one place than anybody had a
 //! number for.
@@ -520,7 +520,7 @@ diff --git a/crates/example/src/absent.rs b/crates/example/src/absent.rs
     fn the_table_is_the_report_label_value_shape() {
         let radius = BlastRadius {
             deposits: vec![Deposit {
-                path: "crates/app/src/state.rs".to_owned(),
+                path: "crates/ui-egui/src/state.rs".to_owned(),
                 production_added: 216,
             }],
             files_touched: 80,
@@ -532,7 +532,7 @@ diff --git a/crates/example/src/absent.rs b/crates/example/src/absent.rs
         };
         assert_eq!(
             render(&radius),
-            "blast.file.crates/app/src/state.rs\t216\n\
+            "blast.file.crates/ui-egui/src/state.rs\t216\n\
              blast.files_touched\t80\n\
              blast.pre_existing_files_touched\t61\n\
              blast.insertions\t2318\n\

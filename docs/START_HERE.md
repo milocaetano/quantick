@@ -4,7 +4,7 @@ You do not need to read the process documents to send a good pull request. Skip
 `AGENTS.md`, `.claude/` and `docs/workflow/`: they exist for AI coding agents.
 
 - **Build and run.** Install [rustup](https://rustup.rs/); `rust-toolchain.toml`
-  pins the compiler. Then `cargo run --release -p quantick-app`. Without a
+  pins the compiler. Then `cargo run --release -p quantick-ui-egui`. Without a
   config it opens on the built-in feed catalog.
 - **Test one crate.** `cargo test -p quantick-engine`, or add a filter:
   `cargo test -p quantick-orderflow footprint`. Crate names are the folders in
@@ -24,5 +24,5 @@ You do not need to read the process documents to send a good pull request. Skip
   [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 The core idea in one line: a headless, deterministic engine in the lower crates
-turns trades into bars; `crates/app` is a thin desktop shell over it. If your
-change needs a window, it goes in `app`; if it needs a decision, it goes below.
+turns trades into bars; `crates/ui-egui` is a thin desktop shell over it. If your
+change needs a window, it goes in `ui-egui`; if it needs a decision, it goes below.
