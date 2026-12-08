@@ -53,7 +53,10 @@ generated list is
 - Some `app` tests still duplicate owner-crate tests. They are being moved
   down to the owner crates, and until that finishes the app test figure
   overstates what only the shell can test.
-- The 12,357 non-egui `app` lines are logic that belongs in a headless crate.
+- The 12,357 non-egui `app` lines are not all misplaced. Part of them is wiring
+  that must stay: only `app` may link the `feed` runtime, so the adapters that
+  hand a tab's feed link to the headless owners live here. The rest is logic
+  that belongs in a headless crate, and it moves when a change touches it.
 - The rule files and CI are heavy for a newcomer. [START_HERE.md](../START_HERE.md)
   says what you can ignore.
 
