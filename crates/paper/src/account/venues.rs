@@ -12,7 +12,8 @@ use quantick_engine::Trade;
 use quantick_sim::history;
 use quantick_trading::{
     Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, FillCosts, Order, OrderId,
-    OrderIntent, Position, RejectReason, TradeMode, TradingVenue, VenueEvent, VenueNotice,
+    OrderIntent, Position, RejectReason, TradeMode, TradeOrigin, TradingVenue, VenueEvent,
+    VenueNotice,
 };
 use rust_decimal::Decimal;
 
@@ -81,7 +82,10 @@ pub const RECONNECTING_BLOCK: &str = crate::route::Refusal::Reconnecting.sentenc
 pub const PARKED_ENTRY_BLOCK: &str = "orders are still open at the broker - close them, or arm the account again, before trading here";
 
 impl Venues {
-    pub(crate) fn new(sim: Box<dyn TradingVenue>) -> Self {
+    /// Orders placed on the account are the trader's own until a call says
+    /// otherwise ([`PaperAccount::set_origin`]).
+    pub(crate) fn new(mut sim: Box<dyn TradingVenue>) -> Self {
+        sim.set_origin(TradeOrigin::Trader);
         Self { sim, broker: None }
     }
 
@@ -469,6 +473,12 @@ impl PaperAccount {
     /// the host declares none); a broker route charges its own fees.
     pub fn set_fill_costs(&mut self, costs: FillCosts) {
         self.venue.sim.set_fill_costs(costs);
+    }
+
+    /// Stamp the simulator's orders placed from now on, and the positions and
+    /// round trips they open, with `origin`; a broker records none.
+    pub fn set_origin(&mut self, origin: TradeOrigin) {
+        self.venue.sim.set_origin(origin);
     }
 
     /// The in-memory ledger tail is always the simulator's. Broker rows are read

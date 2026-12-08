@@ -142,13 +142,14 @@ pub fn elide_path(path: &Path) -> String {
 ///
 /// `pnl_per_unit`, `pnl_money` and `currency` are the gross trade per contract
 /// and in money, empty where no point value is known, never a guessed zero.
-/// The last two columns are the commission paid and the points kept after it.
+/// Then the commission paid and the points kept after it, and who opened
+/// the position (the journal's `origin` cell).
 pub fn export_csv(rows: &[HistoryRow], book: &PnlBook<'_>) -> String {
     let mut text = String::from(
         "symbol,side,quantity,opened_ms,opened_utc,entry_price,closed_ms,closed_utc,\
          exit_price,pnl_points,cum_pnl_points,duration_ms,exit_reason,entry_agg_id,\
          exit_agg_id,mae_points,mfe_points,source,pnl_per_unit,pnl_money,currency,\
-         fees_points,net_points\n",
+         fees_points,net_points,origin\n",
     );
     let mut cumulative = Decimal::ZERO;
     let opt_u64 = |value: Option<u64>| value.map(|value| value.to_string()).unwrap_or_default();
@@ -166,7 +167,7 @@ pub fn export_csv(rows: &[HistoryRow], book: &PnlBook<'_>) -> String {
             &book.units(&row.symbol),
         ));
         text.push_str(&format!(
-            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
+            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
             row.symbol.replace(',', "_"),
             side,
             fmt_exact(trade.quantity),
@@ -191,6 +192,12 @@ pub fn export_csv(rows: &[HistoryRow], book: &PnlBook<'_>) -> String {
             currency,
             fmt_exact(trade.fees_points),
             fmt_exact(trade.net_points()),
+            // Empty when the row never recorded one: unknown, not the trader.
+            trade
+                .origin
+                .as_ref()
+                .map(history::write_origin)
+                .unwrap_or_default(),
         ));
     }
     text

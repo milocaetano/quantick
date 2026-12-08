@@ -887,6 +887,7 @@ fn the_entry_label_discloses_close_add_and_reverse() {
         high_price: Decimal::from(100),
         stop_loss: None,
         take_profit: None,
+        origin: None,
     };
     assert_eq!(entry_label(Side::Sell, None, Some(&long)), "SELL");
     assert_eq!(entry_label(Side::Buy, Some(Decimal::ONE), None), "BUY 1");
