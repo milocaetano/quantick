@@ -6,6 +6,7 @@ use quantick_control::wire::ActorContext;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::lend::WorkspaceLender;
 use crate::scratch::ScratchDir;
 use crate::test_support::{FakeAccess, FakeWindow};
 
