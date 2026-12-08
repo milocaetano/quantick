@@ -40,7 +40,6 @@ mod pointer_hit;
 mod primary_button;
 mod quick_range;
 mod series;
-pub(crate) mod strategies;
 
 /// Every sub-struct of a pane is `Pane*`, without exception: prefixing only
 /// where the bare noun clashes is how one ends up beside a `PaneFrame`.

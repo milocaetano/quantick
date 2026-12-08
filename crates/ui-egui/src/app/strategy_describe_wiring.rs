@@ -8,6 +8,7 @@ use quantick_control_handlers::strategy_describe::{Command, DescribeOwner, Statu
 use quantick_session::{
     script_draft, script_strategies::ScriptPlacement, strategies::TabStrategies,
 };
+use quantick_ui_model::pane_strategies::drawing_region;
 use quantick_ui_model::strategy_describe::{
     ChartFacts, Context, Effects, HistoricalClose, Intent, MAX_BARS, Status,
     conversation::{self, Chart, Provider as _},
@@ -46,7 +47,7 @@ fn history(
     script_draft::read_history(&series, first_slot, MAX_BARS, |slot| {
         placement
             .drawing()
-            .and_then(|id| crate::pane::strategies::drawing_region(&pane.drawings, id, slot))
+            .and_then(|id| drawing_region(&pane.drawings, id, slot))
     })
 }
 
