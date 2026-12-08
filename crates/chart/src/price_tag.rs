@@ -62,6 +62,36 @@ pub fn claimed(at: f32, label: f32, chip: f32, claims: impl IntoIterator<Item = 
         .any(|claim| (claim - at).abs() < clearance)
 }
 
+/// How a price is written on the price axis, wherever it is written.
+///
+/// One owner for every mark that shares this gutter — the round-number
+/// labels, the last-price chip, the crosshair's tag, the compass's, and the
+/// level a drawing declares. Five spellings of one price an inch apart is how
+/// a gutter starts disagreeing with itself, and it is also why the precision
+/// is a single edit away: this is two decimals because every instrument the
+/// app has shipped against quotes in halves or cents, and an instrument finer
+/// than that needs this function changed rather than five call sites found.
+#[must_use]
+pub fn price_text(price: f64) -> String {
+    format!("{price:.2}")
+}
+
+/// The pointer's time chip on the time strip: where it is centred and how
+/// wide its text is, as the host laid it out this frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TimeChip {
+    pub centre: f32,
+    pub width: f32,
+}
+
+/// Whether a strip label `label` wide centred at `at` would share pixels with
+/// the pointer's chip, when there is one. The one width both the day
+/// separator and the time labels stand aside for: the chip's real text.
+#[must_use]
+pub fn time_claimed(chip: Option<TimeChip>, at: f32, label: f32) -> bool {
+    chip.is_some_and(|chip| claimed(at, label, chip.width, [chip.centre]))
+}
+
 /// The rows a price tag at `y` takes on the axis, as label-sized claims: its
 /// price, and `second_line` below it the line it carries, if any — which
 /// covers the chip's grown bottom, since a label stands aside within a label.

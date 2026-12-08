@@ -61,14 +61,9 @@ fn read_layer(app: &mut QuantickApp, observer: &mut LocalClient, id: &str) -> Va
 fn the_native_tape_is_switched_by_the_layer_call_and_read_back_as_built() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(4);
-    let directory = gateway_test_directory("native-tape-switch");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "native-tape-switch");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut cockpit = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut cockpit = cockpit_client(&directory);
     let requested = |app: &QuantickApp| {
         let flow = app.active_tab().flow_pane.orderflow.as_ref();
         flow.expect("the flow pane has an engine")
@@ -431,14 +426,9 @@ fn assert_regional_circles(
 fn the_bubbles_switch_publishes_regional_flow_independently_of_tape_visibility() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
-    let directory = gateway_test_directory("native-tape-candle-bubbles");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "native-tape-candle-bubbles");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut cockpit = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut cockpit = cockpit_client(&directory);
     native_split(&mut app);
     // Initialize the camera before fitting this test's complete retained history.
     settled_frame(&mut app, &ctx);

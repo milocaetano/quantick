@@ -16,7 +16,7 @@ use quantick_control_host::authority::spec_descriptor;
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_stores::candle_presets::PresetError;
 use quantick_stores::candle_settings::CandleSettings;
@@ -227,26 +227,12 @@ pub trait ChartStyleOwner {
     ) -> Result<bool, ControlError>;
 }
 
-/// The window lends its [`ChartStyleOwner`] for one call.
-pub trait ChartStyleHost {
-    fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_>;
-}
-
-/// Every window that lends its calls lends the chart look's owner.
-impl<H: WorkspaceLender + ?Sized> ChartStyleHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn ChartStyleOwner + 'a>>,
-{
-    fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_> {
-        self.calls().into()
+lent_host! {
+    /// The window lends its [`ChartStyleOwner`] for one call.
+    pub trait ChartStyleHost {
+        fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_>;
     }
-}
-
-/// Lent calls that are themselves the owner convert as they are.
-impl<'a, T: ChartStyleOwner + 'a> From<T> for Box<dyn ChartStyleOwner + 'a> {
-    fn from(owner: T) -> Self {
-        Box::new(owner)
-    }
+    impl From;
 }
 
 /// The refusal a [`ChartStyleOwner`] call gets when its address names

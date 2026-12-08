@@ -1,6 +1,6 @@
 //! Appearance decisions and errors over a headless store port.
 use crate::call::{answer, parse};
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use crate::tabs::OpenTabs;
 use crate::wire::appearance::{
     APPEARANCE, AppearanceSnapshot, ApplyInput, ApplyResult, MODULE_ID, SCOPE_ID,
@@ -30,26 +30,12 @@ pub trait AppearanceRead {
     fn appearance_store(&self) -> &AppearanceStore;
 }
 
-/// The door to the window's [`AppearancePort`].
-pub trait AppearanceHost {
-    fn appearance(&mut self) -> Box<dyn AppearancePort + '_>;
-}
-
-/// Every window that lends its calls lends the appearance owner.
-impl<H: WorkspaceLender + ?Sized> AppearanceHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn AppearancePort + 'a>>,
-{
-    fn appearance(&mut self) -> Box<dyn AppearancePort + '_> {
-        self.calls().into()
+lent_host! {
+    /// The door to the window's [`AppearancePort`].
+    pub trait AppearanceHost {
+        fn appearance(&mut self) -> Box<dyn AppearancePort + '_>;
     }
-}
-
-/// Lent calls that are themselves the owner convert as they are.
-impl<'a, T: AppearancePort + 'a> From<T> for Box<dyn AppearancePort + 'a> {
-    fn from(owner: T) -> Self {
-        Box::new(owner)
-    }
+    impl From;
 }
 
 pub fn register_actions<H: AppearanceHost + ?Sized, A>(

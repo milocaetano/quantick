@@ -211,6 +211,24 @@ fn a_standing_choice_never_switches_autosave_back_on() {
     let folder = DeskWrite::ReplayFolder(Some("D:/tape".to_owned()));
     let _ = files.commit(folder, &on_screen());
     assert_eq!(on_disk(&files).replay_folder.as_deref(), Some("D:/tape"));
+
+    // A star is written with autosave off, drags nothing along, and is not
+    // a saved layout: Reset stays "Nothing saved yet".
+    let (_dir, mut files) = desk("desk-star");
+    let live = StillDesk {
+        stars: vec!["ray".to_owned()],
+        ..on_screen()
+    };
+    assert!(files.commit(DeskWrite::Favorites, &live).written);
+    let file = on_disk(&files);
+    assert_eq!(
+        file.favorite_tools,
+        ["ray"],
+        "the star survives autosave off"
+    );
+    assert!(!file.save_on_exit, "autosave stays off");
+    assert!(file.tabs.is_empty(), "a star is not a desk");
+    assert!(!files.session().saved(), "a star is not a saved layout");
 }
 
 /// A file this build cannot read is left byte for byte, and the note says so.

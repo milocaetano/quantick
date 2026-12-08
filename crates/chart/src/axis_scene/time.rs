@@ -1,0 +1,152 @@
+//! The time axes: the candles' strip with its rule and labels, and the tape's
+//! own axis under the live lane.
+use super::{axis_ink, axis_rule, label_size, segment, text};
+use crate::candle_pixels::crisp_or_point as crisp;
+use crate::constants::TIME_LABEL_FONT_PX;
+use crate::flow_geometry::FlowRect;
+use crate::indicator_scene::SceneLayer;
+use crate::price_tag::{TimeChip, time_claimed};
+use crate::style::ChartStyle;
+use crate::time_marks::{
+    TimeMark,
+    lane_axis::{LaneAxisLayout, TAPE_CLOCK_FORMAT},
+};
+use quantick_appearance::scene::{Align, Ink, ScenePrim, TextMeasure};
+use quantick_appearance::{FontRole, ResolvedTheme, Token};
+use quantick_engine::civil::TzOffset;
+use quantick_orderflow::TapeAge;
+use quantick_orderflow::projection::TapeHorizontalGeometry;
+
+/// Type size of the axis under the tape.
+pub const LANE_AXIS_FONT_PX: f32 = 10.0;
+
+/// Breathing room between the tape's two axis labels, and between the warning
+/// and the strip's own right edge.
+pub const LANE_AXIS_GAP_PX: f32 = 8.0;
+
+/// The reference size the time strip's labels are written and measured at.
+#[must_use]
+pub fn time_label_size(theme: &ResolvedTheme) -> f32 {
+    label_size(theme, TIME_LABEL_FONT_PX, theme.chart_axes.time_label_size)
+}
+
+/// The candles' time strip this frame.
+#[derive(Debug, Clone, Copy)]
+pub struct TimeStrip<'a> {
+    pub strip: FlowRect,
+    /// The labels, as `time_marks::strip_marks` laid them out.
+    pub marks: &'a [TimeMark],
+    /// The pointer's chip, which a label stands aside for.
+    pub chip: Option<TimeChip>,
+    pub style: &'a ChartStyle,
+    pub pixels_per_point: f32,
+}
+
+/// The strip's top rule and its labels, centred on their marks; a label
+/// that would share pixels with the pointer's chip is left out.
+pub fn time_strip(
+    strip: &TimeStrip<'_>,
+    theme: &ResolvedTheme,
+    measure: &dyn TextMeasure,
+) -> Vec<ScenePrim> {
+    let area = strip.strip;
+    let rule = axis_rule(theme, strip.style, Token::TimeAxisRule);
+    let (rule_y, width) = crisp(!theme.dark, area.top, strip.pixels_per_point);
+    let mut prims = vec![segment(
+        [area.left, rule_y],
+        [area.right, rule_y],
+        width,
+        rule,
+    )];
+    let ink = axis_ink(theme);
+    let size = time_label_size(theme);
+    let y = (area.top + area.bottom) / 2.0;
+    for mark in strip.marks {
+        let label = measure.measure(&mark.text, FontRole::ChartAxis, size)[0];
+        if time_claimed(strip.chip, mark.x, label) {
+            continue;
+        }
+        prims.push(text(
+            [mark.x, y],
+            mark.text.clone(),
+            ink,
+            Align::Centre,
+            size,
+        ));
+    }
+    prims
+}
+
+/// The tape's axis under the live lane this frame.
+#[derive(Debug, Clone, Copy)]
+pub struct LaneAxis {
+    pub strip: FlowRect,
+    pub window_ms: i64,
+    pub tape_age: Option<TapeAge>,
+    /// The live edge's instant, the zone and the tape's geometry, when the
+    /// tape is the whole pane and its axis labels the tape's own clock.
+    pub clock: Option<(i64, TzOffset, TapeHorizontalGeometry)>,
+}
+
+/// The lane's axis: the window caption centred on the strip, the tape's
+/// clock where it has room, and the lag warning pinned to the right end.
+///
+/// Clipped to the strip, because both captions are sized from the text
+/// rather than from the room: the tape's axis may run out of room; it may
+/// not spill into the pane beside it.
+pub fn lane_axis(lane: &LaneAxis, theme: &ResolvedTheme, measure: &dyn TextMeasure) -> SceneLayer {
+    let strip = lane.strip;
+    let font = |text: &str, size| measure.measure(text, FontRole::ChartAxis, size);
+    // The warning is its own text, pinned to the right end of the strip, and
+    // the window keeps the centre it has always had: one label growing a
+    // suffix would re-centre itself every time a quiet stretch started and
+    // ended.
+    let warning = quantick_orderflow::lane_lag_label(lane.window_ms, lane.tape_age)
+        .map(|lag| (font(&lag, LANE_AXIS_FONT_PX), lag));
+    let window = format!(
+        "tape · {}",
+        quantick_orderflow::format_window_ms(lane.window_ms)
+    );
+    let window_size = font(&window, LANE_AXIS_FONT_PX);
+    let layout = LaneAxisLayout::resolve(
+        (strip.left, strip.right),
+        window_size[0],
+        warning.as_ref().map(|(size, _)| size[0]),
+        LANE_AXIS_GAP_PX,
+    );
+    let centre_y = (strip.top + strip.bottom) / 2.0;
+    let at = |x: f32, size: [f32; 2]| [x, centre_y - size[1] / 2.0];
+    let ink = axis_ink(theme);
+    let mut prims = Vec::new();
+    if let Some(x) = layout.window_x {
+        let corner = at(x, window_size);
+        prims.push(text(corner, window, ink, Align::TopLeft, LANE_AXIS_FONT_PX));
+    }
+    if let Some((end_ms, tz, geometry)) = lane.clock {
+        let label_w = font(TAPE_CLOCK_FORMAT.sample(), TIME_LABEL_FONT_PX)[0];
+        for (x, label) in layout.tape_clock_marks(end_ms, lane.window_ms, tz, geometry, label_w) {
+            prims.push(text(
+                [x, centre_y],
+                label,
+                ink,
+                Align::Centre,
+                TIME_LABEL_FONT_PX,
+            ));
+        }
+    }
+    if let (Some((size, lag)), Some(x)) = (warning, layout.warning_x) {
+        let warn = Ink::from(Token::Warn);
+        prims.push(text(
+            at(x, size),
+            lag,
+            warn,
+            Align::TopLeft,
+            LANE_AXIS_FONT_PX,
+        ));
+    }
+    SceneLayer {
+        clip: Some(strip),
+        axes: true,
+        prims,
+    }
+}
