@@ -454,11 +454,11 @@ fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measure
             Some("on feed b: an agent may not lower what a point of WINZ25 is worth below 0.5 BRL"),
         ),
         (
-            "a first declaration under feed b's catalog minimum",
+            "a first declaration from a feed with a looser catalog minimum",
             Some("a"),
             None,
             [Some("0.5"), Some("1"), Some("BRL")],
-            Some("on feed b: an agent may not relax WINZ25's size limits - only the trader can"),
+            None,
         ),
         (
             "a first declaration no feed's catalog is above",
@@ -468,11 +468,11 @@ fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measure
             None,
         ),
         (
-            "a clear onto catalog money no lower on any feed",
+            "a clear onto this feed's looser catalog minimum",
             Some("a"),
             Some("0.2"),
             [None, None, None],
-            None,
+            Some("an agent may not relax WINZ25's size limits - only the trader can"),
         ),
         (
             "a clear onto this feed's cheaper catalog money",
@@ -521,6 +521,22 @@ fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measure
             }
         }
     }
+    // A clear onto catalog money with no maximum lifts the trader's cap.
+    let mut capped_account = catalog_account("a");
+    declare(
+        &mut capped_account,
+        None,
+        [Some("0.2"), Some("1"), Some("BRL")],
+    )
+    .expect("declared");
+    let mut capped = capped_account.instrument_money().clone();
+    capped.get_mut("WINZ25").expect("declared").max_size = Some(dec("10"));
+    capped_account.set_instrument_money(capped);
+    let clear = (capped_account.money_edit(None, None, None, None)).expect("a valid clear");
+    assert_eq!(
+        capped_account.apply_money_edit(clear, Actor::Agent),
+        Err("an agent may not relax WINZ25's size limits - only the trader can".to_owned())
+    );
     // A first declaration gives the risk something to measure: it tightens.
     let mut account = account("WINZ25");
     let edit = (account.money_edit(None, Some("0.2"), Some("1"), Some("BRL")))
@@ -531,8 +547,8 @@ fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measure
 }
 
 #[test]
-fn a_first_declaration_keeps_the_catalog_minimum_size() {
-    let mut account = catalog_account("b");
+fn a_first_declaration_keeps_the_strictest_catalog_minimum_of_any_feed() {
+    let mut account = catalog_account("a");
     let edit = (account.money_edit(None, Some("0.5"), Some("1"), Some("BRL")))
         .expect("a valid declaration");
     account
@@ -542,6 +558,6 @@ fn a_first_declaration_keeps_the_catalog_minimum_size() {
     assert_eq!(
         (money.min_size, money.max_size),
         (dec("5"), None),
-        "the catalog's minimum stands, not the size step"
+        "feed b's catalog minimum stands, not feed a's nor the size step"
     );
 }

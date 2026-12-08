@@ -7,7 +7,7 @@
 //! ([`RiskEdit::loosening`]), nor shrink the risk an entry measures
 //! ([`MoneyEdit::loosening`]); the trader's own edit is never judged.
 
-use quantick_trading::{Currency, InstrumentMoney, MoneySource};
+use quantick_trading::{Currency, InstrumentMoney};
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
@@ -254,17 +254,23 @@ impl PaperAccount {
             return Err("point_value and size_step must both be above zero".to_owned());
         }
         let currency = currency(code)?;
-        // The limits the symbol is read with now - declared, else the
-        // catalog's - are the trader's; a declaration never drops them.
-        let existing = self.pnl_book().money(&symbol);
-        let money = InstrumentMoney {
-            point_value,
-            size_step,
-            min_size: existing.map_or(size_step, |money| money.min_size),
-            max_size: existing.and_then(|money| money.max_size),
-            currency,
-            source: MoneySource::Declared,
-        };
+        // A declaration reaches every feed's tab, so it keeps the strictest
+        // limits any of them reads the symbol with now: declared, else that
+        // feed's catalog entry.
+        let mut strictest: Option<InstrumentMoney> = None;
+        for money in every_feed(&self.pnl_book()).filter_map(|book| book.money(&symbol)) {
+            let limits = strictest.get_or_insert_with(|| money.clone());
+            limits.min_size = limits.min_size.max(money.min_size);
+            limits.max_size = match (limits.max_size, money.max_size) {
+                (Some(kept), Some(other)) => Some(kept.min(other)),
+                (kept, other) => kept.or(other),
+            };
+        }
+        let money = InstrumentMoney::declared(
+            (currency.code(), point_value, size_step),
+            strictest.as_ref(),
+        )
+        .ok_or_else(|| "currency must not be blank".to_owned())?;
         Ok(MoneyEdit {
             symbol,
             money: Some(money),
@@ -275,8 +281,9 @@ impl PaperAccount {
     ///
     /// # Errors
     ///
-    /// An agent's declaration that shrinks the risk an entry measures
-    /// ([`MoneyEdit::loosening`]); nothing changed.
+    /// An agent's declaration that shrinks the risk an entry measures or
+    /// relaxes its size limits on any feed ([`MoneyEdit::loosening`]);
+    /// nothing changed.
     pub fn apply_money_edit(&mut self, edit: MoneyEdit, actor: Actor) -> Result<(), String> {
         if actor == Actor::Agent
             && let Some(refusal) = edit.loosening(&self.pnl_book())
@@ -311,23 +318,21 @@ impl MoneyEdit {
     /// the risk lock lets every entry by), or a lower point value - or
     /// relaxes its size limits: a lower minimum, a higher or no maximum.
     /// A refusal earned on another feed than `book`'s names it. `None`
-    /// while it raises or keeps what an entry measures on every feed, or
-    /// gives a symbol that had none its first money.
+    /// while it raises or keeps what an entry measures on every feed; a
+    /// feed where the symbol had no money takes any as a first.
     #[must_use]
     pub fn loosening(&self, book: &PnlBook<'_>) -> Option<String> {
         // The declared book reaches every tab, open now or later, so the
         // edit is judged on each feed the catalog prices apart; the
         // caller's own feed first, so its refusal is the one read.
-        std::iter::once(book.feed)
-            .chain(book.catalog.feeds())
-            .find_map(|feed| {
-                let refusal = self.loosening_on(&PnlBook { feed, ..*book })?;
-                Some(match feed {
-                    _ if feed == book.feed => refusal,
-                    "" => format!("on a feed no catalog entry names: {refusal}"),
-                    _ => format!("on feed {feed}: {refusal}"),
-                })
+        every_feed(book).find_map(|on| {
+            let refusal = self.loosening_on(&on)?;
+            Some(match on.feed {
+                feed if feed == book.feed => refusal,
+                "" => format!("on a feed no catalog entry names: {refusal}"),
+                feed => format!("on feed {feed}: {refusal}"),
             })
+        })
     }
 
     /// [`Self::loosening`] on the one feed `book` reads.
@@ -358,6 +363,17 @@ impl MoneyEdit {
         (now.min_size < was.min_size || max_relaxed)
             .then(|| format!("an agent may not relax {symbol}'s size limits - only the trader can"))
     }
+}
+
+/// `book` read on its own feed first, then on each other feed its catalog
+/// prices apart (`""` stands for any feed no entry names).
+fn every_feed<'a>(book: &PnlBook<'a>) -> impl Iterator<Item = PnlBook<'a>> {
+    let others = book
+        .catalog
+        .feeds()
+        .into_iter()
+        .filter(|feed| *feed != book.feed);
+    std::iter::once(*book).chain(others.map(|feed| PnlBook { feed, ..*book }))
 }
 
 #[cfg(test)]
