@@ -112,6 +112,11 @@ pub struct SeriesStatus {
     /// Whether the last answer was cut short (a failed or throttled fetch):
     /// what is held is real, more is asked for after a backoff.
     pub last_reply_short: bool,
+    /// Candles the venue sent out of order, as the fold to the pane's
+    /// interval counts them (`candles::fold_counting_late`): each joined the
+    /// forming bar without moving its close. Labelled, never reordered; zero
+    /// for a series read unfolded.
+    pub late_candles: u64,
 }
 
 /// What a closing reply did to a series.
@@ -294,6 +299,7 @@ impl CandleSeries {
             candles_held: self.bars.len(),
             oldest_open_ms: self.oldest_ms(),
             last_reply_short: self.short_replies > 0,
+            late_candles: 0,
         }
     }
 }

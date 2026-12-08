@@ -175,6 +175,12 @@ pub struct VenueCandleStatus {
     /// the candles held are real, and more are asked for after a backoff.
     #[serde(default)]
     pub last_reply_short: bool,
+    /// Candles the venue sent out of order, counted as they fold to the
+    /// pane's interval: each joined the forming bar without moving its close,
+    /// as `late_prints` counts prints. Labelled, never reordered; zero for
+    /// candles read unfolded. Optional on the wire, as `late_prints` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub late_candles: Option<WireU64>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
