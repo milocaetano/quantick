@@ -50,6 +50,8 @@ pub enum Align {
     TopRight,
     /// The bottom-right corner.
     BottomRight,
+    /// The bottom-left corner.
+    BottomLeft,
     /// Centred across the anchor, whose y is the text's top.
     TopCentre,
     /// Centred across the anchor, whose y is the text's bottom.
