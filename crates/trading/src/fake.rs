@@ -89,6 +89,7 @@ impl FakeVenue {
             role: OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: None,
         }
     }
 
@@ -156,6 +157,7 @@ impl FakeVenue {
             high_price: price,
             stop_loss: None,
             take_profit: None,
+            origin: None,
         }
     }
 
@@ -184,6 +186,7 @@ impl FakeVenue {
             mae_points: Some(adverse.saturating_mul(quantity)),
             mfe_points: Some(favorable.saturating_mul(quantity)),
             fees_points: Decimal::ZERO,
+            origin: None,
         };
         self.closed.push(trade.clone());
         events.push(VenueEvent::Closed {

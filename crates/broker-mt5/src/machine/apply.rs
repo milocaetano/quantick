@@ -335,6 +335,7 @@ impl BrokerCore {
             high_price: previous.as_ref().map_or(avg_price, |open| open.high_price),
             stop_loss: line.sl.as_deref().and_then(wire::decimal),
             take_profit: line.tp.as_deref().and_then(wire::decimal),
+            origin: None,
         };
         position.observe(avg_price);
         if self.stops_pending
@@ -595,6 +596,7 @@ impl BrokerCore {
             high_price: price,
             stop_loss: None,
             take_profit: None,
+            origin: None,
         }
     }
 
@@ -624,6 +626,7 @@ impl BrokerCore {
             mae_points: Some(adverse.saturating_mul(quantity)),
             mfe_points: Some(favorable.saturating_mul(quantity)),
             fees_points: Decimal::ZERO,
+            origin: None,
         };
         self.ledger.realized = self.ledger.realized.saturating_add(pnl);
         self.ledger.closed.push(trade.clone());
@@ -662,5 +665,6 @@ fn broker_order(
         role: OrderRole::Entry,
         oco: None,
         reduce_only: false,
+        origin: None,
     }
 }
