@@ -1,0 +1,15 @@
+# Trades for the out-of-order time-bar golden test, interval = 1000 ms.
+# Trade 3 (2000) lands in the forming bucket [2000,3000) but is stamped before
+# trade 2 opened it (issue #1355). Trade 6 ties the close stamp of trade 5 and
+# arrives later, so it closes. Trade 7 (3300) lands in [3000,4000) stamped
+# before the forming bar's close (3500). Trades 3 and 7 are out of order: they
+# fold their volume and extremes but never move the close or its stamp back.
+agg_id,timestamp_ms,price,quantity,side
+1,1000,100.0,1.0,buy
+2,2100,101.0,1.0,buy
+3,2000,99.0,1.0,sell
+4,3100,104.0,1.0,buy
+5,3500,105.0,1.0,buy
+6,3500,103.0,1.0,sell
+7,3300,106.0,1.0,sell
+8,4100,107.0,1.0,buy
