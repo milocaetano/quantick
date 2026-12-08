@@ -95,12 +95,22 @@ pub const ROWS: &[UiBehaviour] = &[
         id: "trade.lock.rules.edit",
         title: "Choose the trading lock's rules, from the next session",
         reach: "window menu, Panels; the day card's button; the price axis menu's day-lock \
-                section; the Discipline window's Save",
+                section; the Discipline window's Save; the unreadable rules banner's Open                 lock settings",
         keys: &[
             (Source::ToolbarAction, "OpenDiscipline"),
             (Source::MenuEntry, "Discipline rules…"),
         ],
         mapping: capability!("trade.lock.set"),
+    },
+    UiBehaviour {
+        id: "trade.lock.rules.restore",
+        title: "Put back the trading lock's last rules while its rules file does not read",
+        reach: "the banner that stands while the rules file does not read: Restore last rules",
+        keys: &[(
+            Source::Authored,
+            "the unreadable rules banner's Restore last rules",
+        )],
+        mapping: capability!("trade.lock.restore_last_good"),
     },
     UiBehaviour {
         id: "trade.market.buy",

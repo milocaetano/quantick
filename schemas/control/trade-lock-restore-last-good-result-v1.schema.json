@@ -1,0 +1,439 @@
+{
+  "$defs": {
+    "EditTakesEffect": {
+      "description": "When an edit of the rules takes effect.",
+      "oneOf": [
+        {
+          "const": "today",
+          "description": "On `session_date` itself: nothing happened today yet (no close, no\nfired auto-flatten, no losing run) and no position is held, or no\nday was told yet.",
+          "type": "string"
+        },
+        {
+          "const": "next_session",
+          "description": "At the next session date: today already has activity or a position\nis held. A set answers it too for its own rules while they wait as\nan agent's loosening.",
+          "type": "string"
+        }
+      ]
+    },
+    "FlattenRule": {
+      "additionalProperties": false,
+      "description": "Flatten the route once the day's loss, open positions included, passes\nthe daily limit by `overshoot_points`, then keep it locked for the date.\nActs only while the daily loss limit is on; in warn mode it only says so.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "overshoot_points": {
+          "default": "100",
+          "description": "Past the daily limit, in points times contracts. Also the slack an\nentry's stop may take beyond what is left of the limit.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Flattened": {
+      "additionalProperties": false,
+      "description": "When the auto-flatten fired and the loss it fired at.",
+      "properties": {
+        "at_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "loss_points": {
+          "description": "The day's loss, open positions included, as the limit's basis counts it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at_ms",
+        "loss_points"
+      ],
+      "type": "object"
+    },
+    "LockMode": {
+      "description": "What a breach does to the order.",
+      "oneOf": [
+        {
+          "const": "refuse",
+          "description": "The order is refused whole, with the rule and the number.",
+          "type": "string"
+        },
+        {
+          "const": "warn",
+          "description": "The order goes; the breach is said beside its acknowledgement.",
+          "type": "string"
+        }
+      ]
+    },
+    "LockRule": {
+      "description": "Which rule a refusal or a warning stands on.",
+      "oneOf": [
+        {
+          "enum": [
+            "max_size",
+            "daily_loss",
+            "pause",
+            "stop"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "stop_budget",
+          "description": "An entry's stop would lose more than is left of the day's limit.",
+          "type": "string"
+        },
+        {
+          "const": "auto_flatten",
+          "description": "The day passed its limit by the overshoot and was flattened.",
+          "type": "string"
+        }
+      ]
+    },
+    "LockRules": {
+      "additionalProperties": false,
+      "description": "The trader's rules. Every rule ships off; the values are where a rule\nstarts when the trader switches it on.",
+      "properties": {
+        "auto_flatten": {
+          "$ref": "#/$defs/FlattenRule",
+          "default": {
+            "enabled": true,
+            "overshoot_points": "100"
+          }
+        },
+        "daily_loss": {
+          "$ref": "#/$defs/LossRule",
+          "default": {
+            "basis": "net",
+            "contract_margin_points": "250",
+            "enabled": false,
+            "final_contract_points": "100",
+            "limit_points": "1000"
+          }
+        },
+        "max_size": {
+          "$ref": "#/$defs/SizeRule",
+          "default": {
+            "contracts": "2",
+            "enabled": false
+          }
+        },
+        "mode": {
+          "$ref": "#/$defs/LockMode",
+          "default": "refuse"
+        },
+        "pause": {
+          "$ref": "#/$defs/PauseRule",
+          "default": {
+            "after_losses": 2,
+            "enabled": false,
+            "minutes": 10
+          }
+        },
+        "stop": {
+          "$ref": "#/$defs/StopRule",
+          "default": {
+            "enabled": false,
+            "max_points_per_contract": "500"
+          }
+        }
+      },
+      "type": "object"
+    },
+    "LockRulesState": {
+      "description": "Whether the trader's rules file read.",
+      "oneOf": [
+        {
+          "description": "The rules are the file's, or all off when there is no file.",
+          "properties": {
+            "state": {
+              "const": "read",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The file is there but does not read: every rule is off and no order\nis blocked until the trader restores the last rules that read\n(`trade.lock.restore_last_good`) or saves new ones.",
+          "properties": {
+            "last_good": {
+              "description": "A copy of the last rules that read is kept to restore.",
+              "type": "boolean"
+            },
+            "path": {
+              "description": "The rules file.",
+              "type": "string"
+            },
+            "reason": {
+              "description": "Why it does not read, on one line.",
+              "type": "string"
+            },
+            "state": {
+              "const": "unreadable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "path",
+            "reason",
+            "last_good"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "LossBasis": {
+      "description": "How the daily loss is counted against its limit.",
+      "oneOf": [
+        {
+          "const": "net",
+          "description": "The day's result: losses net of gains.",
+          "type": "string"
+        },
+        {
+          "const": "gross",
+          "description": "The sum of the day's losing closes; a gain buys nothing back.",
+          "type": "string"
+        },
+        {
+          "const": "peak",
+          "description": "The fall from the day's best result (zero before any gain).",
+          "type": "string"
+        }
+      ]
+    },
+    "LossRule": {
+      "additionalProperties": false,
+      "description": "How much the day may lose before entries stop until the next session date.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/LossBasis",
+          "default": "net"
+        },
+        "contract_margin_points": {
+          "default": "250",
+          "description": "What is left of the limit that each contract of an entry needs: the\nsize allowed is what is left over this, rounded down.",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "final_contract_points": {
+          "default": "100",
+          "description": "While less than one contract's margin is left, one last contract is\nstill allowed as long as at least this is left.",
+          "type": "string"
+        },
+        "limit_points": {
+          "default": "1000",
+          "description": "Points times contracts, the unit of the journal's `pnl_points`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "PauseRule": {
+      "additionalProperties": false,
+      "description": "No entries for a while after a run of losing closes.",
+      "properties": {
+        "after_losses": {
+          "default": 2,
+          "description": "Losing positions in a row that start the pause.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "minutes": {
+          "default": 10,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "RouteLockView": {
+      "description": "One route's day.",
+      "properties": {
+        "auto_flatten_at_points": {
+          "description": "The day's loss, open positions included, at which the auto-flatten\nfires; `None` while it cannot fire.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "auto_flattened": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Flattened"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The auto-flatten, once it fired this session date."
+        },
+        "budget_left_points": {
+          "description": "What is left before the daily limit, open positions included; `None`\nwhile that rule is off.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "locked": {
+          "description": "Whether a rule stands against every entry now: refused in `refuse`\nmode, warned in `warn` mode.",
+          "type": "boolean"
+        },
+        "losing_streak": {
+          "description": "Losing closes in a row, as the pause rule counts them.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "loss_points": {
+          "description": "The loss the daily limit counts, by its basis, open positions\nincluded.",
+          "type": "string"
+        },
+        "open_points": {
+          "description": "The open positions' result on the route now, as their accounts told\nit; `0` while flat.",
+          "type": "string"
+        },
+        "pause_left_ms": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "result_points": {
+          "description": "Today's result in points times contracts, as the journal counts it.",
+          "type": "string"
+        },
+        "route": {
+          "description": "`sim`, `demo` or `real`.",
+          "type": "string"
+        },
+        "rule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LockRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rule that stands, while one does: the day loss limit outranks a\npause running beside it."
+        },
+        "size_allowed_now": {
+          "description": "The cap on the position an entry may leave (open, working and in\nflight included), by the max size and what is left of the day's\nlimit: `0` while entries stop, `None` while no size rule stands and\nnothing stops them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "route",
+        "result_points",
+        "open_points",
+        "loss_points",
+        "locked",
+        "losing_streak"
+      ],
+      "type": "object"
+    },
+    "SizeRule": {
+      "additionalProperties": false,
+      "description": "The largest position an entry may leave open.",
+      "properties": {
+        "contracts": {
+          "default": "2",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "StopRule": {
+      "additionalProperties": false,
+      "description": "Every entry carries a stop no further than this from its price.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "max_points_per_contract": {
+          "default": "500",
+          "description": "Price points between the entry and its stop: the loss per contract.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The rules in force, what they make of each route's day, and the rules\nthe next session date starts with when the trader changed them.",
+  "properties": {
+    "edit_takes_effect": {
+      "$ref": "#/$defs/EditTakesEffect",
+      "description": "When an edit made now takes effect. A read names it for an edit\nthat is not an agent's loosening (which waits for the next session\ndate, or before any date is told is refused); a set's answer names\nit for that set's own rules."
+    },
+    "next_rules": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LockRules"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The rules wanted, when they differ from today's: they take effect at\nthe next session date, never today."
+    },
+    "routes": {
+      "description": "SIM, DEMO and REAL, in that order.",
+      "items": {
+        "$ref": "#/$defs/RouteLockView"
+      },
+      "type": "array"
+    },
+    "rules": {
+      "$ref": "#/$defs/LockRules",
+      "description": "The rules judging today's entries, mode included."
+    },
+    "rules_file": {
+      "$ref": "#/$defs/LockRulesState",
+      "description": "Whether the trader's rules file read. While it is `unreadable`\nevery rule is off and nothing is blocked: the reason, and whether\nthe last rules that read can be restored."
+    },
+    "session_date": {
+      "description": "`YYYY-MM-DD`; `None` until the host first told the date.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "rules",
+    "edit_takes_effect",
+    "routes",
+    "rules_file"
+  ],
+  "title": "LockReport",
+  "type": "object"
+}

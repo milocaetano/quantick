@@ -80,9 +80,7 @@ fn snapshot<P: TabsPort + ?Sized>(app: &P, now_ms: Option<i64>) -> FeedSnapshot 
                         .with_rolled_from(tab.link.rolled.as_ref().map(|r| r.from.as_str())),
                     capabilities: FeedCapabilitiesSnapshot::from(capabilities),
                     provenance: market_data_provenance(tab, config),
-                    history_trade_count: WireU64::new(
-                        u64::try_from(tab.core.history_trades).unwrap_or(u64::MAX),
-                    ),
+                    history_trade_count: WireU64::count(tab.core.history_trades),
                     history_reach_running: tab.core.session.history_reach_running(),
                     feed_generation: WireU64::new(tab.link.feed_generation()),
                     opening_slices_remaining: tab
@@ -101,22 +99,8 @@ fn snapshot<P: TabsPort + ?Sized>(app: &P, now_ms: Option<i64>) -> FeedSnapshot 
                     tape_age_ms: now_ms.and_then(|now| tab.tape_age_at(now)),
                     stall: now_ms
                         .and_then(|now| tab.stall_at(config, now))
-                        .map(|stall| FeedStallSnapshot {
-                            primary_recovery: stall.primary.wire_name().to_owned(),
-                            needs_attention: stall.needs_attention,
-                            text_availability: "redacted_pending_attention_scope".to_owned(),
-                        }),
-                    tape_gaps: tab
-                        .link
-                        .seams
-                        .gaps()
-                        .iter()
-                        .map(|gap| FeedGapSnapshot {
-                            from_unix_ms: gap.from_ms,
-                            to_unix_ms: gap.to_ms,
-                            duration_ms: gap.duration_ms(),
-                        })
-                        .collect(),
+                        .map(|stall| FeedStallSnapshot::new(stall.primary, stall.needs_attention)),
+                    tape_gaps: tab.link.seams.gaps().iter().map(Into::into).collect(),
                     tape_backfill: tab.link.feed_integrity.last_refill.map(Into::into),
                     deal_recording: tab
                         .deal_recording_view()

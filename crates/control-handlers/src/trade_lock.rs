@@ -1,5 +1,7 @@
 //! `trade.lock.read` and `trade.lock.set`: the trading lock as a named read
 //! and the trader's edit of its rules, and its refusal as a coded error;
+//! `trade.lock.restore_last_good`: the last rules that read, put back while
+//! the rules file does not;
 //! `trade.lock.mark.read` and `session.lock_mark.set`: its price-axis marks,
 //! and how they draw.
 //!
@@ -44,10 +46,13 @@ use crate::wire::readback::{
 
 pub const READ_CAPABILITY_ID: &str = "trade.lock.read";
 pub const SET_CAPABILITY_ID: &str = "trade.lock.set";
+pub const RESTORE_CAPABILITY_ID: &str = "trade.lock.restore_last_good";
 pub const MARK_READ_CAPABILITY_ID: &str = "trade.lock.mark.read";
 pub const MARK_SET_CAPABILITY_ID: &str = "session.lock_mark.set";
 /// What an edit journals under, with the caller's input as `asked`.
 pub const CHANGED_EVENT_KIND: &str = "trade.lock.changed";
+/// What a restore journals, with the caller's input as `asked`.
+pub const RESTORED_EVENT_KIND: &str = "trade.lock.restored";
 /// What a mark display set journals.
 pub const MARK_EVENT_KIND: &str = "session.lock_mark.changed";
 
@@ -113,7 +118,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockReadInput {
             id: READ_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Read the trading lock",
-            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why, and when an edit made now would take effect (today while the day has no activity and no position is held, else the next session; an agent's loosening waits for the next session whatever it says). Changes nothing.",
+            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why, and when an edit made now would take effect (today while the day has no activity and no position is held, else the next session; an agent's loosening waits for the next session whatever it says), and whether the trader's rules file read: while rules_file is unreadable every rule is off and no order is blocked, and it names the file, the reason and whether the last rules that read can be put back (trade.lock.restore_last_good). Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
@@ -182,6 +187,48 @@ impl<H: PaperHost + ?Sized> Call<H> for LockSetInput {
             "edit_takes_effect": answer["edit_takes_effect"],
             "next_rules": answer["next_rules"],
         })
+    }
+}
+
+/// Put back the last rules that read; takes nothing.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LockRestoreInput {}
+
+impl<H: PaperHost + ?Sized> Call<H> for LockRestoreInput {
+    type Input = Self;
+    type Answer = LockReport;
+
+    const SPEC: CallSpec = CallSpec {
+        spec: Spec {
+            id: RESTORE_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Restore the trading lock's last rules",
+            description: "While trade.lock.read says rules_file is unreadable (every rule off, no order blocked) and last_good is true, puts back the last rules the trader's file held when it read: they become the rules wanted and today's too, unless that would loosen rules today already stands under. The unreadable file is kept aside as trading-lock.unreadable-<ms>.toml before the rules are written back. The rules are the trader's own, so an agent's call takes effect like his. Refused while the file reads or no copy is kept; nothing changes then. Answers the lock as trade.lock.read does.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The call names no rules: it puts back only the copy kept, and only while the rules file does not read; a repeat after it took effect is refused and changes nothing.",
+            ),
+            posture: EDIT,
+            pagination: None,
+        },
+        event: Some(RESTORED_EVENT_KIND),
+        replay: ReplayTrace::Recorded,
+    };
+
+    fn run<A: JournalAccess>(
+        _input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<LockReport, ControlError> {
+        let lock = active_lock(host)?;
+        lock.restore_last_good(crate::trade_account::actor_of(cx.actor))
+            .map_err(ControlError::invalid_request)?;
+        Ok(lock.edit_report())
+    }
+
+    fn entry(asked: Value, answer: &Value) -> Value {
+        json!({ "asked": asked, "rules": answer["rules"] })
     }
 }
 
@@ -319,6 +366,14 @@ pub const READBACKS: &[Readback] = &[
         &[TRADE_UNREACHABLE_TEST],
     ),
     journal(
+        RESTORE_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        RESTORED_EVENT_KIND,
+        "payload.asked",
+        "an event after the pre-call cursor carries the caller's input as `asked`",
+        &[TRADE_UNREACHABLE_TEST],
+    ),
+    journal(
         MARK_SET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
         MARK_EVENT_KIND,
@@ -340,6 +395,7 @@ where
 {
     dock_call::<LockReadInput, _, _>(registry)?;
     dock_call::<LockSetInput, _, _>(registry)?;
+    dock_call::<LockRestoreInput, _, _>(registry)?;
     dock_call::<LockMarkRead, _, _>(registry)?;
     dock_call::<SetLockMarkInput, _, _>(registry)
 }

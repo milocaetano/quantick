@@ -139,6 +139,52 @@
       },
       "type": "object"
     },
+    "LockRulesState": {
+      "description": "Whether the trader's rules file read.",
+      "oneOf": [
+        {
+          "description": "The rules are the file's, or all off when there is no file.",
+          "properties": {
+            "state": {
+              "const": "read",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The file is there but does not read: every rule is off and no order\nis blocked until the trader restores the last rules that read\n(`trade.lock.restore_last_good`) or saves new ones.",
+          "properties": {
+            "last_good": {
+              "description": "A copy of the last rules that read is kept to restore.",
+              "type": "boolean"
+            },
+            "path": {
+              "description": "The rules file.",
+              "type": "string"
+            },
+            "reason": {
+              "description": "Why it does not read, on one line.",
+              "type": "string"
+            },
+            "state": {
+              "const": "unreadable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "path",
+            "reason",
+            "last_good"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "LossBasis": {
       "description": "How the daily loss is counted against its limit.",
       "oneOf": [
@@ -370,6 +416,10 @@
       "$ref": "#/$defs/LockRules",
       "description": "The rules judging today's entries, mode included."
     },
+    "rules_file": {
+      "$ref": "#/$defs/LockRulesState",
+      "description": "Whether the trader's rules file read. While it is `unreadable`\nevery rule is off and nothing is blocked: the reason, and whether\nthe last rules that read can be restored."
+    },
     "session_date": {
       "description": "`YYYY-MM-DD`; `None` until the host first told the date.",
       "type": [
@@ -381,7 +431,8 @@
   "required": [
     "rules",
     "edit_takes_effect",
-    "routes"
+    "routes",
+    "rules_file"
   ],
   "title": "LockReport",
   "type": "object"

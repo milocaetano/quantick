@@ -36,6 +36,7 @@ pub(in crate::app) fn harness(
 /// `trade.lock.set`, so it journals alike; without control access the form
 /// saves through the lock itself.
 pub(in crate::app) fn settle(window: &mut impl GatewayPort, ctx: &egui::Context) {
+    unreadable(window, ctx);
     let Some(rules) = draw(&mut window.workspace_calls().chrome.discipline, ctx) else {
         return;
     };
@@ -47,6 +48,42 @@ pub(in crate::app) fn settle(window: &mut impl GatewayPort, ctx: &egui::Context)
     if called || form.as_mut().is_some_and(|form| form.save(lock)) {
         *form = None;
     }
+}
+
+/// The unreadable-rules banner; Restore is `trade.lock.restore_last_good`.
+fn unreadable(window: &mut impl GatewayPort, ctx: &egui::Context) {
+    let lock = window.workspace_calls().runtime.lock.handle.clone();
+    let Some(banner) = discipline::UnreadableBanner::of(&lock.report()) else {
+        return;
+    };
+    let area = egui::Area::new(egui::Id::new("lock-unreadable"));
+    let area = area.anchor(egui::Align2::CENTER_TOP, [0.0, 96.0]);
+    let [restore, settings] = area.show(ctx, |ui| banner_body(ui, &banner)).inner;
+    let id = quantick_control_handlers::trade_lock::RESTORE_CAPABILITY_ID;
+    let (human, input) = (ActionOrigin::Human, serde_json::json!({}));
+    let called = restore && window.control_action(id, 1, human, input).is_ok();
+    if restore && !called {
+        _ = lock.restore_last_good(quantick_paper::route::Actor::Trader);
+    }
+    if settings {
+        open(&mut window.workspace_calls().chrome.discipline, &lock);
+    }
+}
+
+/// The banner's words on the locked red; which of its actions was pressed.
+fn banner_body(ui: &mut egui::Ui, banner: &discipline::UnreadableBanner) -> [bool; 2] {
+    use discipline::unreadable::{RESTORE, SETTINGS};
+    let [r, g, b] = Tone::Locked.rgb(true).unwrap_or_default();
+    let frame = egui::Frame::popup(ui.style()).fill(egui::Color32::from_rgb(r, g, b));
+    let ink = egui::Color32::WHITE;
+    let body = frame.show(ui, |ui| {
+        ui.label(egui::RichText::new(&banner.text).strong().color(ink));
+        ui.horizontal(|ui| {
+            let restore = banner.restore && ui.button(RESTORE).clicked();
+            [restore, ui.button(SETTINGS).clicked()]
+        })
+    });
+    body.inner.inner
 }
 
 /// Paint the window while `window` holds its draft; the rules a Save asks

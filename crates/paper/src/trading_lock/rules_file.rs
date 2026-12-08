@@ -1,0 +1,94 @@
+//! Whether the trader's rules file read, and putting back the last rules
+//! that did.
+//!
+//! Contract: a rules file that is there but does not read leaves every rule
+//! off, so no order waits on rules nobody can see - and the lock says so
+//! ([`LockRulesState::Unreadable`], in every [`super::LockReport`]) until
+//! the trader replaces the file. A missing file is no rules, said nowhere.
+//! [`super::store`] keeps a copy of the last rules that read; restoring it
+//! ([`TradingLock::restore_last_good`]) puts the trader's own rules back,
+//! today's too unless that loosens them, so an agent may ask for it. Any
+//! set replaces the broken file, which the store keeps aside first.
+
+use schemars::JsonSchema;
+use serde::Serialize;
+
+use super::{LockRules, TradingLock};
+use crate::route::Actor;
+
+/// Whether the trader's rules file read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum LockRulesState {
+    /// The rules are the file's, or all off when there is no file.
+    #[default]
+    Read,
+    /// The file is there but does not read: every rule is off and no order
+    /// is blocked until the trader restores the last rules that read
+    /// (`trade.lock.restore_last_good`) or saves new ones.
+    Unreadable {
+        /// The rules file.
+        path: String,
+        /// Why it does not read, on one line.
+        reason: String,
+        /// A copy of the last rules that read is kept to restore.
+        last_good: bool,
+    },
+}
+
+impl TradingLock {
+    /// Whether the trader's rules file read.
+    #[must_use]
+    pub fn rules_file(&self) -> &LockRulesState {
+        &self.rules_file
+    }
+
+    /// The rules file at `path` did not read for `reason`; `last_good` are
+    /// the last rules that did, when a copy is kept.
+    pub(super) fn unreadable(
+        &mut self,
+        path: String,
+        reason: String,
+        last_good: Option<LockRules>,
+    ) {
+        self.rules_file = LockRulesState::Unreadable {
+            path,
+            reason,
+            last_good: last_good.is_some(),
+        };
+        self.last_good = last_good;
+    }
+
+    /// Any set replaces a file that did not read, even with the rules it
+    /// fell back to: whether this set does.
+    pub(super) fn replaces_unreadable(&mut self) -> bool {
+        std::mem::take(&mut self.rules_file) != LockRulesState::Read
+    }
+
+    /// Put back the last rules that read, as `actor` sets them. They were
+    /// off by accident, not by an edit, so they are today's too unless that
+    /// loosens today's rules (a day the store kept from before the file
+    /// broke).
+    ///
+    /// # Errors
+    ///
+    /// The file reads, no copy is kept, or [`Self::set_rules_by`] refuses;
+    /// nothing changed.
+    pub fn restore_last_good(&mut self, actor: Actor) -> Result<(), String> {
+        if self.rules_file == LockRulesState::Read {
+            return Err("the rules file reads - there is nothing to restore".to_owned());
+        }
+        let Some(rules) = self.last_good.clone() else {
+            return Err("no copy of the last rules that read is kept".to_owned());
+        };
+        self.set_rules_by(rules.clone(), actor)?;
+        if let Some(day) = self.day.as_mut()
+            && day.rules != rules
+            && !rules.loosens(&day.rules)
+        {
+            day.rules = rules;
+            self.changed = true;
+        }
+        Ok(())
+    }
+}

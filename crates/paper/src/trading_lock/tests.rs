@@ -543,5 +543,8 @@ fn unreadable_files_leave_every_rule_off_and_no_day() {
 #[path = "edit_tests.rs"]
 mod edit_tests;
 
+#[path = "rules_file_tests.rs"]
+mod rules_file_tests;
+
 #[path = "budget_tests.rs"]
 mod budget_tests;
