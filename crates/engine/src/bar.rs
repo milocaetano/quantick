@@ -11,7 +11,7 @@ use crate::{Side, Trade};
 pub struct Bar {
     /// Timestamp of the first trade in the bar (epoch ms).
     pub open_time: i64,
-    /// Timestamp of the last trade in the bar (epoch ms).
+    /// Timestamp of the latest-stamped trade in the bar (epoch ms); never before `open_time`.
     pub close_time: i64,
     /// Price of the first trade.
     pub open: Decimal,
@@ -19,7 +19,7 @@ pub struct Bar {
     pub high: Decimal,
     /// Lowest trade price in the bar.
     pub low: Decimal,
-    /// Price of the last trade.
+    /// Price of the trade stamped `close_time`; of several, the last to arrive.
     pub close: Decimal,
     /// Quantity traded on the buy (taker-buy) side.
     pub buy_volume: Decimal,
@@ -50,11 +50,18 @@ impl Bar {
     }
 
     /// Fold `trade` into this in-progress bar. See [`opened_by`](Bar::opened_by).
+    ///
+    /// The close rule (#1355): the close is the print with the latest timestamp, and a stamp tie
+    /// goes to the later arrival. A print stamped before `close_time` arrived out of order: it
+    /// adds its volume, count and extremes but never moves the open, the close or their stamps,
+    /// so `open_time <= close_time` always holds. Builders that label such a print count it.
     pub fn extend(&mut self, trade: &Trade) {
         self.high = self.high.max(trade.price);
         self.low = self.low.min(trade.price);
-        self.close = trade.price;
-        self.close_time = trade.timestamp_ms;
+        if trade.timestamp_ms >= self.close_time {
+            self.close = trade.price;
+            self.close_time = trade.timestamp_ms;
+        }
         // Saturating for the same reason as a builder's accumulator: untrusted
         // feed quantities must not panic if a running side total overflows.
         match trade.side {
@@ -65,13 +72,16 @@ impl Bar {
     }
 
     /// Fold `later`, the bar that follows this one, into this one.
-    /// Keeps the first open and stamp, takes extremes and the later close and stamp, and adds
-    /// volumes and counts (saturating).
+    /// Keeps the first open and stamp, takes extremes, and adds volumes and counts (saturating).
+    /// The close follows [`extend`](Bar::extend)'s rule: `later`'s close and stamp replace this
+    /// one's unless `later` closed earlier.
     pub fn absorb(&mut self, later: &Self) {
         self.high = self.high.max(later.high);
         self.low = self.low.min(later.low);
-        self.close = later.close;
-        self.close_time = later.close_time;
+        if later.close_time >= self.close_time {
+            self.close = later.close;
+            self.close_time = later.close_time;
+        }
         self.buy_volume = self.buy_volume.saturating_add(later.buy_volume);
         self.sell_volume = self.sell_volume.saturating_add(later.sell_volume);
         self.trade_count = self.trade_count.saturating_add(later.trade_count);
@@ -192,6 +202,55 @@ mod tests {
         saturated.absorb(&fold(&trades[2..]));
         assert_eq!(saturated.buy_volume, Decimal::MAX);
         assert_eq!(saturated.trade_count, u64::MAX);
+    }
+
+    /// A one-lot sell at `timestamp_ms`, so a test reads as a tape of stamps and prices.
+    fn print_at(timestamp_ms: i64, price: &str) -> Trade {
+        Trade {
+            timestamp_ms,
+            ..trade(0, price, "1.0", Side::Sell)
+        }
+    }
+
+    /// #1355: a print stamped before the close folds its extremes and volume but never moves the
+    /// close or its stamp back; a stamp tie goes to the later arrival.
+    #[test]
+    fn extending_with_an_earlier_stamped_print_never_moves_the_close_back() {
+        let mut bar = Bar::opened_by(&print_at(2100, "101"));
+        bar.extend(&print_at(2000, "99"));
+        assert_eq!(
+            (bar.open_time, bar.close_time, bar.open, bar.close, bar.low),
+            (2100, 2100, dec("101"), dec("101"), dec("99")),
+            "stamped before the open"
+        );
+        bar.extend(&print_at(2500, "104"));
+        bar.extend(&print_at(2300, "106"));
+        assert_eq!(
+            (bar.close_time, bar.close, bar.high),
+            (2500, dec("104"), dec("106")),
+            "stamped between the open and the close"
+        );
+        bar.extend(&print_at(2500, "103"));
+        assert_eq!((bar.close_time, bar.close), (2500, dec("103")), "a tie");
+        assert_eq!((bar.trade_count, bar.sell_volume), (5, dec("5.0")));
+    }
+
+    /// Absorbing a bar that closed before this one keeps this close and its stamp.
+    #[test]
+    fn absorbing_an_earlier_closing_bar_never_moves_the_close_back() {
+        let mut bar = Bar::opened_by(&print_at(2100, "101"));
+        bar.extend(&print_at(2500, "104"));
+        bar.absorb(&Bar::opened_by(&print_at(2200, "98")));
+        assert_eq!(
+            (
+                bar.open_time,
+                bar.close_time,
+                bar.close,
+                bar.low,
+                bar.trade_count
+            ),
+            (2100, 2500, dec("104"), dec("98"), 3)
+        );
     }
 
     /// Side totals saturate: quantities come from an untrusted feed.
