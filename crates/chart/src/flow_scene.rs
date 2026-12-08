@@ -39,9 +39,9 @@ mod heatmap_tests;
 #[cfg(test)]
 mod lane_tests;
 #[cfg(test)]
-mod pane_tests;
-#[cfg(test)]
 mod legend_tests;
+#[cfg(test)]
+mod pane_tests;
 
 /// `prims` under `clip`, in the pane's own palette.
 fn layer(clip: FlowRect, prims: Vec<ScenePrim>) -> SceneLayer {

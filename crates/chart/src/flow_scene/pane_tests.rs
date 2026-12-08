@@ -225,6 +225,7 @@ fn the_key_stands_without_the_bubbles_and_silences_on_its_switch() {
     };
     let (scene, footprint) = key(&shown, None, false).expect("the key stands");
     assert_eq!(scene.clip, Some(rect(800.0, 400.0)));
+    assert!(!scene.axes, "the key resolves in the pane's own palette");
     assert!(
         footprint.left >= 0.0 && footprint.top >= 0.0 && footprint.right <= 800.0,
         "the key lands inside its area: {footprint:?}"

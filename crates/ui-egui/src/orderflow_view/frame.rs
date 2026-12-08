@@ -147,6 +147,7 @@ impl OrderflowView {
     /// the bubbles must not take it down, and hiding it must not take the
     /// bubbles down. The trader switches it from the canvas's right-click
     /// menu (`ChartLayer::FlowLegend`).
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_legend(
         &self,
         painter: &egui::Painter,

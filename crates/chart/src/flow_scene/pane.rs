@@ -185,12 +185,7 @@ pub fn flow_key(pass: KeyPass<'_>, measure: &dyn TextMeasure) -> Option<(SceneLa
     }
     let multiple = pass.grouping_multiple;
     let key = compact_legend(&style, area, multiple, pass.tick_regions, measure)?;
-    let layer = SceneLayer {
-        clip: Some(area),
-        axes: false,
-        prims: key.prims,
-    };
-    Some((layer, key.footprint.intersect(area)))
+    Some((super::layer(area, key.prims), key.footprint.intersect(area)))
 }
 
 /// A pass's layers, each cut to the pass's clip as well as its own.
