@@ -26,12 +26,11 @@ fn emit(rendered: Result<String, String>) {
     // would leave a truncated committed index behind an exit code of 0 — the
     // opposite of what this function promises.
     let mut stdout = std::io::stdout();
-    if let Err(error) = stdout.write_all(markdown.as_bytes()) {
+    if let Err(error) = stdout
+        .write_all(markdown.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
         eprintln!("quantick-app: cannot write the dump: {error}");
-        std::process::exit(1);
-    }
-    if let Err(error) = stdout.flush() {
-        eprintln!("quantick-app: cannot flush the dump: {error}");
         std::process::exit(1);
     }
 }
@@ -148,6 +147,12 @@ pub(crate) fn run() -> eframe::Result {
                 "cannot load configuration; fix it or unset QUANTICK_CONFIG",
             )
         });
+    // Before the first store is read: bring a cockpit left in this launch
+    // directory into the durable home, once (see `store_home`).
+    crate::store_home::consolidate_once();
+    feed::plugin::configure_installed_plugins(
+        config.load_installed_plugins_from_home(crate::store_home::home()),
+    );
     if let Err(e) = startup.env.apply_selection(&mut config) {
         fatal(
             "STARTUP_SELECTION_ERROR",
@@ -157,14 +162,6 @@ pub(crate) fn run() -> eframe::Result {
     }
     feed::configure_launch(startup.env.book_depth.as_deref(), config.idle_timeouts());
 
-    // Before the first store is read: bring a cockpit left in this launch
-    // directory into the durable home, once (see `store_home`).
-    crate::store_home::consolidate_once();
-    if let Some(home) = crate::store_home::home() {
-        let plugins = quantick_stores::plugins::PluginRegistry::discover(&home.join("plugins"));
-        config.register_installed_plugins(&plugins);
-        feed::plugin::configure_installed_plugins(plugins.enabled_manifests());
-    }
     // The saved workspace decides the market this window spawns, because a
     // feed is started here and handed to the app already streaming; an env
     // var naming the market wins for this one run.
@@ -190,13 +187,9 @@ pub(crate) fn run() -> eframe::Result {
         "starting quantick"
     );
 
-    let feed = feed::spawn_for_feed(
-        opening.provider,
-        config.plugin_id_of(&opening.feed),
-        &opening.symbol,
-        &config.metatrader,
-        crate::paper_home::shelf_dir(),
-    );
+    let (mt, shelf) = (&config.metatrader, crate::paper_home::shelf_dir());
+    let plugin = config.plugin_id_of(&opening.feed);
+    let feed = feed::spawn_for_feed(opening.provider, plugin, &opening.symbol, mt, shelf);
 
     let options = startup.native_options(opening.workspace.window);
     launch.describe = describe;

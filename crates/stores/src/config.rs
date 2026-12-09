@@ -667,6 +667,22 @@ impl AppConfig {
         }
     }
 
+    /// Discover enabled plugins under `<home>/plugins`, register them into
+    /// [`Self::feeds`], and return their `(manifest, install_dir)` pairs for
+    /// the feed host.
+    #[must_use]
+    pub fn load_installed_plugins_from_home(
+        &mut self,
+        home: Option<PathBuf>,
+    ) -> Vec<(quantick_sources::plugin::PluginManifest, PathBuf)> {
+        let Some(home) = home else {
+            return Vec::new();
+        };
+        let registry = crate::plugins::PluginRegistry::discover(&home.join("plugins"));
+        self.register_installed_plugins(&registry);
+        registry.enabled_manifests()
+    }
+
     #[must_use]
     pub fn idle_timeouts(&self) -> Vec<(ProviderKind, std::time::Duration)> {
         let timeout = |f: &FeedConfig| (f.provider, f.idle_timeout());
