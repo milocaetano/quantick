@@ -685,3 +685,17 @@ fn the_collapse_tests_widths_are_the_toolbar_s() {
     );
     assert_eq!(W_TRADE, 450.0, "W_TRADE");
 }
+
+/// The lamp's padlocks, which its headless builder names by code point,
+/// are the icon font's.
+#[test]
+fn the_lamp_padlocks_are_the_icon_fonts() {
+    use quantick_appearance::chrome_scene::{LOCK, LOCK_OPEN};
+    assert_eq!(
+        [LOCK, LOCK_OPEN],
+        [
+            egui_phosphor::regular::LOCK,
+            egui_phosphor::regular::LOCK_OPEN
+        ]
+    );
+}

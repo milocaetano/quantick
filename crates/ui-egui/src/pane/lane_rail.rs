@@ -1,19 +1,16 @@
 //! The tape lane divider's pointer, and the rail a closed side leaves; the
 //! decisions are [`quantick_orderflow::LaneDividerDrag`]'s.
 use eframe::egui;
-use quantick_chart::flow_band::{DIVIDER_WIDTH_PX, GRIP_DOT_PX, grip_dots, side_headers};
 use quantick_chart::pane_bands::{lane_span, live_chip_rect};
+use quantick_chart::pane_scene::flow_divider_prims;
 use quantick_chart_interaction::{pane::Intent, pane_axis::AxisGesture};
 use quantick_orderflow::{FoldRail, LaneFold, LaneSide, LiveLaneStyle};
 
 use super::{ChartPane, LANE_HANDLE_HALF_WIDTH_PX};
 use crate::canvas_layout as canvas;
-use crate::scene_painter::{EguiRect as _, flow_rect};
+use crate::scene_painter::{self, EguiRect as _, flow_rect};
 use crate::theme;
 use quantick_workspace::canvas::RailLook;
-
-/// How strongly the divider's trace shows through the indicator panes.
-const FAINT_TRACE: f32 = 0.5;
 
 // One feel for both folds: the lane's numbers are the canvas pane's.
 const _: () = assert!(quantick_orderflow::LANE_FOLD_RAIL_PX == canvas::COLLAPSED_PANE_WIDTH_PX);
@@ -107,24 +104,23 @@ pub(super) fn paint_flow_divider(
     let (Some(chart), Some(area)) = (pane.frame.chart_rect, pane.frame.area) else {
         return;
     };
-    let headers = side_headers(shown, area.left(), area.right(), pane.frame.lane_divider_x);
-    let [_, Some((_, x, _))] = headers else {
-        return;
-    };
-    let painter = ui.painter();
-    let palette = theme::get(ui.ctx());
-    let half = DIVIDER_WIDTH_PX / 2.0;
-    let bar = egui::Rect::from_x_y_ranges(x - half..=x + half, top..=chart.bottom());
-    painter.rect_filled(bar, egui::Rounding::ZERO, palette.flow_divider());
-    let dot = GRIP_DOT_PX / 2.0;
-    for y in grip_dots(top, chart.bottom()) {
-        let at = egui::Rect::from_x_y_ranges(x - dot..=x + dot, y..=y + GRIP_DOT_PX);
-        painter.rect_filled(at, egui::Rounding::ZERO, palette.text_primary());
-    }
-    // The chart pass's own carve: the price band, then each indicator pane.
-    if let Some(last) = pane.frame.cached_bands().get(1..).and_then(<[_]>::last) {
-        let faint = egui::Stroke::new(1.0_f32, palette.flow_divider().gamma_multiply(FAINT_TRACE));
-        painter.vline(x, chart.bottom()..=last.rect.max.y, faint);
+    let trace_bottom = pane
+        .frame
+        .cached_bands()
+        .get(1..)
+        .and_then(<[_]>::last)
+        .map(|last| last.rect.max.y);
+    let prims = flow_divider_prims(
+        shown,
+        (area.left(), area.right()),
+        pane.frame.lane_divider_x,
+        top,
+        chart.bottom(),
+        trace_bottom,
+    );
+    if !prims.is_empty() {
+        let palette = theme::get(ui.ctx());
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
 }
 

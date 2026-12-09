@@ -1,7 +1,26 @@
 //! Presentation of the workspace's docking destinations; no alternate hit rule.
+use quantick_appearance::chrome_scene::FLOAT_OUTLINE_PX;
+use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
+use quantick_appearance::{FontRole, PremultipliedRgba, Token, Typography};
 use quantick_workspace::canvas::{
-    self, CanvasPoint, CanvasRect, CanvasState, DockTarget, DropTarget, Edge, PaneSlot,
+    self, CanvasPoint, CanvasRect, CanvasState, DOCK_HINT, DockTarget, DropTarget, Edge, PaneSlot,
 };
+
+/// How strongly the slot a drop would fill is tinted with the accent, Light
+/// then Dark.
+const SLOT_TINT: (f32, f32) = (0.30, 0.45);
+/// How strongly a destination's zone is tinted, at rest and selected.
+const ZONE_TINT: (f32, f32) = (0.06, 0.22);
+const ZONE_RADIUS_PX: f32 = 4.0;
+const BADGE_RADIUS_PX: f32 = 5.0;
+/// A badge's arrow, and its word where it names no edge.
+const ARROW_PX: f32 = 22.0;
+const WORD_PX: f32 = 11.0;
+/// The hint: its words, the plate's padding around them, and how far over
+/// the canvas's foot it sits.
+const HINT_PX: f32 = 12.0;
+const HINT_PAD_PX: [f32; 2] = [20.0, 10.0];
+const HINT_LIFT_PX: f32 = 80.0;
 
 pub enum GuideMark {
     Split(Edge),
@@ -67,6 +86,123 @@ pub fn hint_fits(area: CanvasRect, plate: CanvasRect, guides: &[Guide]) -> bool 
                 || badge.bottom() <= plate.y
         })
 }
+
+impl GuideMark {
+    /// The badge's mark, as the window's icon font numbers the arrows, and
+    /// its size in points.
+    #[must_use]
+    pub const fn glyph(&self) -> (&'static str, f32) {
+        match self {
+            Self::Split(Edge::Left) => ("\u{e058}", ARROW_PX),
+            Self::Split(Edge::Right) => ("\u{e06c}", ARROW_PX),
+            Self::Split(Edge::Top) => ("\u{e08e}", ARROW_PX),
+            Self::Split(Edge::Bottom) => ("\u{e03e}", ARROW_PX),
+            Self::Swap => ("Swap", WORD_PX),
+            Self::Park => ("Park", WORD_PX),
+        }
+    }
+}
+
+fn bounds(rect: CanvasRect) -> [f32; 4] {
+    [rect.x, rect.y, rect.x + rect.w, rect.y + rect.h]
+}
+
+fn centre([left, top, right, bottom]: [f32; 4]) -> [f32; 2] {
+    [(left + right) / 2.0, (top + bottom) / 2.0]
+}
+
+/// A word in the proportional body face at `points`, whatever the theme
+/// scales that role to.
+fn body(points: f32, typography: &Typography) -> (FontRole, f32) {
+    (FontRole::Body, points / typography.scale(FontRole::Body))
+}
+
+/// What a chart held over the canvas shows: the slot a drop would fill,
+/// tinted more in the `dark` theme, every destination's zone and badge, and
+/// the hint, kept inside `area` and off the badges.
+#[must_use]
+pub fn drop_scene(
+    guides: &[Guide],
+    area: CanvasRect,
+    slot: Option<CanvasRect>,
+    dark: bool,
+    typography: &Typography,
+    measure: &dyn TextMeasure,
+) -> Vec<ScenePrim> {
+    let accent = |opacity| Ink::Token(Token::Accent, opacity);
+    let outline = |ink| Stroke {
+        width: FLOAT_OUTLINE_PX,
+        ink,
+    };
+    let mut prims = Vec::new();
+    if let Some(slot) = slot {
+        let tint = if dark { SLOT_TINT.1 } else { SLOT_TINT.0 };
+        prims.push(ScenePrim::Rect(bounds(slot), 0.0, accent(tint)));
+        let edge = outline(Token::Accent.into());
+        prims.push(ScenePrim::RectStroke(bounds(slot), 0.0, edge));
+    }
+    let white = Ink::Rgba(PremultipliedRgba::from_rgb(255, 255, 255));
+    for guide in guides {
+        let hot = guide.selected;
+        let (fill, ink) = if hot {
+            (Token::Accent.into(), white)
+        } else {
+            (Token::Chrome.into(), Token::TextPrimary.into())
+        };
+        let tint = if hot { ZONE_TINT.1 } else { ZONE_TINT.0 };
+        let badge = bounds(guide.badge);
+        prims.push(ScenePrim::Rect(
+            bounds(guide.zone),
+            ZONE_RADIUS_PX,
+            accent(tint),
+        ));
+        prims.push(ScenePrim::Rect(badge, BADGE_RADIUS_PX, fill));
+        let edge = outline(if hot { ink } else { Token::Border.into() });
+        prims.push(ScenePrim::RectStroke(badge, BADGE_RADIUS_PX, edge));
+        let (text, points) = guide.mark.glyph();
+        let (font, size) = body(points, typography);
+        prims.push(ScenePrim::Text(TextRun {
+            at: centre(badge),
+            text: text.to_owned(),
+            ink,
+            align: Align::Centre,
+            font,
+            size,
+        }));
+    }
+    let (font, size) = body(HINT_PX, typography);
+    let [width, height] = measure.measure(DOCK_HINT, font, size);
+    let at = [area.x + area.w / 2.0, area.bottom() - HINT_LIFT_PX];
+    let half = [
+        (width + HINT_PAD_PX[0]) * 0.5,
+        (height + HINT_PAD_PX[1]) * 0.5,
+    ];
+    let plate = [
+        at[0] - half[0],
+        at[1] - half[1],
+        at[0] + half[0],
+        at[1] + half[1],
+    ];
+    let [left, top, right, bottom] = plate;
+    let placed = CanvasRect::new(left, top, right - left, bottom - top);
+    if hint_fits(area, placed, guides) {
+        let ground = Token::Chrome.into();
+        prims.push(ScenePrim::Rect(plate, (bottom - top) / 2.0, ground));
+        prims.push(ScenePrim::Text(TextRun {
+            at: centre(plate),
+            text: DOCK_HINT.to_owned(),
+            ink: Token::TextPrimary.into(),
+            align: Align::Centre,
+            font,
+            size,
+        }));
+    }
+    prims
+}
+
+#[cfg(test)]
+#[path = "canvas_guides/scene_tests.rs"]
+mod scene_tests;
 
 #[cfg(test)]
 mod tests {

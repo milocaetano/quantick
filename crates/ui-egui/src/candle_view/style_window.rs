@@ -5,11 +5,11 @@ use eframe::egui;
 
 use crate::style::{
     CandleBodyMode, CandlePreset, CandleStyle, ChartStyle, MAX_CANDLE_GAP, MIN_CANDLE_GAP,
-    ResolvedCandlePaint, WickColorMode,
+    WickColorMode,
 };
 
 use crate::theme::Palette;
-use quantick_chart::candle_pixels::{CandleYs, lone_candle};
+use quantick_chart::candle_preview_scene::{PREVIEW_HEIGHT_PX, preview_scene};
 
 /// What changed while drawing the appearance window.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -313,144 +313,19 @@ pub fn draw_canvas_settings(ui: &mut egui::Ui, style: &mut ChartStyle, changed: 
     });
 }
 
+/// The live preview, laid out by `quantick_chart::candle_preview_scene` on
+/// whole device pixels for the time chart (`pixel`), else from geometry.
 pub fn draw_preview(ui: &mut egui::Ui, style: &ChartStyle, palette: &Palette, pixel: bool) {
     ui.add_space(4.0);
     let width = ui.available_width().max(260.0);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 112.0), egui::Sense::hover());
-    let painter = ui.painter().with_clip_rect(rect);
-    let background = if style.canvas.background_enabled {
-        color32(style.canvas.background_rgba())
-    } else {
-        palette.candle_preview_background()
-    };
-    painter.rect_filled(rect, egui::Rounding::same(4.0), background);
-
-    if let Some(grid) = style.canvas.grid_rgba() {
-        for fraction in [0.25_f32, 0.5, 0.75] {
-            let y = egui::lerp(rect.y_range(), fraction);
-            painter.line_segment(
-                [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
-                egui::Stroke::new(1.0_f32, color32(grid)),
-            );
-        }
-    }
-    if let Some(grid) = style.canvas.time_grid_rgba() {
-        for fraction in [0.2_f32, 0.4, 0.6, 0.8] {
-            let x = egui::lerp(rect.x_range(), fraction);
-            painter.vline(x, rect.y_range(), egui::Stroke::new(1.0_f32, color32(grid)));
-        }
-    }
-
-    // A few liquidity bands make transparency immediately visible in preview.
-    for (index, alpha) in [36_u8, 54, 78, 48].into_iter().enumerate() {
-        let y = rect.top() + 22.0 + index as f32 * 19.0;
-        let bid = crate::theme::with_opacity(palette.candle_preview_bid(), alpha);
-        let ask = crate::theme::with_opacity(palette.candle_preview_ask(), alpha);
-        painter.line_segment(
-            [
-                egui::pos2(rect.left() + 12.0, y),
-                egui::pos2(rect.center().x - 6.0, y),
-            ],
-            egui::Stroke::new(2.0_f32, bid),
-        );
-        painter.line_segment(
-            [
-                egui::pos2(rect.center().x + 6.0, y),
-                egui::pos2(rect.right() - 12.0, y),
-            ],
-            egui::Stroke::new(2.0_f32, ask),
-        );
-    }
-
-    draw_preview_candle(
-        &painter,
-        rect.left() + rect.width() * 0.36,
-        rect.top() + 17.0,
-        rect.bottom() - 14.0,
-        rect.top() + 41.0,
-        rect.bottom() - 35.0,
-        style.candles.resolved(true, false),
-        pixel,
-    );
-    draw_preview_candle(
-        &painter,
-        rect.left() + rect.width() * 0.64,
-        rect.top() + 14.0,
-        rect.bottom() - 12.0,
-        rect.top() + 34.0,
-        rect.bottom() - 29.0,
-        style.candles.resolved(false, true),
-        pixel,
-    );
-
-    // Aggression bubbles remain the top layer, mirroring the real chart.
-    painter.circle_filled(
-        egui::pos2(rect.left() + rect.width() * 0.43, rect.center().y),
-        5.0,
-        palette.candle_preview_buy(),
-    );
-    painter.circle_filled(
-        egui::pos2(rect.left() + rect.width() * 0.69, rect.center().y + 8.0),
-        6.0,
-        palette.candle_preview_sell(),
-    );
+    let size = egui::vec2(width, PREVIEW_HEIGHT_PX);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let ppp = pixel.then(|| ui.ctx().pixels_per_point());
+    let bounds = crate::scene_painter::bounds(rect);
+    let prims = preview_scene(bounds, style, &palette.resolved, ppp);
+    let painter = ui.painter_at(rect);
+    crate::scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, palette);
 }
-
-fn color32([r, g, b, a]: [u8; 4]) -> egui::Color32 {
-    egui::Color32::from_rgba_unmultiplied(r, g, b, a)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn draw_preview_candle(
-    painter: &egui::Painter,
-    x: f32,
-    high: f32,
-    low: f32,
-    body_top: f32,
-    body_bottom: f32,
-    paint: ResolvedCandlePaint,
-    pixel: bool,
-) {
-    if pixel {
-        let ys = CandleYs::new(high, body_top, body_bottom, low);
-        let ppp = painter.ctx().pixels_per_point();
-        let pixels = lone_candle(x, ys, PREVIEW_BODY_PT, ppp, &paint);
-        let mut prims = Vec::new();
-        quantick_chart::candle_scene::pixel_prims(&mut prims, &pixels, &paint, ppp);
-        let palette = crate::theme::get(painter.ctx());
-        return crate::scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
-    }
-    if let Some(wick) = paint.wick {
-        let stroke = egui::Stroke::new(paint.wick_width, color32(wick));
-        painter.line_segment([egui::pos2(x, high), egui::pos2(x, body_top)], stroke);
-        painter.line_segment([egui::pos2(x, body_bottom), egui::pos2(x, low)], stroke);
-    }
-    let half = PREVIEW_BODY_PT / 2.0;
-    let body = egui::Rect::from_min_max(
-        egui::pos2(x - half, body_top),
-        egui::pos2(x + half, body_bottom),
-    );
-    let radius = paint
-        .corner_radius
-        .min(body.width() / 2.0)
-        .min(body.height() / 2.0);
-    let rounding = egui::Rounding::same(radius);
-    if let Some(fill) = paint.fill
-        && fill[3] > 0
-    {
-        painter.rect_filled(body, rounding, color32(fill));
-    }
-    if paint.outline[3] > 0 {
-        painter.rect_stroke(
-            body,
-            rounding,
-            egui::Stroke::new(paint.outline_width, color32(paint.outline)),
-        );
-    }
-}
-
-/// How wide the preview's candle bodies are drawn, in points.
-const PREVIEW_BODY_PT: f32 = 30.0;
 
 fn edit_color(
     ui: &mut egui::Ui,

@@ -86,23 +86,20 @@ impl ChartPane {
             .label_volume(chrome.capabilities.traded_volume);
         let layout = self.lay_out(area, chrome.capabilities);
         let axes = theme::axes(painter.ctx());
-        let light_flow = self.core.orderflow.is_some() && !axes.resolved.dark;
-        let fill = |rect, color| painter.rect_filled(rect, egui::Rounding::ZERO, color);
-        let background = if light_flow {
-            *axes.get(quantick_appearance::Token::ChartCanvas)
-        } else {
-            start.canvas_background
-        };
-        fill(area, background);
-        if let (Some(gutter), Some(strip)) = (self.frame.price_gutter, self.frame.time_strip) {
-            if light_flow {
-                let plot = area.with_max_x(gutter.left()).with_max_y(strip.top());
-                fill(plot, start.canvas_background);
-            }
-            if self.core.orderflow.is_some() && layout.is_some() && !light_flow {
-                fill(area.with_min_y(strip.top()), axes.flow_surface());
-            }
-        }
+        let gutter_and_strip = self
+            .frame
+            .price_gutter
+            .zip(self.frame.time_strip)
+            .map(|(gutter, strip)| (flow_rect(gutter), flow_rect(strip)));
+        let background_prims = quantick_chart::pane_scene::canvas_background_prims(
+            flow_rect(area),
+            gutter_and_strip,
+            crate::scene_painter::premultiplied(start.canvas_background),
+            self.core.orderflow.is_some(),
+            layout.is_some(),
+            axes.resolved.dark,
+        );
+        crate::scene_painter::paint(painter, egui::Pos2::ZERO, &background_prims, &axes);
         let Some(layout) = layout else { return };
         let tape_range = self
             .orderflow
@@ -671,15 +668,11 @@ impl ChartPane {
     /// already says which pane has focus: one accent hairline on the top
     /// edge. Painted after the drawings so a dense band cannot bury it.
     fn paint_band_hint(&self, painter: &egui::Painter) {
-        let palette = theme::get(painter.ctx());
         if let Some(hint) = self.gestures.band_hint {
-            painter.line_segment(
-                [
-                    egui::pos2(hint.left(), hint.top() + 0.5),
-                    egui::pos2(hint.right(), hint.top() + 0.5),
-                ],
-                egui::Stroke::new(1.0_f32, palette.accent()),
-            );
+            let palette = theme::get(painter.ctx());
+            let prim =
+                quantick_chart::pane_scene::band_hint_prim(hint.left(), hint.right(), hint.top());
+            crate::scene_painter::paint(painter, egui::Pos2::ZERO, &[prim], &palette);
         }
     }
 
@@ -778,10 +771,6 @@ impl ChartPane {
         Some(reserved_span_ms(frame.closed))
     }
 }
-
-/// Font size, in points, of the "nothing in view" line drawn where the candles
-/// would be. Matches the "connecting…" line: same voice, same weight.
-const EMPTY_VIEW_FONT_SIZE: f32 = 16.0;
 
 impl ChartPane {
     /// What the axes stand aside for this frame: the pointer compass, the
@@ -1102,13 +1091,8 @@ impl ChartPane {
         // window): the chart is whole — axis, tape, badges — but there is
         // nothing in the candles' pane, so say so and say the way back.
         if nothing_in_view {
-            painter.text(
-                history_rect.center(),
-                egui::Align2::CENTER_CENTER,
-                "no bars in view — double-click to return to the live edge",
-                palette.label_font(EMPTY_VIEW_FONT_SIZE),
-                palette.text_muted(),
-            );
+            let notice = quantick_chart::pane_scene::empty_view_prim(flow_rect(history_rect));
+            crate::scene_painter::paint(painter, egui::Pos2::ZERO, &[notice], &palette);
         }
         if self.layer_visible(ChartLayer::Crosshair, chrome.style) {
             self.layer_renderers

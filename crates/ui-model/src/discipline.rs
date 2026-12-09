@@ -89,6 +89,21 @@ pub struct Signal {
     pub hover: String,
 }
 
+impl Signal {
+    /// The lamp the toolbar paints for this signal on a `dark` or light
+    /// window: its shape is `quantick_appearance::chrome_scene::lamp`'s.
+    #[must_use]
+    pub fn lamp(&self, dark: bool) -> quantick_appearance::chrome_scene::Lamp<'_> {
+        quantick_appearance::chrome_scene::Lamp {
+            tone: self.tone.rgb(dark),
+            locked: self.tone == Tone::Locked,
+            word: &self.label,
+            figures: &self.figures,
+            fill: self.fill,
+        }
+    }
+}
+
 /// One line of the day card: a name, its value and a quieter detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardRow {
