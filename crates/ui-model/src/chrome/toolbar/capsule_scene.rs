@@ -4,14 +4,21 @@
 //! toolbar's widgets allocate the boxes and pick the fills (the widget style's
 //! and the workspace's); this places every mark in them. Glyph strings come
 //! from the caller's icon font.
-use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextRun};
+use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::tab_strip::WORKSPACE_CAPSULE_BAR_PT as BAR;
 use quantick_appearance::{FontRole, Token};
 
 /// Rounding of the chain's buttons.
 const ROUNDING_PT: f32 = 4.0;
+/// The chain's buttons' height: just under the +'s (the trader's ask of
+/// 2026-11-24).
+pub const HEIGHT_PT: f32 = 28.0;
+/// The live layout miniature inside the layout button.
+pub const MINIATURE_PT: [f32; 2] = [40.0, 14.0];
 /// Air around the miniature, the name and the carets.
 pub const PAD_PT: f32 = 7.0;
+/// The link between two buttons of the chain: its length.
+pub const LINK_PT: f32 = 8.0;
 /// The link between two buttons of the chain: its thickness.
 const LINK_WIDTH_PT: f32 = 2.0;
 /// The unsaved dot's radius.
@@ -20,6 +27,45 @@ const DOT_RADIUS_PT: f32 = 2.5;
 pub const LABEL_FONT: FontRole = FontRole::Button;
 /// The square buttons' glyphs: fixed sizes in the body face.
 pub const GLYPH_FONT: FontRole = FontRole::Body;
+
+/// The name the capsule paints: none while compact.
+#[must_use]
+pub fn shown_name(workspace: &str, compact: bool) -> &str {
+    if compact { "" } else { workspace }
+}
+
+/// The layout and workspace buttons' widths: air, face and caret.
+#[must_use]
+pub fn widths(
+    (workspace, compact): (&str, bool),
+    caret_glyph: &str,
+    measure: &dyn TextMeasure,
+) -> (f32, f32) {
+    // Measured in the font the scene paints the label in.
+    let text = |text: &str| measure.measure(text, LABEL_FONT, LABEL_FONT.reference_size())[0];
+    let caret = text(caret_glyph);
+    let name = text(shown_name(workspace, compact));
+    let layout = PAD_PT + MINIATURE_PT[0] + PAD_PT + caret + PAD_PT;
+    // The name stands clear of the colour bar; compact shows no name.
+    let lead = if name > 0.0 { BAR } else { 0.0 };
+    (layout, lead + PAD_PT + name + PAD_PT + caret + PAD_PT)
+}
+
+/// The width the capsule chain takes, + and square buttons included, for the
+/// collapse plan.
+#[must_use]
+pub fn width(
+    (workspace, compact): (&str, bool),
+    caret_glyph: &str,
+    (unsaved, has_revert): (bool, bool),
+    add_button_pt: f32,
+    measure: &dyn TextMeasure,
+) -> f32 {
+    let (layout, workspace) = widths((workspace, compact), caret_glyph, measure);
+    let squares = u8::from(unsaved) + u8::from(has_revert);
+    let chain = LINK_PT + layout + LINK_PT + add_button_pt;
+    workspace + chain + f32::from(squares) * (LINK_PT + HEIGHT_PT)
+}
 
 /// A button of the chain: its face and edge, as one shape.
 #[must_use]

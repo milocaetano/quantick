@@ -98,3 +98,49 @@ fn a_square_glyph_is_centred_at_its_fixed_size() {
         ScenePrim::Circle([165.0, 5.0], 2.5, Token::Accent.into())
     );
 }
+
+struct FixedMeasure;
+
+impl TextMeasure for FixedMeasure {
+    fn measure(&self, text: &str, font: FontRole, size: f32) -> [f32; 2] {
+        assert_eq!(font, FontRole::Button);
+        assert_eq!(size, FontRole::Button.reference_size());
+        [text.chars().count() as f32 * 8.0, 14.0]
+    }
+}
+
+/// Compact mode drops the workspace name and its colour-bar lead from the
+/// measured width while keeping the layout miniature and carets intact.
+#[test]
+fn widths_and_width_shrink_when_compact_and_grow_with_square_buttons() {
+    assert_eq!(shown_name("Default", false), "Default");
+    assert_eq!(shown_name("Default", true), "");
+
+    // layout: 7 + 40 + 7 + 8 + 7 = 69
+    // full workspace: 4 (bar) + 7 + 56 ("Default") + 7 + 8 + 7 = 89
+    assert_eq!(widths(("Default", false), "v", &FixedMeasure), (69.0, 89.0));
+    // compact workspace: 0 (no bar) + 7 + 0 + 7 + 8 + 7 = 29
+    assert_eq!(widths(("Default", true), "v", &FixedMeasure), (69.0, 29.0));
+
+    // chain: 8 + 69 + 8 + 30 (+) = 115; each square adds 8 + 28 = 36
+    assert_eq!(
+        width(("Default", false), "v", (false, false), 30.0, &FixedMeasure),
+        204.0
+    );
+    assert_eq!(
+        width(("Default", false), "v", (true, false), 30.0, &FixedMeasure),
+        240.0
+    );
+    assert_eq!(
+        width(("Default", false), "v", (true, true), 30.0, &FixedMeasure),
+        276.0
+    );
+    assert_eq!(
+        width(("Default", true), "v", (false, false), 30.0, &FixedMeasure),
+        144.0
+    );
+    assert_eq!(
+        width(("Default", true), "v", (true, true), 30.0, &FixedMeasure),
+        216.0
+    );
+}

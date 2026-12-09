@@ -13,22 +13,22 @@ use quantick_appearance::{PremultipliedRgba, layout_picker::ColourInks};
 use quantick_workspace::canvas::PaneTree;
 
 use super::ToolbarAction;
-use crate::scene_painter::{self, boxed, premultiplied};
+use crate::scene_painter::{self, FontMeasure, boxed, premultiplied};
 use crate::theme;
 use egui::Response;
-use quantick_appearance::{Token, tab_strip::WORKSPACE_CAPSULE_BAR_PT as BAR};
+use quantick_appearance::Token;
 use quantick_ui_model::chrome_toolbar::{RevertSlot, capsule_scene as look};
 use quantick_ui_model::layout_picker as picker;
 
 /// The chain's buttons' height: just under the +'s (the trader's ask of
 /// 2026-11-24).
-const HEIGHT_PX: f32 = 28.0;
+const HEIGHT_PX: f32 = look::HEIGHT_PT;
 /// The live layout miniature, inside the layout button.
-const MINIATURE: egui::Vec2 = egui::vec2(40.0, 14.0);
+const MINIATURE: egui::Vec2 = egui::vec2(look::MINIATURE_PT[0], look::MINIATURE_PT[1]);
 /// Air around the miniature, the name and the carets.
 const PAD_PX: f32 = look::PAD_PT;
 /// The link between two buttons of the chain: its length.
-const LINK_PX: f32 = 8.0;
+const LINK_PX: f32 = look::LINK_PT;
 /// The revert's glyph, a fifth over the floppy's so its arrow reads.
 const REVERT_GLYPH_PX: f32 = 15.5;
 
@@ -78,35 +78,17 @@ impl Default for CapsuleRects {
     }
 }
 
-/// The name the capsule paints: none while compact.
-fn shown_name<'a>(model: &CapsuleModel<'a>) -> &'a str {
-    if model.compact { "" } else { model.workspace }
-}
-
-/// The layout and workspace buttons' widths: air, face and caret.
-fn widths(ui: &egui::Ui, model: &CapsuleModel<'_>) -> (f32, f32) {
-    // Measured in the font the scene paints the label in.
-    let font = theme::get(ui.ctx()).font_at(look::LABEL_FONT, look::LABEL_FONT.reference_size());
-    let text = |text: &str| {
-        let galley =
-            ui.painter()
-                .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE);
-        galley.size().x
-    };
-    let caret = text(icons::CARET_DOWN);
-    let name = text(shown_name(model));
-    let layout = PAD_PX + MINIATURE.x + PAD_PX + caret + PAD_PX;
-    // The name stands clear of the colour bar; compact shows no name.
-    let lead = if name > 0.0 { BAR } else { 0.0 };
-    (layout, lead + PAD_PX + name + PAD_PX + caret + PAD_PX)
-}
-
 /// The width [`draw`] takes, + and floppy included, for the collapse plan.
 pub fn width(ui: &egui::Ui, model: &CapsuleModel<'_>) -> f32 {
-    let (layout, workspace) = widths(ui, model);
-    let squares = u8::from(model.unsaved) + u8::from(model.revert.press().is_some());
-    let chain = LINK_PX + layout + LINK_PX + crate::add_widget::BUTTON_PX;
-    workspace + chain + f32::from(squares) * (LINK_PX + HEIGHT_PX)
+    let palette = theme::get(ui.ctx());
+    let measure = FontMeasure(ui.ctx(), &palette);
+    look::width(
+        (model.workspace, model.compact),
+        icons::CARET_DOWN,
+        (model.unsaved, model.revert.press().is_some()),
+        crate::add_widget::BUTTON_PX,
+        &measure,
+    )
 }
 
 /// `prims` ([`look`]) in the window's palette.
@@ -179,7 +161,12 @@ pub fn draw(
         egui::Stroke::new(stroke.width, egui::Color32::from_rgb(r, g, b))
     });
     let border = edge.unwrap_or(stroke);
-    let (layout_w, name_w) = widths(ui, model);
+    let measure = FontMeasure(ui.ctx(), &palette);
+    let (layout_w, name_w) = look::widths(
+        (model.workspace, model.compact),
+        icons::CARET_DOWN,
+        &measure,
+    );
     let (name_rect, menu) =
         ui.allocate_exact_size(egui::vec2(name_w, HEIGHT_PX), egui::Sense::click());
     let lit = model.menu_open || menu.hovered();
@@ -194,7 +181,13 @@ pub fn draw(
         let painter = ui.painter().with_clip_rect(clip);
         scene_painter::paint(&painter, egui::Pos2::ZERO, &[bar], &palette);
     }
-    blit(ui, &[look::name(boxed(name_rect), shown_name(model))]);
+    blit(
+        ui,
+        &[look::name(
+            boxed(name_rect),
+            look::shown_name(model.workspace, model.compact),
+        )],
+    );
     let mid = name_rect.center().y;
     caret(ui, name_rect);
     if menu
