@@ -21,7 +21,7 @@ use quantick_sources::plugin::{
     PluginManifest, PluginToHostMsg,
 };
 use subtle::ConstantTimeEq as _;
-use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::{Child, Command};
@@ -133,8 +133,9 @@ impl SessionReader {
     pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, String> {
         loop {
             self.line_buf.clear();
-            let n = self
-                .reader
+            let limit = (MAX_LINE_BYTES + 1) as u64;
+            let n = (&mut self.reader)
+                .take(limit)
                 .read_until(b'\n', &mut self.line_buf)
                 .await
                 .map_err(|e| format!("plugin socket read failed: {e}"))?;
@@ -303,12 +304,11 @@ pub async fn connect_accepted_stream(
     }
 }
 
-/// Supervised out-of-process plugin child handle and its per-run secret file.
+/// Supervised out-of-process plugin child handle.
 #[derive(Debug)]
 pub struct SupervisedProcess {
     plugin_id: String,
     child: Option<Child>,
-    secret_file: Option<SecretFileGuard>,
 }
 
 impl SupervisedProcess {
@@ -416,20 +416,23 @@ impl SupervisedProcess {
                 }
             };
 
+        // Handshake succeeded: remove the secret file immediately to minimize
+        // on-disk exposure.
+        drop(secret_file);
+
         Ok((
             hello,
             transport,
             Self {
                 plugin_id: manifest.id.clone(),
                 child: Some(child),
-                secret_file: Some(secret_file),
             },
         ))
     }
 
     /// Gracefully shut down the plugin: send [`HostToPluginMsg::Shutdown`],
-    /// wait up to [`SHUTDOWN_GRACE_TIMEOUT`] for clean exit, kill the child if
-    /// still running, and delete the secret file.
+    /// wait up to [`SHUTDOWN_GRACE_TIMEOUT`] for clean exit, and kill the child
+    /// if still running.
     pub async fn shutdown(&mut self, writer: &mut SessionWriter) {
         let _ = writer.send(&HostToPluginMsg::Shutdown).await;
         if let Some(mut child) = self.child.take() {
@@ -447,7 +450,6 @@ impl SupervisedProcess {
                 }
             }
         }
-        self.secret_file = None;
     }
 }
 

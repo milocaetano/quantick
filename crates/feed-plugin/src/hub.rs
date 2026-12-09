@@ -88,12 +88,15 @@ pub struct PluginSubscription {
     pub commands: mpsc::Sender<SubscriberCommand>,
 }
 
+/// Bounded capacity of the hub's internal control channel.
+pub const CONTROL_CHANNEL_CAPACITY: usize = 256;
+
 /// Cloneable handle to one running multiplexed plugin session.
 #[derive(Clone, Debug)]
 pub struct PluginSessionHub {
     plugin_id: String,
     initial_caps: FeedCapabilities,
-    control_tx: mpsc::UnboundedSender<HubControl>,
+    control_tx: mpsc::Sender<HubControl>,
 }
 
 static NEXT_SUBSCRIBER_ID: AtomicU64 = AtomicU64::new(1);
@@ -129,6 +132,87 @@ struct SubscriberState {
     book_last_update_id: u64,
 }
 
+struct CachedBook {
+    last_update_id: u64,
+    last_timestamp_ms: i64,
+    bids: BTreeMap<Decimal, Decimal>,
+    asks: BTreeMap<Decimal, Decimal>,
+}
+
+impl CachedBook {
+    fn from_snapshot(
+        update_id: u64,
+        timestamp_ms: i64,
+        bids: &[BookLevel],
+        asks: &[BookLevel],
+    ) -> Self {
+        let mut bid_map = BTreeMap::new();
+        for lvl in bids {
+            if lvl.quantity() > Decimal::ZERO {
+                bid_map.insert(lvl.price(), lvl.quantity());
+            }
+        }
+        let mut ask_map = BTreeMap::new();
+        for lvl in asks {
+            if lvl.quantity() > Decimal::ZERO {
+                ask_map.insert(lvl.price(), lvl.quantity());
+            }
+        }
+        Self {
+            last_update_id: update_id,
+            last_timestamp_ms: timestamp_ms,
+            bids: bid_map,
+            asks: ask_map,
+        }
+    }
+
+    fn apply_delta(
+        &mut self,
+        update_id: u64,
+        timestamp_ms: i64,
+        bids: &[BookLevel],
+        asks: &[BookLevel],
+    ) {
+        for lvl in bids {
+            if lvl.quantity().is_zero() {
+                self.bids.remove(&lvl.price());
+            } else {
+                self.bids.insert(lvl.price(), lvl.quantity());
+            }
+        }
+        for lvl in asks {
+            if lvl.quantity().is_zero() {
+                self.asks.remove(&lvl.price());
+            } else {
+                self.asks.insert(lvl.price(), lvl.quantity());
+            }
+        }
+        self.last_update_id = update_id;
+        self.last_timestamp_ms = timestamp_ms;
+    }
+
+    fn to_snapshot(&self) -> (BookSnapshot, usize, usize) {
+        let bids: Vec<BookLevel> = self
+            .bids
+            .iter()
+            .rev()
+            .filter_map(|(&price, &qty)| BookLevel::new(price, qty).ok())
+            .collect();
+        let asks: Vec<BookLevel> = self
+            .asks
+            .iter()
+            .filter_map(|(&price, &qty)| BookLevel::new(price, qty).ok())
+            .collect();
+        let bid_count = bids.len();
+        let ask_count = asks.len();
+        (
+            BookSnapshot::new(self.last_update_id, bids, asks, BookCoverage::Full),
+            bid_count,
+            ask_count,
+        )
+    }
+}
+
 struct HubActor {
     plugin_id: String,
     reader: SessionReader,
@@ -139,6 +223,7 @@ struct HubActor {
     subscribers: BTreeMap<u64, SubscriberState>,
     tape_refcounts: BTreeMap<String, usize>,
     book_refcounts: BTreeMap<String, usize>,
+    cached_books: BTreeMap<String, CachedBook>,
     trade_agg_ids: BTreeMap<String, u64>,
     last_trade_price: BTreeMap<String, Decimal>,
     book_sequences: BTreeMap<String, u64>,
@@ -176,7 +261,7 @@ impl PluginSessionHub {
     ) -> Self {
         let initial_caps = hello.capabilities.to_feed_capabilities();
         let plugin_id = hello.plugin_id.clone();
-        let (control_tx, control_rx) = mpsc::unbounded_channel();
+        let (control_tx, control_rx) = mpsc::channel(CONTROL_CHANNEL_CAPACITY);
         let (reader, writer) = transport.into_split();
 
         let actor = HubActor {
@@ -189,6 +274,7 @@ impl PluginSessionHub {
             subscribers: BTreeMap::new(),
             tape_refcounts: BTreeMap::new(),
             book_refcounts: BTreeMap::new(),
+            cached_books: BTreeMap::new(),
             trade_agg_ids: BTreeMap::new(),
             last_trade_price: BTreeMap::new(),
             book_sequences: BTreeMap::new(),
@@ -238,7 +324,7 @@ impl PluginSessionHub {
         let (commands, mut commands_rx) = mpsc::channel::<SubscriberCommand>(64);
 
         self.control_tx
-            .send(HubControl::Subscribe {
+            .try_send(HubControl::Subscribe {
                 sub_id,
                 symbol: symbol.into(),
                 backfill_count,
@@ -247,19 +333,27 @@ impl PluginSessionHub {
                 notices_tx,
                 caps_tx,
             })
-            .map_err(|_| format!("plugin session '{}' is closed", self.plugin_id))?;
+            .map_err(|err| match err {
+                mpsc::error::TrySendError::Full(_) => {
+                    format!("plugin session '{}' control queue is full", self.plugin_id)
+                }
+                mpsc::error::TrySendError::Closed(_) => {
+                    format!("plugin session '{}' is closed", self.plugin_id)
+                }
+            })?;
 
         let control_tx = self.control_tx.clone();
         tokio::spawn(async move {
             while let Some(command) = commands_rx.recv().await {
                 if control_tx
                     .send(HubControl::Command { sub_id, command })
+                    .await
                     .is_err()
                 {
                     return;
                 }
             }
-            let _ = control_tx.send(HubControl::Unsubscribe { sub_id });
+            let _ = control_tx.send(HubControl::Unsubscribe { sub_id }).await;
         });
 
         Ok(PluginSubscription {
@@ -273,7 +367,7 @@ impl PluginSessionHub {
 }
 
 impl HubActor {
-    async fn run(mut self, mut control_rx: mpsc::UnboundedReceiver<HubControl>) {
+    async fn run(mut self, mut control_rx: mpsc::Receiver<HubControl>) {
         loop {
             tokio::select! {
                 control = control_rx.recv() => {
@@ -412,6 +506,34 @@ impl HubActor {
                                 depth: None,
                             })
                             .await;
+                    } else if let Some(cached) = self.cached_books.get(&symbol) {
+                        // Replay the maintained book image so late subscribers
+                        // initialize their local OrderBook before any deltas.
+                        let (snapshot, bid_count, ask_count) = cached.to_snapshot();
+                        let last_update_id = cached.last_update_id;
+                        let timestamp_ms = cached.last_timestamp_ms;
+                        let price_step = self.symbol_tick_sizes.get(&symbol).copied();
+                        if let Some(sub) = self.subscribers.get_mut(&sub_id) {
+                            let _ = sub.book_tx.try_send(DepthEvent::Snapshot {
+                                symbol: symbol.clone(),
+                                generation: initial_generation,
+                                observed_at_ms: timestamp_ms,
+                                effective_at_ms: timestamp_ms,
+                                price_step,
+                                snapshot,
+                            });
+                            let _ = sub.book_tx.try_send(DepthEvent::Status {
+                                symbol,
+                                generation: initial_generation,
+                                status: DepthStatus::Synchronized {
+                                    last_update_id,
+                                    bid_levels: bid_count,
+                                    ask_levels: ask_count,
+                                },
+                            });
+                            sub.book_synchronized = true;
+                            sub.book_last_update_id = last_update_id;
+                        }
                     }
                 } else if !enabled && sub.book_enabled {
                     sub.book_enabled = false;
@@ -557,6 +679,10 @@ impl HubActor {
                 let ask_levels = convert_book_levels(&asks);
                 let bid_count = bid_levels.len();
                 let ask_count = ask_levels.len();
+                self.cached_books.insert(
+                    symbol.clone(),
+                    CachedBook::from_snapshot(update_id, timestamp_ms, &bid_levels, &ask_levels),
+                );
                 let snapshot =
                     BookSnapshot::new(update_id, bid_levels, ask_levels, BookCoverage::Full);
                 let price_step = self.symbol_tick_sizes.get(&symbol).copied();
@@ -595,6 +721,9 @@ impl HubActor {
                 let update_id = self.next_book_sequence(&symbol, sequence);
                 let bid_levels = convert_book_levels(&bids);
                 let ask_levels = convert_book_levels(&asks);
+                if let Some(cached) = self.cached_books.get_mut(&symbol) {
+                    cached.apply_delta(update_id, timestamp_ms, &bid_levels, &ask_levels);
+                }
 
                 for sub in self.subscribers.values_mut() {
                     if sub.symbol == symbol && sub.book_enabled {
@@ -652,9 +781,10 @@ impl HubActor {
                 ..
             } => {
                 if let Some(sub_id) = self.pending_load_older.remove(&request_id) {
+                    let mut local_prev_price: Option<Decimal> = None;
                     let converted: Vec<Trade> = trades
                         .iter()
-                        .map(|t| self.convert_trade(&symbol, t))
+                        .map(|t| self.convert_historical_trade(&symbol, t, &mut local_prev_price))
                         .collect();
                     if let Some(sub) = self.subscribers.get(&sub_id) {
                         let _ = sub
@@ -768,6 +898,7 @@ impl HubActor {
             *count = count.saturating_sub(1);
             if *count == 0 {
                 self.book_refcounts.remove(symbol);
+                self.cached_books.remove(symbol);
                 let _ = self
                     .writer
                     .send(&HostToPluginMsg::UnsubscribeBook {
@@ -818,6 +949,20 @@ impl HubActor {
     }
 
     fn convert_trade(&mut self, symbol: &str, wire: &PluginTradeWire) -> Trade {
+        let mut prev = self.last_trade_price.get(symbol).copied();
+        let trade = self.convert_historical_trade(symbol, wire, &mut prev);
+        if let Some(price) = prev {
+            self.last_trade_price.insert(symbol.to_string(), price);
+        }
+        trade
+    }
+
+    fn convert_historical_trade(
+        &mut self,
+        symbol: &str,
+        wire: &PluginTradeWire,
+        prev_price: &mut Option<Decimal>,
+    ) -> Trade {
         let agg_entry = self.trade_agg_ids.entry(symbol.to_string()).or_insert(0);
         *agg_entry = agg_entry.saturating_add(1);
         let agg_id = *agg_entry;
@@ -825,12 +970,12 @@ impl HubActor {
         let side = match wire.side {
             PluginTradeSide::Buy => Side::Buy,
             PluginTradeSide::Sell => Side::Sell,
-            PluginTradeSide::Unknown => match self.last_trade_price.get(symbol) {
-                Some(&prev) if wire.price < prev => Side::Sell,
+            PluginTradeSide::Unknown => match *prev_price {
+                Some(prev) if wire.price < prev => Side::Sell,
                 _ => Side::Buy,
             },
         };
-        self.last_trade_price.insert(symbol.to_string(), wire.price);
+        *prev_price = Some(wire.price);
 
         Trade {
             agg_id,

@@ -79,41 +79,49 @@ pub fn spawn(
     let backfill = initial_backfill_target();
 
     plugin_runtime().spawn(async move {
-        let hub = {
-            let mut guard = slot.lock().await;
-            if let Some(existing) = guard.as_ref().filter(|h| !h.is_closed()) {
-                existing.clone()
-            } else {
-                match PluginSessionHub::spawn_process(&manifest_owned, &install_dir_owned).await {
-                    Ok(fresh) => {
-                        *guard = Some(fresh.clone());
-                        fresh
-                    }
-                    Err(err) => {
-                        let _ = notices_tx
-                            .send(FeedNotice::attention(
-                                format!("Plugin '{}' failed to start", manifest_owned.name),
-                                err,
-                            ))
-                            .await;
-                        return;
+        let subscription =
+            {
+                let mut guard = slot.lock().await;
+                let existing_sub = guard
+                    .as_ref()
+                    .filter(|h| !h.is_closed())
+                    .and_then(|existing| existing.subscribe(&symbol_owned, Some(backfill)).ok());
+
+                if let Some(sub) = existing_sub {
+                    sub
+                } else {
+                    let fresh =
+                        match PluginSessionHub::spawn_process(&manifest_owned, &install_dir_owned)
+                            .await
+                        {
+                            Ok(fresh) => fresh,
+                            Err(err) => {
+                                let _ = notices_tx
+                                    .send(FeedNotice::attention(
+                                        format!("Plugin '{}' failed to start", manifest_owned.name),
+                                        err,
+                                    ))
+                                    .await;
+                                return;
+                            }
+                        };
+                    match fresh.subscribe(&symbol_owned, Some(backfill)) {
+                        Ok(sub) => {
+                            *guard = Some(fresh);
+                            sub
+                        }
+                        Err(err) => {
+                            let _ = notices_tx
+                                .send(FeedNotice::attention(
+                                    format!("Plugin '{}' session closed", manifest_owned.name),
+                                    err,
+                                ))
+                                .await;
+                            return;
+                        }
                     }
                 }
-            }
-        };
-
-        let subscription = match hub.subscribe(&symbol_owned, Some(backfill)) {
-            Ok(sub) => sub,
-            Err(err) => {
-                let _ = notices_tx
-                    .send(FeedNotice::attention(
-                        format!("Plugin '{}' session closed", manifest_owned.name),
-                        err,
-                    ))
-                    .await;
-                return;
-            }
-        };
+            };
 
         bridge_subscription(
             subscription,
