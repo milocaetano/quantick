@@ -14,9 +14,7 @@ use std::cmp::Ordering;
 
 use quantick_appearance::color::{RgbaExt, with_opacity};
 use quantick_appearance::paper::{self, LevelState};
-use quantick_appearance::scene::{
-    Align, Ink, ScenePrim, SpanRun, Stroke, TextMeasure, TextRun,
-};
+use quantick_appearance::scene::{Align, Ink, ScenePrim, SpanRun, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, PremultipliedRgba, ResolvedTheme, Token};
 use rust_decimal::Decimal;
 
@@ -175,7 +173,12 @@ impl<'a> PaperScene<'a> {
         &self,
         color: PremultipliedRgba,
         state: LevelState,
-    ) -> Option<(PremultipliedRgba, PremultipliedRgba, PremultipliedRgba, bool)> {
+    ) -> Option<(
+        PremultipliedRgba,
+        PremultipliedRgba,
+        PremultipliedRgba,
+        bool,
+    )> {
         let plate = paper::paper_plate(self.theme, color, state)?;
         Some((
             self.color(plate.fill),
@@ -272,7 +275,13 @@ impl<'a> PaperScene<'a> {
             Some(border) => ScenePrim::OutlinedRect(bg, 2.0, fill.into(), border),
             None => ScenePrim::Rect(bg, 2.0, fill.into()),
         });
-        self.text([text_x, chip_y], text, Align::Left, (FontRole::Monospace, TAG_FONT_PT), ink);
+        self.text(
+            [text_x, chip_y],
+            text,
+            Align::Left,
+            (FontRole::Monospace, TAG_FONT_PT),
+            ink,
+        );
         // A chip dodged away from its own line is a price with no arrow back
         // to it, and near a chart edge every chip is dodged. The notch is
         // drawn at the *line's* height, not the chip's, so the two are only
@@ -371,7 +380,13 @@ impl<'a> PaperScene<'a> {
         } else if financial {
             self.financial_text(at, text, ink);
         } else {
-            self.text(at, text, Align::Left, (FontRole::Monospace, TAG_FONT_PT), ink);
+            self.text(
+                at,
+                text,
+                Align::Left,
+                (FontRole::Monospace, TAG_FONT_PT),
+                ink,
+            );
         }
         if !with_close {
             return;
@@ -387,7 +402,11 @@ impl<'a> PaperScene<'a> {
     /// The tag row for a line at `y` holding `words` wide of content, the ✕
     /// zone added when `with_close`: (centre row, rect).
     fn tag_rect(&self, y: f32, words: f32, with_close: bool) -> (f32, FlowRect) {
-        let button = if with_close { self.desk.tag_button } else { 0.0 };
+        let button = if with_close {
+            self.desk.tag_button
+        } else {
+            0.0
+        };
         self.tag_row(y, words + button)
     }
 
@@ -647,7 +666,7 @@ impl<'a> PaperScene<'a> {
                 (word.to_owned(), Ink::from(ink))
             })
             .collect();
-        self.prims.push(ScenePrim::Spans(SpanRun {
+        self.prims.push(ScenePrim::SpanRun(SpanRun {
             at,
             align: Align::Left,
             font: FontRole::Monospace,

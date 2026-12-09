@@ -24,6 +24,7 @@ mod context_reports_tests;
 mod curve_tests;
 mod ledger_keys_tests;
 mod narrow_ledger_tests;
+mod rows_tests;
 mod scroll_tests;
 
 /// A closed trade that netted `pnl` points, closing at `closed_ms`.

@@ -289,7 +289,10 @@ fn layer_shapes(
     scale: &PriceScale,
     pointer: Option<egui::Pos2>,
 ) -> String {
-    format!("{:?}", layer_output(&egui::Context::default(), paper, chart, scale, pointer))
+    format!(
+        "{:?}",
+        layer_output(&egui::Context::default(), paper, chart, scale, pointer)
+    )
 }
 
 /// The shapes one frame of the paper layer paints in `ctx`'s palette.
@@ -346,7 +349,10 @@ fn the_overlay_resolves_in_the_pane_surface_palette() {
         })
         .collect();
     let accent = egui::epaint::ColorMode::Solid(surface.accent());
-    assert!(!lines.is_empty() && lines.iter().all(|color| *color == accent), "{lines:?}");
+    assert!(
+        !lines.is_empty() && lines.iter().all(|color| *color == accent),
+        "{lines:?}"
+    );
 }
 
 /// A resting order rests as a pill and opens under the pointer: the

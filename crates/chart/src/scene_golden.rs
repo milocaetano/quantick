@@ -138,7 +138,7 @@ pub fn describe(prims: &[ScenePrim]) -> Vec<String> {
                     .join(" "),
                 ink(*fill)
             ),
-            ScenePrim::Spans(run) => format!(
+            ScenePrim::SpanRun(run) => format!(
                 "spans {} {} {:?} {:?}@{}",
                 run.spans
                     .iter()

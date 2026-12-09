@@ -10,9 +10,7 @@
 use eframe::egui;
 use quantick_appearance::paper::{LevelState, outlined_tag};
 use quantick_appearance::{PremultipliedRgba, Token};
-use quantick_chart::paper_scene::{
-    LINE_WIDTH_PX, POSITION_LINE_WIDTH_PX, PaperFrame, PaperScene,
-};
+use quantick_chart::paper_scene::{LINE_WIDTH_PX, POSITION_LINE_WIDTH_PX, PaperFrame, PaperScene};
 use quantick_engine::Side;
 use quantick_trading::{BracketTarget, ExitPart, OrderRole};
 use rust_decimal::Decimal;
@@ -170,7 +168,10 @@ impl PaperTrading {
                     .map(|open| {
                         let sign = open.cmp(&Decimal::ZERO);
                         let ink = quantick_appearance::paper::pnl_ink(theme, Token::Inset, sign);
-                        (self.paper.account.pnl_compact(open, position.quantity), theme.color(ink))
+                        (
+                            self.paper.account.pnl_compact(open, position.quantity),
+                            theme.color(ink),
+                        )
                     });
                 let points = points.as_ref().map(|(text, ink)| (text.as_str(), *ink));
                 let tag = ctx.scene.position_tag(entry_y, color, &side_text, points);

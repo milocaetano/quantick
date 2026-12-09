@@ -12,11 +12,11 @@ use eframe::egui;
 use quantick_appearance::{PremultipliedRgba, ResolvedTheme};
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::paper_scene::{Desk, PaperScene};
+pub(super) use quantick_paper::desk::geometry::clamp_tag_center;
 use quantick_paper::desk::geometry::{
     self, Bounds, LINE_GRAB_RADIUS_PX, Point, TAG_BUTTON_PX, TAG_GAP_PX, TAG_HEIGHT_PX,
     dodged_chip_y,
 };
-pub(super) use quantick_paper::desk::geometry::clamp_tag_center;
 
 use crate::chart::PriceScale;
 

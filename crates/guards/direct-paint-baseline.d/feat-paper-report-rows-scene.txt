@@ -1,0 +1,7 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+# This branch's own fall: the report rows, tiles and trade list are laid out
+# by quantick_paper::report::row_scene.
+crates/ui-egui/src/paper_report/rows.rs -12
+crates/ui-egui/src/paper_report/tables.rs -4
+crates/ui-egui/src/theme.rs -1
+!budget -17

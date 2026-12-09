@@ -14,7 +14,7 @@ use quantick_workspace::arrangement::strip::{
 };
 use std::sync::Arc;
 
-use crate::scene_painter::{self, premultiplied};
+use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme::{self, Palette};
 
 const STRIP_CONTROLS_WIDTH_PX: f32 = 66.0;
@@ -267,11 +267,6 @@ fn paint_chip_face(
             .map_or_else(|| painter.clone(), |at| painter.with_clip_rect(clip(at)));
         scene_painter::paint(&painter, egui::Pos2::ZERO, &run.prims, palette);
     }
-}
-
-/// An egui box as a scene's `[left, top, right, bottom]`.
-fn boxed(rect: egui::Rect) -> [f32; 4] {
-    [rect.left(), rect.top(), rect.right(), rect.bottom()]
 }
 
 type HomeLabel = [std::sync::Arc<egui::Galley>; 2];

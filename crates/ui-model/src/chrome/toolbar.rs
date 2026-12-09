@@ -345,6 +345,9 @@ impl HistoryButton {
     }
 }
 
+#[path = "toolbar/capsule_scene.rs"]
+pub mod capsule_scene;
+
 #[cfg(test)]
 mod tests {
     use super::*;
