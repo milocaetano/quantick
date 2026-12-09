@@ -38,22 +38,18 @@ pub use quantick_appearance::BOLD_STRIKE_PX;
 use eframe::egui::Color32;
 
 /// Single-line text with an explicit width budget; truncation remains visible.
-pub fn text_fitted(
+pub fn fitted_galley(
     painter: &eframe::egui::Painter,
-    at: eframe::egui::Pos2,
-    align: eframe::egui::Align2,
     text: impl Into<String>,
     font: eframe::egui::FontId,
     color: eframe::egui::Color32,
     width: f32,
-) {
+) -> std::sync::Arc<eframe::egui::Galley> {
     let mut job = eframe::egui::text::LayoutJob::simple_singleline(text.into(), font, color);
     job.wrap.max_width = width.max(0.0);
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
-    let galley = painter.layout_job(job);
-    let rect = align.anchor_size(at, galley.size());
-    painter.galley(rect.min, galley, color);
+    painter.layout_job(job)
 }
 
 #[cfg(test)]

@@ -70,6 +70,25 @@ pub struct TextRun {
     pub size: f32,
 }
 
+/// One run of [`Spans`]: its text, ink and the theme's font at `size`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Span {
+    pub text: String,
+    pub ink: Ink,
+    pub font: FontRole,
+    pub size: f32,
+}
+
+/// Runs set one after another as one unwrapped line, its top-left at `at`:
+/// mixed fonts and inks laid out as a single piece of text. `centred` sets
+/// every run on the middle of the line's height, else on its bottom.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spans {
+    pub at: [f32; 2],
+    pub runs: Vec<Span>,
+    pub centred: bool,
+}
+
 /// A face a builder fixed itself rather than took from a theme role: its
 /// family, its size in points, which no theme scales, and its style.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -157,6 +176,9 @@ pub enum ScenePrim {
     /// A filled `[left, top, right, bottom]` rectangle, its corners rounded
     /// by the radius.
     Rect([f32; 4], f32, Ink),
+    /// A filled rectangle given as for [`ScenePrim::Rect`], its top corners
+    /// rounded by the first radius and its bottom ones by the second.
+    EndsRect([f32; 4], [f32; 2], Ink),
     /// The outline of a rectangle given as for [`ScenePrim::Rect`].
     RectStroke([f32; 4], f32, Stroke),
     /// A filled rectangle given as for [`ScenePrim::Rect`], each corner its
@@ -164,6 +186,7 @@ pub enum ScenePrim {
     /// shape, so the edge and the fill share their outline.
     Plate([f32; 4], [f32; 4], Ink, Option<Stroke>),
     Text(TextRun),
+    Spans(Spans),
     /// A polyline through its points.
     Line(Vec<[f32; 2]>, Stroke),
     Segment([[f32; 2]; 2], Stroke),
@@ -198,12 +221,14 @@ pub enum ScenePrim {
     FixedText(FixedRun),
 }
 
-/// Every text item, in paint order: what a read of the scene says.
+/// Every text item, in paint order, a [`Spans`] run by run: what a read of
+/// the scene says.
 pub fn texts(prims: &[ScenePrim]) -> impl Iterator<Item = &str> {
-    prims.iter().filter_map(|prim| match prim {
-        ScenePrim::Text(run) | ScenePrim::FittedText(run, _) => Some(run.text.as_str()),
-        ScenePrim::FixedText(run) => Some(run.text.as_str()),
-        _ => None,
+    prims.iter().flat_map(|prim| match prim {
+        ScenePrim::Text(run) | ScenePrim::FittedText(run, _) => vec![run.text.as_str()],
+        ScenePrim::FixedText(run) => vec![run.text.as_str()],
+        ScenePrim::Spans(spans) => spans.runs.iter().map(|run| run.text.as_str()).collect(),
+        _ => Vec::new(),
     })
 }
 
