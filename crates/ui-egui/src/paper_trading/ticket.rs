@@ -356,13 +356,10 @@ impl PaperTrading {
                 // A short accent dash, echoing the dashed chart line.
                 let (dash, _) =
                     ui.allocate_exact_size(egui::vec2(10.0, 12.0), egui::Sense::hover());
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(dash.left(), dash.center().y),
-                        egui::pos2(dash.right(), dash.center().y),
-                    ],
-                    egui::Stroke::new(2.0_f32, palette.accent()),
+                let prims = quantick_appearance::paper::order_legend_dash(
+                    crate::scene_painter::boxed(dash),
                 );
+                crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
                 ui.label(
                     egui::RichText::new(format!("#{}", order.id.0))
                         .color(palette.text_faint())

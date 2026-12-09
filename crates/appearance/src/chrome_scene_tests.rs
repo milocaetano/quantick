@@ -288,3 +288,108 @@ fn lamp_words_keep_their_size_under_a_scaled_body_face() {
         .collect();
     assert_eq!(sizes, [6.5, 6.5, 6.5]);
 }
+
+#[test]
+fn chrome_scrim_switch_seek_and_misc_scenes_emit_expected_prims() {
+    let scrim = modal_scrim([0.0, 0.0, 800.0, 600.0]);
+    assert_eq!(
+        scrim,
+        vec![ScenePrim::Rect(
+            [0.0, 0.0, 800.0, 600.0],
+            0.0,
+            Token::ModalScrim.into(),
+        )]
+    );
+
+    let remove = remove_chart_scrim(
+        [0.0, 0.0, 800.0, 600.0],
+        [10.0, 20.0, 310.0, 220.0],
+        Token::Sell.into(),
+    );
+    assert_eq!(remove.len(), 2);
+    assert!(matches!(
+        remove[1],
+        ScenePrim::RectStroke([11.0, 21.0, 309.0, 219.0], 0.0, _)
+    ));
+
+    let sw = toggle_switch([0.0, 0.0, 34.0, 18.0], true, false);
+    assert!(
+        matches!(sw[0], ScenePrim::Rect(_, 9.0, Ink::Token(Token::Accent, op)) if (op - 0.4).abs() < f32::EPSILON)
+    );
+    assert!(
+        matches!(sw[1], ScenePrim::Circle([25.0, 9.0], 7.0, Ink::Token(Token::Inset, op)) if (op - 0.4).abs() < f32::EPSILON)
+    );
+
+    let track = seek_track([10.0, 20.0, 110.0, 26.0], 0.5, true);
+    assert_eq!(track.len(), 3);
+    assert!(matches!(
+        track[1],
+        ScenePrim::Rect([10.0, 20.0, 60.0, 26.0], 3.0, _)
+    ));
+    assert!(matches!(track[2], ScenePrim::Circle([60.0, 23.0], 6.0, _)));
+
+    let cursor = pencil_cursor(
+        [100.0, 200.0],
+        "P",
+        PremultipliedRgba::from_rgb(255, 0, 0),
+        PremultipliedRgba::from_rgb(255, 255, 255),
+        &Typography::default(),
+    );
+    assert_eq!(cursor.len(), 6);
+    assert!(matches!(
+        cursor[5],
+        ScenePrim::OutlinedCircle([100.0, 200.0], 2.5, _, _)
+    ));
+
+    let tl = signal_timeline([0.0, 0.0, 100.0, 28.0], &[0.25, 0.75]);
+    assert_eq!(tl.len(), 3);
+    assert!(matches!(
+        tl[1],
+        ScenePrim::Segment([[25.0, 4.0], [25.0, 24.0]], _)
+    ));
+
+    let badge = dock_badge([0.0, 10.0, 32.0, 42.0], 3.5, true);
+    assert!(matches!(
+        badge.as_slice(),
+        [ScenePrim::Circle(
+            [27.5, 14.5],
+            3.5,
+            Ink::Token(Token::Buy, 1.0)
+        )]
+    ));
+
+    let wm = preview_watermark([0.0, 0.0, 200.0, 100.0], 12.0, "PREVIEW", 11.0);
+    assert!(
+        matches!(wm.as_slice(), [ScenePrim::Text(r)] if r.at == [100.0, 12.0] && r.text == "PREVIEW")
+    );
+
+    let dot = color_dot(
+        [0.0, 0.0, 10.0, 10.0],
+        5.0,
+        PremultipliedRgba::from_rgb(1, 2, 3),
+    );
+    assert!(matches!(
+        dot.as_slice(),
+        [ScenePrim::Circle([5.0, 5.0], 5.0, _)]
+    ));
+
+    let swatch = line_swatch(
+        [0.0, 0.0, 20.0, 10.0],
+        2.0,
+        PremultipliedRgba::from_rgb(1, 2, 3),
+    );
+    assert!(matches!(
+        swatch.as_slice(),
+        [ScenePrim::Segment([[0.0, 5.0], [20.0, 5.0]], _)]
+    ));
+
+    let ins = tab_insertion_line(
+        [0.0, 4.0, 200.0, 30.0],
+        42.0,
+        PremultipliedRgba::from_rgb(0, 128, 255),
+    );
+    assert!(matches!(
+        ins.as_slice(),
+        [ScenePrim::Segment([[42.0, 4.0], [42.0, 30.0]], _)]
+    ));
+}

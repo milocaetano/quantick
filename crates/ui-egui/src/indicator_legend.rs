@@ -416,8 +416,12 @@ fn draw_status_dot(ui: &mut egui::Ui, view: &IndicatorView) {
         egui::vec2(DOT_DIAMETER_PX, DOT_DIAMETER_PX),
         egui::Sense::hover(),
     );
-    ui.painter()
-        .circle_filled(rect.center(), DOT_DIAMETER_PX / 2.0, color);
+    let prims = quantick_appearance::chrome_scene::color_dot(
+        crate::scene_painter::boxed(rect),
+        DOT_DIAMETER_PX / 2.0,
+        crate::scene_painter::premultiplied(color),
+    );
+    crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
 }
 
 fn rgba(color: Rgba8) -> egui::Color32 {

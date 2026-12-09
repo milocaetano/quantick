@@ -18,9 +18,11 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 
-use crate::paper_chrome::{fmt_signed_points, points_color};
+use crate::paper_chrome::fmt_signed_points;
+use crate::scene_painter::{self, boxed};
 use crate::theme;
 use crate::timezone::TzOffset;
+use quantick_paper::report::calendar_scene::{self, DayCellInput};
 
 // Re-export the shared civil-date types and formatting for app consumers.
 // Selection parsing lives with the calendar policy in `quantick-paper`.
@@ -117,13 +119,9 @@ pub(crate) fn draw_month(
                         egui::vec2(cell.x, cell.y * 0.7),
                         egui::Sense::hover(),
                     );
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        weekday_abbr(weekday),
-                        palette.mono_font(9.0),
-                        palette.text_faint(),
-                    );
+                    let prims =
+                        calendar_scene::weekday_header_scene(boxed(rect), weekday_abbr(weekday));
+                    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
                 }
             });
             for row in 0..MONTH_GRID_ROWS {
@@ -161,68 +159,25 @@ fn draw_day_cell(
     }
     let in_month = date.same_month(month_anchor);
     let stat = index.stat(date);
-    let body = rect.shrink(1.0);
-    let solid = picked && face.fills_pick();
-    let accent = palette.accent();
-    let (fill, edge) = if solid {
-        (Some(accent), Some(accent))
-    } else if picked {
-        (Some(theme::active_tint(accent)), Some(accent))
-    } else if let Some(stat) = stat {
-        // Tinted by the day's outcome: a month's shape is readable before
-        // a single number is. A day that netted exactly zero is neither —
-        // the same verdict `points_color` gives it everywhere else, and
-        // painting a scratch green would be the optimistic lie.
-        (Some(day_tint(&palette, stat.net)), Some(palette.border()))
-    } else {
-        (response.hovered().then(|| palette.control()), None)
-    };
-    let rounding = egui::Rounding::same(3.0);
-    if let Some(fill) = fill {
-        ui.painter().rect_filled(body, rounding, fill);
-    }
-    if let Some(edge) = edge {
-        ui.painter()
-            .rect_stroke(body, rounding, egui::Stroke::new(1.0_f32, edge));
-    }
-
     let (_, _, day) = date.ymd();
-    let ink = if solid {
-        palette.ink_on(accent)
-    } else if picked || (in_month && stat.is_some()) {
-        palette.text_primary()
-    } else if in_month {
-        palette.text_muted()
-    } else {
-        palette.text_faint()
-    };
-    ui.painter().text(
-        egui::pos2(
-            body.center().x,
-            body.top() + palette.layout(DAY_NUMBER_BASELINE_PX),
-        ),
-        egui::Align2::CENTER_CENTER,
-        format!("{day}"),
-        palette.mono_font(11.0),
-        ink,
+    let scene = calendar_scene::day_cell_scene(
+        DayCellInput {
+            bounds: boxed(rect),
+            day,
+            in_month,
+            picked,
+            hovered: response.hovered(),
+            face,
+            stat,
+        },
+        &palette.resolved,
     );
-    if let Some(stat) = stat {
-        let color = match face {
-            _ if solid => ink,
-            DayFace::Trades => palette.text_faint(),
-            DayFace::Net => points_color(&palette, stat.net),
-        };
-        // Clipped to the cell: a wide figure never prints into its neighbour.
-        ui.painter().with_clip_rect(body).text(
-            egui::pos2(
-                body.center().x,
-                body.bottom() - palette.layout(DAY_COUNT_BASELINE_PX),
-            ),
-            egui::Align2::CENTER_CENTER,
-            face.figure(&stat),
-            palette.mono_font(8.0),
-            color,
-        );
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &scene.prims, &palette);
+    if let Some(figure) = scene.figure {
+        let [left, top, right, bottom] = scene.body;
+        let body = egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom));
+        let clipped = ui.painter().with_clip_rect(body);
+        scene_painter::paint(&clipped, egui::Pos2::ZERO, &[figure], &palette);
     }
     // Built only for the cell under the pointer. Formatting all forty-two
     // every frame was ~2500 allocations a second on the thread that paints
@@ -242,43 +197,4 @@ fn draw_day_cell(
         });
     });
     response.clicked()
-}
-
-/// How strongly a day with trades is washed with its outcome colour.
-const DAY_TINT_ALPHA: u8 = 46;
-/// A day's wash: the ledger's own signed ink for its net (`points_color`).
-fn day_tint(palette: &theme::Palette, net: rust_decimal::Decimal) -> egui::Color32 {
-    theme::with_opacity(points_color(palette, net), DAY_TINT_ALPHA)
-}
-/// Where the day number sits inside its cell.
-const DAY_NUMBER_BASELINE_PX: f32 = 11.0;
-/// Where the day's figure sits, measured up from the cell's bottom.
-const DAY_COUNT_BASELINE_PX: f32 = 7.0;
-
-#[cfg(test)]
-mod day_tint_tests {
-    use super::*;
-    use rust_decimal::Decimal;
-
-    /// A day cell reads the ledger's ink for its net: Light's readable buy
-    /// ink and loss red, not the candle colours; Dark's candle colours.
-    #[test]
-    fn a_day_is_tinted_with_the_ledger_s_ink() {
-        let ctx = egui::Context::default();
-        let dark = theme::get(&ctx);
-        let wash = |color| theme::with_opacity(color, DAY_TINT_ALPHA);
-        assert_eq!(day_tint(&dark, Decimal::ONE), wash(dark.buy()));
-        assert_eq!(day_tint(&dark, -Decimal::ONE), wash(dark.sell()));
-        assert_eq!(day_tint(&dark, Decimal::ZERO), wash(dark.text_muted()));
-        let mut appearance = quantick_appearance::Appearance::default();
-        appearance.apply(quantick_appearance::LIGHT).unwrap();
-        theme::sync(&ctx, &appearance);
-        let light = theme::get(&ctx);
-        for value in [Decimal::ONE, -Decimal::ONE, Decimal::ZERO] {
-            let ink = crate::paper_chrome::points_color(&light, value);
-            assert_eq!(day_tint(&light, value), wash(ink), "{value}");
-        }
-        assert_ne!(day_tint(&light, Decimal::ONE), wash(light.buy()));
-        assert_ne!(day_tint(&light, -Decimal::ONE), wash(light.sell()));
-    }
 }

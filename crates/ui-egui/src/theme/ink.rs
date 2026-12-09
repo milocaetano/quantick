@@ -22,9 +22,6 @@ impl super::Palette {
     pub fn side_color(&self, side: quantick_engine::Side) -> Color32 {
         self.side_color_for(side == quantick_engine::Side::Buy)
     }
-    pub fn ink_on(&self, fill: Color32) -> Color32 {
-        rendered(self.resolved.ink_on(headless(fill)))
-    }
 }
 
 pub fn with_opacity(color: Color32, alpha: u8) -> Color32 {

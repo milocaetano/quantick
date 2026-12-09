@@ -67,13 +67,13 @@ impl super::View<Model> for View {
             egui::Order::Middle,
             egui::Id::new(self.id()),
         ));
-        painter.text(
-            egui::pos2(rect.center().x, rect.top() + WATERMARK_TOP_OFFSET_PX),
-            egui::Align2::CENTER_TOP,
+        let prims = quantick_appearance::chrome_scene::preview_watermark(
+            crate::scene_painter::boxed(rect),
+            WATERMARK_TOP_OFFSET_PX,
             WATERMARK_TEXT,
-            palette.body_font(WATERMARK_FONT_PX),
-            palette.accent(),
+            WATERMARK_FONT_PX,
         );
+        crate::scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
         None
     }
 }

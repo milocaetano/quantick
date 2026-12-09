@@ -315,6 +315,215 @@ pub fn lamp(
     prims
 }
 
+/// Modal backdrop scrim covering `bounds`.
+#[must_use]
+pub fn modal_scrim(bounds: [f32; 4]) -> Vec<ScenePrim> {
+    vec![ScenePrim::Rect(bounds, 0.0, Token::ModalScrim.into())]
+}
+
+/// Modal backdrop scrim plus a 2 px danger outline around the doomed chart.
+#[must_use]
+pub fn remove_chart_scrim(screen: [f32; 4], doomed: [f32; 4], danger: Ink) -> Vec<ScenePrim> {
+    vec![
+        ScenePrim::Rect(screen, 0.0, Token::ModalScrim.into()),
+        ScenePrim::RectStroke(
+            shrunk(doomed, [1.0, 1.0]),
+            0.0,
+            Stroke {
+                width: 2.0,
+                ink: danger,
+            },
+        ),
+    ]
+}
+
+/// A toggle switch pill track and circular knob.
+#[must_use]
+pub fn toggle_switch(bounds: [f32; 4], on: bool, enabled: bool) -> Vec<ScenePrim> {
+    const SWITCH_INSET_PX: f32 = 2.0;
+    const DISABLED_DIM: f32 = 0.4;
+    let [left, top, right, bottom] = bounds;
+    let radius = (bottom - top) * 0.5;
+    let cy = (top + bottom) * 0.5;
+    let cx = if on { right - radius } else { left + radius };
+    let opacity = if enabled { 1.0 } else { DISABLED_DIM };
+    let track_token = if on { Token::Accent } else { Token::TextFaint };
+    vec![
+        ScenePrim::Rect(bounds, radius, Ink::Token(track_token, opacity)),
+        ScenePrim::Circle(
+            [cx, cy],
+            radius - SWITCH_INSET_PX,
+            Ink::Token(Token::Inset, opacity),
+        ),
+    ]
+}
+
+/// The replay transport seek track: background bar, filled progress and handle.
+#[must_use]
+pub fn seek_track(bounds: [f32; 4], shown: f32, active: bool) -> Vec<ScenePrim> {
+    const HANDLE_RADIUS: f32 = 4.5;
+    const HANDLE_RADIUS_HOVERED: f32 = 6.0;
+    let [left, top, right, bottom] = bounds;
+    let fill_right = left + (right - left) * shown.clamp(0.0, 1.0);
+    let cy = (top + bottom) * 0.5;
+    let radius = if active {
+        HANDLE_RADIUS_HOVERED
+    } else {
+        HANDLE_RADIUS
+    };
+    vec![
+        ScenePrim::Rect(bounds, 3.0, Token::Control.into()),
+        ScenePrim::Rect(
+            [left, top, fill_right, bottom],
+            3.0,
+            Token::ReplayPlate.into(),
+        ),
+        ScenePrim::Circle([fill_right, cy], radius, Token::ReplayPlate.into()),
+    ]
+}
+
+/// The armed drawing-tool pencil cursor: outlined glyph lifted from a hot-spot dot.
+#[must_use]
+pub fn pencil_cursor(
+    at: [f32; 2],
+    glyph: &str,
+    ink: PremultipliedRgba,
+    edge: PremultipliedRgba,
+    typography: &Typography,
+) -> Vec<ScenePrim> {
+    const PENCIL_CURSOR_PX: f32 = 20.0;
+    const PENCIL_LIFT: [f32; 2] = [2.0, -2.0];
+    let size = body_size(PENCIL_CURSOR_PX, typography);
+    let base = [at[0] + PENCIL_LIFT[0], at[1] + PENCIL_LIFT[1]];
+    let mut prims = Vec::with_capacity(6);
+    for [dx, dy] in [[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]] {
+        prims.push(ScenePrim::Text(TextRun {
+            at: [base[0] + dx, base[1] + dy],
+            text: glyph.to_owned(),
+            ink: Ink::Rgba(edge),
+            align: Align::BottomLeft,
+            font: FontRole::Body,
+            size,
+        }));
+    }
+    prims.push(ScenePrim::Text(TextRun {
+        at: base,
+        text: glyph.to_owned(),
+        ink: Ink::Rgba(ink),
+        align: Align::BottomLeft,
+        font: FontRole::Body,
+        size,
+    }));
+    prims.push(ScenePrim::OutlinedCircle(
+        at,
+        2.5,
+        Ink::Rgba(ink),
+        Stroke {
+            width: 1.0,
+            ink: Ink::Rgba(edge),
+        },
+    ));
+    prims
+}
+
+/// A horizontal baseline with vertical violet ticks at each normalized mark in `[0, 1]`.
+#[must_use]
+pub fn signal_timeline([left, top, right, bottom]: [f32; 4], marks: &[f32]) -> Vec<ScenePrim> {
+    let cy = (top + bottom) * 0.5;
+    let mut prims = Vec::with_capacity(1 + marks.len());
+    prims.push(segment(
+        [left, cy],
+        [right, cy],
+        Stroke {
+            width: 1.0,
+            ink: Token::Border.into(),
+        },
+    ));
+    let span = right - left;
+    for &mark in marks {
+        let x = left + span * mark;
+        prims.push(segment(
+            [x, top + 4.0],
+            [x, bottom - 4.0],
+            Stroke {
+                width: 2.0,
+                ink: Token::DrawViolet.into(),
+            },
+        ));
+    }
+    prims
+}
+
+/// Open-position indicator dot on the right-edge dock's trading tab button.
+#[must_use]
+pub fn dock_badge([_, top, right, _]: [f32; 4], radius: f32, buy: bool) -> Vec<ScenePrim> {
+    let token = if buy { Token::Buy } else { Token::Sell };
+    vec![ScenePrim::Circle(
+        [right - radius - 1.0, top + radius + 1.0],
+        radius,
+        token.into(),
+    )]
+}
+
+/// Centered preview watermark near the top edge of `bounds`.
+#[must_use]
+pub fn preview_watermark(
+    [left, top, right, _]: [f32; 4],
+    top_offset: f32,
+    text: &str,
+    font_size: f32,
+) -> Vec<ScenePrim> {
+    vec![ScenePrim::Text(TextRun {
+        at: [(left + right) * 0.5, top + top_offset],
+        text: text.to_owned(),
+        ink: Token::Accent.into(),
+        align: Align::TopCentre,
+        font: FontRole::Body,
+        size: font_size,
+    })]
+}
+
+/// A circular colour swatch centred inside `bounds`.
+#[must_use]
+pub fn color_dot(bounds: [f32; 4], radius: f32, rgba: PremultipliedRgba) -> Vec<ScenePrim> {
+    vec![ScenePrim::Circle(centre(bounds), radius, Ink::Rgba(rgba))]
+}
+
+/// A horizontal line-style swatch centred vertically inside `bounds`.
+#[must_use]
+pub fn line_swatch(
+    [left, top, right, bottom]: [f32; 4],
+    width: f32,
+    rgba: PremultipliedRgba,
+) -> Vec<ScenePrim> {
+    let y = (top + bottom) * 0.5;
+    vec![segment(
+        [left, y],
+        [right, y],
+        Stroke {
+            width,
+            ink: Ink::Rgba(rgba),
+        },
+    )]
+}
+
+/// Vertical insertion marker painted across `bounds` at `x` during a tab drag.
+#[must_use]
+pub fn tab_insertion_line(
+    [_, top, _, bottom]: [f32; 4],
+    x: f32,
+    ink: PremultipliedRgba,
+) -> Vec<ScenePrim> {
+    vec![segment(
+        [x, top],
+        [x, bottom],
+        Stroke {
+            width: 3.0,
+            ink: Ink::Rgba(ink),
+        },
+    )]
+}
+
 #[cfg(test)]
 #[path = "chrome_scene_tests.rs"]
 mod tests;

@@ -15,9 +15,7 @@ const SECTION_LIST_WIDTH_PX: f32 = 120.0;
 const ROW_TEXT_WIDTH_PX: f32 = 380.0;
 const ROW_GAP_PX: f32 = 8.0;
 const ROW_HINT_PX: f32 = 12.0;
-const DISABLED_DIM: f32 = 0.4;
 const SWITCH_SIZE_PX: egui::Vec2 = egui::vec2(34.0, 18.0);
-const SWITCH_INSET_PX: f32 = 2.0;
 
 #[derive(Default)]
 pub(crate) struct View;
@@ -200,29 +198,11 @@ fn switch(ui: &mut egui::Ui, on: &mut bool, enabled: bool, row: SettingRow) -> e
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, value, row.label())
     });
-    // An off track in `border` is 1.5:1 on Light, under 3:1 for a control.
-    let track = if value {
-        palette.accent()
-    } else {
-        palette.text_faint()
-    };
-    let knob = palette.inset();
-    let (track, knob) = if enabled {
-        (track, knob)
-    } else {
-        (
-            track.gamma_multiply(DISABLED_DIM),
-            knob.gamma_multiply(DISABLED_DIM),
-        )
-    };
-    let radius = rect.height() / 2.0;
-    let centre = if value {
-        rect.right_center() - egui::vec2(radius, 0.0)
-    } else {
-        rect.left_center() + egui::vec2(radius, 0.0)
-    };
-    ui.painter().rect_filled(rect, radius, track);
-    ui.painter()
-        .circle_filled(centre, radius - SWITCH_INSET_PX, knob);
+    let prims = quantick_appearance::chrome_scene::toggle_switch(
+        crate::scene_painter::boxed(rect),
+        value,
+        enabled,
+    );
+    crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     response
 }

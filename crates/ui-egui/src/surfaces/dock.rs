@@ -94,15 +94,12 @@ fn draw(
                 if tab == DockTab::Trading
                     && let Some(summary) = &position
                 {
-                    let color = match summary.side {
-                        Side::Buy => palette.buy(),
-                        Side::Sell => palette.sell(),
-                    };
-                    let center = egui::pos2(
-                        button.rect.right() - BADGE_RADIUS_PX - 1.0,
-                        button.rect.top() + BADGE_RADIUS_PX + 1.0,
+                    let prims = quantick_appearance::chrome_scene::dock_badge(
+                        crate::scene_painter::boxed(button.rect),
+                        BADGE_RADIUS_PX,
+                        summary.side == Side::Buy,
                     );
-                    ui.painter().circle_filled(center, BADGE_RADIUS_PX, color);
+                    crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
                 }
                 if button.clicked() {
                     dock.update(Intent::Select(tab));

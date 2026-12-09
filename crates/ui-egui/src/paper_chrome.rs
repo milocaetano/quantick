@@ -173,22 +173,20 @@ pub(crate) fn disabled_action_label(
     wrap: egui::TextWrapMode,
 ) {
     let palette = theme::get(ui.ctx());
-    let galley = egui::WidgetText::from(
-        egui::RichText::new(label)
-            .color(palette.text_primary())
-            .strong(),
-    )
-    .into_galley(
-        ui,
-        Some(wrap),
-        response.rect.width() - 2.0 * ui.spacing().button_padding.x,
-        egui::TextStyle::Button,
+    let max_width = (response.rect.width() - 2.0 * ui.spacing().button_padding.x).max(0.0);
+    let mode = match wrap {
+        egui::TextWrapMode::Truncate => paper::DisabledLabelWrap::Truncate,
+        egui::TextWrapMode::Wrap => paper::DisabledLabelWrap::Wrap,
+        egui::TextWrapMode::Extend => paper::DisabledLabelWrap::Extend,
+    };
+    let prims = paper::disabled_action_label(
+        response.rect.center().into(),
+        max_width,
+        label,
+        &palette.resolved.typography,
+        mode,
     );
-    ui.painter().galley(
-        response.rect.center() - galley.size() / 2.0,
-        galley,
-        palette.text_primary(),
-    );
+    crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
 }
 
 #[cfg(test)]

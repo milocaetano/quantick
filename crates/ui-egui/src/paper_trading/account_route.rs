@@ -158,11 +158,13 @@ fn draw_row(
         });
     let rect = inner.response.rect;
     if let Some(progress) = row.progress {
-        let [r, g, b] = row.tone.rgb().unwrap_or([0x80, 0x80, 0x80]);
-        let sweep =
-            egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * progress, rect.height()));
-        let fill = egui::Color32::from_rgba_unmultiplied(r, g, b, 41);
-        ui.painter().rect_filled(sweep, 0.0, fill);
+        let rgb = row.tone.rgb().unwrap_or([0x80, 0x80, 0x80]);
+        let prims = quantick_appearance::paper::confirm_sweep(
+            crate::scene_painter::boxed(rect),
+            progress,
+            rgb,
+        );
+        crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, palette);
         ui.ctx().request_repaint();
     }
     let id = ui.id().with(("account_row", &row.title));
