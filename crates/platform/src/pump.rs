@@ -32,6 +32,8 @@ impl HiddenRootPump {
         }
     }
 
+    // Win32 SetTimer/KillTimer FFI to schedule or stop the hidden root repaint timer.
+    #[allow(unsafe_code)]
     /// Keep posting the hidden root's paint while `active`; stop otherwise.
     pub fn set_active(&mut self, _active: bool) {
         #[cfg(windows)]
@@ -72,6 +74,8 @@ impl Drop for HiddenRootPump {
     }
 }
 
+// Win32 timer callback posting WM_PAINT to the hidden root HWND.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 unsafe extern "system" fn wake_hidden_root(
     hwnd: windows_sys::Win32::Foundation::HWND,
@@ -90,6 +94,8 @@ unsafe extern "system" fn wake_hidden_root(
     }
 }
 
+// Win32 CreateWindowExW/PeekMessageW/DestroyWindow FFI test for the root pump.
+#[allow(unsafe_code)]
 #[cfg(test)]
 #[cfg(windows)]
 mod tests {

@@ -36,6 +36,8 @@ struct State {
     suggested: Cell<Option<RECT>>,
 }
 
+// Win32 RtlGetVersion FFI to detect Windows 11 builds.
+#[allow(unsafe_code)]
 fn windows_11() -> bool {
     static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *SUPPORTED.get_or_init(|| {
@@ -52,6 +54,8 @@ pub(crate) fn attach_root(hwnd: isize) {
     install(hwnd as HWND, Key::Root);
 }
 
+// Win32 EnumThreadWindows FFI to locate immediate child HWNDs on the UI thread.
+#[allow(unsafe_code)]
 pub(crate) fn attach_child(number: u64) {
     let window = Key::Child(number);
     if !windows_11() || INSTALLED.with(|map| map.borrow().contains_key(&window)) {
@@ -71,6 +75,8 @@ pub(crate) fn attach_child(number: u64) {
     install(lookup.1, window);
 }
 
+// Win32 EnumThreadWindows callback reading child window titles via GetWindowTextW.
+#[allow(unsafe_code)]
 unsafe extern "system" fn find_child(hwnd: HWND, data: LPARAM) -> i32 {
     // SAFETY: attach_child supplies a live tuple for this synchronous enumeration.
     let (title, found) = unsafe { &mut *(data as *mut (String, HWND)) };
@@ -85,6 +91,8 @@ unsafe extern "system" fn find_child(hwnd: HWND, data: LPARAM) -> i32 {
     }
 }
 
+// Win32 SetWindowSubclass FFI to attach the DPI transition rectangle adapter.
+#[allow(unsafe_code)]
 fn install(hwnd: HWND, window: Key) {
     if hwnd.is_null() || !windows_11() || INSTALLED.with(|map| map.borrow().contains_key(&window)) {
         return;
@@ -111,6 +119,8 @@ fn install(hwnd: HWND, window: Key) {
     }
 }
 
+// Win32 window subclass procedure handling WM_DPICHANGED and WM_WINDOWPOSCHANGING.
+#[allow(unsafe_code)]
 unsafe extern "system" fn dispatch(
     hwnd: HWND,
     message: u32,
@@ -158,5 +168,7 @@ unsafe extern "system" fn dispatch(
     }
 }
 
+// Win32 window subclassing FFI test harness.
+#[allow(unsafe_code)]
 #[cfg(test)]
 mod tests;

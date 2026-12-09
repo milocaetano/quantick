@@ -31,6 +31,8 @@ pub fn monitor_at(x: f32, y: f32) -> Option<String> {
     }
 }
 
+// Win32 GetMonitorInfoW FFI to read the attached display device name.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn device_name(monitor: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> Option<String> {
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO, MONITORINFOEXW};
@@ -46,6 +48,8 @@ fn device_name(monitor: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> Option<S
     String::from_utf16(&info.szDevice[..length]).ok()
 }
 
+// Win32 EnumDisplayMonitors FFI and callback to list attached monitors.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn attached() -> Vec<String> {
     use windows_sys::Win32::Foundation::{LPARAM, RECT};
@@ -76,6 +80,8 @@ fn attached() -> Vec<String> {
     names
 }
 
+// Win32 MonitorFromPoint FFI to resolve the monitor holding a physical pixel.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn holding(x: f32, y: f32) -> Option<String> {
     use windows_sys::Win32::Foundation::POINT;

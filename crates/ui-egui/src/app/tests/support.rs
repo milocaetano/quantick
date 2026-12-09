@@ -347,7 +347,7 @@ pub(super) fn app_with_history_and_launch(
         count
     );
     // A quiet feed that is still alive: a dropped sender is a feed that ended.
-    std::mem::forget(evt_tx);
+    let _ = std::mem::ManuallyDrop::new(evt_tx);
     (app, cmd_rx)
 }
 
@@ -356,7 +356,7 @@ pub(super) fn app_with_history_and_launch(
 pub(super) fn app_without_depth() -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
     let (evt_tx, evt_rx) = mpsc::channel(64);
     // A quiet feed that is still alive: a dropped sender is a feed that ended.
-    std::mem::forget(evt_tx);
+    let _ = std::mem::ManuallyDrop::new(evt_tx);
     let (_book_tx, book_rx) = mpsc::channel(64);
     let (cmd_tx, cmd_rx) = mpsc::channel(16);
     let app = QuantickApp::new(

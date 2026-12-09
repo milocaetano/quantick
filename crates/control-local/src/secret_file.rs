@@ -128,7 +128,7 @@ mod tests {
         let directory = scratch.join("instances");
         let first = publish_secret_in(&directory, "mt5-exec-3", b"old").expect("publish");
         let path = first.path().to_path_buf();
-        std::mem::forget(first);
+        let _ = std::mem::ManuallyDrop::new(first);
         let second = publish_secret_in(&directory, "mt5-exec-3", b"new").expect("republish");
         assert_eq!(second.path(), path);
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
