@@ -38,6 +38,7 @@ pub mod loading_scene;
 pub mod logo_shatter;
 pub mod market_fold;
 pub mod orderflow_layers;
+pub mod paper_scene;
 pub mod pane_bands;
 pub mod pane_header;
 pub mod pane_split;

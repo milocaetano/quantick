@@ -24,6 +24,10 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
             ScenePrim::Rect(bounds, radius, ink) => {
                 painter.rect_filled(rect(*bounds), *radius, color(palette, *ink));
             }
+            ScenePrim::CornerRect(bounds, [nw, ne, sw, se], ink) => {
+                let rounding = egui::Rounding { nw, ne, sw, se };
+                painter.rect_filled(rect(*bounds), rounding, color(palette, *ink));
+            }
             ScenePrim::RectStroke(bounds, radius, line) => {
                 painter.rect_stroke(rect(*bounds), *radius, stroke(line));
             }
@@ -31,6 +35,21 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                 let font = palette.font_at(run.font, run.size);
                 let ink = color(palette, run.ink);
                 painter.text(at(run.at), anchor(run.align), &run.text, font, ink);
+            }
+            ScenePrim::Spans(run) => {
+                let font = palette.font_at(run.font, run.size);
+                let mut job = egui::text::LayoutJob::default();
+                for (text, ink) in &run.spans {
+                    let color = color(palette, *ink);
+                    let format = egui::TextFormat::simple(font.clone(), color);
+                    job.append(text, 0.0, format);
+                }
+                let fallback = run.spans.first().map_or(Color32::PLACEHOLDER, |(_, ink)| {
+                    color(palette, *ink)
+                });
+                let galley = painter.layout_job(job);
+                let at = anchor(run.align).anchor_size(at(run.at), galley.size()).min;
+                painter.galley(at, galley, fallback);
             }
             ScenePrim::FittedText(run, width) => {
                 let font = palette.font_at(run.font, run.size);

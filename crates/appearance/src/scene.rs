@@ -70,6 +70,18 @@ pub struct TextRun {
     pub size: f32,
 }
 
+/// One row of unwrapped text whose pieces wear their own inks, laid out as
+/// one run: the words of a label in one ink, its signed figures in another.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpanRun {
+    pub at: [f32; 2],
+    pub align: Align,
+    pub font: FontRole,
+    pub size: f32,
+    /// The pieces in order, each in its ink; together they are the text.
+    pub spans: Vec<(String, Ink)>,
+}
+
 /// Triangles with a colour at every vertex.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Mesh {
@@ -136,9 +148,14 @@ pub enum ScenePrim {
     /// A filled `[left, top, right, bottom]` rectangle, its corners rounded
     /// by the radius.
     Rect([f32; 4], f32, Ink),
+    /// A filled rectangle given as for [`ScenePrim::Rect`], each corner
+    /// rounded by its own radius: top-left, top-right, bottom-left,
+    /// bottom-right.
+    CornerRect([f32; 4], [f32; 4], Ink),
     /// The outline of a rectangle given as for [`ScenePrim::Rect`].
     RectStroke([f32; 4], f32, Stroke),
     Text(TextRun),
+    Spans(SpanRun),
     /// A polyline through its points.
     Line(Vec<[f32; 2]>, Stroke),
     Segment([[f32; 2]; 2], Stroke),

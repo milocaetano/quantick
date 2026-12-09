@@ -9,6 +9,10 @@
 
 use eframe::egui;
 use quantick_appearance::paper::{LevelState, outlined_tag};
+use quantick_appearance::{PremultipliedRgba, Token};
+use quantick_chart::paper_scene::{
+    LINE_WIDTH_PX, POSITION_LINE_WIDTH_PX, PaperFrame, PaperScene,
+};
 use quantick_engine::Side;
 use quantick_trading::{BracketTarget, ExitPart, OrderRole};
 use rust_decimal::Decimal;
@@ -21,17 +25,13 @@ use quantick_paper::format::{aim_label, order_tag_text, rung_tag_text};
 
 use super::input::Axis;
 use super::paint_ctx::{
-    PaintCtx, bounds, bracket_handle_rect, clamp_tag_center, cmd_preview_layout, handles_visible,
-    pos,
+    DESK, PaintCtx, bounds, bracket_handle_rect, clamp_tag_center, cmd_preview_layout,
+    handles_visible, pos,
 };
-use super::{
-    AIM_ECHO_ALPHA, AIM_ECHO_DASH_PX, AIM_ECHO_GAP_PX, AIM_ECHO_WIDTH_PX, CMD_LINE_MAX_DASHES,
-    LINE_HOVER_WIDTH_PX, LINE_WIDTH_PX, Leg, ORDER_DASH_PX, ORDER_GAP_PX, POSITION_LINE_WIDTH_PX,
-    PaperTrading, kind_word, side_word,
-};
+use super::{Leg, PaperTrading, kind_word, side_word};
 use crate::chart::PriceScale;
-use crate::paper_chrome::{fmt_decimal, points_color};
-use crate::theme;
+use crate::paper_chrome::fmt_decimal;
+use crate::{scene_painter, theme};
 
 impl PaperTrading {
     /// Paint the simulated lines and their in-plot tags: pending orders
@@ -62,14 +62,22 @@ impl PaperTrading {
         aimed_here: bool,
     ) {
         let palette = theme::get(painter.ctx());
-        let ctx = PaintCtx {
-            palette: palette.clone(),
-            painter,
+        let measure = scene_painter::FontMeasure(painter.ctx(), &palette);
+        let frame = PaperFrame {
+            chart: scene_painter::flow_rect(chart_rect),
+            tag_right,
+            axis_x,
+            reserved_chip_y,
+            pointer: pointer.map(Into::into),
+        };
+        let theme = &palette.resolved;
+        let mut ctx = PaintCtx {
+            scene: PaperScene::new(theme, &measure, DESK, frame),
+            theme,
             chart_rect,
             tag_right,
             axis_x,
             scale,
-            reserved_chip_y,
             pointer,
         };
 
@@ -90,7 +98,7 @@ impl PaperTrading {
             // control", and the more dangerous half of it.
             let entry_visible = ctx.in_range(y);
             if !entry_visible {
-                self.draw_bracket_of(&ctx, BracketTarget::Order(order.id), true, false);
+                self.draw_bracket_of(&mut ctx, BracketTarget::Order(order.id), true, false);
                 continue;
             }
             // At rest the tag is a pill; it opens under the pointer. Read,
@@ -110,16 +118,17 @@ impl PaperTrading {
             // trades. Four accent-dashed `SELL LMT 1` rows over a long the
             // trader is already holding is the misreading this surface
             // cannot afford.
-            let color = role_color(&palette, order.role);
-            ctx.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
-            ctx.gutter_chip(y, color, &fmt_decimal(shown.level));
+            let color = role_color(&ctx, order.role);
+            let scene = &mut ctx.scene;
+            scene.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
+            scene.gutter_chip(y, color, &fmt_decimal(shown.level));
             let plate = account.plate_id(order.id);
             let text = order_tag_text(order, plate, shown.level, expanded);
             // The ✕ is painted exactly when the press-side offers it —
             // one value, read twice, never two formulas.
             // A ghost until the broker confirms it as it stands.
             let sent = account.awaiting_ack(order.id);
-            ctx.chip_tag(y, color, &text, open.is_some_and(|tag| tag.cancel), sent);
+            scene.chip_tag(y, color, &text, open.is_some_and(|tag| tag.cancel), sent);
 
             // The order's own protective legs, and the handles for the ones
             // it does not have yet. Dashed, because they are a promise: they
@@ -132,7 +141,7 @@ impl PaperTrading {
             // always-visible pair of buttons beside every resting order would
             // bury the candles they sit on.
             self.draw_bracket_of(
-                &ctx,
+                &mut ctx,
                 BracketTarget::Order(order.id),
                 true,
                 hovered || expanded,
@@ -144,11 +153,13 @@ impl PaperTrading {
         // it, because the tag's rect is only known once it is drawn.
         let mut position_reveal = false;
         if let Some(position) = self.paper.account.venue().position().cloned() {
-            let color = palette.side_color(position.side);
+            let color = side_color(&ctx, position.side);
             let entry_y = ctx.scale.y(position.avg_price.to_f64().unwrap_or_default());
             if ctx.in_range(entry_y) {
-                ctx.level_line(entry_y, color, false, POSITION_LINE_WIDTH_PX, false, false);
-                ctx.gutter_chip(entry_y, color, &fmt_decimal(position.avg_price));
+                let line_hovered = ctx.hovers_line(entry_y);
+                let scene = &mut ctx.scene;
+                scene.level_line(entry_y, color, false, POSITION_LINE_WIDTH_PX, false, false);
+                scene.gutter_chip(entry_y, color, &fmt_decimal(position.avg_price));
                 let side_text = self.paper.account.position_chip().unwrap_or_default();
                 let points = self
                     .paper
@@ -157,13 +168,13 @@ impl PaperTrading {
                     .mark_price()
                     .map(|mark| position.open_points(mark))
                     .map(|open| {
-                        (
-                            self.paper.account.pnl_compact(open, position.quantity),
-                            points_color(&palette, open),
-                        )
+                        let sign = open.cmp(&Decimal::ZERO);
+                        let ink = quantick_appearance::paper::pnl_ink(theme, Token::Inset, sign);
+                        (self.paper.account.pnl_compact(open, position.quantity), theme.color(ink))
                     });
-                let line_hovered = ctx.hovers_line(entry_y);
-                let tag_rect = ctx.position_tag(entry_y, color, &side_text, points);
+                let points = points.as_ref().map(|(text, ink)| (text.as_str(), *ink));
+                let tag = ctx.scene.position_tag(entry_y, color, &side_text, points);
+                let tag_rect = scene_painter::EguiRect::egui(tag);
                 // The handles are revealed by the entry line or its tag —
                 // the affordance behind "drag from the position line to
                 // create".
@@ -175,7 +186,7 @@ impl PaperTrading {
 
             // Live legs on an open position: solid, because they are exits
             // that can fire on the next print.
-            self.draw_bracket_of(&ctx, BracketTarget::Position, false, position_reveal);
+            self.draw_bracket_of(&mut ctx, BracketTarget::Position, false, position_reveal);
         }
 
         if let Some(armed) = self.paper.desk.armed {
@@ -184,20 +195,16 @@ impl PaperTrading {
                 side_word(armed.side),
                 kind_word(armed.kind),
             );
-            // Bottom-left: the top-left corner belongs to the position HUD,
-            // and arming an entry with a position open is a normal flow.
-            painter.text(
-                chart_rect.left_bottom() + egui::vec2(8.0, -8.0),
-                egui::Align2::LEFT_BOTTOM,
-                hint,
-                palette.body_font(12.0),
-                palette.accent(),
-            );
+            // Bottom-left: arming an entry with a position open is a
+            // normal flow.
+            ctx.scene.armed_hint(&hint);
         }
 
         // On top of every order line: the cmd preview is the thing being
         // aimed right now.
-        self.draw_cmd_preview(&ctx, aimed_here);
+        self.draw_cmd_preview(&mut ctx, aimed_here);
+        let prims = ctx.scene.finish();
+        scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
     }
 
     /// The protection the aim is carrying, drawn beside it.
@@ -209,8 +216,7 @@ impl PaperTrading {
     /// both levels sit the same distance from the pointer, so the pair *is*
     /// the 1:1 read. Under a strategy the whole ladder is drawn instead,
     /// every rung of it, before the click.
-    pub(super) fn draw_aim_bracket(&self, ctx: &PaintCtx<'_>, preview: &CmdPreview) {
-        let palette = &ctx.palette;
+    pub(super) fn draw_aim_bracket(&self, ctx: &mut PaintCtx<'_>, preview: &CmdPreview) {
         if preview.bracket.is_empty() {
             return;
         }
@@ -222,13 +228,14 @@ impl PaperTrading {
                 (part.take_profit, Leg::TakeProfit),
             ] {
                 let Some(level) = level else { continue };
-                let color = role_color(palette, leg.role());
+                let color = role_color(ctx, leg.role());
                 let y = ctx.scale.y(level.to_f64().unwrap_or_default());
                 if !ctx.in_range(y) {
                     continue;
                 }
-                ctx.level_line(y, color, true, LINE_WIDTH_PX, false, false);
-                ctx.level_chip(y, color, &fmt_decimal(level), LevelState::Moving);
+                let scene = &mut ctx.scene;
+                scene.level_line(y, color, true, LINE_WIDTH_PX, false, false);
+                scene.level_chip(y, color, &fmt_decimal(level), LevelState::Moving);
                 // A ladder labels each rung with the slice it closes: "TP" on
                 // three lines at three prices says nothing about which part
                 // each one belongs to.
@@ -243,8 +250,8 @@ impl PaperTrading {
                 };
                 let even = !laddered && preview.ruler_ticks > 0;
                 let text = aim_leg_text(&aim, slice.as_deref(), even, pnl);
-                let paper = outlined_tag(&palette.resolved, LevelState::Moving);
-                ctx.chip_tag(y, color, &text, false, paper);
+                let paper = outlined_tag(ctx.theme, LevelState::Moving);
+                ctx.scene.chip_tag(y, color, &text, false, paper);
             }
         }
     }
@@ -257,13 +264,12 @@ impl PaperTrading {
     /// is the strategy's, not the pointer's.
     fn draw_ladder_rungs(
         &self,
-        ctx: &PaintCtx<'_>,
+        ctx: &mut PaintCtx<'_>,
         owner: BracketTarget,
         side: Side,
         reference: Decimal,
         rungs: Vec<ExitPart>,
     ) {
-        let palette = &ctx.palette;
         let (account, gesture) = (&self.paper.account, &self.paper.desk.gesture);
         let pnl = account.symbol_pnl();
         let order = match owner {
@@ -276,7 +282,7 @@ impl PaperTrading {
                 (part.take_profit, Leg::TakeProfit),
             ] {
                 let Some(level) = level else { continue };
-                let color = role_color(palette, leg.role());
+                let color = role_color(ctx, leg.role());
                 // The rung being hauled follows the pointer, exactly as a
                 // whole bracket's leg does.
                 let line = order.map_or(PaperDrag::None, |order| PaperDrag::Rung {
@@ -292,14 +298,15 @@ impl PaperTrading {
                     continue;
                 }
                 let hovered = ctx.hovers_line(y);
-                ctx.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
-                ctx.gutter_chip(y, color, &fmt_decimal(shown.level));
+                let scene = &mut ctx.scene;
+                scene.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
+                scene.gutter_chip(y, color, &fmt_decimal(shown.level));
                 let share = part.quantity.unwrap_or(Decimal::ZERO);
                 let text = rung_tag_text(leg, side, reference, shown.level, share, pnl);
                 // The cross only where a press would take it: a rung of a
                 // resting entry. A position's rungs are working orders by
                 // then and carry their own.
-                ctx.chip_tag(y, color, &text, order.is_some() && !shown.held, false);
+                scene.chip_tag(y, color, &text, order.is_some() && !shown.held, false);
             }
         }
     }
@@ -315,12 +322,11 @@ impl PaperTrading {
     /// resting order would bury the candles they sit on.
     fn draw_bracket_of(
         &self,
-        ctx: &PaintCtx<'_>,
+        ctx: &mut PaintCtx<'_>,
         owner: BracketTarget,
         pending: bool,
         reveal: bool,
     ) {
-        let palette = &ctx.palette;
         let Some((side, reference, bracket, size)) = self.paper.account.bracket_owner(owner) else {
             return;
         };
@@ -379,7 +385,9 @@ impl PaperTrading {
         for leg in missing {
             let rect =
                 bracket_handle_rect(ctx.tag_right, center, leg.sits_above_entry(side) != flip);
-            ctx.bracket_handle(rect, leg.word(), role_color(palette, leg.role()));
+            let color = role_color(ctx, leg.role());
+            let rect = scene_painter::flow_rect(rect);
+            ctx.scene.bracket_handle(rect, leg.word(), color);
         }
     }
 
@@ -390,8 +398,7 @@ impl PaperTrading {
     /// into a decision. The words are the desk's (`leg_tag_text`); the open
     /// form is this frame's [`TagKey::Leg`] answer, so the ✕ is pressable
     /// exactly while it is painted.
-    fn draw_bracket_leg(&self, ctx: &PaintCtx<'_>, paint: &LegPaint) {
-        let palette = &ctx.palette;
+    fn draw_bracket_leg(&self, ctx: &mut PaintCtx<'_>, paint: &LegPaint) {
         let line = PaperDrag::Leg {
             owner: paint.owner,
             leg: paint.leg,
@@ -408,11 +415,13 @@ impl PaperTrading {
         let creating = dragging && paint.level.is_none();
         let hovered = ctx.hovers_line(y);
         let shown = shown.level;
-        let color = role_color(palette, paint.leg.role());
+        let color = role_color(ctx, paint.leg.role());
+        let outlined = outlined_tag(ctx.theme, state_of(dragging));
+        let scene = &mut ctx.scene;
         // Dashed while it is being created (it is not placed yet) and while
         // it rides an unfilled order (it is a promise that arms on the
         // fill). Solid only once it is a live exit on an open position.
-        ctx.level_line(
+        scene.level_line(
             y,
             color,
             creating || paint.pending,
@@ -421,22 +430,12 @@ impl PaperTrading {
             dragging,
         );
         // A leg under the hand wears the paper plate on a light chart.
-        let state = if dragging {
-            LevelState::Moving
-        } else {
-            LevelState::Resting
-        };
-        ctx.level_chip(y, color, &fmt_decimal(shown), state);
+        scene.level_chip(y, color, &fmt_decimal(shown), state_of(dragging));
         let open = gesture.open_tag(TagKey::Leg(paint.owner, paint.leg));
         let pnl = self.paper.account.symbol_pnl();
         let text = leg_tag_text(paint, shown, dragging || open.is_some(), dragging, pnl);
-        ctx.chip_tag(
-            y,
-            color,
-            &text,
-            open.is_some_and(|tag| tag.cancel),
-            paint.pending || outlined_tag(&palette.resolved, state),
-        );
+        let close = open.is_some_and(|tag| tag.cancel);
+        scene.chip_tag(y, color, &text, close, paint.pending || outlined);
     }
 
     /// The cmd-trading preview: a dashed line at the pointer's price
@@ -446,8 +445,7 @@ impl PaperTrading {
     /// right-click menu cannot offer. The line is what ties the label at
     /// the pointer to the price on the axis, so it spans the whole way
     /// rather than hugging the edge.
-    pub(crate) fn draw_cmd_preview(&self, ctx: &PaintCtx<'_>, aimed_here: bool) {
-        let palette = &ctx.palette;
+    pub(crate) fn draw_cmd_preview(&self, ctx: &mut PaintCtx<'_>, aimed_here: bool) {
         if self.paper.desk.gesture.cmd_preview.is_none() {
             return;
         }
@@ -466,45 +464,23 @@ impl PaperTrading {
         {
             Some(AimPaint::Full(preview)) => *preview,
             Some(AimPaint::Echo { side, y, price }) => {
-                return draw_aim_echo(ctx, band, side, y, price);
+                let color = side_color(ctx, side);
+                let band = scene_painter::flow_rect(band);
+                return ctx.scene.aim_echo(band, y, color, &fmt_decimal(price));
             }
             None => return,
         };
-        let color = palette.side_color(preview.side);
+        let color = side_color(ctx, preview.side);
         let (start, end, label) = cmd_preview_layout(band, ctx.axis_x, pos(preview.pointer));
-        // The gesture in progress reads a step above a resting order's
-        // line: this is the one thing on the chart the next click acts on.
-        let (line, ink) = ctx.plate(color).unwrap_or((color, palette.chip_ink()));
-        let stroke = egui::Stroke::new(LINE_HOVER_WIDTH_PX, line);
-        dashed_run(ctx, [start, end], stroke, ORDER_DASH_PX, ORDER_GAP_PX);
-        let price = fmt_decimal(preview.price);
-        ctx.level_chip(preview.pointer.y, color, &price, LevelState::Aimed);
-        // Full fill, always: while it paints, the click is already live.
-        // There is no resting state to distinguish — releasing the
-        // modifier is what makes the aim go away. A light chart lays the
-        // paper plate instead, edged dashed: the order is not sent yet.
-        let ink = match ctx.paper(color, LevelState::Aimed) {
-            Some((fill, edge, ink, dashed)) => {
-                ctx.plate_body(label, fill, Some((edge, dashed)));
-                ink
-            }
-            None => {
-                ctx.plate_body(label, line, None);
-                ink
-            }
-        };
         let route = self.paper.account.route_kind();
         let text = aim_label(route, preview.side, preview.kind, preview.quantity);
-        let galley = ctx
-            .painter
-            .layout_no_wrap(text, palette.mono_font(11.0), ink);
-        ctx.painter.galley(
-            egui::pos2(
-                label.center().x - galley.size().x / 2.0,
-                label.center().y - galley.size().y / 2.0,
-            ),
-            galley,
-            ink,
+        let price = fmt_decimal(preview.price);
+        let label = scene_painter::flow_rect(label);
+        ctx.scene.aim(
+            [start.into(), end.into()],
+            (label, &text),
+            color,
+            (preview.pointer.y, &price),
         );
         self.draw_aim_bracket(ctx, &preview);
         // The wheel is an invisible affordance, and with no strategy armed
@@ -515,53 +491,34 @@ impl PaperTrading {
         // Under the label the press was laid out against: the same band, the
         // same pointer, so the same rect.
         if preview.bracket.is_empty() && !self.paper.desk.ruler.rolled {
-            ctx.painter.text(
-                egui::pos2(label.center().x, label.max.y + 3.0),
-                egui::Align2::CENTER_TOP,
-                "roll the wheel for a stop and target",
-                palette.body_font(10.0),
-                palette.text_support(),
-            );
+            ctx.scene.wheel_hint(label);
         }
     }
-}
-
-/// The aim as another pane sees it: the aimed price as a long-dashed line
-/// and a hollow gutter chip on this pane's own axis. No label, no click: the
-/// click is the aiming pane's. Orders and the aim wear a solid chip and a 4/4
-/// dash; the echo, no order, wears neither (`AIM_ECHO_*`).
-fn draw_aim_echo(ctx: &PaintCtx<'_>, band: egui::Rect, side: Side, y: f32, price: Decimal) {
-    let palette = &ctx.palette;
-    let color = palette.side_color(side);
-    let ends = [egui::pos2(band.left(), y), egui::pos2(band.right(), y)];
-    let stroke = egui::Stroke::new(AIM_ECHO_WIDTH_PX, color.gamma_multiply(AIM_ECHO_ALPHA));
-    dashed_run(ctx, ends, stroke, AIM_ECHO_DASH_PX, AIM_ECHO_GAP_PX);
-    ctx.hollow_gutter_chip(y, color, &fmt_decimal(price));
-}
-
-/// A horizontal dashed run in a `dash`:`gap` rhythm. The period stretches on
-/// a very wide plot rather than paying for a segment every few px across it
-/// (see `CMD_LINE_MAX_DASHES`); the dash keeps its share of the period.
-fn dashed_run(
-    ctx: &PaintCtx<'_>,
-    ends: [egui::Pos2; 2],
-    stroke: egui::Stroke,
-    dash: f32,
-    gap: f32,
-) {
-    let period = ((ends[1].x - ends[0].x) / CMD_LINE_MAX_DASHES).max(dash + gap);
-    let on = period * dash / (dash + gap);
-    ctx.painter
-        .extend(egui::Shape::dashed_line(&ends, stroke, on, period - on));
 }
 
 /// A paper line's colour by its role: accent for an entry waiting to trade; a
 /// stop is an exit at a loss and a target one at a gain, whatever side the
 /// trade is.
-fn role_color(palette: &crate::theme::Palette, role: OrderRole) -> egui::Color32 {
-    match role {
-        OrderRole::Entry => palette.accent(),
-        OrderRole::StopLoss => palette.sell(),
-        OrderRole::TakeProfit => palette.buy(),
+fn role_color(ctx: &PaintCtx<'_>, role: OrderRole) -> PremultipliedRgba {
+    ctx.color(match role {
+        OrderRole::Entry => Token::Accent,
+        OrderRole::StopLoss => Token::Sell,
+        OrderRole::TakeProfit => Token::Buy,
+    })
+}
+
+fn side_color(ctx: &PaintCtx<'_>, side: Side) -> PremultipliedRgba {
+    ctx.color(match side {
+        Side::Buy => Token::Buy,
+        Side::Sell => Token::Sell,
+    })
+}
+
+/// A leg under the hand wears the paper plate on a light chart.
+fn state_of(dragging: bool) -> LevelState {
+    if dragging {
+        LevelState::Moving
+    } else {
+        LevelState::Resting
     }
 }

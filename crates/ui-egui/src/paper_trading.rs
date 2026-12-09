@@ -70,18 +70,6 @@ const PAPER_ORDERS_ENV: &str = "QUANTICK_PAPER_ORDERS";
 /// bracket has.
 #[cfg(any(feature = "scenario-harness", test))]
 const PAPER_ORDER_BRACKET_ENV: &str = "QUANTICK_PAPER_ORDER_BRACKET";
-/// Dash geometry of a pending order's line (the last-price line's rhythm).
-const ORDER_DASH_PX: f32 = 4.0;
-/// Gap between dashes of a pending order's line.
-const ORDER_GAP_PX: f32 = 4.0;
-
-/// How far the axis notch reaches back into the plot, in pixels.
-///
-/// Small enough to read as a pointer rather than as another line, big
-/// enough to find on a busy heat map — the levels it marks are the ones a
-/// trader is about to commit size against.
-const GUTTER_NOTCH_PX: f32 = 6.0;
-
 /// What the strategy selector calls "no strategy" - the bare order.
 const STRATEGY_NONE: &str = "<None>";
 
@@ -97,23 +85,6 @@ const STRATEGY_EDITOR_ENV: &str = "QUANTICK_PAPER_STRATEGY_EDITOR";
 /// `QUANTICK_CMD_PREVIEW`, which supplies the aim the ruler measures from.
 #[cfg(any(feature = "scenario-harness", test))]
 const RULER_TICKS_ENV: &str = "QUANTICK_PAPER_RULER_TICKS";
-/// The position's entry line leads the paper lines: it is the one that is
-/// history rather than an order, and it matches the drawings' default width.
-const POSITION_LINE_WIDTH_PX: f32 = 1.5;
-/// Resting width of every other paper line (orders, stop, target).
-const LINE_WIDTH_PX: f32 = 1.0;
-/// Width of a paper line while the pointer is within grab range — the same
-/// emphasis step the drawings use.
-const LINE_HOVER_WIDTH_PX: f32 = 1.5;
-/// Width of a paper line while it is being dragged.
-const LINE_DRAG_WIDTH_PX: f32 = 2.0;
-/// How much wider than the line the halo pass paints.
-const DRAG_HALO_EXTRA_WIDTH_PX: f32 = 3.5;
-/// Horizontal padding inside a tag.
-const TAG_PAD_X: f32 = 6.0;
-/// Alpha of the ink hairline between a chip tag's ✕ zone and its words.
-const CLOSE_DIVIDER_ALPHA: u8 = 90;
-
 /// `=buy`/`=sell` forces the cmd-trading preview for a capture run, and an
 /// optional `@<fraction>` parks the virtual pointer at that fraction of the
 /// band's width (`buy@0.15` aims near the left edge). The held modifier and
@@ -127,23 +98,6 @@ const CMD_PREVIEW_ENV: &str = "QUANTICK_CMD_PREVIEW";
 /// compact pill opens under a pointer no scripted run has.
 #[cfg(any(feature = "scenario-harness", test))]
 const PAPER_ORDER_HOVER_ENV: &str = "QUANTICK_PAPER_ORDER_HOVER";
-/// Most dash segments the aim line is allowed to paint. It now runs from
-/// the pointer all the way to the axis, which ties the label beside the
-/// hand to the price on the gutter — but on a maximised chart that is
-/// thousands of pixels, and `Shape::dashed_line` allocates one segment per
-/// dash *every frame the modifier is held*. Past this the dash period
-/// stretches instead, so the cost is bounded and the rhythm still reads.
-const CMD_LINE_MAX_DASHES: f32 = 96.0;
-/// The aim's echo in the panes it was not made in: a side-coloured line as
-/// wide as a hovered order line and nearly opaque, so the level reads across
-/// a busy chart. Its long 12/4 dash, against the 4/4 of the aim and of every
-/// working order and bracket leg (the position's entry line is solid), and
-/// its hollow chip say it is a level, not an order.
-pub(crate) const AIM_ECHO_ALPHA: f32 = 0.85;
-const AIM_ECHO_WIDTH_PX: f32 = LINE_HOVER_WIDTH_PX;
-const AIM_ECHO_DASH_PX: f32 = 12.0;
-const AIM_ECHO_GAP_PX: f32 = 4.0;
-
 /// What the Trading tab asked of its host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TradingTabAction {

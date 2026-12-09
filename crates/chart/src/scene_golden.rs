@@ -68,6 +68,30 @@ pub(crate) fn describe(prims: &[ScenePrim]) -> Vec<String> {
                 run.size,
                 ink(run.ink)
             ),
+            ScenePrim::CornerRect([l, t, r, b], radii, fill) => {
+                format!("rect {l},{t} {r},{b} r{radii:?} {}", ink(*fill))
+            }
+            ScenePrim::Polygon(points, fill) => format!(
+                "polygon {} {}",
+                points
+                    .iter()
+                    .map(|p| point(*p))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                ink(*fill)
+            ),
+            ScenePrim::Spans(run) => format!(
+                "spans {} {} {:?} {:?}@{}",
+                run.spans
+                    .iter()
+                    .map(|(text, fill)| format!("{text:?}:{}", ink(*fill)))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                point(run.at),
+                run.align,
+                run.font,
+                run.size
+            ),
             other => format!("{other:?}"),
         })
         .collect()

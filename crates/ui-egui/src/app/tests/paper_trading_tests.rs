@@ -1484,7 +1484,7 @@ fn aim_echo_ys(output: &egui::FullOutput, pane: egui::Rect) -> Vec<f32> {
         }
     }
     let color = crate::theme::side_color(quantick_engine::Side::Buy)
-        .gamma_multiply(crate::paper_trading::AIM_ECHO_ALPHA);
+        .gamma_multiply(quantick_chart::paper_scene::AIM_ECHO_ALPHA);
     let mut ys = Vec::new();
     for clipped in &output.shapes {
         walk(&clipped.shape, pane, color, &mut ys);

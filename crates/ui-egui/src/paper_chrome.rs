@@ -160,8 +160,8 @@ pub(crate) fn signed_text(
     signed: impl Fn(Decimal) -> egui::Color32,
 ) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
-    for word in text.split_inclusive(char::is_whitespace) {
-        let ink = signed_figure(word).map_or(ink, &signed);
+    for (word, figure) in quantick_chart::paper_scene::signed_words(text, signed_figure) {
+        let ink = figure.map_or(ink, &signed);
         job.append(
             word,
             0.0,
@@ -175,13 +175,10 @@ pub(crate) fn signed_text(
     job
 }
 
-/// BUY and SELL resolve their own ink without changing candles or other chips.
+/// BUY and SELL resolve their own ink (`paper::trade_action_ink`).
 pub(crate) fn trade_action_ink(palette: &theme::Palette, fill: egui::Color32) -> egui::Color32 {
-    if !palette.resolved.dark && fill == palette.buy() {
-        palette.text_primary()
-    } else {
-        palette.chip_ink()
-    }
+    let fill = quantick_appearance::PremultipliedRgba::from_premultiplied(fill.to_array());
+    *palette.get(paper::trade_action_ink(&palette.resolved, fill))
 }
 
 /// Keep a disabled action legible while its ordinary response still blocks input.
