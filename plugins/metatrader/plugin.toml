@@ -1,0 +1,12 @@
+schema = 1
+id = "metatrader5"
+name = "MetaTrader 5"
+short_name = "MT5"
+chip = "5"
+version = "0.1.0"
+description = "MetaTrader 5 market data plugin (B3 futures and retail brokers via local terminal)"
+capabilities = ["market_data"]
+command = ["python", "quantick_plugin_mt5.py"]
+single_connection = true
+bridged = true
+default_symbols = ["WIN$N", "WDO$N", "WINZ26", "WING27", "XAUUSD"]
