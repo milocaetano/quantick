@@ -651,6 +651,152 @@ class PluginMt5TestCase(unittest.TestCase):
 
         self.assertEqual(self.shutdown_plugin(), 0)
 
+    def test_null_and_invalid_command_fields_do_not_crash(self) -> None:
+        offset_s = -10800
+        now_server_ms = int((time.time() + offset_s) * 1000)
+        backend = FakeMt5Backend(
+            symbols={
+                "WIN$N": plugin.SymbolInfo(name="WIN$N", digits=0, trade_tick_size=5.0),
+                "XAUUSD": plugin.SymbolInfo(name="XAUUSD", digits=2, trade_tick_size=0.01),
+            },
+            ticks={
+                "WIN$N": [
+                    plugin.TickRecord(
+                        now_server_ms - 5_000,
+                        0.0,
+                        0.0,
+                        125000.0,
+                        2.0,
+                        plugin.FLAG_LAST | plugin.FLAG_BUY,
+                    ),
+                    plugin.TickRecord(
+                        now_server_ms - 4_000,
+                        0.0,
+                        0.0,
+                        125005.0,
+                        3.0,
+                        plugin.FLAG_LAST | plugin.FLAG_BUY,
+                    ),
+                ]
+            },
+        )
+        self.start_plugin(backend, ["--utc-offset-s", str(offset_s)])
+
+        # JSON null in list_symbols must treat query/group as absent (not "none").
+        self.host.send(
+            {"type": "list_symbols", "query": None, "group": None, "request_id": "null-sym"}
+        )
+        sym_reply, _ = self.host.recv_until(lambda m: m["type"] == "symbols_list")
+        self.assertEqual(sym_reply["request_id"], "null-sym")
+        self.assertEqual(len(sym_reply["symbols"]), 2)
+
+        # JSON null in load_older must use defaults without raising TypeError.
+        self.host.send(
+            {
+                "type": "load_older",
+                "symbol": "WIN$N",
+                "before_ms": None,
+                "count": None,
+                "request_id": "null-older",
+            }
+        )
+        older_reply, _ = self.host.recv_until(lambda m: m["type"] == "history_prepended")
+        self.assertEqual(older_reply["request_id"], "null-older")
+
+        # JSON null in subscribe_tape and fetch_ohlcv must use defaults cleanly.
+        self.host.send(
+            {
+                "type": "subscribe_tape",
+                "symbol": "WIN$N",
+                "side_mode": None,
+                "backfill_minutes": None,
+            }
+        )
+        bf_reply, _ = self.host.recv_until(lambda m: m["type"] == "tape_backfill")
+        self.assertEqual(bf_reply["symbol"], "WIN$N")
+
+        self.host.send(
+            {
+                "type": "fetch_ohlcv",
+                "symbol": "WIN$N",
+                "interval_ms": None,
+                "from_ms": None,
+                "to_ms": None,
+                "limit": None,
+                "request_id": "null-ohlcv",
+            }
+        )
+        ohlcv_reply, _ = self.host.recv_until(lambda m: m["type"] == "ohlcv_history")
+        self.assertEqual(ohlcv_reply["request_id"], "null-ohlcv")
+
+        # Invalid numeric fields emit a warning notice and never crash the session.
+        self.host.send(
+            {"type": "load_older", "symbol": "WIN$N", "before_ms": 1000, "count": "not-a-number"}
+        )
+        warn1, _ = self.host.recv_until(
+            lambda m: m["type"] == "notice" and m.get("code") == "mt5_invalid_command"
+        )
+        self.assertEqual(warn1["level"], "warning")
+
+        self.host.send(
+            {"type": "fetch_ohlcv", "symbol": "WIN$N", "interval_ms": True}
+        )
+        warn2, _ = self.host.recv_until(
+            lambda m: m["type"] == "notice" and m.get("code") == "mt5_invalid_command"
+        )
+        self.assertEqual(warn2["level"], "warning")
+
+        # Plugin remains healthy and responsive.
+        self.host.send({"type": "ping", "id": "after-invalid"})
+        pong, _ = self.host.recv_until(
+            lambda m: m["type"] == "pong" and m.get("id") == "after-invalid"
+        )
+        self.assertEqual(pong["id"], "after-invalid")
+
+        self.assertEqual(self.shutdown_plugin(), 0)
+
+    def test_zero_volume_book_entries_skipped_and_resubscribe_resets_mapper(self) -> None:
+        bids, asks, has_liq = plugin.build_book_maps(
+            [
+                plugin.BookEntry(plugin.BOOK_TYPE_BUY, 125000.0, 0.0),
+                plugin.BookEntry(plugin.BOOK_TYPE_BUY, 124995.0, 5.0),
+                plugin.BookEntry(plugin.BOOK_TYPE_SELL, 125005.0, 0.0),
+                plugin.BookEntry(plugin.BOOK_TYPE_SELL, 125010.0, 4.0),
+            ],
+            digits=0,
+        )
+        self.assertTrue(has_liq)
+        self.assertEqual(bids, {"124995": "5"})
+        self.assertEqual(asks, {"125010": "4"})
+
+        now_ms = int(time.time() * 1000)
+        backend = FakeMt5Backend(
+            symbols={"WIN$N": plugin.SymbolInfo(name="WIN$N", digits=0, trade_tick_size=5.0)},
+            ticks={
+                "WIN$N": [
+                    plugin.TickRecord(now_ms - 4_000, 0.0, 0.0, 125000.0, 2.0, plugin.FLAG_LAST | plugin.FLAG_BUY),
+                    plugin.TickRecord(now_ms - 3_000, 0.0, 0.0, 125005.0, 3.0, plugin.FLAG_LAST | plugin.FLAG_BUY),
+                ]
+            },
+        )
+        self.start_plugin(backend, ["--utc-offset-s", "0"])
+
+        self.host.send({"type": "subscribe_tape", "symbol": "WIN$N"})
+        first_bf, _ = self.host.recv_until(lambda m: m["type"] == "tape_backfill")
+        # First tick sets tick-rule context; only the second tick emits.
+        self.assertEqual(first_bf["count"], 1)
+
+        # Unsubscribe and re-subscribe: mapper resets, so backfill produces the same 1 trade
+        # rather than leaking the previous 125005 price into the first 125000 tick.
+        self.host.send({"type": "unsubscribe_tape", "symbol": "WIN$N"})
+        self.host.send({"type": "subscribe_tape", "symbol": "WIN$N"})
+        second_bf, _ = self.host.recv_until(lambda m: m["type"] == "tape_backfill")
+        self.assertEqual(second_bf["count"], 1)
+        self.assertEqual(second_bf["trades"][0]["price"], "125005")
+        self.assertEqual(second_bf["trades"][0]["side"], "buy")
+
+        self.assertEqual(self.shutdown_plugin(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

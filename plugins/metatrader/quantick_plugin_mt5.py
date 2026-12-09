@@ -145,6 +145,24 @@ def volume_text(volume: float) -> str:
     return exact_decimal(volume)
 
 
+def _opt_str(msg: dict[str, Any], key: str, default: str = "") -> str:
+    """Read an optional string field, treating JSON ``null`` as absent."""
+    val = msg.get(key)
+    if val is None:
+        return default
+    return str(val)
+
+
+def _opt_int(msg: dict[str, Any], key: str, default: int) -> int:
+    """Read an optional integer field, treating JSON ``null`` as absent."""
+    val = msg.get(key)
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        raise TypeError(f"expected integer for '{key}', got bool")
+    return int(val)
+
+
 # ---------------------------------------------------------------------------
 # Backend data models & interface
 # ---------------------------------------------------------------------------
@@ -519,6 +537,11 @@ class TickRuleMapper:
     def set_offset_s(self, offset_s: int) -> None:
         self.offset_ms = offset_s * 1000
 
+    def reset(self) -> None:
+        """Clear tick-rule memory before a fresh backfill or re-subscribe."""
+        self.prev_price = None
+        self.prev_side = None
+
     def clone_fresh(self) -> TickRuleMapper:
         """Return an isolated mapper for out-of-order history blocks."""
         return TickRuleMapper(
@@ -609,7 +632,7 @@ def build_book_maps(
     bid_totals: dict[Decimal, float] = {}
     ask_totals: dict[Decimal, float] = {}
     for entry in entries:
-        if entry.price <= 0:
+        if entry.price <= 0 or entry.volume <= 0:
             continue
         if entry.entry_type == BOOK_TYPE_BUY:
             bucket = bid_totals
@@ -618,7 +641,7 @@ def build_book_maps(
         else:
             continue
         price_key = Decimal(format_price(entry.price, digits))
-        bucket[price_key] = bucket.get(price_key, 0.0) + max(0.0, entry.volume)
+        bucket[price_key] = bucket.get(price_key, 0.0) + entry.volume
 
     # Reject crossed books (best bid >= best ask), common during pre-open auctions.
     if bid_totals and ask_totals and max(bid_totals) >= min(ask_totals):
@@ -1017,7 +1040,7 @@ class Mt5PluginSession:
             return
 
         if msg_type == "unsubscribe_tape":
-            symbol = str(msg.get("symbol", ""))
+            symbol = _opt_str(msg, "symbol").strip()
             state = self.symbols.get(symbol)
             if state is not None:
                 state.tape_subscribed = False
@@ -1028,7 +1051,7 @@ class Mt5PluginSession:
             return
 
         if msg_type == "unsubscribe_book":
-            symbol = str(msg.get("symbol", ""))
+            symbol = _opt_str(msg, "symbol").strip()
             state = self.symbols.get(symbol)
             if state is not None and state.book_subscribed:
                 self.backend.market_book_release(symbol)
@@ -1059,24 +1082,25 @@ class Mt5PluginSession:
     # -- Tape subscribe & backfill ------------------------------------------
 
     def _handle_subscribe_tape(self, msg: dict[str, Any]) -> None:
-        symbol = str(msg.get("symbol", "")).strip()
+        symbol = _opt_str(msg, "symbol").strip()
         if not symbol:
             return
         if not self.ensure_terminal_ready(notify_if_unavailable=True, symbol=symbol):
             return
 
-        side_mode = msg.get("side_mode")
-        state = self._ensure_symbol_state(
-            symbol, side_mode_override=str(side_mode) if side_mode else None
-        )
+        side_mode = _opt_str(msg, "side_mode").strip() or None
+        state = self._ensure_symbol_state(symbol, side_mode_override=side_mode)
         if state is None:
             return
 
         state.tape_subscribed = True
+        state.mapper.reset()
         self._emit_symbol_capabilities(state)
         self._check_settlement(state, force=True)
 
-        backfill_minutes = int(msg.get("backfill_minutes", self.config.backfill_minutes))
+        backfill_minutes = _opt_int(
+            msg, "backfill_minutes", self.config.backfill_minutes
+        )
         ticks = self._fetch_backfill_ticks(state, backfill_minutes)
         trades: list[dict[str, Any]] = []
         for tick in ticks:
@@ -1171,7 +1195,7 @@ class Mt5PluginSession:
     # -- Book subscribe & polling -------------------------------------------
 
     def _handle_subscribe_book(self, msg: dict[str, Any]) -> None:
-        symbol = str(msg.get("symbol", "")).strip()
+        symbol = _opt_str(msg, "symbol").strip()
         if not symbol:
             return
         if not self.ensure_terminal_ready(notify_if_unavailable=True, symbol=symbol):
@@ -1354,8 +1378,8 @@ class Mt5PluginSession:
     # -- OHLCV history ------------------------------------------------------
 
     def _handle_fetch_ohlcv(self, msg: dict[str, Any]) -> None:
-        symbol = str(msg.get("symbol", "")).strip()
-        interval_ms = int(msg.get("interval_ms", 60_000))
+        symbol = _opt_str(msg, "symbol").strip()
+        interval_ms = _opt_int(msg, "interval_ms", 60_000)
         request_id = msg.get("request_id")
         if not symbol:
             return
@@ -1373,17 +1397,19 @@ class Mt5PluginSession:
         now_server_s = int(time.time() + state.offset_s)
         to_ms = msg.get("to_ms")
         to_server_s = (
-            (int(to_ms) + state.offset_s * 1000) // 1000
+            (_opt_int(msg, "to_ms", 0) + state.offset_s * 1000) // 1000
             if to_ms is not None
             else now_server_s
         )
         from_ms = msg.get("from_ms")
         if from_ms is not None:
-            from_server_s = max(0, (int(from_ms) + state.offset_s * 1000) // 1000)
+            from_server_s = max(
+                0, (_opt_int(msg, "from_ms", 0) + state.offset_s * 1000) // 1000
+            )
         else:
             from_server_s = max(0, to_server_s - 30 * 86400)
         max_bars = min(
-            int(msg.get("limit", self.config.rates_max_bars)),
+            _opt_int(msg, "limit", self.config.rates_max_bars),
             self.config.rates_max_bars,
         )
 
@@ -1510,9 +1536,9 @@ class Mt5PluginSession:
         return claimed
 
     def _handle_load_older(self, msg: dict[str, Any]) -> None:
-        symbol = str(msg.get("symbol", "")).strip()
-        before_utc_ms = int(msg.get("before_ms", 0))
-        requested = int(msg.get("count", 2000))
+        symbol = _opt_str(msg, "symbol").strip()
+        before_utc_ms = _opt_int(msg, "before_ms", 0)
+        requested = _opt_int(msg, "count", 2000)
         request_id = msg.get("request_id")
         if not symbol:
             return
@@ -1603,7 +1629,7 @@ class Mt5PluginSession:
 
     def _handle_list_symbols(self, msg: dict[str, Any]) -> None:
         request_id = msg.get("request_id")
-        group = msg.get("group")
+        group = _opt_str(msg, "group").strip() or None
         if not self.ensure_terminal_ready(notify_if_unavailable=True):
             payload: dict[str, Any] = {"type": "symbols_list", "symbols": []}
             if request_id is not None:
@@ -1611,8 +1637,8 @@ class Mt5PluginSession:
             self.send(payload)
             return
 
-        infos = self.backend.symbols_get(group=str(group) if group else None)
-        query = str(msg.get("query", "")).strip().lower()
+        infos = self.backend.symbols_get(group=group)
+        query = _opt_str(msg, "query").strip().lower()
         items: list[dict[str, Any]] = []
         for info in infos:
             if query and query not in info.name.lower() and query not in info.description.lower():
@@ -1666,7 +1692,14 @@ class Mt5PluginSession:
                     )
                     continue
                 if isinstance(msg, dict):
-                    self.handle_command(msg)
+                    try:
+                        self.handle_command(msg)
+                    except (TypeError, ValueError) as exc:
+                        self.send_notice(
+                            level="warning",
+                            code="mt5_invalid_command",
+                            message=f"Ignored command with invalid field: {exc}",
+                        )
                     if not self.running:
                         return
 
