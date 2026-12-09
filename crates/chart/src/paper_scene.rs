@@ -268,10 +268,10 @@ impl<'a> PaperScene<'a> {
         let text_x = self.frame.axis_x + 6.0;
         let (left, top) = (text_x - 3.0, chip_y - height / 2.0 - 1.0);
         let bg = [left, top, left + (width + 6.0), top + (height + 2.0)];
-        self.prims.push(ScenePrim::Rect(bg, 2.0, fill.into()));
-        if let Some(border) = border {
-            self.prims.push(ScenePrim::RectStroke(bg, 2.0, border));
-        }
+        self.prims.push(match border {
+            Some(border) => ScenePrim::OutlinedRect(bg, 2.0, fill.into(), border),
+            None => ScenePrim::Rect(bg, 2.0, fill.into()),
+        });
         self.text([text_x, chip_y], text, Align::Left, (FontRole::Monospace, TAG_FONT_PT), ink);
         // A chip dodged away from its own line is a price with no arrow back
         // to it, and near a chart edge every chip is dodged. The notch is
@@ -475,7 +475,7 @@ impl<'a> PaperScene<'a> {
             },
         ));
         // The side rail rides the card's left edge.
-        self.prims.push(ScenePrim::CornerRect(
+        self.prims.push(ScenePrim::Plate(
             [
                 full.left + 1.0,
                 full.top + 1.0,
@@ -484,6 +484,7 @@ impl<'a> PaperScene<'a> {
             ],
             [2.0, 0.0, 2.0, 0.0],
             side_color.into(),
+            None,
         ));
         let mut x = full.left + rail + TAG_PAD_X;
         self.text([x, center_y], side_text, Align::Left, mono, side_ink);

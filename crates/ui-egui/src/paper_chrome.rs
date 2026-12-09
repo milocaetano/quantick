@@ -38,8 +38,7 @@ use crate::theme;
 // journal moved into `quantick_paper::format`; re-exported so this module stays
 // the one vocabulary every paper surface imports.
 pub(crate) use quantick_paper::format::{
-    fmt_decimal, fmt_exact, fmt_points, fmt_signed_points, has_signed_figure, position_word,
-    signed_figure,
+    fmt_decimal, fmt_exact, fmt_points, fmt_signed_points, position_word, signed_figure,
 };
 
 /// Uppercase section caption — the ledger's group labels and column header.
@@ -133,21 +132,6 @@ pub(crate) fn financial_text_on(
     signed_text(text, font, *palette.get(on.ink), |value| {
         let sign = value.cmp(&Decimal::ZERO);
         *palette.get(paper::plate_pnl_ink(&palette.resolved, on.fill, sign))
-    })
-}
-
-/// `text` on a dark plate: words in `ink`, signed figures in the plate's gain
-/// and loss inks.
-pub(crate) fn plate_text(
-    palette: &theme::Palette,
-    text: &str,
-    font: egui::FontId,
-    ink: egui::Color32,
-) -> egui::text::LayoutJob {
-    signed_text(text, font, ink, |value| match value.cmp(&Decimal::ZERO) {
-        std::cmp::Ordering::Greater => palette.plate_gain(),
-        std::cmp::Ordering::Less => palette.plate_loss(),
-        std::cmp::Ordering::Equal => ink,
     })
 }
 

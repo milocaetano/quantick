@@ -38,6 +38,7 @@ fn kind(prim: &ScenePrim) -> &'static str {
         ScenePrim::RectStroke(..) => "outline",
         ScenePrim::Plate(..) => "plate",
         ScenePrim::Text(_) => "text",
+        ScenePrim::Spans(_) => "spans",
         ScenePrim::Line(..) => "line",
         ScenePrim::Segment(..) => "segment",
         ScenePrim::Circle(..) => "circle",

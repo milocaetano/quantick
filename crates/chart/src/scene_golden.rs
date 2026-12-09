@@ -119,8 +119,15 @@ pub fn describe(prims: &[ScenePrim]) -> Vec<String> {
                 run.size,
                 ink(run.ink)
             ),
-            ScenePrim::CornerRect([l, t, r, b], radii, fill) => {
-                format!("rect {l},{t} {r},{b} r{radii:?} {}", ink(*fill))
+            ScenePrim::Plate([l, t, r, b], radii, fill, None) => {
+                format!("plate {l},{t} {r},{b} r{radii:?} {}", ink(*fill))
+            }
+            ScenePrim::Plate([l, t, r, b], radii, fill, Some(line)) => {
+                format!(
+                    "plate {l},{t} {r},{b} r{radii:?} {} {}",
+                    ink(*fill),
+                    stroke(line)
+                )
             }
             ScenePrim::Polygon(points, fill) => format!(
                 "polygon {} {}",

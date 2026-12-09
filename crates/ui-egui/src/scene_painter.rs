@@ -126,15 +126,6 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         ScenePrim::Rect(bounds, radius, ink) => {
             RectShape::filled(rect(*bounds), *radius, color(palette, *ink)).into()
         }
-        ScenePrim::CornerRect(bounds, [nw, ne, sw, se], ink) => {
-            let rounding = egui::Rounding {
-                nw: *nw,
-                ne: *ne,
-                sw: *sw,
-                se: *se,
-            };
-            RectShape::filled(rect(*bounds), rounding, color(palette, *ink)).into()
-        }
         ScenePrim::RectStroke(bounds, radius, line) => {
             RectShape::stroke(rect(*bounds), *radius, stroke(line)).into()
         }

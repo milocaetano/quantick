@@ -12,11 +12,11 @@ use eframe::egui;
 use quantick_appearance::{PremultipliedRgba, ResolvedTheme};
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::paper_scene::{Desk, PaperScene};
-use quantick_paper::desk::geometry::{self, Bounds, Point};
 use quantick_paper::desk::geometry::{
-    LINE_GRAB_RADIUS_PX, TAG_BUTTON_PX, TAG_GAP_PX, TAG_HEIGHT_PX,
+    self, Bounds, LINE_GRAB_RADIUS_PX, Point, TAG_BUTTON_PX, TAG_GAP_PX, TAG_HEIGHT_PX,
+    dodged_chip_y,
 };
-pub(crate) use quantick_paper::desk::geometry::{clamp_tag_center, dodged_chip_y};
+pub(super) use quantick_paper::desk::geometry::clamp_tag_center;
 
 use crate::chart::PriceScale;
 
@@ -101,12 +101,6 @@ pub(super) fn rect(bounds: Bounds) -> egui::Rect {
 /// Where the paper tags and their controls anchor; see `geometry::tag_band`.
 pub(crate) fn tag_band(candles: egui::Rect, plot: egui::Rect) -> egui::Rect {
     rect(geometry::tag_band(bounds(candles), bounds(plot)))
-}
-
-/// The ✕ zone every closable tag reserves at its right edge; see
-/// `geometry::close_button_rect`.
-pub(crate) fn close_button_rect(tag_right: f32, center_y: f32) -> egui::Rect {
-    rect(geometry::close_button_rect(tag_right, center_y))
 }
 
 /// Whether a bracket owner's `SL`/`TP` handles paint this frame; see

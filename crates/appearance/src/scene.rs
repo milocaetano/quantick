@@ -169,10 +169,6 @@ pub enum ScenePrim {
     /// A filled `[left, top, right, bottom]` rectangle, its corners rounded
     /// by the radius.
     Rect([f32; 4], f32, Ink),
-    /// A filled rectangle given as for [`ScenePrim::Rect`], each corner
-    /// rounded by its own radius: top-left, top-right, bottom-left,
-    /// bottom-right.
-    CornerRect([f32; 4], [f32; 4], Ink),
     /// The outline of a rectangle given as for [`ScenePrim::Rect`].
     RectStroke([f32; 4], f32, Stroke),
     /// A filled rectangle given as for [`ScenePrim::Rect`], each corner its

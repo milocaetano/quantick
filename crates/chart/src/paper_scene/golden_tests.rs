@@ -117,7 +117,7 @@ fn the_position_tag_is_a_card_with_its_side_rail_and_signed_points() {
             "segment 0,150 400,150 w1.5 #26a69aff",
             "rect 248.5,140 394,160 r3 #10141dff",
             "outline 248.5,140 394,160 r3 w1 #2e3648ff",
-            "rect 249.5,141 252.5,159 r[2.0, 0.0, 2.0, 0.0] #26a69aff",
+            "plate 249.5,141 252.5,159 r[2.0, 0.0, 2.0, 0.0] #26a69aff",
             "text \"SIM LONG 2\" 257.5,150 Left Monospace@11 #26a69aff",
             "spans \"+12.5 \":#26a69aff \"pts\":#26a69aff 318.5,150 Left Monospace@11",
             "text \"×\" 384,150 Centre Monospace@11 #96a0afff",
@@ -126,7 +126,7 @@ fn the_position_tag_is_a_card_with_its_side_rail_and_signed_points() {
             "segment 0,150 400,150 w1.5 #15191eff",
             "rect 248.5,140 394,160 r3 #15191eff",
             "outline 248.5,140 394,160 r3 w1 #15191eff",
-            "rect 249.5,141 252.5,159 r[2.0, 0.0, 2.0, 0.0] #22c55eff",
+            "plate 249.5,141 252.5,159 r[2.0, 0.0, 2.0, 0.0] #22c55eff",
             "text \"SIM LONG 2\" 257.5,150 Left Monospace@11 #ffffffff",
             "spans \"+12.5 \":#22c55eff \"pts\":#ffffffff 318.5,150 Left Monospace@11",
             "text \"×\" 384,150 Centre Monospace@11 #cacaca96",
@@ -266,8 +266,7 @@ fn the_aim_echo_is_a_long_dash_and_a_hollow_chip() {
     });
     assert_golden(&prims, &[
             "dashed 0,120 400,120 w1.5 #cb4744d9 12/4",
-            "rect 403,113.5 420,126.5 r2 #131722ff",
-            "outline 403,113.5 420,126.5 r2 w1 #ef5350ff",
+            "outlined 403,113.5 420,126.5 r2 #131722ff w1 #ef5350ff",
             "text \"88\" 406,120 Left Monospace@11 #ef5350ff",
             "polygon 394,120 400,115.5 400,124.5 #ef5350ff",
         ]);
