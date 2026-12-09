@@ -29,6 +29,8 @@ mod presets;
 pub mod quick_range;
 #[path = "drawing_chrome/scenario.rs"]
 pub mod scenario;
+#[path = "drawing_chrome/scene.rs"]
+pub mod scene;
 #[path = "drawing_chrome/types.rs"]
 mod types;
 pub use actions::{ActionInput, apply as apply_actions};

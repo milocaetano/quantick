@@ -9,8 +9,11 @@ use eframe::egui;
 use egui_phosphor::regular as icons;
 
 use crate::drawings::DrawingTool;
+use crate::scene_painter::{self, FontMeasure, boxed};
 use crate::theme;
 use crate::widgets::{IconButton, MarkerEdge, TOOLRAIL_ICON};
+use quantick_appearance::Token;
+use quantick_appearance::scene::Ink;
 use quantick_chart_interaction::scripted_hand::Area;
 pub(crate) use quantick_chart_interaction::tool_rail::RailControl;
 pub use quantick_chart_interaction::tool_rail::ToolboxDock;
@@ -19,6 +22,7 @@ use quantick_chart_interaction::tool_rail::{
     TOOLBOX_MARGIN_PX, TOOLBOX_THICKNESS_PX, anchored_favorites, band_max_offset, band_scroll_step,
     band_viewport, band_visible_items, stage_for,
 };
+use quantick_ui_model::tool_rail::scene;
 
 mod band;
 mod favorites_popup;
@@ -26,57 +30,20 @@ mod flyout;
 mod state;
 pub(crate) use state::ToolRailExt;
 
-/// Inset of a separator hairline from each rail edge, so the rule floats.
-const TOOLBOX_SEPARATOR_INSET_PX: f32 = 8.0;
-/// Grip glyph font size.
-const TOOLBOX_GRIP_GLYPH_PX: f32 = 14.0;
 /// Square corner zone of a family button that opens its flyout.
 const TOOLBOX_CARET_ZONE_PX: f32 = 10.0;
 /// Family flyout popup width.
 const TOOLBOX_FLYOUT_WIDTH_PX: f32 = 208.0;
 /// One family flyout row.
 const TOOLBOX_FLYOUT_ROW_HEIGHT_PX: f32 = 26.0;
-/// Flyout paint metrics: popup corner radius, row backdrop radius, the
-/// glyph centre / name / shortcut columns and their font sizes.
+/// Flyout popup chrome metrics.
 const FLYOUT_CORNER_RADIUS_PX: f32 = 6.0;
-const FLYOUT_ROW_RADIUS_PX: f32 = 4.0;
-const FLYOUT_GLYPH_CENTER_X_PX: f32 = 12.0;
-const FLYOUT_NAME_X_PX: f32 = 26.0;
-const FLYOUT_SHORTCUT_INSET_PX: f32 = 6.0;
-const FLYOUT_GLYPH_PX: f32 = 18.0;
-const FLYOUT_NAME_TEXT_PX: f32 = 12.0;
-const FLYOUT_SHORTCUT_TEXT_PX: f32 = 11.0;
 const FLYOUT_HEADER_TEXT_PX: f32 = 11.0;
-/// The favorite star holds the row's right edge (trader feedback: beside
-/// the name, not on the icon), with the shortcut label stepped one slot
-/// left so the two never collide. The hit zone is bigger than the glyph —
-/// a 9 px star is no hit target — and stays clear of the icon and name, so
-/// an arming click can never silently star.
-/// Side of the icon box in a flyout row — the smallest box a vector icon is
-/// ever painted into, and therefore the size the icon guards measure against.
-pub(crate) const FLYOUT_ICON_BOX_PX: f32 = FLYOUT_GLYPH_PX - 4.0;
-const FLYOUT_STAR_PX: f32 = 9.0;
-const FLYOUT_STAR_RIGHT_INSET_PX: f32 = 10.0;
 const FLYOUT_STAR_HIT_PX: f32 = 14.0;
-/// Width the star column reserves at the row's right end; the shortcut
-/// label right-aligns just left of it.
-const FLYOUT_STAR_SLOT_PX: f32 = 20.0;
-/// The corner star badge marking a pinned button in the rail's favorites
-/// section.
-const FAVORITE_BADGE_PX: f32 = 8.0;
-const FAVORITE_BADGE_INSET_PX: f32 = 3.0;
-/// Side of the caret triangle on a family slot.
-const CARET_SIDE_PX: f32 = 5.0;
-/// Inset of the caret from the button's trailing-bottom corner.
-const CARET_INSET_PX: f32 = 3.0;
-/// Badge pill geometry (§2.5 of the spec).
-const BADGE_HEIGHT_PX: f32 = 12.0;
-const BADGE_RADIUS_PX: f32 = 3.0;
-const BADGE_TEXT_PX: f32 = 9.0;
-const BADGE_PAD_X_PX: f32 = 3.0;
-const BADGE_CORNER_INSET_PX: f32 = 2.0;
-/// Chevron glyph size, and the inset of the band's fade hint from its edge.
-const BAND_ARROW_GLYPH_PX: f32 = 12.0;
+#[cfg(test)]
+pub(crate) use quantick_ui_model::tool_rail::scene::{
+    FLYOUT_GLYPH_CENTER_X_PX, FLYOUT_ICON_BOX_PX,
+};
 #[cfg(test)]
 const TOOLBOX_BUTTON_COUNT: usize = crate::drawings::DRAWING_TOOLS.len() + 4;
 
@@ -275,13 +242,8 @@ impl RailPaint<'_, '_> {
         // Chart-facing hairline: the only stroke the rail paints — a
         // four-sided stroke would draw a seam against the window edge.
         let rail_rect = ui.max_rect().expand(TOOLBOX_MARGIN_PX);
-        let edge = match self.dock {
-            ToolboxDock::Left => [rail_rect.right_top(), rail_rect.right_bottom()],
-            ToolboxDock::Top => [rail_rect.left_bottom(), rail_rect.right_bottom()],
-            ToolboxDock::Bottom => [rail_rect.left_top(), rail_rect.right_top()],
-        };
-        ui.painter()
-            .line_segment(edge, egui::Stroke::new(1.0_f32, palette.border()));
+        let edge = scene::rail_edge(self.dock, boxed(rail_rect));
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[edge], &palette);
 
         let leading = if vertical {
             egui::Layout::top_down(egui::Align::Center)
@@ -390,24 +352,8 @@ impl RailPaint<'_, '_> {
             self.view.grip_rect = Some(rect);
         }
         if ui.is_rect_visible(rect) {
-            // The dots always run across the rail, reading as a handle.
-            let glyph = if vertical {
-                icons::DOTS_SIX
-            } else {
-                icons::DOTS_SIX_VERTICAL
-            };
-            let color = if grip.hovered() || self.dragging {
-                palette.text_muted()
-            } else {
-                palette.text_faint()
-            };
-            ui.painter().text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                glyph,
-                palette.body_font(TOOLBOX_GRIP_GLYPH_PX),
-                color,
-            );
+            let prim = scene::grip(boxed(rect), vertical, grip.hovered() || self.dragging);
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
         }
         let grip = grip.on_hover_text("Drag to dock the toolbar on another edge");
         if grip.hovered() && !self.dragging {
@@ -449,22 +395,8 @@ impl RailPaint<'_, '_> {
             egui::vec2(1.0, ui.available_height())
         };
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-        // The rail edge sits one margin outside the content rect; the spec
-        // insets the hairline from the rail edge itself.
-        let inset = TOOLBOX_SEPARATOR_INSET_PX - TOOLBOX_MARGIN_PX;
-        let (from, to) = if vertical {
-            (
-                egui::pos2(rect.left() + inset, rect.center().y),
-                egui::pos2(rect.right() - inset, rect.center().y),
-            )
-        } else {
-            (
-                egui::pos2(rect.center().x, rect.top() + inset),
-                egui::pos2(rect.center().x, rect.bottom() - inset),
-            )
-        };
-        ui.painter()
-            .line_segment([from, to], egui::Stroke::new(1.0_f32, palette.border()));
+        let prim = scene::separator(boxed(rect), vertical);
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     }
 
     /// The repeat pin: keep the armed drawing tool active after it completes
@@ -556,7 +488,6 @@ impl RailPaint<'_, '_> {
     /// The entry to the drawn-objects manager. A toggle, not a tool: it never
     /// changes which tool is armed. Carries the object count as a badge.
     fn draw_objects_button(&mut self, ui: &mut egui::Ui) {
-        let palette = theme::get(ui.ctx());
         let response = IconButton::new(icons::LIST, TOOLRAIL_ICON)
             .active(self.facts.manager_open)
             .active_marker(marker_edge(self.dock))
@@ -564,7 +495,7 @@ impl RailPaint<'_, '_> {
             .show(ui);
         let count = self.facts.count;
         if count > 0 {
-            paint_badge(ui, response.rect, &count.to_string(), palette.text_muted());
+            paint_badge(ui, response.rect, &count.to_string(), Token::TextMuted.into());
         }
         #[cfg(test)]
         {
@@ -657,7 +588,7 @@ impl RailPaint<'_, '_> {
         let Some(text) = self.draft_badge(tool) else {
             return false;
         };
-        paint_badge(ui, response.rect, &text, theme::get(ui.ctx()).accent());
+        paint_badge(ui, response.rect, &text, Token::Accent.into());
         true
     }
 }
@@ -674,49 +605,20 @@ fn rail_frame(palette: &crate::theme::Palette) -> egui::Frame {
 /// with an accent line on its chart-facing side.
 fn paint_drop_preview(ctx: &egui::Context, target: ToolboxDock) {
     let palette = theme::get(ctx);
-    let screen = ctx.screen_rect();
-    let screen = Area::new(screen.left(), screen.top(), screen.right(), screen.bottom());
-    let rect = |area: Area| {
-        egui::Rect::from_min_max(
-            egui::pos2(area.left, area.top),
-            egui::pos2(area.right, area.bottom),
-        )
-    };
-    let (band, line) = target.drop_preview(screen);
+    let prims = scene::drop_preview(target, boxed(ctx.screen_rect()), &palette.resolved);
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::new("toolbox_drop_preview"),
     ));
-    painter.rect_filled(rect(band), 0.0, theme::active_tint(palette.accent()));
-    painter.rect_filled(rect(line), 0.0, palette.accent());
+    scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
 }
 
 /// A pill badge in a button's trailing-bottom corner (§2.5).
-fn paint_badge(ui: &egui::Ui, button: egui::Rect, text: &str, color: egui::Color32) {
+fn paint_badge(ui: &egui::Ui, button: egui::Rect, text: &str, ink: Ink) {
     let palette = theme::get(ui.ctx());
-    let painter = ui.painter();
-    let font = palette.mono_font(BADGE_TEXT_PX);
-    let galley = painter.layout_no_wrap(text.to_owned(), font, color);
-    let size = egui::vec2(galley.size().x + 2.0 * BADGE_PAD_X_PX, BADGE_HEIGHT_PX);
-    let rect = egui::Rect::from_min_max(
-        egui::pos2(
-            button.right() - BADGE_CORNER_INSET_PX - size.x,
-            button.bottom() - BADGE_CORNER_INSET_PX - size.y,
-        ),
-        egui::pos2(
-            button.right() - BADGE_CORNER_INSET_PX,
-            button.bottom() - BADGE_CORNER_INSET_PX,
-        ),
-    );
-    painter.rect_filled(rect, egui::Rounding::same(BADGE_RADIUS_PX), palette.inset());
-    painter.galley(
-        egui::pos2(
-            rect.left() + BADGE_PAD_X_PX,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        color,
-    );
+    let measure = FontMeasure(ui.ctx(), &palette);
+    let prims = scene::badge(boxed(button), text, ink, &measure);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
 }
 
 #[cfg(test)]

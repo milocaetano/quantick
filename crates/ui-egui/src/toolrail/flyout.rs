@@ -2,18 +2,16 @@
 //! star that pins a member to the favourites section.
 
 use super::{
-    CARET_INSET_PX, CARET_SIDE_PX, FLYOUT_CORNER_RADIUS_PX, FLYOUT_GLYPH_CENTER_X_PX,
-    FLYOUT_GLYPH_PX, FLYOUT_HEADER_TEXT_PX, FLYOUT_ICON_BOX_PX, FLYOUT_NAME_TEXT_PX,
-    FLYOUT_NAME_X_PX, FLYOUT_ROW_RADIUS_PX, FLYOUT_SHORTCUT_INSET_PX, FLYOUT_SHORTCUT_TEXT_PX,
-    FLYOUT_STAR_HIT_PX, FLYOUT_STAR_PX, FLYOUT_STAR_RIGHT_INSET_PX, FLYOUT_STAR_SLOT_PX, Intent,
-    RailPaint, RailSlot, TOOLBOX_CARET_ZONE_PX, TOOLBOX_FLYOUT_ROW_HEIGHT_PX,
-    TOOLBOX_FLYOUT_WIDTH_PX, TOOLBOX_ITEM_GAP_PX, TOOLBOX_MARGIN_PX, Tool, ToolboxDock, tool_slots,
+    FLYOUT_CORNER_RADIUS_PX, FLYOUT_HEADER_TEXT_PX, FLYOUT_STAR_HIT_PX, Intent, RailPaint,
+    RailSlot, TOOLBOX_CARET_ZONE_PX, TOOLBOX_FLYOUT_ROW_HEIGHT_PX, TOOLBOX_FLYOUT_WIDTH_PX,
+    TOOLBOX_ITEM_GAP_PX, TOOLBOX_MARGIN_PX, Tool, ToolboxDock, tool_slots,
 };
 use crate::drawings::{DrawingTool, ToolFamily};
+use crate::scene_painter::{self, boxed};
 use crate::theme;
-use crate::widgets::{IconButton, TOOLRAIL_ICON, paint_vector_icon};
+use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use eframe::egui;
-use egui_phosphor::regular as icons;
+use quantick_ui_model::tool_rail::scene::{self, FLYOUT_STAR_RIGHT_INSET_PX};
 
 impl RailPaint<'_, '_> {
     /// The family split button: left-click arms the shown member; the caret
@@ -55,26 +53,8 @@ impl RailPaint<'_, '_> {
             response.rect.max,
         );
         if !badge_shown && ui.is_rect_visible(response.rect) {
-            let caret_color = if armed {
-                palette.accent()
-            } else if response.hovered() {
-                palette.text_primary()
-            } else {
-                palette.text_faint()
-            };
-            let corner = egui::pos2(
-                response.rect.right() - CARET_INSET_PX,
-                response.rect.bottom() - CARET_INSET_PX,
-            );
-            ui.painter().add(egui::Shape::convex_polygon(
-                vec![
-                    egui::pos2(corner.x - CARET_SIDE_PX, corner.y),
-                    corner,
-                    egui::pos2(corner.x, corner.y - CARET_SIDE_PX),
-                ],
-                caret_color,
-                egui::Stroke::NONE,
-            ));
+            let prim = scene::family_caret(boxed(response.rect), armed, response.hovered());
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
         }
 
         #[cfg(test)]
@@ -214,76 +194,16 @@ impl RailPaint<'_, '_> {
         #[cfg(test)]
         self.view.flyout_star_rects.push((member, star_zone));
         if ui.is_rect_visible(rect) {
-            let painter = ui.painter();
-            let round = egui::Rounding::same(FLYOUT_ROW_RADIUS_PX);
             let armed = self.tool == Tool::Drawing(member);
-            if armed {
-                painter.rect_filled(rect, round, theme::active_tint(palette.accent()));
-            } else if response.hovered() {
-                painter.rect_filled(rect, round, palette.hover_fill());
-            }
-            let glyph_color = if armed {
-                palette.accent()
-            } else {
-                palette.text_muted()
-            };
-            let glyph_center = egui::pos2(rect.left() + FLYOUT_GLYPH_CENTER_X_PX, rect.center().y);
-            if member.icon_strokes().is_empty() {
-                painter.text(
-                    glyph_center,
-                    egui::Align2::CENTER_CENTER,
-                    member.icon(),
-                    palette.body_font(FLYOUT_GLYPH_PX),
-                    glyph_color,
-                );
-            } else {
-                paint_vector_icon(
-                    painter,
-                    egui::Rect::from_center_size(
-                        glyph_center,
-                        egui::Vec2::splat(FLYOUT_ICON_BOX_PX),
-                    ),
-                    member.icon_strokes(),
-                    member.icon_dots(),
-                    member.icon_letter(),
-                    glyph_color,
-                );
-            }
-            // Accent when starred; otherwise the star only whispers on row
-            // hover, so an unstarred flyout stays as quiet as before.
-            if favorite || response.hovered() {
-                let star_color = if favorite {
-                    palette.accent()
-                } else {
-                    palette.text_faint()
-                };
-                painter.text(
-                    star_center,
-                    egui::Align2::CENTER_CENTER,
-                    icons::STAR,
-                    palette.body_font(FLYOUT_STAR_PX),
-                    star_color,
-                );
-            }
-            painter.text(
-                egui::pos2(rect.left() + FLYOUT_NAME_X_PX, rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                member.name(),
-                palette.body_font(FLYOUT_NAME_TEXT_PX),
-                palette.text_primary(),
+            let prims = scene::flyout_row(
+                boxed(rect),
+                member,
+                armed,
+                response.hovered(),
+                favorite,
+                &palette.resolved,
             );
-            if let Some(shortcut) = Tool::Drawing(member).shortcut_label() {
-                painter.text(
-                    egui::pos2(
-                        rect.right() - FLYOUT_STAR_SLOT_PX - FLYOUT_SHORTCUT_INSET_PX,
-                        rect.center().y,
-                    ),
-                    egui::Align2::RIGHT_CENTER,
-                    shortcut,
-                    palette.body_font(FLYOUT_SHORTCUT_TEXT_PX),
-                    palette.text_faint(),
-                );
-            }
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         }
         if response.clicked() {
             let on_star = response

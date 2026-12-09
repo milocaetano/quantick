@@ -12,6 +12,8 @@ pub use favorites_popup::{FavoritesPopup, POPUP_HOLD_S, PopupInput};
 #[cfg(any(feature = "drawing-harness", test))]
 #[path = "tool_rail/launch_env.rs"]
 pub mod launch_env;
+#[path = "tool_rail/scene.rs"]
+pub mod scene;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Facts {

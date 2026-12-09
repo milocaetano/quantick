@@ -158,11 +158,13 @@ impl Figures {
             Ordering::Greater => self.signed[2],
         };
         text.split_inclusive(char::is_whitespace)
-            .map(|word| Span {
-                text: word.to_owned(),
-                ink: signed_figure(word).map_or(self.words, signed),
-                font: FontRole::Monospace,
-                size: self.size,
+            .map(|word| {
+                Span::plain(
+                    word,
+                    signed_figure(word).map_or(self.words, signed),
+                    FontRole::Monospace,
+                    self.size,
+                )
             })
             .collect()
     }
@@ -216,12 +218,7 @@ impl Line {
         for ((ink, font, size), text) in pieces.iter().zip(&fitted.left) {
             if !text.is_empty() {
                 left_height = left_height.max(measure.measure(text, *font, *size)[1]);
-                left.push(Span {
-                    text: text.clone(),
-                    ink: *ink,
-                    font: *font,
-                    size: *size,
-                });
+                left.push(Span::plain(text.clone(), *ink, *font, *size));
             }
         }
         let right = &fitted.right;

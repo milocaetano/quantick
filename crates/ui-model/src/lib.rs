@@ -1,5 +1,6 @@
 //! Intent-driven UI state. Domain decisions remain in their owning crates.
 //! Time, snapshots and completion results arrive as intents; no clock is read.
+pub mod canvas_chrome_scene;
 pub mod canvas_guides;
 mod catalog;
 pub mod colour_palette;
@@ -23,6 +24,7 @@ pub mod pane_layers;
 pub mod pane_live_trade;
 pub mod pane_menu;
 pub mod pane_menu_apply;
+pub mod pane_menu_scene;
 pub mod pane_strategies;
 pub mod paper_report;
 pub mod plugins;
