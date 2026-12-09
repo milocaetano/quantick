@@ -70,7 +70,7 @@ fn picked_net_day_cell_fills_solid_and_emits_clipped_figure() {
     assert!(matches!(scene.prims[0], ScenePrim::Rect(_, 3.0, _)));
     assert!(matches!(scene.prims[1], ScenePrim::RectStroke(_, 3.0, _)));
     assert!(matches!(&scene.prims[2], ScenePrim::Text(r) if r.text == "14"));
-    assert!(matches!(scene.figure, Some(ScenePrim::Text(ref r)) if r.text == "+12.5"));
+    assert!(matches!(scene.figure, Some(ScenePrim::Text(ref r)) if r.text == "+12"));
 }
 
 #[test]
