@@ -564,6 +564,8 @@ jobs:
             -p quantick-stores \
             -p quantick-session \
             -p quantick-backtest
+      - name: Fuzz targets check
+        run: cargo check --manifest-path fuzz/Cargo.toml
 
   # `cargo test --workspace` was 263s of the 508s `ci` took, and it is one
   # command: nothing inside `ci` could overlap with it, and everything else in
