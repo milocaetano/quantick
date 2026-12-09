@@ -264,6 +264,11 @@ pub(crate) fn flow_rect(rect: Rect) -> FlowRect {
     }
 }
 
+/// An egui box as a scene's `[left, top, right, bottom]`.
+pub(crate) fn boxed(rect: Rect) -> [f32; 4] {
+    [rect.left(), rect.top(), rect.right(), rect.bottom()]
+}
+
 /// An egui colour as the bytes a scene carries, which paint back unchanged.
 pub(crate) fn premultiplied(color: Color32) -> PremultipliedRgba {
     PremultipliedRgba::from_premultiplied(color.to_array())
