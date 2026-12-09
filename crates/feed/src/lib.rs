@@ -45,6 +45,7 @@ pub mod metatrader;
 pub mod mt5_bridge;
 pub mod notice_report;
 pub mod ohlcv_plan;
+pub mod plugin;
 pub mod rates;
 pub mod replay;
 pub mod replay_desk;
@@ -201,6 +202,13 @@ pub enum FeedSource {
     Live {
         /// Which backend streams it.
         provider: ProviderKind,
+        /// The instrument to stream.
+        symbol: String,
+    },
+    /// An out-of-process provider plugin, identified by its manifest id.
+    Plugin {
+        /// The plugin's kebab-case manifest identifier.
+        plugin_id: String,
         /// The instrument to stream.
         symbol: String,
     },
@@ -519,9 +527,34 @@ pub fn spawn(
             }
             ProviderKind::Hyperliquid => hyperliquid::spawn(&symbol),
             ProviderKind::MetaTrader => metatrader::spawn(&symbol, mt5_settings, clock_cache_dir),
+            ProviderKind::Plugin => plugin::spawn_unconfigured("plugin", &symbol),
         },
+        FeedSource::Plugin { plugin_id, symbol } => plugin::spawn_registered(&plugin_id, &symbol),
         FeedSource::Replay(request) => replay::spawn(*request),
     }
+}
+
+/// Start a live feed for `provider`/`symbol`, routing [`ProviderKind::Plugin`]
+/// through [`FeedSource::Plugin`] when `plugin_id` is present.
+#[must_use]
+pub fn spawn_for_feed(
+    provider: ProviderKind,
+    plugin_id: Option<&str>,
+    symbol: &str,
+    mt5_settings: &MetaTraderSettings,
+    clock_cache_dir: Option<PathBuf>,
+) -> FeedHandle {
+    let source = match (provider, plugin_id) {
+        (ProviderKind::Plugin, Some(id)) => FeedSource::Plugin {
+            plugin_id: id.to_string(),
+            symbol: symbol.to_string(),
+        },
+        _ => FeedSource::Live {
+            provider,
+            symbol: symbol.to_string(),
+        },
+    };
+    spawn(source, mt5_settings, clock_cache_dir)
 }
 
 /// Start a live feed for `provider`/`symbol`. A shorthand for the common case.

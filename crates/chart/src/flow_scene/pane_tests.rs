@@ -36,6 +36,7 @@ fn kind(prim: &ScenePrim) -> &'static str {
     match prim {
         ScenePrim::Rect(..) => "rect",
         ScenePrim::RectStroke(..) => "outline",
+        ScenePrim::Plate(..) => "plate",
         ScenePrim::Text(_) => "text",
         ScenePrim::Line(..) => "line",
         ScenePrim::Segment(..) => "segment",
@@ -50,6 +51,8 @@ fn kind(prim: &ScenePrim) -> &'static str {
         ScenePrim::OutlinedRect(..) => "outlined rect",
         ScenePrim::CornerRect(..) => "corner rect",
         ScenePrim::BlurredRect(..) => "blurred rect",
+        ScenePrim::OutlinedCircle(..) => "outlined circle",
+        ScenePrim::FixedText(_) => "fixed text",
     }
 }
 

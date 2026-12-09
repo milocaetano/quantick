@@ -10,8 +10,8 @@
 //!
 //! A look change re-records only its own tool's file. Setting
 //! `QUANTICK_BLESS_DRAWINGS_GOLDEN` rewrites the files; review the diff it
-//! leaves as the look change it is. How a scene becomes egui shapes is the
-//! app renderer's contract (`drawings_scene_golden` in `quantick-ui-egui`).
+//! leaves as the look change it is. How a scene becomes paint is
+//! [`MarkScene::prims`]' contract (`prims_tests`).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

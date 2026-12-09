@@ -7,6 +7,9 @@
 //! the one a per-trade path must not start charging for.
 use std::borrow::BorrowMut;
 
+use quantick_appearance::color::RgbaExt as _;
+use quantick_appearance::scene::{Align, Ink, ScenePrim, TextMeasure, TextRun};
+use quantick_appearance::{FontRole, ResolvedTheme, Token};
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::state::dec_from_f64;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
@@ -115,6 +118,77 @@ pub fn badge_text<T>(
         text.push_str(held.reason);
     }
     text
+}
+
+/// Badge label size — the small-annotation size the band chips use.
+const BADGE_FONT_PX: f32 = 11.0;
+/// Ground padding around the label, and the gap that lifts the badge off the
+/// drawing's top-left corner.
+const BADGE_PAD_X_PX: f32 = 3.0;
+const BADGE_PAD_Y_PX: f32 = 2.0;
+const BADGE_LIFT_PX: f32 = 4.0;
+const BADGE_CORNER_PX: f32 = 3.0;
+/// Ground opacity: readable over candles, still a whisper.
+const BADGE_GROUND_ALPHA: f32 = 0.85;
+
+/// The badge of the bot riding `drawing`, whose anchors sit at `points` on
+/// screen: [`badge_text`] over a whisper of the canvas, lifted off the
+/// drawing's top-left corner and inked by what the bot is doing. Every
+/// colour is fixed bytes from `theme`, the band's own surface; nothing when
+/// the drawing has no anchor on screen.
+#[must_use]
+pub fn badge_scene<T>(
+    (instance, riders): (
+        &quantick_strategy::anchors::AnchoredInstance<DrawingId>,
+        usize,
+    ),
+    drawing: &quantick_drawings::Drawing<T>,
+    points: &[[f32; 2]],
+    (all_hidden, closed_slots): (bool, usize),
+    theme: &ResolvedTheme,
+    measure: &dyn TextMeasure,
+) -> Vec<ScenePrim> {
+    use quantick_strategy::ArmedState;
+    let Some(first) = points.first() else {
+        return Vec::new();
+    };
+    let [left, top] = points
+        .iter()
+        .fold(*first, |[x, y], [px, py]| [x.min(*px), y.min(*py)]);
+    let token = match instance.armed.state() {
+        ArmedState::Armed => Token::Accent,
+        ArmedState::Fired { .. } => Token::Amber,
+        ArmedState::InPosition => Token::Buy,
+        ArmedState::Done => Token::TextMuted,
+        ArmedState::Disarmed { .. } => Token::TextFaint,
+    };
+    let text = badge_text(instance, riders, drawing, all_hidden, closed_slots);
+    let [width, height] = measure.measure(&text, FontRole::ChartLabel, BADGE_FONT_PX);
+    let position = [left + (BADGE_PAD_X_PX - 1.0), top + -BADGE_LIFT_PX];
+    let min = [
+        position[0] - BADGE_PAD_X_PX,
+        position[1] - (height + BADGE_PAD_Y_PX + 1.0),
+    ];
+    let size = [width + 2.0 * BADGE_PAD_X_PX, height + 2.0 * BADGE_PAD_Y_PX];
+    let ground = theme
+        .color(Token::Canvas)
+        .gamma_multiply(BADGE_GROUND_ALPHA);
+    // A whisper of ground behind the label so it stays readable over candles.
+    vec![
+        ScenePrim::Rect(
+            [min[0], min[1], min[0] + size[0], min[1] + size[1]],
+            BADGE_CORNER_PX,
+            Ink::Rgba(ground),
+        ),
+        ScenePrim::Text(TextRun {
+            at: [min[0] + BADGE_PAD_X_PX, min[1] + BADGE_PAD_Y_PX],
+            text,
+            ink: Ink::Rgba(theme.color(token)),
+            align: Align::TopLeft,
+            font: FontRole::ChartLabel,
+            size: BADGE_FONT_PX,
+        }),
+    ]
 }
 
 #[cfg(test)]

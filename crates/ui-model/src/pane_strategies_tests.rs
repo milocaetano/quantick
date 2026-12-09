@@ -159,3 +159,51 @@ fn extend_left_makes_the_region_active_before_its_left_anchor() {
         .extend_left = true;
     assert!(active(&drawings), "extended left, it is active there");
 }
+
+/// The badge sits on a whisper of the canvas, lifted off the drawing's
+/// top-left corner, its words padded 3 x 2 and inked by what the bot is
+/// doing: an armed one in the accent.
+#[test]
+fn the_badge_lifts_off_the_drawings_top_left_corner() {
+    use quantick_chart::scene_golden::{FixedMeasure, assert_golden};
+    let (drawings, instance) = armed_rectangle();
+    let drawing = &drawings.items()[0];
+    let theme = ResolvedTheme::bundled_dark();
+    let hex = |rgba: quantick_appearance::PremultipliedRgba| {
+        let [r, g, b, a] = rgba.to_array();
+        format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+    };
+    let text = badge_text(&instance, 1, drawing, false, 0);
+    #[allow(clippy::cast_precision_loss)]
+    let right = 105.0 + text.chars().count() as f32 * 5.5;
+    let ground = hex(theme.color(Token::Canvas).gamma_multiply(0.85));
+    let accent = hex(theme.color(Token::Accent));
+    // The corner of (100, 200) and (300, 150) is (100, 150); the label is
+    // 11 points tall, its ground 15.
+    assert_golden(
+        &badge_scene(
+            (&instance, 1),
+            drawing,
+            &[[100.0, 200.0], [300.0, 150.0]],
+            (false, 0),
+            theme,
+            &FixedMeasure,
+        ),
+        &[
+            &format!("rect 99,132 {right},147 r3 {ground}"),
+            &format!("text {text:?} 102,134 TopLeft ChartLabel@11 {accent}"),
+        ],
+    );
+    assert!(
+        badge_scene(
+            (&instance, 1),
+            drawing,
+            &[],
+            (false, 0),
+            theme,
+            &FixedMeasure
+        )
+        .is_empty(),
+        "no anchor on screen, no badge"
+    );
+}

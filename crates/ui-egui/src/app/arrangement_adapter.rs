@@ -86,12 +86,9 @@ impl ArrangementAdapter<'_> {
         // and means one port for two listeners: the second loses the bind and
         // shows the feed's own MT5_BIND_FAILED notice, which is the honest
         // answer rather than a silently dead chart.
-        let handle = feed::spawn_live(
-            provider,
-            &symbol,
-            &self.config.metatrader,
-            crate::paper_home::shelf_dir(),
-        );
+        let (mt, shelf) = (&self.config.metatrader, crate::paper_home::shelf_dir());
+        let plugin = self.config.plugin_id_of(&feed_id);
+        let handle = feed::spawn_for_feed(provider, plugin, &symbol, mt, shelf);
         match opening {
             Some(plan) => self.adopt_planned_tab(feed_id, symbol, handle, spec, plan),
             None => self.adopt_tab(feed_id, symbol, handle, spec),

@@ -38,6 +38,9 @@ pub mod layouts;
 pub mod market_settings;
 pub mod pane_style;
 pub mod paths;
+pub mod plugins;
+#[cfg(test)]
+mod plugins_tests;
 #[cfg(test)]
 mod scratch {
     quantick_test_support::scratch!();

@@ -17,6 +17,9 @@ pub enum TabAction {
 }
 pub use TabAction as Action;
 
+#[path = "tab_strip/scene.rs"]
+pub mod scene;
+
 /// What the window still does for a strip action once [`step`] has moved the
 /// surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

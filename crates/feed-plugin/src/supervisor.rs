@@ -1,0 +1,477 @@
+//! Child-process supervision, per-run secret authentication, and loopback
+//! NDJSON transport for Quantick Provider Plugin Protocol v1.
+//!
+//! **Owner & contract:** Owns secret generation, loopback `127.0.0.1:0`
+//! listening, command-line argument assembly (`--host`, `--port`,
+//! `--secret-file`, optional `--config`), `hello` handshake verification, and
+//! graceful child shutdown. [`connect_accepted_stream`] and [`SessionTransport`]
+//! expose the socket layer directly so tests can drive the runtime over
+//! loopback TCP without launching an OS subprocess.
+
+use std::fmt::Write as _;
+use std::fs::{self, OpenOptions};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use quantick_sources::plugin::{
+    HostToPluginMsg, PLUGIN_PROTOCOL_VERSION_V1, PluginCapabilitiesWire, PluginDataMode,
+    PluginManifest, PluginToHostMsg,
+};
+use subtle::ConstantTimeEq as _;
+use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::process::{Child, Command};
+use tokio::time::timeout;
+use tracing::{debug, warn};
+
+/// Maximum accepted NDJSON line length (4 MiB) to protect against runaway
+/// frames from a misbehaving plugin process.
+pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Maximum time to wait for a newly launched plugin to connect and send its
+/// authenticated `hello` frame.
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Maximum time to wait for a plugin process to exit after receiving
+/// [`HostToPluginMsg::Shutdown`] before forcefully killing it.
+pub const SHUTDOWN_GRACE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Monotonic counter so concurrent sessions in one process never collide on a
+/// secret filename.
+static SECRET_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Verified metadata from a plugin's initial `hello` frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginHello {
+    pub plugin_id: String,
+    pub version: String,
+    pub data_mode: PluginDataMode,
+    pub capabilities: PluginCapabilitiesWire,
+}
+
+/// Generate a 32-byte cryptographically random secret encoded as 64 lowercase
+/// hexadecimal characters.
+///
+/// # Errors
+///
+/// Returns an error if the OS CSPRNG fails.
+pub fn generate_secret_hex() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| format!("failed to generate plugin secret: {e}"))?;
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    Ok(hex)
+}
+
+/// Guard that removes the per-run secret file when dropped.
+#[derive(Debug)]
+struct SecretFileGuard {
+    path: PathBuf,
+}
+
+impl SecretFileGuard {
+    fn create(dir: &Path, plugin_id: &str, secret_hex: &str) -> Result<Self, String> {
+        fs::create_dir_all(dir)
+            .map_err(|e| format!("could not create secret directory '{}': {e}", dir.display()))?;
+        let seq = SECRET_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let filename = format!(".quantick-{plugin_id}-{}-{seq}.secret", std::process::id());
+        let path = dir.join(filename);
+
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+
+        let mut file = options
+            .open(&path)
+            .map_err(|e| format!("could not create secret file '{}': {e}", path.display()))?;
+        file.write_all(secret_hex.as_bytes())
+            .and_then(|()| file.sync_all())
+            .map_err(|e| {
+                let _ = fs::remove_file(&path);
+                format!("could not write secret file '{}': {e}", path.display())
+            })?;
+
+        Ok(Self { path })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for SecretFileGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Read half of an authenticated NDJSON plugin transport.
+#[derive(Debug)]
+pub struct SessionReader {
+    reader: BufReader<OwnedReadHalf>,
+    line_buf: Vec<u8>,
+}
+
+impl SessionReader {
+    /// Read the next [`PluginToHostMsg`], ignoring blank lines. Returns
+    /// `Ok(None)` on clean EOF.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error on I/O failure, oversized line, invalid UTF-8, or
+    /// invalid JSON.
+    pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, String> {
+        loop {
+            self.line_buf.clear();
+            let limit = (MAX_LINE_BYTES + 1) as u64;
+            let n = (&mut self.reader)
+                .take(limit)
+                .read_until(b'\n', &mut self.line_buf)
+                .await
+                .map_err(|e| format!("plugin socket read failed: {e}"))?;
+            if n == 0 {
+                return Ok(None);
+            }
+            if self.line_buf.len() > MAX_LINE_BYTES {
+                return Err(format!("plugin frame exceeded {MAX_LINE_BYTES} byte limit"));
+            }
+            let text = std::str::from_utf8(&self.line_buf)
+                .map_err(|e| format!("plugin frame is not valid UTF-8: {e}"))?;
+            if text.trim().is_empty() {
+                continue;
+            }
+            let msg = crate::parse_plugin_line(text)
+                .map_err(|e| format!("invalid plugin NDJSON message: {e}"))?;
+            return Ok(Some(msg));
+        }
+    }
+}
+
+/// Write half of an authenticated NDJSON plugin transport.
+#[derive(Debug)]
+pub struct SessionWriter {
+    writer: OwnedWriteHalf,
+}
+
+impl SessionWriter {
+    /// Encode and send one [`HostToPluginMsg`] terminated by `\n`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error on serialization or socket write failure.
+    pub async fn send(&mut self, msg: &HostToPluginMsg) -> Result<(), String> {
+        let mut line = crate::encode_host_line(msg)
+            .map_err(|e| format!("failed to encode host message: {e}"))?;
+        line.push('\n');
+        self.writer
+            .write_all(line.as_bytes())
+            .await
+            .map_err(|e| format!("plugin socket write failed: {e}"))?;
+        self.writer
+            .flush()
+            .await
+            .map_err(|e| format!("plugin socket flush failed: {e}"))?;
+        Ok(())
+    }
+}
+
+/// Bidirectional NDJSON transport over an accepted loopback TCP stream.
+#[derive(Debug)]
+pub struct SessionTransport {
+    reader: SessionReader,
+    writer: SessionWriter,
+}
+
+impl SessionTransport {
+    /// Wrap a connected loopback [`TcpStream`] as an NDJSON transport.
+    #[must_use]
+    pub fn from_stream(stream: TcpStream) -> Self {
+        let _ = stream.set_nodelay(true);
+        let (read_half, write_half) = stream.into_split();
+        Self {
+            reader: SessionReader {
+                reader: BufReader::new(read_half),
+                line_buf: Vec::with_capacity(4096),
+            },
+            writer: SessionWriter { writer: write_half },
+        }
+    }
+
+    /// Receive the next plugin frame.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`SessionReader::recv`] errors.
+    pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, String> {
+        self.reader.recv().await
+    }
+
+    /// Send one host frame.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`SessionWriter::send`] errors.
+    pub async fn send(&mut self, msg: &HostToPluginMsg) -> Result<(), String> {
+        self.writer.send(msg).await
+    }
+
+    /// Split into independent reader and writer halves for concurrent hub I/O.
+    #[must_use]
+    pub fn into_split(self) -> (SessionReader, SessionWriter) {
+        (self.reader, self.writer)
+    }
+}
+
+/// Verify the `hello` handshake on an already-accepted loopback [`TcpStream`].
+///
+/// Checks `protocol == 1`, `plugin_id == expected_plugin_id`, and constant-time
+/// secret equality. On any violation the stream is dropped immediately.
+///
+/// # Errors
+///
+/// Returns an error on timeout, premature EOF, wrong first frame, protocol
+/// mismatch, plugin ID mismatch, or secret mismatch.
+pub async fn connect_accepted_stream(
+    stream: TcpStream,
+    expected_plugin_id: &str,
+    expected_secret: &str,
+    handshake_timeout: Duration,
+) -> Result<(PluginHello, SessionTransport), String> {
+    let mut transport = SessionTransport::from_stream(stream);
+    let first = timeout(handshake_timeout, transport.recv())
+        .await
+        .map_err(|_| {
+            format!(
+                "timed out waiting for hello from plugin '{expected_plugin_id}' after {}s",
+                handshake_timeout.as_secs()
+            )
+        })??;
+
+    let Some(msg) = first else {
+        return Err(format!(
+            "plugin '{expected_plugin_id}' closed connection before sending hello"
+        ));
+    };
+
+    match msg {
+        PluginToHostMsg::Hello {
+            protocol,
+            plugin_id,
+            version,
+            secret,
+            data_mode,
+            capabilities,
+        } => {
+            if protocol != PLUGIN_PROTOCOL_VERSION_V1 {
+                return Err(format!(
+                    "plugin '{expected_plugin_id}' reported unsupported protocol {protocol} (expected {PLUGIN_PROTOCOL_VERSION_V1})"
+                ));
+            }
+            if plugin_id != expected_plugin_id {
+                return Err(format!(
+                    "plugin id mismatch: expected '{expected_plugin_id}', got '{plugin_id}'"
+                ));
+            }
+            let secret_ok: bool = secret.as_bytes().ct_eq(expected_secret.as_bytes()).into();
+            if !secret_ok {
+                return Err(format!(
+                    "plugin '{expected_plugin_id}' failed secret verification"
+                ));
+            }
+            Ok((
+                PluginHello {
+                    plugin_id,
+                    version,
+                    data_mode,
+                    capabilities,
+                },
+                transport,
+            ))
+        }
+        other => Err(format!(
+            "expected hello frame from plugin '{expected_plugin_id}', got {other:?}"
+        )),
+    }
+}
+
+/// Supervised out-of-process plugin child handle.
+#[derive(Debug)]
+pub struct SupervisedProcess {
+    plugin_id: String,
+    child: Option<Child>,
+}
+
+impl SupervisedProcess {
+    /// Launch a plugin process from `manifest` in `install_dir`, listen on
+    /// `127.0.0.1:0`, accept its loopback connection, and verify its `hello`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the manifest is invalid, the listener cannot bind,
+    /// the child fails to spawn or exits before connecting, or handshake
+    /// verification fails.
+    pub async fn spawn_and_connect(
+        manifest: &PluginManifest,
+        install_dir: &Path,
+    ) -> Result<(PluginHello, SessionTransport, Self), String> {
+        manifest.validate()?;
+        let secret = generate_secret_hex()?;
+        let secret_file = SecretFileGuard::create(install_dir, &manifest.id, &secret)?;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| {
+            format!(
+                "could not bind loopback listener for plugin '{}': {e}",
+                manifest.id
+            )
+        })?;
+        let port = listener
+            .local_addr()
+            .map_err(|e| {
+                format!(
+                    "could not read bound port for plugin '{}': {e}",
+                    manifest.id
+                )
+            })?
+            .port();
+
+        let program = resolve_executable(&manifest.command[0], install_dir);
+        let mut cmd = Command::new(&program);
+        cmd.args(&manifest.command[1..])
+            .arg("--host")
+            .arg("127.0.0.1")
+            .arg("--port")
+            .arg(port.to_string())
+            .arg("--secret-file")
+            .arg(secret_file.path());
+
+        let config_path = install_dir.join("config.toml");
+        if config_path.is_file() {
+            cmd.arg("--config").arg(&config_path);
+        }
+
+        cmd.current_dir(install_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+
+        let mut child = cmd.spawn().map_err(|e| {
+            format!(
+                "could not launch plugin '{}' ({}): {e}",
+                manifest.id,
+                program.display()
+            )
+        })?;
+
+        debug!(
+            plugin_id = %manifest.id,
+            port,
+            program = %program.display(),
+            "launched plugin child process, awaiting loopback connection"
+        );
+
+        let stream = tokio::select! {
+            accepted = timeout(HANDSHAKE_TIMEOUT, listener.accept()) => {
+                match accepted {
+                    Ok(Ok((stream, _addr))) => stream,
+                    Ok(Err(e)) => {
+                        let _ = child.start_kill();
+                        return Err(format!("accept failed for plugin '{}': {e}", manifest.id));
+                    }
+                    Err(_) => {
+                        let _ = child.start_kill();
+                        return Err(format!(
+                            "timed out waiting for plugin '{}' to connect on 127.0.0.1:{port}",
+                            manifest.id
+                        ));
+                    }
+                }
+            }
+            exited = child.wait() => {
+                let status = exited.map_or_else(|e| format!("wait error: {e}"), |s| s.to_string());
+                return Err(format!(
+                    "plugin '{}' exited before connecting ({status})",
+                    manifest.id
+                ));
+            }
+        };
+
+        let (hello, transport) =
+            match connect_accepted_stream(stream, &manifest.id, &secret, HANDSHAKE_TIMEOUT).await {
+                Ok(pair) => pair,
+                Err(err) => {
+                    let _ = child.start_kill();
+                    let _ = child.wait().await;
+                    return Err(err);
+                }
+            };
+
+        // Handshake succeeded: remove the secret file immediately to minimize
+        // on-disk exposure.
+        drop(secret_file);
+
+        Ok((
+            hello,
+            transport,
+            Self {
+                plugin_id: manifest.id.clone(),
+                child: Some(child),
+            },
+        ))
+    }
+
+    /// Gracefully shut down the plugin: send [`HostToPluginMsg::Shutdown`],
+    /// wait up to [`SHUTDOWN_GRACE_TIMEOUT`] for clean exit, and kill the child
+    /// if still running.
+    pub async fn shutdown(&mut self, writer: &mut SessionWriter) {
+        let _ = writer.send(&HostToPluginMsg::Shutdown).await;
+        if let Some(mut child) = self.child.take() {
+            match timeout(SHUTDOWN_GRACE_TIMEOUT, child.wait()).await {
+                Ok(Ok(status)) => {
+                    debug!(plugin_id = %self.plugin_id, %status, "plugin process exited cleanly");
+                }
+                Ok(Err(e)) => {
+                    warn!(plugin_id = %self.plugin_id, error = %e, "error waiting for plugin exit");
+                }
+                Err(_) => {
+                    warn!(plugin_id = %self.plugin_id, "plugin did not exit in time; killing child");
+                    let _ = child.start_kill();
+                    let _ = child.wait().await;
+                }
+            }
+        }
+    }
+}
+
+/// Resolve `command[0]` against `install_dir` when a matching file exists
+/// inside `install_dir`; otherwise leave it for `PATH` resolution.
+pub(crate) fn resolve_executable(command_zero: &str, install_dir: &Path) -> PathBuf {
+    let candidate = Path::new(command_zero);
+    if candidate.is_absolute() {
+        return candidate.to_path_buf();
+    }
+    let in_install = install_dir.join(candidate);
+    if in_install.is_file() {
+        return in_install;
+    }
+    #[cfg(windows)]
+    {
+        if candidate.extension().is_none() {
+            let with_exe = install_dir.join(format!("{command_zero}.exe"));
+            if with_exe.is_file() {
+                return with_exe;
+            }
+        }
+    }
+    candidate.to_path_buf()
+}

@@ -80,6 +80,10 @@ pub struct FeedConfig {
     pub id: String,
     pub name: String,
     pub provider: ProviderKind,
+    /// Identifier of the installed provider plugin when `provider = "plugin"`.
+    /// Must be `None` for built-in providers.
+    #[serde(default)]
+    pub plugin_id: Option<String>,
     /// Assets offered for this feed; the first is used as a fallback when the
     /// current symbol is not valid for a newly selected feed.
     pub symbols: Vec<String>,
@@ -163,6 +167,12 @@ pub struct FeedConfig {
     /// answers. Never a key of the file: a declaration fills it.
     #[serde(skip)]
     pub shipped_symbols: Vec<String>,
+    /// Venue chip from an installed plugin's manifest, overriding the `'P'` fallback.
+    #[serde(skip)]
+    pub plugin_chip: Option<char>,
+    /// Whether an installed plugin declares itself bridged, overriding the default `true`.
+    #[serde(skip)]
+    pub plugin_bridged: Option<bool>,
 }
 
 impl<'de> Deserialize<'de> for FeedConfig {
@@ -234,6 +244,7 @@ impl FeedConfig {
             id: id.to_owned(),
             name: name.to_owned(),
             provider,
+            plugin_id: None,
             symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
             bubble_preset: None,
             symbol_bubble_presets: BTreeMap::new(),
@@ -251,6 +262,8 @@ impl FeedConfig {
             sync: quantick_sources::sync::SyncLimits::default(),
             idle_timeout_secs: default_idle_timeout_secs(),
             shipped_symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
+            plugin_chip: None,
+            plugin_bridged: None,
         }
     }
 
@@ -614,6 +627,63 @@ impl AppConfig {
     }
 
     #[must_use]
+    pub fn plugin_id_of(&self, id: &str) -> Option<&str> {
+        self.feed(id).and_then(|f| f.plugin_id.as_deref())
+    }
+
+    /// Append a [`FeedConfig`] for every enabled installed plugin declaring
+    /// [`quantick_sources::plugin::PluginCapabilityKind::MarketData`] that is
+    /// not already present in [`Self::feeds`].
+    pub fn register_installed_plugins(&mut self, registry: &crate::plugins::PluginRegistry) {
+        use quantick_sources::plugin::PluginCapabilityKind;
+
+        for plugin in registry.enabled_plugins() {
+            let manifest = &plugin.manifest;
+            if !manifest
+                .capabilities
+                .contains(&PluginCapabilityKind::MarketData)
+            {
+                continue;
+            }
+            if let Some(existing) = self.feeds.iter_mut().find(|feed| feed.id == manifest.id) {
+                if existing.provider == ProviderKind::Plugin {
+                    existing.plugin_chip.get_or_insert(manifest.chip);
+                    existing.plugin_bridged.get_or_insert(manifest.bridged);
+                }
+                continue;
+            }
+            let symbols: Vec<&str> = manifest
+                .default_symbols
+                .iter()
+                .map(String::as_str)
+                .collect();
+            let mut feed =
+                FeedConfig::new(&manifest.id, &manifest.name, ProviderKind::Plugin, &symbols);
+            feed.short_name = Some(manifest.short_name.clone());
+            feed.plugin_id = Some(manifest.id.clone());
+            feed.plugin_chip = Some(manifest.chip);
+            feed.plugin_bridged = Some(manifest.bridged);
+            self.feeds.push(feed);
+        }
+    }
+
+    /// Discover enabled plugins under `<home>/plugins`, register them into
+    /// [`Self::feeds`], and return their `(manifest, install_dir)` pairs for
+    /// the feed host.
+    #[must_use]
+    pub fn load_installed_plugins_from_home(
+        &mut self,
+        home: Option<PathBuf>,
+    ) -> Vec<(quantick_sources::plugin::PluginManifest, PathBuf)> {
+        let Some(home) = home else {
+            return Vec::new();
+        };
+        let registry = crate::plugins::PluginRegistry::discover(&home.join("plugins"));
+        self.register_installed_plugins(&registry);
+        registry.enabled_manifests()
+    }
+
+    #[must_use]
     pub fn idle_timeouts(&self) -> Vec<(ProviderKind, std::time::Duration)> {
         let timeout = |f: &FeedConfig| (f.provider, f.idle_timeout());
         self.feeds.iter().map(timeout).collect()
@@ -699,9 +769,10 @@ impl AppConfig {
     #[must_use]
     pub fn side_note(&self, id: &str) -> Option<&'static str> {
         match self.provider_of(id)? {
-            ProviderKind::Binance | ProviderKind::BinanceFutures | ProviderKind::Hyperliquid => {
-                None
-            }
+            ProviderKind::Binance
+            | ProviderKind::BinanceFutures
+            | ProviderKind::Hyperliquid
+            | ProviderKind::Plugin => None,
             ProviderKind::MetaTrader => Some(match self.metatrader.side_source {
                 Mt5SideSource::TickRule => "side: inferred (tick rule)",
                 Mt5SideSource::Flags => "side: broker flags",
@@ -763,6 +834,26 @@ impl AppConfig {
         for (i, feed) in self.feeds.iter().enumerate() {
             if feed.id.trim().is_empty() {
                 return Err(format!("feed #{i} has an empty id"));
+            }
+            match (feed.provider, feed.plugin_id.as_deref()) {
+                (ProviderKind::Plugin, Some(plugin_id)) => {
+                    quantick_sources::plugin::validate_plugin_id(plugin_id).map_err(|reason| {
+                        format!("feed '{}' has invalid plugin_id: {reason}", feed.id)
+                    })?;
+                }
+                (ProviderKind::Plugin, None) => {
+                    return Err(format!(
+                        "feed '{}' uses provider = \"plugin\" and must set plugin_id",
+                        feed.id
+                    ));
+                }
+                (_, Some(_)) => {
+                    return Err(format!(
+                        "feed '{}' sets plugin_id, which is only valid when provider = \"plugin\"",
+                        feed.id
+                    ));
+                }
+                (_, None) => {}
             }
             if feed.symbols.is_empty() {
                 return Err(format!("feed '{}' lists no symbols", feed.id));
@@ -2367,6 +2458,69 @@ mod tests {
             format!("{err}").contains("session_gap_minutes"),
             "the message has to name the key: {err}"
         );
+    }
+
+    #[test]
+    fn plugin_feed_requires_valid_plugin_id_and_builtin_forbids_it() {
+        let valid = r#"
+            default_feed = "cedro"
+            default_symbol = "WINZ26"
+            [[feeds]]
+            id = "cedro"
+            name = "Cedro B3"
+            provider = "plugin"
+            plugin_id = "cedro-b3"
+            symbols = ["WINZ26"]
+        "#;
+        let cfg = parse(valid, ConfigSource::Embedded, &AddedSymbols::default())
+            .expect("valid plugin feed parses");
+        assert_eq!(cfg.feeds[0].provider, ProviderKind::Plugin);
+        assert_eq!(cfg.feeds[0].plugin_id.as_deref(), Some("cedro-b3"));
+
+        let missing_id = r#"
+            default_feed = "cedro"
+            default_symbol = "WINZ26"
+            [[feeds]]
+            id = "cedro"
+            name = "Cedro B3"
+            provider = "plugin"
+            symbols = ["WINZ26"]
+        "#;
+        let err = parse(missing_id, ConfigSource::Embedded, &AddedSymbols::default())
+            .expect_err("plugin feed without plugin_id is refused");
+        assert!(format!("{err}").contains("plugin_id"), "{err}");
+
+        let bad_id = r#"
+            default_feed = "cedro"
+            default_symbol = "WINZ26"
+            [[feeds]]
+            id = "cedro"
+            name = "Cedro B3"
+            provider = "plugin"
+            plugin_id = "Bad_ID"
+            symbols = ["WINZ26"]
+        "#;
+        let err = parse(bad_id, ConfigSource::Embedded, &AddedSymbols::default())
+            .expect_err("plugin feed with invalid plugin_id is refused");
+        assert!(format!("{err}").contains("plugin_id"), "{err}");
+
+        let unexpected_id = r#"
+            default_feed = "binance"
+            default_symbol = "BTCUSDT"
+            [[feeds]]
+            id = "binance"
+            name = "Binance"
+            provider = "binance"
+            plugin_id = "cedro-b3"
+            symbols = ["BTCUSDT"]
+        "#;
+        let err = parse(
+            unexpected_id,
+            ConfigSource::Embedded,
+            &AddedSymbols::default(),
+        )
+        .expect_err("builtin feed with plugin_id is refused");
+        assert!(format!("{err}").contains("plugin_id"), "{err}");
     }
 
     /// A minimal valid config for lookups in tests.
