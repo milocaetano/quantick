@@ -2,15 +2,15 @@
 //! chevrons that move it.
 
 use super::{
-    BAND_ARROW_GLYPH_PX, BAND_ARROW_LENGTH_PX, BandWindow, FAVORITE_BADGE_INSET_PX,
-    FAVORITE_BADGE_PX, Intent, RailPaint, RailSlot, TOOLBOX_ITEM_GAP_PX, Tool, band_max_offset,
-    band_scroll_step, band_viewport, band_visible_items,
+    BAND_ARROW_LENGTH_PX, BandWindow, Intent, RailPaint, RailSlot, TOOLBOX_ITEM_GAP_PX, Tool,
+    band_max_offset, band_scroll_step, band_viewport, band_visible_items,
 };
+use crate::scene_painter::{self, boxed};
 use crate::theme;
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use eframe::egui;
-use egui_phosphor::regular as icons;
 use quantick_chart_interaction::tool_rail::{band_chevron_hint, band_reveal_offset};
+use quantick_ui_model::tool_rail::scene;
 
 impl RailPaint<'_, '_> {
     /// The pinned section at the tool end of the rail: a separator, then one
@@ -48,18 +48,8 @@ impl RailPaint<'_, '_> {
                 .show(ui);
             self.paint_draft_badge(ui, &response, Tool::Drawing(tool));
             if ui.is_rect_visible(response.rect) {
-                // The corner star names the section: this button is a pin,
-                // not a second registry slot.
-                ui.painter().text(
-                    egui::pos2(
-                        response.rect.right() - FAVORITE_BADGE_INSET_PX,
-                        response.rect.top() + FAVORITE_BADGE_INSET_PX,
-                    ),
-                    egui::Align2::RIGHT_TOP,
-                    icons::STAR,
-                    palette.body_font(FAVORITE_BADGE_PX),
-                    palette.accent(),
-                );
+                let prim = scene::favorite_star(boxed(response.rect));
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
             }
             #[cfg(test)]
             self.view.favorite_rects.push((tool, response.rect));
@@ -238,26 +228,8 @@ impl RailPaint<'_, '_> {
             self.view.band_trailing_arrow = Some((rect, live));
         }
         if ui.is_rect_visible(rect) {
-            let glyph = match (vertical, leading) {
-                (true, true) => icons::CARET_UP,
-                (true, false) => icons::CARET_DOWN,
-                (false, true) => icons::CARET_LEFT,
-                (false, false) => icons::CARET_RIGHT,
-            };
-            let color = if !live {
-                palette.text_faint()
-            } else if response.hovered() {
-                palette.text_primary()
-            } else {
-                palette.text_muted()
-            };
-            ui.painter().text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                glyph,
-                palette.body_font(BAND_ARROW_GLYPH_PX),
-                color,
-            );
+            let prim = scene::band_chevron(boxed(rect), vertical, leading, live, response.hovered());
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
         }
         live && response
             .on_hover_text(band_chevron_hint(vertical, leading, live))

@@ -61,12 +61,6 @@ pub(crate) const INSPECTOR_AUTO_PIN_CHART_WIDTH_PX: f32 =
     quantick_ui_model::drawing_chrome::inspector::AUTO_PIN_CHART_WIDTH_PX;
 /// Height of the floating inspector's custom title bar.
 const INSPECTOR_TITLE_HEIGHT_PX: f32 = 28.0;
-/// Title-bar paint metrics: leading padding, the title column when the grip
-/// glyph precedes it, and the two font sizes.
-const INSPECTOR_TITLE_PAD_X_PX: f32 = 2.0;
-const INSPECTOR_TITLE_TEXT_X_PX: f32 = 18.0;
-const INSPECTOR_TITLE_GRIP_GLYPH_PX: f32 = 14.0;
-const INSPECTOR_TITLE_TEXT_PX: f32 = 13.0;
 /// Gap between the object manager and the rail edge it opens beside.
 pub(crate) const DRAWING_MANAGER_GAP_PX: f32 = 12.0;
 /// Where the object manager first opens: under the toolbox's home corner.

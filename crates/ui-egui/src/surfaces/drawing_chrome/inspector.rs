@@ -14,15 +14,15 @@ use super::{
     Chrome as DrawingChromeSurface, DrawingChromeAsk, DrawingEnv, INSPECTOR_AREA_ID,
     INSPECTOR_DEFAULT_WIDTH_PX, INSPECTOR_FALLBACK_HEIGHT_PX, INSPECTOR_LEVELS_WIDTH_PX,
     INSPECTOR_MAX_WIDTH_PX, INSPECTOR_MIN_WIDTH_PX, INSPECTOR_OBJECT_GAP_PX,
-    INSPECTOR_TITLE_GRIP_GLYPH_PX, INSPECTOR_TITLE_HEIGHT_PX, INSPECTOR_TITLE_PAD_X_PX,
-    INSPECTOR_TITLE_TEXT_PX, INSPECTOR_TITLE_TEXT_X_PX, InspectorActions, RecordingPresetHost,
-    clamp_into_chart,
+    INSPECTOR_TITLE_HEIGHT_PX, InspectorActions, RecordingPresetHost, clamp_into_chart,
 };
 use crate::drawings::Drawing;
+use crate::scene_painter::{self, boxed};
 use crate::theme;
 use crate::widgets::{IconButton, TOOLBAR_ICON};
 use egui_phosphor::regular as icons;
 use quantick_chart_interaction::panel_placement::{Area, NEIGHBOURHOOD_PX, PanelPlacement};
+use quantick_ui_model::drawing_chrome::scene;
 
 mod sections;
 #[cfg(test)]
@@ -327,31 +327,8 @@ fn title_bar(
         sense,
     );
     if ui.is_rect_visible(bar_rect) {
-        let painter = ui.painter();
-        if floating {
-            painter.text(
-                egui::pos2(
-                    bar_rect.left() + INSPECTOR_TITLE_PAD_X_PX,
-                    bar_rect.center().y,
-                ),
-                egui::Align2::LEFT_CENTER,
-                icons::DOTS_SIX_VERTICAL,
-                palette.body_font(INSPECTOR_TITLE_GRIP_GLYPH_PX),
-                palette.text_faint(),
-            );
-        }
-        let title_x = if floating {
-            INSPECTOR_TITLE_TEXT_X_PX
-        } else {
-            INSPECTOR_TITLE_PAD_X_PX
-        };
-        painter.text(
-            egui::pos2(bar_rect.left() + title_x, bar_rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            title,
-            palette.body_font(INSPECTOR_TITLE_TEXT_PX),
-            palette.text_primary(),
-        );
+        let prims = scene::inspector_title(boxed(bar_rect), &title, floating);
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
     // The controls are registered after the bar, so they win its pointer.
     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(bar_rect), |ui| {
