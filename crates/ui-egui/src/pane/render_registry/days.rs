@@ -5,9 +5,10 @@
 //! Where the turns fall is `quantick_chart::day_turn`'s; this module paints
 //! the rule.
 use super::{Contribution, Package};
-use crate::{theme, viewport::Viewport};
+use crate::{scene_painter, theme, viewport::Viewport};
 use eframe::egui;
-use quantick_chart::day_turn::{self, DayTurn};
+use quantick_chart::day_turn::DayTurn;
+use quantick_chart::pane_scene::day_rule_prims;
 pub(super) const PACKAGE: Package = Package {
     layers: &[quantick_layers::ChartLayer::DaySeparator],
     contributions: &[Contribution::DayRule(day_rule)],
@@ -24,9 +25,12 @@ pub(in crate::pane) struct DayRulePass<'a> {
 }
 fn day_rule(p: &mut DayRulePass<'_>) {
     let palette = theme::get(p.painter.ctx());
-    let span = (p.history.left(), p.history.right());
-    let stroke = egui::Stroke::new(1.0_f32, palette.day_rule());
-    for (x, _) in day_turn::turn_xs(p.turns, p.viewport, span, p.total, p.candle_width) {
-        p.painter.vline(x, p.history.y_range(), stroke);
-    }
+    let prims = day_rule_prims(
+        p.turns,
+        p.viewport,
+        scene_painter::flow_rect(p.history),
+        p.total,
+        p.candle_width,
+    );
+    scene_painter::paint(p.painter, egui::Pos2::ZERO, &prims, &palette);
 }

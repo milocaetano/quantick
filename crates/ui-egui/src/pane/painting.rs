@@ -20,14 +20,8 @@ pub use quantick_session::pane_core::lane_rungs;
 /// Accent, not amber: it is a control, not a provenance statement.
 pub fn draw_live_chip(painter: &egui::Painter, rect: egui::Rect) {
     let palette = theme::axes(painter.ctx());
-    painter.rect_filled(rect, egui::Rounding::same(3.0), palette.accent());
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        "» live",
-        palette.label_font(11.0),
-        palette.chip_ink(),
-    );
+    let prims = quantick_chart::pane_scene::live_chip_prims(crate::scene_painter::flow_rect(rect));
+    crate::scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
 }
 
 /// Convert an explicit unmultiplied RGBA style colour to egui.
