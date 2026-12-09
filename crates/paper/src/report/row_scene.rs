@@ -661,5 +661,23 @@ fn cell_ink(cell: CellInk, theme: &ResolvedTheme) -> Token {
     }
 }
 
+/// The line that says the current session is there, only filtered out.
+#[must_use]
+pub fn hidden_live_scene(
+    [left, top, _, bottom]: [f32; 4],
+    indent: f32,
+    hidden: usize,
+    theme: &ResolvedTheme,
+) -> Vec<ScenePrim> {
+    vec![ScenePrim::Text(TextRun {
+        at: [left + indent, (top + bottom) * 0.5],
+        text: format!("current session · {hidden} hidden by filter"),
+        ink: ink(theme, Token::TextFaint),
+        align: Align::Left,
+        font: FontRole::Monospace,
+        size: SMALL_PX,
+    })]
+}
+
 #[cfg(test)]
 mod golden_tests;

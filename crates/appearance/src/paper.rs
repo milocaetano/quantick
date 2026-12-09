@@ -12,7 +12,11 @@ pub use crate::panel_chrome::Plate;
 use crate::panel_chrome::{
     self, BAND, BLOCK, BLOCK_EDGE, CAPTION_RULE, FOOTER, LIVE_ROW, TITLE_PLATE,
 };
-use crate::{PremultipliedRgba, ResolvedTheme, Token, contrast::relative_luminance};
+use crate::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextRun};
+use crate::{
+    FontFamily, FontRole, PremultipliedRgba, ResolvedTheme, Token, color::rgba_unmultiplied,
+    contrast::relative_luminance,
+};
 
 /// Whether `theme` lays plates under its chart's levels: a light theme over
 /// a light chart.
@@ -599,6 +603,93 @@ pub const fn drawdown_chip(dark: bool) -> Plate {
             ink: Token::OrderPlateInk,
         }
     }
+}
+
+/// How [`disabled_action_label`] lays out its label within `max_width`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisabledLabelWrap {
+    Truncate,
+    Wrap,
+    Extend,
+}
+
+/// The 3 px side rail down the position HUD card's left edge, inside the
+/// border and rounded with the card.
+#[must_use]
+pub fn hud_side_rail([left, top, _, bottom]: [f32; 4], buy: bool) -> Vec<ScenePrim> {
+    let token = if buy { Token::Buy } else { Token::Sell };
+    vec![ScenePrim::CornerRect(
+        [left + 1.0, top + 1.0, left + 4.0, bottom - 1.0],
+        [3.0, 0.0, 3.0, 0.0],
+        token.into(),
+    )]
+}
+
+/// A disabled action button's legible label, centred on `center`.
+#[must_use]
+pub fn disabled_action_label(
+    center: [f32; 2],
+    max_width: f32,
+    label: &str,
+    font_size: f32,
+    wrap: DisabledLabelWrap,
+) -> Vec<ScenePrim> {
+    let prim = match wrap {
+        DisabledLabelWrap::Truncate => ScenePrim::FittedText(
+            TextRun {
+                at: center,
+                text: label.to_owned(),
+                ink: Token::TextPrimary.into(),
+                align: Align::Centre,
+                font: FontRole::Body,
+                size: font_size,
+            },
+            max_width,
+        ),
+        DisabledLabelWrap::Wrap | DisabledLabelWrap::Extend => ScenePrim::FixedText(FixedRun {
+            at: center,
+            text: label.to_owned(),
+            ink: Token::TextPrimary.into(),
+            align: Align::Centre,
+            font: FixedFont {
+                family: FontFamily::Proportional,
+                size: font_size,
+                bold: false,
+                italic: false,
+            },
+            wrap: (wrap == DisabledLabelWrap::Wrap).then_some(max_width),
+        }),
+    };
+    vec![prim]
+}
+
+/// The hold-to-confirm sweep across an account route row.
+#[must_use]
+pub fn confirm_sweep(
+    [left, top, right, bottom]: [f32; 4],
+    progress: f32,
+    rgb: [u8; 3],
+) -> Vec<ScenePrim> {
+    let [r, g, b] = rgb;
+    let width = (right - left) * progress;
+    vec![ScenePrim::Rect(
+        [left, top, left + width, bottom],
+        0.0,
+        Ink::Rgba(rgba_unmultiplied(r, g, b, 41)),
+    )]
+}
+
+/// The short accent dash beside a working order in the ticket.
+#[must_use]
+pub fn order_legend_dash([left, top, right, bottom]: [f32; 4]) -> Vec<ScenePrim> {
+    let y = (top + bottom) * 0.5;
+    vec![ScenePrim::Segment(
+        [[left, y], [right, y]],
+        Stroke {
+            width: 2.0,
+            ink: Token::Accent.into(),
+        },
+    )]
 }
 
 #[cfg(test)]

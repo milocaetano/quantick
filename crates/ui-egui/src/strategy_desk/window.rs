@@ -93,12 +93,11 @@ fn history(ui: &mut egui::Ui, (caption, marks): (String, Vec<f32>)) {
     ui.label(caption);
     let size = egui::vec2(ui.available_width(), 28.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.hline(rect.x_range(), rect.center().y, (1.0, palette.border()));
-    for mark in marks {
-        let x = egui::lerp(rect.x_range(), mark);
-        painter.vline(x, rect.y_range().shrink(4.0), (2.0, palette.draw_violet()));
-    }
+    let prims = quantick_appearance::chrome_scene::signal_timeline(
+        crate::scene_painter::boxed(rect),
+        &marks,
+    );
+    crate::scene_painter::paint(&ui.painter_at(rect), egui::Pos2::ZERO, &prims, &palette);
 }
 
 /// `QUANTICK_STRATEGY_WINDOW=<summary|code|history>`: the window open on

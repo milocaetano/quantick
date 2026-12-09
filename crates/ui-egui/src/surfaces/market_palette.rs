@@ -5,22 +5,22 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{self, Align2, Color32, FontId, Key, Modifiers, RichText, Ui};
+use eframe::egui::{self, Color32, FontId, Key, Modifiers, RichText, Ui};
 use quantick_workspace::market_list::{
-    self as list, BAR_KINDS, MarketRow, PaletteFocus, PaletteKey, StatusTone, VenueKind,
+    self as list, BAR_KINDS, MarketRow, PaletteFocus, PaletteKey,
 };
 
 #[cfg(test)]
 use super::Surface;
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
+use crate::scene_painter::{self, FontMeasure, boxed};
 use crate::theme;
 type Session<'a> = quantick_ui_model::UpdateSession<'a, Model>;
-use quantick_ui_model::market_palette::{Intent, Model};
+use quantick_ui_model::market_palette::{Intent, Model, scene as palette_scene};
 
 const WIDTH_PX: f32 = 640.0;
 const TOP_PX: f32 = 56.0;
 const ROW_PX: f32 = 36.0;
-const CHIP: egui::Vec2 = egui::Vec2::splat(20.0);
 const LIST_MAX_PX: f32 = 380.0;
 const RETURN: &str = egui_phosphor::regular::KEY_RETURN;
 /// The palette answers Tab and the arrows; egui must not move focus on them.
@@ -45,16 +45,6 @@ fn either(flag: bool, yes: Color32, no: Color32) -> Color32 {
 
 fn faint(colors: &theme::Palette, text: impl Into<String>) -> RichText {
     RichText::new(text).small().color(colors.text_faint())
-}
-
-fn ink(colors: &theme::Palette, tone: StatusTone) -> Color32 {
-    match tone {
-        StatusTone::Muted => colors.text_muted(),
-        StatusTone::Open => colors.buy(),
-        StatusTone::Warn => colors.amber(),
-        StatusTone::Replay => colors.replay_ink(),
-        StatusTone::Add => colors.accent(),
-    }
 }
 
 const ENTER: PaletteKey = PaletteKey::Enter { background: false };
@@ -131,65 +121,9 @@ fn paint_row(ui: &mut Ui, row: &MarketRow, selected: bool) -> egui::Response {
     let colors = theme::get(ui.ctx());
     let size = egui::vec2(ui.available_width(), ROW_PX);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let painter = ui.painter_at(rect);
-    let fade = if row.selectable() { 1.0 } else { 0.5 };
-    if selected {
-        painter.rect_filled(rect, 6.0, colors.control());
-    }
-    let (y, stroke) = (rect.center().y, egui::Stroke::new(1.0_f32, colors.border()));
-    let chip = egui::Rect::from_center_size(egui::pos2(rect.left() + 20.0, y), CHIP);
-    painter.rect(chip, 5.0, colors.inset(), stroke);
-    let put = |text: &str, (x, align): (f32, Align2), font: FontId, color: Color32| {
-        painter.text(
-            egui::pos2(x, y),
-            align,
-            text,
-            font,
-            color.gamma_multiply(fade),
-        )
-    };
-    let (left, right, font) = (
-        Align2::LEFT_CENTER,
-        Align2::RIGHT_CENTER,
-        FontId::proportional,
-    );
-    let chip_ink = either(
-        row.kind == VenueKind::Replay,
-        colors.replay_ink(),
-        colors.text_muted(),
-    );
-    put(
-        &row.chip.to_string(),
-        (chip.center().x, Align2::CENTER_CENTER),
-        font(10.0),
-        chip_ink,
-    );
-    let symbol = put(
-        &row.symbol,
-        (chip.right() + 10.0, left),
-        font(13.0),
-        colors.text_primary(),
-    );
-    let venue = (chip.right() + 86.0).max(symbol.right() + 10.0);
-    put(&row.venue, (venue, left), font(12.5), colors.text_muted());
-    let price_ink = either(row.price_dim, colors.text_faint(), colors.text_primary());
-    let cells = [
-        (row.price.clone(), FontId::monospace(12.0), price_ink),
-        (
-            row.rate_label(),
-            FontId::monospace(11.5),
-            colors.text_faint(),
-        ),
-        (
-            Some(row.status.label()),
-            font(11.0),
-            ink(&colors, row.status.tone()),
-        ),
-    ];
-    let mut x = rect.right() - 10.0;
-    for (text, font, color) in cells.into_iter().filter_map(|(t, f, c)| Some((t?, f, c))) {
-        x = put(&text, (x, right), font, color).left() - 16.0;
-    }
+    let measure = FontMeasure(ui.ctx(), &colors);
+    let prims = palette_scene::row_scene(boxed(rect), row, selected, &measure);
+    scene_painter::paint(&ui.painter_at(rect), egui::Pos2::ZERO, &prims, &colors);
     match &row.hover {
         Some(hover) => response.on_hover_text(hover),
         None => response,
@@ -313,7 +247,8 @@ impl super::View<Model> for View {
         let scrim = scrim.fixed_pos(window.min).show(ctx, |ui| {
             let sense = egui::Sense::click_and_drag();
             let (rect, response) = ui.allocate_exact_size(window.size(), sense);
-            ui.painter().rect_filled(rect, 0.0, colors.modal_scrim());
+            let prims = quantick_appearance::chrome_scene::modal_scrim(boxed(rect));
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &colors);
             response
         });
         let width = WIDTH_PX.min(screen.width() - 48.0);
@@ -363,7 +298,9 @@ crate::hooks::declare_hooks!["QUANTICK_MARKET_PALETTE"];
 #[cfg(test)]
 mod market_palette_surface_tests {
     use super::*;
-    use quantick_workspace::market_list::{CatalogMarket, MarketSnapshot, PaletteIntent, Venue};
+    use quantick_workspace::market_list::{
+        CatalogMarket, MarketSnapshot, PaletteIntent, Venue, VenueKind,
+    };
     use std::time::Instant;
 
     const SCREEN: egui::Vec2 = egui::vec2(1000.0, 700.0);

@@ -721,3 +721,37 @@ fn a_light_copy_saved_before_the_paper_tokens_takes_bundled_light_s() {
         assert_eq!(saved.color(token), bundled.color(token), "{}", token.key());
     }
 }
+
+#[test]
+fn paper_chrome_scene_helpers_emit_expected_prims() {
+    use crate::scene::ScenePrim;
+
+    let rail = hud_side_rail([10.0, 20.0, 120.0, 80.0], true);
+    assert_eq!(
+        rail,
+        vec![ScenePrim::CornerRect(
+            [11.0, 21.0, 14.0, 79.0],
+            [3.0, 0.0, 3.0, 0.0],
+            Token::Buy.into(),
+        )]
+    );
+
+    let trunc = disabled_action_label([50.0, 15.0], 80.0, "Buy", 12.0, DisabledLabelWrap::Truncate);
+    assert!(
+        matches!(trunc.as_slice(), [ScenePrim::FittedText(r, w)] if r.text == "Buy" && (*w - 80.0).abs() < f32::EPSILON)
+    );
+
+    let wrapped = disabled_action_label([50.0, 15.0], 80.0, "Buy", 12.0, DisabledLabelWrap::Wrap);
+    assert!(matches!(wrapped.as_slice(), [ScenePrim::FixedText(r)] if r.wrap == Some(80.0)));
+
+    let sweep = confirm_sweep([0.0, 10.0, 200.0, 40.0], 0.5, [0x40, 0x80, 0xC0]);
+    assert!(matches!(
+        sweep.as_slice(),
+        [ScenePrim::Rect([0.0, 10.0, 100.0, 40.0], 0.0, _)]
+    ));
+
+    let dash = order_legend_dash([4.0, 10.0, 14.0, 22.0]);
+    assert!(
+        matches!(dash.as_slice(), [ScenePrim::Segment([[4.0, 16.0], [14.0, 16.0]], s)] if (s.width - 2.0).abs() < f32::EPSILON)
+    );
+}

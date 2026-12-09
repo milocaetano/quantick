@@ -273,11 +273,12 @@ fn draw_plot_preview(ui: &mut egui::Ui, resolved: ResolvedPlot, visible: bool) {
             PREVIEW_OFF_WIDTH_PX,
         )
     };
-    let y = rect.center().y;
-    ui.painter().line_segment(
-        [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
-        egui::Stroke::new(width, color),
+    let prims = quantick_appearance::chrome_scene::line_swatch(
+        crate::scene_painter::boxed(rect),
+        width,
+        crate::scene_painter::premultiplied(color),
     );
+    crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
 }
 
 /// A numeric input with no declared range, drawn as a *field* rather than a

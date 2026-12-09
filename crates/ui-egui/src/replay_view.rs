@@ -10,8 +10,6 @@ use quantick_replay::format;
 use quantick_ui_model::replay_browser::Intent;
 pub const TRANSPORT_HEIGHT: f32 = 30.0;
 const TRACK_HEIGHT: f32 = 6.0;
-const HANDLE_RADIUS: f32 = 4.5;
-const HANDLE_RADIUS_HOVERED: f32 = 6.0;
 pub struct MarketMenu<'a> {
     pub current: Option<&'a str>,
     pub catalogue: Vec<&'a str>,
@@ -88,19 +86,12 @@ pub(crate) fn seek_track(ui: &mut egui::Ui, progress: f32, scrub: &mut Option<f3
         _ => progress.clamp(0.0, 1.0),
     };
 
-    let painter = ui.painter();
-    painter.rect_filled(track, 3.0, palette.control());
-    let filled = egui::Rect::from_min_size(track.min, egui::vec2(width * shown, TRACK_HEIGHT));
-    painter.rect_filled(filled, 3.0, palette.replay_plate());
-    painter.circle_filled(
-        egui::pos2(filled.right(), track.center().y),
-        if response.hovered() || held {
-            HANDLE_RADIUS_HOVERED
-        } else {
-            HANDLE_RADIUS
-        },
-        palette.replay_plate(),
+    let prims = quantick_appearance::chrome_scene::seek_track(
+        crate::scene_painter::boxed(track),
+        shown,
+        response.hovered() || held,
     );
+    crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
 
     if response.drag_stopped() || response.clicked() {
         return scrub.take();
