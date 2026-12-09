@@ -271,24 +271,38 @@ fn a_long_instruction_stays_inside_a_narrow_popup() {
                 // The text column plus its padding is what actually has to
                 // fit — the bug this guards let it wrap to 376 px inside a
                 // 180 px card.
+                let palette = theme::get(ui.ctx());
+                let wrap_width = |text: &str, size: f32| {
+                    ui.ctx()
+                        .fonts(|f| {
+                            f.layout(
+                                text.to_owned(),
+                                palette.body_font(size),
+                                egui::Color32::PLACEHOLDER,
+                                geometry.text_width,
+                            )
+                        })
+                        .size()
+                        .x
+                };
                 let fits = |width: f32| {
                     PAD_PX + DOT_DIAMETER_PX + DOT_GAP_PX + width + PAD_PX
                         <= geometry.popup.width() + 1.0
                 };
                 assert!(
-                    fits(geometry.headline.size().x),
+                    fits(wrap_width(report.headline, HEADLINE_PT)),
                     "headline overflows a {} px popup (chart {chart_width})",
                     geometry.popup.width()
                 );
-                if let Some(step) = &geometry.step {
+                if let Some(step) = &geometry.step_text {
                     assert!(
-                        fits(step.size().x),
+                        fits(wrap_width(step, STEP_PT)),
                         "step overflows a {} px popup (chart {chart_width})",
                         geometry.popup.width()
                     );
                 }
                 assert!(
-                    fits(geometry.caption.size().x),
+                    fits(wrap_width(RELOAD_CAPTION, CAPTION_PT)),
                     "caption overflows a {} px popup (chart {chart_width})",
                     geometry.popup.width()
                 );

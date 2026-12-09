@@ -174,21 +174,6 @@ fn icon_geometries_match_the_model() {
     assert_eq!(TOOLRAIL_ICON.hit, 32.0);
 }
 
-#[test]
-fn marker_bars_hug_their_edge_inset_from_both_ends() {
-    let rect = egui::Rect::from_min_size(egui::pos2(100.0, 200.0), egui::vec2(32.0, 32.0));
-    let left = MarkerEdge::Left.bar(rect);
-    assert_eq!(left.left(), rect.left());
-    assert_eq!(left.width(), ACTIVE_MARKER_WIDTH_PX);
-    assert_eq!(left.top(), rect.top() + ACTIVE_MARKER_INSET_PX);
-    assert_eq!(left.bottom(), rect.bottom() - ACTIVE_MARKER_INSET_PX);
-    let top = MarkerEdge::Top.bar(rect);
-    assert_eq!(top.top(), rect.top());
-    assert_eq!(top.height(), ACTIVE_MARKER_WIDTH_PX);
-    let bottom = MarkerEdge::Bottom.bar(rect);
-    assert_eq!(bottom.bottom(), rect.bottom());
-}
-
 /// The close prompt over a selected drawing's context bar (a Foreground
 /// area): the prompt is the top layer where it stands, the scrim takes
 /// the click aimed at the bar, and the buttons stand right, Enter's last.

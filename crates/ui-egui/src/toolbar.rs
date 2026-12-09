@@ -34,8 +34,10 @@ pub mod capsule;
 mod discipline_card;
 pub(crate) mod discipline_signal;
 pub mod layout_popover;
+use crate::scene_painter::{self, boxed};
 use crate::theme;
 use crate::widgets::{IconButton, RAIL_ICON, TOOLBAR_ICON};
+use quantick_appearance::chrome_widgets;
 use quantick_feed::history_reach::HistoryReach;
 #[cfg(test)]
 use quantick_feed::history_run::RunStatus;
@@ -218,8 +220,9 @@ fn row_separator(ui: &mut egui::Ui, before: f32, after: f32) {
     ui.add_space(before);
     let size = egui::vec2(SEPARATOR_WIDTH_PX, TOOLBAR_HEIGHT - 1.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    ui.painter()
-        .rect_filled(rect, 0.0, theme::get(ui.ctx()).border());
+    let palette = theme::get(ui.ctx());
+    let prim = chrome_widgets::toolbar_separator(boxed(rect));
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     ui.add_space(after);
 }
 
@@ -293,21 +296,8 @@ fn draw_market(ui: &mut egui::Ui, (chip, label): (char, &str), full: bool) -> eg
     let left = response.rect.left() + ui.spacing().button_padding.x;
     let size = egui::Vec2::splat(MARKET_CHIP_PX);
     let mark = egui::Rect::from_min_size(egui::pos2(left, response.rect.center().y - 8.0), size);
-    let painter = ui.painter();
-    painter.rect(
-        mark,
-        4.0,
-        palette.inset(),
-        egui::Stroke::new(1.0_f32, palette.border()),
-    );
-    let letter = egui::FontId::proportional(9.5);
-    painter.text(
-        mark.center(),
-        egui::Align2::CENTER_CENTER,
-        chip,
-        letter,
-        palette.text_muted(),
-    );
+    let prims = chrome_widgets::market_chip(boxed(mark), chip);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     response.on_hover_text(MARKET_HOVER)
 }
 

@@ -40,6 +40,7 @@ pub mod strategy_desk;
 pub mod tab_lifetime;
 pub mod tab_record;
 pub mod workspace_menu;
+pub mod workspace_menu_scene;
 
 /// A surface's act that is a registered capability. The host runs it as the
 /// trader's hand, through the door an agent's call takes, and hands the
