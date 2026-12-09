@@ -37,25 +37,18 @@ use quantick_ui_model::drawing_chrome::bar_state::{BarState, Popover};
 
 use super::geometry::{pos, px, px_rect};
 use super::{GlyphSize, MAX_DRAWING_FILL_ALPHA};
+use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use quantick_drawings::bar_placement as placement;
+use quantick_ui_model::drawing_chrome::scene;
 
-/// How far the hairline stops short of the bar's edges.
-const SEPARATOR_INSET_Y_PX: f32 = 8.0;
-const GRIP_GLYPH_PX: f32 = 14.0;
 /// Corner radius — one step rounder than the rail's flyout, because this
 /// surface floats free instead of hanging off an edge.
 const CORNER_RADIUS_PX: f32 = 8.0;
 pub use quantick_drawings::bar_placement::OBJECT_GAP_PX;
-/// Side of the colour swatch painted inside its 32 px slot.
-const SWATCH_SIDE_PX: f32 = 20.0;
 /// Side of one swatch inside the colour popover.
 const PALETTE_SWATCH_PX: f32 = 22.0;
-/// Gap between a palette swatch and the ring that marks it selected.
-const SELECTED_RING_GAP_PX: f32 = 1.5;
-/// Length of the stroke preview painted inside the width slot.
-const WIDTH_PREVIEW_LEN_PX: f32 = 18.0;
 /// Width of one row inside the width and size popovers.
 ///
 /// Stated, not inherited. Those two popovers are a preview and a right-aligned
@@ -338,18 +331,8 @@ fn draw_grip(ui: &mut egui::Ui, intent: &mut BarAsk) {
         egui::Sense::click_and_drag(),
     );
     if ui.is_rect_visible(rect) {
-        let color = if response.hovered() {
-            palette.text_muted()
-        } else {
-            palette.text_faint()
-        };
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            icons::DOTS_SIX_VERTICAL,
-            palette.body_font(GRIP_GLYPH_PX),
-            color,
-        );
+        let prim = scene::bar_grip(boxed(rect), response.hovered());
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     }
     let response = response.on_hover_text("Drag to move · double-click to snap back");
     if response.double_clicked() {
@@ -366,13 +349,8 @@ fn draw_separator(ui: &mut egui::Ui) {
         egui::Sense::hover(),
     );
     if ui.is_rect_visible(rect) {
-        ui.painter().line_segment(
-            [
-                egui::pos2(rect.center().x, rect.top() + SEPARATOR_INSET_Y_PX),
-                egui::pos2(rect.center().x, rect.bottom() - SEPARATOR_INSET_Y_PX),
-            ],
-            egui::Stroke::new(SEPARATOR_WIDTH_PX, palette.border()),
-        );
+        let prim = scene::bar_separator(boxed(rect));
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     }
 }
 
@@ -401,15 +379,8 @@ fn swatch_slot(
         egui::Sense::click(),
     );
     if ui.is_rect_visible(rect) {
-        let swatch =
-            egui::Rect::from_center_size(rect.center(), egui::vec2(SWATCH_SIDE_PX, SWATCH_SIDE_PX));
-        let painter = ui.painter();
-        painter.rect_filled(swatch, egui::Rounding::same(4.0), color);
-        painter.rect_stroke(
-            swatch,
-            egui::Rounding::same(4.0),
-            egui::Stroke::new(1.0_f32, palette.border()),
-        );
+        let prims = scene::swatch_slot(boxed(rect), premultiplied(color));
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
     #[cfg(test)]
     if popover == Popover::Color {
@@ -472,24 +443,8 @@ fn draw_width_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarFacts) {
         egui::Sense::click(),
     );
     if ui.is_rect_visible(rect) {
-        let color = if response.hovered() {
-            palette.text_primary()
-        } else {
-            palette.text_muted()
-        };
-        ui.painter().line_segment(
-            [
-                egui::pos2(
-                    rect.center().x - WIDTH_PREVIEW_LEN_PX / 2.0,
-                    rect.center().y,
-                ),
-                egui::pos2(
-                    rect.center().x + WIDTH_PREVIEW_LEN_PX / 2.0,
-                    rect.center().y,
-                ),
-            ],
-            egui::Stroke::new(object.style.width_px, color),
-        );
+        let prim = scene::width_slot(boxed(rect), object.style.width_px, response.hovered());
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     }
     let response = response.on_hover_text(hover_text(
         object,
@@ -737,24 +692,13 @@ fn draw_swatch_row(
                 egui::Sense::click(),
             );
             if ui.is_rect_visible(rect) {
-                let painter = ui.painter();
-                painter.rect_filled(rect, egui::Rounding::same(4.0), swatch);
-                if current == swatch {
-                    // The ring is TEXT_PRIMARY, not ACCENT: ACCENT is itself
-                    // one of the swatches. It sits just outside the swatch,
-                    // on the popover's own fill, so white keeps it too.
-                    painter.rect_stroke(
-                        rect.expand(SELECTED_RING_GAP_PX),
-                        egui::Rounding::same(5.0),
-                        egui::Stroke::new(2.0_f32, palette.text_primary()),
-                    );
-                } else if response.hovered() {
-                    painter.rect_stroke(
-                        rect,
-                        egui::Rounding::same(4.0),
-                        egui::Stroke::new(1.0_f32, palette.text_muted()),
-                    );
-                }
+                let prims = scene::palette_swatch(
+                    boxed(rect),
+                    premultiplied(swatch),
+                    current == swatch,
+                    response.hovered(),
+                );
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
             }
             #[cfg(test)]
             {
@@ -834,25 +778,26 @@ fn draw_default_rows(ui: &mut egui::Ui, intent: &mut BarAsk) {
 }
 
 fn draw_width_popover(ui: &mut egui::Ui, object: &mut BarFacts, intent: &mut BarAsk) {
+    let palette = theme::get(ui.ctx());
     for step in WIDTH_STEPS_PX {
         let active = (object.style.width_px - step).abs() < f32::EPSILON;
-        if draw_preview_row(
-            ui,
-            active,
-            &format!("{step:.0} px"),
-            |painter, rect, color| {
-                painter.line_segment(
-                    [
-                        egui::pos2(rect.left() + 8.0, rect.center().y),
-                        egui::pos2(
-                            rect.left() + 8.0 + WIDTH_PREVIEW_LEN_PX * 2.0,
-                            rect.center().y,
-                        ),
-                    ],
-                    egui::Stroke::new(step, color),
-                );
-            },
-        ) {
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(POPOVER_ROW_WIDTH_PX, POPOVER_ROW_HEIGHT_PX),
+            egui::Sense::click(),
+        );
+        if ui.is_rect_visible(rect) {
+            let label = format!("{step:.0} px");
+            let prims = scene::width_popover_row(
+                boxed(rect),
+                step,
+                &label,
+                active,
+                response.hovered(),
+                &palette.resolved,
+            );
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+        }
+        if response.clicked() {
             object.style.width_px = step;
             intent.restyled = true;
         }
@@ -875,48 +820,6 @@ fn draw_glyph_size_popover(ui: &mut egui::Ui, object: &mut BarFacts, intent: &mu
         object.glyph_size = Some(GlyphSize { px, ..size });
         intent.restyled = true;
     }
-}
-
-/// One row of a picker popover: a preview of the value on the left, the
-/// value in words on the right. The preview is the point — a trader picking
-/// a width should see widths, not read numbers.
-fn draw_preview_row(
-    ui: &mut egui::Ui,
-    active: bool,
-    label: &str,
-    preview: impl FnOnce(&egui::Painter, egui::Rect, egui::Color32),
-) -> bool {
-    let palette = theme::get(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(POPOVER_ROW_WIDTH_PX, POPOVER_ROW_HEIGHT_PX),
-        egui::Sense::click(),
-    );
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        if active {
-            painter.rect_filled(
-                rect,
-                egui::Rounding::same(4.0),
-                theme::active_tint(palette.accent()),
-            );
-        } else if response.hovered() {
-            painter.rect_filled(rect, egui::Rounding::same(4.0), palette.hover_fill());
-        }
-        let ink = if active {
-            palette.accent()
-        } else {
-            palette.text_muted()
-        };
-        preview(painter, rect, ink);
-        painter.text(
-            egui::pos2(rect.right() - 8.0, rect.center().y),
-            egui::Align2::RIGHT_CENTER,
-            label,
-            palette.body_font(11.0),
-            palette.text_faint(),
-        );
-    }
-    response.clicked()
 }
 
 #[cfg(test)]

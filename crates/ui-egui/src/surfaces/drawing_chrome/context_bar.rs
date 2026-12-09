@@ -49,17 +49,19 @@ pub(crate) fn draw(
     if env.linked_alerts > 0
         && let Some(bounds) = env.selected_bbox
     {
+        let palette = crate::theme::get(ctx);
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
             egui::Id::new(("drawing_alert_marker", env.facts.pane_id)),
         ));
-        painter.text(
-            bounds.right_top(),
-            egui::Align2::RIGHT_BOTTOM,
-            egui_phosphor::regular::BELL,
-            egui::FontId::proportional(16.0),
+        let ink = quantick_appearance::scene::Ink::Rgba(crate::scene_painter::premultiplied(
             ctx.style().visuals.selection.stroke.color,
+        ));
+        let prim = quantick_ui_model::drawing_chrome::scene::alert_marker(
+            crate::scene_painter::boxed(bounds),
+            ink,
         );
+        crate::scene_painter::paint(&painter, egui::Pos2::ZERO, &[prim], &palette);
     }
     if show.hidden.is_some() {
         return ask;
