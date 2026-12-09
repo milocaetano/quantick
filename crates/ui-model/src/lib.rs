@@ -25,6 +25,7 @@ pub mod pane_menu;
 pub mod pane_menu_apply;
 pub mod pane_strategies;
 pub mod paper_report;
+pub mod plugins;
 #[cfg(test)]
 mod scratch {
     quantick_test_support::scratch!();

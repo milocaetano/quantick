@@ -3,9 +3,10 @@
 //! decided headlessly; this only resolves a theme role to the theme's colour
 //! and a font role to the theme's font, and measures text for the builders.
 
-use eframe::egui::epaint::{Vertex, WHITE_UV};
 use std::sync::Arc;
 
+use eframe::egui::epaint::{RectShape, Vertex, WHITE_UV};
+use eframe::egui::layers::ShapeIdx;
 use eframe::egui::{self, Align2, Color32, Galley, Painter, Pos2, Rect, Shape, pos2, vec2};
 use quantick_appearance::FontRole;
 use quantick_appearance::PremultipliedRgba;
@@ -28,9 +29,6 @@ pub(crate) fn shapes(
     palette: &Palette,
 ) -> Vec<Shape> {
     let at = |[x, y]: [f32; 2]| origin + vec2(x, y);
-    let rect = |[left, top, right, bottom]: [f32; 4]| {
-        Rect::from_min_max(at([left, top]), at([right, bottom]))
-    };
     let stroke = |stroke: &Stroke| egui::Stroke::new(stroke.width, color(palette, stroke.ink));
     let mut shapes = Vec::with_capacity(prims.len());
     let galley = |pos: Pos2, galley: Arc<Galley>, ink: Color32| {
@@ -38,21 +36,6 @@ pub(crate) fn shapes(
     };
     for prim in prims {
         let shape = match prim {
-            ScenePrim::Rect(bounds, radius, ink) => {
-                Shape::rect_filled(rect(*bounds), *radius, color(palette, *ink))
-            }
-            ScenePrim::EndsRect(bounds, [top, bottom], ink) => {
-                let rounding = egui::Rounding {
-                    nw: *top,
-                    ne: *top,
-                    sw: *bottom,
-                    se: *bottom,
-                };
-                Shape::rect_filled(rect(*bounds), rounding, color(palette, *ink))
-            }
-            ScenePrim::RectStroke(bounds, radius, line) => {
-                Shape::rect_stroke(rect(*bounds), *radius, stroke(line))
-            }
             ScenePrim::Text(run) => {
                 let font = palette.font_at(run.font, run.size);
                 let ink = color(palette, run.ink);
@@ -94,33 +77,10 @@ pub(crate) fn shapes(
                 };
                 shape
             }
-            ScenePrim::Polygon(points, ink) => {
-                let points = points.iter().map(|point| at(*point)).collect();
-                let fill = color(palette, *ink);
-                Shape::convex_polygon(points, fill, egui::Stroke::NONE)
-            }
-            ScenePrim::OutlinedPolygon(points, ink, line) => {
-                let points = points.iter().map(|point| at(*point)).collect();
-                Shape::convex_polygon(points, color(palette, *ink), stroke(line))
-            }
             ScenePrim::Dashed(points, line, dash, gap) => {
                 let points: Vec<Pos2> = points.iter().map(|point| at(*point)).collect();
                 shapes.extend(Shape::dashed_line(&points, stroke(line), *dash, *gap));
                 continue;
-            }
-            ScenePrim::Line(points, line) => {
-                let points = points.iter().map(|point| at(*point)).collect();
-                Shape::line(points, stroke(line))
-            }
-            ScenePrim::Segment([from, to], line) => Shape::LineSegment {
-                points: [at(*from), at(*to)],
-                stroke: stroke(line).into(),
-            },
-            ScenePrim::Circle(centre, radius, ink) => {
-                Shape::circle_filled(at(*centre), *radius, color(palette, *ink))
-            }
-            ScenePrim::Ring(centre, radius, line) => {
-                Shape::circle_stroke(at(*centre), *radius, stroke(line))
             }
             ScenePrim::Quads(quads) => {
                 let mut mesh = egui::Mesh::default();
@@ -155,23 +115,6 @@ pub(crate) fn shapes(
                 }
                 Shape::mesh(mesh)
             }
-            ScenePrim::Mesh(mesh) => Shape::mesh(egui_mesh(mesh, origin)),
-            ScenePrim::OutlinedRect(bounds, radius, ink, line) => {
-                Shape::Rect(egui::epaint::RectShape::new(
-                    rect(*bounds),
-                    *radius,
-                    color(palette, *ink),
-                    stroke(line),
-                ))
-            }
-            ScenePrim::OutlinedCircle(centre, radius, ink, line) => {
-                Shape::Circle(egui::epaint::CircleShape {
-                    center: at(*centre),
-                    radius: *radius,
-                    fill: color(palette, *ink),
-                    stroke: stroke(line),
-                })
-            }
             ScenePrim::FixedText(run) => {
                 let ink = color(palette, run.ink);
                 let job = egui::text::LayoutJob::simple(
@@ -187,10 +130,97 @@ pub(crate) fn shapes(
                 };
                 shape
             }
+            prim => {
+                let Some(shape) = self::shape(origin, prim, palette) else {
+                    continue;
+                };
+                shape
+            }
         };
         shapes.push(shape);
     }
     shapes
+}
+
+/// Fill `slot`, reserved earlier, with `prims`: shapes only, so a builder can
+/// paint under what was added after the slot. Text needs the painter's fonts
+/// and is not placed here.
+pub(crate) fn set(painter: &Painter, slot: ShapeIdx, prims: &[ScenePrim], palette: &Palette) {
+    let shapes = prims
+        .iter()
+        .filter_map(|prim| shape(Pos2::ZERO, prim, palette));
+    painter.set(slot, Shape::Vec(shapes.collect()));
+}
+
+/// One prim as one egui shape at `origin`, for every prim that needs no font
+/// and is a single shape.
+fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
+    let at = |[x, y]: [f32; 2]| origin + vec2(x, y);
+    let rect = |[left, top, right, bottom]: [f32; 4]| {
+        Rect::from_min_max(at([left, top]), at([right, bottom]))
+    };
+    let stroke = |stroke: &Stroke| egui::Stroke::new(stroke.width, color(palette, stroke.ink));
+    let points = |points: &[[f32; 2]]| points.iter().map(|point| at(*point)).collect();
+    Some(match prim {
+        ScenePrim::Rect(bounds, radius, ink) => {
+            RectShape::filled(rect(*bounds), *radius, color(palette, *ink)).into()
+        }
+        ScenePrim::EndsRect(bounds, [top, bottom], ink) => {
+            let rounding = egui::Rounding {
+                nw: *top,
+                ne: *top,
+                sw: *bottom,
+                se: *bottom,
+            };
+            RectShape::filled(rect(*bounds), rounding, color(palette, *ink)).into()
+        }
+        ScenePrim::RectStroke(bounds, radius, line) => {
+            RectShape::stroke(rect(*bounds), *radius, stroke(line)).into()
+        }
+        ScenePrim::Plate(bounds, [nw, ne, sw, se], ink, edge) => {
+            let rounding = egui::Rounding {
+                nw: *nw,
+                ne: *ne,
+                sw: *sw,
+                se: *se,
+            };
+            let edge = edge.as_ref().map_or(egui::Stroke::NONE, stroke);
+            RectShape::new(rect(*bounds), rounding, color(palette, *ink), edge).into()
+        }
+        ScenePrim::Polygon(at, ink) => {
+            Shape::convex_polygon(points(at), color(palette, *ink), egui::Stroke::NONE)
+        }
+        ScenePrim::OutlinedPolygon(at, ink, line) => {
+            Shape::convex_polygon(points(at), color(palette, *ink), stroke(line))
+        }
+        ScenePrim::Line(at, line) => Shape::line(points(at), stroke(line)),
+        ScenePrim::Segment([from, to], line) => {
+            Shape::line_segment([at(*from), at(*to)], stroke(line))
+        }
+        ScenePrim::Circle(centre, radius, ink) => {
+            Shape::circle_filled(at(*centre), *radius, color(palette, *ink))
+        }
+        ScenePrim::Ring(centre, radius, line) => {
+            Shape::circle_stroke(at(*centre), *radius, stroke(line))
+        }
+        ScenePrim::OutlinedRect(bounds, radius, ink, line) => {
+            RectShape::new(rect(*bounds), *radius, color(palette, *ink), stroke(line)).into()
+        }
+        ScenePrim::OutlinedCircle(centre, radius, ink, line) => egui::epaint::CircleShape {
+            center: at(*centre),
+            radius: *radius,
+            fill: color(palette, *ink),
+            stroke: stroke(line),
+        }
+        .into(),
+        ScenePrim::Mesh(mesh) => Shape::mesh(egui_mesh(mesh, origin)),
+        ScenePrim::Text(_)
+        | ScenePrim::FixedText(_)
+        | ScenePrim::FittedText(..)
+        | ScenePrim::Spans(_)
+        | ScenePrim::Dashed(..)
+        | ScenePrim::Quads(_) => return None,
+    })
 }
 
 /// A scene mesh as egui's, moved to `origin`.
