@@ -1,23 +1,211 @@
 //! Feed-host adapter for out-of-process provider plugins (`ProviderKind::Plugin`).
 //!
-//! Stage 1 returns an honest empty/attention [`FeedHandle`] backed by
-//! [`quantick_feed_plugin::PluginHostPlaceholder`] until Stage 2 lands child
-//! process supervision and TCP NDJSON framing.
+//! **Owner & contract:** Bridges [`quantick_feed_plugin::PluginSessionHub`] to
+//! the provider-agnostic [`FeedHandle`] port. Maintains a process-wide
+//! registry of active hubs keyed by `plugin_id` so multiple chart tabs for the
+//! same plugin (e.g. `"cedro-crystal"`) multiplex onto **one** supervised
+//! plugin process, and automatically shuts it down when the last tab closes.
 
-use tokio::sync::mpsc;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::{FeedHandle, FeedNotice, config::ProviderKind, fixed_capabilities, unsplit_latency};
+use quantick_feed_plugin::{
+    PluginManifest, PluginNotice, PluginSessionHub, PluginSubscription, SubscriberCommand,
+};
+use quantick_sources::feed_event::FeedEvent;
+use tokio::runtime::{Builder, Runtime};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 
-/// Spawn a placeholder handle for a plugin-backed feed.
+use crate::{
+    FeedCommand, FeedHandle, FeedNotice, config::ProviderKind, fixed_capabilities,
+    initial_backfill_target, unsplit_latency,
+};
+
+type HubSlot = Arc<AsyncMutex<Option<PluginSessionHub>>>;
+
+/// Shared tokio runtime hosting supervised provider plugin hubs and their
+/// `FeedHandle` bridge tasks.
+fn plugin_runtime() -> &'static Runtime {
+    static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("quantick-plugin-host")
+            .enable_all()
+            .build()
+            .expect("build plugin host tokio runtime")
+    })
+}
+
+/// Process-wide registry of active plugin session hubs keyed by `plugin_id`.
+fn hub_slot_for(plugin_id: &str) -> HubSlot {
+    static REGISTRY: OnceLock<Mutex<BTreeMap<String, HubSlot>>> = OnceLock::new();
+    let map = REGISTRY.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard
+        .entry(plugin_id.to_string())
+        .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
+        .clone()
+}
+
+/// Spawn a live [`FeedHandle`] for `symbol` backed by the installed plugin
+/// `manifest` in `install_dir`.
+///
+/// Multiple calls with the same `plugin_id` reuse a single running
+/// [`PluginSessionHub`] (and single child process) until the last tab closes.
 #[must_use]
-pub fn spawn(symbol: &str) -> FeedHandle {
-    let placeholder = quantick_feed_plugin::PluginHostPlaceholder::new(symbol);
+pub fn spawn(
+    plugin_id: &str,
+    symbol: &str,
+    manifest: &PluginManifest,
+    install_dir: &Path,
+) -> FeedHandle {
+    let (events_tx, events) = mpsc::channel(2048);
+    let (book_tx, book_events) = mpsc::channel(256);
+    let (notices_tx, notices) = mpsc::channel(32);
+    let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
+    let (commands, commands_rx) = mpsc::channel(64);
+
+    let _ = notices_tx.try_send(FeedNotice::working(format!(
+        "starting plugin {}",
+        manifest.name
+    )));
+
+    let slot = hub_slot_for(plugin_id);
+    let manifest_owned = manifest.clone();
+    let install_dir_owned = install_dir.to_path_buf();
+    let symbol_owned = symbol.to_string();
+    let backfill = initial_backfill_target();
+
+    plugin_runtime().spawn(async move {
+        let hub = {
+            let mut guard = slot.lock().await;
+            if let Some(existing) = guard.as_ref().filter(|h| !h.is_closed()) {
+                existing.clone()
+            } else {
+                match PluginSessionHub::spawn_process(&manifest_owned, &install_dir_owned).await {
+                    Ok(fresh) => {
+                        *guard = Some(fresh.clone());
+                        fresh
+                    }
+                    Err(err) => {
+                        let _ = notices_tx
+                            .send(FeedNotice::attention(
+                                format!("Plugin '{}' failed to start", manifest_owned.name),
+                                err,
+                            ))
+                            .await;
+                        return;
+                    }
+                }
+            }
+        };
+
+        let subscription = match hub.subscribe(&symbol_owned, Some(backfill)) {
+            Ok(sub) => sub,
+            Err(err) => {
+                let _ = notices_tx
+                    .send(FeedNotice::attention(
+                        format!("Plugin '{}' session closed", manifest_owned.name),
+                        err,
+                    ))
+                    .await;
+                return;
+            }
+        };
+
+        bridge_subscription(
+            subscription,
+            events_tx,
+            book_tx,
+            notices_tx,
+            caps_tx,
+            commands_rx,
+        )
+        .await;
+    });
+
+    FeedHandle {
+        events,
+        book_events,
+        notices,
+        capabilities,
+        latency: unsplit_latency(),
+        commands,
+        replay: None,
+    }
+}
+
+/// Attach a [`FeedHandle`] directly to an already-running
+/// [`PluginSessionHub`].
+#[must_use]
+pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
+    let (events_tx, events) = mpsc::channel(2048);
+    let (book_tx, book_events) = mpsc::channel(256);
+    let (notices_tx, notices) = mpsc::channel(32);
+    let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
+    let (commands, commands_rx) = mpsc::channel(64);
+
+    let hub = hub.clone();
+    let symbol_owned = symbol.to_string();
+    let backfill = initial_backfill_target();
+
+    let spawn_bridge = async move {
+        let subscription = match hub.subscribe(&symbol_owned, Some(backfill)) {
+            Ok(sub) => sub,
+            Err(err) => {
+                let _ = notices_tx
+                    .send(FeedNotice::attention(
+                        format!("Plugin '{}' session closed", hub.plugin_id()),
+                        err,
+                    ))
+                    .await;
+                return;
+            }
+        };
+        bridge_subscription(
+            subscription,
+            events_tx,
+            book_tx,
+            notices_tx,
+            caps_tx,
+            commands_rx,
+        )
+        .await;
+    };
+
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(spawn_bridge);
+    } else {
+        plugin_runtime().spawn(spawn_bridge);
+    }
+
+    FeedHandle {
+        events,
+        book_events,
+        notices,
+        capabilities,
+        latency: unsplit_latency(),
+        commands,
+        replay: None,
+    }
+}
+
+/// Return an honest unconfigured [`FeedHandle`] carrying a
+/// [`FeedNotice::Attention`] when no installed manifest is available for
+/// `plugin_id`.
+#[must_use]
+pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
     let (_events_tx, events) = mpsc::channel(1);
     let (_book_tx, book_events) = mpsc::channel(1);
     let (notices_tx, notices) = mpsc::channel(4);
     let (commands, _commands_rx) = mpsc::channel(1);
 
-    let (headline, next_step) = placeholder.attention_message();
+    let headline = format!("Provider plugin '{plugin_id}' for {symbol} is not installed");
+    let next_step = format!(
+        "Install and enable plugin '{plugin_id}' in the plugins directory, or select a built-in feed."
+    );
     let _ = notices_tx.try_send(FeedNotice::attention(headline, next_step));
 
     FeedHandle {
@@ -31,21 +219,121 @@ pub fn spawn(symbol: &str) -> FeedHandle {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+async fn bridge_subscription(
+    mut sub: PluginSubscription,
+    events_tx: mpsc::Sender<FeedEvent>,
+    book_tx: mpsc::Sender<crate::DepthEvent>,
+    notices_tx: mpsc::Sender<FeedNotice>,
+    caps_tx: watch::Sender<crate::config::FeedCapabilities>,
+    mut commands_rx: mpsc::Receiver<FeedCommand>,
+) {
+    caps_tx.send_replace(*sub.capabilities.borrow());
+    let mut earliest_trade_ms: Option<i64> = None;
 
-    #[test]
-    fn plugin_spawn_emits_honest_attention_and_conservative_capabilities() {
-        let mut handle = spawn("WINZ26");
-        let notice = handle.notices.try_recv().expect("attention notice queued");
-        assert!(matches!(
-            notice,
-            FeedNotice::Attention { headline, .. } if headline.contains("WINZ26")
-        ));
-        let caps = *handle.capabilities.borrow();
-        assert!(caps.transport);
-        assert!(!caps.book_capture);
-        assert!(!caps.order_routing);
+    loop {
+        tokio::select! {
+            ev = sub.events.recv() => {
+                let Some(ev) = ev else { break };
+                track_earliest_trade(&ev, &mut earliest_trade_ms);
+                if events_tx.send(ev).await.is_err() {
+                    break;
+                }
+            }
+            book = sub.book_events.recv() => {
+                let Some(book) = book else { break };
+                if book_tx.send(book).await.is_err() {
+                    break;
+                }
+            }
+            notice = sub.notices.recv() => {
+                let Some(notice) = notice else { break };
+                if notices_tx.send(map_notice(notice)).await.is_err() {
+                    break;
+                }
+            }
+            changed = sub.capabilities.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+                caps_tx.send_replace(*sub.capabilities.borrow_and_update());
+            }
+            cmd = commands_rx.recv() => {
+                let Some(cmd) = cmd else { break };
+                if let Some(sub_cmd) = map_command(cmd, earliest_trade_ms)
+                    && sub.commands.send(sub_cmd).await.is_err()
+                {
+                    break;
+                }
+            }
+        }
     }
 }
+
+fn track_earliest_trade(event: &FeedEvent, earliest: &mut Option<i64>) {
+    let min_in_batch =
+        |trades: &[quantick_engine::Trade]| trades.iter().map(|t| t.timestamp_ms).min();
+    let candidate = match event {
+        FeedEvent::Live(trade) => Some(trade.timestamp_ms),
+        FeedEvent::Backfilled(trades)
+        | FeedEvent::HistoryPrepended(trades)
+        | FeedEvent::LiveBatch(trades)
+        | FeedEvent::Refilled(trades) => min_in_batch(trades),
+        FeedEvent::OpeningPrepended { trades, .. } => min_in_batch(trades),
+        _ => None,
+    };
+    if let Some(ts) = candidate {
+        *earliest = Some(earliest.map_or(ts, |prev| prev.min(ts)));
+    }
+}
+
+fn map_command(cmd: FeedCommand, earliest_trade_ms: Option<i64>) -> Option<SubscriberCommand> {
+    match cmd {
+        FeedCommand::SetBookCapture {
+            enabled,
+            initial_generation,
+        } => Some(SubscriberCommand::SetBookCapture {
+            enabled,
+            initial_generation,
+        }),
+        FeedCommand::RestartBookCapture { initial_generation } => {
+            Some(SubscriberCommand::RestartBookCapture { initial_generation })
+        }
+        FeedCommand::FetchOhlcv {
+            interval_ms,
+            span_ms,
+            before_ms,
+            slice_ms: _,
+        } => Some(SubscriberCommand::FetchOhlcv {
+            interval_ms,
+            span_ms,
+            before_ms,
+        }),
+        FeedCommand::LoadOlder { count } => Some(SubscriberCommand::LoadOlder {
+            before_ms: earliest_trade_ms.unwrap_or(i64::MAX),
+            count,
+        }),
+        FeedCommand::ResumeAfter(_) | FeedCommand::Replay(_) => None,
+    }
+}
+
+fn map_notice(notice: PluginNotice) -> FeedNotice {
+    match notice {
+        PluginNotice::Connected => FeedNotice::Connected,
+        PluginNotice::Reconnecting { headline } => FeedNotice::Reconnecting { headline },
+        PluginNotice::Clear => FeedNotice::Clear,
+        PluginNotice::Working { headline } => FeedNotice::Working { headline },
+        PluginNotice::Attention {
+            headline,
+            next_step,
+            unlisted,
+        } => FeedNotice::Attention {
+            headline,
+            next_step,
+            unlisted,
+        },
+    }
+}
+
+#[cfg(test)]
+#[path = "plugin_tests.rs"]
+mod tests;

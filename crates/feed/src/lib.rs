@@ -520,7 +520,7 @@ pub fn spawn(
             }
             ProviderKind::Hyperliquid => hyperliquid::spawn(&symbol),
             ProviderKind::MetaTrader => metatrader::spawn(&symbol, mt5_settings, clock_cache_dir),
-            ProviderKind::Plugin => plugin::spawn(&symbol),
+            ProviderKind::Plugin => plugin::spawn_unconfigured("plugin", &symbol),
         },
         FeedSource::Replay(request) => replay::spawn(*request),
     }

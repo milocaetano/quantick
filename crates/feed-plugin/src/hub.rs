@@ -1,0 +1,908 @@
+//! Multiplexed provider plugin session hub.
+//!
+//! **Owner & contract:** [`PluginSessionHub`] owns one authenticated
+//! [`SessionTransport`] (and optional [`SupervisedProcess`]) and multiplexes
+//! any number of chart-tab subscribers over it:
+//! - Per-symbol reference counting for `subscribe_tape` / `unsubscribe_tape`
+//!   and `subscribe_book` / `unsubscribe_book`.
+//! - Unique monotonic `request_id` allocation and response routing for
+//!   `fetch_ohlcv` and `load_older`.
+//! - Wire-to-domain conversion into `quantick_engine::Trade`,
+//!   `quantick_engine::Bar`, `quantick_orderbook::DepthEvent`, and
+//!   `quantick_sources::feed_event::FeedEvent`.
+//! - Clean plugin shutdown when the last active subscriber drops.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use quantick_engine::{Bar, DealSample, Side, Trade};
+use quantick_orderbook::{
+    BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent, DepthStatus,
+};
+use quantick_sources::config::FeedCapabilities;
+use quantick_sources::day_reference::{DayReference, UTC_DAY_MS};
+use quantick_sources::feed_event::FeedEvent;
+use quantick_sources::ohlcv::OhlcvSlice;
+use quantick_sources::plugin::{
+    HostToPluginMsg, PluginBookLevelWire, PluginCandleWire, PluginManifest, PluginNoticeLevel,
+    PluginToHostMsg, PluginTradeSide, PluginTradeWire,
+};
+use rust_decimal::Decimal;
+use tokio::sync::{mpsc, watch};
+use tracing::{debug, warn};
+
+use crate::supervisor::{
+    PluginHello, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
+};
+
+/// Transport or operator notice emitted by a plugin session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginNotice {
+    Connected,
+    Reconnecting {
+        headline: String,
+    },
+    Clear,
+    Working {
+        headline: String,
+    },
+    Attention {
+        headline: String,
+        next_step: String,
+        unlisted: Option<String>,
+    },
+}
+
+/// Commands a single subscriber (chart tab) can send to its [`PluginSessionHub`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubscriberCommand {
+    SetBookCapture {
+        enabled: bool,
+        initial_generation: u64,
+    },
+    RestartBookCapture {
+        initial_generation: u64,
+    },
+    FetchOhlcv {
+        interval_ms: i64,
+        span_ms: i64,
+        before_ms: Option<i64>,
+    },
+    LoadOlder {
+        before_ms: i64,
+        count: usize,
+    },
+}
+
+/// Per-tab subscription channels returned by [`PluginSessionHub::subscribe`].
+///
+/// Dropping `commands` (or the whole struct) unsubscribes the tab from the hub,
+/// decrementing tape/book refcounts and shutting down the plugin once the last
+/// subscriber leaves.
+pub struct PluginSubscription {
+    pub events: mpsc::Receiver<FeedEvent>,
+    pub book_events: mpsc::Receiver<DepthEvent>,
+    pub notices: mpsc::Receiver<PluginNotice>,
+    pub capabilities: watch::Receiver<FeedCapabilities>,
+    pub commands: mpsc::Sender<SubscriberCommand>,
+}
+
+/// Cloneable handle to one running multiplexed plugin session.
+#[derive(Clone, Debug)]
+pub struct PluginSessionHub {
+    plugin_id: String,
+    initial_caps: FeedCapabilities,
+    control_tx: mpsc::UnboundedSender<HubControl>,
+}
+
+static NEXT_SUBSCRIBER_ID: AtomicU64 = AtomicU64::new(1);
+
+enum HubControl {
+    Subscribe {
+        sub_id: u64,
+        symbol: String,
+        backfill_count: Option<usize>,
+        events_tx: mpsc::Sender<FeedEvent>,
+        book_tx: mpsc::Sender<DepthEvent>,
+        notices_tx: mpsc::Sender<PluginNotice>,
+        caps_tx: watch::Sender<FeedCapabilities>,
+    },
+    Command {
+        sub_id: u64,
+        command: SubscriberCommand,
+    },
+    Unsubscribe {
+        sub_id: u64,
+    },
+}
+
+struct SubscriberState {
+    symbol: String,
+    events_tx: mpsc::Sender<FeedEvent>,
+    book_tx: mpsc::Sender<DepthEvent>,
+    notices_tx: mpsc::Sender<PluginNotice>,
+    caps_tx: watch::Sender<FeedCapabilities>,
+    book_enabled: bool,
+    book_generation: u64,
+    book_synchronized: bool,
+    book_last_update_id: u64,
+}
+
+struct HubActor {
+    plugin_id: String,
+    reader: SessionReader,
+    writer: SessionWriter,
+    process: Option<SupervisedProcess>,
+    session_caps: FeedCapabilities,
+    symbol_caps: BTreeMap<String, FeedCapabilities>,
+    subscribers: BTreeMap<u64, SubscriberState>,
+    tape_refcounts: BTreeMap<String, usize>,
+    book_refcounts: BTreeMap<String, usize>,
+    trade_agg_ids: BTreeMap<String, u64>,
+    last_trade_price: BTreeMap<String, Decimal>,
+    book_sequences: BTreeMap<String, u64>,
+    symbol_tick_sizes: BTreeMap<String, Decimal>,
+    pending_ohlcv: BTreeMap<u64, (u64, i64)>,
+    pending_load_older: BTreeMap<u64, u64>,
+    next_request_id: u64,
+    ever_had_subscriber: bool,
+}
+
+impl PluginSessionHub {
+    /// Launch a supervised plugin process and start a multiplexed hub over its
+    /// authenticated loopback transport.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`SupervisedProcess::spawn_and_connect`] errors.
+    pub async fn spawn_process(
+        manifest: &PluginManifest,
+        install_dir: &Path,
+    ) -> Result<Self, String> {
+        let (hello, transport, process) =
+            SupervisedProcess::spawn_and_connect(manifest, install_dir).await?;
+        Ok(Self::from_transport(hello, transport, Some(process)))
+    }
+
+    /// Start a multiplexed hub over an already-authenticated
+    /// [`SessionTransport`]. Pass `process = None` in tests using an in-process
+    /// loopback fake plugin.
+    #[must_use]
+    pub fn from_transport(
+        hello: PluginHello,
+        transport: SessionTransport,
+        process: Option<SupervisedProcess>,
+    ) -> Self {
+        let initial_caps = hello.capabilities.to_feed_capabilities();
+        let plugin_id = hello.plugin_id.clone();
+        let (control_tx, control_rx) = mpsc::unbounded_channel();
+        let (reader, writer) = transport.into_split();
+
+        let actor = HubActor {
+            plugin_id: plugin_id.clone(),
+            reader,
+            writer,
+            process,
+            session_caps: initial_caps,
+            symbol_caps: BTreeMap::new(),
+            subscribers: BTreeMap::new(),
+            tape_refcounts: BTreeMap::new(),
+            book_refcounts: BTreeMap::new(),
+            trade_agg_ids: BTreeMap::new(),
+            last_trade_price: BTreeMap::new(),
+            book_sequences: BTreeMap::new(),
+            symbol_tick_sizes: BTreeMap::new(),
+            pending_ohlcv: BTreeMap::new(),
+            pending_load_older: BTreeMap::new(),
+            next_request_id: 1,
+            ever_had_subscriber: false,
+        };
+
+        tokio::spawn(actor.run(control_rx));
+
+        Self {
+            plugin_id,
+            initial_caps,
+            control_tx,
+        }
+    }
+
+    /// The plugin identifier served by this hub.
+    #[must_use]
+    pub fn plugin_id(&self) -> &str {
+        &self.plugin_id
+    }
+
+    /// Whether the underlying hub task has exited.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.control_tx.is_closed()
+    }
+
+    /// Subscribe a chart tab to `symbol` on this shared plugin session.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the hub session has already shut down.
+    pub fn subscribe(
+        &self,
+        symbol: impl Into<String>,
+        backfill_count: Option<usize>,
+    ) -> Result<PluginSubscription, String> {
+        let sub_id = NEXT_SUBSCRIBER_ID.fetch_add(1, Ordering::Relaxed);
+        let (events_tx, events) = mpsc::channel(2048);
+        let (book_tx, book_events) = mpsc::channel(256);
+        let (notices_tx, notices) = mpsc::channel(32);
+        let (caps_tx, capabilities) = watch::channel(self.initial_caps);
+        let (commands, mut commands_rx) = mpsc::channel::<SubscriberCommand>(64);
+
+        self.control_tx
+            .send(HubControl::Subscribe {
+                sub_id,
+                symbol: symbol.into(),
+                backfill_count,
+                events_tx,
+                book_tx,
+                notices_tx,
+                caps_tx,
+            })
+            .map_err(|_| format!("plugin session '{}' is closed", self.plugin_id))?;
+
+        let control_tx = self.control_tx.clone();
+        tokio::spawn(async move {
+            while let Some(command) = commands_rx.recv().await {
+                if control_tx
+                    .send(HubControl::Command { sub_id, command })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let _ = control_tx.send(HubControl::Unsubscribe { sub_id });
+        });
+
+        Ok(PluginSubscription {
+            events,
+            book_events,
+            notices,
+            capabilities,
+            commands,
+        })
+    }
+}
+
+impl HubActor {
+    async fn run(mut self, mut control_rx: mpsc::UnboundedReceiver<HubControl>) {
+        loop {
+            tokio::select! {
+                control = control_rx.recv() => {
+                    match control {
+                        Some(msg) => {
+                            if !self.handle_control(msg).await {
+                                break;
+                            }
+                        }
+                        None => {
+                            self.shutdown_session().await;
+                            break;
+                        }
+                    }
+                }
+                incoming = self.reader.recv() => {
+                    match incoming {
+                        Ok(Some(msg)) => {
+                            self.handle_plugin_msg(msg);
+                        }
+                        Ok(None) => {
+                            debug!(plugin_id = %self.plugin_id, "plugin transport reached EOF");
+                            self.handle_disconnect("plugin connection closed");
+                            break;
+                        }
+                        Err(err) => {
+                            warn!(plugin_id = %self.plugin_id, error = %err, "plugin transport error");
+                            self.handle_disconnect(&err);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    async fn handle_control(&mut self, msg: HubControl) -> bool {
+        match msg {
+            HubControl::Subscribe {
+                sub_id,
+                symbol,
+                backfill_count,
+                events_tx,
+                book_tx,
+                notices_tx,
+                caps_tx,
+            } => {
+                self.ever_had_subscriber = true;
+                let caps = self
+                    .symbol_caps
+                    .get(&symbol)
+                    .copied()
+                    .unwrap_or(self.session_caps);
+                caps_tx.send_replace(caps);
+
+                self.subscribers.insert(
+                    sub_id,
+                    SubscriberState {
+                        symbol: symbol.clone(),
+                        events_tx,
+                        book_tx,
+                        notices_tx,
+                        caps_tx,
+                        book_enabled: false,
+                        book_generation: 0,
+                        book_synchronized: false,
+                        book_last_update_id: 0,
+                    },
+                );
+
+                let count = self.tape_refcounts.entry(symbol.clone()).or_insert(0);
+                *count += 1;
+                if *count == 1 {
+                    let _ = self
+                        .writer
+                        .send(&HostToPluginMsg::SubscribeTape {
+                            symbol,
+                            backfill_count,
+                        })
+                        .await;
+                }
+                true
+            }
+            HubControl::Command { sub_id, command } => {
+                self.handle_subscriber_command(sub_id, command).await;
+                true
+            }
+            HubControl::Unsubscribe { sub_id } => {
+                let Some(sub) = self.subscribers.remove(&sub_id) else {
+                    return true;
+                };
+                self.pending_ohlcv.retain(|_, (owner, _)| *owner != sub_id);
+                self.pending_load_older.retain(|_, owner| *owner != sub_id);
+
+                if sub.book_enabled {
+                    self.decrement_book_refcount(&sub.symbol).await;
+                }
+                self.decrement_tape_refcount(&sub.symbol).await;
+
+                if self.subscribers.is_empty() && self.ever_had_subscriber {
+                    self.shutdown_session().await;
+                    return false;
+                }
+                true
+            }
+        }
+    }
+
+    async fn handle_subscriber_command(&mut self, sub_id: u64, command: SubscriberCommand) {
+        match command {
+            SubscriberCommand::SetBookCapture {
+                enabled,
+                initial_generation,
+            } => {
+                let Some(sub) = self.subscribers.get_mut(&sub_id) else {
+                    return;
+                };
+                let symbol = sub.symbol.clone();
+                sub.book_generation = initial_generation;
+
+                if enabled && !sub.book_enabled {
+                    sub.book_enabled = true;
+                    sub.book_synchronized = false;
+                    let _ = sub.book_tx.try_send(DepthEvent::Status {
+                        symbol: symbol.clone(),
+                        generation: initial_generation,
+                        status: DepthStatus::Connecting,
+                    });
+                    let count = self.book_refcounts.entry(symbol.clone()).or_insert(0);
+                    *count += 1;
+                    if *count == 1 {
+                        let _ = self
+                            .writer
+                            .send(&HostToPluginMsg::SubscribeBook {
+                                symbol,
+                                depth: None,
+                            })
+                            .await;
+                    }
+                } else if !enabled && sub.book_enabled {
+                    sub.book_enabled = false;
+                    sub.book_synchronized = false;
+                    let _ = sub.book_tx.try_send(DepthEvent::Status {
+                        symbol: symbol.clone(),
+                        generation: sub.book_generation,
+                        status: DepthStatus::Stopped,
+                    });
+                    self.decrement_book_refcount(&symbol).await;
+                }
+            }
+            SubscriberCommand::RestartBookCapture { initial_generation } => {
+                let Some(sub) = self.subscribers.get_mut(&sub_id) else {
+                    return;
+                };
+                let symbol = sub.symbol.clone();
+                sub.book_generation = initial_generation;
+                sub.book_synchronized = false;
+                if sub.book_enabled {
+                    let _ = sub.book_tx.try_send(DepthEvent::Status {
+                        symbol: symbol.clone(),
+                        generation: initial_generation,
+                        status: DepthStatus::Connecting,
+                    });
+                    let _ = self
+                        .writer
+                        .send(&HostToPluginMsg::SubscribeBook {
+                            symbol,
+                            depth: None,
+                        })
+                        .await;
+                }
+            }
+            SubscriberCommand::FetchOhlcv {
+                interval_ms,
+                span_ms,
+                before_ms,
+            } => {
+                let Some(symbol) = self.subscribers.get(&sub_id).map(|s| s.symbol.clone()) else {
+                    return;
+                };
+                let request_id = self.allocate_request_id();
+                self.pending_ohlcv.insert(request_id, (sub_id, interval_ms));
+                if self
+                    .writer
+                    .send(&HostToPluginMsg::FetchOhlcv {
+                        request_id,
+                        symbol,
+                        interval_ms,
+                        span_ms,
+                        before_ms,
+                    })
+                    .await
+                    .is_err()
+                {
+                    self.pending_ohlcv.remove(&request_id);
+                    if let Some(sub) = self.subscribers.get(&sub_id) {
+                        let _ = sub.events_tx.try_send(FeedEvent::OhlcvHistory {
+                            interval_ms,
+                            bars: Vec::new(),
+                            slice: OhlcvSlice::Last { complete: false },
+                        });
+                    }
+                }
+            }
+            SubscriberCommand::LoadOlder { before_ms, count } => {
+                let Some(symbol) = self.subscribers.get(&sub_id).map(|s| s.symbol.clone()) else {
+                    return;
+                };
+                let request_id = self.allocate_request_id();
+                self.pending_load_older.insert(request_id, sub_id);
+                if self
+                    .writer
+                    .send(&HostToPluginMsg::LoadOlder {
+                        request_id,
+                        symbol,
+                        before_ms,
+                        count,
+                    })
+                    .await
+                    .is_err()
+                {
+                    self.pending_load_older.remove(&request_id);
+                    if let Some(sub) = self.subscribers.get(&sub_id) {
+                        let _ = sub
+                            .events_tx
+                            .try_send(FeedEvent::HistoryPrepended(Vec::new()));
+                    }
+                }
+            }
+        }
+    }
+
+    fn handle_plugin_msg(&mut self, msg: PluginToHostMsg) {
+        match msg {
+            PluginToHostMsg::Trade { symbol, trade } => {
+                let converted = self.convert_trade(&symbol, &trade);
+                for sub in self.subscribers.values() {
+                    if sub.symbol == symbol {
+                        let _ = sub.events_tx.try_send(FeedEvent::Live(converted.clone()));
+                    }
+                }
+            }
+            PluginToHostMsg::TradesBatch { symbol, trades } => {
+                if trades.is_empty() {
+                    return;
+                }
+                let converted: Vec<Trade> = trades
+                    .iter()
+                    .map(|t| self.convert_trade(&symbol, t))
+                    .collect();
+                for sub in self.subscribers.values() {
+                    if sub.symbol == symbol {
+                        let _ = sub
+                            .events_tx
+                            .try_send(FeedEvent::LiveBatch(converted.clone()));
+                    }
+                }
+            }
+            PluginToHostMsg::TapeBackfill { symbol, trades, .. } => {
+                let converted: Vec<Trade> = trades
+                    .iter()
+                    .map(|t| self.convert_trade(&symbol, t))
+                    .collect();
+                for sub in self.subscribers.values() {
+                    if sub.symbol == symbol {
+                        let _ = sub
+                            .events_tx
+                            .try_send(FeedEvent::Backfilled(converted.clone()));
+                    }
+                }
+            }
+            PluginToHostMsg::BookSnapshot {
+                symbol,
+                timestamp_ms,
+                sequence,
+                bids,
+                asks,
+            } => {
+                let update_id = self.next_book_sequence(&symbol, sequence);
+                let bid_levels = convert_book_levels(&bids);
+                let ask_levels = convert_book_levels(&asks);
+                let bid_count = bid_levels.len();
+                let ask_count = ask_levels.len();
+                let snapshot =
+                    BookSnapshot::new(update_id, bid_levels, ask_levels, BookCoverage::Full);
+                let price_step = self.symbol_tick_sizes.get(&symbol).copied();
+
+                for sub in self.subscribers.values_mut() {
+                    if sub.symbol == symbol && sub.book_enabled {
+                        let _ = sub.book_tx.try_send(DepthEvent::Snapshot {
+                            symbol: symbol.clone(),
+                            generation: sub.book_generation,
+                            observed_at_ms: timestamp_ms,
+                            effective_at_ms: timestamp_ms,
+                            price_step,
+                            snapshot: snapshot.clone(),
+                        });
+                        let _ = sub.book_tx.try_send(DepthEvent::Status {
+                            symbol: symbol.clone(),
+                            generation: sub.book_generation,
+                            status: DepthStatus::Synchronized {
+                                last_update_id: update_id,
+                                bid_levels: bid_count,
+                                ask_levels: ask_count,
+                            },
+                        });
+                        sub.book_synchronized = true;
+                        sub.book_last_update_id = update_id;
+                    }
+                }
+            }
+            PluginToHostMsg::BookDelta {
+                symbol,
+                timestamp_ms,
+                sequence,
+                bids,
+                asks,
+            } => {
+                let update_id = self.next_book_sequence(&symbol, sequence);
+                let bid_levels = convert_book_levels(&bids);
+                let ask_levels = convert_book_levels(&asks);
+
+                for sub in self.subscribers.values_mut() {
+                    if sub.symbol == symbol && sub.book_enabled {
+                        let mut delta = BookDelta::new(
+                            update_id,
+                            update_id,
+                            bid_levels.clone(),
+                            ask_levels.clone(),
+                        );
+                        if sub.book_synchronized && update_id > sub.book_last_update_id {
+                            delta = delta.with_previous_update_id(sub.book_last_update_id);
+                        }
+                        sub.book_last_update_id = update_id;
+                        let _ = sub.book_tx.try_send(DepthEvent::Update {
+                            symbol: symbol.clone(),
+                            generation: sub.book_generation,
+                            event_time_ms: timestamp_ms,
+                            delta,
+                        });
+                    }
+                }
+            }
+            PluginToHostMsg::OhlcvHistory {
+                request_id,
+                interval_ms,
+                candles,
+                is_last,
+                ..
+            } => {
+                let target_sub = if is_last {
+                    self.pending_ohlcv.remove(&request_id).map(|(id, _)| id)
+                } else {
+                    self.pending_ohlcv.get(&request_id).map(|&(id, _)| id)
+                };
+                if let Some(sub_id) = target_sub
+                    && let Some(sub) = self.subscribers.get(&sub_id)
+                {
+                    let bars: Vec<Bar> = candles.iter().filter_map(convert_candle).collect();
+                    let slice = if is_last {
+                        OhlcvSlice::Last { complete: true }
+                    } else {
+                        OhlcvSlice::More
+                    };
+                    let _ = sub.events_tx.try_send(FeedEvent::OhlcvHistory {
+                        interval_ms,
+                        bars,
+                        slice,
+                    });
+                }
+            }
+            PluginToHostMsg::HistoryPrepended {
+                request_id,
+                symbol,
+                trades,
+                ..
+            } => {
+                if let Some(sub_id) = self.pending_load_older.remove(&request_id) {
+                    let converted: Vec<Trade> = trades
+                        .iter()
+                        .map(|t| self.convert_trade(&symbol, t))
+                        .collect();
+                    if let Some(sub) = self.subscribers.get(&sub_id) {
+                        let _ = sub
+                            .events_tx
+                            .try_send(FeedEvent::HistoryPrepended(converted));
+                    }
+                }
+            }
+            PluginToHostMsg::Notice {
+                level,
+                symbol,
+                headline,
+                next_step,
+                unlisted,
+            } => {
+                let notice = convert_notice(level, headline, next_step, unlisted);
+                for sub in self.subscribers.values() {
+                    if symbol.as_deref().is_none_or(|sym| sym == sub.symbol) {
+                        let _ = sub.notices_tx.try_send(notice.clone());
+                    }
+                }
+            }
+            PluginToHostMsg::SymbolCapabilities {
+                symbol,
+                capabilities,
+                ..
+            } => {
+                let caps = capabilities.to_feed_capabilities();
+                self.symbol_caps.insert(symbol.clone(), caps);
+                for sub in self.subscribers.values() {
+                    if sub.symbol == symbol {
+                        sub.caps_tx.send_replace(caps);
+                    }
+                }
+            }
+            PluginToHostMsg::DealCounter {
+                symbol,
+                timestamp_ms,
+                deals,
+            } => {
+                let sample = DealSample {
+                    time_ms: timestamp_ms,
+                    session_deals: deals,
+                };
+                for sub in self.subscribers.values() {
+                    if sub.symbol == symbol {
+                        let _ = sub.events_tx.try_send(FeedEvent::DealCounter(sample));
+                    }
+                }
+            }
+            PluginToHostMsg::QuoteReference {
+                symbol,
+                timestamp_ms,
+                prev_close,
+                tick_size,
+                ..
+            } => {
+                if let Some(tick) = tick_size
+                    && tick > Decimal::ZERO
+                {
+                    self.symbol_tick_sizes.insert(symbol.clone(), tick);
+                    let decimals = tick.normalize().scale();
+                    for sub in self.subscribers.values() {
+                        if sub.symbol == symbol {
+                            let _ = sub.events_tx.try_send(FeedEvent::PriceDecimals(decimals));
+                        }
+                    }
+                }
+                if let Some(price) = prev_close
+                    && price > Decimal::ZERO
+                    && timestamp_ms > 0
+                {
+                    let day_start = timestamp_ms.div_euclid(UTC_DAY_MS) * UTC_DAY_MS;
+                    let reference = DayReference::previous_settlement(
+                        price,
+                        day_start,
+                        day_start.saturating_add(UTC_DAY_MS),
+                    );
+                    for sub in self.subscribers.values() {
+                        if sub.symbol == symbol {
+                            let _ = sub
+                                .events_tx
+                                .try_send(FeedEvent::DayReference(Some(reference)));
+                        }
+                    }
+                }
+            }
+            PluginToHostMsg::Hello { .. }
+            | PluginToHostMsg::Pong { .. }
+            | PluginToHostMsg::SymbolsList { .. } => {}
+        }
+    }
+
+    async fn decrement_tape_refcount(&mut self, symbol: &str) {
+        if let Some(count) = self.tape_refcounts.get_mut(symbol) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                self.tape_refcounts.remove(symbol);
+                let _ = self
+                    .writer
+                    .send(&HostToPluginMsg::UnsubscribeTape {
+                        symbol: symbol.to_string(),
+                    })
+                    .await;
+            }
+        }
+    }
+
+    async fn decrement_book_refcount(&mut self, symbol: &str) {
+        if let Some(count) = self.book_refcounts.get_mut(symbol) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                self.book_refcounts.remove(symbol);
+                let _ = self
+                    .writer
+                    .send(&HostToPluginMsg::UnsubscribeBook {
+                        symbol: symbol.to_string(),
+                    })
+                    .await;
+            }
+        }
+    }
+
+    async fn shutdown_session(&mut self) {
+        if let Some(mut process) = self.process.take() {
+            process.shutdown(&mut self.writer).await;
+        } else {
+            let _ = self.writer.send(&HostToPluginMsg::Shutdown).await;
+        }
+    }
+
+    fn handle_disconnect(&mut self, reason: &str) {
+        for (_req_id, (sub_id, interval_ms)) in std::mem::take(&mut self.pending_ohlcv) {
+            if let Some(sub) = self.subscribers.get(&sub_id) {
+                let _ = sub.events_tx.try_send(FeedEvent::OhlcvHistory {
+                    interval_ms,
+                    bars: Vec::new(),
+                    slice: OhlcvSlice::Last { complete: false },
+                });
+            }
+        }
+        for (_req_id, sub_id) in std::mem::take(&mut self.pending_load_older) {
+            if let Some(sub) = self.subscribers.get(&sub_id) {
+                let _ = sub
+                    .events_tx
+                    .try_send(FeedEvent::HistoryPrepended(Vec::new()));
+            }
+        }
+        let notice = PluginNotice::Reconnecting {
+            headline: format!("Plugin '{}' disconnected: {reason}", self.plugin_id),
+        };
+        for sub in self.subscribers.values() {
+            let _ = sub.notices_tx.try_send(notice.clone());
+        }
+    }
+
+    fn allocate_request_id(&mut self) -> u64 {
+        let id = self.next_request_id;
+        self.next_request_id = self.next_request_id.saturating_add(1);
+        id
+    }
+
+    fn convert_trade(&mut self, symbol: &str, wire: &PluginTradeWire) -> Trade {
+        let agg_entry = self.trade_agg_ids.entry(symbol.to_string()).or_insert(0);
+        *agg_entry = agg_entry.saturating_add(1);
+        let agg_id = *agg_entry;
+
+        let side = match wire.side {
+            PluginTradeSide::Buy => Side::Buy,
+            PluginTradeSide::Sell => Side::Sell,
+            PluginTradeSide::Unknown => match self.last_trade_price.get(symbol) {
+                Some(&prev) if wire.price < prev => Side::Sell,
+                _ => Side::Buy,
+            },
+        };
+        self.last_trade_price.insert(symbol.to_string(), wire.price);
+
+        Trade {
+            agg_id,
+            timestamp_ms: wire.timestamp_ms,
+            price: wire.price,
+            quantity: wire.quantity,
+            side,
+        }
+    }
+
+    fn next_book_sequence(&mut self, symbol: &str, explicit: Option<u64>) -> u64 {
+        let entry = self.book_sequences.entry(symbol.to_string()).or_insert(0);
+        if let Some(seq) = explicit {
+            *entry = (*entry).max(seq);
+            seq
+        } else {
+            *entry = entry.saturating_add(1);
+            *entry
+        }
+    }
+}
+
+fn convert_book_levels(levels: &[PluginBookLevelWire]) -> Vec<BookLevel> {
+    levels
+        .iter()
+        .filter_map(|lvl| BookLevel::new(lvl.price, lvl.quantity).ok())
+        .collect()
+}
+
+fn convert_candle(candle: &PluginCandleWire) -> Option<Bar> {
+    if candle.volume <= Decimal::ZERO {
+        return None;
+    }
+    let (buy_volume, sell_volume) = match (candle.buy_volume, candle.sell_volume) {
+        (Some(buy), Some(sell)) => (buy, sell),
+        _ => {
+            let half = candle.volume / Decimal::from(2);
+            (half, candle.volume.saturating_sub(half))
+        }
+    };
+    Some(Bar {
+        open_time: candle.open_time_ms,
+        close_time: candle.close_time_ms.max(candle.open_time_ms),
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close,
+        buy_volume,
+        sell_volume,
+        trade_count: candle.trade_count.unwrap_or(0),
+    })
+}
+
+fn convert_notice(
+    level: PluginNoticeLevel,
+    headline: Option<String>,
+    next_step: Option<String>,
+    unlisted: Option<String>,
+) -> PluginNotice {
+    match level {
+        PluginNoticeLevel::Connected => PluginNotice::Connected,
+        PluginNoticeLevel::Working => PluginNotice::Working {
+            headline: headline.unwrap_or_default(),
+        },
+        PluginNoticeLevel::Reconnecting => PluginNotice::Reconnecting {
+            headline: headline.unwrap_or_default(),
+        },
+        PluginNoticeLevel::Attention => PluginNotice::Attention {
+            headline: headline.unwrap_or_default(),
+            next_step: next_step.unwrap_or_default(),
+            unlisted,
+        },
+        PluginNoticeLevel::Clear => PluginNotice::Clear,
+    }
+}
