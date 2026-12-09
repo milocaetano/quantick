@@ -356,6 +356,8 @@ fn prune_stale_descriptors(
     Ok(())
 }
 
+// Win32 OpenProcess/GetExitCodeProcess/GetProcessTimes FFI to verify process liveness.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn system_process_is_live(descriptor: &InstanceDescriptor) -> bool {
     use windows_sys::Win32::{
@@ -406,6 +408,8 @@ fn system_process_is_live(descriptor: &InstanceDescriptor) -> bool {
     result
 }
 
+// libc::sysconf FFI to convert Linux boot-relative process start ticks.
+#[allow(unsafe_code)]
 #[cfg(target_os = "linux")]
 fn system_process_is_live(descriptor: &InstanceDescriptor) -> bool {
     let stat = match fs::read_to_string(format!("/proc/{}/stat", descriptor.process_id)) {
@@ -453,6 +457,8 @@ fn system_process_is_live(descriptor: &InstanceDescriptor) -> bool {
         >= created_at_unix_ms
 }
 
+// libc::kill(pid, 0) FFI to probe Unix process liveness.
+#[allow(unsafe_code)]
 #[cfg(all(unix, not(target_os = "linux")))]
 fn system_process_is_live(descriptor: &InstanceDescriptor) -> bool {
     let Ok(process_id) = i32::try_from(descriptor.process_id) else {
@@ -619,6 +625,8 @@ pub(crate) fn private_new_file(path: &Path) -> Result<File, DiscoveryError> {
     Ok(file)
 }
 
+// libc::geteuid FFI to verify the private instance directory belongs to the current user.
+#[allow(unsafe_code)]
 #[cfg(unix)]
 fn set_and_verify_private_directory(path: &Path) -> Result<(), DiscoveryError> {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
@@ -646,6 +654,8 @@ fn verify_private_directory(path: &Path) -> Result<(), DiscoveryError> {
     verify_windows_acl(path)
 }
 
+// libc::geteuid FFI to verify the private instance directory belongs to the current user.
+#[allow(unsafe_code)]
 #[cfg(unix)]
 fn verify_private_directory(path: &Path) -> Result<(), DiscoveryError> {
     use std::os::unix::fs::MetadataExt as _;
@@ -659,6 +669,8 @@ fn verify_private_directory(path: &Path) -> Result<(), DiscoveryError> {
     Ok(())
 }
 
+// libc::geteuid FFI to verify the descriptor file belongs to the current user.
+#[allow(unsafe_code)]
 #[cfg(unix)]
 pub(crate) fn verify_private_file(path: &Path) -> Result<(), DiscoveryError> {
     use std::os::unix::fs::MetadataExt as _;
@@ -677,6 +689,8 @@ pub(crate) fn verify_private_file(path: &Path) -> Result<(), DiscoveryError> {
     verify_windows_acl(path)
 }
 
+// libc::geteuid FFI to verify XDG_RUNTIME_DIR ownership.
+#[allow(unsafe_code)]
 #[cfg(target_os = "linux")]
 fn verify_unix_owner(path: &Path) -> Result<(), DiscoveryError> {
     use std::os::unix::fs::MetadataExt as _;
@@ -690,6 +704,8 @@ fn verify_unix_owner(path: &Path) -> Result<(), DiscoveryError> {
     Ok(())
 }
 
+// Win32 GetNamedSecurityInfoW/LocalFree FFI to inspect file ownership SIDs.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn verify_windows_owner(path: &Path) -> Result<(), DiscoveryError> {
     use std::{os::windows::ffi::OsStrExt as _, ptr};
@@ -744,6 +760,8 @@ fn verify_windows_owner(path: &Path) -> Result<(), DiscoveryError> {
 /// (`BUILTIN\Administrators`), not by the user SID, and a check that accepts
 /// that in one place and refuses it in the other leaves elevated Quantick
 /// unable to publish at all.
+// Win32 IsValidSid/EqualSid FFI to compare Windows security identifiers.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn verify_owner_sid(owner_sid: windows_sys::Win32::Security::PSID) -> Result<(), DiscoveryError> {
     use windows_sys::Win32::Security::{EqualSid, IsValidSid};
@@ -771,6 +789,8 @@ fn verify_owner_sid(owner_sid: windows_sys::Win32::Security::PSID) -> Result<(),
     Ok(())
 }
 
+// Win32 SetEntriesInAclW/SetNamedSecurityInfoW/LocalFree FFI to restrict file ACLs.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn set_private_windows_acl(path: &Path, is_directory: bool) -> Result<(), DiscoveryError> {
     use std::{os::windows::ffi::OsStrExt as _, ptr};
@@ -875,6 +895,8 @@ fn set_private_windows_acl(path: &Path, is_directory: bool) -> Result<(), Discov
     Ok(())
 }
 
+// Win32 GetNamedSecurityInfoW/GetAce/EqualSid/LocalFree FFI to audit descriptor ACLs.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn verify_windows_acl(path: &Path) -> Result<(), DiscoveryError> {
     use std::{ffi::c_void, os::windows::ffi::OsStrExt as _, ptr};
@@ -997,6 +1019,8 @@ fn verify_windows_acl(path: &Path) -> Result<(), DiscoveryError> {
     result
 }
 
+// Win32 OpenProcessToken/GetTokenInformation/GetLengthSid FFI for the current user SID.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn current_windows_user_sid() -> Result<Vec<u8>, DiscoveryError> {
     use std::{ffi::c_void, mem, ptr, slice};
@@ -1074,6 +1098,8 @@ fn current_windows_user_sid() -> Result<Vec<u8>, DiscoveryError> {
 /// The SID this process's token assigns as owner to the objects it creates
 /// (`TokenOwner`): the user for an ordinary process, `BUILTIN\Administrators`
 /// for an elevated one.
+// Win32 OpenProcessToken/GetTokenInformation/GetLengthSid FFI for the token owner SID.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn current_windows_token_owner_sid() -> Result<Vec<u8>, DiscoveryError> {
     use std::{ffi::c_void, mem, ptr, slice};
@@ -1147,6 +1173,8 @@ fn current_windows_token_owner_sid() -> Result<Vec<u8>, DiscoveryError> {
     result
 }
 
+// Win32 CreateWellKnownSid FFI to construct trusted OS principal SIDs.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn well_known_sid(kind: i32) -> Result<Vec<u8>, DiscoveryError> {
     use std::ptr;

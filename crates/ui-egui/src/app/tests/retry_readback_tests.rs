@@ -1184,7 +1184,7 @@ fn btc_bubbles(app: &mut QuantickApp) -> Value {
 /// pick stays pending for the rest of the test.
 fn desk_dialog_up(app: &mut QuantickApp, _: &egui::Context) -> Value {
     let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
-    std::mem::forget(sender);
+    let _ = std::mem::ManuallyDrop::new(sender);
     app.runtime
         .workspace
         .picker_mut()

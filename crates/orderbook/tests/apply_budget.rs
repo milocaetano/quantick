@@ -69,6 +69,8 @@ fn record(update: impl FnOnce(&mut Tally)) {
 /// The system allocator, tallying per thread.
 struct Counting;
 
+// Test-only GlobalAlloc wrapper to count allocations during budget tests.
+#[allow(unsafe_code)]
 // SAFETY: every call is forwarded unchanged to `System`; the tally only reads
 // sizes and touches a thread-local `Cell` that never allocates.
 unsafe impl GlobalAlloc for Counting {

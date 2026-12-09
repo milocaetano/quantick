@@ -196,6 +196,25 @@ zeroize = "1.8"
 # such entries today.
 [workspace.lints.rust]
 warnings = "deny"
+# `unsafe` is forbidden across the workspace; only OS/FFI sites and test-only
+# `GlobalAlloc` budget counters carry a narrow, justified `#[allow(unsafe_code)]`.
+unsafe_code = "deny"
+
+# Additional zero-warning clippy lints (`warnings = "deny"` promotes each to an error).
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+mem_forget = "warn"
+exit = "warn"
+rc_mutex = "warn"
+mutex_atomic = "warn"
+verbose_file_reads = "warn"
+lossy_float_literal = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+zero_sized_map_values = "warn"
+macro_use_imports = "warn"
+unused_async = "warn"
 
 # `cargo run` is how the chart is actually used day to day, and a dense L2
 # book pushes tens of thousands of cells/runs through hot loops per frame.

@@ -12,6 +12,8 @@ use quantick_feed as feed;
 /// — so half a document on stdout is a corrupted index the next `git diff`
 /// reports as a real change. Either the whole thing lands, or nothing does and
 /// the exit code says so.
+// Intentional CLI entrypoint exit on --dump-* render/write failure.
+#[allow(clippy::exit)]
 fn emit(rendered: Result<String, String>) {
     use std::io::Write as _;
 
@@ -46,31 +48,23 @@ fn emit(rendered: Result<String, String>) {
 /// Returns whether the argument named a dump, so `main` can exit before
 /// touching a config file or a display.
 fn run_dump_subcommand(argument: &str) -> bool {
-    match argument {
-        "--dump-capability-inventory" => {
-            emit(crate::control::inventory::capability_inventory_markdown());
-            true
-        }
-        "--dump-retry-matrix" => {
-            emit(crate::control::retry_matrix::retry_matrix_markdown());
-            true
-        }
-        "--dump-hook-registry" => {
-            emit(crate::hooks::hook_registry_markdown());
-            true
-        }
+    let rendered = match argument {
+        "--dump-capability-inventory" => crate::control::inventory::capability_inventory_markdown(),
+        "--dump-retry-matrix" => crate::control::retry_matrix::retry_matrix_markdown(),
+        "--dump-hook-registry" => crate::hooks::hook_registry_markdown(),
         "--dump-ui-behaviour-matrix" => {
-            emit(Ok(
-                quantick_control_handlers::wire::ui_behaviours::ui_behaviour_matrix_markdown(),
-            ));
-            true
+            Ok(quantick_control_handlers::wire::ui_behaviours::ui_behaviour_matrix_markdown())
         }
-        _ => false,
-    }
+        _ => return false,
+    };
+    emit(rendered);
+    true
 }
 
 /// Log a launch input that cannot be used and exit: a bad launch is fatal
 /// and surfaced, never silently ignored.
+// Intentional process-boot abort when startup configuration or selection is invalid.
+#[allow(clippy::exit)]
 fn fatal(event_code: &'static str, e: &dyn std::fmt::Display, message: &str) -> ! {
     tracing::error!(target: "quantick::app", event_code, %e, "{message}");
     feed::log_sink::drain_before_exit();
