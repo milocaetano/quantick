@@ -682,11 +682,13 @@ fn clicking_the_chart_tag_close_cancels_the_order() {
         .candles_right
         .unwrap_or(chart.right());
     let y = price_y(&app, PaneSide::Flow, 100.5);
-    let close = crate::paper_trading::paint_ctx::close_button_rect(
+    let close = quantick_paper::desk::geometry::close_button_rect(
         tag_right,
-        crate::paper_trading::paint_ctx::clamp_tag_center(y, chart.top(), chart.bottom()),
-    );
-    drag_chart(&mut app, &ctx, close.center(), close.center());
+        quantick_paper::desk::geometry::clamp_tag_center(y, chart.top(), chart.bottom()),
+    )
+    .center();
+    let close = egui::pos2(close.x, close.y);
+    drag_chart(&mut app, &ctx, close, close);
     assert!(
         app.active_tab().paper.working_orders().is_empty(),
         "the click cancelled the order instead of dragging it"
@@ -745,11 +747,13 @@ fn an_armed_tool_does_not_also_cancel_the_order_under_the_pointer() {
         .candles_right
         .unwrap_or(chart.right());
     let y = price_y(&app, PaneSide::Flow, 100.5);
-    let close = crate::paper_trading::paint_ctx::close_button_rect(
+    let close = quantick_paper::desk::geometry::close_button_rect(
         tag_right,
-        crate::paper_trading::paint_ctx::clamp_tag_center(y, chart.top(), chart.bottom()),
-    );
-    drag_chart(&mut app, &ctx, close.center(), close.center());
+        quantick_paper::desk::geometry::clamp_tag_center(y, chart.top(), chart.bottom()),
+    )
+    .center();
+    let close = egui::pos2(close.x, close.y);
+    drag_chart(&mut app, &ctx, close, close);
 
     assert_eq!(
         app.active_tab().paper.working_orders().len(),
@@ -803,11 +807,12 @@ fn a_right_button_with_no_quick_range_leaves_the_close_live() {
         .candles_right
         .unwrap_or(chart.right());
     let y = price_y(&app, PaneSide::Flow, 100.5);
-    let close = crate::paper_trading::paint_ctx::close_button_rect(
+    let close = quantick_paper::desk::geometry::close_button_rect(
         tag_right,
-        crate::paper_trading::paint_ctx::clamp_tag_center(y, chart.top(), chart.bottom()),
+        quantick_paper::desk::geometry::clamp_tag_center(y, chart.top(), chart.bottom()),
     )
     .center();
+    let close = egui::pos2(close.x, close.y);
     let secondary = |pressed| egui::Event::PointerButton {
         pos: close,
         button: egui::PointerButton::Secondary,
@@ -1484,7 +1489,7 @@ fn aim_echo_ys(output: &egui::FullOutput, pane: egui::Rect) -> Vec<f32> {
         }
     }
     let color = crate::theme::side_color(quantick_engine::Side::Buy)
-        .gamma_multiply(crate::paper_trading::AIM_ECHO_ALPHA);
+        .gamma_multiply(quantick_chart::paper_scene::AIM_ECHO_ALPHA);
     let mut ys = Vec::new();
     for clipped in &output.shapes {
         walk(&clipped.shape, pane, color, &mut ys);

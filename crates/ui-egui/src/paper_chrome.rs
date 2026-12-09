@@ -38,8 +38,7 @@ use crate::theme;
 // journal moved into `quantick_paper::format`; re-exported so this module stays
 // the one vocabulary every paper surface imports.
 pub(crate) use quantick_paper::format::{
-    fmt_decimal, fmt_exact, fmt_points, fmt_signed_points, has_signed_figure, position_word,
-    signed_figure,
+    fmt_decimal, fmt_exact, fmt_points, fmt_signed_points, position_word, signed_figure,
 };
 
 /// Uppercase section caption — the ledger's group labels and column header.
@@ -136,21 +135,6 @@ pub(crate) fn financial_text_on(
     })
 }
 
-/// `text` on a dark plate: words in `ink`, signed figures in the plate's gain
-/// and loss inks.
-pub(crate) fn plate_text(
-    palette: &theme::Palette,
-    text: &str,
-    font: egui::FontId,
-    ink: egui::Color32,
-) -> egui::text::LayoutJob {
-    signed_text(text, font, ink, |value| match value.cmp(&Decimal::ZERO) {
-        std::cmp::Ordering::Greater => palette.plate_gain(),
-        std::cmp::Ordering::Less => palette.plate_loss(),
-        std::cmp::Ordering::Equal => ink,
-    })
-}
-
 /// `text` in `ink`, each signed number in `signed`'s ink for its value: the
 /// spelling of a figure on a surface whose inks are its own, such as a plate.
 pub(crate) fn signed_text(
@@ -160,8 +144,8 @@ pub(crate) fn signed_text(
     signed: impl Fn(Decimal) -> egui::Color32,
 ) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
-    for word in text.split_inclusive(char::is_whitespace) {
-        let ink = signed_figure(word).map_or(ink, &signed);
+    for (word, figure) in quantick_chart::paper_scene::signed_words(text, signed_figure) {
+        let ink = figure.map_or(ink, &signed);
         job.append(
             word,
             0.0,
@@ -175,13 +159,10 @@ pub(crate) fn signed_text(
     job
 }
 
-/// BUY and SELL resolve their own ink without changing candles or other chips.
+/// BUY and SELL resolve their own ink (`paper::trade_action_ink`).
 pub(crate) fn trade_action_ink(palette: &theme::Palette, fill: egui::Color32) -> egui::Color32 {
-    if !palette.resolved.dark && fill == palette.buy() {
-        palette.text_primary()
-    } else {
-        palette.chip_ink()
-    }
+    let fill = quantick_appearance::PremultipliedRgba::from_premultiplied(fill.to_array());
+    *palette.get(paper::trade_action_ink(&palette.resolved, fill))
 }
 
 /// Keep a disabled action legible while its ordinary response still blocks input.

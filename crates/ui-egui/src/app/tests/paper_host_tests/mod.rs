@@ -6,7 +6,6 @@
 // carries no test-only code.
 
 mod layout_tests;
-mod light_plate_tests;
 
 use eframe::egui;
 use quantick_engine::{Side, Trade};
@@ -15,7 +14,7 @@ use quantick_trading::{Command, EntryKind};
 use rust_decimal::Decimal;
 
 use crate::chart::PriceScale;
-use crate::paper_trading::paint_ctx::{PaintCtx, cmd_preview_layout};
+use crate::paper_trading::paint_ctx::cmd_preview_layout;
 use crate::paper_trading::*;
 // The desk's vocabulary and geometry, which the tests below arrange and
 // measure against; the rules themselves are tested in `quantick_paper`.
@@ -235,22 +234,7 @@ fn the_cmd_preview_paints_line_label_and_price_chip() {
         "the held key builds a preview"
     );
 
-    let ctx = egui::Context::default();
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
-        let painter = ctx.layer_painter(egui::LayerId::background());
-        let paint = PaintCtx {
-            palette: crate::theme::get(&egui::Context::default()),
-            painter: &painter,
-            chart_rect: chart,
-            tag_right: chart.right(),
-            axis_x: chart.right(),
-            scale: &scale,
-            reserved_chip_y: None,
-            pointer: Some(egui::pos2(400.0, 300.0)),
-        };
-        paper.draw_cmd_preview(&paint, true);
-    });
-    let shapes = format!("{:?}", output.shapes);
+    let shapes = layer_shapes(&paper, chart, &scale, Some(egui::pos2(400.0, 300.0)));
     assert!(shapes.contains("BUY"), "the label names the side: {shapes}");
     assert!(
         shapes.contains("90"),
@@ -290,24 +274,7 @@ fn the_aim_paints_only_in_the_band_it_was_aimed_in() {
     // The same simulator drawn against a narrower band — the other
     // pane of a split, whose right edge stops short of that x.
     let other = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 400.0));
-    let ctx = egui::Context::default();
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
-        let painter = ctx.layer_painter(egui::LayerId::background());
-        paper.draw_cmd_preview(
-            &PaintCtx {
-                palette: crate::theme::get(&egui::Context::default()),
-                painter: &painter,
-                chart_rect: other,
-                tag_right: other.right(),
-                axis_x: other.right(),
-                scale: &scale,
-                reserved_chip_y: None,
-                pointer: Some(egui::pos2(700.0, 300.0)),
-            },
-            true,
-        );
-    });
-    let shapes = format!("{:?}", output.shapes);
+    let shapes = layer_shapes(&paper, other, &scale, Some(egui::pos2(700.0, 300.0)));
     assert!(
         !shapes.contains("BUY"),
         "a foreign pointer paints no label: {shapes}"
@@ -322,7 +289,20 @@ fn layer_shapes(
     scale: &PriceScale,
     pointer: Option<egui::Pos2>,
 ) -> String {
-    let ctx = egui::Context::default();
+    format!(
+        "{:?}",
+        layer_output(&egui::Context::default(), paper, chart, scale, pointer)
+    )
+}
+
+/// The shapes one frame of the paper layer paints in `ctx`'s palette.
+fn layer_output(
+    ctx: &egui::Context,
+    paper: &PaperTrading,
+    chart: egui::Rect,
+    scale: &PriceScale,
+    pointer: Option<egui::Pos2>,
+) -> Vec<egui::epaint::ClippedShape> {
     let output = ctx.run(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         paper.draw_layer(
@@ -336,7 +316,43 @@ fn layer_shapes(
             pointer.is_some(),
         );
     });
-    format!("{:?}", output.shapes)
+    output.shapes
+}
+
+/// The overlay resolves in the pane's surface palette (`theme::get` under the
+/// pane's scope), not the window's: in Light the window lays the order plate
+/// under a working order's line, the slate surface keeps the accent. Every
+/// colour and placement per theme is pinned by `quantick_chart::paper_scene`'s
+/// goldens.
+#[test]
+fn the_overlay_resolves_in_the_pane_surface_palette() {
+    let ctx = egui::Context::default();
+    let mut appearance = quantick_appearance::Appearance::default();
+    appearance.apply(quantick_appearance::LIGHT).unwrap();
+    crate::theme::sync(&ctx, &appearance);
+    let (window, surface) = (crate::theme::get(&ctx), crate::theme::bookmap(&ctx));
+    assert_ne!(
+        window.order_plate(),
+        surface.accent(),
+        "the palettes must disagree for this test to tell them apart"
+    );
+    let _scope = crate::theme::scope(&ctx, surface.clone());
+    let mut paper = PaperTrading::new();
+    paper.seed(&print(0, 100));
+    let (chart, scale) = chart_and_scale(80.0, 120.0);
+    assert!(paper.place_resting(Side::Buy, EntryKind::Limit, 90.0));
+    let lines: Vec<_> = layer_output(&ctx, &paper, chart, &scale, None)
+        .into_iter()
+        .filter_map(|clipped| match clipped.shape {
+            egui::Shape::LineSegment { stroke, .. } => Some(stroke.color),
+            _ => None,
+        })
+        .collect();
+    let accent = egui::epaint::ColorMode::Solid(surface.accent());
+    assert!(
+        !lines.is_empty() && lines.iter().all(|color| *color == accent),
+        "{lines:?}"
+    );
 }
 
 /// A resting order rests as a pill and opens under the pointer: the
