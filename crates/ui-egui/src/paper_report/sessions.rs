@@ -9,17 +9,18 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_appearance::paper::{RowKind, RowLook, SESSION_HEAD_PAD, SIDE_GAP_PX, ledger_row};
-use quantick_paper::report::SessionSource;
+use quantick_appearance::Token;
+use quantick_appearance::paper::{RowKind, SESSION_HEAD_PAD, SIDE_GAP_PX, ledger_row};
 use quantick_paper::report::fit::fit_session_head;
 use quantick_paper::report::ledger_state::{
     LedgerEdit, LedgerViewChange, SessionPress, complete_tag, tag_suggestions,
 };
+use quantick_paper::report::row_scene::{Bold, HeadStyle, HeadWords};
 use quantick_paper::report::scope::ReportRequest;
 use quantick_paper::report::session_edit::JournalEdit;
 use quantick_paper::report::sessions::{SessionKey, TradeRef, title_span};
 
-use super::rows::{Bold, draw_header};
+use super::rows::{caret, draw_header};
 use super::{LEDGER_ROW_HEIGHT_PX, Paint, SourceFilter};
 use crate::paper_calendar::{DayFace, draw_month, today};
 use crate::paper_chrome::pill_toggle;
@@ -245,20 +246,27 @@ pub(super) fn draw_session_head(ui: &mut egui::Ui, head: &SessionHead) -> Option
     let palette = theme::get(ui.ctx());
     let look = ledger_row(palette.resolved.dark, RowKind::Session);
     let origin = if head.key.is_broker() {
-        ("Broker", palette.warn())
+        ("Broker", Token::Warn)
     } else {
-        ("Simulator", *palette.get(look.detail))
+        ("Simulator", look.detail)
     };
     let (stem, span) = title_span(&head.title);
     let figures = (head.count, head.net.1.as_str());
-    let response = draw_header(
-        ui,
-        &look,
-        (&[stem, span], Some(origin)),
-        &|width, texts, measure| fit_session_head(width, SIDE_GAP_PX, texts, figures, measure),
-        (SESSION_HEAD_PAD, Bold::Neither),
-        (head.folded, head.focused),
-    );
+    let words = HeadWords {
+        caret: caret(head.folded),
+        glyph: Some(origin),
+        title: &[stem, span],
+    };
+    let style = HeadStyle {
+        look,
+        pad: SESSION_HEAD_PAD,
+        bold: Bold::Neither,
+        folded: head.folded,
+        lit: head.focused,
+    };
+    let response = draw_header(ui, &words, style, &|width, texts, measure| {
+        fit_session_head(width, SIDE_GAP_PX, texts, figures, measure)
+    });
     let mut press = None;
     if response.clicked() {
         press = Some(SessionPress::Fold(head.key.clone(), !head.folded));
@@ -443,22 +451,5 @@ pub(super) fn draw_hidden_live(ui: &mut egui::Ui, hidden: usize) {
             palette.mono_font(10.0),
             palette.text_faint(),
         );
-    }
-}
-
-/// Broker accounts and compact simulator marks share the trade row's detail line.
-pub(super) fn trade_source_mark(
-    palette: &crate::theme::Palette,
-    source: Option<SessionSource>,
-    look: &RowLook,
-) -> (&'static str, egui::Color32) {
-    match source {
-        Some(source @ SessionSource::Broker(_)) => (source.account_label(), palette.warn()),
-        Some(SessionSource::Replay) => (
-            icons::PLAY,
-            look.mark.map_or(palette.amber(), |mark| *palette.get(mark)),
-        ),
-        Some(SessionSource::Live) => ("Sim", *palette.get(look.detail)),
-        None => ("?", *palette.get(look.detail)),
     }
 }

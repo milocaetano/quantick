@@ -9,14 +9,15 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_paper::format::exit_reason_word;
+use quantick_paper::report::PerformanceReport;
 use quantick_paper::report::metric_rows::{metric_rows, side_rows};
-use quantick_paper::report::{CellInk, PerformanceReport};
-
-use super::rows::text_width;
-use super::{HEADLINE_FONT_PX, REPORT_LIST_MAX_H_PX, ReportView, TILE_GUTTER_PX};
-use crate::paper_chrome::{
-    caption, financial_text, fmt_decimal, fmt_points, fmt_signed_points, points_color,
+use quantick_paper::report::row_scene::{
+    ListCells, ListRow, Tile, list_row_scene, list_widths, tiles,
 };
+
+use super::{HEADLINE_FONT_PX, REPORT_LIST_MAX_H_PX, ReportView, TILE_GUTTER_PX};
+use crate::paper_chrome::{caption, financial_text, fmt_signed_points};
+use crate::scene_painter::{self, FontMeasure};
 use crate::theme;
 
 /// The three headline tiles: NET (the one coloured number in the window),
@@ -24,7 +25,6 @@ use crate::theme;
 /// tile is a self-explaining fact rather than a floating statistic.
 pub(super) fn draw_report_tiles(ui: &mut egui::Ui, view: &ReportView) {
     let palette = theme::get(ui.ctx());
-    let report = &view.report;
     let font = palette.mono_font(HEADLINE_FONT_PX);
     let needed = ui
         .painter()
@@ -39,46 +39,12 @@ pub(super) fn draw_report_tiles(ui: &mut egui::Ui, view: &ReportView) {
     } else {
         ui.available_width()
     };
+    let tiles = tiles(view, &palette.resolved);
     let draw = |ui: &mut egui::Ui| {
         ui.spacing_mut().item_spacing.x = TILE_GUTTER_PX;
-        draw_tile(
-            ui,
-            width,
-            "NET",
-            view.net_text.0.clone(),
-            "",
-            points_color(&palette, view.net_tint),
-            format!("{} trades · {}", report.trades, view.net_text.1),
-        );
-        draw_tile(
-            ui,
-            width,
-            "WIN RATE",
-            report
-                .win_rate_pct
-                .map_or_else(|| "—".to_owned(), |rate| fmt_decimal(rate.round_dp(0))),
-            "%",
-            palette.text_primary(),
-            format!(
-                "{} W · {} L · {} scratch",
-                report.wins, report.losses, report.scratches
-            ),
-        );
-        draw_tile(
-            ui,
-            width,
-            "PROFIT FACTOR",
-            report
-                .profit_factor
-                .map_or_else(|| "—".to_owned(), fmt_points),
-            "",
-            palette.text_primary(),
-            format!(
-                "+{} / -{}",
-                fmt_points(report.gross_profit),
-                fmt_points(report.gross_loss)
-            ),
-        );
+        for tile in &tiles {
+            draw_tile(ui, width, tile);
+        }
     };
     if columns_fit {
         ui.horizontal(draw);
@@ -88,15 +54,7 @@ pub(super) fn draw_report_tiles(ui: &mut egui::Ui, view: &ReportView) {
 }
 
 /// One headline tile: caption, hero value with its unit, denominator line.
-fn draw_tile(
-    ui: &mut egui::Ui,
-    width: f32,
-    label: &str,
-    value: String,
-    unit: &str,
-    value_color: egui::Color32,
-    subline: String,
-) {
+fn draw_tile(ui: &mut egui::Ui, width: f32, tile: &Tile) {
     let palette = theme::get(ui.ctx());
     egui::Frame::none()
         .fill(palette.inset())
@@ -106,54 +64,21 @@ fn draw_tile(
         .show(ui, |ui| {
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                 ui.set_width((width - 24.0).max(1.0));
-                ui.label(caption(&palette, label));
+                ui.label(caption(&palette, tile.label));
                 ui.label(financial_text(
                     &palette,
-                    &format!("{value}{unit}"),
+                    &tile.value,
                     palette.mono_font(HEADLINE_FONT_PX),
-                    value_color,
+                    *palette.get(tile.ink),
                 ));
-                ui.label(egui::RichText::new(subline).color(palette.text_support()));
+                ui.label(egui::RichText::new(&tile.subline).color(palette.text_support()));
             });
         });
 }
 
-/// The trade list's columns: caption and width in pixels, in paint order.
-/// One table, so the header row and every trade row can only ever agree
-/// about where a column begins.
-use quantick_paper::report::layout::TRADE_LIST_COLUMNS;
-
 /// One trade-list row's height. Tight on purpose: this is a table to scan,
 /// not a list to browse.
 const REPORT_LIST_ROW_H_PX: f32 = 17.0;
-
-/// Left padding inside a trade-list cell.
-const TRADE_LIST_CELL_PAD_PX: f32 = 4.0;
-
-/// Cells share measured column widths; the existing horizontal scroll exposes
-/// the complete values without truncating a financial calculation.
-fn paint_list_row(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    cells: &[(String, egui::Color32)],
-    widths: &[f32],
-) {
-    let palette = theme::get(painter.ctx());
-    let font = palette.mono_font(10.0);
-    let mut x = rect.left();
-    for ((text, color), width) in cells.iter().zip(widths) {
-        let galley = painter.layout_job(financial_text(&palette, text, font.clone(), *color));
-        painter.galley(
-            egui::pos2(
-                x + TRADE_LIST_CELL_PAD_PX,
-                rect.center().y - galley.size().y / 2.0,
-            ),
-            galley,
-            *color,
-        );
-        x += width;
-    }
-}
 
 /// The trades behind the curve: every trade the filters kept, in closing
 /// order, each naming its date, instrument, side, round trip, result and
@@ -204,26 +129,16 @@ pub(super) fn draw_trade_list(
     let font = palette.mono_font(10.0);
     let scale = palette.layout(1.0);
     let dpi = ui.ctx().pixels_per_point();
+    let ctx = ui.ctx().clone();
+    let measure = FontMeasure(&ctx, &palette);
     if cache
         .as_ref()
         .is_none_or(|(held_font, held_scale, held_dpi, _)| {
             *held_font != font || *held_scale != scale || *held_dpi != dpi
         })
     {
-        let mut widths: Vec<f32> = TRADE_LIST_COLUMNS
-            .iter()
-            .map(|(label, width)| {
-                palette
-                    .layout(*width)
-                    .max(text_width(ui.painter(), label, &font) + 8.0)
-            })
-            .collect();
-        for ordinal in 0..view.rows.len() {
-            for ((text, _), width) in trade_cells(view, ordinal, &palette).iter().zip(&mut widths) {
-                *width =
-                    width.max(text_width(ui.painter(), text, &font) + 2.0 * TRADE_LIST_CELL_PAD_PX);
-            }
-        }
+        let rows = (0..view.rows.len()).map(|ordinal| trade_cells(view, ordinal));
+        let widths = list_widths(rows, &palette.resolved, &measure);
         *cache = Some((font, scale, dpi, widths));
     }
     let widths = &cache.as_ref().expect("measured above").3;
@@ -252,35 +167,22 @@ pub(super) fn draw_trade_list(
                     if !ui.is_rect_visible(rect) {
                         continue;
                     }
-                    if index == 0 {
-                        let cells: Vec<(String, egui::Color32)> = TRADE_LIST_COLUMNS
-                            .iter()
-                            .map(|(label, _)| ((*label).to_owned(), palette.text_faint()))
-                            .collect();
-                        paint_list_row(ui.painter(), rect, &cells, widths);
-                        ui.painter().line_segment(
-                            [
-                                egui::pos2(rect.left(), rect.bottom()),
-                                egui::pos2(rect.right(), rect.bottom()),
-                            ],
-                            egui::Stroke::new(1.0_f32, palette.border()),
-                        );
+                    let bounds = [rect.left(), rect.top(), rect.right(), rect.bottom()];
+                    let cells;
+                    let row = match index.checked_sub(1) {
+                        None => ListRow::Header,
+                        Some(ordinal) => {
+                            cells = trade_cells(view, ordinal);
+                            ListRow::Trade(ordinal, &cells)
+                        }
+                    };
+                    let hovered = response.hovered();
+                    let resolved = &palette.resolved;
+                    let prims = list_row_scene(bounds, &row, hovered, widths, resolved, &measure);
+                    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+                    let ListRow::Trade(ordinal, _) = row else {
                         continue;
-                    }
-                    let ordinal = index - 1;
-                    if response.hovered() {
-                        ui.painter()
-                            .rect_filled(rect, egui::Rounding::ZERO, palette.hover_fill());
-                    } else if ordinal % 2 == 1 {
-                        ui.painter()
-                            .rect_filled(rect, egui::Rounding::ZERO, palette.inset());
-                    }
-                    paint_list_row(
-                        ui.painter(),
-                        rect,
-                        &trade_cells(view, ordinal, &palette),
-                        widths,
-                    );
+                    };
                     response.on_hover_text(view.trade_hover(ordinal));
                 }
             },
@@ -299,24 +201,10 @@ pub(super) fn draw_trade_list(
 #[cfg(test)]
 thread_local! { pub(super) static FORMATTED_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
-fn trade_cells(
-    view: &ReportView,
-    ordinal: usize,
-    palette: &theme::Palette,
-) -> [(String, egui::Color32); 11] {
+fn trade_cells(view: &ReportView, ordinal: usize) -> ListCells {
     #[cfg(test)]
     FORMATTED_ROWS.with(|count| count.set(count.get() + 1));
-    view.trade_cells(ordinal).map(|(text, ink)| {
-        let color = match ink {
-            CellInk::Faint => palette.text_faint(),
-            CellInk::Primary => palette.text_primary(),
-            CellInk::Muted => palette.text_muted(),
-            CellInk::Side(side) => palette.side_color(side),
-            CellInk::Outcome(figure) => points_color(palette, figure),
-            CellInk::Warn => palette.warn(),
-        };
-        (text, color)
-    })
+    view.trade_cells(ordinal)
 }
 
 /// The metric grid: one metric per row, the explanation on hover, honest
