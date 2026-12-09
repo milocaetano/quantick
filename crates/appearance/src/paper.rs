@@ -208,6 +208,18 @@ pub const fn close_glyph_alpha(hovered: bool) -> u8 {
     if hovered { 255 } else { 150 }
 }
 
+/// The words on an order action filled in `fill`: BUY and SELL resolve their
+/// own ink without changing candles or other chips, so Light's buy fill
+/// takes the primary ink and every other fill the chip ink.
+#[must_use]
+pub fn trade_action_ink(theme: &ResolvedTheme, fill: PremultipliedRgba) -> Token {
+    if !theme.dark && fill == theme.color(Token::Buy) {
+        Token::TextPrimary
+    } else {
+        Token::ChipInk
+    }
+}
+
 /// One of the trade ledger's row kinds. Each day is a block under its
 /// graphite date band, each session a box inside its block opened by its
 /// live row, each trade a card inside its box with its stripe: the borders

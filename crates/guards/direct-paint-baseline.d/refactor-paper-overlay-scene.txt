@@ -1,0 +1,4 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/ui-egui/src/paper_trading/paint.rs -4
+crates/ui-egui/src/paper_trading/paint_ctx.rs -22
+!budget -26

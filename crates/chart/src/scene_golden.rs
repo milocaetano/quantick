@@ -119,6 +119,37 @@ pub fn describe(prims: &[ScenePrim]) -> Vec<String> {
                 run.size,
                 ink(run.ink)
             ),
+            ScenePrim::Plate([l, t, r, b], radii, fill, None) => {
+                format!("plate {l},{t} {r},{b} r{radii:?} {}", ink(*fill))
+            }
+            ScenePrim::Plate([l, t, r, b], radii, fill, Some(line)) => {
+                format!(
+                    "plate {l},{t} {r},{b} r{radii:?} {} {}",
+                    ink(*fill),
+                    stroke(line)
+                )
+            }
+            ScenePrim::Polygon(points, fill) => format!(
+                "polygon {} {}",
+                points
+                    .iter()
+                    .map(|p| point(*p))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                ink(*fill)
+            ),
+            ScenePrim::SpanRun(run) => format!(
+                "spans {} {} {:?} {:?}@{}",
+                run.spans
+                    .iter()
+                    .map(|(text, fill)| format!("{text:?}:{}", ink(*fill)))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                point(run.at),
+                run.align,
+                run.font,
+                run.size
+            ),
             other => format!("{other:?}"),
         })
         .collect()
