@@ -241,6 +241,9 @@ pub fn scene_row(
     }
 }
 
+#[path = "pane_header/scene.rs"]
+pub mod scene;
+
 #[cfg(test)]
 #[path = "pane_header/tests.rs"]
 mod tests;

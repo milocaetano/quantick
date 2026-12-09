@@ -15,26 +15,25 @@ use quantick_chart_interaction::pane_focus::{
     AimFacts, DrawnPanes, Pass, PressFacts, aim, pin_after, press_focus,
 };
 use quantick_engine::bar_selection::BarInputAvailability;
-use quantick_workspace::canvas::{
-    Hand, PANE_MENU_BUTTON_PX, RailHolds, RailLook, rail_marks, seat_slot,
-};
+use quantick_workspace::canvas::{Hand, PANE_MENU_BUTTON_PX, RailHolds, RailLook, seat_slot};
 use quantick_workspace::market_settings_store::MarketSettingsStore;
 use smallvec::SmallVec;
 
 use super::{FOCUS_FRAME_PX, Tab};
 use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES, PaneKind};
 use crate::config::FeedCapabilities;
-use crate::floating_panes::{model_rect, screen_rect};
+use crate::floating_panes::model_rect;
 use crate::layout_strip::STRIP_HEIGHT;
 use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{
     CANVAS_DIVIDER_HANDLE_PX, PaneChrome, PaneIndex, PaneSide, SharedInteraction, SharedPick,
 };
-use crate::scene_painter::{EguiRect as _, flow_rect};
+use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect, premultiplied};
 use crate::style::ChartStyle;
 use crate::theme;
 use crate::timezone::TzOffset;
 use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
+use quantick_ui_model::canvas_chrome_scene;
 
 pub(crate) mod tree;
 
@@ -141,7 +140,9 @@ impl Tab {
             self.canvas.last_canvas = area;
             let plot = self.lead_pane().plot_style(chrome.style, ui.ctx());
             let fill = crate::pane::background_color(&plot);
-            ui.painter().rect_filled(area, 0.0, fill);
+            let palette = theme::get(ui.ctx());
+            let prim = canvas_chrome_scene::surface_fill(boxed(area), premultiplied(fill).into());
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
             return self.panes_mut().for_each(|p| p.frame.layout_strip = None);
         }
         let columns = self.canvas.column_painted();
@@ -765,11 +766,8 @@ impl Tab {
         }
         let focused = self.focused_side();
         if let Some((_, band)) = rects.pane_bands.iter().find(|(side, _)| *side == focused) {
-            ui.painter().rect_stroke(
-                band.shrink(FOCUS_FRAME_PX / 2.0),
-                0.0,
-                egui::Stroke::new(FOCUS_FRAME_PX, palette.widget_active_border()),
-            );
+            let prim = canvas_chrome_scene::focus_frame(boxed(*band), FOCUS_FRAME_PX);
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
         }
     }
 
@@ -999,8 +997,9 @@ impl Tab {
         {
             self.canvas_divider = Some(divider);
         }
-        ui.painter()
-            .rect_filled(divider, egui::Rounding::ZERO, palette.border());
+        if let Some(prim) = canvas_chrome_scene::divider(boxed(divider), true) {
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+        }
         // Namespaced by tab for the same reason a pane namespaces its own ids
         // (see [`crate::pane`]): egui keeps drag state per id, so one shared
         // id would let a drag started on this tab's divider carry on into the
@@ -1037,8 +1036,9 @@ impl Tab {
             let upper_collapsed = self.canvas.context_stack.heights[index].is_collapsed();
             let lower_collapsed = self.canvas.context_stack.heights[index + 1].is_collapsed();
             let beside = upper_collapsed || lower_collapsed;
-            let ink = [palette.border(), egui::Color32::TRANSPARENT][usize::from(beside)];
-            ui.painter().rect_filled(divider, 0.0, ink);
+            if let Some(prim) = canvas_chrome_scene::divider(boxed(divider), !beside) {
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+            }
             let handle = ui
                 .interact(
                     divider.expand2(egui::vec2(
@@ -1102,9 +1102,6 @@ pub(crate) fn rail_hot(painter: &egui::Painter, hits: &[egui::Rect]) -> bool {
 /// A folded side's rail: the workspace's marks for `look`, lit while `hot`.
 pub(crate) fn paint_rail(painter: &egui::Painter, rail: egui::Rect, look: RailLook, hot: bool) {
     let palette = theme::get(painter.ctx());
-    let inks = quantick_appearance::rail::rail_inks(hot);
-    for (mark, ink) in rail_marks(model_rect(rail), look) {
-        let fill = *palette.get(inks[ink.index()]);
-        painter.rect_filled(screen_rect(mark), egui::Rounding::ZERO, fill);
-    }
+    let prims = canvas_chrome_scene::rail(model_rect(rail), look, hot);
+    scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
 }

@@ -1,0 +1,6 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/ui-egui/src/pane_header.rs -27
+crates/ui-egui/src/pane_menu.rs -12
+crates/ui-egui/src/tab/canvas.rs -5
+crates/ui-egui/src/tab/canvas/tree.rs -4
+!budget -48

@@ -1,0 +1,195 @@
+//! A chart pane's ⋯ button, its dropdown menu rows and separator, and the
+//! minimized strip a folded chart collapses into, as scene prims in window
+//! points. Icon glyph strings come from the caller's icon font.
+use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
+use quantick_appearance::{FontFamily, FontRole, Token};
+
+/// Hover patch corner radius shared by the ⋯ door, menu rows and strip restore.
+const HOVER_ROUNDING_PX: f32 = 4.0;
+/// How far below its restore square a folded chart's name starts.
+pub const NAME_GAP_PX: f32 = 40.0;
+/// Size of the ⋯ button glyph, in fixed points.
+const DOOR_GLYPH_PX: f32 = 15.0;
+/// Size of menu row icons, labels and strip restore chevron, in fixed points.
+const ROW_GLYPH_PX: f32 = 13.0;
+/// Size of the folded strip's chart name, in fixed points.
+pub const STRIP_NAME_PX: f32 = 12.0;
+/// Horizontal insets of a menu row's icon centre and label left edge.
+const ROW_ICON_INSET_PX: f32 = 18.0;
+const ROW_LABEL_INSET_PX: f32 = 34.0;
+
+/// The red token worn by destructive menu rows and removal outlines.
+#[must_use]
+pub const fn danger_token(dark: bool) -> Token {
+    if dark {
+        Token::Sell
+    } else {
+        Token::WidgetError
+    }
+}
+
+fn fixed_proportional(size: f32) -> FixedFont {
+    FixedFont {
+        family: FontFamily::Proportional,
+        size,
+        bold: false,
+        italic: false,
+    }
+}
+
+/// The ⋯ door at a pane header's right end.
+#[must_use]
+pub fn menu_button(rect: [f32; 4], highlighted: bool, glyph: &str, ink: Ink) -> Vec<ScenePrim> {
+    let mut prims = Vec::with_capacity(2);
+    if highlighted {
+        prims.push(ScenePrim::Rect(
+            rect,
+            HOVER_ROUNDING_PX,
+            Token::HoverFill.into(),
+        ));
+    }
+    prims.push(ScenePrim::FixedText(FixedRun {
+        at: [(rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0],
+        text: glyph.to_owned(),
+        ink,
+        align: Align::Centre,
+        font: fixed_proportional(DOOR_GLYPH_PX),
+        wrap: None,
+    }));
+    prims
+}
+
+/// The thin horizontal rule above the destructive Remove row.
+#[must_use]
+pub fn separator([left, top, right, bottom]: [f32; 4]) -> ScenePrim {
+    let y = (top + bottom) / 2.0;
+    ScenePrim::Segment(
+        [[left, y], [right, y]],
+        Stroke {
+            width: 0.5,
+            ink: Token::Border.into(),
+        },
+    )
+}
+
+/// One row of the chart options menu: hover patch, icon and label.
+#[must_use]
+pub fn menu_row(
+    rect: [f32; 4],
+    hovered: bool,
+    icon: &str,
+    label: &str,
+    danger: bool,
+    dark: bool,
+) -> Vec<ScenePrim> {
+    let mut prims = Vec::with_capacity(3);
+    if hovered {
+        prims.push(ScenePrim::Rect(
+            rect,
+            HOVER_ROUNDING_PX,
+            Token::HoverFill.into(),
+        ));
+    }
+    let (icon_ink, text_ink) = if danger {
+        let ink = Ink::from(danger_token(dark));
+        (ink, ink)
+    } else {
+        (Token::TextMuted.into(), Token::TextPrimary.into())
+    };
+    let cy = (rect[1] + rect[3]) / 2.0;
+    let font = fixed_proportional(ROW_GLYPH_PX);
+    prims.push(ScenePrim::FixedText(FixedRun {
+        at: [rect[0] + ROW_ICON_INSET_PX, cy],
+        text: icon.to_owned(),
+        ink: icon_ink,
+        align: Align::Centre,
+        font,
+        wrap: None,
+    }));
+    prims.push(ScenePrim::FixedText(FixedRun {
+        at: [rect[0] + ROW_LABEL_INSET_PX, cy],
+        text: label.to_owned(),
+        ink: text_ink,
+        align: Align::Left,
+        font,
+        wrap: None,
+    }));
+    prims
+}
+
+/// A minimized chart's strip: backdrop, edge rule, restore chevron (with hover
+/// patch) and the chart name written upwards in a tall strip or across in a
+/// flat one. `font_scale` is the theme's scale of [`FontRole::Body`].
+#[must_use]
+pub fn minimized_strip(
+    rect: [f32; 4],
+    hovered: bool,
+    restore_glyph: &str,
+    name: &str,
+    font_scale: f32,
+    measure: &dyn TextMeasure,
+) -> Vec<ScenePrim> {
+    let [left, top, right, bottom] = rect;
+    let width = right - left;
+    let height = bottom - top;
+    let tall = height >= width;
+    let mut prims = Vec::with_capacity(5);
+    prims.push(ScenePrim::Rect(rect, 0.0, Token::Chrome.into()));
+    let edge = Stroke {
+        width: 1.0,
+        ink: Token::Border.into(),
+    };
+    let seam = if tall {
+        [[right - 0.5, top], [right - 0.5, bottom]]
+    } else {
+        [[left, bottom - 0.5], [right, bottom - 0.5]]
+    };
+    prims.push(ScenePrim::Segment(seam, edge));
+    let side = width.min(height);
+    if hovered {
+        prims.push(ScenePrim::Rect(
+            [left + 2.0, top + 2.0, left + side - 2.0, top + side - 2.0],
+            HOVER_ROUNDING_PX,
+            Token::HoverFill.into(),
+        ));
+    }
+    prims.push(ScenePrim::FixedText(FixedRun {
+        at: [left + side / 2.0, top + side / 2.0],
+        text: restore_glyph.to_owned(),
+        ink: Token::TextPrimary.into(),
+        align: Align::Centre,
+        font: fixed_proportional(ROW_GLYPH_PX),
+        wrap: None,
+    }));
+    let [w, h] = measure.measure(name, FontRole::Body, STRIP_NAME_PX / font_scale);
+    let name_font = fixed_proportional(STRIP_NAME_PX);
+    if tall {
+        let at = [(left + right) / 2.0 - h / 2.0, top + NAME_GAP_PX + w];
+        prims.push(ScenePrim::RotatedText(
+            FixedRun {
+                at,
+                text: name.to_owned(),
+                ink: Token::TextMuted.into(),
+                align: Align::TopLeft,
+                font: name_font,
+                wrap: None,
+            },
+            -std::f32::consts::FRAC_PI_2,
+        ));
+    } else {
+        let at = [left + NAME_GAP_PX, (top + bottom) / 2.0 - h / 2.0];
+        prims.push(ScenePrim::FixedText(FixedRun {
+            at,
+            text: name.to_owned(),
+            ink: Token::TextMuted.into(),
+            align: Align::TopLeft,
+            font: name_font,
+            wrap: None,
+        }));
+    }
+    prims
+}
+
+#[cfg(test)]
+#[path = "pane_menu_scene_tests.rs"]
+mod tests;
