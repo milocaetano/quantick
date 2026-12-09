@@ -20,9 +20,11 @@ use crate::canvas_layout::{CANVAS_DIVIDER_PX, MAX_CANVAS_PANES};
 use crate::layout_strip::STRIP_HEIGHT;
 use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{CANVAS_DIVIDER_HANDLE_PX, PaneSide};
-use crate::scene_painter::{EguiRect as _, flow_rect};
+use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect};
 use crate::{floating_panes, theme};
+use quantick_appearance::Token;
 use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
+use quantick_ui_model::canvas_chrome_scene;
 
 /// The resize cursor over a seam laying charts top to bottom, then side by side.
 const CURSORS: [egui::CursorIcon; 2] = [
@@ -101,8 +103,8 @@ impl Tab {
             };
             if slot >= built {
                 // Still being built: the canvas, not a stand-in chart.
-                ui.painter()
-                    .rect_filled(rect, egui::Rounding::ZERO, palette.chrome());
+                let prim = canvas_chrome_scene::surface_fill(boxed(rect), Token::Chrome.into());
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
                 continue;
             }
             focus_bands[slot] = rect;
@@ -148,8 +150,10 @@ impl Tab {
         let of = |slot| rails.iter().position(|rail: &SeamRail| rail.slot == slot);
         let mut grabs = vec![Vec::new(); rails.len()];
         for seam in tree_seams(&self.canvas.state, canvas, CANVAS_DIVIDER_PX) {
-            let ink = [egui::Color32::TRANSPARENT, palette.border()][usize::from(seam.is_line())];
-            ui.painter().rect_filled(rect(seam.rect), 0.0, ink);
+            if let Some(prim) = canvas_chrome_scene::divider(boxed(rect(seam.rect)), seam.is_line())
+            {
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+            }
             if !seam.resizable {
                 continue;
             }
@@ -205,8 +209,8 @@ impl Tab {
         }
         let areas = split_flow_pane(pane_areas.body, palette.layout(1.0));
         let body = pane_areas.body.egui();
-        ui.painter()
-            .rect_filled(body, egui::Rounding::ZERO, palette.flow_surface());
+        let prim = canvas_chrome_scene::surface_fill(boxed(body), Token::FlowSurface.into());
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
         self.draw_flow_header(tab_id, ui, areas.band.egui(), chrome);
         rects.flow_side_row = Some((areas.side_row.egui(), bar_inputs));
         self.flow_pane.frame.side_row = Some(areas.side_row.egui());
@@ -320,7 +324,8 @@ impl Tab {
             }
             PaneSide::Time(_) => {
                 // Still being built: the canvas, not a stand-in chart.
-                ui.painter().rect_filled(content, 0.0, palette.chrome());
+                let prim = canvas_chrome_scene::surface_fill(boxed(content), Token::Chrome.into());
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
                 return;
             }
             PaneSide::Flow => self.draw_flow_band(tab_id, ui, (content, true), chrome, &mut rects),

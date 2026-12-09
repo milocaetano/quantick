@@ -99,6 +99,7 @@ pub fn describe(prims: &[ScenePrim]) -> Vec<String> {
                 stroke(line)
             ),
             ScenePrim::FixedText(run) => fixed(run),
+            ScenePrim::RotatedText(run, angle) => format!("rotated({}) {angle}", fixed(run)),
             ScenePrim::Rect([l, t, r, b], radius, fill) => {
                 format!("rect {l},{t} {r},{b} r{radius} {}", ink(*fill))
             }

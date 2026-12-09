@@ -6,23 +6,23 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
+use quantick_appearance::{FontRole, Token, scene::TextMeasure};
 use quantick_chart::flow_band::{
     DOCKED_CAPSULE_HEIGHT_PX, DOCKED_SLOT_HEIGHT_PX, FRAME_PX, SIDE_GAP_PX, SIDE_PAD_RIGHT_PX,
-    SideWidths, WINDOW_SELECTOR_HINT, docked_capsule_corner, docked_slot_origin, plate_word,
-    side_fit,
+    SideWidths, WINDOW_SELECTOR_HINT, docked_capsule_corner, docked_slot_origin, side_fit,
 };
 use quantick_chart::pane_header::layer_glyph::{self, GLYPH_BOX};
 use quantick_chart::pane_header::{
     BULB_END_PX, BULB_KEY_PX, BubbleSample, CAPSULE_HEIGHT_PX, Capsule, CapsuleItem, CapsuleSide,
-    FlowHeaderState, GEAR_END_PX, GEAR_KEY_PX, GLYPH_SLOT_PX, GROUP_GAP_PX, HeaderControl,
-    HeaderIntent, HeaderWidths, INDICATORS_GLYPH, INDICATORS_LABEL, KEY_DOT_PX, LayerGlyph,
-    LayerToggle, MARK_RULE_HEIGHT_PX, MARK_RULE_PX, PaneHeader, SAMPLE_RESET_SCALE, SEGMENT_GAP_PX,
-    SEGMENT_GLYPH_PX, SEGMENT_HEIGHT_PX, SEGMENT_WORD_GAP_PX, SLOT_GAP_PX, SegmentInk, SideSegment,
-    flow_controls_px, flow_fit, key_dot_inset, mark_px, sample_diameter_px, sample_value_text,
-    section_layer, segment_px, side_word, side_words_px,
+    FlowHeaderState, GEAR_END_PX, GEAR_KEY_PX, GROUP_GAP_PX, HeaderControl, HeaderIntent,
+    HeaderWidths, INDICATORS_LABEL, LayerGlyph, LayerToggle, PaneHeader, SAMPLE_RESET_SCALE,
+    SEGMENT_GAP_PX, SEGMENT_GLYPH_PX, SEGMENT_HEIGHT_PX, SLOT_GAP_PX, SideSegment,
+    flow_controls_px, flow_fit, mark_px, sample_value_text, section_layer, segment_px, side_word,
+    side_words_px,
 };
 use quantick_engine::bar_selection::{BarInputAvailability, BarSelection};
 use quantick_orderflow::LaneSide;
+use quantick_ui_model::pane_header::{Intent, State, scene as header_scene};
 use quantick_workspace::orderflow_panel::{
     LIGHTS_DESCRIPTION, LIGHTS_NAME, PanelControl, PanelSection,
 };
@@ -30,58 +30,23 @@ use smallvec::SmallVec;
 
 use crate::chart_layers::shortcuts;
 use crate::loading;
-use crate::scene_painter::{self, FontMeasure};
+use crate::scene_painter::{self, FontMeasure, boxed, premultiplied};
 use crate::theme;
-use quantick_ui_model::pane_header::{Intent, State};
+
+#[cfg(test)]
+pub(crate) use quantick_ui_model::pane_header::scene::{DOT_GLOW_HOVERED, KEY_PRESSED_OPACITY};
 
 /// Padding inside the strip: clears the pane's edge and keeps the controls off
 /// the rule below.
 pub const CONTENT_PADDING: egui::Vec2 = egui::vec2(10.0, 2.0);
-
-/// The mark: 11.5 pt monospace with .12 em of letter spacing.
-const MARK_SIZE: f32 = 11.5;
-const MARK_LETTER_SPACING: f32 = 1.38;
-/// A side's plate: 10 pt monospace with .1 em of letter spacing, its padding and
-/// corner.
-const PLATE_SIZE: f32 = 10.0;
-const PLATE_LETTER_SPACING: f32 = 1.0;
-const PLATE_PADDING: egui::Vec2 = egui::vec2(6.0, 2.0);
-const PLATE_ROUNDING: f32 = 3.0;
-/// The window selector's room either side of its words: the TAPE plate then
-/// stands as far from them as the TRAIL plate from its bars.
-const WINDOW_PADDING_X: f32 = 3.0;
-/// The bars text and its faint caret.
-const BARS_SIZE: f32 = 13.0;
-const CARET_SIZE: f32 = 10.0;
 /// The spin inside the bars control during a recut.
 const REBUILD_SPINNER_PX: f32 = 10.0;
-/// The indicators button: 12 pt words, an icon and its gap, its padding.
-const INDICATORS_SIZE: f32 = 12.0;
-const INDICATORS_ICON_GAP_PX: f32 = 5.0;
-const INDICATORS_PADDING_X: f32 = 7.0;
+/// The indicators button height.
 const INDICATORS_HEIGHT: f32 = 22.0;
-
-/// A control's hover patch's corner radius.
-pub(crate) const HOVER_ROUNDING: f32 = 4.0;
-/// The outlined sample of bubbles switched off by hand.
-const SAMPLE_OFF_DIAMETER_PX: f32 = 12.0;
-const SAMPLE_OFF_STROKE_PX: f32 = 1.2;
-/// A key's word, and the corners of the gear's well while its panel is open.
-const SEGMENT_WORD_SIZE: f32 = 11.5;
-const SEGMENT_ROUNDING: f32 = 3.0;
-/// A lit dot's soft glow, outermost ring first: how far past the dot, how strong;
-/// at rest, then under the pointer.
-const DOT_GLOW: [(f32, f32); 2] = [(3.0, 0.08), (1.5, 0.2)];
-pub(crate) const DOT_GLOW_HOVERED: [(f32, f32); 2] = [(3.0, 0.2), (1.5, 0.45)];
-/// A key held down dims its dot and word this far: no body to sink.
-pub(crate) const KEY_PRESSED_OPACITY: f32 = 0.6;
-/// The rule after the mark and the status words, in the band's ink this strong.
-const MARK_RULE_OPACITY: f32 = 0.35;
+/// Status words opacity in the flow band's ink.
 const STATUS_OPACITY: f32 = 0.75;
 /// How wide a key's tooltip wraps its description.
 const TIP_WIDTH_PX: f32 = 300.0;
-/// How high the sample's value floats over the chart below it.
-const VALUE_GAP_PX: f32 = 4.0;
 
 /// What the header painted this frame, in reading order: the scene reads it,
 /// so it lists a control only while a hand can reach it.
@@ -90,41 +55,16 @@ pub type PaintedControls = SmallVec<[(HeaderControl, egui::Rect); LayerToggle::A
 /// The rule closing the strip against the chart below it.
 pub fn paint_rule(ui: &egui::Ui, strip: egui::Rect) {
     let palette = theme::get(ui.ctx());
-    ui.painter().line_segment(
-        [
-            egui::pos2(strip.left(), strip.bottom()),
-            egui::pos2(strip.right(), strip.bottom()),
-        ],
-        egui::Stroke::new(1.0_f32, palette.border()),
-    );
-}
-
-/// The `ƒx` icon and the words, as the button writes them.
-fn indicators_text(
-    palette: &crate::theme::Palette,
-    words: Option<egui::Color32>,
-) -> egui::text::LayoutJob {
-    let mut text = egui::text::LayoutJob::default();
-    let icon = egui::TextFormat {
-        italics: true,
-        ..egui::TextFormat::simple(palette.mono_font(INDICATORS_SIZE), palette.text_muted())
-    };
-    text.append(INDICATORS_GLYPH, 0.0, icon);
-    if let Some(words) = words {
-        let font = palette.body_font(INDICATORS_SIZE);
-        let words = egui::TextFormat::simple(font, words);
-        text.append(INDICATORS_LABEL, INDICATORS_ICON_GAP_PX, words);
-    }
-    text
+    let prim = header_scene::rule(boxed(strip));
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
 }
 
 /// How wide the indicators button is, before it is laid out, with its word or
 /// without it.
 pub fn indicators_width(ui: &egui::Ui, words: bool) -> f32 {
     let palette = theme::get(ui.ctx());
-    let job = indicators_text(&palette, words.then_some(palette.pane_action()));
-    let galley = ui.fonts(|fonts| fonts.layout_job(job));
-    galley.size().x + 2.0 * INDICATORS_PADDING_X
+    let measure = FontMeasure(ui.ctx(), &palette);
+    header_scene::indicators_width(words, &measure)
 }
 
 /// The indicators button with its left edge at `left`, centred on the strip;
@@ -137,8 +77,9 @@ pub fn indicators_button(
     words: bool,
 ) -> bool {
     let palette = theme::get(ui.ctx());
+    let measure = FontMeasure(ui.ctx(), &palette);
     let size = egui::vec2(
-        indicators_width(ui, words),
+        header_scene::indicators_width(words, &measure),
         palette.layout(INDICATORS_HEIGHT),
     );
     let center = egui::pos2(left + size.x / 2.0, strip.center().y);
@@ -149,20 +90,8 @@ pub fn indicators_button(
     ui.ctx()
         .data_mut(|data| data.insert_temp(indicators_id(salt), rect));
     let painter = ui.painter().with_clip_rect(strip.intersect(ui.clip_rect()));
-    let hovered = response.hovered();
-    let colour = if hovered {
-        palette.text_primary()
-    } else {
-        palette.pane_action()
-    };
-    if hovered {
-        let rounding = egui::Rounding::same(HOVER_ROUNDING);
-        painter.rect_filled(rect, rounding, palette.bare_hover());
-    }
-    let job = indicators_text(&palette, words.then_some(colour));
-    let galley = ui.fonts(|fonts| fonts.layout_job(job));
-    let at = rect.center() - galley.size() / 2.0;
-    painter.galley(at, galley, colour);
+    let prims = header_scene::indicators_button(boxed(rect), response.hovered(), words, &measure);
+    scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
     let clicked = response.clicked();
     if !words {
         response.on_hover_text(INDICATORS_LABEL);
@@ -181,23 +110,27 @@ pub fn draw_marked(
     let header = model.header.as_ref()?;
     let row = model.snapshot.as_ref()?;
     let palette = theme::get(ui.ctx());
+    let measure = FontMeasure(ui.ctx(), &palette);
     painted.clear();
-    ui.painter()
-        .rect_filled(strip, egui::Rounding::ZERO, palette.flow_band());
-    let rule = egui::Stroke::new(1.0_f32, palette.flow_band_rule());
-    ui.painter()
-        .hline(strip.x_range(), strip.bottom() - 0.5, rule);
+    let backdrop = header_scene::flow_band_backdrop(boxed(strip));
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &backdrop, &palette);
     let inner = strip.shrink2(CONTENT_PADDING);
     let inner = inner.with_max_x(inner.right() - quantick_workspace::canvas::PANE_MENU_BUTTON_PX);
     let inner = inner.with_min_x((inner.left() + FRAME_PX).min(inner.right()));
     let bulb = palette.resolved.has_lit_flow().then_some(row.lights_on);
     let bare_controls_px = row.flow.map_or(0.0, |_| flow_controls_px(bulb.is_some()));
     let bulb_px = bulb.map_or(0.0, |_| BULB_END_PX);
-    let word_widths = segment_word_widths(ui, row.flow.as_ref());
+    let word_widths = [LaneSide::Trail, LaneSide::Tape].map(|side| {
+        let word = row
+            .flow
+            .as_ref()
+            .map_or(side_word(side), |state| SideSegment::of(side, state).word());
+        measure.measure(word, FontRole::Body, header_scene::SEGMENT_WORD_SIZE)[0]
+    });
     let side_words = row.flow.map_or(0.0, |_| side_words_px(word_widths));
     let mark = header
         .mark
-        .map(|mark| ui.fonts(|fonts| fonts.layout_job(mark_text(&palette, mark))));
+        .map(|mark| (mark, header_scene::mark_size(mark, &measure)));
     let slot = row.slot.as_ref().map(|(text, job)| loading::Slot {
         job: *job,
         text: text.as_str(),
@@ -208,7 +141,7 @@ pub fn draw_marked(
         .as_ref()
         .map_or((0.0, 0.0), |dots| loading::chip_widths(ui, dots));
     let slot_px = slot.as_ref().map_or(0.0, |s| loading::slot_width(ui, s));
-    let mark_text_px = mark.as_ref().map_or(0.0, |mark| mark.size().x);
+    let mark_text_px = mark.map_or(0.0, |(_, size)| size[0]);
     let fit = flow_fit(&HeaderWidths {
         strip: inner.width(),
         mark: mark_px(mark_text_px),
@@ -225,15 +158,10 @@ pub fn draw_marked(
         _ => 0.0,
     };
     let mut left = inner.left();
-    if let Some(mark) = mark.filter(|_| fit.mark) {
-        let at = egui::pos2(left, inner.center().y - mark.size().y / 2.0);
-        ui.painter().galley(at, mark, palette.flow_ink());
-        let x = left + mark_px(mark_text_px) - MARK_RULE_PX / 2.0;
-        let ink = palette.flow_ink().gamma_multiply(MARK_RULE_OPACITY);
-        let half = MARK_RULE_HEIGHT_PX / 2.0;
-        let tall = inner.center().y - half..=inner.center().y + half;
-        ui.painter().vline(x, tall, (MARK_RULE_PX, ink));
-        left += mark_px(mark_text_px) + GROUP_GAP_PX;
+    if let Some((mark_word, size)) = mark.filter(|_| fit.mark) {
+        let prims = header_scene::mark_prims(left, inner.center().y, mark_word, size);
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+        left += mark_px(size[0]) + GROUP_GAP_PX;
     }
     let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX + bulb_px);
     if let Some(dots) = row.chip.as_ref().filter(|_| fit.chip) {
@@ -279,7 +207,7 @@ fn lights_bulb(
 ) {
     let id = ui.id().with(("pane_lights_bulb", salt));
     let glyph = [icons::LIGHTBULB, icons::LIGHTBULB_FILAMENT][usize::from(on)];
-    let lit = on.then(|| theme::get(ui.ctx()).flow_bulb_lit());
+    let lit = on.then_some(Token::FlowBulbLit);
     let control = HeaderControl::Settings(PanelControl::Lights);
     let response = bare_key(ui, (rect, id), (glyph, false, lit), control, painted);
     if response.clicked() {
@@ -326,16 +254,20 @@ pub fn draw_side_header(
     model: &State,
 ) -> bool {
     let palette = theme::get(ui.ctx());
+    let measure = FontMeasure(ui.ctx(), &palette);
     let salt = header.salt;
-    let plate = header.plate.then(|| plate_galley(ui, header.which));
-    let plate_w = plate.as_ref().map_or(0.0, |plate| plate_px(plate));
+    let plate_text = header
+        .plate
+        .then(|| header_scene::plate_text_size(header.which, &measure));
+    let plate_w = plate_text.map_or(0.0, |[w, _]| w + 2.0 * header_scene::PLATE_PADDING[0]);
     let words = model
         .window_label
         .as_deref()
         .filter(|_| header.window.is_some());
+    let dark = palette.resolved.dark;
     let window_w = words.map_or(0.0, |words| {
-        let caret = ui.fonts(|fonts| fonts.layout_job(caret_text(&palette, words)));
-        caret.size().x + 2.0 * WINDOW_PADDING_X
+        let [w, _] = header_scene::caret_size(words, icons::CARET_DOWN, dark, &measure);
+        w + 2.0 * header_scene::WINDOW_PADDING_X
     });
     let has_bars = header.bars.is_some();
     let indicators = |words| f32::from(u8::from(has_bars)) * indicators_width(ui, words);
@@ -343,18 +275,19 @@ pub fn draw_side_header(
         side: side.width(),
         pad_left: header.pad_left,
         plate: plate_w,
-        bars: header
-            .bars
-            .as_ref()
-            .map_or(0.0, |bars| bars_width(ui, bars.header)),
+        bars: header.bars.as_ref().map_or(0.0, |bars| {
+            let [w, _] =
+                header_scene::caret_size(&bars.header.bars_text, icons::CARET_DOWN, dark, &measure);
+            w + 2.0 * ui.spacing().button_padding.x
+        }),
         indicators_with_words: indicators(true),
         indicators_icon: indicators(false),
         window: window_w,
         capsule: header.capsule.map_or(0.0, |capsule| capsule.width_px()),
     });
     let mut left = side.left() + header.pad_left;
-    if let Some(plate) = plate.filter(|_| fit.plate) {
-        let response = side_plate(ui, left, side, salt, plate, header.which);
+    if let Some(plate_size) = plate_text.filter(|_| fit.plate) {
+        let response = side_plate(ui, left, side, salt, plate_size, header.which);
         response.on_hover_ui(|ui| _ = ui.label((header.clock)()));
         left += plate_w + SIDE_GAP_PX;
     }
@@ -406,43 +339,22 @@ pub fn draw_side_header(
     clicked
 }
 
-/// A side's plate word, as it paints.
-fn plate_galley(ui: &egui::Ui, side: CapsuleSide) -> std::sync::Arc<egui::Galley> {
-    let palette = theme::get(ui.ctx());
-    let mut text = egui::text::LayoutJob::default();
-    let format = egui::TextFormat {
-        font_id: palette.mono_font(PLATE_SIZE),
-        color: palette.pane_mark(),
-        extra_letter_spacing: PLATE_LETTER_SPACING * palette.mono_font(PLATE_SIZE).size
-            / PLATE_SIZE,
-        ..Default::default()
-    };
-    text.append(plate_word(side), 0.0, format);
-    ui.fonts(|fonts| fonts.layout_job(text))
-}
-
-fn plate_px(galley: &egui::Galley) -> f32 {
-    galley.size().x + 2.0 * PLATE_PADDING.x
-}
-
 /// The plate at `left`, centred on the side; hover only, so it takes no press.
 fn side_plate(
     ui: &egui::Ui,
     left: f32,
     side: egui::Rect,
     salt: u64,
-    galley: std::sync::Arc<egui::Galley>,
+    text_size: [f32; 2],
     which: CapsuleSide,
 ) -> egui::Response {
     let palette = theme::get(ui.ctx());
-    let size = galley.size() + 2.0 * PLATE_PADDING;
+    let pad = header_scene::PLATE_PADDING;
+    let size = egui::vec2(text_size[0] + 2.0 * pad[0], text_size[1] + 2.0 * pad[1]);
     let center = egui::pos2(left + size.x / 2.0, side.center().y);
     let rect = egui::Rect::from_center_size(center, size);
-    let rounding = egui::Rounding::same(PLATE_ROUNDING);
-    let stroke = egui::Stroke::new(1.0_f32, palette.border());
-    ui.painter().rect(rect, rounding, palette.inset(), stroke);
-    ui.painter()
-        .galley(rect.min + PLATE_PADDING, galley, palette.pane_mark());
+    let prims = header_scene::side_plate(boxed(rect), which);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     let id = ui.id().with(("flow_side_plate", salt, which as u8));
     ui.interact(rect, id, egui::Sense::hover())
 }
@@ -458,17 +370,19 @@ fn window_selector(
     intent: &mut Option<Intent>,
 ) {
     let palette = theme::get(ui.ctx());
+    let measure = FontMeasure(ui.ctx(), &palette);
     let id = ui.id().with(("flow_tape_window", salt));
     let response = ui.interact(rect, id, egui::Sense::click());
     let popup = egui::Id::new(("flow_tape_window_list", salt));
-    if response.hovered() {
-        let rounding = egui::Rounding::same(HOVER_ROUNDING);
-        ui.painter()
-            .rect_filled(rect, rounding, palette.bare_hover());
-    }
-    let galley = ui.fonts(|fonts| fonts.layout_job(caret_text(&palette, words)));
-    let at = rect.center() - galley.size() / 2.0;
-    ui.painter().galley(at, galley, palette.text_primary());
+    let prims = header_scene::window_selector(
+        boxed(rect),
+        response.hovered(),
+        words,
+        icons::CARET_DOWN,
+        palette.resolved.dark,
+        &measure,
+    );
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     record(ui, HeaderControl::TapeWindow, rect, painted);
     let response = response.on_hover_text(WINDOW_SELECTOR_HINT);
     if response.clicked() {
@@ -580,34 +494,23 @@ fn settings_gear(
 fn bare_key(
     ui: &egui::Ui,
     (rect, id): (egui::Rect, egui::Id),
-    (glyph, open, lit): (&str, bool, Option<egui::Color32>),
+    (glyph, open, lit): (&str, bool, Option<Token>),
     control: HeaderControl,
     painted: &mut PaintedControls,
 ) -> egui::Response {
     let palette = theme::get(ui.ctx());
     let response = ui.interact(rect, id, egui::Sense::click());
     let pressed = open || response.is_pointer_button_down_on();
-    let ink = lit.unwrap_or(if pressed || response.hovered() {
-        palette.flow_key_up_ink()
-    } else {
-        palette.flow_gear_ink()
-    });
-    if pressed {
-        let rounding = egui::Rounding::same(SEGMENT_ROUNDING);
-        ui.painter()
-            .rect_filled(rect, rounding, palette.flow_key_down());
-        let shade = (1.0, palette.flow_key_down_shade());
-        let lip = rect.x_range().shrink(SEGMENT_ROUNDING);
-        ui.painter().hline(lip, rect.top() + 1.5, shade);
-    }
-    for (past, strength) in DOT_GLOW.iter().filter(|_| lit.is_some()) {
-        let radius = SEGMENT_GLYPH_PX / 2.0 + past;
-        ui.painter()
-            .circle_filled(rect.center(), radius, ink.gamma_multiply(*strength));
-    }
-    let font = egui::FontId::new(SEGMENT_GLYPH_PX, palette.body_font(SEGMENT_GLYPH_PX).family);
-    let at = egui::Align2::CENTER_CENTER;
-    ui.painter().text(rect.center(), at, glyph, font, ink);
+    let font_scale = palette.body_font(SEGMENT_GLYPH_PX).size / SEGMENT_GLYPH_PX;
+    let prims = header_scene::bare_key(
+        boxed(rect),
+        glyph,
+        pressed,
+        response.hovered(),
+        lit,
+        font_scale,
+    );
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     record(ui, control, rect, painted);
     response
 }
@@ -658,11 +561,8 @@ fn capsule_slots(
                 sample(ui, slot, salt, (which, scale), painted, intent, model);
             }
             CapsuleItem::SampleOff(_) => {
-                ui.painter().circle_stroke(
-                    slot.center(),
-                    SAMPLE_OFF_DIAMETER_PX / 2.0,
-                    egui::Stroke::new(SAMPLE_OFF_STROKE_PX, palette.off()),
-                );
+                let prim = header_scene::sample_off([slot.center().x, slot.center().y]);
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
             }
         }
         x = slot.right() + SLOT_GAP_PX;
@@ -717,11 +617,8 @@ fn sample(
             ended: response.drag_stopped(),
         });
     }
-    ui.painter().circle_filled(
-        rect.center(),
-        sample_diameter_px(shown) / 2.0,
-        palette.text_primary(),
-    );
+    let prim = header_scene::sample_dot([rect.center().x, rect.center().y], shown);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     record(ui, HeaderControl::Sample(which), rect, painted);
     response.on_hover_text(which.name());
 }
@@ -732,21 +629,15 @@ fn paint_value(ui: &egui::Ui, id: egui::Id, rect: egui::Rect, scale: f32) {
     let painter = ui
         .ctx()
         .layer_painter(egui::LayerId::new(egui::Order::Tooltip, id));
-    let galley = painter.layout_no_wrap(
-        sample_value_text(scale),
-        palette.mono_font(11.0),
-        palette.text_primary(),
+    let measure = FontMeasure(ui.ctx(), &palette);
+    let text = sample_value_text(scale);
+    let prims = header_scene::sample_value(
+        boxed(rect),
+        palette.layout(CAPSULE_HEIGHT_PX),
+        &text,
+        &measure,
     );
-    let at = egui::pos2(
-        rect.center().x - galley.size().x / 2.0,
-        rect.top() + rect.height().max(palette.layout(CAPSULE_HEIGHT_PX)) + VALUE_GAP_PX,
-    );
-    painter.rect_filled(
-        egui::Rect::from_min_size(at, galley.size()).expand(2.0),
-        egui::Rounding::same(2.0),
-        palette.chrome(),
-    );
-    painter.galley(at, galley, palette.text_primary());
+    scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
 }
 
 /// One layer's borderless toggle in `rect`: its shape, lit, or outlined and
@@ -770,15 +661,8 @@ pub fn layer_glyph(
         });
     }
     if response.hovered() {
-        let patch = egui::Rect::from_center_size(
-            rect.center(),
-            egui::Vec2::splat(GLYPH_SLOT_PX.min(rect.height())),
-        );
-        ui.painter().rect_filled(
-            patch,
-            egui::Rounding::same(HOVER_ROUNDING),
-            palette.bare_hover(),
-        );
+        let prim = header_scene::layer_hover(boxed(rect));
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     }
     let corner = rect.center() - egui::Vec2::splat(GLYPH_BOX / 2.0);
     let prims = layer_glyph::prims(glyph.toggle, glyph.ink());
@@ -788,24 +672,6 @@ pub fn layer_glyph(
         let key = shortcuts::binding(glyph.toggle.layer());
         ui.label(with_key(ui.ctx(), glyph.toggle.name(), key));
     });
-}
-
-/// The words' widths, as the segments will paint them: Trail, then Tape.
-fn segment_word_widths(ui: &egui::Ui, state: Option<&FlowHeaderState>) -> [f32; 2] {
-    let palette = theme::get(ui.ctx());
-    [LaneSide::Trail, LaneSide::Tape].map(|side| {
-        let word = state.map_or(side_word(side), |state| SideSegment::of(side, state).word());
-        ui.fonts(|fonts| {
-            fonts
-                .layout_no_wrap(
-                    word.to_owned(),
-                    palette.body_font(SEGMENT_WORD_SIZE),
-                    palette.text_primary(),
-                )
-                .size()
-                .x
-        })
-    })
 }
 
 /// A key `width` wide from `left`, centred on `line`'s height.
@@ -839,18 +705,6 @@ fn side_control(
     }
 }
 
-/// A key's dot and ink: lit, unlit (white ink under the pointer), or the market's
-/// red, the slate surface's warning ink, which reads on the band in both themes.
-fn key_inks(ui: &egui::Ui, ink: SegmentInk, hovered: bool) -> [egui::Color32; 2] {
-    let palette = theme::get(ui.ctx());
-    match ink {
-        SegmentInk::Lit => [palette.flow_key_lit_dot(), palette.flow_key_up_ink()],
-        SegmentInk::Unlit if hovered => [palette.flow_key_unlit_dot(), palette.flow_key_up_ink()],
-        SegmentInk::Unlit => [palette.flow_key_unlit_dot(), palette.flow_key_unlit_ink()],
-        SegmentInk::MarketClosed => [theme::bookmap(ui.ctx()).warn(); 2],
-    }
-}
-
 /// One key on the band: a dot and its word, with no body. A lit dot glows. A
 /// refusing key takes the click and does nothing; its tooltip says why.
 fn side_segment(
@@ -869,27 +723,14 @@ fn side_segment(
         *intent = Some(Intent::Side(segment.side));
     }
     let (hovered, pressed) = (response.hovered(), response.is_pointer_button_down_on());
-    let dim = if pressed { KEY_PRESSED_OPACITY } else { 1.0 };
-    let [dot, ink] = key_inks(ui, segment.ink, hovered).map(|colour| colour.gamma_multiply(dim));
-    let painter = ui.painter();
-    let center = rect.left_center() + egui::vec2(key_dot_inset(words), 0.0);
-    let radius = KEY_DOT_PX / 2.0;
-    if segment.ink == SegmentInk::Lit {
-        let glow = if hovered { DOT_GLOW_HOVERED } else { DOT_GLOW };
-        for (past, strength) in glow {
-            painter.circle_filled(center, radius + past, dot.gamma_multiply(strength));
-        }
-    }
-    painter.circle_filled(center, radius, dot);
-    if words {
-        painter.text(
-            center + egui::vec2(radius + SEGMENT_WORD_GAP_PX, 0.0),
-            egui::Align2::LEFT_CENTER,
-            segment.word(),
-            palette.body_font(SEGMENT_WORD_SIZE),
-            ink,
-        );
-    }
+    let dim = if pressed {
+        header_scene::KEY_PRESSED_OPACITY
+    } else {
+        1.0
+    };
+    let warn_ink = premultiplied(theme::bookmap(ui.ctx()).warn().gamma_multiply(dim)).into();
+    let prims = header_scene::side_segment(boxed(rect), segment, words, hovered, pressed, warn_ink);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     record(ui, HeaderControl::Side(segment.side), rect, painted);
     response.on_hover_ui(|ui| side_tip(ui, segment));
 }
@@ -933,53 +774,6 @@ fn with_key(ctx: &egui::Context, name: &str, key: Option<egui::KeyboardShortcut>
     )
 }
 
-/// The mark as the band writes it: bright monospace, spaced out.
-fn mark_text(palette: &crate::theme::Palette, mark: &str) -> egui::text::LayoutJob {
-    let mut text = egui::text::LayoutJob::default();
-    text.append(
-        mark,
-        0.0,
-        egui::TextFormat {
-            font_id: palette.mono_font(MARK_SIZE),
-            color: palette.flow_ink(),
-            extra_letter_spacing: MARK_LETTER_SPACING * palette.mono_font(MARK_SIZE).size
-                / MARK_SIZE,
-            ..Default::default()
-        },
-    );
-    text
-}
-
-/// A control's words in full ink with a faint caret, as it lays them out.
-fn caret_text(palette: &crate::theme::Palette, words: &str) -> egui::text::LayoutJob {
-    let mut text = egui::text::LayoutJob::default();
-    text.append(
-        words,
-        0.0,
-        egui::TextFormat::simple(palette.body_font(BARS_SIZE), palette.text_primary()),
-    );
-    text.append(
-        icons::CARET_DOWN,
-        3.0,
-        egui::TextFormat::simple(
-            palette.body_font(CARET_SIZE),
-            if palette.resolved.dark {
-                palette.text_faint().gamma_multiply(0.6)
-            } else {
-                palette.text_support()
-            },
-        ),
-    );
-    text
-}
-
-/// How wide the bars control will be, before it is laid out.
-fn bars_width(ui: &egui::Ui, header: &PaneHeader) -> f32 {
-    let palette = theme::get(ui.ctx());
-    let galley = ui.fonts(|fonts| fonts.layout_job(caret_text(&palette, &header.bars_text)));
-    galley.size().x + 2.0 * ui.spacing().button_padding.x
-}
-
 /// The bars as words with a faint caret; a click opens this pane's bars menu.
 pub fn bars_control(
     ui: &mut egui::Ui,
@@ -990,24 +784,27 @@ pub fn bars_control(
     rebuilding: bool,
 ) {
     let palette = theme::get(ui.ctx());
-    let galley = ui.fonts(|fonts| fonts.layout_job(caret_text(&palette, &header.bars_text)));
+    let measure = FontMeasure(ui.ctx(), &palette);
+    let dark = palette.resolved.dark;
+    let [w, h] = header_scene::caret_size(&header.bars_text, icons::CARET_DOWN, dark, &measure);
     let padding = ui.spacing().button_padding;
     let (rect, control) = ui.allocate_exact_size(
-        galley.size() + egui::vec2(2.0 * padding.x, 2.0 * padding.y),
+        egui::vec2(w + 2.0 * padding.x, h + 2.0 * padding.y),
         egui::Sense::click(),
     );
-    if control.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            egui::Rounding::same(HOVER_ROUNDING),
-            palette.bare_hover(),
-        );
-    }
-    let at = rect.min + padding;
+    let prims = header_scene::bars_control(
+        boxed(rect),
+        [padding.x, padding.y],
+        control.hovered(),
+        rebuilding,
+        &header.bars_text,
+        icons::CARET_DOWN,
+        dark,
+    );
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     if rebuilding {
         // The one place a recut spins: the control the hand just changed, its
         // words dimmed under the spin.
-        ui.painter().galley(at, galley, palette.text_faint());
         ui.put(
             egui::Rect::from_center_size(
                 egui::pos2(rect.right() - REBUILD_SPINNER_PX / 2.0, rect.center().y),
@@ -1017,13 +814,6 @@ pub fn bars_control(
                 .size(REBUILD_SPINNER_PX)
                 .color(palette.loading_meta()),
         );
-    } else {
-        ui.painter().galley(
-            at + egui::vec2(crate::theme::BOLD_STRIKE_PX, 0.0),
-            galley.clone(),
-            palette.text_primary(),
-        );
-        ui.painter().galley(at, galley, palette.text_primary());
     }
     let control = control.on_hover_text("Change this chart's bars");
     let popup = menu_id(salt);

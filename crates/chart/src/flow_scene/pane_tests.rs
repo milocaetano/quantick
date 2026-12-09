@@ -53,6 +53,7 @@ fn kind(prim: &ScenePrim) -> &'static str {
         ScenePrim::OutlinedRect(..) => "outlined rect",
         ScenePrim::OutlinedCircle(..) => "outlined circle",
         ScenePrim::FixedText(_) => "fixed text",
+        ScenePrim::RotatedText(..) => "rotated text",
     }
 }
 

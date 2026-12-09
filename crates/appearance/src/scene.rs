@@ -70,13 +70,37 @@ pub struct TextRun {
     pub size: f32,
 }
 
-/// One run of [`Spans`]: its text, ink and the theme's font at `size`.
+/// One run of [`Spans`]: its text, ink, the theme's font at `size`, and
+/// optional inline formatting (leading space, letter spacing in reference
+/// points, and synthetic italics).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Span {
     pub text: String,
     pub ink: Ink,
     pub font: FontRole,
     pub size: f32,
+    /// Horizontal space inserted before this run, in points.
+    pub leading_space: f32,
+    /// Extra letter spacing in reference points, scaled with the font.
+    pub letter_spacing: f32,
+    /// Synthetic slant applied by the text renderer.
+    pub italics: bool,
+}
+
+impl Span {
+    /// A plain span with no extra spacing or slant.
+    #[must_use]
+    pub fn plain(text: impl Into<String>, ink: Ink, font: FontRole, size: f32) -> Self {
+        Self {
+            text: text.into(),
+            ink,
+            font,
+            size,
+            leading_space: 0.0,
+            letter_spacing: 0.0,
+            italics: false,
+        }
+    }
 }
 
 /// Runs set one after another as one unwrapped line, its top-left at `at`:
@@ -213,6 +237,9 @@ pub enum ScenePrim {
     OutlinedCircle([f32; 2], f32, Ink, Stroke),
     /// Text in a face the builder fixed.
     FixedText(FixedRun),
+    /// Unwrapped text in a fixed face, rotated clockwise by `angle` radians
+    /// around its anchored corner.
+    RotatedText(FixedRun, f32),
 }
 
 /// Every text item, in paint order, a [`Spans`] run by run: what a read of
@@ -220,7 +247,7 @@ pub enum ScenePrim {
 pub fn texts(prims: &[ScenePrim]) -> impl Iterator<Item = &str> {
     prims.iter().flat_map(|prim| match prim {
         ScenePrim::Text(run) | ScenePrim::FittedText(run, _) => vec![run.text.as_str()],
-        ScenePrim::FixedText(run) => vec![run.text.as_str()],
+        ScenePrim::FixedText(run) | ScenePrim::RotatedText(run, _) => vec![run.text.as_str()],
         ScenePrim::Spans(spans) => spans.runs.iter().map(|run| run.text.as_str()).collect(),
         _ => Vec::new(),
     })
@@ -232,4 +259,18 @@ pub trait TextMeasure {
     /// `text`'s unwrapped `[width, height]` in the theme's `font` at `size`
     /// reference points.
     fn measure(&self, text: &str, font: FontRole, size: f32) -> [f32; 2];
+
+    /// Unwrapped `[width, height]` of a [`Spans`] line.
+    fn measure_spans(&self, runs: &[Span], _centred: bool) -> [f32; 2] {
+        let mut width = 0.0_f32;
+        let mut height = 0.0_f32;
+        for run in runs {
+            let [w, h] = self.measure(&run.text, run.font, run.size);
+            let chars = run.text.chars().count();
+            let spacing = run.letter_spacing * chars.saturating_sub(1) as f32;
+            width += run.leading_space + w + spacing;
+            height = height.max(h);
+        }
+        [width, height]
+    }
 }

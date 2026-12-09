@@ -3,18 +3,19 @@
 //! `quantick_workspace::canvas::menu`'s and `quantick_control_handlers::canvas`'s;
 //! a press is only recorded here, for the window to carry out.
 
-use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Sense, vec2};
+use eframe::egui::{self, Align2, Color32, Rect, Sense, vec2};
 use egui_phosphor::regular as icons;
 use quantick_control_handlers::canvas::item_capability;
 use quantick_workspace::canvas::{CanvasState, Edge, PANE_MENU_BUTTON_PX, PaneMenuItem as Item};
 use quantick_workspace::canvas::{PaneSlot, pane_menu};
 
+use crate::scene_painter::{self, FontMeasure, boxed, premultiplied};
 use crate::theme;
 #[cfg(test)]
 mod drag_tests;
 use crate::toolbar::DrawnControl;
 use quantick_ui_model::{
-    UpdateSession,
+    UpdateSession, pane_menu_scene,
     remove_chart::{Intent, Model},
 };
 
@@ -22,8 +23,6 @@ use quantick_ui_model::{
 const MENU_PX: f32 = 190.0;
 const ROW_PX: f32 = 26.0;
 const RULE_PX: f32 = 9.0;
-/// How far below its restore a folded chart's name starts.
-const NAME_GAP_PX: f32 = 40.0;
 /// How far in from its door's right end a ⋯ sits.
 const DOOR_INSET_PX: f32 = 4.0;
 
@@ -129,12 +128,6 @@ impl PaneMenus {
     }
 }
 
-/// `text` centred on `at`, `size` points high, in `ink`.
-fn glyph(painter: &Painter, at: Pos2, (text, size): (&str, f32), ink: Color32) {
-    let font = egui::FontId::proportional(size);
-    painter.text(at, Align2::CENTER_CENTER, text, font, ink);
-}
-
 /// The ⋯ at `strip`'s right end, in `ink`, and its menu while open. It is
 /// the chart's grip too: dragging it lifts the chart to float and move.
 pub(crate) fn button(
@@ -156,10 +149,13 @@ pub(crate) fn button(
     }
     menus.lift = menus.lift.or(response.dragged().then_some(slot));
     let open = session.state().menu_open() == Some(slot);
-    if response.hovered() || open {
-        ui.painter().rect_filled(rect, 4.0, palette.hover_fill());
-    }
-    glyph(ui.painter(), rect.center(), (icons::DOTS_THREE, 15.0), ink);
+    let prims = pane_menu_scene::menu_button(
+        boxed(rect),
+        response.hovered() || open,
+        icons::DOTS_THREE,
+        premultiplied(ink).into(),
+    );
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     let response = response.on_hover_text("Chart options · drag to move");
     menus.publish(format!("pane_menu.{slot}"), "Chart options", rect, None);
     if open {
@@ -177,7 +173,7 @@ fn hang(
     response: &egui::Response,
     session: &mut UpdateSession<'_, Model>,
 ) {
-    let rule = theme::get(ctx).border();
+    let palette = theme::get(ctx);
     let shown = egui::Area::new(egui::Id::new(("pane_menu_rows", slot)))
         .order(egui::Order::Foreground)
         .fixed_pos(door.right_bottom() + vec2(0.0, 4.0))
@@ -193,7 +189,8 @@ fn hang(
                         if item == Item::Remove {
                             let size = vec2(MENU_PX, RULE_PX);
                             let (at, _) = ui.allocate_exact_size(size, Sense::hover());
-                            ui.painter().hline(at.x_range(), at.center().y, (0.5, rule));
+                            let prim = pane_menu_scene::separator(boxed(at));
+                            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
                         }
                         row(ui, item, (slot, menus), session);
                     }
@@ -217,13 +214,6 @@ fn row(
     let palette = theme::get(ui.ctx());
     let size = vec2(MENU_PX, ROW_PX);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    if response.hovered() {
-        ui.painter().rect_filled(rect, 4.0, palette.hover_fill());
-    }
-    let (icon_ink, ink) = match item {
-        Item::Remove => (danger_ink(ui), danger_ink(ui)),
-        _ => (palette.text_muted(), palette.text_primary()),
-    };
     let icon = match item {
         Item::Minimize => icons::MINUS,
         Item::Maximize => icons::CORNERS_OUT,
@@ -237,12 +227,15 @@ fn row(
         Item::ReturnToCanvas => icons::ARROW_SQUARE_IN,
         Item::Remove => icons::X,
     };
-    let painter = ui.painter();
-    let at = rect.left_center() + vec2(18.0, 0.0);
-    glyph(painter, at, (icon, 13.0), icon_ink);
-    let font = egui::FontId::proportional(13.0);
-    let words = rect.left_center() + vec2(34.0, 0.0);
-    painter.text(words, Align2::LEFT_CENTER, item.label(), font, ink);
+    let prims = pane_menu_scene::menu_row(
+        boxed(rect),
+        response.hovered(),
+        icon,
+        item.label(),
+        item == Item::Remove,
+        ui.visuals().dark_mode,
+    );
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     let id = format!("pane_menu.{slot}.{}", item.id());
     menus.publish(id, item.label(), rect, Some(item_capability(item)));
     if response.clicked() {
@@ -253,11 +246,7 @@ fn row(
 /// The red a destructive word and a doomed chart's outline wear.
 pub(crate) fn danger_ink(ui: &egui::Ui) -> Color32 {
     let palette = theme::get(ui.ctx());
-    if ui.visuals().dark_mode {
-        palette.sell()
-    } else {
-        palette.widget_error()
-    }
+    *palette.get(pane_menu_scene::danger_token(ui.visuals().dark_mode))
 }
 
 /// A minimized chart's strip: the whole of it restores, its » on top, and
@@ -273,39 +262,26 @@ pub(crate) fn strip(
 ) -> Rect {
     let palette = theme::get(ui.ctx());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, palette.chrome());
-    let (tall, edge) = (rect.height() >= rect.width(), (1.0, palette.border()));
-    if tall {
-        painter.vline(rect.right() - 0.5, rect.y_range(), edge);
-    } else {
-        painter.hline(rect.x_range(), rect.bottom() - 0.5, edge);
-    }
     let side = rect.width().min(rect.height());
-    let restore = Rect::from_min_size(rect.min, vec2(side, side));
     let id = ui.id().with(("pane_strip", slot));
     let response = ui.interact(rect, id, Sense::click());
-    if response.hovered() {
-        painter.rect_filled(restore.shrink(2.0), 4.0, palette.hover_fill());
-    }
-    let (ink, icon) = (palette.text_primary(), (icons::CARET_DOUBLE_RIGHT, 13.0));
-    glyph(&painter, restore.center(), icon, ink);
+    let font_scale =
+        palette.body_font(pane_menu_scene::STRIP_NAME_PX).size / pane_menu_scene::STRIP_NAME_PX;
+    let measure = FontMeasure(ui.ctx(), &palette);
+    let prims = pane_menu_scene::minimized_strip(
+        boxed(rect),
+        response.hovered(),
+        icons::CARET_DOUBLE_RIGHT,
+        name,
+        font_scale,
+        &measure,
+    );
+    scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
     if response.on_hover_text("Restore").clicked() {
         session.update(Intent::Pick(slot, Item::Restore));
     }
     let restores = Some(item_capability(Item::Restore));
     menus.publish(format!("pane_menu.{slot}.strip"), "Restore", rect, restores);
-    let (font, muted) = (egui::FontId::proportional(12.0), palette.text_muted());
-    let galley = painter.layout_no_wrap(name.to_owned(), font, muted);
-    let (w, h) = (galley.size().x, galley.size().y);
-    let shape = if tall {
-        let at = egui::pos2(rect.center().x - h / 2.0, rect.top() + NAME_GAP_PX + w);
-        let upwards = -std::f32::consts::FRAC_PI_2;
-        egui::epaint::TextShape::new(at, galley, muted).with_angle(upwards)
-    } else {
-        let at = egui::pos2(rect.left() + NAME_GAP_PX, rect.center().y - h / 2.0);
-        egui::epaint::TextShape::new(at, galley, muted)
-    };
-    painter.add(shape);
     // The ⋯ fills the far square: its door reaches past it by the inset.
     let far = rect.max + vec2(DOOR_INSET_PX, 0.0);
     Rect::from_min_max(rect.max - vec2(side, side), far)
