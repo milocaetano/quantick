@@ -3193,11 +3193,14 @@ dependencies = [
 name = "quantick-feed-plugin"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.3.4",
  "quantick-engine",
  "quantick-orderbook",
  "quantick-sources",
+ "rust_decimal",
  "serde",
  "serde_json",
+ "subtle",
  "tokio",
  "tracing",
 ]

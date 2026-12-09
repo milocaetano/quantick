@@ -1,0 +1,725 @@
+//! Integration tests for `quantick-feed-plugin` using an in-process fake
+//! plugin speaking NDJSON over loopback TCP (no real subprocesses).
+
+use std::time::Duration;
+
+use quantick_engine::Side;
+use quantick_feed_plugin::{
+    HostToPluginMsg, MAX_LINE_BYTES, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
+    PluginCandleWire, PluginCapabilitiesWire, PluginDataMode, PluginHostPlaceholder, PluginNotice,
+    PluginNoticeLevel, PluginSessionHub, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
+    SubscriberCommand, connect_accepted_stream, encode_host_line, generate_secret_hex,
+    parse_plugin_line,
+};
+use quantick_orderbook::{DepthEvent, DepthStatus, OrderBook};
+use quantick_sources::feed_event::FeedEvent;
+use quantick_sources::ohlcv::OhlcvSlice;
+use rust_decimal::Decimal;
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::timeout;
+
+struct FakePluginPeer {
+    reader: BufReader<OwnedReadHalf>,
+    writer: OwnedWriteHalf,
+}
+
+impl FakePluginPeer {
+    async fn connect(port: u16) -> Self {
+        let stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connect fake plugin");
+        let _ = stream.set_nodelay(true);
+        let (r, w) = stream.into_split();
+        Self {
+            reader: BufReader::new(r),
+            writer: w,
+        }
+    }
+
+    async fn send(&mut self, msg: &PluginToHostMsg) {
+        let mut line = serde_json::to_string(msg).expect("encode plugin msg");
+        line.push('\n');
+        self.writer
+            .write_all(line.as_bytes())
+            .await
+            .expect("write plugin msg");
+        self.writer.flush().await.expect("flush plugin msg");
+    }
+
+    async fn recv(&mut self) -> HostToPluginMsg {
+        let mut line = String::new();
+        let n = timeout(Duration::from_secs(3), self.reader.read_line(&mut line))
+            .await
+            .expect("timed out waiting for host msg")
+            .expect("read host msg");
+        assert!(n > 0, "unexpected EOF from host");
+        serde_json::from_str(line.trim()).expect("parse host msg")
+    }
+
+    async fn assert_no_msg_within(&mut self, wait: Duration) {
+        let mut line = String::new();
+        let res = timeout(wait, self.reader.read_line(&mut line)).await;
+        assert!(
+            res.is_err(),
+            "expected no message from host, but got: {line:?}"
+        );
+    }
+}
+
+async fn start_authenticated_hub(
+    plugin_id: &str,
+    caps: PluginCapabilitiesWire,
+) -> (PluginSessionHub, FakePluginPeer) {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind loopback");
+    let port = listener.local_addr().expect("local addr").port();
+    let secret = generate_secret_hex().expect("generate secret");
+
+    let plugin_id_owned = plugin_id.to_string();
+    let secret_clone = secret.clone();
+    let peer_task = tokio::spawn(async move {
+        let mut peer = FakePluginPeer::connect(port).await;
+        peer.send(&PluginToHostMsg::Hello {
+            protocol: PLUGIN_PROTOCOL_VERSION_V1,
+            plugin_id: plugin_id_owned,
+            version: "0.1.0".to_string(),
+            secret: secret_clone,
+            data_mode: PluginDataMode::Realtime,
+            capabilities: caps,
+        })
+        .await;
+        peer
+    });
+
+    let (stream, _) = listener.accept().await.expect("accept plugin");
+    let (hello, transport) =
+        connect_accepted_stream(stream, plugin_id, &secret, Duration::from_secs(3))
+            .await
+            .expect("handshake succeeds");
+    let peer = peer_task.await.expect("peer task");
+    let hub = PluginSessionHub::from_transport(hello, transport, None);
+    (hub, peer)
+}
+
+#[test]
+fn framing_helpers_and_placeholder_work() {
+    let ping_line = encode_host_line(&HostToPluginMsg::Ping { seq: 7 }).expect("encode ping");
+    assert_eq!(ping_line, r#"{"type":"ping","seq":7}"#);
+
+    let pong = parse_plugin_line("{\"type\":\"pong\",\"seq\":7}\n").expect("parse pong");
+    assert_eq!(pong, PluginToHostMsg::Pong { seq: 7 });
+
+    let placeholder = PluginHostPlaceholder::new("WINFUT");
+    assert_eq!(placeholder.symbol(), "WINFUT");
+    let (headline, next_step) = placeholder.attention_message();
+    assert!(headline.contains("WINFUT"));
+    assert!(!next_step.is_empty());
+}
+
+#[tokio::test]
+async fn handshake_rejects_wrong_secret_and_wrong_protocol() {
+    let cases = [
+        (
+            "wrong secret",
+            PLUGIN_PROTOCOL_VERSION_V1,
+            "cedro-crystal",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "secret verification",
+        ),
+        (
+            "wrong protocol",
+            99,
+            "cedro-crystal",
+            "valid-secret",
+            "unsupported protocol",
+        ),
+        (
+            "wrong plugin id",
+            PLUGIN_PROTOCOL_VERSION_V1,
+            "impostor-plugin",
+            "valid-secret",
+            "plugin id mismatch",
+        ),
+    ];
+
+    for (label, protocol, sent_id, sent_secret, expected_err) in cases {
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind loopback");
+        let port = listener.local_addr().expect("local addr").port();
+
+        let sent_id = sent_id.to_string();
+        let sent_secret = sent_secret.to_string();
+        let peer_task = tokio::spawn(async move {
+            let mut peer = FakePluginPeer::connect(port).await;
+            peer.send(&PluginToHostMsg::Hello {
+                protocol,
+                plugin_id: sent_id,
+                version: "0.1.0".to_string(),
+                secret: sent_secret,
+                data_mode: PluginDataMode::Realtime,
+                capabilities: PluginCapabilitiesWire::default(),
+            })
+            .await;
+        });
+
+        let (stream, _) = listener.accept().await.expect("accept");
+        let err = connect_accepted_stream(
+            stream,
+            "cedro-crystal",
+            "valid-secret",
+            Duration::from_secs(3),
+        )
+        .await
+        .expect_err(&format!("case '{label}' must fail handshake"));
+        assert!(
+            err.contains(expected_err),
+            "case '{label}': expected error containing '{expected_err}', got '{err}'"
+        );
+        let _ = peer_task.await;
+    }
+}
+
+#[tokio::test]
+async fn two_subscribers_on_same_symbol_deduplicate_subscribe_and_both_receive_trades() {
+    let (hub, mut peer) = start_authenticated_hub(
+        "cedro-crystal",
+        PluginCapabilitiesWire {
+            traded_volume: true,
+            ..PluginCapabilitiesWire::default()
+        },
+    )
+    .await;
+
+    let mut sub1 = hub.subscribe("WINFUT", Some(500)).expect("sub 1");
+    assert_eq!(
+        peer.recv().await,
+        HostToPluginMsg::SubscribeTape {
+            symbol: "WINFUT".to_string(),
+            backfill_count: Some(500),
+        }
+    );
+
+    let mut sub2 = hub.subscribe("WINFUT", Some(500)).expect("sub 2");
+    peer.assert_no_msg_within(Duration::from_millis(80)).await;
+
+    peer.send(&PluginToHostMsg::Trade {
+        symbol: "WINFUT".to_string(),
+        trade: PluginTradeWire {
+            timestamp_ms: 1_700_000_001_000,
+            price: Decimal::new(131_500, 0),
+            quantity: Decimal::new(10, 0),
+            side: PluginTradeSide::Buy,
+            trade_id: Some("tr-1".to_string()),
+            deal_count: None,
+        },
+    })
+    .await;
+
+    for (idx, rx) in [(1, &mut sub1.events), (2, &mut sub2.events)] {
+        let ev = timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .expect("recv trade")
+            .expect("channel open");
+        match ev {
+            FeedEvent::Live(trade) => {
+                assert_eq!(trade.price, Decimal::new(131_500, 0), "sub {idx}");
+                assert_eq!(trade.quantity, Decimal::new(10, 0), "sub {idx}");
+                assert_eq!(trade.side, Side::Buy, "sub {idx}");
+            }
+            _ => panic!("sub {idx}: expected FeedEvent::Live"),
+        }
+    }
+
+    // Dropping the first subscriber must NOT unsubscribe the symbol yet.
+    drop(sub1);
+    peer.assert_no_msg_within(Duration::from_millis(80)).await;
+
+    // Dropping the last subscriber sends UnsubscribeTape followed by Shutdown.
+    drop(sub2);
+    assert_eq!(
+        peer.recv().await,
+        HostToPluginMsg::UnsubscribeTape {
+            symbol: "WINFUT".to_string(),
+        }
+    );
+    assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
+}
+
+#[tokio::test]
+async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
+    let (hub, mut peer) = start_authenticated_hub(
+        "cedro-crystal",
+        PluginCapabilitiesWire {
+            book_capture: true,
+            ..PluginCapabilitiesWire::default()
+        },
+    )
+    .await;
+
+    let mut sub = hub.subscribe("WINFUT", None).expect("subscribe");
+    let _ = peer.recv().await; // SubscribeTape
+
+    sub.commands
+        .send(SubscriberCommand::SetBookCapture {
+            enabled: true,
+            initial_generation: 3,
+        })
+        .await
+        .expect("enable book");
+
+    assert_eq!(
+        peer.recv().await,
+        HostToPluginMsg::SubscribeBook {
+            symbol: "WINFUT".to_string(),
+            depth: None,
+        }
+    );
+
+    // First status is Connecting.
+    let connecting = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("connecting status")
+        .expect("open");
+    assert_eq!(
+        connecting,
+        DepthEvent::Status {
+            symbol: "WINFUT".to_string(),
+            generation: 3,
+            status: DepthStatus::Connecting,
+        }
+    );
+
+    peer.send(&PluginToHostMsg::BookSnapshot {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_700_000_002_000,
+        sequence: Some(10),
+        bids: vec![PluginBookLevelWire {
+            price: Decimal::new(131_495, 0),
+            quantity: Decimal::new(25, 0),
+        }],
+        asks: vec![PluginBookLevelWire {
+            price: Decimal::new(131_500, 0),
+            quantity: Decimal::new(30, 0),
+        }],
+    })
+    .await;
+
+    let snap = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("snapshot")
+        .expect("open");
+    match snap {
+        DepthEvent::Snapshot {
+            symbol,
+            generation,
+            snapshot,
+            ..
+        } => {
+            assert_eq!(symbol, "WINFUT");
+            assert_eq!(generation, 3);
+            assert_eq!(snapshot.last_update_id(), 10);
+            assert_eq!(snapshot.bids().len(), 1);
+            assert_eq!(snapshot.asks().len(), 1);
+        }
+        other => panic!("expected DepthEvent::Snapshot, got {other:?}"),
+    }
+
+    let synced = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("synced")
+        .expect("open");
+    assert_eq!(
+        synced,
+        DepthEvent::Status {
+            symbol: "WINFUT".to_string(),
+            generation: 3,
+            status: DepthStatus::Synchronized {
+                last_update_id: 10,
+                bid_levels: 1,
+                ask_levels: 1,
+            },
+        }
+    );
+
+    peer.send(&PluginToHostMsg::BookDelta {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_700_000_002_100,
+        sequence: Some(11),
+        bids: vec![PluginBookLevelWire {
+            price: Decimal::new(131_495, 0),
+            quantity: Decimal::new(40, 0),
+        }],
+        asks: Vec::new(),
+    })
+    .await;
+
+    let update = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("delta")
+        .expect("open");
+    match update {
+        DepthEvent::Update {
+            symbol,
+            generation,
+            delta,
+            ..
+        } => {
+            assert_eq!(symbol, "WINFUT");
+            assert_eq!(generation, 3);
+            assert_eq!(delta.final_update_id(), 11);
+            assert_eq!(delta.previous_update_id(), Some(10));
+            assert_eq!(delta.bids()[0].quantity(), Decimal::new(40, 0));
+        }
+        other => panic!("expected DepthEvent::Update, got {other:?}"),
+    }
+
+    drop(sub);
+    assert_eq!(
+        peer.recv().await,
+        HostToPluginMsg::UnsubscribeBook {
+            symbol: "WINFUT".to_string(),
+        }
+    );
+    assert_eq!(
+        peer.recv().await,
+        HostToPluginMsg::UnsubscribeTape {
+            symbol: "WINFUT".to_string(),
+        }
+    );
+    assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
+}
+
+#[tokio::test]
+async fn fetch_ohlcv_routes_only_to_requesting_subscriber_and_broadcasts_attention_notice() {
+    let (hub, mut peer) = start_authenticated_hub(
+        "cedro-crystal",
+        PluginCapabilitiesWire {
+            ohlcv_history: true,
+            ..PluginCapabilitiesWire::default()
+        },
+    )
+    .await;
+
+    let mut sub1 = hub.subscribe("WINFUT", None).expect("sub 1");
+    let _ = peer.recv().await; // SubscribeTape
+    let mut sub2 = hub.subscribe("WINFUT", None).expect("sub 2");
+
+    sub1.commands
+        .send(SubscriberCommand::FetchOhlcv {
+            interval_ms: 60_000,
+            span_ms: 3_600_000,
+            before_ms: None,
+        })
+        .await
+        .expect("fetch ohlcv");
+
+    let req_id = match peer.recv().await {
+        HostToPluginMsg::FetchOhlcv {
+            request_id,
+            symbol,
+            interval_ms,
+            span_ms,
+            before_ms,
+        } => {
+            assert_eq!(symbol, "WINFUT");
+            assert_eq!(interval_ms, 60_000);
+            assert_eq!(span_ms, 3_600_000);
+            assert_eq!(before_ms, None);
+            request_id
+        }
+        other => panic!("expected FetchOhlcv, got {other:?}"),
+    };
+
+    peer.send(&PluginToHostMsg::OhlcvHistory {
+        request_id: req_id,
+        symbol: "WINFUT".to_string(),
+        interval_ms: 60_000,
+        candles: vec![PluginCandleWire {
+            open_time_ms: 1_700_000_000_000,
+            close_time_ms: 1_700_000_059_999,
+            open: Decimal::new(131_000, 0),
+            high: Decimal::new(131_200, 0),
+            low: Decimal::new(130_950, 0),
+            close: Decimal::new(131_150, 0),
+            volume: Decimal::new(100, 0),
+            buy_volume: None,
+            sell_volume: None,
+            trade_count: Some(42),
+        }],
+        is_last: true,
+    })
+    .await;
+
+    let ev = timeout(Duration::from_secs(2), sub1.events.recv())
+        .await
+        .expect("ohlcv recv")
+        .expect("open");
+    match ev {
+        FeedEvent::OhlcvHistory {
+            interval_ms,
+            bars,
+            slice,
+        } => {
+            assert_eq!(interval_ms, 60_000);
+            assert_eq!(slice, OhlcvSlice::Last { complete: true });
+            assert_eq!(bars.len(), 1);
+            assert_eq!(bars[0].volume(), Decimal::new(100, 0));
+            assert_eq!(bars[0].delta(), Decimal::ZERO);
+            assert_eq!(bars[0].trade_count, 42);
+        }
+        _ => panic!("expected FeedEvent::OhlcvHistory"),
+    }
+
+    // Subscriber 2 must NOT receive subscriber 1's OHLCV response.
+    assert!(
+        timeout(Duration::from_millis(80), sub2.events.recv())
+            .await
+            .is_err(),
+        "sub2 should not receive sub1's OhlcvHistory"
+    );
+
+    // Broadcast an Attention notice (e.g. Cedro E:6 duplicate login).
+    peer.send(&PluginToHostMsg::Notice {
+        level: PluginNoticeLevel::Attention,
+        symbol: None,
+        headline: Some("Cedro E:6 duplicate login detected".to_string()),
+        next_step: Some("Close the other Cedro session and reconnect.".to_string()),
+        unlisted: None,
+    })
+    .await;
+
+    for (idx, rx) in [(1, &mut sub1.notices), (2, &mut sub2.notices)] {
+        let notice = timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .expect("notice recv")
+            .expect("open");
+        assert_eq!(
+            notice,
+            PluginNotice::Attention {
+                headline: "Cedro E:6 duplicate login detected".to_string(),
+                next_step: "Close the other Cedro session and reconnect.".to_string(),
+                unlisted: None,
+            },
+            "sub {idx} should receive broadcast Attention notice"
+        );
+    }
+
+    drop(sub1);
+    drop(sub2);
+    assert_eq!(
+        peer.recv().await,
+        HostToPluginMsg::UnsubscribeTape {
+            symbol: "WINFUT".to_string(),
+        }
+    );
+    assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
+}
+
+#[tokio::test]
+async fn oversized_frame_without_newline_is_rejected_without_unbounded_allocation() {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind loopback");
+    let port = listener.local_addr().expect("local addr").port();
+
+    let peer_task = tokio::spawn(async move {
+        let mut stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connect");
+        let chunk = vec![b'a'; 64 * 1024];
+        let mut remaining = MAX_LINE_BYTES + 1024;
+        while remaining > 0 {
+            let n = remaining.min(chunk.len());
+            if stream.write_all(&chunk[..n]).await.is_err() {
+                break;
+            }
+            remaining -= n;
+        }
+        let _ = stream.flush().await;
+    });
+
+    let (stream, _) = listener.accept().await.expect("accept");
+    let err = connect_accepted_stream(stream, "cedro-crystal", "secret", Duration::from_secs(3))
+        .await
+        .expect_err("oversized newline-less frame must be rejected");
+    assert!(
+        err.contains("byte limit"),
+        "expected byte limit error, got: {err}"
+    );
+    let _ = peer_task.await;
+}
+
+#[tokio::test]
+async fn second_book_subscriber_receives_replayed_snapshot_and_applies_subsequent_deltas() {
+    let (hub, mut peer) = start_authenticated_hub(
+        "cedro-crystal",
+        PluginCapabilitiesWire {
+            book_capture: true,
+            ..PluginCapabilitiesWire::default()
+        },
+    )
+    .await;
+
+    let mut sub1 = hub.subscribe("WINFUT", None).expect("sub 1");
+    let _ = peer.recv().await; // SubscribeTape
+    let mut sub2 = hub.subscribe("WINFUT", None).expect("sub 2");
+
+    sub1.commands
+        .send(SubscriberCommand::SetBookCapture {
+            enabled: true,
+            initial_generation: 1,
+        })
+        .await
+        .expect("sub1 enable book");
+    assert_eq!(
+        peer.recv().await,
+        HostToPluginMsg::SubscribeBook {
+            symbol: "WINFUT".to_string(),
+            depth: None,
+        }
+    );
+
+    peer.send(&PluginToHostMsg::BookSnapshot {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_700_000_002_000,
+        sequence: Some(10),
+        bids: vec![PluginBookLevelWire {
+            price: Decimal::new(131_495, 0),
+            quantity: Decimal::new(25, 0),
+        }],
+        asks: vec![PluginBookLevelWire {
+            price: Decimal::new(131_500, 0),
+            quantity: Decimal::new(30, 0),
+        }],
+    })
+    .await;
+
+    peer.send(&PluginToHostMsg::BookDelta {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_700_000_002_100,
+        sequence: Some(11),
+        bids: vec![PluginBookLevelWire {
+            price: Decimal::new(131_495, 0),
+            quantity: Decimal::new(40, 0),
+        }],
+        asks: Vec::new(),
+    })
+    .await;
+
+    // Drain sub1 up to the delta so the hub has processed seq 11.
+    for _ in 0..4 {
+        let _ = timeout(Duration::from_secs(2), sub1.book_events.recv())
+            .await
+            .expect("sub1 book event")
+            .expect("open");
+    }
+
+    // Now sub2 enables book capture on the already-active symbol.
+    sub2.commands
+        .send(SubscriberCommand::SetBookCapture {
+            enabled: true,
+            initial_generation: 7,
+        })
+        .await
+        .expect("sub2 enable book");
+    peer.assert_no_msg_within(Duration::from_millis(80)).await;
+
+    let mut book2 = OrderBook::new();
+
+    let connecting = timeout(Duration::from_secs(2), sub2.book_events.recv())
+        .await
+        .expect("connecting")
+        .expect("open");
+    assert_eq!(
+        connecting,
+        DepthEvent::Status {
+            symbol: "WINFUT".to_string(),
+            generation: 7,
+            status: DepthStatus::Connecting,
+        }
+    );
+
+    let replayed = timeout(Duration::from_secs(2), sub2.book_events.recv())
+        .await
+        .expect("replayed snapshot")
+        .expect("open");
+    match replayed {
+        DepthEvent::Snapshot {
+            generation,
+            snapshot,
+            ..
+        } => {
+            assert_eq!(generation, 7);
+            assert_eq!(snapshot.last_update_id(), 11);
+            assert_eq!(snapshot.bids()[0].quantity(), Decimal::new(40, 0));
+            book2
+                .install_snapshot(snapshot)
+                .expect("replayed snapshot initializes OrderBook");
+        }
+        other => panic!("expected replayed DepthEvent::Snapshot, got {other:?}"),
+    }
+
+    let synced = timeout(Duration::from_secs(2), sub2.book_events.recv())
+        .await
+        .expect("synced")
+        .expect("open");
+    assert_eq!(
+        synced,
+        DepthEvent::Status {
+            symbol: "WINFUT".to_string(),
+            generation: 7,
+            status: DepthStatus::Synchronized {
+                last_update_id: 11,
+                bid_levels: 1,
+                ask_levels: 1,
+            },
+        }
+    );
+
+    // Next live delta (seq 12) must apply cleanly onto sub2's initialized OrderBook.
+    peer.send(&PluginToHostMsg::BookDelta {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_700_000_002_200,
+        sequence: Some(12),
+        bids: Vec::new(),
+        asks: vec![PluginBookLevelWire {
+            price: Decimal::new(131_500, 0),
+            quantity: Decimal::new(55, 0),
+        }],
+    })
+    .await;
+
+    let next_delta = timeout(Duration::from_secs(2), sub2.book_events.recv())
+        .await
+        .expect("delta 12")
+        .expect("open");
+    match next_delta {
+        DepthEvent::Update { delta, .. } => {
+            assert_eq!(delta.previous_update_id(), Some(11));
+            book2
+                .apply_delta(&delta)
+                .expect("subsequent delta applies cleanly without BookError::NotInitialized");
+        }
+        other => panic!("expected DepthEvent::Update, got {other:?}"),
+    }
+
+    drop(sub1);
+    drop(sub2);
+    assert_eq!(
+        peer.recv().await,
+        HostToPluginMsg::UnsubscribeBook {
+            symbol: "WINFUT".to_string(),
+        }
+    );
+    assert_eq!(
+        peer.recv().await,
+        HostToPluginMsg::UnsubscribeTape {
+            symbol: "WINFUT".to_string(),
+        }
+    );
+    assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
+}
