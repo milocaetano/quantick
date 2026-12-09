@@ -36,7 +36,7 @@ except ImportError:  # pragma: no cover - Python 3.10 fallback
 
 PLUGIN_ID = "metatrader5"
 PLUGIN_VERSION = "0.1.0"
-SCHEMA_VERSION = 1
+PROTOCOL_VERSION = 1
 
 # MT5 tick flag bits.
 FLAG_BID = 2
@@ -551,8 +551,10 @@ class TickRuleMapper:
             server_utc_offset_s=self.offset_ms // 1000,
         )
 
-    def map_tick(self, tick: TickRecord, seq: int) -> dict[str, Any] | None:
-        """Map one MT5 tick into a normalized plugin trade dict, or None if dropped."""
+    def map_tick(
+        self, tick: TickRecord, seq: int, *, deal_count: int | None = None
+    ) -> dict[str, Any] | None:
+        """Map one MT5 tick into a canonical ``PluginTradeWire`` dict, or None if dropped."""
         utc_ms = tick.time_msc - self.offset_ms
         if self.tape == "quotes":
             if tick.bid <= 0 or tick.ask <= 0:
@@ -560,17 +562,16 @@ class TickRuleMapper:
             mid = (tick.bid + tick.ask) / 2.0
             price_str = format_price(mid, self.digits)
             price_dec = Decimal(price_str)
-            side, side_source = self._infer_tick_rule(price_dec)
+            side, _ = self._infer_tick_rule(price_dec)
             if side is None:
                 return None
             return {
-                "seq": seq,
-                "time_ms": utc_ms,
+                "timestamp_ms": utc_ms,
                 "price": price_str,
                 "quantity": "1",
                 "side": side,
-                "side_source": side_source,
-                "synthetic_quote": True,
+                "trade_id": str(seq),
+                "deal_count": None,
             }
 
         # Trades tape: require LAST flag, positive price, and positive volume.
@@ -588,21 +589,20 @@ class TickRuleMapper:
             if has_buy == has_sell:
                 return None
             side = "buy" if has_buy else "sell"
-            side_source = "flags"
             self.prev_price = price_dec
             self.prev_side = side
         else:
-            side, side_source = self._infer_tick_rule(price_dec)
+            side, _ = self._infer_tick_rule(price_dec)
             if side is None:
                 return None
 
         return {
-            "seq": seq,
-            "time_ms": utc_ms,
+            "timestamp_ms": utc_ms,
             "price": price_str,
             "quantity": volume_text(tick.volume),
             "side": side,
-            "side_source": side_source,
+            "trade_id": str(seq),
+            "deal_count": deal_count,
         }
 
     def _infer_tick_rule(self, price: Decimal) -> tuple[str | None, str]:
@@ -663,8 +663,8 @@ def build_book_maps(
 
 def diff_book_side(
     prev: dict[str, str], current: dict[str, str], *, descending: bool
-) -> list[list[str]]:
-    """Compute incremental delta pairs ``[[price, qty], ...]`` (qty ``"0"`` = removed)."""
+) -> list[dict[str, str]]:
+    """Compute incremental delta levels ``[{"price": ..., "quantity": ...}, ...]``."""
     changed: list[tuple[Decimal, str, str]] = []
     for price, qty in current.items():
         if prev.get(price) != qty:
@@ -673,7 +673,7 @@ def diff_book_side(
         if price not in current:
             changed.append((Decimal(price), price, "0"))
     changed.sort(key=lambda item: item[0], reverse=descending)
-    return [[price, qty] for _, price, qty in changed]
+    return [{"price": price, "quantity": qty} for _, price, qty in changed]
 
 
 class OffsetCache:
@@ -727,6 +727,7 @@ class SymbolState:
     mapper: TickRuleMapper
     tape_subscribed: bool = False
     book_subscribed: bool = False
+    book_depth: int | None = None
     seq: int = 0
     cursor_msc: int = 0
     sent_at_cursor: int = 0
@@ -822,19 +823,21 @@ class Mt5PluginSession:
         self,
         *,
         level: str,
-        code: str,
-        message: str,
+        headline: str | None = None,
+        next_step: str | None = None,
         symbol: str | None = None,
+        unlisted: str | None = None,
     ) -> None:
-        payload: dict[str, Any] = {
-            "type": "notice",
-            "level": level,
-            "code": code,
-            "message": message,
-        }
-        if symbol is not None:
-            payload["symbol"] = symbol
-        self.send(payload)
+        self.send(
+            {
+                "type": "notice",
+                "level": level,
+                "symbol": symbol,
+                "headline": headline,
+                "next_step": next_step,
+                "unlisted": unlisted,
+            }
+        )
 
     # -- Startup & terminal readiness ---------------------------------------
 
@@ -843,12 +846,12 @@ class Mt5PluginSession:
         self.send(
             {
                 "type": "hello",
-                "schema": SCHEMA_VERSION,
+                "protocol": PROTOCOL_VERSION,
                 "plugin_id": PLUGIN_ID,
                 "version": PLUGIN_VERSION,
-                "token": self.token,
-                "capabilities": dict(BASE_CAPABILITIES),
+                "secret": self.token,
                 "data_mode": "realtime",
+                "capabilities": dict(BASE_CAPABILITIES),
             }
         )
         self.ensure_terminal_ready(notify_if_unavailable=True)
@@ -864,8 +867,8 @@ class Mt5PluginSession:
                 self._unavailable_notified = True
                 self.send_notice(
                     level="attention",
-                    code="mt5_package_missing",
-                    message=reason or "MetaTrader5 package is not installed",
+                    headline="MetaTrader5 Python package is not installed",
+                    next_step=reason or "Install it with: pip install MetaTrader5",
                     symbol=symbol,
                 )
             return False
@@ -884,9 +887,9 @@ class Mt5PluginSession:
             self._unavailable_notified = True
             self.send_notice(
                 level="attention",
-                code="mt5_terminal_unavailable",
-                message=(
-                    f"MetaTrader 5 terminal is not running or not logged in "
+                headline="MetaTrader 5 terminal is unavailable",
+                next_step=(
+                    f"Open and log in to MetaTrader 5 "
                     f"(error {err_code}: {err_msg})"
                 ),
                 symbol=symbol,
@@ -929,16 +932,17 @@ class Mt5PluginSession:
         if info is None:
             self.send_notice(
                 level="attention",
-                code="mt5_symbol_not_found",
-                message=f"Symbol '{symbol}' was not found in MetaTrader 5 Market Watch",
+                headline=f"Symbol '{symbol}' not found",
+                next_step="Verify the contract symbol in MetaTrader 5 Market Watch",
                 symbol=symbol,
+                unlisted=symbol,
             )
             return None
         if not info.visible and not self.backend.symbol_select(symbol, True):
             self.send_notice(
                 level="attention",
-                code="mt5_symbol_select_failed",
-                message=f"Could not select symbol '{symbol}' in MetaTrader 5",
+                headline=f"Could not select symbol '{symbol}'",
+                next_step="Enable the symbol in MetaTrader 5 Market Watch",
                 symbol=symbol,
             )
             return None
@@ -972,18 +976,14 @@ class Mt5PluginSession:
         return state
 
     def _emit_symbol_capabilities(self, state: SymbolState) -> None:
-        payload: dict[str, Any] = {
-            "type": "symbol_capabilities",
-            "symbol": state.symbol,
-            "tape": state.tape,
-            "digits": state.digits,
-            "book_levels": state.book_levels,
-            "server_utc_offset_s": state.offset_s,
-            "capabilities": state.capabilities_payload(),
-        }
-        if state.tick_size is not None:
-            payload["tick_size"] = state.tick_size
-        self.send(payload)
+        self.send(
+            {
+                "type": "symbol_capabilities",
+                "symbol": state.symbol,
+                "data_mode": "realtime",
+                "capabilities": state.capabilities_payload(),
+            }
+        )
 
     # -- Settlement / quote_reference ---------------------------------------
 
@@ -1004,17 +1004,18 @@ class Mt5PluginSession:
         if said == state.settlement_said:
             return
         state.settlement_said = said
-        if price is None and not force:
-            return
         if price is None:
             return
         self.send(
             {
                 "type": "quote_reference",
                 "symbol": state.symbol,
-                "kind": "settlement",
-                "price": price,
-                "time_ms": server_now_ms - state.offset_s * 1000,
+                "timestamp_ms": server_now_ms - state.offset_s * 1000,
+                "prev_close": price,
+                "open": None,
+                "high": None,
+                "low": None,
+                "last": None,
             }
         )
 
@@ -1023,12 +1024,8 @@ class Mt5PluginSession:
     def handle_command(self, msg: dict[str, Any]) -> None:
         msg_type = msg.get("type")
         if msg_type == "ping":
-            reply: dict[str, Any] = {"type": "pong"}
-            if "id" in msg:
-                reply["id"] = msg["id"]
-            if "ts" in msg:
-                reply["ts"] = msg["ts"]
-            self.send(reply)
+            seq = _opt_int(msg, "seq", 0)
+            self.send({"type": "pong", "seq": seq})
             return
 
         if msg_type == "shutdown":
@@ -1056,6 +1053,7 @@ class Mt5PluginSession:
             if state is not None and state.book_subscribed:
                 self.backend.market_book_release(symbol)
                 state.book_subscribed = False
+                state.book_depth = None
                 state.book_has_snapshot = False
                 state.last_bids.clear()
                 state.last_asks.clear()
@@ -1074,9 +1072,9 @@ class Mt5PluginSession:
             return
 
         self.send_notice(
-            level="info",
-            code="mt5_unknown_command",
-            message=f"Ignored unsupported command type '{msg_type}'",
+            level="attention",
+            headline="Unsupported plugin command",
+            next_step=f"Ignored unsupported command type '{msg_type}'",
         )
 
     # -- Tape subscribe & backfill ------------------------------------------
@@ -1098,10 +1096,13 @@ class Mt5PluginSession:
         self._emit_symbol_capabilities(state)
         self._check_settlement(state, force=True)
 
-        backfill_minutes = _opt_int(
-            msg, "backfill_minutes", self.config.backfill_minutes
+        backfill_count_raw = msg.get("backfill_count")
+        backfill_cap = (
+            max(1, min(_opt_int(msg, "backfill_count", self.config.backfill_max_ticks), self.config.backfill_max_ticks))
+            if backfill_count_raw is not None
+            else self.config.backfill_max_ticks
         )
-        ticks = self._fetch_backfill_ticks(state, backfill_minutes)
+        ticks = self._fetch_backfill_ticks(state, self.config.backfill_minutes, backfill_cap)
         trades: list[dict[str, Any]] = []
         for tick in ticks:
             state.seq += 1
@@ -1121,13 +1122,12 @@ class Mt5PluginSession:
                 "type": "tape_backfill",
                 "symbol": symbol,
                 "trades": trades,
-                "count": len(trades),
                 "complete": True,
             }
         )
 
     def _fetch_backfill_ticks(
-        self, state: SymbolState, backfill_minutes: int
+        self, state: SymbolState, backfill_minutes: int, max_ticks: int | None = None
     ) -> list[TickRecord]:
         now_s = int(time.time() + state.offset_s)
         flags = state.tick_flags()
@@ -1151,7 +1151,7 @@ class Mt5PluginSession:
             return []
 
         width_s = max(backfill_minutes * 60, SESSION_GAP_MS // 1000)
-        cap = max(1, self.config.backfill_max_ticks)
+        cap = max(1, max_ticks if max_ticks is not None else self.config.backfill_max_ticks)
         windows: list[list[TickRecord]] = []
         held = 0
         cursor_ms = newest_ms + 1
@@ -1205,14 +1205,19 @@ class Mt5PluginSession:
         if state is None:
             return
 
+        depth_raw = msg.get("depth")
+        state.book_depth = (
+            max(1, _opt_int(msg, "depth", 20)) if depth_raw is not None else None
+        )
+
         if not state.book_subscribed:
             if not self.backend.market_book_add(symbol):
                 err_code, err_msg = self.backend.last_error()
                 self.send_notice(
                     level="attention",
-                    code="mt5_book_subscribe_failed",
-                    message=(
-                        f"Could not subscribe to Depth of Market for '{symbol}' "
+                    headline=f"Depth of Market unavailable for '{symbol}'",
+                    next_step=(
+                        f"Check that your broker provides DOM for '{symbol}' "
                         f"(error {err_code}: {err_msg})"
                     ),
                     symbol=symbol,
@@ -1258,6 +1263,9 @@ class Mt5PluginSession:
         state.book_retry_at_ms = 0.0
 
         bids_map, asks_map, has_liquidity = build_book_maps(raw_book, state.digits)
+        if state.book_depth is not None:
+            bids_map = dict(list(bids_map.items())[: state.book_depth])
+            asks_map = dict(list(asks_map.items())[: state.book_depth])
         if not bids_map and not asks_map:
             state.book_retry_at_ms = now_ms + BOOK_UNAVAILABLE_RETRY_MS
             return
@@ -1276,10 +1284,14 @@ class Mt5PluginSession:
                 {
                     "type": "book_snapshot",
                     "symbol": state.symbol,
-                    "seq": state.book_seq,
-                    "time_ms": utc_ms,
-                    "bids": [[p, q] for p, q in bids_map.items()],
-                    "asks": [[p, q] for p, q in asks_map.items()],
+                    "timestamp_ms": utc_ms,
+                    "sequence": state.book_seq,
+                    "bids": [
+                        {"price": p, "quantity": q} for p, q in bids_map.items()
+                    ],
+                    "asks": [
+                        {"price": p, "quantity": q} for p, q in asks_map.items()
+                    ],
                 }
             )
             return
@@ -1298,8 +1310,8 @@ class Mt5PluginSession:
             {
                 "type": "book_delta",
                 "symbol": state.symbol,
-                "seq": state.book_seq,
-                "time_ms": utc_ms,
+                "timestamp_ms": utc_ms,
+                "sequence": state.book_seq,
                 "bids": bid_deltas,
                 "asks": ask_deltas,
             }
@@ -1322,9 +1334,9 @@ class Mt5PluginSession:
                 if not self.backend.terminal_connected():
                     self._terminal_ready = False
                     self.send_notice(
-                        level="attention",
-                        code="mt5_terminal_lost",
-                        message="Lost connection to MetaTrader 5 terminal",
+                        level="reconnecting",
+                        headline="Lost connection to MetaTrader 5 terminal",
+                        next_step="Ensure MetaTrader 5 is running and logged in",
                         symbol=state.symbol,
                     )
                 return
@@ -1347,7 +1359,13 @@ class Mt5PluginSession:
                     mapped_batch.append(mapped)
 
             if len(mapped_batch) == 1:
-                self.send({"type": "trade", "symbol": state.symbol, **mapped_batch[0]})
+                self.send(
+                    {
+                        "type": "trade",
+                        "symbol": state.symbol,
+                        "trade": mapped_batch[0],
+                    }
+                )
             elif len(mapped_batch) > 1:
                 self.send(
                     {
@@ -1363,7 +1381,7 @@ class Mt5PluginSession:
                     {
                         "type": "deal_counter",
                         "symbol": state.symbol,
-                        "time_ms": mapped_batch[-1]["time_ms"],
+                        "timestamp_ms": mapped_batch[-1]["timestamp_ms"],
                         "deals": deals,
                     }
                 )
@@ -1378,42 +1396,34 @@ class Mt5PluginSession:
     # -- OHLCV history ------------------------------------------------------
 
     def _handle_fetch_ohlcv(self, msg: dict[str, Any]) -> None:
+        request_id = _opt_int(msg, "request_id", 0)
         symbol = _opt_str(msg, "symbol").strip()
         interval_ms = _opt_int(msg, "interval_ms", 60_000)
-        request_id = msg.get("request_id")
+        span_ms = _opt_int(msg, "span_ms", 30 * 86_400_000)
         if not symbol:
             return
         if not self.ensure_terminal_ready(notify_if_unavailable=True, symbol=symbol):
-            self._send_ohlcv_response(symbol, interval_ms, [], False, request_id)
+            self._send_ohlcv_response(request_id, symbol, interval_ms, [], True)
             return
 
         state = self._ensure_symbol_state(symbol)
         if state is None:
-            self._send_ohlcv_response(symbol, interval_ms, [], False, request_id)
+            self._send_ohlcv_response(request_id, symbol, interval_ms, [], True)
             return
 
         timeframe, step_s = INTERVAL_TO_TIMEFRAME.get(interval_ms, (TIMEFRAME_M1, 60))
         actual_interval_ms = step_s * 1000
         now_server_s = int(time.time() + state.offset_s)
-        to_ms = msg.get("to_ms")
+        before_ms_raw = msg.get("before_ms")
         to_server_s = (
-            (_opt_int(msg, "to_ms", 0) + state.offset_s * 1000) // 1000
-            if to_ms is not None
+            (_opt_int(msg, "before_ms", 0) + state.offset_s * 1000) // 1000
+            if before_ms_raw is not None
             else now_server_s
         )
-        from_ms = msg.get("from_ms")
-        if from_ms is not None:
-            from_server_s = max(
-                0, (_opt_int(msg, "from_ms", 0) + state.offset_s * 1000) // 1000
-            )
-        else:
-            from_server_s = max(0, to_server_s - 30 * 86400)
-        max_bars = min(
-            _opt_int(msg, "limit", self.config.rates_max_bars),
-            self.config.rates_max_bars,
-        )
+        from_server_s = max(0, to_server_s - max(step_s, span_ms // 1000))
+        max_bars = self.config.rates_max_bars
 
-        bars, partial = self._fetch_rates_paged(
+        bars, _ = self._fetch_rates_paged(
             state,
             timeframe=timeframe,
             step_s=step_s,
@@ -1423,46 +1433,51 @@ class Mt5PluginSession:
         )
 
         quotes_only = state.tape == "quotes"
-        out_bars: list[dict[str, Any]] = []
+        out_candles: list[dict[str, Any]] = []
         for bar in bars:
             volume = bar.tick_volume if quotes_only else bar.real_volume
             if volume <= 0:
                 volume = bar.tick_volume
             if volume <= 0:
                 continue
-            out_bars.append(
+            open_time_ms = bar.time_s * 1000 - state.offset_s * 1000
+            out_candles.append(
                 {
-                    "time_ms": bar.time_s * 1000 - state.offset_s * 1000,
+                    "open_time_ms": open_time_ms,
+                    "close_time_ms": open_time_ms + actual_interval_ms - 1,
                     "open": format_price(bar.open, state.digits),
                     "high": format_price(bar.high, state.digits),
                     "low": format_price(bar.low, state.digits),
                     "close": format_price(bar.close, state.digits),
                     "volume": str(volume),
+                    "buy_volume": None,
+                    "sell_volume": None,
+                    "trade_count": bar.tick_volume,
                 }
             )
 
         self._send_ohlcv_response(
-            symbol, actual_interval_ms, out_bars, partial, request_id
+            request_id, symbol, actual_interval_ms, out_candles, True
         )
 
     def _send_ohlcv_response(
         self,
+        request_id: int,
         symbol: str,
         interval_ms: int,
-        bars: list[dict[str, Any]],
-        partial: bool,
-        request_id: Any,
+        candles: list[dict[str, Any]],
+        is_last: bool,
     ) -> None:
-        payload: dict[str, Any] = {
-            "type": "ohlcv_history",
-            "symbol": symbol,
-            "interval_ms": interval_ms,
-            "bars": bars,
-            "partial": partial,
-        }
-        if request_id is not None:
-            payload["request_id"] = request_id
-        self.send(payload)
+        self.send(
+            {
+                "type": "ohlcv_history",
+                "request_id": request_id,
+                "symbol": symbol,
+                "interval_ms": interval_ms,
+                "candles": candles,
+                "is_last": is_last,
+            }
+        )
 
     def _fetch_rates_paged(
         self,
@@ -1536,19 +1551,19 @@ class Mt5PluginSession:
         return claimed
 
     def _handle_load_older(self, msg: dict[str, Any]) -> None:
+        request_id = _opt_int(msg, "request_id", 0)
         symbol = _opt_str(msg, "symbol").strip()
         before_utc_ms = _opt_int(msg, "before_ms", 0)
         requested = _opt_int(msg, "count", 2000)
-        request_id = msg.get("request_id")
         if not symbol:
             return
         if not self.ensure_terminal_ready(notify_if_unavailable=True, symbol=symbol):
-            self._send_history_prepended(symbol, [], False, before_utc_ms, request_id)
+            self._send_history_prepended(request_id, symbol, [], False)
             return
 
         state = self._ensure_symbol_state(symbol)
         if state is None:
-            self._send_history_prepended(symbol, [], False, before_utc_ms, request_id)
+            self._send_history_prepended(request_id, symbol, [], False)
             return
 
         wanted = max(1, min(requested, LOAD_OLDER_MAX_TICKS))
@@ -1590,8 +1605,6 @@ class Mt5PluginSession:
             ticks = ticks[trimmed:]
 
         exhausted = floor_ms is not None and cursor_ms <= floor_ms and trimmed == 0
-        scanned_server_ms = ticks[0].time_msc if trimmed and ticks else cursor_ms
-        scanned_utc_ms = scanned_server_ms - state.offset_s * 1000
 
         # Use an isolated mapper so paged history does not corrupt live tick-rule state.
         hist_mapper = state.mapper.clone_fresh()
@@ -1602,61 +1615,65 @@ class Mt5PluginSession:
             if mapped is not None:
                 trades.append(mapped)
 
-        self._send_history_prepended(
-            symbol, trades, exhausted, scanned_utc_ms, request_id
-        )
+        self._send_history_prepended(request_id, symbol, trades, exhausted)
 
     def _send_history_prepended(
         self,
+        request_id: int,
         symbol: str,
         trades: list[dict[str, Any]],
         exhausted: bool,
-        scanned_to_ms: int,
-        request_id: Any,
     ) -> None:
-        payload: dict[str, Any] = {
-            "type": "history_prepended",
-            "symbol": symbol,
-            "trades": trades,
-            "exhausted": exhausted,
-            "scanned_to_ms": scanned_to_ms,
-        }
-        if request_id is not None:
-            payload["request_id"] = request_id
-        self.send(payload)
+        self.send(
+            {
+                "type": "history_prepended",
+                "request_id": request_id,
+                "symbol": symbol,
+                "trades": trades,
+                "exhausted": exhausted,
+            }
+        )
 
     # -- Symbol list --------------------------------------------------------
 
     def _handle_list_symbols(self, msg: dict[str, Any]) -> None:
-        request_id = msg.get("request_id")
-        group = _opt_str(msg, "group").strip() or None
+        request_id = _opt_int(msg, "request_id", 0)
         if not self.ensure_terminal_ready(notify_if_unavailable=True):
-            payload: dict[str, Any] = {"type": "symbols_list", "symbols": []}
-            if request_id is not None:
-                payload["request_id"] = request_id
-            self.send(payload)
+            self.send(
+                {
+                    "type": "symbols_list",
+                    "request_id": request_id,
+                    "symbols": [],
+                }
+            )
             return
 
-        infos = self.backend.symbols_get(group=group)
+        infos = self.backend.symbols_get()
         query = _opt_str(msg, "query").strip().lower()
         items: list[dict[str, Any]] = []
         for info in infos:
             if query and query not in info.name.lower() and query not in info.description.lower():
                 continue
-            entry: dict[str, Any] = {
-                "symbol": info.name,
-                "description": info.description,
-                "digits": info.digits,
-                "visible": info.visible,
-            }
-            if info.trade_tick_size > 0:
-                entry["tick_size"] = exact_decimal(info.trade_tick_size)
-            items.append(entry)
+            items.append(
+                {
+                    "symbol": info.name,
+                    "description": info.description or None,
+                    "exchange": None,
+                    "tick_size": (
+                        exact_decimal(info.trade_tick_size)
+                        if info.trade_tick_size > 0
+                        else None
+                    ),
+                }
+            )
 
-        payload = {"type": "symbols_list", "symbols": items}
-        if request_id is not None:
-            payload["request_id"] = request_id
-        self.send(payload)
+        self.send(
+            {
+                "type": "symbols_list",
+                "request_id": request_id,
+                "symbols": items,
+            }
+        )
 
     # -- Inbound socket pumping & main loop ---------------------------------
 
@@ -1673,9 +1690,9 @@ class Mt5PluginSession:
             if len(self.inbox) > MAX_COMMAND_LINE_BYTES and b"\n" not in self.inbox:
                 self.inbox = b""
                 self.send_notice(
-                    level="warning",
-                    code="mt5_command_too_long",
-                    message="Dropped oversized inbound command line",
+                    level="attention",
+                    headline="Dropped oversized inbound command line",
+                    next_step="Keep plugin commands under 64 KiB",
                 )
                 return
             while b"\n" in self.inbox:
@@ -1686,9 +1703,9 @@ class Mt5PluginSession:
                     msg = json.loads(raw_line.decode("utf-8"))
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     self.send_notice(
-                        level="warning",
-                        code="mt5_invalid_command",
-                        message="Ignored malformed JSON command from host",
+                        level="attention",
+                        headline="Ignored malformed JSON command from host",
+                        next_step="Verify host NDJSON framing",
                     )
                     continue
                 if isinstance(msg, dict):
@@ -1696,9 +1713,9 @@ class Mt5PluginSession:
                         self.handle_command(msg)
                     except (TypeError, ValueError) as exc:
                         self.send_notice(
-                            level="warning",
-                            code="mt5_invalid_command",
-                            message=f"Ignored command with invalid field: {exc}",
+                            level="attention",
+                            headline="Ignored command with invalid field",
+                            next_step=str(exc),
                         )
                     if not self.running:
                         return

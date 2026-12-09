@@ -322,10 +322,10 @@ class PluginMt5TestCase(unittest.TestCase):
         hello = self.start_plugin(backend, ["--utc-offset-s", "-10800"])
 
         self.assertEqual(hello["type"], "hello")
-        self.assertEqual(hello["schema"], 1)
+        self.assertEqual(hello["protocol"], 1)
         self.assertEqual(hello["plugin_id"], "metatrader5")
         self.assertEqual(hello["version"], "0.1.0")
-        self.assertEqual(hello["token"], self.token)
+        self.assertEqual(hello["secret"], self.token)
         self.assertEqual(hello["data_mode"], "realtime")
         self.assertTrue(hello["capabilities"]["book_capture"])
         self.assertTrue(hello["capabilities"]["history_paging"])
@@ -333,11 +333,12 @@ class PluginMt5TestCase(unittest.TestCase):
         self.assertTrue(hello["capabilities"]["deal_counter"])
         self.assertTrue(hello["capabilities"]["ohlcv_history"])
         self.assertFalse(hello["capabilities"]["ohlcv_aggressor_split"])
+        self.assertFalse(hello["capabilities"]["native_candle_intervals"])
         self.assertFalse(hello["capabilities"]["order_routing"])
 
-        self.host.send({"type": "ping", "id": "p-1", "ts": 123456})
+        self.host.send({"type": "ping", "seq": 42})
         pong = self.host.recv()
-        self.assertEqual(pong, {"type": "pong", "id": "p-1", "ts": 123456})
+        self.assertEqual(pong, {"type": "pong", "seq": 42})
 
         rc = self.shutdown_plugin()
         self.assertEqual(rc, 0)
@@ -371,30 +372,34 @@ class PluginMt5TestCase(unittest.TestCase):
         )
         self.start_plugin(backend, ["--utc-offset-s", str(offset_s)])
 
-        self.host.send({"type": "subscribe_tape", "symbol": "WIN$N"})
+        self.host.send({"type": "subscribe_tape", "symbol": "WIN$N", "backfill_count": None})
         caps, _ = self.host.recv_until(lambda m: m["type"] == "symbol_capabilities")
         self.assertEqual(caps["symbol"], "WIN$N")
-        self.assertEqual(caps["tape"], "trades")
-        self.assertEqual(caps["tick_size"], "5")
-        self.assertEqual(caps["book_levels"], 20)
-        self.assertEqual(caps["server_utc_offset_s"], offset_s)
+        self.assertEqual(caps["data_mode"], "realtime")
         self.assertTrue(caps["capabilities"]["traded_volume"])
         self.assertTrue(caps["capabilities"]["deal_counter"])
+        self.assertTrue(caps["capabilities"]["book_capture"])
 
         ref, _ = self.host.recv_until(lambda m: m["type"] == "quote_reference")
         self.assertEqual(ref["symbol"], "WIN$N")
-        self.assertEqual(ref["kind"], "settlement")
-        self.assertEqual(ref["price"], "124850")
+        self.assertEqual(ref["prev_close"], "124850")
+        self.assertIsNone(ref["open"])
+        self.assertIsNone(ref["high"])
+        self.assertIsNone(ref["low"])
+        self.assertIsNone(ref["last"])
+        self.assertIsInstance(ref["timestamp_ms"], int)
 
         backfill, _ = self.host.recv_until(lambda m: m["type"] == "tape_backfill")
         self.assertEqual(backfill["symbol"], "WIN$N")
         self.assertTrue(backfill["complete"])
         # First tick establishes context; ticks 2 and 3 map to buy (uptick) and sell (downtick).
-        self.assertEqual(backfill["count"], 2)
+        self.assertEqual(len(backfill["trades"]), 2)
         self.assertEqual(backfill["trades"][0]["price"], "125005")
+        self.assertEqual(backfill["trades"][0]["quantity"], "5")
         self.assertEqual(backfill["trades"][0]["side"], "buy")
-        self.assertEqual(backfill["trades"][0]["side_source"], "tick_rule")
-        self.assertEqual(backfill["trades"][0]["time_ms"], t1 - offset_s * 1000)
+        self.assertEqual(backfill["trades"][0]["timestamp_ms"], t1 - offset_s * 1000)
+        self.assertIsInstance(backfill["trades"][0]["trade_id"], str)
+        self.assertIsNone(backfill["trades"][0]["deal_count"])
         self.assertEqual(backfill["trades"][1]["price"], "125000")
         self.assertEqual(backfill["trades"][1]["side"], "sell")
 
@@ -409,17 +414,29 @@ class PluginMt5TestCase(unittest.TestCase):
             ],
             session_deals=107,
         )
-        batch, seen = self.host.recv_until(lambda m: m["type"] == "trades_batch")
+        batch, _ = self.host.recv_until(lambda m: m["type"] == "trades_batch")
+        self.assertEqual(batch["symbol"], "WIN$N")
         self.assertEqual(len(batch["trades"]), 2)
         self.assertEqual(batch["trades"][0]["side"], "buy")
-        self.assertEqual(batch["trades"][0]["side_source"], "tick_rule")
         self.assertEqual(batch["trades"][1]["side"], "buy")
-        self.assertEqual(batch["trades"][1]["side_source"], "carried")
 
         dc, _ = self.host.recv_until(lambda m: m["type"] == "deal_counter")
         self.assertEqual(dc["symbol"], "WIN$N")
         self.assertEqual(dc["deals"], 107)
-        self.assertEqual(dc["time_ms"], t4 - offset_s * 1000)
+        self.assertEqual(dc["timestamp_ms"], t4 - offset_s * 1000)
+
+        # Single live tick emits canonical `trade` envelope with nested `trade` object.
+        t5 = now_server_ms - 200
+        backend.push_ticks(
+            "WIN$N",
+            [plugin.TickRecord(t5, 0.0, 0.0, 125005.0, 1.0, plugin.FLAG_LAST | plugin.FLAG_BUY)],
+        )
+        single, _ = self.host.recv_until(lambda m: m["type"] == "trade")
+        self.assertEqual(single["symbol"], "WIN$N")
+        self.assertEqual(single["trade"]["price"], "125005")
+        self.assertEqual(single["trade"]["quantity"], "1")
+        self.assertEqual(single["trade"]["side"], "sell")
+        self.assertEqual(single["trade"]["timestamp_ms"], t5 - offset_s * 1000)
 
         self.assertEqual(self.shutdown_plugin(), 0)
 
@@ -447,18 +464,18 @@ class PluginMt5TestCase(unittest.TestCase):
         self.host.send({"type": "subscribe_tape", "symbol": "XAUUSD"})
         caps, _ = self.host.recv_until(lambda m: m["type"] == "symbol_capabilities")
         self.assertEqual(caps["symbol"], "XAUUSD")
-        self.assertEqual(caps["tape"], "quotes")
+        self.assertEqual(caps["data_mode"], "realtime")
         self.assertFalse(caps["capabilities"]["traded_volume"])
         self.assertFalse(caps["capabilities"]["deal_counter"])
         self.assertFalse(caps["capabilities"]["book_capture"])
 
         backfill, _ = self.host.recv_until(lambda m: m["type"] == "tape_backfill")
-        self.assertEqual(backfill["count"], 1)
+        self.assertEqual(len(backfill["trades"]), 1)
         trade = backfill["trades"][0]
         self.assertEqual(trade["price"], "2350.40")
         self.assertEqual(trade["quantity"], "1")
         self.assertEqual(trade["side"], "buy")
-        self.assertTrue(trade["synthetic_quote"])
+        self.assertIsNone(trade["deal_count"])
 
         self.assertEqual(self.shutdown_plugin(), 0)
 
@@ -484,12 +501,19 @@ class PluginMt5TestCase(unittest.TestCase):
         )
         self.start_plugin(backend, ["--utc-offset-s", "-10800"])
 
-        self.host.send({"type": "subscribe_book", "symbol": "WIN$N"})
+        self.host.send({"type": "subscribe_book", "symbol": "WIN$N", "depth": 20})
         snap, _ = self.host.recv_until(lambda m: m["type"] == "book_snapshot")
         self.assertEqual(snap["symbol"], "WIN$N")
-        self.assertEqual(snap["seq"], 1)
-        self.assertEqual(snap["bids"], [["125000", "10"], ["124995", "25"]])
-        self.assertEqual(snap["asks"], [["125005", "8"]])
+        self.assertEqual(snap["sequence"], 1)
+        self.assertIsInstance(snap["timestamp_ms"], int)
+        self.assertEqual(
+            snap["bids"],
+            [
+                {"price": "125000", "quantity": "10"},
+                {"price": "124995", "quantity": "25"},
+            ],
+        )
+        self.assertEqual(snap["asks"], [{"price": "125005", "quantity": "8"}])
 
         # Mutate DOM: update 125000 bid qty, remove 124995 bid, add 125010 ask.
         backend.set_book(
@@ -504,13 +528,20 @@ class PluginMt5TestCase(unittest.TestCase):
             lambda m: m["type"] == "book_delta" and (m["bids"] or m["asks"])
         )
         self.assertEqual(delta["symbol"], "WIN$N")
-        self.assertGreater(delta["seq"], 1)
-        self.assertEqual(delta["bids"], [["125000", "15"], ["124995", "0"]])
-        self.assertEqual(delta["asks"], [["125010", "12"]])
+        self.assertGreater(delta["sequence"], 1)
+        self.assertIsInstance(delta["timestamp_ms"], int)
+        self.assertEqual(
+            delta["bids"],
+            [
+                {"price": "125000", "quantity": "15"},
+                {"price": "124995", "quantity": "0"},
+            ],
+        )
+        self.assertEqual(delta["asks"], [{"price": "125010", "quantity": "12"}])
 
         self.host.send({"type": "unsubscribe_book", "symbol": "WIN$N"})
-        self.host.send({"type": "ping", "id": "after-unsub"})
-        self.host.recv_until(lambda m: m["type"] == "pong" and m.get("id") == "after-unsub")
+        self.host.send({"type": "ping", "seq": 99})
+        self.host.recv_until(lambda m: m["type"] == "pong" and m.get("seq") == 99)
         self.assertIn("WIN$N", backend.book_released)
 
         self.assertEqual(self.shutdown_plugin(), 0)
@@ -547,23 +578,28 @@ class PluginMt5TestCase(unittest.TestCase):
         self.host.send(
             {
                 "type": "fetch_ohlcv",
+                "request_id": 7,
                 "symbol": "WIN$N",
                 "interval_ms": 60_000,
-                "from_ms": (base_s - offset_s) * 1000,
-                "to_ms": (base_s + 300 - offset_s) * 1000,
-                "limit": 10_000,
-                "request_id": "ohlcv-1",
+                "span_ms": 300_000,
+                "before_ms": (base_s + 300 - offset_s) * 1000,
             }
         )
         reply, _ = self.host.recv_until(lambda m: m["type"] == "ohlcv_history")
-        self.assertEqual(reply["request_id"], "ohlcv-1")
+        self.assertEqual(reply["request_id"], 7)
         self.assertEqual(reply["symbol"], "WIN$N")
         self.assertEqual(reply["interval_ms"], 60_000)
-        self.assertFalse(reply["partial"])
-        self.assertEqual(len(reply["bars"]), 5)
-        self.assertEqual(reply["bars"][0]["time_ms"], (base_s - offset_s) * 1000)
-        self.assertEqual(reply["bars"][0]["open"], "125000")
-        self.assertEqual(reply["bars"][0]["volume"], "100")
+        self.assertTrue(reply["is_last"])
+        self.assertEqual(len(reply["candles"]), 5)
+        first = reply["candles"][0]
+        expected_open_ms = (base_s - offset_s) * 1000
+        self.assertEqual(first["open_time_ms"], expected_open_ms)
+        self.assertEqual(first["close_time_ms"], expected_open_ms + 59_999)
+        self.assertEqual(first["open"], "125000")
+        self.assertEqual(first["volume"], "100")
+        self.assertIsNone(first["buy_volume"])
+        self.assertIsNone(first["sell_volume"])
+        self.assertEqual(first["trade_count"], 50)
 
         self.assertEqual(self.shutdown_plugin(), 0)
 
@@ -586,14 +622,14 @@ class PluginMt5TestCase(unittest.TestCase):
         self.host.send(
             {
                 "type": "load_older",
+                "request_id": 8,
                 "symbol": "WIN$N",
                 "before_ms": before_utc_ms,
                 "count": 100,
-                "request_id": "older-1",
             }
         )
         reply, _ = self.host.recv_until(lambda m: m["type"] == "history_prepended")
-        self.assertEqual(reply["request_id"], "older-1")
+        self.assertEqual(reply["request_id"], 8)
         self.assertEqual(reply["symbol"], "WIN$N")
         self.assertTrue(reply["exhausted"])
         # Only ticks strictly older than before_ms; first establishes tick-rule context, next two map.
@@ -602,7 +638,6 @@ class PluginMt5TestCase(unittest.TestCase):
         self.assertEqual(reply["trades"][0]["side"], "buy")
         self.assertEqual(reply["trades"][1]["price"], "125000")
         self.assertEqual(reply["trades"][1]["side"], "sell")
-        self.assertLess(reply["scanned_to_ms"], before_utc_ms)
 
         self.assertEqual(self.shutdown_plugin(), 0)
 
@@ -615,12 +650,19 @@ class PluginMt5TestCase(unittest.TestCase):
         )
         self.start_plugin(backend, ["--utc-offset-s", "0"])
 
-        self.host.send({"type": "list_symbols", "query": "win", "request_id": "sym-1"})
+        self.host.send({"type": "list_symbols", "request_id": 9, "query": "win"})
         reply, _ = self.host.recv_until(lambda m: m["type"] == "symbols_list")
-        self.assertEqual(reply["request_id"], "sym-1")
+        self.assertEqual(reply["request_id"], 9)
         self.assertEqual(len(reply["symbols"]), 1)
-        self.assertEqual(reply["symbols"][0]["symbol"], "WIN$N")
-        self.assertEqual(reply["symbols"][0]["tick_size"], "5")
+        self.assertEqual(
+            reply["symbols"][0],
+            {
+                "symbol": "WIN$N",
+                "description": "B3 Mini Index",
+                "exchange": None,
+                "tick_size": "5",
+            },
+        )
 
         self.assertEqual(self.shutdown_plugin(), 0)
 
@@ -631,12 +673,14 @@ class PluginMt5TestCase(unittest.TestCase):
 
         notice, _ = self.host.recv_until(lambda m: m["type"] == "notice")
         self.assertEqual(notice["level"], "attention")
-        self.assertEqual(notice["code"], "mt5_terminal_unavailable")
+        self.assertIn("terminal", notice["headline"].lower())
+        self.assertIsNone(notice["symbol"])
+        self.assertIsNone(notice["unlisted"])
 
         # Plugin stays alive and responsive to ping and shutdown.
-        self.host.send({"type": "ping", "id": "still-alive"})
+        self.host.send({"type": "ping", "seq": 101})
         pong = self.host.recv()
-        self.assertEqual(pong, {"type": "pong", "id": "still-alive"})
+        self.assertEqual(pong, {"type": "pong", "seq": 101})
 
         self.assertEqual(self.shutdown_plugin(), 0)
 
@@ -647,7 +691,7 @@ class PluginMt5TestCase(unittest.TestCase):
 
         notice, _ = self.host.recv_until(lambda m: m["type"] == "notice")
         self.assertEqual(notice["level"], "attention")
-        self.assertEqual(notice["code"], "mt5_package_missing")
+        self.assertIn("package", notice["headline"].lower())
 
         self.assertEqual(self.shutdown_plugin(), 0)
 
@@ -682,34 +726,31 @@ class PluginMt5TestCase(unittest.TestCase):
         )
         self.start_plugin(backend, ["--utc-offset-s", str(offset_s)])
 
-        # JSON null in list_symbols must treat query/group as absent (not "none").
-        self.host.send(
-            {"type": "list_symbols", "query": None, "group": None, "request_id": "null-sym"}
-        )
+        # JSON null in list_symbols must treat query as absent (not "none").
+        self.host.send({"type": "list_symbols", "request_id": 11, "query": None})
         sym_reply, _ = self.host.recv_until(lambda m: m["type"] == "symbols_list")
-        self.assertEqual(sym_reply["request_id"], "null-sym")
+        self.assertEqual(sym_reply["request_id"], 11)
         self.assertEqual(len(sym_reply["symbols"]), 2)
 
         # JSON null in load_older must use defaults without raising TypeError.
         self.host.send(
             {
                 "type": "load_older",
+                "request_id": 12,
                 "symbol": "WIN$N",
                 "before_ms": None,
                 "count": None,
-                "request_id": "null-older",
             }
         )
         older_reply, _ = self.host.recv_until(lambda m: m["type"] == "history_prepended")
-        self.assertEqual(older_reply["request_id"], "null-older")
+        self.assertEqual(older_reply["request_id"], 12)
 
         # JSON null in subscribe_tape and fetch_ohlcv must use defaults cleanly.
         self.host.send(
             {
                 "type": "subscribe_tape",
                 "symbol": "WIN$N",
-                "side_mode": None,
-                "backfill_minutes": None,
+                "backfill_count": None,
             }
         )
         bf_reply, _ = self.host.recv_until(lambda m: m["type"] == "tape_backfill")
@@ -718,40 +759,51 @@ class PluginMt5TestCase(unittest.TestCase):
         self.host.send(
             {
                 "type": "fetch_ohlcv",
+                "request_id": 13,
                 "symbol": "WIN$N",
                 "interval_ms": None,
-                "from_ms": None,
-                "to_ms": None,
-                "limit": None,
-                "request_id": "null-ohlcv",
+                "span_ms": None,
+                "before_ms": None,
             }
         )
         ohlcv_reply, _ = self.host.recv_until(lambda m: m["type"] == "ohlcv_history")
-        self.assertEqual(ohlcv_reply["request_id"], "null-ohlcv")
+        self.assertEqual(ohlcv_reply["request_id"], 13)
 
-        # Invalid numeric fields emit a warning notice and never crash the session.
+        # Invalid numeric fields emit an attention notice and never crash the session.
         self.host.send(
-            {"type": "load_older", "symbol": "WIN$N", "before_ms": 1000, "count": "not-a-number"}
+            {
+                "type": "load_older",
+                "request_id": 14,
+                "symbol": "WIN$N",
+                "before_ms": 1000,
+                "count": "not-a-number",
+            }
         )
         warn1, _ = self.host.recv_until(
-            lambda m: m["type"] == "notice" and m.get("code") == "mt5_invalid_command"
+            lambda m: m["type"] == "notice" and m.get("level") == "attention"
         )
-        self.assertEqual(warn1["level"], "warning")
+        self.assertIn("invalid", warn1["headline"].lower())
 
         self.host.send(
-            {"type": "fetch_ohlcv", "symbol": "WIN$N", "interval_ms": True}
+            {
+                "type": "fetch_ohlcv",
+                "request_id": 15,
+                "symbol": "WIN$N",
+                "interval_ms": True,
+                "span_ms": 60_000,
+            }
         )
         warn2, _ = self.host.recv_until(
-            lambda m: m["type"] == "notice" and m.get("code") == "mt5_invalid_command"
+            lambda m: m["type"] == "notice" and m.get("level") == "attention"
         )
-        self.assertEqual(warn2["level"], "warning")
+        self.assertIn("invalid", warn2["headline"].lower())
 
         # Plugin remains healthy and responsive.
-        self.host.send({"type": "ping", "id": "after-invalid"})
+        self.host.send({"type": "ping", "seq": 202})
         pong, _ = self.host.recv_until(
-            lambda m: m["type"] == "pong" and m.get("id") == "after-invalid"
+            lambda m: m["type"] == "pong" and m.get("seq") == 202
         )
-        self.assertEqual(pong["id"], "after-invalid")
+        self.assertEqual(pong["seq"], 202)
 
         self.assertEqual(self.shutdown_plugin(), 0)
 
@@ -784,14 +836,14 @@ class PluginMt5TestCase(unittest.TestCase):
         self.host.send({"type": "subscribe_tape", "symbol": "WIN$N"})
         first_bf, _ = self.host.recv_until(lambda m: m["type"] == "tape_backfill")
         # First tick sets tick-rule context; only the second tick emits.
-        self.assertEqual(first_bf["count"], 1)
+        self.assertEqual(len(first_bf["trades"]), 1)
 
         # Unsubscribe and re-subscribe: mapper resets, so backfill produces the same 1 trade
         # rather than leaking the previous 125005 price into the first 125000 tick.
         self.host.send({"type": "unsubscribe_tape", "symbol": "WIN$N"})
         self.host.send({"type": "subscribe_tape", "symbol": "WIN$N"})
         second_bf, _ = self.host.recv_until(lambda m: m["type"] == "tape_backfill")
-        self.assertEqual(second_bf["count"], 1)
+        self.assertEqual(len(second_bf["trades"]), 1)
         self.assertEqual(second_bf["trades"][0]["price"], "125005")
         self.assertEqual(second_bf["trades"][0]["side"], "buy")
 
