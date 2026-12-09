@@ -7,11 +7,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+getrandom = { workspace = true }
 quantick-engine = { path = "../engine" }
 quantick-orderbook = { path = "../orderbook" }
 quantick-sources = { path = "../sources" }
+rust_decimal = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+subtle = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
