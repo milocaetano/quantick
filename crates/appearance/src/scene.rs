@@ -70,6 +70,18 @@ pub struct TextRun {
     pub size: f32,
 }
 
+/// One row of unwrapped text whose pieces wear their own inks, laid out as
+/// one run: the words of a label in one ink, its signed figures in another.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpanRun {
+    pub at: [f32; 2],
+    pub align: Align,
+    pub font: FontRole,
+    pub size: f32,
+    /// The pieces in order, each in its ink; together they are the text.
+    pub spans: Vec<(String, Ink)>,
+}
+
 /// One run of [`Spans`]: its text, ink, the theme's font at `size`, and
 /// optional inline formatting (leading space, letter spacing in reference
 /// points, and synthetic italics).
@@ -211,6 +223,7 @@ pub enum ScenePrim {
     Plate([f32; 4], [f32; 4], Ink, Option<Stroke>),
     Text(TextRun),
     Spans(Spans),
+    SpanRun(SpanRun),
     /// A polyline through its points.
     Line(Vec<[f32; 2]>, Stroke),
     Segment([[f32; 2]; 2], Stroke),
@@ -255,6 +268,7 @@ pub fn texts(prims: &[ScenePrim]) -> impl Iterator<Item = &str> {
         ScenePrim::Text(run) | ScenePrim::FittedText(run, _) => vec![run.text.as_str()],
         ScenePrim::FixedText(run) | ScenePrim::RotatedText(run, _) => vec![run.text.as_str()],
         ScenePrim::Spans(spans) => spans.runs.iter().map(|run| run.text.as_str()).collect(),
+        ScenePrim::SpanRun(run) => run.spans.iter().map(|(text, _)| text.as_str()).collect(),
         _ => Vec::new(),
     })
 }

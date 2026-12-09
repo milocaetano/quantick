@@ -40,6 +40,7 @@ fn kind(prim: &ScenePrim) -> &'static str {
         ScenePrim::Plate(..) => "plate",
         ScenePrim::Text(_) => "text",
         ScenePrim::Spans(_) => "spans",
+        ScenePrim::SpanRun(_) => "span run",
         ScenePrim::Line(..) => "line",
         ScenePrim::Segment(..) => "segment",
         ScenePrim::Circle(..) => "circle",
