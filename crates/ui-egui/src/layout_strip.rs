@@ -14,7 +14,7 @@ use egui_phosphor::regular as icons;
 use quantick_appearance::chrome_widgets;
 
 use crate::layouts::{ChartLayout, LayoutId, MAX_LAYOUT_NAME};
-use crate::scene_painter::{self, boxed};
+use crate::scene_painter::{self, FontMeasure, boxed};
 use crate::theme;
 
 /// The strip's height, in pixels. One text line, its padding, and a floating
@@ -134,19 +134,8 @@ fn draw_tab(
     actions: &mut Vec<StripAction>,
 ) {
     let palette = theme::get(ui.ctx());
-    let label_width = ui.fonts(|f| {
-        f.layout_no_wrap(
-            layout.name.clone(),
-            egui::FontId::proportional(chrome_widgets::LAYOUT_LABEL_SIZE_PX),
-            egui::Color32::PLACEHOLDER,
-        )
-        .size()
-        .x
-    });
-    let size = egui::vec2(
-        label_width + 2.0 * chrome_widgets::LAYOUT_TAB_PAD_X_PX,
-        ui.available_height(),
-    );
+    let width = chrome_widgets::layout_tab_width(&layout.name, &FontMeasure(ui.ctx(), &palette));
+    let size = egui::vec2(width, ui.available_height());
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let response = response.on_hover_text("Click to switch · double-click to rename");
     if active && reveal_active {

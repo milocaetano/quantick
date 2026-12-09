@@ -16,9 +16,7 @@ use crate::theme;
 
 pub use quantick_appearance::chrome_widgets::MarkerEdge;
 #[cfg(test)]
-pub(crate) use quantick_appearance::chrome_widgets::{
-    ACTIVE_MARKER_INSET_PX, ACTIVE_MARKER_WIDTH_PX, ICON_DOT_RADIUS_RATIO, ICON_STROKE_WIDTH_PX,
-};
+pub(crate) use quantick_appearance::chrome_widgets::{ICON_DOT_RADIUS_RATIO, ICON_STROKE_WIDTH_PX};
 
 /// Toolbar geometry: a 16 px glyph centred on a 28×28 px hit target.
 pub const TOOLBAR_ICON: IconSize = IconSize {
@@ -278,27 +276,6 @@ impl<'a> IconButton<'a> {
             response.on_hover_text(hover)
         }
     }
-}
-
-/// Paint a vector icon: each polyline's unit-square points scaled into
-/// `rect`, then the anchor dots over them.
-pub fn paint_vector_icon(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    strokes: crate::drawings::IconStrokes,
-    dots: crate::drawings::IconDots,
-    letter: Option<crate::drawings::IconLetter>,
-    color: egui::Color32,
-) {
-    let palette = theme::get(painter.ctx());
-    let prims = chrome_widgets::vector_icon(
-        boxed(rect),
-        strokes,
-        dots,
-        letter.map(|l| (l.text, l.at, l.height)),
-        Ink::Rgba(premultiplied(color)),
-    );
-    scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
 }
 
 /// Paint `prompt` centred over a scrim, above every overlay (a drawing's bar

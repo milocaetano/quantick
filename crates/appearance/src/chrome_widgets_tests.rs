@@ -1,13 +1,24 @@
 //! Headless golden tests for [`crate::chrome_widgets`].
 
 use crate::chrome_widgets::{
-    ADD_ROW_PX, FEED_CORNER_RADIUS_PX, FeedPopup, ICON_CORNER_RADIUS, IconGlyph, MarkerEdge,
+    ACTIVE_MARKER_INSET_PX, ACTIVE_MARKER_WIDTH_PX, ADD_ROW_PX, FEED_CORNER_RADIUS_PX, FeedPopup,
+    ICON_CORNER_RADIUS, IconGlyph, LAYOUT_LABEL_SIZE_PX, LAYOUT_TAB_PAD_X_PX, MarkerEdge,
     add_button, add_row, feed_popup, icon_button, layout_strip_chrome, layout_strip_tab,
-    market_chip, toolbar_separator, vector_icon,
+    layout_tab_width, market_chip, toolbar_separator, vector_icon,
 };
 use crate::color::{RgbaExt, WHITE};
-use crate::scene::{Align, Ink, ScenePrim, Stroke, texts};
-use crate::{PremultipliedRgba, Token, Typography};
+use crate::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, texts};
+use crate::{FontRole, PremultipliedRgba, Token, Typography};
+
+struct FixedMeasure;
+
+impl TextMeasure for FixedMeasure {
+    fn measure(&self, text: &str, font: FontRole, size: f32) -> [f32; 2] {
+        assert_eq!(font, FontRole::Body);
+        assert_eq!(size, LAYOUT_LABEL_SIZE_PX);
+        [text.chars().count() as f32 * size * 0.5, size]
+    }
+}
 
 #[test]
 fn toolbar_separator_is_a_border_fill() {
@@ -153,6 +164,45 @@ fn layout_strip_chrome_and_tabs_emit_expected_prims() {
     let idle = layout_strip_tab([92.0, 500.0, 160.0, 528.0], "Swing", false, false);
     assert_eq!(idle.len(), 1);
     assert_eq!(texts(&idle).collect::<Vec<_>>(), vec!["Swing"]);
+}
+
+#[test]
+fn layout_tab_width_measures_label_with_horizontal_padding() {
+    let width = layout_tab_width("Scalp", &FixedMeasure);
+    let expected_label = 5.0 * LAYOUT_LABEL_SIZE_PX * 0.5;
+    assert_eq!(width, expected_label + 2.0 * LAYOUT_TAB_PAD_X_PX);
+}
+
+#[test]
+fn marker_bars_hug_their_edge_inset_from_both_ends() {
+    let rect = [100.0, 200.0, 132.0, 232.0];
+    assert_eq!(
+        MarkerEdge::Left.bar(rect),
+        [
+            rect[0],
+            rect[1] + ACTIVE_MARKER_INSET_PX,
+            rect[0] + ACTIVE_MARKER_WIDTH_PX,
+            rect[3] - ACTIVE_MARKER_INSET_PX,
+        ]
+    );
+    assert_eq!(
+        MarkerEdge::Top.bar(rect),
+        [
+            rect[0] + ACTIVE_MARKER_INSET_PX,
+            rect[1],
+            rect[2] - ACTIVE_MARKER_INSET_PX,
+            rect[1] + ACTIVE_MARKER_WIDTH_PX,
+        ]
+    );
+    assert_eq!(
+        MarkerEdge::Bottom.bar(rect),
+        [
+            rect[0] + ACTIVE_MARKER_INSET_PX,
+            rect[3] - ACTIVE_MARKER_WIDTH_PX,
+            rect[2] - ACTIVE_MARKER_INSET_PX,
+            rect[3],
+        ]
+    );
 }
 
 #[test]

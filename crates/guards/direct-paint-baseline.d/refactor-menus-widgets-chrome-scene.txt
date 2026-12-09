@@ -1,9 +1,9 @@
 # Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
 crates/ui-egui/src/add_widget.rs -7
-crates/ui-egui/src/app/menu_bar/workspace_rows.rs -10
+crates/ui-egui/src/app/menu_bar/workspace_rows.rs -9
 crates/ui-egui/src/feed_notice.rs -6
 crates/ui-egui/src/layout_strip.rs -5
-crates/ui-egui/src/tabstrip.rs -2
+crates/ui-egui/src/tabstrip.rs -1
 crates/ui-egui/src/toolbar.rs -3
 crates/ui-egui/src/widgets.rs -7
-!budget -40
+!budget -38

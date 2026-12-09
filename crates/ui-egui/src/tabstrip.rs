@@ -328,7 +328,7 @@ fn draw_home_tab(
             let y = q.center().y + glyph.font_ascent - glyph.font_height / 2.0 - glyph.pos.y;
             let at = egui::pos2(x, y);
             x += galley.size().x;
-            scene_painter::paint_galley(ui.painter(), at, galley, color);
+            ui.painter().galley(at, galley, color);
         }
     }
     response.clicked()

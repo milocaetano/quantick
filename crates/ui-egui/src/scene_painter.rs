@@ -22,14 +22,6 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
     painter.extend(shapes(painter, origin, prims, palette));
 }
 
-/// Blit an already laid-out galley whose tracking, elision or glyph metrics
-/// were read from egui's font cache before painting.
-pub(crate) fn paint_galley(painter: &Painter, at: Pos2, galley: Arc<Galley>, ink: Color32) {
-    if !galley.is_empty() {
-        painter.galley(at, galley, ink);
-    }
-}
-
 /// The shapes [`paint`] adds, for a caller that places them itself; text is
 /// laid out in `painter`'s fonts.
 pub(crate) fn shapes(

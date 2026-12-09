@@ -7,7 +7,7 @@
 
 use crate::chrome_scene::{centre, centred, shrunk};
 use crate::color::{RgbaExt, WHITE};
-use crate::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke};
+use crate::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
 use crate::{FontFamily, FontRole, PremultipliedRgba, Token, Typography};
 
 /// Size of the toolbar's `+` add-to-canvas button, in points.
@@ -352,6 +352,12 @@ pub fn layout_strip_chrome(rect: [f32; 4]) -> Vec<ScenePrim> {
             },
         ),
     ]
+}
+
+/// Width of one layout-strip tab for `name`, including horizontal padding.
+#[must_use]
+pub fn layout_tab_width(name: &str, measure: &dyn TextMeasure) -> f32 {
+    measure.measure(name, FontRole::Body, LAYOUT_LABEL_SIZE_PX)[0] + 2.0 * LAYOUT_TAB_PAD_X_PX
 }
 
 /// One tab of the layout strip: active/hover backdrop, label and active rule.

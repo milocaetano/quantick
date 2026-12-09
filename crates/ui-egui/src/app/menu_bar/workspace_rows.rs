@@ -356,7 +356,7 @@ pub(super) fn paint(
                 cut |= words.elided && t.names;
                 let own = t.rgb.or(t.on.map(|row| row.ink_by(t.ink, solid)));
                 let colour = own.map_or_else(|| ink(Some(t.ink)), opaque);
-                scene_painter::paint_galley(ui.painter(), place, words, colour);
+                ui.painter().galley(place, words, colour);
             }
             other => {
                 let prims = workspace_menu_scene::mark_prims(at.into(), other, &palette.resolved);
