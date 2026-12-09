@@ -1,33 +1,48 @@
 //! Quantick Provider Plugin Protocol v1 NDJSON wire contracts and Host <-> Cedro bridge loop.
+//!
+//! Wire types match `crates/sources/src/plugin.rs` byte-for-byte.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tracing::{debug, info, warn};
 
-use crate::book::{BookOutput, OrderBookState};
+use crate::book::{BookOutput, OrderBookState, PluginBookLevelWire};
 use crate::cedro_client::{CedroConfig, CedroConnection, ConnectError};
 use crate::protocol::{
     Aggressor, CedroMessage, RawCandle, RawTrade, cmd_fetch_candles, cmd_subscribe_book,
-    cmd_subscribe_quote, cmd_subscribe_trades, cmd_unsubscribe_book, cmd_unsubscribe_trades,
-    map_candle_period, sanitize_request_id, sanitize_symbol,
+    cmd_subscribe_quote, cmd_subscribe_trades, cmd_unsubscribe_book, cmd_unsubscribe_quote,
+    cmd_unsubscribe_trades, map_interval_ms_to_candle_period, sanitize_request_id, sanitize_symbol,
 };
-use crate::quote::{DataMode, QuoteReference, SymbolQuoteState};
+use crate::quote::{DataMode, SymbolQuoteState};
 use crate::time::{
     BRT_TO_UTC_OFFSET_MS, CivilDate, brt_date_time_to_utc_ms, parse_candle_timestamp_brt,
     parse_yyyymmddhhmmss_brt,
 };
 
-pub const PROTOCOL_SCHEMA_VERSION: u32 = 1;
+pub const PLUGIN_PROTOCOL_VERSION_V1: u32 = 1;
 pub const PLUGIN_ID: &str = "cedro-crystal";
 pub const PLUGIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Capabilities advertised in the Protocol v1 `hello` message.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PluginCapabilities {
+/// Transport or operator notice level emitted by a plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginNoticeLevel {
+    Connected,
+    Working,
+    Reconnecting,
+    Attention,
+    Clear,
+}
+
+/// Capabilities advertised in the Protocol v1 `hello` and `symbol_capabilities` messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PluginCapabilitiesWire {
     pub book_capture: bool,
     pub history_paging: bool,
     pub traded_volume: bool,
@@ -38,7 +53,7 @@ pub struct PluginCapabilities {
     pub order_routing: bool,
 }
 
-impl Default for PluginCapabilities {
+impl Default for PluginCapabilitiesWire {
     fn default() -> Self {
         Self {
             book_capture: true,
@@ -53,153 +68,199 @@ impl Default for PluginCapabilities {
     }
 }
 
-/// Severity level for Protocol v1 `notice` messages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NoticeLevel {
-    Info,
-    Working,
-    Attention,
-}
-
-/// Trade payload on the Quantick Provider Plugin Protocol v1 wire.
+/// Wire trade print delivered by a plugin.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WireTrade {
-    pub symbol: String,
-    pub ts_ms: i64,
-    pub price: String,
-    pub qty: String,
-    pub aggressor: Aggressor,
-    #[serde(skip_serializing_if = "Option::is_none")]
+pub struct PluginTradeWire {
+    pub timestamp_ms: i64,
+    pub price: Decimal,
+    pub quantity: Decimal,
+    #[serde(default)]
+    pub side: Aggressor,
+    #[serde(default)]
     pub trade_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub buy_broker: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sell_broker: Option<String>,
+    #[serde(default)]
+    pub deal_count: Option<u64>,
 }
 
-/// OHLCV candle payload on the Quantick Provider Plugin Protocol v1 wire.
+/// Wire venue-native candle delivered in `ohlcv_history`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WireCandle {
-    pub ts_ms: i64,
-    pub open: String,
-    pub high: String,
-    pub low: String,
-    pub close: String,
-    pub volume: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub trades: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub financial_volume: Option<String>,
+pub struct PluginCandleWire {
+    pub open_time_ms: i64,
+    pub close_time_ms: i64,
+    pub open: Decimal,
+    pub high: Decimal,
+    pub low: Decimal,
+    pub close: Decimal,
+    pub volume: Decimal,
+    #[serde(default)]
+    pub buy_volume: Option<Decimal>,
+    #[serde(default)]
+    pub sell_volume: Option<Decimal>,
+    #[serde(default)]
+    pub trade_count: Option<u64>,
+}
+
+/// Wire symbol descriptor returned in `symbols_list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginSymbolInfoWire {
+    pub symbol: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub exchange: Option<String>,
+    #[serde(default)]
+    pub tick_size: Option<Decimal>,
 }
 
 /// Host -> Plugin Protocol v1 NDJSON messages.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub enum HostMessage {
+pub enum HostToPluginMsg {
     Ping {
-        #[serde(default)]
-        id: Option<String>,
+        seq: u64,
     },
     SubscribeTape {
         symbol: String,
+        #[serde(default)]
+        backfill_count: Option<usize>,
     },
     UnsubscribeTape {
         symbol: String,
     },
     SubscribeBook {
         symbol: String,
+        #[serde(default)]
+        depth: Option<u32>,
     },
     UnsubscribeBook {
         symbol: String,
     },
     FetchOhlcv {
+        request_id: u64,
         symbol: String,
-        interval: String,
+        interval_ms: i64,
+        span_ms: i64,
         #[serde(default)]
-        request_id: Option<String>,
-        #[serde(default)]
-        limit: Option<u32>,
-        #[serde(default)]
-        count: Option<u32>,
+        before_ms: Option<i64>,
     },
     LoadOlder {
+        request_id: u64,
         symbol: String,
-        #[serde(default)]
-        request_id: Option<String>,
+        before_ms: i64,
+        count: usize,
     },
-    ListSymbols,
+    ListSymbols {
+        request_id: u64,
+        #[serde(default)]
+        query: Option<String>,
+    },
     Shutdown,
 }
 
 /// Plugin -> Host Protocol v1 NDJSON messages.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub enum PluginMessage {
+pub enum PluginToHostMsg {
     Hello {
-        schema: u32,
+        protocol: u32,
         plugin_id: String,
         version: String,
-        token: String,
-        capabilities: PluginCapabilities,
+        secret: String,
+        #[serde(default)]
         data_mode: DataMode,
+        #[serde(default)]
+        capabilities: PluginCapabilitiesWire,
     },
     Pong {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
+        seq: u64,
     },
     Notice {
-        level: NoticeLevel,
-        message: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        level: PluginNoticeLevel,
+        #[serde(default)]
         symbol: Option<String>,
+        #[serde(default)]
+        headline: Option<String>,
+        #[serde(default)]
+        next_step: Option<String>,
+        #[serde(default)]
+        unlisted: Option<String>,
+    },
+    SymbolCapabilities {
+        symbol: String,
+        #[serde(default)]
+        data_mode: DataMode,
+        capabilities: PluginCapabilitiesWire,
     },
     TapeBackfill {
         symbol: String,
-        trades: Vec<WireTrade>,
+        trades: Vec<PluginTradeWire>,
+        #[serde(default)]
+        complete: bool,
     },
-    Trade(WireTrade),
+    Trade {
+        symbol: String,
+        trade: PluginTradeWire,
+    },
     BookSnapshot {
         symbol: String,
-        ts_ms: i64,
-        bids: Vec<[String; 2]>,
-        asks: Vec<[String; 2]>,
+        timestamp_ms: i64,
+        #[serde(default)]
+        sequence: Option<u64>,
+        bids: Vec<PluginBookLevelWire>,
+        asks: Vec<PluginBookLevelWire>,
     },
     BookDelta {
         symbol: String,
-        ts_ms: i64,
-        bids: Vec<[String; 2]>,
-        asks: Vec<[String; 2]>,
+        timestamp_ms: i64,
+        #[serde(default)]
+        sequence: Option<u64>,
+        bids: Vec<PluginBookLevelWire>,
+        asks: Vec<PluginBookLevelWire>,
     },
     OhlcvHistory {
+        request_id: u64,
         symbol: String,
-        request_id: String,
-        interval: String,
-        candles: Vec<WireCandle>,
+        interval_ms: i64,
+        candles: Vec<PluginCandleWire>,
+        #[serde(default)]
         is_last: bool,
     },
     HistoryPrepended {
+        request_id: u64,
         symbol: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        request_id: Option<String>,
-        candles: Vec<WireCandle>,
-        has_more: bool,
+        trades: Vec<PluginTradeWire>,
+        #[serde(default)]
+        exhausted: bool,
     },
-    QuoteReference(QuoteReference),
+    QuoteReference {
+        symbol: String,
+        timestamp_ms: i64,
+        #[serde(default)]
+        prev_close: Option<Decimal>,
+        #[serde(default)]
+        open: Option<Decimal>,
+        #[serde(default)]
+        high: Option<Decimal>,
+        #[serde(default)]
+        low: Option<Decimal>,
+        #[serde(default)]
+        last: Option<Decimal>,
+    },
     SymbolsList {
-        symbols: Vec<String>,
+        request_id: u64,
+        symbols: Vec<PluginSymbolInfoWire>,
     },
 }
 
-impl PluginMessage {
-    pub fn hello(token: String) -> Self {
+impl PluginToHostMsg {
+    pub fn hello(secret: String) -> Self {
         Self::Hello {
-            schema: PROTOCOL_SCHEMA_VERSION,
+            protocol: PLUGIN_PROTOCOL_VERSION_V1,
             plugin_id: PLUGIN_ID.to_string(),
             version: PLUGIN_VERSION.to_string(),
-            token,
-            capabilities: PluginCapabilities::default(),
+            secret,
             data_mode: DataMode::Unknown,
+            capabilities: PluginCapabilitiesWire::default(),
         }
     }
 }
@@ -216,9 +277,10 @@ pub struct BridgeOptions {
 }
 
 struct PendingCandleRequest {
-    host_request_id: String,
-    interval: String,
-    candles: Vec<WireCandle>,
+    host_request_id: u64,
+    symbol: String,
+    interval_ms: i64,
+    candles: Vec<PluginCandleWire>,
 }
 
 struct BridgeState {
@@ -229,9 +291,11 @@ struct BridgeState {
     book_subs: BTreeSet<String>,
     quote_subs: BTreeSet<String>,
     tape_snapshot_done: BTreeSet<String>,
-    pending_tape_backfill: BTreeMap<String, Vec<WireTrade>>,
+    pending_tape_backfill: BTreeMap<String, Vec<PluginTradeWire>>,
     books: BTreeMap<String, OrderBookState>,
+    book_seq: BTreeMap<String, u64>,
     quotes: BTreeMap<String, SymbolQuoteState>,
+    published_symbol_modes: BTreeMap<String, DataMode>,
     pending_candles: BTreeMap<String, PendingCandleRequest>,
     next_req_seq: u64,
     locked_out: bool,
@@ -249,7 +313,9 @@ impl BridgeState {
             tape_snapshot_done: BTreeSet::new(),
             pending_tape_backfill: BTreeMap::new(),
             books: BTreeMap::new(),
+            book_seq: BTreeMap::new(),
             quotes: BTreeMap::new(),
+            published_symbol_modes: BTreeMap::new(),
             pending_candles: BTreeMap::new(),
             next_req_seq: 1,
             locked_out: false,
@@ -266,6 +332,12 @@ impl BridgeState {
         current_brt_civil_date()
     }
 
+    fn next_book_seq(&mut self, symbol: &str) -> u64 {
+        let entry = self.book_seq.entry(symbol.to_string()).or_insert(0);
+        *entry = entry.saturating_add(1);
+        *entry
+    }
+
     fn reset_stream_snapshots_for_reconnect(&mut self) {
         self.tape_snapshot_done.clear();
         self.pending_tape_backfill.clear();
@@ -274,16 +346,14 @@ impl BridgeState {
         }
     }
 
-    fn next_cedro_req_id(&mut self, host_request_id: Option<&str>) -> String {
-        if let Some(raw) = host_request_id {
-            let clean = sanitize_request_id(raw);
-            if !self.pending_candles.contains_key(&clean) {
-                return clean;
-            }
+    fn next_cedro_req_id(&mut self, host_request_id: u64) -> String {
+        let candidate = sanitize_request_id(&format!("r{host_request_id}"));
+        if !self.pending_candles.contains_key(&candidate) {
+            return candidate;
         }
         let seq = self.next_req_seq;
         self.next_req_seq = self.next_req_seq.saturating_add(1);
-        format!("r{seq}")
+        sanitize_request_id(&format!("q{seq}"))
     }
 }
 
@@ -298,7 +368,7 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
     let mut host_lines = BufReader::new(host_read).lines();
 
     // Protocol v1 requires `hello` as the very first NDJSON line.
-    send_host_msg(&mut host_write, &PluginMessage::hello(opts.token.clone())).await?;
+    send_host_msg(&mut host_write, &PluginToHostMsg::hello(opts.token.clone())).await?;
 
     let mut state = BridgeState::new(opts.default_symbols.clone());
     let mut cedro_conn: Option<CedroConnection> = None;
@@ -307,10 +377,12 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
         state.locked_out = true;
         send_host_msg(
             &mut host_write,
-            &PluginMessage::Notice {
-                level: NoticeLevel::Attention,
-                message: notice.clone(),
+            &PluginToHostMsg::Notice {
+                level: PluginNoticeLevel::Attention,
                 symbol: None,
+                headline: Some("Cedro credentials missing".to_string()),
+                next_step: Some(notice.clone()),
+                unlisted: None,
             },
         )
         .await?;
@@ -333,8 +405,8 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
                         if trimmed.is_empty() {
                             continue;
                         }
-                        match serde_json::from_str::<HostMessage>(trimmed) {
-                            Ok(HostMessage::Shutdown) => {
+                        match serde_json::from_str::<HostToPluginMsg>(trimmed) {
+                            Ok(HostToPluginMsg::Shutdown) => {
                                 info!("Received shutdown from Quantick host");
                                 if let Some(conn) = cedro_conn.take() {
                                     conn.quit_and_close().await;
@@ -387,11 +459,13 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
                                 if let Some(conn) = cedro_conn.take() {
                                     conn.close_immediately();
                                 }
+                                flush_pending_candles_empty(&mut state, &mut host_write).await?;
                             }
                             CedroLoopAction::Redirect(target_host) => {
                                 if let Some(conn) = cedro_conn.take() {
                                     conn.close_immediately();
                                 }
+                                flush_pending_candles_empty(&mut state, &mut host_write).await?;
                                 if let Some(cfg) = &opts.cedro_config {
                                     cedro_conn = reconnect_to_host(
                                         &target_host,
@@ -408,13 +482,16 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
                         if let Some(conn) = cedro_conn.take() {
                             conn.close_immediately();
                         }
+                        flush_pending_candles_empty(&mut state, &mut host_write).await?;
                         if !state.locked_out {
                             send_host_msg(
                                 &mut host_write,
-                                &PluginMessage::Notice {
-                                    level: NoticeLevel::Working,
-                                    message: "Cedro connection dropped; attempting reconnect".to_string(),
+                                &PluginToHostMsg::Notice {
+                                    level: PluginNoticeLevel::Reconnecting,
                                     symbol: None,
+                                    headline: Some("Cedro connection dropped".to_string()),
+                                    next_step: Some("Reconnecting to Cedro Socket Crystal PRO...".to_string()),
+                                    unlisted: None,
                                 },
                             ).await?;
                         }
@@ -435,6 +512,27 @@ enum CedroLoopAction {
     Continue,
     StopLockedOut,
     Redirect(String),
+}
+
+async fn flush_pending_candles_empty(
+    state: &mut BridgeState,
+    host_write: &mut tokio::net::tcp::OwnedWriteHalf,
+) -> Result<(), String> {
+    let pending = std::mem::take(&mut state.pending_candles);
+    for (_, req) in pending {
+        send_host_msg(
+            host_write,
+            &PluginToHostMsg::OhlcvHistory {
+                request_id: req.host_request_id,
+                symbol: req.symbol,
+                interval_ms: req.interval_ms,
+                candles: Vec::new(),
+                is_last: true,
+            },
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 async fn connect_cedro_initial(
@@ -460,15 +558,7 @@ async fn connect_cedro_initial(
         }
         Err(ConnectError::AuthLockout { code, detail }) => {
             state.locked_out = true;
-            send_host_msg(
-                host_write,
-                &PluginMessage::Notice {
-                    level: NoticeLevel::Attention,
-                    message: format_lockout_message(code, &detail),
-                    symbol: None,
-                },
-            )
-            .await?;
+            send_host_msg(host_write, &lockout_notice(code, &detail)).await?;
             Ok(None)
         }
         Err(ConnectError::Redirect { host }) => {
@@ -477,10 +567,12 @@ async fn connect_cedro_initial(
         Err(ConnectError::Transient(reason)) => {
             send_host_msg(
                 host_write,
-                &PluginMessage::Notice {
-                    level: NoticeLevel::Working,
-                    message: format!("Cedro connection pending: {reason}"),
+                &PluginToHostMsg::Notice {
+                    level: PluginNoticeLevel::Working,
                     symbol: None,
+                    headline: Some("Connecting to Cedro Socket Crystal PRO".to_string()),
+                    next_step: Some(reason),
+                    unlisted: None,
                 },
             )
             .await?;
@@ -514,15 +606,7 @@ async fn reconnect_to_host(
         }
         Err(ConnectError::AuthLockout { code, detail }) => {
             state.locked_out = true;
-            send_host_msg(
-                host_write,
-                &PluginMessage::Notice {
-                    level: NoticeLevel::Attention,
-                    message: format_lockout_message(code, &detail),
-                    symbol: None,
-                },
-            )
-            .await?;
+            send_host_msg(host_write, &lockout_notice(code, &detail)).await?;
             Ok(None)
         }
         Err(ConnectError::Redirect { host }) => {
@@ -532,10 +616,12 @@ async fn reconnect_to_host(
         Err(ConnectError::Transient(reason)) => {
             send_host_msg(
                 host_write,
-                &PluginMessage::Notice {
-                    level: NoticeLevel::Working,
-                    message: format!("Cedro redirect reconnect failed: {reason}"),
+                &PluginToHostMsg::Notice {
+                    level: PluginNoticeLevel::Reconnecting,
                     symbol: None,
+                    headline: Some("Cedro redirect reconnect failed".to_string()),
+                    next_step: Some(reason),
+                    unlisted: None,
                 },
             )
             .await?;
@@ -577,26 +663,69 @@ async fn resubscribe_all(
     Ok(())
 }
 
+async fn maybe_unsubscribe_quote(
+    sym: &str,
+    state: &mut BridgeState,
+    cedro_conn: &mut Option<CedroConnection>,
+) {
+    if !state.tape_subs.contains(sym)
+        && !state.book_subs.contains(sym)
+        && state.quote_subs.remove(sym)
+    {
+        state.quotes.remove(sym);
+        state.published_symbol_modes.remove(sym);
+        if let Some(conn) = cedro_conn.as_mut() {
+            let _ = conn.send_raw(&cmd_unsubscribe_quote(sym)).await;
+        }
+    }
+}
+
 async fn handle_host_message(
-    msg: HostMessage,
+    msg: HostToPluginMsg,
     state: &mut BridgeState,
     cedro_conn: &mut Option<CedroConnection>,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
 ) -> Result<(), String> {
     match msg {
-        HostMessage::Ping { id } => {
-            send_host_msg(host_write, &PluginMessage::Pong { id }).await?;
+        HostToPluginMsg::Ping { seq } => {
+            send_host_msg(host_write, &PluginToHostMsg::Pong { seq }).await?;
         }
-        HostMessage::ListSymbols => {
+        HostToPluginMsg::ListSymbols { request_id, query } => {
+            let q = query
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_ascii_uppercase);
+            let symbols = state
+                .default_symbols
+                .iter()
+                .filter(|s| match &q {
+                    Some(needle) => s.to_ascii_uppercase().contains(needle),
+                    None => true,
+                })
+                .map(|s| PluginSymbolInfoWire {
+                    symbol: s.clone(),
+                    description: None,
+                    exchange: Some("B3".to_string()),
+                    tick_size: state
+                        .quotes
+                        .get(s)
+                        .and_then(|qs| qs.to_reference(state.global_data_mode).tick_size),
+                })
+                .collect();
             send_host_msg(
                 host_write,
-                &PluginMessage::SymbolsList {
-                    symbols: state.default_symbols.clone(),
+                &PluginToHostMsg::SymbolsList {
+                    request_id,
+                    symbols,
                 },
             )
             .await?;
         }
-        HostMessage::SubscribeTape { symbol } => {
+        HostToPluginMsg::SubscribeTape {
+            symbol,
+            backfill_count: _,
+        } => {
             let sym = sanitize_symbol(&symbol);
             if sym.is_empty() {
                 return Ok(());
@@ -616,7 +745,7 @@ async fn handle_host_message(
                 }
             }
         }
-        HostMessage::UnsubscribeTape { symbol } => {
+        HostToPluginMsg::UnsubscribeTape { symbol } => {
             let sym = sanitize_symbol(&symbol);
             if state.tape_subs.remove(&sym) {
                 state.tape_snapshot_done.remove(&sym);
@@ -624,9 +753,10 @@ async fn handle_host_message(
                 if let Some(conn) = cedro_conn.as_mut() {
                     let _ = conn.send_raw(&cmd_unsubscribe_trades(&sym)).await;
                 }
+                maybe_unsubscribe_quote(&sym, state, cedro_conn).await;
             }
         }
-        HostMessage::SubscribeBook { symbol } => {
+        HostToPluginMsg::SubscribeBook { symbol, depth: _ } => {
             let sym = sanitize_symbol(&symbol);
             if sym.is_empty() {
                 return Ok(());
@@ -641,67 +771,108 @@ async fn handle_host_message(
                 let _ = conn.send_raw(&cmd_subscribe_book(&sym)).await;
             }
         }
-        HostMessage::UnsubscribeBook { symbol } => {
+        HostToPluginMsg::UnsubscribeBook { symbol } => {
             let sym = sanitize_symbol(&symbol);
             if state.book_subs.remove(&sym) {
                 state.books.remove(&sym);
+                state.book_seq.remove(&sym);
                 if let Some(conn) = cedro_conn.as_mut() {
                     let _ = conn.send_raw(&cmd_unsubscribe_book(&sym)).await;
                 }
+                maybe_unsubscribe_quote(&sym, state, cedro_conn).await;
             }
         }
-        HostMessage::FetchOhlcv {
-            symbol,
-            interval,
+        HostToPluginMsg::FetchOhlcv {
             request_id,
-            limit,
-            count,
+            symbol,
+            interval_ms,
+            span_ms,
+            before_ms: _,
         } => {
             let sym = sanitize_symbol(&symbol);
-            let Some(period) = map_candle_period(&interval) else {
+            let Some(period) = map_interval_ms_to_candle_period(interval_ms) else {
                 send_host_msg(
                     host_write,
-                    &PluginMessage::Notice {
-                        level: NoticeLevel::Attention,
-                        message: format!("Unsupported Cedro candle interval: {interval}"),
-                        symbol: Some(sym),
+                    &PluginToHostMsg::OhlcvHistory {
+                        request_id,
+                        symbol: sym,
+                        interval_ms,
+                        candles: Vec::new(),
+                        is_last: true,
                     },
                 )
                 .await?;
                 return Ok(());
             };
-            let cedro_req_id = state.next_cedro_req_id(request_id.as_deref());
-            let host_req_id = request_id.unwrap_or_else(|| cedro_req_id.clone());
-            let req_count = count.or(limit).unwrap_or(500);
+
+            let Some(conn) = cedro_conn.as_mut() else {
+                send_host_msg(
+                    host_write,
+                    &PluginToHostMsg::OhlcvHistory {
+                        request_id,
+                        symbol: sym,
+                        interval_ms,
+                        candles: Vec::new(),
+                        is_last: true,
+                    },
+                )
+                .await?;
+                return Ok(());
+            };
+
+            let raw_count = if interval_ms > 0 && span_ms > 0 {
+                (span_ms / interval_ms).clamp(1, 5_000) as u32
+            } else {
+                500
+            };
+            let cedro_req_id = state.next_cedro_req_id(request_id);
 
             state.pending_candles.insert(
                 cedro_req_id.clone(),
                 PendingCandleRequest {
-                    host_request_id: host_req_id,
-                    interval,
+                    host_request_id: request_id,
+                    symbol: sym.clone(),
+                    interval_ms,
                     candles: Vec::new(),
                 },
             );
 
-            if let Some(conn) = cedro_conn.as_mut() {
-                let cmd = cmd_fetch_candles(&sym, &cedro_req_id, period, req_count);
-                let _ = conn.send_raw(&cmd).await;
+            let cmd = cmd_fetch_candles(&sym, &cedro_req_id, period, raw_count);
+            if conn.send_raw(&cmd).await.is_err()
+                && let Some(req) = state.pending_candles.remove(&cedro_req_id)
+            {
+                send_host_msg(
+                    host_write,
+                    &PluginToHostMsg::OhlcvHistory {
+                        request_id: req.host_request_id,
+                        symbol: req.symbol,
+                        interval_ms: req.interval_ms,
+                        candles: Vec::new(),
+                        is_last: true,
+                    },
+                )
+                .await?;
             }
         }
-        HostMessage::LoadOlder { symbol, request_id } => {
-            // `history_paging` capability is false; respond honestly with empty batch.
+        HostToPluginMsg::LoadOlder {
+            request_id,
+            symbol,
+            before_ms: _,
+            count: _,
+        } => {
+            // `history_paging` capability is false; respond honestly with empty exhausted batch.
             send_host_msg(
                 host_write,
-                &PluginMessage::HistoryPrepended {
-                    symbol: sanitize_symbol(&symbol),
+                &PluginToHostMsg::HistoryPrepended {
                     request_id,
-                    candles: Vec::new(),
-                    has_more: false,
+                    symbol: sanitize_symbol(&symbol),
+                    trades: Vec::new(),
+                    exhausted: true,
                 },
             )
             .await?;
         }
-        HostMessage::Shutdown => {}
+        HostToPluginMsg::Shutdown => {}
     }
     Ok(())
 }
@@ -726,13 +897,15 @@ async fn handle_cedro_message(
                 warn!(severity = ?severity, msg = %message, "Cedro high-severity system warning");
                 send_host_msg(
                     host_write,
-                    &PluginMessage::Notice {
-                        level: NoticeLevel::Attention,
-                        message: format!(
-                            "Cedro system warning (severity {}): {message}",
-                            severity.unwrap_or(0)
-                        ),
+                    &PluginToHostMsg::Notice {
+                        level: PluginNoticeLevel::Attention,
                         symbol: None,
+                        headline: Some(format!(
+                            "Cedro system warning (severity {})",
+                            severity.unwrap_or(0)
+                        )),
+                        next_step: Some(message),
+                        unlisted: None,
                     },
                 )
                 .await?;
@@ -749,12 +922,15 @@ async fn handle_cedro_message(
             if mode == DataMode::Delay {
                 send_host_msg(
                     host_write,
-                    &PluginMessage::Notice {
-                        level: NoticeLevel::Working,
-                        message:
-                            "Cedro account permission is Delay (delayed market data, not real-time)"
-                                .to_string(),
+                    &PluginToHostMsg::Notice {
+                        level: PluginNoticeLevel::Working,
                         symbol: None,
+                        headline: Some("Cedro delayed market data".to_string()),
+                        next_step: Some(
+                            "Account permission is Delay (15-minute exchange delay, not real-time)."
+                                .to_string(),
+                        ),
+                        unlisted: None,
                     },
                 )
                 .await?;
@@ -768,15 +944,7 @@ async fn handle_cedro_message(
 
         CedroMessage::AuthLockoutError { code, detail } => {
             warn!(code = code, detail = %detail, "Cedro anti-lockout error; stopping auto-reconnect");
-            send_host_msg(
-                host_write,
-                &PluginMessage::Notice {
-                    level: NoticeLevel::Attention,
-                    message: format_lockout_message(code, &detail),
-                    symbol: None,
-                },
-            )
-            .await?;
+            send_host_msg(host_write, &lockout_notice(code, &detail)).await?;
             return Ok(CedroLoopAction::StopLockedOut);
         }
 
@@ -785,14 +953,22 @@ async fn handle_cedro_message(
         }
 
         CedroMessage::TradeAdd(raw) => {
-            let date = state.effective_session_date(&raw.symbol);
+            let symbol = raw.symbol.clone();
+            let date = state.effective_session_date(&symbol);
             let wire = raw_trade_to_wire(&raw, date);
-            if state.tape_snapshot_done.contains(&raw.symbol) {
-                send_host_msg(host_write, &PluginMessage::Trade(wire)).await?;
+            if state.tape_snapshot_done.contains(&symbol) {
+                send_host_msg(
+                    host_write,
+                    &PluginToHostMsg::Trade {
+                        symbol,
+                        trade: wire,
+                    },
+                )
+                .await?;
             } else {
                 state
                     .pending_tape_backfill
-                    .entry(raw.symbol)
+                    .entry(symbol)
                     .or_default()
                     .push(wire);
             }
@@ -804,7 +980,15 @@ async fn handle_cedro_message(
                 .pending_tape_backfill
                 .remove(&symbol)
                 .unwrap_or_default();
-            send_host_msg(host_write, &PluginMessage::TapeBackfill { symbol, trades }).await?;
+            send_host_msg(
+                host_write,
+                &PluginToHostMsg::TapeBackfill {
+                    symbol,
+                    trades,
+                    complete: true,
+                },
+            )
+            .await?;
         }
 
         CedroMessage::TradeCancel {
@@ -821,76 +1005,126 @@ async fn handle_cedro_message(
 
         CedroMessage::BookAdd(entry) => {
             let symbol = entry.symbol.clone();
-            let book = state.books.entry(symbol.clone()).or_default();
-            if let Some(output) = book.apply_add(&entry) {
-                emit_book_output(symbol, output, host_write).await?;
+            let output = state
+                .books
+                .entry(symbol.clone())
+                .or_default()
+                .apply_add(&entry);
+            if let Some(output) = output {
+                let seq = state.next_book_seq(&symbol);
+                emit_book_output(symbol, seq, output, host_write).await?;
             }
         }
 
         CedroMessage::BookUpdate(entry) => {
             let symbol = entry.symbol.clone();
-            let book = state.books.entry(symbol.clone()).or_default();
-            if let Some(output) = book.apply_update(&entry) {
-                emit_book_output(symbol, output, host_write).await?;
+            let output = state
+                .books
+                .entry(symbol.clone())
+                .or_default()
+                .apply_update(&entry);
+            if let Some(output) = output {
+                let seq = state.next_book_seq(&symbol);
+                emit_book_output(symbol, seq, output, host_write).await?;
             }
         }
 
         CedroMessage::BookDelete { symbol, kind } => {
-            let book = state.books.entry(symbol.clone()).or_default();
-            if let Some(output) = book.apply_delete(&kind) {
-                emit_book_output(symbol, output, host_write).await?;
+            let output = state
+                .books
+                .entry(symbol.clone())
+                .or_default()
+                .apply_delete(&kind);
+            if let Some(output) = output {
+                let seq = state.next_book_seq(&symbol);
+                emit_book_output(symbol, seq, output, host_write).await?;
             }
         }
 
         CedroMessage::BookSnapshotEnd { symbol } => {
-            let book = state.books.entry(symbol.clone()).or_default();
-            let output = book.apply_snapshot_end();
-            emit_book_output(symbol, output, host_write).await?;
+            let output = state
+                .books
+                .entry(symbol.clone())
+                .or_default()
+                .apply_snapshot_end();
+            let seq = state.next_book_seq(&symbol);
+            emit_book_output(symbol, seq, output, host_write).await?;
         }
 
         CedroMessage::Candle(raw) => {
             if let Some(pending) = state.pending_candles.get_mut(&raw.request_id)
-                && let Some(wire) = raw_candle_to_wire(&raw)
+                && let Some(wire) = raw_candle_to_wire(&raw, pending.interval_ms)
             {
                 pending.candles.push(wire);
             }
         }
 
-        CedroMessage::CandleEnd { symbol, request_id } => {
-            let (host_request_id, interval, candles) =
-                if let Some(pending) = state.pending_candles.remove(&request_id) {
-                    (pending.host_request_id, pending.interval, pending.candles)
-                } else {
-                    (request_id, String::new(), Vec::new())
-                };
-            send_host_msg(
-                host_write,
-                &PluginMessage::OhlcvHistory {
-                    symbol,
-                    request_id: host_request_id,
-                    interval,
-                    candles,
-                    is_last: true,
-                },
-            )
-            .await?;
+        CedroMessage::CandleEnd {
+            symbol: _,
+            request_id,
+        } => {
+            if let Some(pending) = state.pending_candles.remove(&request_id) {
+                send_host_msg(
+                    host_write,
+                    &PluginToHostMsg::OhlcvHistory {
+                        request_id: pending.host_request_id,
+                        symbol: pending.symbol,
+                        interval_ms: pending.interval_ms,
+                        candles: pending.candles,
+                        is_last: true,
+                    },
+                )
+                .await?;
+            }
         }
 
         CedroMessage::Quote {
             symbol,
-            time: _,
+            time,
             fields,
         } => {
             let quote_state = state
                 .quotes
                 .entry(symbol.clone())
-                .or_insert_with(|| SymbolQuoteState::new(symbol));
+                .or_insert_with(|| SymbolQuoteState::new(symbol.clone()));
             quote_state.merge(&fields);
             if let Some(date) = quote_state.session_date() {
                 state.session_date = Some(date);
             }
             let reference = quote_state.to_reference(state.global_data_mode);
-            send_host_msg(host_write, &PluginMessage::QuoteReference(reference)).await?;
+            let date = state.effective_session_date(&symbol);
+            let timestamp_ms = brt_date_time_to_utc_ms(date, &time).unwrap_or_else(now_utc_ms);
+
+            if reference.data_mode != DataMode::Unknown
+                && state.published_symbol_modes.get(&symbol) != Some(&reference.data_mode)
+            {
+                state
+                    .published_symbol_modes
+                    .insert(symbol.clone(), reference.data_mode);
+                send_host_msg(
+                    host_write,
+                    &PluginToHostMsg::SymbolCapabilities {
+                        symbol: symbol.clone(),
+                        data_mode: reference.data_mode,
+                        capabilities: PluginCapabilitiesWire::default(),
+                    },
+                )
+                .await?;
+            }
+
+            send_host_msg(
+                host_write,
+                &PluginToHostMsg::QuoteReference {
+                    symbol,
+                    timestamp_ms,
+                    prev_close: reference.prev_close,
+                    open: reference.open,
+                    high: reference.high,
+                    low: reference.low,
+                    last: reference.last,
+                },
+            )
+            .await?;
         }
 
         CedroMessage::Unknown(line) => {
@@ -903,20 +1137,23 @@ async fn handle_cedro_message(
 
 async fn emit_book_output(
     symbol: String,
+    sequence: u64,
     output: BookOutput,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
 ) -> Result<(), String> {
-    let ts_ms = now_utc_ms();
+    let timestamp_ms = now_utc_ms();
     let msg = match output {
-        BookOutput::Snapshot { bids, asks } => PluginMessage::BookSnapshot {
+        BookOutput::Snapshot { bids, asks } => PluginToHostMsg::BookSnapshot {
             symbol,
-            ts_ms,
+            timestamp_ms,
+            sequence: Some(sequence),
             bids,
             asks,
         },
-        BookOutput::Delta { bids, asks } => PluginMessage::BookDelta {
+        BookOutput::Delta { bids, asks } => PluginToHostMsg::BookDelta {
             symbol,
-            ts_ms,
+            timestamp_ms,
+            sequence: Some(sequence),
             bids,
             asks,
         },
@@ -924,31 +1161,34 @@ async fn emit_book_output(
     send_host_msg(host_write, &msg).await
 }
 
-fn raw_trade_to_wire(raw: &RawTrade, session_date: CivilDate) -> WireTrade {
-    let ts_ms = brt_date_time_to_utc_ms(session_date, &raw.time).unwrap_or_else(now_utc_ms);
-    WireTrade {
-        symbol: raw.symbol.clone(),
-        ts_ms,
-        price: raw.price.normalize().to_string(),
-        qty: raw.qty.normalize().to_string(),
-        aggressor: raw.aggressor,
+fn raw_trade_to_wire(raw: &RawTrade, session_date: CivilDate) -> PluginTradeWire {
+    let timestamp_ms = brt_date_time_to_utc_ms(session_date, &raw.time).unwrap_or_else(now_utc_ms);
+    PluginTradeWire {
+        timestamp_ms,
+        price: raw.price.normalize(),
+        quantity: raw.qty.normalize(),
+        side: raw.aggressor,
         trade_id: non_empty(&raw.trade_id),
-        buy_broker: non_empty(&raw.buy_broker),
-        sell_broker: non_empty(&raw.sell_broker),
+        deal_count: None,
     }
 }
 
-fn raw_candle_to_wire(raw: &RawCandle) -> Option<WireCandle> {
-    let ts_ms = parse_candle_timestamp_brt(&raw.timestamp_brt)?;
-    Some(WireCandle {
-        ts_ms,
-        open: raw.open.normalize().to_string(),
-        high: raw.high.normalize().to_string(),
-        low: raw.low.normalize().to_string(),
-        close: raw.close.normalize().to_string(),
-        volume: raw.volume_qty.normalize().to_string(),
-        trades: Some(raw.trades),
-        financial_volume: Some(raw.volume_fin.normalize().to_string()),
+fn raw_candle_to_wire(raw: &RawCandle, interval_ms: i64) -> Option<PluginCandleWire> {
+    let open_time_ms = parse_candle_timestamp_brt(&raw.timestamp_brt)?;
+    let close_time_ms = open_time_ms
+        .saturating_add(interval_ms.max(1))
+        .saturating_sub(1);
+    Some(PluginCandleWire {
+        open_time_ms,
+        close_time_ms,
+        open: raw.open.normalize(),
+        high: raw.high.normalize(),
+        low: raw.low.normalize(),
+        close: raw.close.normalize(),
+        volume: raw.volume_qty.normalize(),
+        buy_volume: None,
+        sell_volume: None,
+        trade_count: Some(raw.trades),
     })
 }
 
@@ -961,7 +1201,7 @@ fn non_empty(s: &str) -> Option<String> {
     }
 }
 
-fn format_lockout_message(code: u32, detail: &str) -> String {
+fn lockout_notice(code: u32, detail: &str) -> PluginToHostMsg {
     let reason = match code {
         6 => "duplicate login on the same server",
         7 => "session permission lost or invalid login",
@@ -969,20 +1209,27 @@ fn format_lockout_message(code: u32, detail: &str) -> String {
         9 => "account access denied or permission revoked",
         _ => "authentication error",
     };
-    if detail.is_empty() {
+    let next_step = if detail.is_empty() {
         format!(
-            "Cedro E:{code} ({reason}). Auto-reconnect stopped immediately to protect your account from lockout."
+            "Auto-reconnect stopped immediately to protect your account from lockout ({reason}). Close other sessions before reconnecting."
         )
     } else {
         format!(
-            "Cedro E:{code} ({reason}: {detail}). Auto-reconnect stopped immediately to protect your account from lockout."
+            "Auto-reconnect stopped immediately to protect your account from lockout ({reason}: {detail}). Close other sessions before reconnecting."
         )
+    };
+    PluginToHostMsg::Notice {
+        level: PluginNoticeLevel::Attention,
+        symbol: None,
+        headline: Some(format!("Cedro authentication error E:{code}")),
+        next_step: Some(next_step),
+        unlisted: None,
     }
 }
 
 async fn send_host_msg(
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
-    msg: &PluginMessage,
+    msg: &PluginToHostMsg,
 ) -> Result<(), String> {
     let mut line = serde_json::to_string(msg)
         .map_err(|e| format!("Failed serializing Plugin->Host JSON: {e}"))?;
@@ -1031,14 +1278,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hello_message_matches_protocol_v1_contract() {
-        let msg = PluginMessage::hello("deadbeef".to_string());
+    fn hello_message_matches_canonical_protocol_v1_contract() {
+        let msg = PluginToHostMsg::hello("deadbeef".to_string());
         let val = serde_json::to_value(&msg).unwrap();
         assert_eq!(val["type"], "hello");
-        assert_eq!(val["schema"], 1);
+        assert_eq!(val["protocol"], 1);
         assert_eq!(val["plugin_id"], "cedro-crystal");
         assert_eq!(val["version"], "0.1.0");
-        assert_eq!(val["token"], "deadbeef");
+        assert_eq!(val["secret"], "deadbeef");
         assert_eq!(val["data_mode"], "unknown");
         assert_eq!(val["capabilities"]["book_capture"], true);
         assert_eq!(val["capabilities"]["history_paging"], false);

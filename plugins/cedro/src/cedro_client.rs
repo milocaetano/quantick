@@ -1,6 +1,7 @@
 //! Single-connection Cedro Socket Crystal PRO TCP client with handshake, host failover,
 //! `E:12` redirect, `E:6`/`E:7`/`E:8`/`E:9` anti-lockout stop, dedicated reader task, and `QUIT`.
 
+use std::fmt;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -18,8 +19,11 @@ use crate::protocol::{
 /// Default bounded channel capacity for the dedicated TCP reader task.
 pub const DEFAULT_READER_CHANNEL_CAPACITY: usize = 8_192;
 
+/// Defensive upper bound on a single TCP line from Cedro (1 MiB).
+pub const MAX_LINE_BYTES: usize = 1_048_576;
+
 /// Connection and credential configuration for Cedro Socket Crystal PRO.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct CedroConfig {
     pub hosts: Vec<String>,
     pub user: String,
@@ -28,6 +32,20 @@ pub struct CedroConfig {
     pub connect_timeout: Duration,
     pub handshake_timeout: Duration,
     pub reader_channel_capacity: usize,
+}
+
+impl fmt::Debug for CedroConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CedroConfig")
+            .field("hosts", &self.hosts)
+            .field("user", &self.user)
+            .field("password", &"[REDACTED]")
+            .field("software_key", &"[REDACTED]")
+            .field("connect_timeout", &self.connect_timeout)
+            .field("handshake_timeout", &self.handshake_timeout)
+            .field("reader_channel_capacity", &self.reader_channel_capacity)
+            .finish()
+    }
 }
 
 impl CedroConfig {
@@ -359,6 +377,14 @@ async fn run_reader_loop(
             }
             Ok(n) => {
                 buf.extend_from_slice(&tmp[..n]);
+                if buf.len() > MAX_LINE_BYTES {
+                    warn!(
+                        bytes = buf.len(),
+                        limit = MAX_LINE_BYTES,
+                        "Cedro line exceeded maximum length guard; dropping oversized buffer"
+                    );
+                    buf.clear();
+                }
             }
             Err(err) => {
                 warn!(error = %err, "Cedro TCP reader I/O error");

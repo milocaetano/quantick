@@ -1,5 +1,5 @@
 //! End-to-end integration tests with local mock Cedro Crystal PRO TCP servers and a local mock
-//! Quantick Host TCP listener.
+//! Quantick Host TCP listener using the canonical Protocol v1 wire schema.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -58,8 +58,25 @@ async fn write_host_json(writer: &mut tokio::net::tcp::OwnedWriteHalf, val: Valu
     writer.flush().await.unwrap();
 }
 
+#[test]
+fn cedro_config_debug_redacts_secrets() {
+    let cfg = CedroConfig {
+        hosts: vec!["cd302.cedrotech.com:81".into()],
+        user: "trader1".into(),
+        password: "super-secret-password".into(),
+        software_key: "super-secret-key".into(),
+        connect_timeout: Duration::from_secs(5),
+        handshake_timeout: Duration::from_secs(5),
+        reader_channel_capacity: DEFAULT_READER_CHANNEL_CAPACITY,
+    };
+    let rendered = format!("{cfg:?}");
+    assert!(!rendered.contains("super-secret-password"));
+    assert!(!rendered.contains("super-secret-key"));
+    assert!(rendered.contains("[REDACTED]"));
+}
+
 #[tokio::test]
-async fn end_to_end_handshake_trades_book_candles_quotes_and_quit() {
+async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
     let cedro_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let cedro_addr = cedro_listener.local_addr().unwrap();
 
@@ -68,6 +85,8 @@ async fn end_to_end_handshake_trades_book_candles_quotes_and_quit() {
 
     let saw_quit = Arc::new(AtomicBool::new(false));
     let saw_quit_srv = Arc::clone(&saw_quit);
+    let saw_usq = Arc::new(AtomicBool::new(false));
+    let saw_usq_srv = Arc::clone(&saw_usq);
 
     let cedro_task = tokio::spawn(async move {
         let (stream, _) = cedro_listener.accept().await.unwrap();
@@ -94,13 +113,17 @@ async fn end_to_end_handshake_trades_book_candles_quotes_and_quit() {
             } else if cmd == "SQT WINFUT" {
                 // Send two incremental quote lines to verify BTreeMap merge.
                 write_half
-                    .write_all(b"T:WINFUT:090001:1:20260415:13:131500:14:131800:110:5:96:RT!\r\n")
+                    .write_all(
+                        b"T:WINFUT:090001:1:20260415:2:131850:13:131500:14:131800:110:5:96:RT!\r\n",
+                    )
                     .await
                     .unwrap();
                 write_half
                     .write_all(b"T:WINFUT:090002:11:132100:12:131400!\r\n")
                     .await
                     .unwrap();
+            } else if cmd == "USQ WINFUT" {
+                saw_usq_srv.store(true, Ordering::SeqCst);
             } else if cmd == "GQT WINFUT S" {
                 // Snapshot trade + end marker + live trade.
                 write_half
@@ -132,6 +155,7 @@ async fn end_to_end_handshake_trades_book_candles_quotes_and_quit() {
                 let parts: Vec<&str> = cmd.split_whitespace().collect();
                 let req_id = parts[3];
                 assert!(req_id.len() <= 14);
+                assert_eq!(parts[4], "5");
                 let candle_line = format!(
                     "H:WINFUT:{req_id}:131900:131800:131950:131780:131500:420:1500:197850000:202604150905:0\r\n"
                 );
@@ -169,72 +193,93 @@ async fn end_to_end_handshake_trades_book_candles_quotes_and_quit() {
     let (h_read, mut h_write) = host_stream.into_split();
     let mut h_lines = BufReader::new(h_read).lines();
 
-    // 1. Verify `hello` is the first line.
+    // 1. Verify canonical `hello` is the first line.
     let hello = read_host_json(&mut h_lines).await;
     assert_eq!(hello["type"], "hello");
-    assert_eq!(hello["schema"], 1);
+    assert_eq!(hello["protocol"], 1);
     assert_eq!(hello["plugin_id"], "cedro-crystal");
-    assert_eq!(hello["token"], "aabbccdd");
+    assert_eq!(hello["secret"], "aabbccdd");
+    assert_eq!(hello["data_mode"], "unknown");
     assert_eq!(hello["capabilities"]["book_capture"], true);
     assert_eq!(hello["capabilities"]["ohlcv_history"], true);
     assert_eq!(hello["capabilities"]["history_paging"], false);
 
-    // 2. Verify ping/pong, list_symbols, load_older.
-    write_host_json(&mut h_write, json!({"type": "ping", "id": "p1"})).await;
+    // 2. Verify canonical ping/pong, list_symbols, load_older.
+    write_host_json(&mut h_write, json!({"type": "ping", "seq": 42})).await;
     let pong = read_host_json(&mut h_lines).await;
     assert_eq!(pong["type"], "pong");
-    assert_eq!(pong["id"], "p1");
-
-    write_host_json(&mut h_write, json!({"type": "list_symbols"})).await;
-    let symbols = read_host_json(&mut h_lines).await;
-    assert_eq!(symbols["type"], "symbols_list");
-    assert_eq!(symbols["symbols"][0], "WINFUT");
+    assert_eq!(pong["seq"], 42);
 
     write_host_json(
         &mut h_write,
-        json!({"type": "load_older", "symbol": "WINFUT", "request_id": "old1"}),
+        json!({"type": "list_symbols", "request_id": 9, "query": "WIN"}),
+    )
+    .await;
+    let symbols = read_host_json(&mut h_lines).await;
+    assert_eq!(symbols["type"], "symbols_list");
+    assert_eq!(symbols["request_id"], 9);
+    assert_eq!(symbols["symbols"][0]["symbol"], "WINFUT");
+    assert_eq!(symbols["symbols"][0]["exchange"], "B3");
+
+    write_host_json(
+        &mut h_write,
+        json!({
+            "type": "load_older",
+            "request_id": 8,
+            "symbol": "WINFUT",
+            "before_ms": 1_700_000_000_000_i64,
+            "count": 500
+        }),
     )
     .await;
     let prepended = read_host_json(&mut h_lines).await;
     assert_eq!(prepended["type"], "history_prepended");
-    assert_eq!(prepended["has_more"], false);
+    assert_eq!(prepended["request_id"], 8);
+    assert_eq!(prepended["trades"], json!([]));
+    assert_eq!(prepended["exhausted"], true);
 
-    // 3. Subscribe tape (also subscribes SQT) and verify quote merge + tape_backfill + live trade.
+    // 3. Subscribe tape (also subscribes SQT) and verify quote merge + symbol_capabilities + tape_backfill + live trade.
     write_host_json(
         &mut h_write,
-        json!({"type": "subscribe_tape", "symbol": "WINFUT"}),
+        json!({"type": "subscribe_tape", "symbol": "WINFUT", "backfill_count": 500}),
     )
     .await;
 
     let mut saw_merged_quote = false;
+    let mut saw_symbol_caps = false;
     let mut saw_backfill = false;
     let mut saw_live_trade = false;
-    while !(saw_merged_quote && saw_backfill && saw_live_trade) {
+    while !(saw_merged_quote && saw_symbol_caps && saw_backfill && saw_live_trade) {
         let msg = read_host_json(&mut h_lines).await;
         match msg["type"].as_str().unwrap_or("") {
+            "symbol_capabilities" => {
+                assert_eq!(msg["symbol"], "WINFUT");
+                assert_eq!(msg["data_mode"], "realtime");
+                saw_symbol_caps = true;
+            }
             "quote_reference" => {
                 if msg["high"] == "132100" {
-                    // Must retain fields from first SQT message!
                     assert_eq!(msg["prev_close"], "131500");
                     assert_eq!(msg["open"], "131800");
                     assert_eq!(msg["low"], "131400");
-                    assert_eq!(msg["tick_size"], "5");
-                    assert_eq!(msg["data_mode"], "realtime");
+                    assert_eq!(msg["last"], "131850");
                     saw_merged_quote = true;
                 }
             }
             "tape_backfill" => {
                 assert_eq!(msg["symbol"], "WINFUT");
+                assert_eq!(msg["complete"], true);
                 assert_eq!(msg["trades"].as_array().unwrap().len(), 1);
                 assert_eq!(msg["trades"][0]["price"], "131800");
-                assert_eq!(msg["trades"][0]["aggressor"], "buy");
+                assert_eq!(msg["trades"][0]["quantity"], "10");
+                assert_eq!(msg["trades"][0]["side"], "buy");
                 saw_backfill = true;
             }
             "trade" => {
                 assert_eq!(msg["symbol"], "WINFUT");
-                assert_eq!(msg["price"], "131805");
-                assert_eq!(msg["qty"], "5");
-                assert_eq!(msg["aggressor"], "sell");
+                assert_eq!(msg["trade"]["price"], "131805");
+                assert_eq!(msg["trade"]["quantity"], "5");
+                assert_eq!(msg["trade"]["side"], "sell");
                 saw_live_trade = true;
             }
             _ => {}
@@ -244,49 +289,77 @@ async fn end_to_end_handshake_trades_book_candles_quotes_and_quit() {
     // 4. Subscribe book and verify snapshot + update delta + delete-to-zero delta.
     write_host_json(
         &mut h_write,
-        json!({"type": "subscribe_book", "symbol": "WINFUT"}),
+        json!({"type": "subscribe_book", "symbol": "WINFUT", "depth": 20}),
     )
     .await;
 
     let snap = read_host_json(&mut h_lines).await;
     assert_eq!(snap["type"], "book_snapshot");
-    assert_eq!(snap["bids"], json!([["131800", "20"]]));
-    assert_eq!(snap["asks"], json!([["131805", "15"]]));
+    assert_eq!(snap["sequence"], 1);
+    assert_eq!(snap["bids"], json!([{"price": "131800", "quantity": "20"}]));
+    assert_eq!(snap["asks"], json!([{"price": "131805", "quantity": "15"}]));
 
     let delta_u = read_host_json(&mut h_lines).await;
     assert_eq!(delta_u["type"], "book_delta");
-    assert_eq!(delta_u["asks"], json!([["131805", "25"]]));
+    assert_eq!(delta_u["sequence"], 2);
+    assert_eq!(
+        delta_u["asks"],
+        json!([{"price": "131805", "quantity": "25"}])
+    );
 
     let delta_d = read_host_json(&mut h_lines).await;
     assert_eq!(delta_d["type"], "book_delta");
-    assert_eq!(delta_d["bids"], json!([["131800", "0"]]));
+    assert_eq!(delta_d["sequence"], 3);
+    assert_eq!(
+        delta_d["bids"],
+        json!([{"price": "131800", "quantity": "0"}])
+    );
 
-    // 5. Fetch historical candles (`GCH`) and verify `ohlcv_history`.
+    // 5. Fetch historical candles (`GCH`) using canonical `interval_ms`/`span_ms`.
     write_host_json(
         &mut h_write,
         json!({
             "type": "fetch_ohlcv",
+            "request_id": 7,
             "symbol": "WINFUT",
-            "interval": "5m",
-            "request_id": "req_candles_very_long_id_12345",
-            "count": 100
+            "interval_ms": 300_000,
+            "span_ms": 30_000_000,
+            "before_ms": null
         }),
     )
     .await;
 
     let hist = read_host_json(&mut h_lines).await;
     assert_eq!(hist["type"], "ohlcv_history");
+    assert_eq!(hist["request_id"], 7);
     assert_eq!(hist["symbol"], "WINFUT");
-    assert_eq!(hist["request_id"], "req_candles_very_long_id_12345");
+    assert_eq!(hist["interval_ms"], 300_000);
     assert_eq!(hist["is_last"], true);
     assert_eq!(hist["candles"].as_array().unwrap().len(), 1);
     assert_eq!(hist["candles"][0]["open"], "131800");
     assert_eq!(hist["candles"][0]["close"], "131900");
+    assert_eq!(hist["candles"][0]["trade_count"], 420);
 
-    // 6. Send shutdown and verify Cedro receives `QUIT`.
+    // 6. Unsubscribe both tape & book and verify `USQ WINFUT` is sent once neither needs it.
+    write_host_json(
+        &mut h_write,
+        json!({"type": "unsubscribe_tape", "symbol": "WINFUT"}),
+    )
+    .await;
+    write_host_json(
+        &mut h_write,
+        json!({"type": "unsubscribe_book", "symbol": "WINFUT"}),
+    )
+    .await;
+
+    // 7. Send shutdown and verify Cedro receives `USQ` and `QUIT`.
     write_host_json(&mut h_write, json!({"type": "shutdown"})).await;
     bridge_task.await.unwrap().unwrap();
     cedro_task.await.unwrap();
+    assert!(
+        saw_usq.load(Ordering::SeqCst),
+        "Cedro server did not receive USQ WINFUT"
+    );
     assert!(
         saw_quit.load(Ordering::SeqCst),
         "Cedro server did not receive QUIT"
@@ -346,7 +419,7 @@ async fn stops_auto_reconnect_on_e6_duplicate_login_and_emits_attention_notice()
     let notice = read_host_json(&mut h_lines).await;
     assert_eq!(notice["type"], "notice");
     assert_eq!(notice["level"], "attention");
-    assert!(notice["message"].as_str().unwrap().contains("E:6"));
+    assert!(notice["headline"].as_str().unwrap().contains("E:6"));
 
     // Wait longer than several reconnect intervals and confirm we NEVER reconnected.
     tokio::time::sleep(Duration::from_millis(220)).await;
@@ -356,11 +429,29 @@ async fn stops_auto_reconnect_on_e6_duplicate_login_and_emits_attention_notice()
         "Plugin must NOT auto-reconnect after E:6"
     );
 
+    // FetchOhlcv while disconnected must immediately resolve with empty is_last=true.
+    write_host_json(
+        &mut h_write,
+        json!({
+            "type": "fetch_ohlcv",
+            "request_id": 77,
+            "symbol": "WINFUT",
+            "interval_ms": 300_000,
+            "span_ms": 3_000_000
+        }),
+    )
+    .await;
+    let empty_hist = read_host_json(&mut h_lines).await;
+    assert_eq!(empty_hist["type"], "ohlcv_history");
+    assert_eq!(empty_hist["request_id"], 77);
+    assert_eq!(empty_hist["candles"], json!([]));
+    assert_eq!(empty_hist["is_last"], true);
+
     // Host control loop still responds cleanly while locked out.
-    write_host_json(&mut h_write, json!({"type": "ping", "id": "alive"})).await;
+    write_host_json(&mut h_write, json!({"type": "ping", "seq": 99})).await;
     let pong = read_host_json(&mut h_lines).await;
     assert_eq!(pong["type"], "pong");
-    assert_eq!(pong["id"], "alive");
+    assert_eq!(pong["seq"], 99);
 
     write_host_json(&mut h_write, json!({"type": "shutdown"})).await;
     bridge_task.await.unwrap().unwrap();
@@ -471,9 +562,9 @@ async fn follows_e12_redirect_and_resubscribes_active_symbols() {
         let msg = read_host_json(&mut h_lines).await;
         if msg["type"] == "trade" {
             assert_eq!(msg["symbol"], "WINFUT");
-            assert_eq!(msg["price"], "132000");
-            assert_eq!(msg["qty"], "3");
-            assert_eq!(msg["aggressor"], "buy");
+            assert_eq!(msg["trade"]["price"], "132000");
+            assert_eq!(msg["trade"]["quantity"], "3");
+            assert_eq!(msg["trade"]["side"], "buy");
             break;
         }
     }

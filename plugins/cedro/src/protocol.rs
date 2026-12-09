@@ -13,11 +13,12 @@ use crate::quote::DataMode;
 pub const MAX_REQUEST_ID_LEN: usize = 14;
 
 /// Trade aggressor side normalized for Quantick Provider Plugin Protocol v1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Aggressor {
     Buy,
     Sell,
+    #[default]
     Unknown,
 }
 
@@ -32,7 +33,7 @@ impl Aggressor {
     }
 }
 
-/// Book side in Cedro `SAB` messages (`A` = Bid / Compra, `V` = Ask / Venda).
+/// Book side in Cedro `SAB` messages (`A` = Bid, `V` = Ask).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BookSide {
@@ -190,6 +191,22 @@ pub fn sanitize_request_id(raw: &str) -> String {
         "req0".to_string()
     } else {
         cleaned
+    }
+}
+
+/// Map a Quantick `interval_ms` duration into a Cedro `GCH` period code.
+pub fn map_interval_ms_to_candle_period(interval_ms: i64) -> Option<&'static str> {
+    match interval_ms {
+        60_000 => Some("1"),
+        180_000 => Some("3"),
+        300_000 => Some("5"),
+        900_000 => Some("15"),
+        1_800_000 => Some("30"),
+        86_400_000 => Some("D"),
+        604_800_000 => Some("1W"),
+        2_592_000_000 => Some("1M"),
+        31_536_000_000 => Some("1Y"),
+        _ => None,
     }
 }
 

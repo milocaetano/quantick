@@ -4,7 +4,9 @@
 //! persistent per-symbol `BTreeMap<u16, String>` rather than replacing the map on each tick.
 
 use std::collections::BTreeMap;
+use std::str::FromStr;
 
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::time::{CivilDate, parse_yyyymmdd};
@@ -33,20 +35,15 @@ impl DataMode {
 }
 
 /// Snapshot of reference quote metadata extracted from a symbol's incremental `SQT` map.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuoteReference {
     pub symbol: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub prev_close: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub open: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub high: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub low: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tick_size: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prev_close: Option<Decimal>,
+    pub open: Option<Decimal>,
+    pub high: Option<Decimal>,
+    pub low: Option<Decimal>,
+    pub last: Option<Decimal>,
+    pub tick_size: Option<Decimal>,
     pub session_date: Option<String>,
     pub data_mode: DataMode,
 }
@@ -106,11 +103,12 @@ impl SymbolQuoteState {
 
         QuoteReference {
             symbol: self.symbol.clone(),
-            prev_close: non_empty_field(&self.fields, 13),
-            open: non_empty_field(&self.fields, 14),
-            high: non_empty_field(&self.fields, 11),
-            low: non_empty_field(&self.fields, 12),
-            tick_size: non_empty_field(&self.fields, 110),
+            prev_close: decimal_field(&self.fields, 13),
+            open: decimal_field(&self.fields, 14),
+            high: decimal_field(&self.fields, 11),
+            low: decimal_field(&self.fields, 12),
+            last: decimal_field(&self.fields, 2),
+            tick_size: decimal_field(&self.fields, 110),
             session_date,
             data_mode,
         }
@@ -125,6 +123,19 @@ fn non_empty_field(fields: &BTreeMap<u16, String>, idx: u16) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+fn decimal_field(fields: &BTreeMap<u16, String>, idx: u16) -> Option<Decimal> {
+    let raw = fields.get(&idx)?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let parsed = if raw.contains(',') && !raw.contains('.') {
+        Decimal::from_str(&raw.replace(',', ".")).ok()?
+    } else {
+        Decimal::from_str(raw).ok()?
+    };
+    Some(parsed.normalize())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,6 +145,7 @@ mod tests {
         let mut state = SymbolQuoteState::new("WINFUT");
         state.merge(&[
             (1, "20260415".into()),
+            (2, "132000".into()),
             (13, "131500".into()),
             (14, "131800".into()),
             (110, "5".into()),
@@ -145,11 +157,12 @@ mod tests {
 
         let quote = state.to_reference(DataMode::Unknown);
         assert_eq!(quote.symbol, "WINFUT");
-        assert_eq!(quote.prev_close.as_deref(), Some("131500"));
-        assert_eq!(quote.open.as_deref(), Some("131800"));
-        assert_eq!(quote.high.as_deref(), Some("132450"));
-        assert_eq!(quote.low.as_deref(), Some("131200"));
-        assert_eq!(quote.tick_size.as_deref(), Some("5"));
+        assert_eq!(quote.prev_close, Some(Decimal::from(131500)));
+        assert_eq!(quote.open, Some(Decimal::from(131800)));
+        assert_eq!(quote.high, Some(Decimal::from(132450)));
+        assert_eq!(quote.low, Some(Decimal::from(131200)));
+        assert_eq!(quote.last, Some(Decimal::from(132000)));
+        assert_eq!(quote.tick_size, Some(Decimal::from(5)));
         assert_eq!(quote.session_date.as_deref(), Some("20260415"));
         assert_eq!(quote.data_mode, DataMode::Realtime);
     }
@@ -162,5 +175,6 @@ mod tests {
         let quote = state.to_reference(DataMode::Delay);
         assert_eq!(quote.session_date.as_deref(), Some("20260415"));
         assert_eq!(quote.data_mode, DataMode::Delay);
+        assert_eq!(quote.prev_close, Some(Decimal::from_str("38.5").unwrap()));
     }
 }

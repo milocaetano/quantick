@@ -1,11 +1,12 @@
 //! Pure, deterministic Cedro `SAB` positional L2 book -> Quantick `book_snapshot` / `book_delta`.
 //!
 //! Maintains position-indexed bid (`A`) and ask (`V`) tables and computes exact price-level diffs
-//! so price removals always emit quantity `"0"`.
+//! so price removals always emit quantity `0`.
 
 use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 
 use crate::protocol::{BookDeleteKind, BookSide, RawBookEntry};
 
@@ -16,18 +17,25 @@ struct PositionalLevel {
     orders: u64,
 }
 
+/// Wire order-book price level (`quantity == 0` removes a level in a delta).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginBookLevelWire {
+    pub price: Decimal,
+    pub quantity: Decimal,
+}
+
 /// Output emitted by `OrderBookState` after processing a Cedro `Z:` message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BookOutput {
     /// Emitted once on `Z:<sym>:E`. Bids sorted descending, asks sorted ascending.
     Snapshot {
-        bids: Vec<[String; 2]>,
-        asks: Vec<[String; 2]>,
+        bids: Vec<PluginBookLevelWire>,
+        asks: Vec<PluginBookLevelWire>,
     },
-    /// Emitted on post-snapshot `A`/`U`/`D` mutations. Removed price levels emit `"0"`.
+    /// Emitted on post-snapshot `A`/`U`/`D` mutations. Removed price levels emit quantity `0`.
     Delta {
-        bids: Vec<[String; 2]>,
-        asks: Vec<[String; 2]>,
+        bids: Vec<PluginBookLevelWire>,
+        asks: Vec<PluginBookLevelWire>,
     },
 }
 
@@ -110,14 +118,20 @@ impl OrderBookState {
         let agg_bids = aggregate_levels(&self.bids);
         let agg_asks = aggregate_levels(&self.asks);
 
-        let bids: Vec<[String; 2]> = agg_bids
+        let bids: Vec<PluginBookLevelWire> = agg_bids
             .iter()
             .rev()
-            .map(|(p, q)| [p.normalize().to_string(), q.normalize().to_string()])
+            .map(|(p, q)| PluginBookLevelWire {
+                price: p.normalize(),
+                quantity: q.normalize(),
+            })
             .collect();
-        let asks: Vec<[String; 2]> = agg_asks
+        let asks: Vec<PluginBookLevelWire> = agg_asks
             .iter()
-            .map(|(p, q)| [p.normalize().to_string(), q.normalize().to_string()])
+            .map(|(p, q)| PluginBookLevelWire {
+                price: p.normalize(),
+                quantity: q.normalize(),
+            })
             .collect();
 
         self.published_bids = agg_bids;
@@ -174,7 +188,7 @@ fn diff_levels(
     prev: &BTreeMap<Decimal, Decimal>,
     next: &BTreeMap<Decimal, Decimal>,
     descending: bool,
-) -> Vec<[String; 2]> {
+) -> Vec<PluginBookLevelWire> {
     let mut changed: BTreeMap<Decimal, Decimal> = BTreeMap::new();
 
     for (price, prev_qty) in prev {
@@ -198,12 +212,18 @@ fn diff_levels(
         changed
             .iter()
             .rev()
-            .map(|(p, q)| [p.normalize().to_string(), q.normalize().to_string()])
+            .map(|(p, q)| PluginBookLevelWire {
+                price: p.normalize(),
+                quantity: q.normalize(),
+            })
             .collect()
     } else {
         changed
             .iter()
-            .map(|(p, q)| [p.normalize().to_string(), q.normalize().to_string()])
+            .map(|(p, q)| PluginBookLevelWire {
+                price: p.normalize(),
+                quantity: q.normalize(),
+            })
             .collect()
     }
 }
@@ -221,6 +241,13 @@ mod tests {
             qty: Decimal::from(qty),
             orders: 1,
             timestamp: "15040900".into(),
+        }
+    }
+
+    fn lvl(price: i64, qty: i64) -> PluginBookLevelWire {
+        PluginBookLevelWire {
+            price: Decimal::from(price),
+            quantity: Decimal::from(qty),
         }
     }
 
@@ -250,14 +277,8 @@ mod tests {
         assert_eq!(
             snap,
             BookOutput::Snapshot {
-                bids: vec![
-                    ["131845".into(), "20".into()],
-                    ["131840".into(), "35".into()],
-                ],
-                asks: vec![
-                    ["131850".into(), "15".into()],
-                    ["131855".into(), "50".into()],
-                ],
+                bids: vec![lvl(131845, 20), lvl(131840, 35)],
+                asks: vec![lvl(131850, 15), lvl(131855, 50)],
             }
         );
 
@@ -266,12 +287,12 @@ mod tests {
         assert_eq!(
             delta_u,
             Some(BookOutput::Delta {
-                bids: vec![["131845".into(), "30".into()]],
+                bids: vec![lvl(131845, 30)],
                 asks: vec![],
             })
         );
 
-        // Delete type 1: remove best ask -> emits qty "0".
+        // Delete type 1: remove best ask -> emits qty 0.
         let delta_d1 = book.apply_delete(&BookDeleteKind::Single {
             side: BookSide::Ask,
             position: 0,
@@ -280,7 +301,7 @@ mod tests {
             delta_d1,
             Some(BookOutput::Delta {
                 bids: vec![],
-                asks: vec![["131850".into(), "0".into()]],
+                asks: vec![lvl(131850, 0)],
             })
         );
 
@@ -292,7 +313,7 @@ mod tests {
         assert_eq!(
             delta_d2,
             Some(BookOutput::Delta {
-                bids: vec![["131845".into(), "0".into()], ["131840".into(), "0".into()],],
+                bids: vec![lvl(131845, 0), lvl(131840, 0)],
                 asks: vec![],
             })
         );
@@ -303,7 +324,7 @@ mod tests {
             delta_d3,
             Some(BookOutput::Delta {
                 bids: vec![],
-                asks: vec![["131855".into(), "0".into()]],
+                asks: vec![lvl(131855, 0)],
             })
         );
     }
