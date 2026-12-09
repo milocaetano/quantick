@@ -1,0 +1,11 @@
+schema = 1
+id = "cedro-crystal"
+name = "Cedro Market Data (Crystal PRO)"
+short_name = "CEDRO"
+chip = "C"
+version = "0.1.0"
+capabilities = ["market_data"]
+command = ["quantick-plugin-cedro.exe"]
+single_connection = true
+bridged = true
+default_symbols = ["WINFUT", "WDOFUT", "WINZ26", "WING27", "PETR4"]

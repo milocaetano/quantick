@@ -1,0 +1,330 @@
+//! Pure, deterministic Cedro `SAB` positional L2 book -> Quantick `book_snapshot` / `book_delta`.
+//!
+//! Maintains position-indexed bid (`A`) and ask (`V`) tables and computes exact price-level diffs
+//! so price removals always emit quantity `"0"`.
+
+use std::collections::BTreeMap;
+
+use rust_decimal::Decimal;
+
+use crate::protocol::{BookDeleteKind, BookSide, RawBookEntry};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PositionalLevel {
+    price: Decimal,
+    qty: Decimal,
+    orders: u64,
+}
+
+/// Output emitted by `OrderBookState` after processing a Cedro `Z:` message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BookOutput {
+    /// Emitted once on `Z:<sym>:E`. Bids sorted descending, asks sorted ascending.
+    Snapshot {
+        bids: Vec<[String; 2]>,
+        asks: Vec<[String; 2]>,
+    },
+    /// Emitted on post-snapshot `A`/`U`/`D` mutations. Removed price levels emit `"0"`.
+    Delta {
+        bids: Vec<[String; 2]>,
+        asks: Vec<[String; 2]>,
+    },
+}
+
+/// Per-symbol aggregated L2 order book driven by Cedro `SAB` (`Z:`) messages.
+#[derive(Debug, Clone, Default)]
+pub struct OrderBookState {
+    bids: Vec<PositionalLevel>,
+    asks: Vec<PositionalLevel>,
+    snapshot_complete: bool,
+    published_bids: BTreeMap<Decimal, Decimal>,
+    published_asks: BTreeMap<Decimal, Decimal>,
+}
+
+impl OrderBookState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_snapshot_complete(&self) -> bool {
+        self.snapshot_complete
+    }
+
+    /// Apply `Z:<sym>:A:...` (insert at position, shifting existing entries at `>= pos` down).
+    pub fn apply_add(&mut self, entry: &RawBookEntry) -> Option<BookOutput> {
+        let side_vec = self.side_mut(entry.side);
+        let level = PositionalLevel {
+            price: entry.price,
+            qty: entry.qty,
+            orders: entry.orders,
+        };
+        if entry.position <= side_vec.len() {
+            side_vec.insert(entry.position, level);
+        } else {
+            side_vec.push(level);
+        }
+        self.maybe_emit_delta()
+    }
+
+    /// Apply `Z:<sym>:U:...` (update level at position in place).
+    pub fn apply_update(&mut self, entry: &RawBookEntry) -> Option<BookOutput> {
+        let side_vec = self.side_mut(entry.side);
+        let level = PositionalLevel {
+            price: entry.price,
+            qty: entry.qty,
+            orders: entry.orders,
+        };
+        if entry.position < side_vec.len() {
+            side_vec[entry.position] = level;
+        } else {
+            side_vec.push(level);
+        }
+        self.maybe_emit_delta()
+    }
+
+    /// Apply `Z:<sym>:D:...` (type 1 single, type 2 better-or-equal, type 3 clear entire book).
+    pub fn apply_delete(&mut self, kind: &BookDeleteKind) -> Option<BookOutput> {
+        match kind {
+            BookDeleteKind::Single { side, position } => {
+                let side_vec = self.side_mut(*side);
+                if *position < side_vec.len() {
+                    side_vec.remove(*position);
+                }
+            }
+            BookDeleteKind::BetterOrEqual { side, position } => {
+                let side_vec = self.side_mut(*side);
+                let remove_count = position.saturating_add(1).min(side_vec.len());
+                side_vec.drain(0..remove_count);
+            }
+            BookDeleteKind::ClearAll => {
+                self.bids.clear();
+                self.asks.clear();
+            }
+        }
+        self.maybe_emit_delta()
+    }
+
+    /// Apply `Z:<sym>:E` (end of initial book snapshot).
+    pub fn apply_snapshot_end(&mut self) -> BookOutput {
+        self.snapshot_complete = true;
+        let agg_bids = aggregate_levels(&self.bids);
+        let agg_asks = aggregate_levels(&self.asks);
+
+        let bids: Vec<[String; 2]> = agg_bids
+            .iter()
+            .rev()
+            .map(|(p, q)| [p.normalize().to_string(), q.normalize().to_string()])
+            .collect();
+        let asks: Vec<[String; 2]> = agg_asks
+            .iter()
+            .map(|(p, q)| [p.normalize().to_string(), q.normalize().to_string()])
+            .collect();
+
+        self.published_bids = agg_bids;
+        self.published_asks = agg_asks;
+
+        BookOutput::Snapshot { bids, asks }
+    }
+
+    fn side_mut(&mut self, side: BookSide) -> &mut Vec<PositionalLevel> {
+        match side {
+            BookSide::Bid => &mut self.bids,
+            BookSide::Ask => &mut self.asks,
+        }
+    }
+
+    fn maybe_emit_delta(&mut self) -> Option<BookOutput> {
+        if !self.snapshot_complete {
+            return None;
+        }
+        let next_bids = aggregate_levels(&self.bids);
+        let next_asks = aggregate_levels(&self.asks);
+
+        let bid_deltas = diff_levels(&self.published_bids, &next_bids, true);
+        let ask_deltas = diff_levels(&self.published_asks, &next_asks, false);
+
+        self.published_bids = next_bids;
+        self.published_asks = next_asks;
+
+        if bid_deltas.is_empty() && ask_deltas.is_empty() {
+            return None;
+        }
+
+        Some(BookOutput::Delta {
+            bids: bid_deltas,
+            asks: ask_deltas,
+        })
+    }
+}
+
+fn aggregate_levels(levels: &[PositionalLevel]) -> BTreeMap<Decimal, Decimal> {
+    let mut map: BTreeMap<Decimal, Decimal> = BTreeMap::new();
+    for lvl in levels {
+        if lvl.qty <= Decimal::ZERO {
+            continue;
+        }
+        map.entry(lvl.price)
+            .and_modify(|q| *q = q.saturating_add(lvl.qty))
+            .or_insert(lvl.qty);
+    }
+    map
+}
+
+fn diff_levels(
+    prev: &BTreeMap<Decimal, Decimal>,
+    next: &BTreeMap<Decimal, Decimal>,
+    descending: bool,
+) -> Vec<[String; 2]> {
+    let mut changed: BTreeMap<Decimal, Decimal> = BTreeMap::new();
+
+    for (price, prev_qty) in prev {
+        match next.get(price) {
+            None => {
+                changed.insert(*price, Decimal::ZERO);
+            }
+            Some(next_qty) if next_qty != prev_qty => {
+                changed.insert(*price, *next_qty);
+            }
+            Some(_) => {}
+        }
+    }
+    for (price, next_qty) in next {
+        if !prev.contains_key(price) {
+            changed.insert(*price, *next_qty);
+        }
+    }
+
+    if descending {
+        changed
+            .iter()
+            .rev()
+            .map(|(p, q)| [p.normalize().to_string(), q.normalize().to_string()])
+            .collect()
+    } else {
+        changed
+            .iter()
+            .map(|(p, q)| [p.normalize().to_string(), q.normalize().to_string()])
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(side: BookSide, position: usize, price: i64, qty: i64) -> RawBookEntry {
+        RawBookEntry {
+            symbol: "WINFUT".into(),
+            position,
+            side,
+            price: Decimal::from(price),
+            qty: Decimal::from(qty),
+            orders: 1,
+            timestamp: "15040900".into(),
+        }
+    }
+
+    #[test]
+    fn builds_snapshot_and_emits_deltas_for_add_update_and_delete() {
+        let mut book = OrderBookState::new();
+
+        // Snapshot accumulation emits nothing until Z:<sym>:E.
+        assert!(
+            book.apply_add(&entry(BookSide::Bid, 0, 131845, 20))
+                .is_none()
+        );
+        assert!(
+            book.apply_add(&entry(BookSide::Bid, 1, 131840, 35))
+                .is_none()
+        );
+        assert!(
+            book.apply_add(&entry(BookSide::Ask, 0, 131850, 15))
+                .is_none()
+        );
+        assert!(
+            book.apply_add(&entry(BookSide::Ask, 1, 131855, 50))
+                .is_none()
+        );
+
+        let snap = book.apply_snapshot_end();
+        assert_eq!(
+            snap,
+            BookOutput::Snapshot {
+                bids: vec![
+                    ["131845".into(), "20".into()],
+                    ["131840".into(), "35".into()],
+                ],
+                asks: vec![
+                    ["131850".into(), "15".into()],
+                    ["131855".into(), "50".into()],
+                ],
+            }
+        );
+
+        // Update best bid qty.
+        let delta_u = book.apply_update(&entry(BookSide::Bid, 0, 131845, 30));
+        assert_eq!(
+            delta_u,
+            Some(BookOutput::Delta {
+                bids: vec![["131845".into(), "30".into()]],
+                asks: vec![],
+            })
+        );
+
+        // Delete type 1: remove best ask -> emits qty "0".
+        let delta_d1 = book.apply_delete(&BookDeleteKind::Single {
+            side: BookSide::Ask,
+            position: 0,
+        });
+        assert_eq!(
+            delta_d1,
+            Some(BookOutput::Delta {
+                bids: vec![],
+                asks: vec![["131850".into(), "0".into()]],
+            })
+        );
+
+        // Delete type 2: delete better-or-equal position 1 on bids (removes both 0 and 1).
+        let delta_d2 = book.apply_delete(&BookDeleteKind::BetterOrEqual {
+            side: BookSide::Bid,
+            position: 1,
+        });
+        assert_eq!(
+            delta_d2,
+            Some(BookOutput::Delta {
+                bids: vec![["131845".into(), "0".into()], ["131840".into(), "0".into()],],
+                asks: vec![],
+            })
+        );
+
+        // Delete type 3: clear remaining ask level.
+        let delta_d3 = book.apply_delete(&BookDeleteKind::ClearAll);
+        assert_eq!(
+            delta_d3,
+            Some(BookOutput::Delta {
+                bids: vec![],
+                asks: vec![["131855".into(), "0".into()]],
+            })
+        );
+    }
+
+    #[test]
+    fn handles_out_of_bounds_positions_without_panicking() {
+        let mut book = OrderBookState::new();
+        book.apply_snapshot_end();
+        assert!(
+            book.apply_delete(&BookDeleteKind::Single {
+                side: BookSide::Bid,
+                position: 99,
+            })
+            .is_none()
+        );
+        assert!(
+            book.apply_delete(&BookDeleteKind::BetterOrEqual {
+                side: BookSide::Ask,
+                position: 99,
+            })
+            .is_none()
+        );
+    }
+}
