@@ -58,7 +58,12 @@ impl SourceOwners for TabSource<'_, '_> {
     }
     fn spawn_live(&mut self, provider: feed::config::ProviderKind, keep_timeline: bool) {
         let (symbol, mt) = (&self.tab.core.symbol, &self.config.metatrader);
-        let handle = (self.spawn)(provider, symbol, mt, shelf_dir());
+        let handle = match (provider, self.config.plugin_id_of(&self.tab.core.feed_id)) {
+            (feed::config::ProviderKind::Plugin, Some(id)) => {
+                feed::spawn_for_feed(provider, Some(id), symbol, mt, shelf_dir())
+            }
+            _ => (self.spawn)(provider, symbol, mt, shelf_dir()),
+        };
         // Dropping the old handle stops the old feed thread.
         self.tab.attach_with(handle, keep_timeline);
     }

@@ -86,8 +86,9 @@ impl ArrangementAdapter<'_> {
         // and means one port for two listeners: the second loses the bind and
         // shows the feed's own MT5_BIND_FAILED notice, which is the honest
         // answer rather than a silently dead chart.
-        let handle = feed::spawn_live(
+        let handle = feed::spawn_for_feed(
             provider,
+            self.config.plugin_id_of(&feed_id),
             &symbol,
             &self.config.metatrader,
             crate::paper_home::shelf_dir(),

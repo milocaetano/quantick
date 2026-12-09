@@ -160,6 +160,11 @@ pub(crate) fn run() -> eframe::Result {
     // Before the first store is read: bring a cockpit left in this launch
     // directory into the durable home, once (see `store_home`).
     crate::store_home::consolidate_once();
+    if let Some(home) = crate::store_home::home() {
+        let plugins = quantick_stores::plugins::PluginRegistry::discover(&home.join("plugins"));
+        config.register_installed_plugins(&plugins);
+        feed::plugin::configure_installed_plugins(plugins.enabled_manifests());
+    }
     // The saved workspace decides the market this window spawns, because a
     // feed is started here and handed to the app already streaming; an env
     // var naming the market wins for this one run.
@@ -185,8 +190,9 @@ pub(crate) fn run() -> eframe::Result {
         "starting quantick"
     );
 
-    let feed = feed::spawn_live(
+    let feed = feed::spawn_for_feed(
         opening.provider,
+        config.plugin_id_of(&opening.feed),
         &opening.symbol,
         &config.metatrader,
         crate::paper_home::shelf_dir(),

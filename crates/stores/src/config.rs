@@ -167,6 +167,12 @@ pub struct FeedConfig {
     /// answers. Never a key of the file: a declaration fills it.
     #[serde(skip)]
     pub shipped_symbols: Vec<String>,
+    /// Venue chip from an installed plugin's manifest, overriding the `'P'` fallback.
+    #[serde(skip)]
+    pub plugin_chip: Option<char>,
+    /// Whether an installed plugin declares itself bridged, overriding the default `true`.
+    #[serde(skip)]
+    pub plugin_bridged: Option<bool>,
 }
 
 impl<'de> Deserialize<'de> for FeedConfig {
@@ -256,6 +262,8 @@ impl FeedConfig {
             sync: quantick_sources::sync::SyncLimits::default(),
             idle_timeout_secs: default_idle_timeout_secs(),
             shipped_symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
+            plugin_chip: None,
+            plugin_bridged: None,
         }
     }
 
@@ -616,6 +624,47 @@ impl AppConfig {
     #[must_use]
     pub fn provider_of(&self, id: &str) -> Option<ProviderKind> {
         self.feed(id).map(|f| f.provider)
+    }
+
+    #[must_use]
+    pub fn plugin_id_of(&self, id: &str) -> Option<&str> {
+        self.feed(id).and_then(|f| f.plugin_id.as_deref())
+    }
+
+    /// Append a [`FeedConfig`] for every enabled installed plugin declaring
+    /// [`quantick_sources::plugin::PluginCapabilityKind::MarketData`] that is
+    /// not already present in [`Self::feeds`].
+    pub fn register_installed_plugins(&mut self, registry: &crate::plugins::PluginRegistry) {
+        use quantick_sources::plugin::PluginCapabilityKind;
+
+        for plugin in registry.enabled_plugins() {
+            let manifest = &plugin.manifest;
+            if !manifest
+                .capabilities
+                .contains(&PluginCapabilityKind::MarketData)
+            {
+                continue;
+            }
+            if let Some(existing) = self.feeds.iter_mut().find(|feed| feed.id == manifest.id) {
+                if existing.provider == ProviderKind::Plugin {
+                    existing.plugin_chip.get_or_insert(manifest.chip);
+                    existing.plugin_bridged.get_or_insert(manifest.bridged);
+                }
+                continue;
+            }
+            let symbols: Vec<&str> = manifest
+                .default_symbols
+                .iter()
+                .map(String::as_str)
+                .collect();
+            let mut feed =
+                FeedConfig::new(&manifest.id, &manifest.name, ProviderKind::Plugin, &symbols);
+            feed.short_name = Some(manifest.short_name.clone());
+            feed.plugin_id = Some(manifest.id.clone());
+            feed.plugin_chip = Some(manifest.chip);
+            feed.plugin_bridged = Some(manifest.bridged);
+            self.feeds.push(feed);
+        }
     }
 
     #[must_use]
