@@ -50,20 +50,13 @@ pub(crate) fn shapes(
                 let font = palette.font_at(run.font, run.size);
                 let mut job = egui::text::LayoutJob::default();
                 for (text, ink) in &run.spans {
-                    let color = color(palette, *ink);
-                    let format = egui::TextFormat::simple(font.clone(), color);
+                    let format = egui::TextFormat::simple(font.clone(), color(palette, *ink));
                     job.append(text, 0.0, format);
                 }
-                let fallback = run
-                    .spans
-                    .first()
-                    .map_or(Color32::PLACEHOLDER, |(_, ink)| color(palette, *ink));
                 let laid = painter.layout_job(job);
                 let corner = anchor(run.align).anchor_size(at(run.at), laid.size()).min;
-                let Some(shape) = galley(corner, laid, fallback) else {
-                    continue;
-                };
-                shape
+                shapes.extend(galley(corner, laid, Color32::PLACEHOLDER));
+                continue;
             }
             ScenePrim::FittedText(run, width) => {
                 let font = palette.font_at(run.font, run.size);
