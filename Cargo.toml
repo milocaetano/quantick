@@ -35,6 +35,7 @@ members = [
     "crates/feed-binance",
     "crates/feed-hyperliquid",
     "crates/feed-mt5",
+    "crates/feed-plugin",
     "crates/broker-mt5",
     "crates/backtest",
     "crates/guards",

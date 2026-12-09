@@ -20,12 +20,12 @@ Load only relevant `.agents/skills/` adapters.
 | `mcp` | The MCP adapter; stdout carries MCP frames only. |
 | `guards` | Ratchets and scans. |
 | `control-handlers` | Port handlers; `wire`: wire schemas, UI rows. |
-| `stores` | Cockpit documents; the alert observer cache. |
+| `stores` | Cockpit documents; alert observer cache. |
 | `ui-model` | UI contracts and catalog. |
 | `session` | Candles, paging, draft choices. |
 | `drawings` | Chart marks: store, update, scenes; anchored studies. |
 | `alerts` | Alerts and sounds. |
-| `appearance` | Colors, typography and the scene paint list. |
+| `appearance` | Colors, typography, scene paint list. |
 | `chart` | Chart model; indicator sessions. |
 | `pine` | "Quantick Pine", a Pine v5 subset; zero external dependencies. |
 | `strategy` | Regions, brackets, `SignalAlarm`, presets, drawing anchors. |
@@ -39,7 +39,7 @@ Load only relevant `.agents/skills/` adapters.
 | `trading` | Orders, `TradingVenue` port, rates. |
 | `broker-mt5` | MT5 broker `TradingVenue`; owns one socket. |
 | `feed` | `FeedEvent`/`FeedCommand`, adapters; owns runtimes, threads, clock |
-| `feed-binance`, `feed-hyperliquid`, `feed-mt5` | Produce trades. |
+| `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `feed-plugin` | Produce trades. |
 | `sources` | Feed config vocabulary and history reach. |
 | `orderflow` | Liquidity history, grouping, timeline, heatmaps; told the time. |
 | `engine` | Trades in, bars out; civil dates. Deterministic, no clock. |

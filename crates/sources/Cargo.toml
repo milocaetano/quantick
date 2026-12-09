@@ -16,5 +16,9 @@ rust_decimal = { workspace = true }
 # Marked gaps and dropped resume overlap are logged as reviewable events.
 tracing = { workspace = true }
 
+[dev-dependencies]
+serde_json = { workspace = true }
+toml = { workspace = true }
+
 [lints]
 workspace = true

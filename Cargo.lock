@@ -3122,6 +3122,7 @@ dependencies = [
  "quantick-feed-binance",
  "quantick-feed-hyperliquid",
  "quantick-feed-mt5",
+ "quantick-feed-plugin",
  "quantick-operability",
  "quantick-orderbook",
  "quantick-orderflow",
@@ -3182,6 +3183,19 @@ dependencies = [
  "quantick-engine",
  "quantick-orderbook",
  "rust_decimal",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "quantick-feed-plugin"
+version = "0.1.0"
+dependencies = [
+ "quantick-engine",
+ "quantick-orderbook",
+ "quantick-sources",
  "serde",
  "serde_json",
  "tokio",
@@ -3353,6 +3367,8 @@ dependencies = [
  "quantick-engine",
  "rust_decimal",
  "serde",
+ "serde_json",
+ "toml 0.8.20",
  "tracing",
 ]
 

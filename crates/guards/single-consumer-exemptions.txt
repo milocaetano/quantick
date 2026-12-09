@@ -44,6 +44,7 @@ ui-model consumed by `ui-egui` only; the headless UI model contract and shared s
 feed-binance consumed by `feed` only; a venue adapter, as above.
 feed-hyperliquid consumed by `feed` only; a venue adapter, as above.
 feed-mt5 consumed by `feed` only; a venue adapter, as above.
+feed-plugin consumed by `feed` only; out-of-process provider plugin host, as above.
 # `broker-mt5` joined when the account-route scenarios began staging its fake
 # through `quantick_feed::hooks::staged_broker`: `app` names it only in tests.
 broker-mt5 consumed by `feed` only; the MetaTrader execution venue, built behind the trading connector port beside the bridge process the feed host runs. One consumer is the design, as for the venues above.

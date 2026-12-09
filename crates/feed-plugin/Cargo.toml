@@ -1,0 +1,19 @@
+[package]
+name = "quantick-feed-plugin"
+description = "Out-of-process provider plugin host speaking the Quantick Plugin Protocol v1"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+quantick-engine = { path = "../engine" }
+quantick-orderbook = { path = "../orderbook" }
+quantick-sources = { path = "../sources" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true
