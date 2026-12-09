@@ -29,6 +29,9 @@ pub enum ProviderKind {
     Hyperliquid,
     /// MetaTrader 5 via the local QuantickBridge EA (see `bridge/mt5/`).
     MetaTrader,
+    /// Out-of-process provider plugin speaking Quantick Plugin Protocol v1.
+    #[serde(rename = "plugin")]
+    Plugin,
 }
 
 impl ProviderKind {
@@ -40,7 +43,7 @@ impl ProviderKind {
         let ceiling = crate::history_reach::CAMPAIGN_PAGE_PRINTS;
         match self {
             Self::MetaTrader => ceiling,
-            Self::Binance | Self::BinanceFutures | Self::Hyperliquid => {
+            Self::Binance | Self::BinanceFutures | Self::Hyperliquid | Self::Plugin => {
                 configured.clamp(1, ceiling)
             }
         }
@@ -58,7 +61,7 @@ impl ProviderKind {
             ProviderKind::Binance | ProviderKind::BinanceFutures | ProviderKind::Hyperliquid => {
                 false
             }
-            ProviderKind::MetaTrader => true,
+            ProviderKind::MetaTrader | ProviderKind::Plugin => true,
         }
     }
 
@@ -69,7 +72,7 @@ impl ProviderKind {
     pub fn canonical_symbol(self, symbol: &str) -> bool {
         match self {
             Self::BinanceFutures => crate::perpetual::is_canonical(symbol),
-            Self::Binance | Self::Hyperliquid | Self::MetaTrader => true,
+            Self::Binance | Self::Hyperliquid | Self::MetaTrader | Self::Plugin => true,
         }
     }
 
@@ -78,7 +81,9 @@ impl ProviderKind {
     pub const fn symbol_grammar(self) -> &'static str {
         match self {
             Self::BinanceFutures => "canonical USD-M symbols such as BTCUSDT.p",
-            Self::Binance | Self::Hyperliquid | Self::MetaTrader => "the venue's own symbol names",
+            Self::Binance | Self::Hyperliquid | Self::MetaTrader | Self::Plugin => {
+                "the venue's own symbol names"
+            }
         }
     }
 
@@ -92,6 +97,7 @@ impl ProviderKind {
                 | ProviderKind::BinanceFutures
                 | ProviderKind::Hyperliquid
                 | ProviderKind::MetaTrader
+                | ProviderKind::Plugin
         )
     }
 
@@ -169,6 +175,14 @@ impl ProviderKind {
                 native_candle_intervals: false,
                 order_routing: true,
             },
+            // A plugin declares its true capabilities in `hello` and narrows
+            // them per symbol in `symbol_capabilities`; start conservatively
+            // with only transport enabled so no affordance is offered before
+            // the plugin says so.
+            ProviderKind::Plugin => FeedCapabilities {
+                transport: true,
+                ..FeedCapabilities::none()
+            },
         }
     }
 
@@ -196,6 +210,9 @@ impl ProviderKind {
             // hint names that application rather than the network.
             ProviderKind::MetaTrader => {
                 "Check that MetaTrader 5 is running and the QuantickBridge chart is still attached."
+            }
+            ProviderKind::Plugin => {
+                "Check that the provider plugin is installed and configured, then reconnect."
             }
         }
     }

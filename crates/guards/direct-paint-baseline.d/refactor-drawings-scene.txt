@@ -1,0 +1,8 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+# The drawing paint, the off-band caret, the placement hint and the strategy
+# badge now emit ScenePrims; hint.rs and strategies.rs are gone.
+crates/ui-egui/src/bands.rs -1
+crates/ui-egui/src/pane/render_registry/drawings.rs -8
+crates/ui-egui/src/pane/hint.rs -2
+crates/ui-egui/src/pane/strategies.rs -2
+!budget -13

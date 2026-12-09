@@ -1,5 +1,6 @@
 use super::*;
 use quantick_chart_interaction::live_trade_plan::LiveTradeStage;
+use quantick_ui_model::pane_strategies::drawing_region;
 
 // The unchanged force-bar integration fixture's region, parameters and prints.
 fn armed_app() -> (QuantickApp, mpsc::Sender<FeedEvent>, drawings::DrawingId) {
@@ -219,7 +220,7 @@ fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
         .drawings
         .restamp(0, |point| point.time_ms = times.next().flatten());
     assert!(
-        crate::pane::strategies::drawing_region(&app.active_tab().flow_pane.drawings, drawing, 3)
+        drawing_region(&app.active_tab().flow_pane.drawings, drawing, 3)
             .unwrap()
             .1
     );
@@ -234,7 +235,7 @@ fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(app.active_tab().flow_pane.series.state.bars().len(), 4);
     assert!(
-        crate::pane::strategies::drawing_region(&app.active_tab().flow_pane.drawings, drawing, 3)
+        drawing_region(&app.active_tab().flow_pane.drawings, drawing, 3)
             .unwrap()
             .1
     );
@@ -281,7 +282,7 @@ fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency()
         .drawings
         .restamp(0, |point| point.time_ms = times.next().flatten());
     assert!(
-        crate::pane::strategies::drawing_region(&app.active_tab().flow_pane.drawings, drawing, 3)
+        drawing_region(&app.active_tab().flow_pane.drawings, drawing, 3)
             .unwrap()
             .1
     );

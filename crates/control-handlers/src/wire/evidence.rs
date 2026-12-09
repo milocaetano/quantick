@@ -1031,6 +1031,7 @@ pub const fn provider_id(provider: ProviderKind) -> &'static str {
         ProviderKind::BinanceFutures => "binance-futures",
         ProviderKind::Hyperliquid => "hyperliquid",
         ProviderKind::MetaTrader => "metatrader",
+        ProviderKind::Plugin => "plugin",
     }
 }
 

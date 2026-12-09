@@ -252,10 +252,17 @@ fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
             }),
             "the reason is readable as a value, not only as a sentence",
         );
-        crate::pane::strategies::strategy_badge_text(
+        let (anchors, drawings) = (
             tab.anchors_on(crate::pane::PaneSide::Flow),
             &tab.flow_pane.drawings,
-            drawing,
+        );
+        let instance = anchors.for_drawing(drawing).expect("armed on the drawing");
+        let index = drawings.index_of(drawing).expect("the drawing exists");
+        quantick_ui_model::pane_strategies::badge_text(
+            instance,
+            anchors.on_drawing(drawing).count(),
+            &drawings.items()[index],
+            drawings.all_hidden(),
             tab.flow_pane.closed_slots(),
         )
     };

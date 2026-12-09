@@ -48,6 +48,9 @@ fn kind(prim: &ScenePrim) -> &'static str {
         ScenePrim::OutlinedPolygon(..) => "outlined polygon",
         ScenePrim::Dashed(..) => "dashed",
         ScenePrim::FittedText(..) => "fitted text",
+        ScenePrim::OutlinedRect(..) => "outlined rect",
+        ScenePrim::OutlinedCircle(..) => "outlined circle",
+        ScenePrim::FixedText(_) => "fixed text",
     }
 }
 
