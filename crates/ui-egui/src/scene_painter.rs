@@ -48,6 +48,18 @@ pub(crate) fn shapes(
                 };
                 shape
             }
+            ScenePrim::SpanRun(run) => {
+                let font = palette.font_at(run.font, run.size);
+                let mut job = egui::text::LayoutJob::default();
+                for (text, ink) in &run.spans {
+                    let format = egui::TextFormat::simple(font.clone(), color(palette, *ink));
+                    job.append(text, 0.0, format);
+                }
+                let laid = painter.layout_job(job);
+                let corner = anchor(run.align).anchor_size(at(run.at), laid.size()).min;
+                shapes.extend(galley(corner, laid, Color32::PLACEHOLDER));
+                continue;
+            }
             ScenePrim::FittedText(run, width) => {
                 let font = palette.font_at(run.font, run.size);
                 let ink = color(palette, run.ink);
@@ -267,6 +279,7 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         .into(),
         ScenePrim::Mesh(mesh) => Shape::mesh(egui_mesh(mesh, origin)),
         ScenePrim::Text(_)
+        | ScenePrim::SpanRun(_)
         | ScenePrim::FixedText(_)
         | ScenePrim::FittedText(..)
         | ScenePrim::Spans(_)
