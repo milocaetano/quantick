@@ -48,8 +48,8 @@ measurements are not run concurrently on the same target or benchmark host.
 although slot ownership and mutation need a much smaller set of dependencies.
 The existing UI and MCP attach paths already converge; preserve that convergence.
 
-**Scope:** `app/indicator_manager.rs`, the existing indicator state owner,
-`control/script.rs`, the mirroring boundary in `app/layout_wiring.rs` and directly
+**Scope:** `crates/ui-egui/src/app/indicator_manager.rs`, the existing indicator state owner,
+`crates/control-handlers/src/script.rs`, the mirroring boundary in `crates/ui-egui/src/app/layout_wiring.rs` and directly
 affected tests. Introduce an internal typed
 operation context taking only the target pane/indicator host and required slot
 bookkeeping. Keep UI selection, file picking and gateway consent in their current

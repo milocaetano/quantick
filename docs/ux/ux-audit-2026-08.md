@@ -1,6 +1,6 @@
 # UX audit — August 2026
 
-An atomic usability audit of the whole `crates/app` surface: every tab, tool,
+An atomic usability audit of the whole `crates/ui-egui` surface: every tab, tool,
 panel, dialog and gesture, carried out by six independent reviewers over the
 code on `main`. Each claim carries a `file:line` reference. This document is
 the synthesis; the six full per-area reports live in git history.

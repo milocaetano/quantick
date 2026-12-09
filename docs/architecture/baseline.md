@@ -16,7 +16,7 @@ code; runtime comparisons become acceptance evidence for later refactors.
   `BA8E22DFAC51FD0C2A9B195A3F170AB95D86C3AB019BB45543203E013F03B0A8`.
 - Worktree: `docs/architecture-foundation`, from updated `origin/main` at the
   revision above. Initial `cargo build -p quantick-guards` and
-  `cargo check -p quantick-app --all-targets` both exited 0 before edits.
+  `cargo check -p quantick-app --all-targets` *(pre-rename package name; now `quantick-ui-egui`)* both exited 0 before edits.
 
 Command: `cargo run -p quantick-guards -- --report`. The initial capture used
 the just-built `target/debug/quantick-guards.exe --report` to avoid the active
@@ -45,6 +45,32 @@ scan.blind                             0
 zero-field measurement. The cycle figure records the existing baseline, not a
 claim that every module is cycle-free. Count reductions alone do not establish
 encapsulation. The audit's field-consumer and lifetime evidence matters more.
+
+### Current post-rename structural snapshot
+
+Measured on `origin/main` at `3e4d75112` (2026-12-09) after the `crates/app` ->
+`crates/ui-egui` rename (#1637) and direct-paint migration (#1665), via
+`cargo run -q -p quantick-guards -- --report`:
+
+```text
+crate.lines.ui-egui                                  62244
+crate.lines.total                                   404352
+crate.lines.ui-egui_percent                             15
+ui-egui.lines.without_egui                           12189
+file.largest.crates/workspace/src/workspace_book.rs   1479
+ratchet.app-lines.budget                             62443
+ratchet.app-lines.measured                           62244
+ratchet.app-ui-free.budget                           12189
+ratchet.app-ui-free.measured                         12189
+ratchet.direct-paint.budget                             10
+ratchet.direct-paint.measured                           10
+ratchet.cycle.measured                                   3
+headless.findings                                        0
+scan.unreadable                                          0
+scan.undecodable                                         0
+scan.blind                                               0
+scan.failed                                              0
+```
 
 ## Runtime evidence and its limits
 
@@ -92,7 +118,7 @@ sample. Do not run builds or competing benchmarks during timed collection.
 | Deterministic ingestion | `crates/engine/benches/hot_path.rs`, fixed 5,000,000 synthetic trades per builder | ns/trade, throughput, unchanged closed-bar counts; separate from chart performance |
 | Idle control | Manual dense replay fixture plus explicit access-mode harness setup | CPU average/p99/worst, control off vs enabled-idle |
 | Requested snapshots/commands | `control/registry.rs` capture counters, bounded gateway queue and action logs | Capture duration, response size, queue pressure, longest handler; a dispatch budget cannot preempt a handler |
-| Visible and hidden market views | `app/health.rs` `APP_HEALTH_SUMMARY`, lifecycle fixtures | Frame wall/CPU, trade/depth rates, lag, queue length, worker and feed counts; all required sessions remain drained |
+| Visible and hidden market views | `crates/ui-egui/src/app/health.rs` `APP_HEALTH_SUMMARY`, lifecycle fixtures | Frame wall/CPU, trade/depth rates, lag, queue length, worker and feed counts; all required sessions remain drained |
 | History growth and pane multiplication | Retained `ChartState` tape plus orderflow health counters and process memory | Memory at equal history across 1/2/4 tabs and panes; distinguish intentional copies and leaks |
 | Ownership transfer and close | Tab/worker/paper lifecycle tests | No restart/reset/fill on transfer; one explicit close and worker termination on session end |
 | Restore/default appearance | Workspace fixtures and UI harness | Same document/semantic state; default visual evidence under equal DPI and font setup |
@@ -106,14 +132,14 @@ seeing a regression or describe an unmeasured path as unchanged in speed.
 
 ## Existing behavior tests to retain
 
-From `app/tests/workspaces_tests.rs`:
+From `crates/ui-egui/src/app/tests/workspaces_tests.rs`:
 
 - `a_cockpit_exported_from_the_app_comes_back_when_it_is_opened`
 - `opening_a_workspace_replaces_the_tab_strip_instead_of_growing_it`
 - `opening_a_file_that_is_not_a_workspace_changes_nothing_on_screen`
 - `a_restored_workspace_puts_the_window_back`
 
-From `app/tests/panes_layout_tests.rs`:
+From `crates/ui-egui/src/app/tests/panes_layout_tests.rs`:
 
 - `switching_tabs_preserves_everything_each_one_owns`
 - `a_background_tab_keeps_ingesting`

@@ -653,19 +653,19 @@ Where future features land — decided now, so they never claim new chrome:
 Each phase is one small PR, passing the four checks, shippable alone, no
 engine changes anywhere. Suggested order — cheapest confidence first:
 
-1. **Status bar** (`app/src/statusbar.rs`) — move perf readings, timezone,
+1. **Status bar** (`crates/ui-egui/src/statusbar.rs`) — move perf readings, timezone,
    mode/counts line off the canvas; delete `draw_overlay`,
    `draw_timezone_selector`, and the header's status half. Transport strip
    restyles into it (`replay_view.rs` keeps ownership).
-2. **Toolbar regroup** (`app/src/toolbar.rs`) — extract `draw_controls`,
+2. **Toolbar regroup** (`crates/ui-egui/src/toolbar.rs`) — extract `draw_controls`,
    regroup per §6 with the overflow rule; history becomes a split button.
    No behaviour change, only placement; capability gating untouched.
 3. **Icon set** — adopt the icon font/set, replace emoji glyphs, implement
-   the four button states as a small widget helper (`app/src/widgets.rs`).
-4. **Dock** (`app/src/dock.rs`) — tabbed right dock; migrate L2 + bubbles
+   the four button states as a small widget helper (`crates/ui-egui/src/widgets.rs`).
+4. **Dock** (`crates/ui-egui/src/dock.rs`) — tabbed right dock; migrate L2 + bubbles
    panel bodies unchanged; retire the two `SidePanel::left`s; Session tab
    hosts the replay browser entry.
-5. **Tool rail skeleton** (`app/src/toolrail.rs`) — Pointer + Crosshair as
+5. **Tool rail skeleton** (`crates/ui-egui/src/toolrail/mod.rs`) — Pointer + Crosshair as
    real modes with the exclusive-selection + `Esc` grammar, reserving the
    geometry drawing tools will fill.
 6. **Indicator surfaces** — land with indicator milestones M1/M4 (worker,
@@ -685,7 +685,7 @@ indicator plan.
   `Workspace → Save workspace` (Ctrl+Shift+S) on demand, and `Save on exit`,
   on by default. Restoring is filtered against the live config: a market it
   no longer offers is dropped, never resurrected. See
-  `crates/app/src/ui_state.rs`.
+  `crates/ui-egui/src/ui_state.rs`.
   Still open inside it: dock body widths and sub-pane heights stay
   in-session. They are read back off egui's layout rather than owned as
   state, so giving them a home is a separate increment.

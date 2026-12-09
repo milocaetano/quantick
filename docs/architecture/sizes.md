@@ -1,6 +1,6 @@
 # What the sizes mean
 
-Numbers measured on `origin/main` at `0a1389f10` (2026-12-07). They drift; the
+Numbers measured on `origin/main` at `3e4d75112` (2026-12-09). They drift; the
 commands below remeasure them. The point is to show where the code lives, not
 to claim a ratio is good.
 
@@ -13,23 +13,22 @@ minus production, so it includes test helpers.
 
 | Group (crates) | Production | Test |
 | --- | ---: | ---: |
-| Engine and domain core: engine, orderflow, orderbook, indicators, pine, chart, replay, sources, stores, strategy, trading, sim, paper, session, layers, drawings, chart-interaction, alerts, appearance, backpressure, workspace | 194,437 | 187,052 |
-| Control plane: control, control-handlers, control-host, control-local, operability, mcp | 66,340 | 38,126 |
-| Headless UI models: ui-model | 25,240 | 23,827 |
-| App shell: app | 66,190 | 104,409 |
+| Engine and domain core: engine, orderflow, orderbook, indicators, pine, chart, replay, sources, stores, strategy, trading, sim, paper, session, layers, drawings, chart-interaction, alerts, appearance, backpressure, workspace | 201,897 | 193,821 |
+| Control plane: control, control-handlers, control-host, control-local, operability, mcp | 66,373 | 38,298 |
+| Headless UI models: ui-model | 28,184 | 26,238 |
+| App shell: ui-egui | 62,244 | 98,253 |
 
-The whole workspace is 394,788 production lines (including feeds, gateway,
-platform, backtest and guards, which are in no row above). `app` is 16% of it.
+The whole workspace is 404,352 production lines (including feeds, gateway,
+platform, backtest and guards, which are in no row above). `ui-egui` is 15% of it.
 
-**App and egui.** `quantick-guards --report` prints `app.lines.without_egui`:
-12,357 of `app`'s 66,190 production lines live in files or items that do not
-paint or build widgets. So about 54,000 lines (81%) are egui and eframe
-painting and widgets, which is what a shell is. The 12,357 are not yet moved
+**Shell and egui.** `quantick-guards --report` prints `ui-egui.lines.without_egui`:
+12,189 of `ui-egui`'s 62,244 production lines live in files or items that do not
+paint or build widgets. So 50,055 lines (80%) are egui and eframe
+painting and widgets, which is what a shell is. The 12,189 are not yet moved
 out; the `app-ui-free` and `app-lines` ratchets only let the numbers tighten.
 
-**App tests.** Most of `app`'s 104,000 test lines test egui drawing and the
-wiring to the gateway and the control plane: by a rough text match, about 95%
-sit in files that mention egui, eframe or the gateway. The logic itself is
+**Shell tests.** Most of `ui-egui`'s 98,253 test lines test egui drawing and the
+wiring to the gateway and the control plane. The logic itself is
 tested in the owner crates (engine, orderflow, session, ui-model, ...), where
 tests need no window.
 
@@ -46,17 +45,17 @@ generated list is
 
 ## Known weak spots
 
-- `control-handlers` (48,338 production lines) is a hub: it depends on 21
+- `control-handlers` (48,337 production lines) is a hub: it depends on 21
   other quantick crates and touches almost every domain. It is a handler per
   capability, not one tangled module, but it is the crate most likely to
   conflict with every change.
-- Some `app` tests still duplicate owner-crate tests. They are being moved
-  down to the owner crates, and until that finishes the app test figure
+- Some `ui-egui` tests still duplicate owner-crate tests. They are being moved
+  down to the owner crates, and until that finishes the shell test figure
   overstates what only the shell can test.
-- The 12,357 non-egui `app` lines are not all misplaced. Part of them is wiring
+- The 12,189 non-egui `ui-egui` lines are not all misplaced. Part of them is wiring
   that must stay in the shell layer: only it may link the `feed` runtime, so
   the adapters that hand a tab's feed link to the headless owners live there,
-  in `app` until `shell-runtime` exists. The rest is logic
+  in `ui-egui` until `shell-runtime` exists. The rest is logic
   that belongs in a headless crate, and it moves when a change touches it.
 - The rule files and CI are heavy for a newcomer. [START_HERE.md](../START_HERE.md)
   says what you can ignore.

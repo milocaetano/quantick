@@ -3,10 +3,10 @@
   "calibration_utc": "2026-10-10T21:40:26.583688+00:00",
   "crates": [
     {
-      "crate": "app",
+      "crate": "ui-egui",
       "max_seconds": 82.126,
-      "package": "quantick-app",
-      "source": "crates/app/src/pane_header.rs"
+      "package": "quantick-ui-egui",
+      "source": "crates/ui-egui/src/pane_header.rs"
     },
     {
       "crate": "orderflow",
