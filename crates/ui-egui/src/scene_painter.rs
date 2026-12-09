@@ -71,20 +71,7 @@ pub(crate) fn shapes(
                 shape
             }
             ScenePrim::Spans(spans) => {
-                let mut job = egui::text::LayoutJob::default();
-                for run in &spans.runs {
-                    let format = egui::TextFormat {
-                        font_id: palette.font_at(run.font, run.size),
-                        color: color(palette, run.ink),
-                        valign: if spans.centred {
-                            egui::Align::Center
-                        } else {
-                            egui::TextFormat::default().valign
-                        },
-                        ..Default::default()
-                    };
-                    job.append(&run.text, 0.0, format);
-                }
+                let job = spans_layout_job(&spans.runs, spans.centred, palette);
                 let laid = painter.layout_job(job);
                 let Some(shape) = galley(at(spans.at), laid, Color32::PLACEHOLDER) else {
                     continue;
@@ -143,6 +130,21 @@ pub(crate) fn shapes(
                     continue;
                 };
                 shape
+            }
+            ScenePrim::RotatedText(run, angle) => {
+                let ink = color(palette, run.ink);
+                let laid = painter.layout_no_wrap(
+                    run.text.clone(),
+                    crate::drawings::text::fixed_font_id(run.font),
+                    ink,
+                );
+                if laid.is_empty() {
+                    continue;
+                }
+                let corner = anchor(run.align).anchor_size(at(run.at), laid.size()).min;
+                egui::epaint::TextShape::new(corner, laid, ink)
+                    .with_angle(*angle)
+                    .into()
             }
             prim => {
                 let Some(shape) = self::shape(origin, prim, palette) else {
@@ -281,6 +283,7 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         ScenePrim::Text(_)
         | ScenePrim::SpanRun(_)
         | ScenePrim::FixedText(_)
+        | ScenePrim::RotatedText(..)
         | ScenePrim::FittedText(..)
         | ScenePrim::Spans(_)
         | ScenePrim::Dashed(..)
@@ -381,6 +384,36 @@ pub(crate) fn color(palette: &Palette, ink: Ink) -> Color32 {
     }
 }
 
+fn spans_layout_job(
+    runs: &[scene::Span],
+    centred: bool,
+    palette: &Palette,
+) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    for run in runs {
+        let font_id = palette.font_at(run.font, run.size);
+        let extra_letter_spacing = if run.letter_spacing == 0.0 {
+            0.0
+        } else {
+            run.letter_spacing * font_id.size / run.size
+        };
+        let format = egui::TextFormat {
+            font_id,
+            color: color(palette, run.ink),
+            italics: run.italics,
+            extra_letter_spacing,
+            valign: if centred {
+                egui::Align::Center
+            } else {
+                egui::TextFormat::default().valign
+            },
+            ..Default::default()
+        };
+        job.append(&run.text, run.leading_space, format);
+    }
+    job
+}
+
 /// The theme's fonts as laid out by this context, measuring for a builder.
 pub(crate) struct FontMeasure<'a>(pub(crate) &'a egui::Context, pub(crate) &'a Palette);
 
@@ -390,6 +423,12 @@ impl TextMeasure for FontMeasure<'_> {
         let galley = self
             .0
             .fonts(|fonts| fonts.layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER));
+        galley.size().into()
+    }
+
+    fn measure_spans(&self, runs: &[scene::Span], centred: bool) -> [f32; 2] {
+        let job = spans_layout_job(runs, centred, self.1);
+        let galley = self.0.fonts(|fonts| fonts.layout_job(job));
         galley.size().into()
     }
 }

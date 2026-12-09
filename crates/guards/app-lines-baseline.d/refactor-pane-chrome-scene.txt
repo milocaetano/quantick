@@ -1,0 +1,5 @@
+# This branch's own fall: pane chrome scene extraction reduced crates/ui-egui by 196
+# production lines relative to origin/main (trimmed from -360 after #1658 merged
+# main's prior slack).
+crates/ui-egui -196
+!budget -196

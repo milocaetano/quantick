@@ -43,6 +43,8 @@ pub enum BeepStyle {
     Simple,
 }
 
+// Win32 MessageBeep FFI for system scheme alert sounds.
+#[allow(unsafe_code)]
 /// Ask the operating system for one of its scheme sounds.
 #[cfg(windows)]
 pub fn beep(style: BeepStyle) -> Result<(), &'static str> {

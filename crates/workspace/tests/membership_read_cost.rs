@@ -19,6 +19,8 @@ fn note() {
         }
     });
 }
+// Test-only GlobalAlloc wrapper to count allocations during budget tests.
+#[allow(unsafe_code)]
 // SAFETY: every operation delegates the exact pointer/layout contract to System.
 unsafe impl GlobalAlloc for Counter {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {

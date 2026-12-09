@@ -2,6 +2,8 @@
 
 /// Whether Windows' "Show animations in Windows" is off; `false` when the read
 /// fails and on every other target.
+// Win32 SystemParametersInfoW FFI to read the client-area animation preference.
+#[allow(unsafe_code)]
 #[must_use]
 pub fn system_reduced_motion() -> bool {
     #[cfg(windows)]
