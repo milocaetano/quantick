@@ -524,6 +524,46 @@ jobs:
         # control that proves the scan can see a name at all; every other
         # registry name is a harness hook and must be absent.
         run: python3 tools/ci/binary_hook_scan.py
+      - name: Headless core wasm32 check
+        # Proves the "portable core" claim mechanically: every headless crate
+        # named in CLAUDE.md compiles for wasm32-unknown-unknown with no UI,
+        # network, async runtime, or native OS dependencies.
+        #
+        # Desktop-only exclusions from the headless list:
+        # - quantick-control-local (OS file-permission checks and loopback IPC)
+        # - quantick-mcp (links quantick-control-local and runs a stdio server)
+        # Shell/IO crates (ui-egui, platform, feed*, broker-mt5, gateway) and
+        # repo tooling (guards, test-support) are intentionally excluded.
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check --target wasm32-unknown-unknown \
+            -p quantick-engine \
+            -p quantick-orderbook \
+            -p quantick-orderflow \
+            -p quantick-appearance \
+            -p quantick-indicators \
+            -p quantick-pine \
+            -p quantick-trading \
+            -p quantick-sim \
+            -p quantick-chart \
+            -p quantick-drawings \
+            -p quantick-strategy \
+            -p quantick-alerts \
+            -p quantick-paper \
+            -p quantick-replay \
+            -p quantick-layers \
+            -p quantick-workspace \
+            -p quantick-chart-interaction \
+            -p quantick-backpressure \
+            -p quantick-operability \
+            -p quantick-control \
+            -p quantick-control-host \
+            -p quantick-control-handlers \
+            -p quantick-ui-model \
+            -p quantick-sources \
+            -p quantick-stores \
+            -p quantick-session \
+            -p quantick-backtest
 
   # `cargo test --workspace` was 263s of the 508s `ci` took, and it is one
   # command: nothing inside `ci` could overlap with it, and everything else in

@@ -79,6 +79,9 @@ fn record(update: impl FnOnce(&mut Tally)) {
 /// The system allocator, tallying per thread.
 pub struct Counting;
 
+// Test-only GlobalAlloc wrapper for deterministic heap-budget assertions;
+// production binaries keep the system allocator.
+#[allow(unsafe_code)]
 // SAFETY: every call is forwarded unchanged to `System`, which upholds the
 // `GlobalAlloc` contract; the tally only reads sizes and touches a
 // thread-local `Cell` that never allocates.
