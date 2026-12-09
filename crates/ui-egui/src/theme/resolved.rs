@@ -59,9 +59,6 @@ impl Palette {
     pub fn mono_font(&self, size: f32) -> egui::FontId {
         self.font_at(FontRole::Monospace, size)
     }
-    pub fn label_font(&self, size: f32) -> egui::FontId {
-        self.font_at(FontRole::ChartLabel, size)
-    }
     pub fn font(&self, role: FontRole) -> egui::FontId {
         rendered_font(self.resolved.typography.get(role))
     }
