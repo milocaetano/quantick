@@ -14,7 +14,7 @@ use crate::panel_chrome::{
 };
 use crate::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextRun};
 use crate::{
-    FontFamily, FontRole, PremultipliedRgba, ResolvedTheme, Token, color::rgba_unmultiplied,
+    FontRole, PremultipliedRgba, ResolvedTheme, Token, Typography, color::rgba_unmultiplied,
     contrast::relative_luminance,
 };
 
@@ -631,9 +631,10 @@ pub fn disabled_action_label(
     center: [f32; 2],
     max_width: f32,
     label: &str,
-    font_size: f32,
+    typography: &Typography,
     wrap: DisabledLabelWrap,
 ) -> Vec<ScenePrim> {
+    let button = typography.get(FontRole::Button);
     let prim = match wrap {
         DisabledLabelWrap::Truncate => ScenePrim::FittedText(
             TextRun {
@@ -641,8 +642,8 @@ pub fn disabled_action_label(
                 text: label.to_owned(),
                 ink: Token::TextPrimary.into(),
                 align: Align::Centre,
-                font: FontRole::Body,
-                size: font_size,
+                font: FontRole::Button,
+                size: FontRole::Button.reference_size(),
             },
             max_width,
         ),
@@ -652,8 +653,8 @@ pub fn disabled_action_label(
             ink: Token::TextPrimary.into(),
             align: Align::Centre,
             font: FixedFont {
-                family: FontFamily::Proportional,
-                size: font_size,
+                family: button.family,
+                size: button.size,
                 bold: false,
                 italic: false,
             },

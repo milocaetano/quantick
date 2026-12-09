@@ -173,7 +173,6 @@ pub(crate) fn disabled_action_label(
     wrap: egui::TextWrapMode,
 ) {
     let palette = theme::get(ui.ctx());
-    let font_size = egui::TextStyle::Button.resolve(ui.style()).size;
     let max_width = (response.rect.width() - 2.0 * ui.spacing().button_padding.x).max(0.0);
     let mode = match wrap {
         egui::TextWrapMode::Truncate => paper::DisabledLabelWrap::Truncate,
@@ -184,7 +183,7 @@ pub(crate) fn disabled_action_label(
         response.rect.center().into(),
         max_width,
         label,
-        font_size,
+        &palette.resolved.typography,
         mode,
     );
     crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);

@@ -736,13 +736,61 @@ fn paper_chrome_scene_helpers_emit_expected_prims() {
         )]
     );
 
-    let trunc = disabled_action_label([50.0, 15.0], 80.0, "Buy", 12.0, DisabledLabelWrap::Truncate);
-    assert!(
-        matches!(trunc.as_slice(), [ScenePrim::FittedText(r, w)] if r.text == "Buy" && (*w - 80.0).abs() < f32::EPSILON)
-    );
+    let scaled = ResolvedTheme::parse(
+        "version = 1\nname = 'Scaled button'\n[typography.button]\nfamily = 'monospace'\nsize = 25.0",
+    )
+    .unwrap();
 
-    let wrapped = disabled_action_label([50.0, 15.0], 80.0, "Buy", 12.0, DisabledLabelWrap::Wrap);
-    assert!(matches!(wrapped.as_slice(), [ScenePrim::FixedText(r)] if r.wrap == Some(80.0)));
+    let trunc = disabled_action_label(
+        [50.0, 15.0],
+        80.0,
+        "Buy",
+        &scaled.typography,
+        DisabledLabelWrap::Truncate,
+    );
+    assert!(matches!(
+        trunc.as_slice(),
+        [ScenePrim::FittedText(r, w)]
+            if r.text == "Buy"
+                && r.font == FontRole::Button
+                && (r.size - FontRole::Button.reference_size()).abs() < f32::EPSILON
+                && (*w - 80.0).abs() < f32::EPSILON
+    ));
+    if let [ScenePrim::FittedText(r, _)] = trunc.as_slice() {
+        let resolved = scaled.typography.at_size(r.font, r.size);
+        assert_eq!(resolved.family, crate::FontFamily::Monospace);
+        assert!((resolved.size - 25.0).abs() < f32::EPSILON);
+    }
+
+    let wrapped = disabled_action_label(
+        [50.0, 15.0],
+        80.0,
+        "Buy",
+        &scaled.typography,
+        DisabledLabelWrap::Wrap,
+    );
+    assert!(matches!(
+        wrapped.as_slice(),
+        [ScenePrim::FixedText(r)]
+            if r.wrap == Some(80.0)
+                && r.font.family == crate::FontFamily::Monospace
+                && (r.font.size - 25.0).abs() < f32::EPSILON
+    ));
+
+    let extended = disabled_action_label(
+        [50.0, 15.0],
+        80.0,
+        "Buy",
+        &scaled.typography,
+        DisabledLabelWrap::Extend,
+    );
+    assert!(matches!(
+        extended.as_slice(),
+        [ScenePrim::FixedText(r)]
+            if r.wrap.is_none()
+                && r.font.family == crate::FontFamily::Monospace
+                && (r.font.size - 25.0).abs() < f32::EPSILON
+    ));
 
     let sweep = confirm_sweep([0.0, 10.0, 200.0, 40.0], 0.5, [0x40, 0x80, 0xC0]);
     assert!(matches!(
