@@ -222,6 +222,12 @@ pub enum ScenePrim {
     /// A rectangle given as for [`ScenePrim::Rect`], filled and outlined as
     /// one shape: the fill's soft edge blends into the outline's ink.
     OutlinedRect([f32; 4], f32, Ink, Stroke),
+    /// A rectangle filled as for [`ScenePrim::Rect`] with its own radius at
+    /// each corner: top-left, top-right, bottom-left, bottom-right.
+    CornerRect([f32; 4], [f32; 4], Ink),
+    /// A rectangle filled as for [`ScenePrim::Rect`], its edge blurred over
+    /// the last many points: a soft shadow.
+    BlurredRect([f32; 4], f32, Ink, f32),
     /// Centre and radius, filled and outlined as one shape.
     OutlinedCircle([f32; 2], f32, Ink, Stroke),
     /// Text in a face the builder fixed.

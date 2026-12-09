@@ -2,9 +2,9 @@ use super::super::draw_frame::DrawFrame;
 use super::{Contribution, Package};
 use crate::{chart::candle_geometry, indicators::IndicatorViews, viewport::Viewport};
 use eframe::egui;
-use quantick_chart::candle_casing::{LaidCandle, bar_casing};
+use quantick_chart::candle_casing::LaidCandle;
 use quantick_chart::candle_pixels::{CandleRun, PixelBodies};
-use quantick_chart::candle_scene::{BarSlot, candle_prims};
+use quantick_chart::candle_scene::{BarSlot, candle_prims, casing_prims, clear_bar_prim};
 use quantick_chart::style::is_bullish;
 use quantick_stores::footprint_presentation::CandleStyles;
 use quantick_ui_model::pane::SIDEBAR_BODY_FRAC;
@@ -76,23 +76,20 @@ fn clear(pass: &mut CandlePass<'_, '_>) {
     if !pass.clear_depth {
         return;
     }
+    let background = crate::scene_painter::premultiplied(pass.frame.canvas_background);
+    let mut prims = Vec::new();
     pass.bars(|index, bar, _| {
         let xc = pass
             .viewport
             .x_center(index, pass.frame.right, pass.frame.total);
-        let (top, bottom) = pass.frame.scale.band(
+        let band = pass.frame.scale.band(
             bar.high.to_f64().unwrap_or(0.0),
             bar.low.to_f64().unwrap_or(0.0),
         );
-        pass.painter.rect_filled(
-            egui::Rect::from_min_max(
-                egui::pos2(xc - pass.half, top),
-                egui::pos2(xc + pass.half, bottom),
-            ),
-            egui::Rounding::ZERO,
-            pass.frame.canvas_background,
-        );
+        prims.push(clear_bar_prim(xc, pass.half, band, background));
     });
+    let palette = crate::theme::get(pass.painter.ctx());
+    crate::scene_painter::paint(pass.painter, egui::Pos2::ZERO, &prims, &palette);
 }
 /// Each bar is resolved and laid out once. Cased, every plate is painted
 /// before any candle, so a plate never covers its neighbour.
@@ -125,14 +122,8 @@ fn paint(pass: &mut CandlePass<'_, '_>) {
     let Some(width) = casing else {
         return crate::scene_painter::paint(pass.painter, egui::Pos2::ZERO, &prims, &palette);
     };
-    let ink = palette.casing();
     for (xc, candle, paint) in &laid {
-        let plates = bar_casing(candle, *xc, paint, (ppp, width));
-        for plate in plates.into_iter().flatten() {
-            let min = egui::pos2(plate.left, plate.top);
-            let rect = egui::Rect::from_min_max(min, egui::pos2(plate.right, plate.bottom));
-            pass.painter.rect_filled(rect, egui::Rounding::ZERO, ink);
-        }
+        casing_prims(&mut prims, candle, *xc, paint, (ppp, width));
     }
     for (_, candle, paint) in &laid {
         candle_prims(&mut prims, candle, paint, ppp);

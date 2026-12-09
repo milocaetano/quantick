@@ -52,6 +52,8 @@ fn kind(prim: &ScenePrim) -> &'static str {
         ScenePrim::Dashed(..) => "dashed",
         ScenePrim::FittedText(..) => "fitted text",
         ScenePrim::OutlinedRect(..) => "outlined rect",
+        ScenePrim::CornerRect(..) => "corner rect",
+        ScenePrim::BlurredRect(..) => "blurred rect",
         ScenePrim::OutlinedCircle(..) => "outlined circle",
         ScenePrim::FixedText(_) => "fixed text",
     }

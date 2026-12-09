@@ -10,8 +10,12 @@ use egui_phosphor::regular as icons;
 use crate::deal_recording::RecState;
 use crate::feed_notice::NoticeAction;
 use crate::metrics;
+use crate::scene_painter::{self, FontMeasure};
 use crate::theme;
 use crate::timezone::TzOffset;
+use quantick_appearance::Token;
+use quantick_appearance::chrome_scene;
+use quantick_appearance::scene::Ink;
 use quantick_chart::connection_state::StatusWord;
 use quantick_chart_interaction::frame_stats::perf_readout;
 use quantick_feed::FeedLatency;
@@ -19,12 +23,8 @@ use quantick_orderflow as orderflow;
 
 /// Height of the status line, in pixels (§5 zone 7).
 pub const STATUS_BAR_HEIGHT: f32 = 28.0;
-/// Diameter of the provenance state dot, in pixels.
-const STATE_DOT_DIAMETER_PX: f32 = 8.0;
 /// Gap between neighbouring cells on the line, in pixels.
 const CELL_SPACING_PX: f32 = 8.0;
-/// Gap between the state dot and its word, in pixels.
-const DOT_WORD_GAP_PX: f32 = 4.0;
 
 /// The status cell a session that writes no store wears for its whole run.
 pub const SAVES_OFF_LABEL: &str = "SAVES OFF";
@@ -231,12 +231,10 @@ fn draw_lead(ui: &mut egui::Ui, lead: &StatusLead<'_>, response: &mut StatusResp
     let Some(word) = &lead.word else {
         return;
     };
-    let colour = match word.word {
-        "offline" | "no data" | "quiet" => palette.loading_faint(),
-        _ if word.pulses => palette
-            .loading_meta()
-            .gamma_multiply(crate::loading::pulse(ui.ctx())),
-        _ => palette.loading_meta(),
+    let dot = match word.word {
+        "offline" | "no data" | "quiet" => Token::LoadingFaint.into(),
+        _ if word.pulses => Ink::Token(Token::LoadingMeta, crate::loading::pulse(ui.ctx())),
+        _ => Token::LoadingMeta.into(),
     };
     let text = match &word.age {
         Some(age) => format!("{} · {age}", word.word),
@@ -247,39 +245,16 @@ fn draw_lead(ui: &mut egui::Ui, lead: &StatusLead<'_>, response: &mut StatusResp
     } else {
         egui::Sense::hover()
     };
-    let galley = ui.fonts(|fonts| {
-        fonts.layout_no_wrap(
-            text,
-            egui::TextStyle::Small.resolve(ui.style()),
-            palette.loading_meta(),
-        )
-    });
-    let size = egui::vec2(
-        STATE_DOT_DIAMETER_PX + DOT_WORD_GAP_PX + galley.size().x,
-        galley.size().y.max(STATE_DOT_DIAMETER_PX),
-    );
-    let (rect, cell) = ui.allocate_exact_size(size, sense);
-    let painter = ui.painter();
-    if lead.door && (lead.open || cell.hovered()) {
-        painter.rect_filled(
-            rect.expand(2.0),
-            egui::Rounding::same(3.0),
-            palette.control(),
-        );
-    }
-    painter.circle_filled(
-        egui::pos2(rect.left() + STATE_DOT_DIAMETER_PX / 2.0, rect.center().y),
-        STATE_DOT_DIAMETER_PX / 2.0,
-        colour,
-    );
-    painter.galley(
-        egui::pos2(
-            rect.left() + STATE_DOT_DIAMETER_PX + DOT_WORD_GAP_PX,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        palette.loading_meta(),
-    );
+    let mut scene = chrome_scene::Lead {
+        word: &text,
+        dot,
+        plate: false,
+    };
+    let size = chrome_scene::lead_size(&scene, &FontMeasure(ui.ctx(), &palette));
+    let (rect, cell) = ui.allocate_exact_size(size.into(), sense);
+    scene.plate = lead.door && (lead.open || cell.hovered());
+    let prims = chrome_scene::lead(scene_painter::bounds(rect), &scene);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     if lead.door {
         response.drawn.chip = Some(rect);
         let cell = cell

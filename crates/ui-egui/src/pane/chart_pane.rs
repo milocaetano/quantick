@@ -964,11 +964,10 @@ impl ChartPane {
             .area
             .map_or(row, |area| row.with_max_x(area.right()));
         // The row's fill, and the rule closing it against the chart.
-        ui.painter().rect_filled(
-            row,
-            egui::Rounding::ZERO,
-            crate::theme::get(ui.ctx()).canvas(),
-        );
+        let palette = crate::theme::get(ui.ctx());
+        let fill =
+            quantick_chart::pane_scene::side_row_fill_prim(crate::scene_painter::flow_rect(row));
+        crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[fill], &palette);
         crate::pane_header::paint_rule(ui, row);
         let state = self.flow_header_state();
         let shown = state.map(|state| state.shown_view);

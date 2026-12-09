@@ -1,11 +1,18 @@
-//! One bar as scene prims: the body, the wick and the slot they occupy.
+//! One bar as scene prims: the body, the wick, the slot they occupy, the
+//! depth-clearing plate, the lit-flow casing plate and the candle-aggression
+//! summary dots.
 
-use quantick_appearance::color::rgba_unmultiplied;
-use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
+use quantick_appearance::color::{PremultipliedRgba, RgbaExt as _, rgba_unmultiplied};
+use quantick_appearance::scene::{Ink, Mesh, ScenePrim, Stroke};
+use quantick_appearance::{ResolvedTheme, Token};
+use quantick_orderflow::config::painting::PIE_START_ANGLE;
+use quantick_orderflow::projection::CandleDot;
+use rust_decimal::prelude::ToPrimitive as _;
 
-use crate::candle_casing::LaidCandle;
+use crate::candle_casing::{LaidCandle, bar_casing};
 use crate::candle_pixels::CandlePixels;
-use crate::geometry::VerticalSegment;
+use crate::flow_scene::bubble::{SphereShading, add_shaded_sector};
+use crate::geometry::{PriceScale, VerticalSegment};
 use crate::style::ResolvedCandlePaint;
 
 /// Where one candle's column sits on screen: the centre of its slot and half
@@ -107,3 +114,99 @@ fn vertical_segment(prims: &mut Vec<ScenePrim>, segment: VerticalSegment, stroke
         prims.push(ScenePrim::Segment(line, stroke));
     }
 }
+
+/// One bar's depth-clearing plate behind its body and wicks.
+#[must_use]
+pub fn clear_bar_prim(
+    xc: f32,
+    half_width: f32,
+    (top, bottom): (f32, f32),
+    background: PremultipliedRgba,
+) -> ScenePrim {
+    ScenePrim::Rect(
+        [xc - half_width, top, xc + half_width, bottom],
+        0.0,
+        Ink::Rgba(background),
+    )
+}
+
+/// Append one candle's casing plates, painted under the candles on lit flow
+/// panes so heat never touches a body or wick.
+pub fn casing_prims(
+    prims: &mut Vec<ScenePrim>,
+    laid: &LaidCandle,
+    xc: f32,
+    paint: &ResolvedCandlePaint,
+    casing: (f32, f32),
+) {
+    let ink = Ink::from(Token::Casing);
+    for plate in bar_casing(laid, xc, paint, casing).into_iter().flatten() {
+        let bounds = [plate.left, plate.top, plate.right, plate.bottom];
+        prims.push(ScenePrim::Rect(bounds, 0.0, ink));
+    }
+}
+
+/// One quiet, opt-in weighted-price dot per candle (or candle group):
+/// single-sided dots paint as circles and two-sided dots share one flat pie
+/// mesh painted after them.
+#[must_use]
+pub fn candle_aggression_prims(
+    marks: &[CandleDot],
+    scale: &PriceScale,
+    x_center: impl Fn(usize) -> f32,
+    theme: &ResolvedTheme,
+    opacity: f32,
+) -> Vec<ScenePrim> {
+    let buy = theme.color(Token::Buy).gamma_multiply(opacity);
+    let sell = theme.color(Token::Sell).gamma_multiply(opacity);
+    let mut prims = Vec::new();
+    let mut mesh = Mesh::default();
+    for dot in marks {
+        let Some(price) = dot.price.to_f64() else {
+            continue;
+        };
+        // The group's centre: its first and last candle, halfway.
+        let x = (x_center(dot.slot) + x_center(dot.last_slot)) / 2.0;
+        let center = [x, scale.y(price)];
+        if dot.buy_quantity.is_zero() || dot.sell_quantity.is_zero() {
+            let color = if dot.buy_quantity.is_zero() {
+                sell
+            } else {
+                buy
+            };
+            prims.push(ScenePrim::Circle(center, dot.radius_px, Ink::Rgba(color)));
+        } else {
+            let total = dot.buy_quantity.saturating_add(dot.sell_quantity);
+            let share = dot
+                .buy_quantity
+                .checked_div(total)
+                .and_then(|ratio| ratio.to_f32())
+                .unwrap_or(0.5);
+            let sweep = share * std::f32::consts::TAU;
+            add_shaded_sector(
+                &mut mesh,
+                center,
+                dot.radius_px,
+                PIE_START_ANGLE,
+                sweep,
+                SphereShading::flat(buy),
+            );
+            add_shaded_sector(
+                &mut mesh,
+                center,
+                dot.radius_px,
+                PIE_START_ANGLE + sweep,
+                std::f32::consts::TAU - sweep,
+                SphereShading::flat(sell),
+            );
+        }
+    }
+    if !mesh.vertices.is_empty() {
+        prims.push(ScenePrim::Mesh(mesh));
+    }
+    prims
+}
+
+#[cfg(test)]
+#[path = "candle_scene/golden_tests.rs"]
+mod golden_tests;
