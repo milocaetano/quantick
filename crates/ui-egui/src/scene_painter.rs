@@ -3,9 +3,11 @@
 //! decided headlessly; this only resolves a theme role to the theme's colour
 //! and a font role to the theme's font, and measures text for the builders.
 
+use std::sync::Arc;
+
 use eframe::egui::epaint::{RectShape, Vertex, WHITE_UV};
 use eframe::egui::layers::ShapeIdx;
-use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Shape, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, Galley, Painter, Pos2, Rect, Shape, pos2, vec2};
 use quantick_appearance::FontRole;
 use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::scene::{self, Align, Ink, ScenePrim, Stroke, TextMeasure};
@@ -15,24 +17,70 @@ use quantick_chart::indicator_scene::SceneLayer;
 use crate::theme::{self, Palette};
 
 pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palette: &Palette) {
+    painter.extend(shapes(painter, origin, prims, palette));
+}
+
+/// The shapes [`paint`] adds, for a caller that places them itself; text is
+/// laid out in `painter`'s fonts.
+pub(crate) fn shapes(
+    painter: &Painter,
+    origin: Pos2,
+    prims: &[ScenePrim],
+    palette: &Palette,
+) -> Vec<Shape> {
     let at = |[x, y]: [f32; 2]| origin + vec2(x, y);
     let stroke = |stroke: &Stroke| egui::Stroke::new(stroke.width, color(palette, stroke.ink));
+    let mut shapes = Vec::with_capacity(prims.len());
+    let galley = |pos: Pos2, galley: Arc<Galley>, ink: Color32| {
+        (!galley.is_empty()).then(|| Shape::galley(pos, galley, ink))
+    };
     for prim in prims {
-        match prim {
+        let shape = match prim {
             ScenePrim::Text(run) => {
                 let font = palette.font_at(run.font, run.size);
                 let ink = color(palette, run.ink);
-                painter.text(at(run.at), anchor(run.align), &run.text, font, ink);
+                let laid = painter.layout_no_wrap(run.text.clone(), font, ink);
+                let corner = anchor(run.align).anchor_size(at(run.at), laid.size()).min;
+                let Some(shape) = galley(corner, laid, ink) else {
+                    continue;
+                };
+                shape
             }
             ScenePrim::FittedText(run, width) => {
                 let font = palette.font_at(run.font, run.size);
                 let ink = color(palette, run.ink);
-                let at = at(run.at);
-                theme::text_fitted(painter, at, anchor(run.align), &run.text, font, ink, *width);
+                let laid = theme::fitted_galley(painter, run.text.clone(), font, ink, *width);
+                let corner = anchor(run.align).anchor_size(at(run.at), laid.size()).min;
+                let Some(shape) = galley(corner, laid, ink) else {
+                    continue;
+                };
+                shape
+            }
+            ScenePrim::Spans(spans) => {
+                let mut job = egui::text::LayoutJob::default();
+                for run in &spans.runs {
+                    let format = egui::TextFormat {
+                        font_id: palette.font_at(run.font, run.size),
+                        color: color(palette, run.ink),
+                        valign: if spans.centred {
+                            egui::Align::Center
+                        } else {
+                            egui::TextFormat::default().valign
+                        },
+                        ..Default::default()
+                    };
+                    job.append(&run.text, 0.0, format);
+                }
+                let laid = painter.layout_job(job);
+                let Some(shape) = galley(at(spans.at), laid, Color32::PLACEHOLDER) else {
+                    continue;
+                };
+                shape
             }
             ScenePrim::Dashed(points, line, dash, gap) => {
                 let points: Vec<Pos2> = points.iter().map(|point| at(*point)).collect();
-                painter.extend(Shape::dashed_line(&points, stroke(line), *dash, *gap));
+                shapes.extend(Shape::dashed_line(&points, stroke(line), *dash, *gap));
+                continue;
             }
             ScenePrim::Quads(quads) => {
                 let mut mesh = egui::Mesh::default();
@@ -65,7 +113,7 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                         base + 3,
                     ]);
                 }
-                painter.add(Shape::mesh(mesh));
+                Shape::mesh(mesh)
             }
             ScenePrim::FixedText(run) => {
                 let ink = color(palette, run.ink);
@@ -75,17 +123,23 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                     ink,
                     run.wrap.unwrap_or(f32::INFINITY),
                 );
-                let galley = painter.ctx().fonts(|fonts| fonts.layout_job(job));
-                let min = anchor(run.align).anchor_size(at(run.at), galley.size()).min;
-                painter.galley(min, galley, ink);
+                let laid = painter.ctx().fonts(|fonts| fonts.layout_job(job));
+                let corner = anchor(run.align).anchor_size(at(run.at), laid.size()).min;
+                let Some(shape) = galley(corner, laid, ink) else {
+                    continue;
+                };
+                shape
             }
-            shape => {
-                if let Some(shape) = self::shape(origin, shape, palette) {
-                    painter.add(shape);
-                }
+            prim => {
+                let Some(shape) = self::shape(origin, prim, palette) else {
+                    continue;
+                };
+                shape
             }
-        }
+        };
+        shapes.push(shape);
     }
+    shapes
 }
 
 /// Fill `slot`, reserved earlier, with `prims`: shapes only, so a builder can
@@ -110,6 +164,15 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
     Some(match prim {
         ScenePrim::Rect(bounds, radius, ink) => {
             RectShape::filled(rect(*bounds), *radius, color(palette, *ink)).into()
+        }
+        ScenePrim::EndsRect(bounds, [top, bottom], ink) => {
+            let rounding = egui::Rounding {
+                nw: *top,
+                ne: *top,
+                sw: *bottom,
+                se: *bottom,
+            };
+            RectShape::filled(rect(*bounds), rounding, color(palette, *ink)).into()
         }
         ScenePrim::RectStroke(bounds, radius, line) => {
             RectShape::stroke(rect(*bounds), *radius, stroke(line)).into()
@@ -154,6 +217,7 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         ScenePrim::Text(_)
         | ScenePrim::FixedText(_)
         | ScenePrim::FittedText(..)
+        | ScenePrim::Spans(_)
         | ScenePrim::Dashed(..)
         | ScenePrim::Quads(_) => return None,
     })

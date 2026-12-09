@@ -542,3 +542,4 @@ pub mod curve_scene;
 pub mod curve_shape;
 pub mod ledger_rows;
 pub mod metric_rows;
+pub mod row_scene;
