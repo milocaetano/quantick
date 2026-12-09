@@ -59,7 +59,7 @@ default_symbols = ["BTCUSDT"]
 - `short_name`: Non-empty short tag for chart tabs (e.g. `CED`, `MT5`).
 - `chip`: Single non-whitespace, non-control character displayed in the venue chip.
 - `version`: Non-empty version string (SemVer recommended).
-- `description`: Concise plain-English description of the plugin.
+- `description`: Optional concise plain-English description of the plugin (defaults to `""`).
 - `capabilities`: Non-empty array of `"market_data"` and/or `"execution"`.
 - `command`: Non-empty argv array (`command[0]` must be non-empty).
 - `single_connection`: `true` if one plugin process multiplexes multiple
@@ -102,7 +102,7 @@ Every message carries a `"type"` discriminator in `snake_case`.
 | `book_delta` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Incremental L2 book update (`quantity == 0` removes a level). |
 | `ohlcv_history` | `request_id: u64`, `symbol: String`, `interval_ms: i64`, `candles: PluginCandleWire[]`, `is_last?: bool` | Response slice to `fetch_ohlcv`. |
 | `history_prepended` | `request_id: u64`, `symbol: String`, `trades: PluginTradeWire[]`, `exhausted?: bool` | Response to `load_older`. |
-| `quote_reference` | `symbol: String`, `timestamp_ms: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal` | Venue session reference prices (previous close, OHLC, last). |
+| `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. |
 | `deal_counter` | `symbol: String`, `timestamp_ms: i64`, `deals: u64` | Venue-reported running session deal counter. |
 | `symbols_list` | `request_id: u64`, `symbols: PluginSymbolInfoWire[]` | Response to `list_symbols`. |
 

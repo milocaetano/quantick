@@ -121,6 +121,7 @@ pub struct PluginManifest {
     pub short_name: String,
     pub chip: char,
     pub version: String,
+    #[serde(default)]
     pub description: String,
     #[serde(default)]
     pub capabilities: Vec<PluginCapabilityKind>,
@@ -412,6 +413,7 @@ pub enum PluginToHostMsg {
     },
     QuoteReference {
         symbol: String,
+        #[serde(default)]
         timestamp_ms: i64,
         #[serde(default)]
         prev_close: Option<Decimal>,
@@ -423,6 +425,10 @@ pub enum PluginToHostMsg {
         low: Option<Decimal>,
         #[serde(default)]
         last: Option<Decimal>,
+        #[serde(default)]
+        tick_size: Option<Decimal>,
+        #[serde(default)]
+        data_mode: PluginDataMode,
     },
     DealCounter {
         symbol: String,
@@ -696,6 +702,8 @@ mod tests {
                 high: Some(Decimal::new(131_400, 0)),
                 low: Some(Decimal::new(130_900, 0)),
                 last: Some(Decimal::new(131_250, 0)),
+                tick_size: Some(Decimal::new(5, 0)),
+                data_mode: PluginDataMode::Realtime,
             },
             PluginToHostMsg::DealCounter {
                 symbol: "WINZ26".to_string(),
@@ -720,5 +728,41 @@ mod tests {
                 serde_json::from_str(&json).expect("deserialize plugin msg");
             assert_eq!(decoded, msg);
         }
+    }
+
+    #[test]
+    fn manifest_description_and_quote_reference_optional_fields_default() {
+        let minimal_toml = r#"
+            schema = 1
+            id = "cedro-b3"
+            name = "Cedro B3"
+            short_name = "CED"
+            chip = "C"
+            version = "0.1.0"
+            capabilities = ["market_data"]
+            command = ["quantick-plugin-cedro"]
+        "#;
+        let manifest: PluginManifest =
+            toml::from_str(minimal_toml).expect("manifest without description parses");
+        assert!(manifest.description.is_empty());
+        assert!(manifest.validate().is_ok());
+
+        let minimal_quote = r#"{"type":"quote_reference","symbol":"WINZ26"}"#;
+        let decoded: PluginToHostMsg =
+            serde_json::from_str(minimal_quote).expect("quote_reference with defaults parses");
+        assert_eq!(
+            decoded,
+            PluginToHostMsg::QuoteReference {
+                symbol: "WINZ26".to_string(),
+                timestamp_ms: 0,
+                prev_close: None,
+                open: None,
+                high: None,
+                low: None,
+                last: None,
+                tick_size: None,
+                data_mode: PluginDataMode::Unknown,
+            }
+        );
     }
 }
