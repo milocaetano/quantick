@@ -250,7 +250,12 @@ pub(super) fn sheet(
                 model::CHIP_MENU_BORDER_PT,
                 RADIUS - 0.5,
             );
-            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[rim], &theme::get(ui.ctx()));
+            scene_painter::paint(
+                ui.painter(),
+                egui::Pos2::ZERO,
+                &[rim],
+                &theme::get(ui.ctx()),
+            );
         });
     });
     painted.rect = Some(shown.response.rect);

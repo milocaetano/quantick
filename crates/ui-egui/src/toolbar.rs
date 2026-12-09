@@ -36,8 +36,8 @@ pub(crate) mod discipline_signal;
 pub mod layout_popover;
 use crate::scene_painter::{self, boxed};
 use crate::theme;
-use quantick_appearance::chrome_widgets;
 use crate::widgets::{IconButton, RAIL_ICON, TOOLBAR_ICON};
+use quantick_appearance::chrome_widgets;
 use quantick_feed::history_reach::HistoryReach;
 #[cfg(test)]
 use quantick_feed::history_run::RunStatus;

@@ -176,17 +176,17 @@ fn icon_geometries_match_the_model() {
 
 #[test]
 fn marker_bars_hug_their_edge_inset_from_both_ends() {
-    let rect = egui::Rect::from_min_size(egui::pos2(100.0, 200.0), egui::vec2(32.0, 32.0));
+    let rect = [100.0, 200.0, 132.0, 232.0];
     let left = MarkerEdge::Left.bar(rect);
-    assert_eq!(left.left(), rect.left());
-    assert_eq!(left.width(), ACTIVE_MARKER_WIDTH_PX);
-    assert_eq!(left.top(), rect.top() + ACTIVE_MARKER_INSET_PX);
-    assert_eq!(left.bottom(), rect.bottom() - ACTIVE_MARKER_INSET_PX);
+    assert_eq!(left[0], rect[0]);
+    assert_eq!(left[2] - left[0], ACTIVE_MARKER_WIDTH_PX);
+    assert_eq!(left[1], rect[1] + ACTIVE_MARKER_INSET_PX);
+    assert_eq!(left[3], rect[3] - ACTIVE_MARKER_INSET_PX);
     let top = MarkerEdge::Top.bar(rect);
-    assert_eq!(top.top(), rect.top());
-    assert_eq!(top.height(), ACTIVE_MARKER_WIDTH_PX);
+    assert_eq!(top[1], rect[1]);
+    assert_eq!(top[3] - top[1], ACTIVE_MARKER_WIDTH_PX);
     let bottom = MarkerEdge::Bottom.bar(rect);
-    assert_eq!(bottom.bottom(), rect.bottom());
+    assert_eq!(bottom[3], rect[3]);
 }
 
 /// The close prompt over a selected drawing's context bar (a Foreground

@@ -66,12 +66,17 @@ pub fn mark_prims(origin: [f32; 2], mark: &Mark, theme: &ResolvedTheme) -> Vec<S
         Mark::Text(_) => Vec::new(),
         Mark::Tree(area, tree) => {
             let inks = ColourInks::panes(theme.color(Token::Accent), theme.color(Token::TextFaint));
-            let at = layout_picker::Rect::new(origin[0] + area.x, origin[1] + area.y, area.w, area.h);
+            let at =
+                layout_picker::Rect::new(origin[0] + area.x, origin[1] + area.y, area.w, area.h);
             let marks = layout_picker::thumbnail(tree, at, &inks);
             layout_picker::scene::scene([0.0, 0.0], &marks)
         }
         Mark::Colour { at, radius, rgb: c } => {
-            vec![ScenePrim::Rect(rect(origin, *at), *radius, Ink::Rgba(rgb(*c)))]
+            vec![ScenePrim::Rect(
+                rect(origin, *at),
+                *radius,
+                Ink::Rgba(rgb(*c)),
+            )]
         }
         Mark::Shade(corners) => {
             let vertices = corners
@@ -114,7 +119,7 @@ pub fn mark_prims(origin: [f32; 2], mark: &Mark, theme: &ResolvedTheme) -> Vec<S
 mod tests {
     use super::*;
     use quantick_appearance::Appearance;
-    use quantick_workspace::canvas::PaneTree;
+    use quantick_workspace::canvas::{PaneKind, PaneTree};
 
     fn dark_theme() -> ResolvedTheme {
         Appearance::default().resolved().clone()
@@ -212,7 +217,11 @@ mod tests {
                 Ink::Rgba(PremultipliedRgba::from_rgb(10, 20, 30)),
             )]
         );
-        let tree = mark_prims([5.0, 5.0], &Mark::Tree(area, PaneTree::default()), &theme);
+        let tree = mark_prims(
+            [5.0, 5.0],
+            &Mark::Tree(area, PaneTree::pane(0, PaneKind::Flow)),
+            &theme,
+        );
         assert!(!tree.is_empty());
     }
 }

@@ -67,8 +67,14 @@ fn add_row_emits_hover_and_dims_when_not_ready() {
     let rect = [0.0, 0.0, 280.0, ADD_ROW_PX];
     let hovered = add_row(rect, "I", "Chart", "Candles", true, true);
     assert_eq!(hovered.len(), 5);
-    assert_eq!(hovered[0], ScenePrim::Rect(rect, 4.0, Token::HoverFill.into()));
-    assert_eq!(texts(&hovered).collect::<Vec<_>>(), vec!["I", "Chart", "Candles"]);
+    assert_eq!(
+        hovered[0],
+        ScenePrim::Rect(rect, 4.0, Token::HoverFill.into())
+    );
+    assert_eq!(
+        texts(&hovered).collect::<Vec<_>>(),
+        vec!["I", "Chart", "Candles"]
+    );
 
     let disabled = add_row(rect, "I", "Chart", "Candles", false, true);
     assert_eq!(disabled.len(), 4);

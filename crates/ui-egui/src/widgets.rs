@@ -14,9 +14,10 @@ use quantick_appearance::scene::Ink;
 use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
 
-pub use quantick_appearance::chrome_widgets::{
-    ACTIVE_MARKER_INSET_PX, ACTIVE_MARKER_WIDTH_PX, FOCUS_RING_WIDTH_PX,
-    ICON_CORNER_RADIUS as CORNER_RADIUS, ICON_DOT_RADIUS_RATIO, ICON_STROKE_WIDTH_PX, MarkerEdge,
+pub use quantick_appearance::chrome_widgets::MarkerEdge;
+#[cfg(test)]
+pub(crate) use quantick_appearance::chrome_widgets::{
+    ACTIVE_MARKER_INSET_PX, ACTIVE_MARKER_WIDTH_PX, ICON_DOT_RADIUS_RATIO, ICON_STROKE_WIDTH_PX,
 };
 
 /// Toolbar geometry: a 16 px glyph centred on a 28×28 px hit target.
@@ -259,7 +260,9 @@ impl<'a> IconButton<'a> {
                 paint.fill.map(|c| Ink::Rgba(premultiplied(c))),
                 glyph,
                 Ink::Rgba(premultiplied(ink)),
-                self.marker_edge.filter(|_| self.active).map(|e| (e, accent_ink)),
+                self.marker_edge
+                    .filter(|_| self.active)
+                    .map(|e| (e, accent_ink)),
                 response.has_focus().then_some(accent_ink),
             );
             scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);

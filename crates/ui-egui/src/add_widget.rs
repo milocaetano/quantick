@@ -41,7 +41,8 @@ pub(crate) fn button(ui: &mut egui::Ui, open: bool, tint: Option<Stroke>) -> egu
         ink: Ink::Rgba(premultiplied(s.color)),
     });
     let lit = response.hovered() || open;
-    let prims = chrome_widgets::add_button(boxed(rect), ui.visuals().dark_mode, lit, tint, icons::PLUS);
+    let prims =
+        chrome_widgets::add_button(boxed(rect), ui.visuals().dark_mode, lit, tint, icons::PLUS);
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     response.on_hover_text(HOVER)
 }

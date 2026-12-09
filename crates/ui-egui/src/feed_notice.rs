@@ -150,7 +150,14 @@ fn geometry(
     let wrap_height = |text: &str, size: f32| {
         painter
             .ctx()
-            .fonts(|f| f.layout(text.to_owned(), palette.body_font(size), egui::Color32::PLACEHOLDER, text_width))
+            .fonts(|f| {
+                f.layout(
+                    text.to_owned(),
+                    palette.body_font(size),
+                    egui::Color32::PLACEHOLDER,
+                    text_width,
+                )
+            })
             .size()
             .y
     };

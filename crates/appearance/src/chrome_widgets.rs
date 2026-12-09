@@ -173,7 +173,12 @@ pub fn add_row(
         width: 1.0,
         ink: Token::Border.into(),
     };
-    prims.push(ScenePrim::OutlinedRect(mini, 3.0, Token::Chrome.into(), edge));
+    prims.push(ScenePrim::OutlinedRect(
+        mini,
+        3.0,
+        Token::Chrome.into(),
+        edge,
+    ));
     prims.push(ScenePrim::FixedText(FixedRun {
         at: centre(mini),
         text: icon.to_owned(),
@@ -351,7 +356,12 @@ pub fn layout_strip_chrome(rect: [f32; 4]) -> Vec<ScenePrim> {
 
 /// One tab of the layout strip: active/hover backdrop, label and active rule.
 #[must_use]
-pub fn layout_strip_tab(rect: [f32; 4], label: &str, active: bool, hovered: bool) -> Vec<ScenePrim> {
+pub fn layout_strip_tab(
+    rect: [f32; 4],
+    label: &str,
+    active: bool,
+    hovered: bool,
+) -> Vec<ScenePrim> {
     let mut prims = Vec::with_capacity(3);
     if active || hovered {
         let brightness = if active {
