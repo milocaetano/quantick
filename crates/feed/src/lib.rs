@@ -45,6 +45,7 @@ pub mod metatrader;
 pub mod mt5_bridge;
 pub mod notice_report;
 pub mod ohlcv_plan;
+pub mod plugin;
 pub mod rates;
 pub mod replay;
 pub mod replay_desk;
@@ -519,6 +520,7 @@ pub fn spawn(
             }
             ProviderKind::Hyperliquid => hyperliquid::spawn(&symbol),
             ProviderKind::MetaTrader => metatrader::spawn(&symbol, mt5_settings, clock_cache_dir),
+            ProviderKind::Plugin => plugin::spawn(&symbol),
         },
         FeedSource::Replay(request) => replay::spawn(*request),
     }

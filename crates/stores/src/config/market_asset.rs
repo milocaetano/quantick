@@ -63,13 +63,14 @@ impl AppConfig {
             .unwrap_or_else(|| self.plain_bubble_asset(venue, symbol).key)
     }
 
-    /// The letter a venue's markets wear (B, H, 5).
+    /// The letter a venue's markets wear (B, H, 5, P).
     #[must_use]
     pub fn venue_chip(&self, feed_id: &str) -> char {
         match self.feed(feed_id).map(|feed| feed.provider) {
             Some(ProviderKind::Binance | ProviderKind::BinanceFutures) => 'B',
             Some(ProviderKind::Hyperliquid) => 'H',
             Some(ProviderKind::MetaTrader) => '5',
+            Some(ProviderKind::Plugin) => 'P',
             None => '?',
         }
     }
@@ -92,7 +93,10 @@ impl AppConfig {
                 // Only what the feed declares: a market with no bar of its own
                 // takes the active tab's, as `adopt_tab` decides.
                 bar: (self.startup_spec_for(&feed.id)).map(|spec| spec.to_config_string()),
-                bridged: feed.provider == ProviderKind::MetaTrader,
+                bridged: matches!(
+                    feed.provider,
+                    ProviderKind::MetaTrader | ProviderKind::Plugin
+                ),
             })
             .collect();
         let markets = self
@@ -228,5 +232,21 @@ mod tests {
     fn declaring_a_family_moves_no_saved_look() {
         let config = shipped();
         assert_eq!(config.bubble_asset("metatrader-b3", "WDO$N").key, "WDO$N");
+    }
+
+    #[test]
+    fn plugin_feed_uses_fallback_chip_and_bridged_flag() {
+        let mut config = shipped();
+        let mut plugin = FeedConfig::new("cedro", "Cedro B3", ProviderKind::Plugin, &["WINZ26"]);
+        plugin.plugin_id = Some("cedro-b3".to_string());
+        config.feeds.push(plugin);
+        let (venues, _) = config.market_catalog(&AddedSymbols::default());
+        let cedro = venues
+            .iter()
+            .find(|venue| venue.feed_id == "cedro")
+            .expect("plugin venue listed");
+        assert_eq!(cedro.chip, 'P');
+        assert!(cedro.bridged);
+        assert_eq!(cedro.kind, VenueKind::Live);
     }
 }

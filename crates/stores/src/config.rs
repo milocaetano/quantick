@@ -80,6 +80,10 @@ pub struct FeedConfig {
     pub id: String,
     pub name: String,
     pub provider: ProviderKind,
+    /// Identifier of the installed provider plugin when `provider = "plugin"`.
+    /// Must be `None` for built-in providers.
+    #[serde(default)]
+    pub plugin_id: Option<String>,
     /// Assets offered for this feed; the first is used as a fallback when the
     /// current symbol is not valid for a newly selected feed.
     pub symbols: Vec<String>,
@@ -234,6 +238,7 @@ impl FeedConfig {
             id: id.to_owned(),
             name: name.to_owned(),
             provider,
+            plugin_id: None,
             symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
             bubble_preset: None,
             symbol_bubble_presets: BTreeMap::new(),
@@ -699,9 +704,10 @@ impl AppConfig {
     #[must_use]
     pub fn side_note(&self, id: &str) -> Option<&'static str> {
         match self.provider_of(id)? {
-            ProviderKind::Binance | ProviderKind::BinanceFutures | ProviderKind::Hyperliquid => {
-                None
-            }
+            ProviderKind::Binance
+            | ProviderKind::BinanceFutures
+            | ProviderKind::Hyperliquid
+            | ProviderKind::Plugin => None,
             ProviderKind::MetaTrader => Some(match self.metatrader.side_source {
                 Mt5SideSource::TickRule => "side: inferred (tick rule)",
                 Mt5SideSource::Flags => "side: broker flags",
@@ -763,6 +769,26 @@ impl AppConfig {
         for (i, feed) in self.feeds.iter().enumerate() {
             if feed.id.trim().is_empty() {
                 return Err(format!("feed #{i} has an empty id"));
+            }
+            match (feed.provider, feed.plugin_id.as_deref()) {
+                (ProviderKind::Plugin, Some(plugin_id)) => {
+                    quantick_sources::plugin::validate_plugin_id(plugin_id).map_err(|reason| {
+                        format!("feed '{}' has invalid plugin_id: {reason}", feed.id)
+                    })?;
+                }
+                (ProviderKind::Plugin, None) => {
+                    return Err(format!(
+                        "feed '{}' uses provider = \"plugin\" and must set plugin_id",
+                        feed.id
+                    ));
+                }
+                (_, Some(_)) => {
+                    return Err(format!(
+                        "feed '{}' sets plugin_id, which is only valid when provider = \"plugin\"",
+                        feed.id
+                    ));
+                }
+                (_, None) => {}
             }
             if feed.symbols.is_empty() {
                 return Err(format!("feed '{}' lists no symbols", feed.id));
@@ -2367,6 +2393,69 @@ mod tests {
             format!("{err}").contains("session_gap_minutes"),
             "the message has to name the key: {err}"
         );
+    }
+
+    #[test]
+    fn plugin_feed_requires_valid_plugin_id_and_builtin_forbids_it() {
+        let valid = r#"
+            default_feed = "cedro"
+            default_symbol = "WINZ26"
+            [[feeds]]
+            id = "cedro"
+            name = "Cedro B3"
+            provider = "plugin"
+            plugin_id = "cedro-b3"
+            symbols = ["WINZ26"]
+        "#;
+        let cfg = parse(valid, ConfigSource::Embedded, &AddedSymbols::default())
+            .expect("valid plugin feed parses");
+        assert_eq!(cfg.feeds[0].provider, ProviderKind::Plugin);
+        assert_eq!(cfg.feeds[0].plugin_id.as_deref(), Some("cedro-b3"));
+
+        let missing_id = r#"
+            default_feed = "cedro"
+            default_symbol = "WINZ26"
+            [[feeds]]
+            id = "cedro"
+            name = "Cedro B3"
+            provider = "plugin"
+            symbols = ["WINZ26"]
+        "#;
+        let err = parse(missing_id, ConfigSource::Embedded, &AddedSymbols::default())
+            .expect_err("plugin feed without plugin_id is refused");
+        assert!(format!("{err}").contains("plugin_id"), "{err}");
+
+        let bad_id = r#"
+            default_feed = "cedro"
+            default_symbol = "WINZ26"
+            [[feeds]]
+            id = "cedro"
+            name = "Cedro B3"
+            provider = "plugin"
+            plugin_id = "Bad_ID"
+            symbols = ["WINZ26"]
+        "#;
+        let err = parse(bad_id, ConfigSource::Embedded, &AddedSymbols::default())
+            .expect_err("plugin feed with invalid plugin_id is refused");
+        assert!(format!("{err}").contains("plugin_id"), "{err}");
+
+        let unexpected_id = r#"
+            default_feed = "binance"
+            default_symbol = "BTCUSDT"
+            [[feeds]]
+            id = "binance"
+            name = "Binance"
+            provider = "binance"
+            plugin_id = "cedro-b3"
+            symbols = ["BTCUSDT"]
+        "#;
+        let err = parse(
+            unexpected_id,
+            ConfigSource::Embedded,
+            &AddedSymbols::default(),
+        )
+        .expect_err("builtin feed with plugin_id is refused");
+        assert!(format!("{err}").contains("plugin_id"), "{err}");
     }
 
     /// A minimal valid config for lookups in tests.
