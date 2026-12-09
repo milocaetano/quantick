@@ -87,6 +87,8 @@ impl ClientProbe {
     /// This is the reading the whole module exists for: the one number egui's
     /// own input cannot be wrong about, because it never passes through the
     /// scale factor that is in doubt.
+    // Win32 GetClientRect FFI to read the native window client area in physical pixels.
+    #[allow(unsafe_code)]
     #[must_use]
     pub fn client_size_px(&self) -> Option<[f32; 2]> {
         #[cfg(windows)]

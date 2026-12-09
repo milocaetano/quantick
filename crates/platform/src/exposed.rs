@@ -24,6 +24,8 @@ pub fn window_at(x: f32, y: f32) -> Option<u64> {
     }
 }
 
+// Win32 WindowFromPoint/GetAncestor/GetWindowTextW FFI to hit-test exposed market windows.
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn exposed_at(x: f32, y: f32) -> Option<u64> {
     use windows_sys::Win32::{
