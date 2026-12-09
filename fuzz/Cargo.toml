@@ -1,0 +1,46 @@
+[package]
+name = "quantick-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+quantick-pine = { path = "../crates/pine" }
+quantick-feed-binance = { path = "../crates/feed-binance" }
+quantick-feed-hyperliquid = { path = "../crates/feed-hyperliquid" }
+quantick-feed-mt5 = { path = "../crates/feed-mt5" }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "pine_parse"
+path = "fuzz_targets/pine_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "feed_binance_decode"
+path = "fuzz_targets/feed_binance_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "feed_hyperliquid_decode"
+path = "fuzz_targets/feed_hyperliquid_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "feed_mt5_decode"
+path = "fuzz_targets/feed_mt5_decode.rs"
+test = false
+doc = false
+bench = false

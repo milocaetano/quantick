@@ -42,6 +42,7 @@ members = [
     "crates/test-support",
     "crates/ui-egui",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"
