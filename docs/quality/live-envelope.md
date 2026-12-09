@@ -90,7 +90,7 @@ caps predate this page and are listed so the inventory is whole:
 | Trade paint marks | `TRADE_PAINT_LIMIT` = 200 | `crates/ui-egui/src/trade_paint.rs` |
 | Drawing undo history | `UNDO_HISTORY_LIMIT` = 64 | `crates/ui-egui/src/drawings/store.rs` |
 | Footprint ladders | one per closed bar while the footprint is on: part of the pane's retained history above, measured below | `crates/ui-egui/src/state.rs` (`FootprintSeries`) |
-| Control plane queues, pages and journals | `crates/control/src/limits.rs` and the gateway capacities (`GATEWAY_COMMAND_CAPACITY` = 64, `GATEWAY_STATUS_CAPACITY` = 256, `CONTROL_UI_MAX_STATUS_UPDATES_PER_FRAME` = 32) | `crates/ui-egui/src/control/gateway.rs`; tested in `app/tests/control_plane_tests.rs` |
+| Control plane queues, pages and journals | `crates/control/src/limits.rs` and the gateway capacities (`GATEWAY_COMMAND_CAPACITY` = 64, `GATEWAY_STATUS_CAPACITY` = 256, `CONTROL_UI_MAX_STATUS_UPDATES_PER_FRAME` = 32) | `crates/ui-egui/src/control/gateway.rs`; tested in `crates/ui-egui/src/app/tests/control_plane_tests.rs` |
 
 No in-memory journal sits on the market-data path itself.
 

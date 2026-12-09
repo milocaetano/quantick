@@ -15,7 +15,7 @@ dependency edges. This plan only adds to it.
 ## 0. Context and goals
 
 quantick builds tick / volume / dollar / imbalance bars from raw trades
-(`crates/engine`) and shows them in an egui desktop chart (`crates/app`). Users
+(`crates/engine`) and shows them in an egui desktop chart (`crates/ui-egui`). Users
 want to write and edit **indicators** — moving averages, CVD, zigzag tops and
 bottoms, rectangles/zones — in a language that is as close to TradingView's
 PineScript v5 as this domain allows, drop the script in a folder, and see it
@@ -73,15 +73,15 @@ crates/pine         (package quantick-pine)
     (hand-rolled lexer/parser — no parser-generator crates).
     Depends on: quantick-indicators (re-exported types only).
 
-crates/app
+crates/ui-egui
     IndicatorWorker (thread, modelled on orderflow_worker.rs), rendering
     (overlay + sub-panes), indicator manager UI, script library folder scan,
     settings UI generated from InputSpec, persistence.
     Depends on: both new crates.
 ```
 
-Dependency direction stays one-way: `app` → `pine` → `indicators` → `engine`.
-Never a reverse edge. `pine` must not depend on `app` or egui; `indicators`
+Dependency direction stays one-way: `ui-egui` → `pine` → `indicators` → `engine`.
+Never a reverse edge. `pine` must not depend on `ui-egui` or egui; `indicators`
 must not depend on `pine`.
 
 ### Data flow
@@ -496,7 +496,7 @@ doc entry — cheap doc-drift guard).
 
 ### 4.1 Threading — locked decision
 
-Follow the `BookWorker` precedent (`app/src/orderflow_worker.rs`) exactly:
+Follow the `BookWorker` precedent (`crates/ui-egui/src/orderflow_worker.rs`) exactly:
 an **`IndicatorWorker`** thread owns the `IndicatorHost`. The UI never
 touches host state.
 
@@ -560,7 +560,7 @@ feed rate (a 50× replay can't melt it).
   the same pass (same x as the partial candle).
 - Draw objects render after candles, before aggression bubbles (respect the
   existing paint-order contract in `candle_view.rs`).
-- New modules: `app/src/indicators/mod.rs` (UI-side state: applies delta
+- New modules: `crates/ui-egui/src/indicators/mod.rs` (UI-side state: applies delta
   events, owns columns), `indicator_scene.rs` (in chart) (pure geometry where possible,
   mirroring the `chart.rs` vs `candle_view.rs` split), `indicator_panel.rs`
   (manager + settings UI).

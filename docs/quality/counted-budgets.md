@@ -13,7 +13,7 @@ assertion needs a stopwatch.
 | orderflow | `crates/orderflow/tests/hot_path_budget.rs` | `record_trade` per print, `handle_depth_event_at` per update, interleaved with the prints that move the clock and close bars, `project_at` per frame, each counted frame a rebuild (a projection interval apart, past the 220 ms cache), a live FLOW frame per print (regional and tick spheres) |
 | chart | `crates/chart/tests/hot_path_budget.rs` | per drawn frame: `project_styled_flow_executions` (worker subtracted), `FlowPresentation::styled` + `place_flow_chrome` |
 
-`app`'s `session_length_tests` already hold `trade.chart`, `trade.book`,
+`ui-egui`'s `session_length_tests` already hold `trade.chart`, `trade.book`,
 `depth.book`, `frame.book`, `frame.app` and `frame.worker` through the app
 binary, against session length; these budgets do not replace them.
 

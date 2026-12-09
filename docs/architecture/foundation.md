@@ -122,7 +122,7 @@ Keep `ActionOrigin`, actor provenance, request validation, event recording and
 the pre-dispatch permission/deadline recheck. The live host rejects dry
 runs and expected revisions, and honours the idempotency policy each descriptor
 declares ([prepare](../../crates/ui-egui/src/control/contract.rs)); the store
-behind it is `crates/app/src/control/gateway/idempotency.rs`. Generic/fake
+behind it is [idempotency.rs](../../crates/control-host/src/idempotency.rs). Generic/fake
 contract support was never proof of live retry safety and still is not — that
 module states what the guarantee covers and where it stops, and the retry a
 host advertises may never be wider than that.
