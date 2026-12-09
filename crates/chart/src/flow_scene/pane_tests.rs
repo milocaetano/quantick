@@ -1,0 +1,261 @@
+//! The order-flow pane's passes: which layers each draws, in which order and
+//! under which clip, as the pane's tape and FLOW decide.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use quantick_appearance::scene::{ScenePrim, texts};
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_orderflow::engine::VisibleOrderflow;
+use quantick_orderflow::projection::{
+    PastTapeMemory, TapeDotFrame, TapeDotMemory, TapeFrameInputs,
+};
+use quantick_orderflow::{DotRungMemory, HeatmapCell, HeatmapProjection, RestingSide};
+use rust_decimal::Decimal;
+
+use super::bubble_support::{cheap_dots, empty_projection, mark, rect};
+use super::context::TapeProjector;
+use super::pane::{
+    BubblePass, DepthPass, KeyPass, TapeMemory, bubble_layers, depth_layers, flow_key,
+};
+use crate::flow_geometry::{FlowRect, ProjectedLayout};
+use crate::indicator_scene::SceneLayer;
+use crate::scene_golden::FixedMeasure;
+use crate::viewport::Viewport;
+
+/// A pane whose tape rebuilds never answer, so the bubbles draw from the frame.
+struct NoRebuilds;
+
+impl TapeProjector for NoRebuilds {
+    fn project(&self, _: &RefCell<TapeDotMemory>, _: TapeFrameInputs<'_>) -> Option<TapeDotFrame> {
+        None
+    }
+}
+
+fn kind(prim: &ScenePrim) -> &'static str {
+    match prim {
+        ScenePrim::Rect(..) => "rect",
+        ScenePrim::RectStroke(..) => "outline",
+        ScenePrim::Plate(..) => "plate",
+        ScenePrim::Text(_) => "text",
+        ScenePrim::Line(..) => "line",
+        ScenePrim::Segment(..) => "segment",
+        ScenePrim::Circle(..) => "circle",
+        ScenePrim::Ring(..) => "ring",
+        ScenePrim::Mesh(_) => "mesh",
+        ScenePrim::Quads(_) => "quads",
+        ScenePrim::Polygon(..) => "polygon",
+        ScenePrim::OutlinedPolygon(..) => "outlined polygon",
+        ScenePrim::Dashed(..) => "dashed",
+        ScenePrim::FittedText(..) => "fitted text",
+        ScenePrim::OutlinedRect(..) => "outlined rect",
+        ScenePrim::OutlinedCircle(..) => "outlined circle",
+        ScenePrim::FixedText(_) => "fixed text",
+    }
+}
+
+/// One line per layer: its clip, then its prims' kinds in paint order, each
+/// run of one kind counted.
+fn describe(layers: &[SceneLayer]) -> Vec<String> {
+    let clip = |clip: Option<FlowRect>| {
+        clip.map_or("none".to_owned(), |c| {
+            format!("{},{} {},{}", c.left, c.top, c.right, c.bottom)
+        })
+    };
+    layers
+        .iter()
+        .map(|layer| {
+            let mut runs: Vec<(&str, usize)> = Vec::new();
+            for prim in &layer.prims {
+                match runs.last_mut() {
+                    Some((last, count)) if *last == kind(prim) => *count += 1,
+                    _ => runs.push((kind(prim), 1)),
+                }
+            }
+            let runs: Vec<_> = runs
+                .iter()
+                .map(|(kind, n)| format!("{kind} x{n}"))
+                .collect();
+            format!("clip {} [{}]", clip(layer.clip), runs.join(", "))
+        })
+        .collect()
+}
+
+/// A frame of four bars and a lane, its book resting one bid in the history
+/// and one on the tape, with the time line live.
+fn frame() -> VisibleOrderflow {
+    let mut projection = empty_projection();
+    let cell = |x0: f64, x1: f64| HeatmapCell {
+        generation: 1,
+        side: RestingSide::Bid,
+        price_bucket: Decimal::from(99),
+        quantity: Decimal::from(5),
+        x0,
+        x1,
+        y0: 0.2,
+        y1: 0.3,
+        intensity: 0.8,
+        alpha: 0.8,
+        carried: false,
+        time_averaged: false,
+        current_book: false,
+        lead_span: None,
+    };
+    projection.cells = Arc::new(vec![cell(0.1, 0.3), cell(0.85, 0.95)]);
+    projection.live_now_x = Some(0.95);
+    VisibleOrderflow {
+        projection: Arc::new(projection),
+        first_bar_index: 0,
+        slot_count: 4,
+        live_edge: None,
+        volume_dots: None,
+        tape_overlay: None,
+        current_book_live: true,
+    }
+}
+
+/// The book under a live tape covers the lane; held, the frame's book stops at
+/// the divider and the tape's own past book draws on the lane, uncut.
+#[test]
+fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0);
+    let style = OrderflowRenderStyle::default();
+    let frame = frame();
+    let held = frame.projection.clone();
+    let pass = |held: Option<&HeatmapProjection>, tape_live| {
+        describe(&depth_layers(&DepthPass {
+            frame: &frame,
+            layout,
+            style: &style,
+            held,
+            tape_live,
+            pointer: None,
+            bbo_lines: true,
+        }))
+    };
+    assert_eq!(
+        pass(None, true),
+        [
+            "clip 0,0 400,200 [quads x1]",
+            "clip 300,0 400,200 []",
+            "clip 0,0 400,200 [segment x24]",
+            "clip 0,0 400,200 []",
+        ]
+    );
+    assert_eq!(
+        pass(Some(&held), false),
+        [
+            "clip 0,0 300,200 [quads x1]",
+            "clip 300,0 400,200 [quads x1]",
+            "clip 300,0 400,200 []",
+            "clip 300,0 300,200 []",
+            "clip 0,0 400,200 [segment x24]",
+            "clip 0,0 300,200 []",
+        ]
+    );
+}
+
+/// The bubbles of a live frame, of a held tape before its past arrives, and
+/// with FLOW painting the history's executions in their place.
+#[test]
+fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0);
+    let mut frame = frame();
+    let mut projection = empty_projection();
+    projection.aggressions.push(mark(1, false, 1, 0.2, 0.5));
+    frame.projection = Arc::new(projection);
+    let style = OrderflowRenderStyle {
+        bubbles: cheap_dots(2.0, 10.0),
+        ..OrderflowRenderStyle::default()
+    };
+    let (dots, past, rungs) = (
+        RefCell::default(),
+        RefCell::<PastTapeMemory>::default(),
+        DotRungMemory::default(),
+    );
+    let pass = |tape_live, flow_replaces_history| {
+        let pass = BubblePass {
+            frame: &frame,
+            layout,
+            style: style.clone(),
+            price_range: (90.0, 110.0),
+            tick_chart: true,
+            flow_replaces_history,
+            dot_rungs: &rungs,
+            memory: TapeMemory {
+                dots: &dots,
+                rebuilds: &NoRebuilds,
+                past: &past,
+            },
+            native_tape: true,
+            tape_live,
+            past_tape: None,
+            tape_edge: None,
+        };
+        let layers = bubble_layers(pass, &FixedMeasure, "+");
+        layers.iter().map(|layer| layer.prims.len()).sum::<usize>()
+    };
+    assert!(pass(true, false) > 0, "the live frame's print draws");
+    assert_eq!(pass(false, false), 0, "a held tape waits for its past");
+    assert_eq!(pass(true, true), 0, "FLOW owns the history's executions");
+}
+
+/// The key is a pass of its own: it stands with the bubbles hidden, keeps to
+/// the candles beside FLOW's tick regions and leaves FLOW's executions to
+/// FLOW's own key, and the trader can silence it.
+#[test]
+fn the_key_stands_without_the_bubbles_and_silences_on_its_switch() {
+    // The depth map on, the history's bubbles hidden.
+    let shown = OrderflowRenderStyle {
+        depth_layer: true,
+        aggression_layer: false,
+        ..OrderflowRenderStyle::default()
+    };
+    let key = |style: &OrderflowRenderStyle, tick_regions, flow_replaces_history| {
+        flow_key(
+            KeyPass {
+                chart: rect(800.0, 400.0),
+                lane_width_px: 200.0,
+                style: style.clone(),
+                grouping_multiple: 1,
+                top_inset: 0.0,
+                flow_replaces_history,
+                tick_regions,
+            },
+            &FixedMeasure,
+        )
+    };
+    let (scene, footprint) = key(&shown, None, false).expect("the key stands");
+    assert_eq!(scene.clip, Some(rect(800.0, 400.0)));
+    assert!(!scene.axes, "the key resolves in the pane's own palette");
+    assert!(
+        footprint.left >= 0.0 && footprint.top >= 0.0 && footprint.right <= 800.0,
+        "the key lands inside its area: {footprint:?}"
+    );
+    let said: Vec<_> = texts(&scene.prims).collect();
+    assert!(
+        said.contains(&"liquidity") && said.contains(&"buy aggression"),
+        "the key names the depth and the tape's bubbles: {said:?}"
+    );
+    let (scene, _) = key(&shown, Some(&[]), true).expect("the key stands beside FLOW");
+    assert_eq!(
+        scene.clip,
+        Some(rect(600.0, 400.0)),
+        "it keeps to the candles"
+    );
+    let said: Vec<_> = texts(&scene.prims).collect();
+    assert!(
+        said.contains(&"liquidity") && !said.contains(&"buy aggression"),
+        "FLOW keys its own executions: {said:?}"
+    );
+    let silenced = OrderflowRenderStyle {
+        show_legend: false,
+        ..shown
+    };
+    assert!(
+        key(&silenced, None, false).is_none(),
+        "a silenced key draws nothing"
+    );
+}

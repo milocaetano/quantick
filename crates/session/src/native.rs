@@ -17,8 +17,8 @@ use quantick_sources::candle_base::CandleAsk;
 use quantick_sources::candle_series::seam::{SeamMinutes, seam_stretch};
 use quantick_sources::candle_series::{CandleSeries, SeriesStatus, native_series_for};
 use quantick_sources::candles::{
-    Minutes, OlderCandles, fold, seam_lead, seam_minutes_wanted, stamp_on_buckets,
-    starts_inside_bucket, trim_borrowed_to_seam, trim_to_seam,
+    Minutes, OlderCandles, fold, fold_counting_late, seam_lead, seam_minutes_wanted,
+    stamp_on_buckets, starts_inside_bucket, trim_borrowed_to_seam, trim_to_seam,
 };
 use quantick_sources::config::FeedCapabilities;
 use quantick_sources::ohlcv::{OHLCV_BASE_INTERVAL_MS, OhlcvSlice};
@@ -401,13 +401,23 @@ impl NativeCandles {
         self.seam_out = false;
     }
 
-    /// The series a pane cut at `interval_ms` reads, and where it stands.
+    /// The series a pane cut at `interval_ms` reads, and where it stands:
+    /// with the candles out of order in the fold [`Self::prefix_for`] makes
+    /// of it, when it folds one.
     pub(crate) fn status(&self, interval_ms: Option<i64>, lead_in: bool) -> Option<SeriesStatus> {
         let key = series_key(interval_ms, lead_in)?;
-        Some(self.series.get(&key).map_or_else(
-            || CandleSeries::default().status(key),
-            |series| series.status(key),
-        ))
+        let Some(series) = self.series.get(&key) else {
+            return Some(CandleSeries::default().status(key));
+        };
+        let late_candles = interval_ms
+            .filter(|&interval_ms| interval_ms != key)
+            .map_or(0, |interval_ms| {
+                fold_counting_late(series.bars(), key, interval_ms).1
+            });
+        Some(SeriesStatus {
+            late_candles,
+            ..series.status(key)
+        })
     }
 
     /// Whether asking for older candles could get the first pane that reads

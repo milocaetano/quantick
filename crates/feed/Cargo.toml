@@ -24,6 +24,7 @@ quantick-sources = { path = "../sources" }
 quantick-feed-binance = { path = "../feed-binance" }
 quantick-feed-hyperliquid = { path = "../feed-hyperliquid" }
 quantick-feed-mt5 = { path = "../feed-mt5" }
+quantick-feed-plugin = { path = "../feed-plugin" }
 # The MetaTrader broker venue, built here behind the route's connector port
 # (`mt5_bridge::exec::Mt5Connector`) beside the bridge process it needs.
 quantick-broker-mt5 = { path = "../broker-mt5" }

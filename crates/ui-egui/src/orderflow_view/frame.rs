@@ -3,28 +3,22 @@
 //! depth map behind the candles, the bubbles over them, the key, the
 //! book's status badge and the live strip beside the price axis.
 //!
-//! Each pass builds one [`ProjectedLayout`] and one [`RenderContext`] on
-//! the stack from borrowed inputs and hands them to the renderer; nothing
-//! here is retained between frames.
+//! Each pass hands its frame, its [`ProjectedLayout`] and the pane's state
+//! to [`quantick_chart::flow_scene::pane`], which composes the layers, and
+//! blits them; nothing here is retained between frames.
 
 use eframe::egui;
-use quantick_chart::flow_scene::bbo_lines::bbo_lines;
-use quantick_chart::flow_scene::heatmap::heatmap_background;
-use quantick_chart::flow_scene::lane::{lane_boundary, live_lane_marks, past_tape_edge};
-use quantick_chart::flow_scene::legend::compact_legend;
-use quantick_chart::flow_scene::liquidity_events::liquidity_events;
+use quantick_chart::flow_geometry::ProjectedLayout;
+use quantick_chart::flow_scene::lane::lane_boundary;
+use quantick_chart::flow_scene::pane;
 use quantick_engine::BarFootprint;
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_orderflow::engine::VisibleOrderflow;
 
 use crate::chart::PriceScale;
 use crate::live_strip;
-use crate::scene_painter::{EguiRect as _, flow_rect};
+use crate::scene_painter::{EguiRect as _, FontMeasure, flow_rect, paint_layers};
 use crate::viewport::Viewport;
-use quantick_chart::flow_geometry::ProjectedLayout;
-use quantick_chart::flow_scene::bubbles::aggression_bubbles;
-use quantick_chart::flow_scene::context::RenderContext;
-use quantick_orderflow::config::theme::OrderflowRenderStyle;
-
-use quantick_orderflow::engine::VisibleOrderflow;
 
 use super::OrderflowView;
 
@@ -50,6 +44,15 @@ impl OrderflowView {
         layout
     }
 
+    /// The render style over `background`, in the pane's surface palette.
+    fn style(&self, painter: &egui::Painter, background: egui::Color32) -> OrderflowRenderStyle {
+        OrderflowRenderStyle::with_appearance(
+            self.cached_config(),
+            background.to_array(),
+            &crate::theme::get(painter.ctx()).resolved.orderflow,
+        )
+    }
+
     /// The requested tape boundary remains visible while its worker has no frame.
     pub(crate) fn draw_lane_boundary(
         &self,
@@ -58,18 +61,15 @@ impl OrderflowView {
         lane_width: f32,
         background: egui::Color32,
     ) {
-        let style = OrderflowRenderStyle::with_appearance(
-            self.cached_config(),
-            background.to_array(),
-            &crate::theme::get(painter.ctx()).resolved.orderflow,
-        );
+        let style = self.style(painter, background);
         let boundary = lane_boundary(flow_rect(rect), lane_width, &style);
-        crate::scene_painter::paint_layers(painter, boundary.as_slice());
+        paint_layers(painter, boundary.as_slice());
     }
 
     /// Draw resting liquidity, coverage gaps and factual liquidity changes
-    /// behind the candle layer. `inverted` is the candles' own orientation,
-    /// so the map turns over with the bars it sits behind.
+    /// behind the candle layer, as [`pane::depth_layers`] composes them.
+    /// `inverted` is the candles' own orientation, so the map turns over with
+    /// the bars it sits behind.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_background(
         &self,
@@ -83,40 +83,23 @@ impl OrderflowView {
         inverted: bool,
     ) {
         let layout = self.projected((chart_rect, viewport, total_bars), frame, lane_width_px);
-        let layout = layout.with_inverted(inverted);
-        let style = OrderflowRenderStyle::with_appearance(
-            self.cached_config(),
-            canvas_background.to_array(),
-            &crate::theme::get(painter.ctx()).resolved.orderflow,
-        );
-        // The frame's book is today's: a held tape draws its own beside it.
-        let right = chart_rect.right() - lane_width_px * f32::from(!self.tape_end().is_live());
-        let depth = painter.with_clip_rect(chart_rect.with_max_x(right));
-        let context = RenderContext::new(&frame.projection, layout, &style)
-            .with_current_book_live(frame.current_book_live);
-        let pointer = painter.ctx().pointer_hover_pos().map(|at| [at.x, at.y]);
-        let lines = super::layers::bbo_lines_drawn(self.cached_config());
-        let paint = |painter: &egui::Painter, layer: Option<_>| {
-            crate::scene_painter::paint_layers(painter, Option::as_slice(&layer));
-        };
-        paint(&depth, heatmap_background(context.heat_frame(), pointer));
-        if let Some(heat) = self.held_heat(frame) {
-            let mut tape = style.clone();
-            tape.depth_layer = false;
-            let held = RenderContext::new(&heat, layout.with_lane_only(), &tape).heat_frame();
-            paint(painter, heatmap_background(held, pointer));
-            paint(painter, bbo_lines(held, lines));
-        }
-        paint(&depth, bbo_lines(context.heat_frame(), lines));
-        paint(painter, live_lane_marks(context.heat_frame()));
-        paint(&depth, Some(liquidity_events(context.heat_frame())));
+        let held = self.held_heat(frame);
+        let layers = pane::depth_layers(&pane::DepthPass {
+            frame,
+            layout: layout.with_inverted(inverted),
+            style: &self.style(painter, canvas_background),
+            held: held.as_deref(),
+            tape_live: self.tape_end().is_live(),
+            pointer: painter.ctx().pointer_hover_pos().map(|at| [at.x, at.y]),
+            bbo_lines: super::layers::bbo_lines_drawn(self.cached_config()),
+        });
+        paint_layers(painter, &layers);
     }
 
-    /// Draw factual aggressive prints over the candles. The canvas's key is
-    /// not part of this pass — see [`draw_legend`](Self::draw_legend).
-    /// `inverted` is the candles' own orientation, as in
-    /// [`draw_background`](Self::draw_background); `tick_chart` says the
-    /// candles are tick bars, the only ones the candle gain is set on.
+    /// Draw factual aggressive prints over the candles, as
+    /// [`pane::bubble_layers`] composes them. The canvas's key is not part of
+    /// this pass — see [`draw_legend`](Self::draw_legend). `inverted` is the
+    /// candles' own orientation; `tick_chart` says the candles are tick bars.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_aggressions(
         &self,
@@ -132,53 +115,32 @@ impl OrderflowView {
         tick_chart: bool,
     ) {
         let layout = self.projected((chart_rect, viewport, total_bars), frame, lane_width_px);
-        let layout = layout.with_inverted(inverted);
-        let mut style = OrderflowRenderStyle::with_appearance(
-            self.cached_config(),
-            canvas_background.to_array(),
-            &crate::theme::get(painter.ctx()).resolved.orderflow,
-        );
-        // FLOW owns tick-candle executions even when the Tape lane is hidden.
-        style.aggression_layer &= !self.flow_execution_replaces_history();
-        style.bubbles.display_scale = style.bubbles.display_scale.painted(tick_chart);
-        style.dot_sizing = frame
-            .volume_dots
-            .as_ref()
-            .and_then(|scale| self.dot_rungs().sizing(scale, chart_rect.height()));
-        // A held tape draws its own frozen past, and nothing until it has one.
-        let (tape_dots, tape_rebuilds, past_dots) = self.tape_memories();
-        let past = match self.published().past_tape.as_deref() {
-            _ if self.tape_end().is_live() || !self.cached_config().native_tape() => None,
-            Some(past) => Some(past),
-            None => return,
-        };
-        let projection = past.map_or(&*frame.projection, |past| &*past.projection);
-        let context = RenderContext::new(projection, layout, &style)
-            .with_tape_price_range(price_range)
-            .with_tape_memory(
-                tape_dots,
-                frame.tape_overlay.as_ref().filter(|_| past.is_none()),
-            )
-            .with_tape_rebuilds(past.is_none().then_some((
-                tape_rebuilds as &dyn quantick_chart::flow_scene::context::TapeProjector,
-                &frame.projection,
-            )))
-            .with_past_tape(past.map(|past| (past_dots, past)));
-        let context = match (self.tape_edge(frame), frame.volume_dots.as_ref()) {
-            (Some(edge), Some(dots)) => context.with_tape_time(edge, dots.tape_window_ms),
-            _ => context,
+        let (dots, rebuilds, past) = self.tape_memories();
+        let pass = pane::BubblePass {
+            frame,
+            layout: layout.with_inverted(inverted),
+            style: self.style(painter, canvas_background),
+            price_range,
+            tick_chart,
+            flow_replaces_history: self.flow_execution_replaces_history(),
+            dot_rungs: self.dot_rungs(),
+            memory: pane::TapeMemory {
+                dots,
+                rebuilds,
+                past,
+            },
+            native_tape: self.cached_config().native_tape(),
+            tape_live: self.tape_end().is_live(),
+            past_tape: self.published().past_tape.as_deref(),
+            tape_edge: self.tape_edge(frame),
         };
         let theme = crate::theme::get(painter.ctx());
-        let measure = crate::scene_painter::FontMeasure(painter.ctx(), &theme);
+        let measure = FontMeasure(painter.ctx(), &theme);
         let fold_glyph = egui_phosphor::regular::PLUS_CIRCLE;
-        let bubbles = aggression_bubbles(&context, &measure, fold_glyph);
-        crate::scene_painter::paint_layers(painter, &bubbles);
-        let edge = context.tape_time.map(|(edge, _)| edge);
-        let scene = past_tape_edge(context.heat_frame(), edge, past);
-        crate::scene_painter::paint_layers(painter, scene.as_slice());
+        paint_layers(painter, &pane::bubble_layers(pass, &measure, fold_glyph));
     }
 
-    /// Draw the canvas's compact visual key.
+    /// Draw the canvas's compact visual key, as [`pane::flow_key`] composes it.
     ///
     /// Its own pass, not a tail of the bubbles: the legend is chrome about
     /// what the canvas is showing — it names the depth layers too — so hiding
@@ -190,39 +152,25 @@ impl OrderflowView {
         &self,
         painter: &egui::Painter,
         chart_rect: egui::Rect,
-        viewport: &Viewport,
-        total_bars: usize,
         frame: &VisibleOrderflow,
         canvas_background: egui::Color32,
         lane_width_px: f32,
         top_inset_px: f32,
         tick_regions: Option<&[quantick_chart::flow_execution::FlowRegionVisual]>,
     ) -> Option<egui::Rect> {
-        let mut layout = self.projected((chart_rect, viewport, total_bars), frame, lane_width_px);
+        let pass = pane::KeyPass {
+            chart: flow_rect(chart_rect),
+            lane_width_px,
+            style: self.style(painter, canvas_background),
+            grouping_multiple: frame.projection.effective_grouping.multiple,
+            top_inset: top_inset_px,
+            flow_replaces_history: self.flow_execution_replaces_history(),
+            tick_regions,
+        };
         let theme = crate::theme::get(painter.ctx());
-        let mut style = OrderflowRenderStyle::with_appearance(
-            self.cached_config(),
-            canvas_background.to_array(),
-            &theme.resolved.orderflow,
-        );
-        style.legend_top_inset = top_inset_px;
-        if self.flow_execution_replaces_history() && !style.live_lane.tape_only {
-            // FLOW has its own unboxed palette key; retain the historical L2 key.
-            // The tape wears no Buy/Sell key: its bubbles' colours say it.
-            style.aggression_layer = false;
-            style.lane_aggression_layer = false;
-        }
-        if tick_regions.is_some() && !style.live_lane.tape_only {
-            layout.chart_rect =
-                flow_rect(chart_rect.with_max_x(chart_rect.right() - lane_width_px));
-        }
-        let multiple = frame.projection.effective_grouping.multiple;
-        let measure = crate::scene_painter::FontMeasure(painter.ctx(), &theme);
-        let area = layout.chart_rect;
-        let key = compact_legend(&style, area, multiple, tick_regions, &measure)?;
-        let clip = painter.with_clip_rect(area.egui());
-        crate::scene_painter::paint(&clip, egui::Pos2::ZERO, &key.prims, &theme);
-        Some(key.footprint.egui().intersect(clip.clip_rect()))
+        let (key, footprint) = pane::flow_key(pass, &FontMeasure(painter.ctx(), &theme))?;
+        paint_layers(painter, std::slice::from_ref(&key));
+        Some(footprint.egui().intersect(painter.clip_rect()))
     }
 
     /// Paint the live strip [`live_strip::strip_scene`] lays out. `bar_open_ms`
@@ -263,6 +211,6 @@ impl OrderflowView {
             bucket_width,
             book,
         });
-        crate::scene_painter::paint_layers(painter, &layers);
+        paint_layers(painter, &layers);
     }
 }

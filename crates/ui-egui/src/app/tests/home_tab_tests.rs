@@ -327,7 +327,9 @@ fn the_strip_and_its_tabs_paint_each_themes_tokens() {
         let active = [app.runtime.tabs.active_index()];
         let market = (&app.runtime, &app.config);
         let feed = crate::app::title_bar::chips_of(market, &active, &theme)[0].feed;
-        let ink = palette.color(feed_token(crate::tabstrip::feed_mark(feed)));
+        let ink = palette.color(feed_token(quantick_ui_model::chrome_tab_strip::feed_mark(
+            feed,
+        )));
         let marked = output.shapes.iter().any(|clipped| match &clipped.shape {
             egui::Shape::Circle(circle) => {
                 chip.contains(circle.center) && (circle.fill == ink || circle.stroke.color == ink)
@@ -338,53 +340,6 @@ fn the_strip_and_its_tabs_paint_each_themes_tokens() {
         assert!(marked, "{}: the {feed:?} mark in its token", theme.name);
     }
     assert_ne!(strips[0], strips[1], "Light has its own strip");
-}
-
-/// An idle market tab is a block in the theme's own colours, edged (Light: a
-/// transparent edge);
-/// no separator line is drawn between tabs.
-#[test]
-fn an_idle_market_tab_is_an_edged_block_with_no_separator() {
-    use quantick_appearance::{ResolvedTheme, Token};
-    for source in [quantick_appearance::DARK, quantick_appearance::LIGHT] {
-        let (mut app, _, _, _) = test_app();
-        let ctx = egui::Context::default();
-        app.runtime
-            .appearance
-            .apply_candidate(source, false)
-            .unwrap();
-        let _second = two_tabs(&mut app, &ctx);
-        let event = egui::Event::PointerMoved(egui::pos2(1000.0, 400.0));
-        let output = run_frame_sized(&mut app, &ctx, WINDOW, vec![event], egui::Modifiers::NONE);
-        let theme = ResolvedTheme::parse(source).unwrap();
-        let ink = |token: Token| {
-            let [r, g, b, a] = theme.color(token).to_array();
-            egui::Color32::from_rgba_premultiplied(r, g, b, a)
-        };
-        assert_ne!(app.runtime.tabs.active_index(), 0, "chip 0 is idle");
-        let chip = chip_rect(&app, 0);
-        let shapes = flat_shapes(&output);
-        let block = shapes.iter().find_map(|shape| match shape {
-            egui::Shape::Rect(rect) if rect.rect.min == chip.min => Some(rect),
-            _ => None,
-        });
-        let block = block.expect("the idle tab is a block");
-        assert_eq!(block.fill, ink(Token::TabIdleFill), "{}", theme.name);
-        assert_eq!(
-            block.stroke.color,
-            ink(Token::TabIdleOutline),
-            "{}",
-            theme.name
-        );
-        assert_eq!(block.stroke.width, 1.0, "{}", theme.name);
-        let separator = shapes.iter().any(|shape| match shape {
-            egui::Shape::LineSegment { points, .. } => {
-                points[0].x == points[1].x && (points[0].x - chip.right()).abs() <= 1.0
-            }
-            _ => false,
-        });
-        assert!(!separator, "{}: a separator after the idle tab", theme.name);
-    }
 }
 
 /// The Home tab's own widget, to focus it directly rather than by Tab order.

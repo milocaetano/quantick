@@ -2,8 +2,7 @@
 //! [`quantick_session::tab_core::source`] decides, carried out on the feed
 //! link, the panes, the paper account and the book.
 
-use quantick_feed as feed;
-use quantick_feed::{FeedCommand, ReplayRequest};
+use quantick_feed::{self as feed, FeedCommand, ReplayRequest};
 use quantick_session::Act;
 use quantick_session::tab_core::source::{
     self, RecordingNote, SourceCommand, SourceFacts, SourceOutcome, SourceOwners, SourceParts,
@@ -57,8 +56,13 @@ impl SourceOwners for TabSource<'_, '_> {
         }
     }
     fn spawn_live(&mut self, provider: feed::config::ProviderKind, keep_timeline: bool) {
-        let (symbol, mt) = (&self.tab.core.symbol, &self.config.metatrader);
-        let handle = (self.spawn)(provider, symbol, mt, shelf_dir());
+        let (symbol, mt, shelf) = (&self.tab.core.symbol, &self.config.metatrader, shelf_dir());
+        let handle = match (provider, self.config.plugin_id_of(&self.tab.core.feed_id)) {
+            (feed::config::ProviderKind::Plugin, Some(id)) => {
+                feed::plugin::spawn_registered(id, symbol)
+            }
+            _ => (self.spawn)(provider, symbol, mt, shelf),
+        };
         // Dropping the old handle stops the old feed thread.
         self.tab.attach_with(handle, keep_timeline);
     }

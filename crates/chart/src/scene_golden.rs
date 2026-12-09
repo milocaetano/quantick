@@ -1,10 +1,11 @@
 //! What the scene goldens share: a text measure a test can work out by hand,
-//! and one line per prim, so a golden reads as a list of marks.
+//! and one line per prim, so a golden reads as a list of marks. A builder
+//! crate above `chart` names it through the `test-support` feature.
 use quantick_appearance::FontRole;
-use quantick_appearance::scene::{Ink, ScenePrim, TextMeasure};
+use quantick_appearance::scene::{FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
 
 /// Half an em wide per character, one em tall: sizes a test can work out.
-pub(crate) struct FixedMeasure;
+pub struct FixedMeasure;
 
 impl TextMeasure for FixedMeasure {
     fn measure(&self, text: &str, _font: FontRole, size: f32) -> [f32; 2] {
@@ -26,8 +27,40 @@ fn point([x, y]: [f32; 2]) -> String {
     format!("{x},{y}")
 }
 
+fn points(points: &[[f32; 2]]) -> String {
+    points
+        .iter()
+        .map(|p| point(*p))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn stroke(line: &Stroke) -> String {
+    format!("w{} {}", line.width, ink(line.ink))
+}
+
+fn fixed(run: &FixedRun) -> String {
+    let font = run.font;
+    let style = match (font.bold, font.italic) {
+        (false, false) => "",
+        (true, false) => " bold",
+        (false, true) => " italic",
+        (true, true) => " bold italic",
+    };
+    let wrap = run.wrap.map(|w| format!(" wrap{w}")).unwrap_or_default();
+    format!(
+        "fixed {:?} {} {:?} {:?}@{}{style}{wrap} {}",
+        run.text,
+        point(run.at),
+        run.align,
+        font.family,
+        font.size,
+        ink(run.ink)
+    )
+}
+
 /// One line per prim, every number as written.
-pub(crate) fn describe(prims: &[ScenePrim]) -> Vec<String> {
+pub fn describe(prims: &[ScenePrim]) -> Vec<String> {
     prims
         .iter()
         .map(|prim| match prim {
@@ -38,16 +71,34 @@ pub(crate) fn describe(prims: &[ScenePrim]) -> Vec<String> {
                 line.width,
                 ink(line.ink)
             ),
-            ScenePrim::Dashed(points, line, dash, gap) => format!(
+            ScenePrim::Dashed(through, line, dash, gap) => format!(
                 "dashed {} w{} {} {dash}/{gap}",
-                points
-                    .iter()
-                    .map(|p| point(*p))
-                    .collect::<Vec<_>>()
-                    .join(" "),
+                points(through),
                 line.width,
                 ink(line.ink)
             ),
+            ScenePrim::Line(through, line) => format!("line {} {}", points(through), stroke(line)),
+            ScenePrim::OutlinedPolygon(corners, fill, line) => format!(
+                "polygon {} {} {}",
+                points(corners),
+                ink(*fill),
+                stroke(line)
+            ),
+            ScenePrim::OutlinedRect([l, t, r, b], radius, fill, line) => format!(
+                "outlined {l},{t} {r},{b} r{radius} {} {}",
+                ink(*fill),
+                stroke(line)
+            ),
+            ScenePrim::Ring(centre, radius, line) => {
+                format!("ring {} r{radius} {}", point(*centre), stroke(line))
+            }
+            ScenePrim::OutlinedCircle(centre, radius, fill, line) => format!(
+                "disc {} r{radius} {} {}",
+                point(*centre),
+                ink(*fill),
+                stroke(line)
+            ),
+            ScenePrim::FixedText(run) => fixed(run),
             ScenePrim::Rect([l, t, r, b], radius, fill) => {
                 format!("rect {l},{t} {r},{b} r{radius} {}", ink(*fill))
             }
@@ -98,7 +149,7 @@ pub(crate) fn describe(prims: &[ScenePrim]) -> Vec<String> {
 }
 
 #[track_caller]
-pub(crate) fn assert_golden(prims: &[ScenePrim], expected: &[&str]) {
+pub fn assert_golden(prims: &[ScenePrim], expected: &[&str]) {
     let actual = describe(prims);
     assert_eq!(
         actual,

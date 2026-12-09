@@ -8,6 +8,7 @@
 //! conditional plots render as gaps rather than as lies interpolated across
 //! missing data.
 
+mod guide;
 mod objects;
 mod pane;
 mod plots;
@@ -16,6 +17,7 @@ use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::scene::ScenePrim;
 use quantick_chart_interaction::viewport::Viewport;
 
+pub use guide::{GUIDE_DASH_PX, GUIDE_GAP_PX, guide_scene};
 pub use objects::objects_scene;
 pub use pane::{LaneFrame, LaneWindow, PaneFrame, pane_scene};
 pub use plots::overlays_scene;

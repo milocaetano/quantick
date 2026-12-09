@@ -309,8 +309,6 @@ impl<'a> FlowFrame<'a> {
                 owner,
                 painter: self.painter,
                 rect: self.rect,
-                viewport: self.viewport,
-                total: self.total,
                 projection,
                 background: self.background,
                 lane_width: self.lane_width,

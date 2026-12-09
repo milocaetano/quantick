@@ -328,6 +328,7 @@ fn coverage(pane: &dyn ChartPaneSource) -> ChartCoverage {
             candles_held: wire_usize(status.candles_held),
             oldest_open_time_unix_ms: status.oldest_open_ms,
             last_reply_short: status.last_reply_short,
+            late_candles: Some(WireU64::new(status.late_candles)),
         }),
     }
 }
