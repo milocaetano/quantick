@@ -152,3 +152,48 @@ async fn spawn_with_hub_multiplexes_two_feed_handles_over_one_plugin_session() {
         .expect("peer finishes cleanly")
         .expect("peer task ok");
 }
+
+#[test]
+fn configure_installed_plugins_and_spawn_registered_fallback() {
+    use quantick_feed_plugin::{PLUGIN_MANIFEST_SCHEMA_V1, PluginCapabilityKind};
+
+    let manifest = PluginManifest {
+        schema: PLUGIN_MANIFEST_SCHEMA_V1,
+        id: "cedro-test-unlaunchable".to_string(),
+        name: "Cedro Test".to_string(),
+        short_name: "CT".to_string(),
+        chip: 'C',
+        version: "0.1.0".to_string(),
+        description: "Test manifest".to_string(),
+        capabilities: vec![PluginCapabilityKind::MarketData],
+        command: vec!["nonexistent-quantick-plugin-binary-xyz".to_string()],
+        single_connection: true,
+        bridged: false,
+        default_symbols: vec!["WINFUT".to_string()],
+    };
+
+    configure_installed_plugins([(manifest, PathBuf::from("."))]);
+
+    // Unregistered plugin falls back cleanly to spawn_unconfigured.
+    let mut missing = spawn_registered("not-installed-plugin", "WINFUT");
+    let notice = missing.notices.try_recv().expect("unconfigured notice");
+    assert!(matches!(
+        notice,
+        FeedNotice::Attention { headline, .. }
+            if headline.contains("not-installed-plugin") && headline.contains("WINFUT")
+    ));
+
+    // Registered plugin queues a starting Working notice (rather than unconfigured Attention).
+    let mut registered = spawn_registered("cedro-test-unlaunchable", "WINFUT");
+    let start_notice = registered
+        .notices
+        .try_recv()
+        .expect("starting working notice");
+    assert!(matches!(
+        start_notice,
+        FeedNotice::Working { headline } if headline.contains("Cedro Test")
+    ));
+
+    // Clean up global table for other tests.
+    configure_installed_plugins(std::iter::empty());
+}

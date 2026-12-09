@@ -251,6 +251,15 @@ impl PluginRegistry {
             .filter(|plugin| plugin.enabled)
             .collect()
     }
+
+    /// `(manifest, install_dir)` pairs for all enabled plugins, in sorted `id` order.
+    #[must_use]
+    pub fn enabled_manifests(&self) -> Vec<(PluginManifest, PathBuf)> {
+        self.enabled_plugins()
+            .into_iter()
+            .map(|p| (p.manifest.clone(), p.install_dir.clone()))
+            .collect()
+    }
 }
 
 /// Offline [`PluginCatalogSource`] backed by one or more local directories

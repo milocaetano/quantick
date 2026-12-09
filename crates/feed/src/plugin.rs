@@ -7,7 +7,7 @@
 //! plugin process, and automatically shuts it down when the last tab closes.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use quantick_feed_plugin::{
@@ -47,6 +47,43 @@ fn hub_slot_for(plugin_id: &str) -> HubSlot {
         .entry(plugin_id.to_string())
         .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
         .clone()
+}
+
+/// Process-wide table of installed & enabled plugin manifests keyed by
+/// `plugin_id`.
+fn installed_plugins() -> &'static Mutex<BTreeMap<String, (PluginManifest, PathBuf)>> {
+    static INSTALLED: OnceLock<Mutex<BTreeMap<String, (PluginManifest, PathBuf)>>> =
+        OnceLock::new();
+    INSTALLED.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+/// Register the process's installed & enabled provider plugins so
+/// [`spawn_registered`] can resolve a `plugin_id` to its manifest and install
+/// directory.
+pub fn configure_installed_plugins(plugins: impl IntoIterator<Item = (PluginManifest, PathBuf)>) {
+    let mut guard = installed_plugins()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.clear();
+    for (manifest, install_dir) in plugins {
+        guard.insert(manifest.id.clone(), (manifest, install_dir));
+    }
+}
+
+/// Spawn a live [`FeedHandle`] for `symbol` backed by the registered plugin
+/// `plugin_id`, falling back to [`spawn_unconfigured`] when not registered.
+#[must_use]
+pub fn spawn_registered(plugin_id: &str, symbol: &str) -> FeedHandle {
+    let found = {
+        let guard = installed_plugins()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.get(plugin_id).cloned()
+    };
+    match found {
+        Some((manifest, install_dir)) => spawn(plugin_id, symbol, &manifest, &install_dir),
+        None => spawn_unconfigured(plugin_id, symbol),
+    }
 }
 
 /// Spawn a live [`FeedHandle`] for `symbol` backed by the installed plugin

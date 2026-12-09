@@ -166,3 +166,70 @@ fn local_catalog_source_searches_and_describes_across_roots() {
     );
     assert_eq!(catalog.describe("nonexistent"), None);
 }
+
+#[test]
+fn register_installed_plugins_exposes_enabled_market_data_plugins_in_catalog() {
+    let root = ScratchDir::new("plugins-register-catalog");
+    let plugins_root = root.join("plugins");
+
+    let cedro_dir = plugins_root.join("cedro-crystal");
+    fs::create_dir_all(&cedro_dir).expect("create cedro dir");
+    fs::write(
+        cedro_dir.join(PLUGIN_MANIFEST_FILE),
+        r#"
+schema = 1
+id = "cedro-crystal"
+name = "Cedro Crystal Data"
+short_name = "CED"
+chip = "C"
+version = "0.1.0"
+description = "B3 market data via Cedro Crystal Data."
+capabilities = ["market_data"]
+command = ["quantick-plugin-cedro"]
+single_connection = true
+bridged = false
+default_symbols = ["WINFUT", "WINZ26"]
+"#,
+    )
+    .expect("write cedro manifest");
+
+    write_plugin_manifest(
+        &plugins_root.join("disabled-plugin"),
+        "disabled-plugin",
+        "Disabled Provider",
+        "DIS",
+        'D',
+    );
+    PluginRegistry::set_enabled(&plugins_root, "disabled-plugin", false)
+        .expect("disable second plugin");
+
+    let registry = PluginRegistry::discover(&plugins_root);
+    let mut config: crate::config::AppConfig =
+        toml::from_str(crate::config::EMBEDDED_DEFAULT).expect("embedded config parses");
+    config.register_installed_plugins(&registry);
+
+    let (venues, markets) = config.market_catalog(&crate::symbols_file::AddedSymbols::default());
+    let cedro = venues
+        .iter()
+        .find(|venue| venue.feed_id == "cedro-crystal")
+        .expect("enabled cedro-crystal plugin appears in catalog");
+    assert_eq!(cedro.name, "Cedro Crystal Data");
+    assert_eq!(cedro.chip, 'C');
+    assert!(!cedro.bridged);
+    assert_eq!(config.feed_code("cedro-crystal"), "CED");
+    assert_eq!(config.plugin_id_of("cedro-crystal"), Some("cedro-crystal"));
+
+    let cedro_symbols: Vec<&str> = markets
+        .iter()
+        .filter(|market| market.feed_id == "cedro-crystal")
+        .map(|market| market.symbol.as_str())
+        .collect();
+    assert_eq!(cedro_symbols, vec!["WINFUT", "WINZ26"]);
+
+    assert!(
+        venues
+            .iter()
+            .all(|venue| venue.feed_id != "disabled-plugin"),
+        "disabled plugin must not appear in market catalog"
+    );
+}

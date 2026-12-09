@@ -63,14 +63,16 @@ impl AppConfig {
             .unwrap_or_else(|| self.plain_bubble_asset(venue, symbol).key)
     }
 
-    /// The letter a venue's markets wear (B, H, 5, P).
+    /// The letter a venue's markets wear (B, H, 5, or a plugin's manifest chip / P).
     #[must_use]
     pub fn venue_chip(&self, feed_id: &str) -> char {
-        match self.feed(feed_id).map(|feed| feed.provider) {
-            Some(ProviderKind::Binance | ProviderKind::BinanceFutures) => 'B',
-            Some(ProviderKind::Hyperliquid) => 'H',
-            Some(ProviderKind::MetaTrader) => '5',
-            Some(ProviderKind::Plugin) => 'P',
+        match self.feed(feed_id) {
+            Some(feed) => match feed.provider {
+                ProviderKind::Binance | ProviderKind::BinanceFutures => 'B',
+                ProviderKind::Hyperliquid => 'H',
+                ProviderKind::MetaTrader => '5',
+                ProviderKind::Plugin => feed.plugin_chip.unwrap_or('P'),
+            },
             None => '?',
         }
     }
@@ -93,10 +95,11 @@ impl AppConfig {
                 // Only what the feed declares: a market with no bar of its own
                 // takes the active tab's, as `adopt_tab` decides.
                 bar: (self.startup_spec_for(&feed.id)).map(|spec| spec.to_config_string()),
-                bridged: matches!(
-                    feed.provider,
-                    ProviderKind::MetaTrader | ProviderKind::Plugin
-                ),
+                bridged: match feed.provider {
+                    ProviderKind::MetaTrader => true,
+                    ProviderKind::Plugin => feed.plugin_bridged.unwrap_or(true),
+                    _ => false,
+                },
             })
             .collect();
         let markets = self
