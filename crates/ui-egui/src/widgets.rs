@@ -8,8 +8,15 @@
 //! no longer welcome in chrome.
 
 use eframe::egui;
+use quantick_appearance::chrome_widgets::{self, IconGlyph};
+use quantick_appearance::scene::Ink;
 
+use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
+
+pub use quantick_appearance::chrome_widgets::MarkerEdge;
+#[cfg(test)]
+pub(crate) use quantick_appearance::chrome_widgets::{ICON_DOT_RADIUS_RATIO, ICON_STROKE_WIDTH_PX};
 
 /// Toolbar geometry: a 16 px glyph centred on a 28×28 px hit target.
 pub const TOOLBAR_ICON: IconSize = IconSize {
@@ -33,52 +40,6 @@ pub const TOOLRAIL_ICON: IconSize = IconSize {
 
 /// Opacity of a disabled glyph.
 const DISABLED_OPACITY: f32 = 0.4;
-/// Corner radius of the hover/active backdrop.
-pub(crate) const CORNER_RADIUS: f32 = 4.0;
-/// Thickness of the accent bar hugging an armed button's outer edge.
-pub const ACTIVE_MARKER_WIDTH_PX: f32 = 2.0;
-/// Inset of the accent bar from both ends of the button edge it hugs.
-pub const ACTIVE_MARKER_INSET_PX: f32 = 6.0;
-/// Stroke width of the keyboard-focus ring.
-pub const FOCUS_RING_WIDTH_PX: f32 = 1.5;
-
-/// Which outer edge of the button the active marker hugs — the edge facing
-/// the window border the owning rail is docked against.
-///
-/// Three edges, not four, because no rail docks against the right border:
-/// that side of the window belongs to the price axis and the live column
-/// (see [`crate::toolrail::ToolboxDock`]). A `Right` arm here would be a
-/// marker nothing can ever ask for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MarkerEdge {
-    Left,
-    Top,
-    Bottom,
-}
-
-impl MarkerEdge {
-    /// The marker bar for a button `rect`, inset from both ends so the bar
-    /// floats rather than touching the corners.
-    #[must_use]
-    fn bar(self, rect: egui::Rect) -> egui::Rect {
-        let inset = ACTIVE_MARKER_INSET_PX;
-        let width = ACTIVE_MARKER_WIDTH_PX;
-        match self {
-            Self::Left => egui::Rect::from_min_max(
-                egui::pos2(rect.left(), rect.top() + inset),
-                egui::pos2(rect.left() + width, rect.bottom() - inset),
-            ),
-            Self::Top => egui::Rect::from_min_max(
-                egui::pos2(rect.left() + inset, rect.top()),
-                egui::pos2(rect.right() - inset, rect.top() + width),
-            ),
-            Self::Bottom => egui::Rect::from_min_max(
-                egui::pos2(rect.left() + inset, rect.bottom() - width),
-                egui::pos2(rect.right() - inset, rect.bottom()),
-            ),
-        }
-    }
-}
 
 /// Glyph and hit-target sizes for one icon-button family.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -272,41 +233,37 @@ impl<'a> IconButton<'a> {
                 response.hovered(),
                 accent,
             );
-            let painter = ui.painter();
             let idle = self.strong && self.enabled && paint.fill.is_none();
             let ink = if idle {
                 palette.text_primary()
             } else {
                 paint.glyph
             };
-            if let Some(fill) = paint.fill {
-                painter.rect_filled(rect, egui::Rounding::same(CORNER_RADIUS), fill);
-            }
-            if self.strokes.is_empty() {
-                painter.text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    self.glyph,
-                    egui::FontId::proportional(self.size.glyph),
-                    ink,
-                );
+            let glyph = if self.strokes.is_empty() {
+                IconGlyph::Glyph {
+                    text: self.glyph,
+                    size: self.size.glyph,
+                }
             } else {
-                let box_rect =
-                    egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(self.size.glyph));
-                paint_vector_icon(painter, box_rect, self.strokes, self.dots, self.letter, ink);
-            }
-            if self.active
-                && let Some(edge) = self.marker_edge
-            {
-                painter.rect_filled(edge.bar(rect), egui::Rounding::same(1.0), accent);
-            }
-            if response.has_focus() {
-                painter.rect_stroke(
-                    rect.shrink(1.0),
-                    egui::Rounding::same(CORNER_RADIUS),
-                    egui::Stroke::new(FOCUS_RING_WIDTH_PX, accent),
-                );
-            }
+                IconGlyph::Vector {
+                    box_size: self.size.glyph,
+                    strokes: self.strokes,
+                    dots: self.dots,
+                    letter: self.letter.map(|l| (l.text, l.at, l.height)),
+                }
+            };
+            let accent_ink = Ink::Rgba(premultiplied(accent));
+            let prims = chrome_widgets::icon_button(
+                boxed(rect),
+                paint.fill.map(|c| Ink::Rgba(premultiplied(c))),
+                glyph,
+                Ink::Rgba(premultiplied(ink)),
+                self.marker_edge
+                    .filter(|_| self.active)
+                    .map(|e| (e, accent_ink)),
+                response.has_focus().then_some(accent_ink),
+            );
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         }
         let hover = if self.enabled {
             self.hover_text
@@ -318,70 +275,6 @@ impl<'a> IconButton<'a> {
         } else {
             response.on_hover_text(hover)
         }
-    }
-}
-
-/// Stroke width of a vector icon, chosen to sit near the visual weight of a
-/// Phosphor regular glyph at the rail's glyph size.
-pub(crate) const ICON_STROKE_WIDTH_PX: f32 = 1.4;
-
-/// Radius of an icon's anchor dot, as a fraction of the glyph box. Small
-/// enough to read as a handle on the leg rather than as a sixth level line —
-/// 1.9 px at the rail's 18 px box, which is where it was chosen by eye.
-///
-/// A fraction rather than a pixel count because the same icon is painted at
-/// two sizes: the flyout's box is 14 px, and a dot fixed in pixels grew there
-/// from a handle into a blob that swallowed the level line under it.
-pub(crate) const ICON_DOT_RADIUS_RATIO: f32 = 1.9 / 18.0;
-
-/// Paint a vector icon: each polyline's unit-square points scaled into
-/// `rect`, then the anchor dots over them. A handful of line segments and at
-/// most three tiny circles — cheaper than tesselating a text glyph, so safe
-/// on the per-frame rail.
-pub fn paint_vector_icon(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    strokes: crate::drawings::IconStrokes,
-    dots: crate::drawings::IconDots,
-    letter: Option<crate::drawings::IconLetter>,
-    color: egui::Color32,
-) {
-    let at = |(x, y): (f32, f32)| {
-        egui::pos2(
-            rect.left() + x * rect.width(),
-            rect.top() + y * rect.height(),
-        )
-    };
-    let stroke = egui::Stroke::new(ICON_STROKE_WIDTH_PX, color);
-    for polyline in strokes {
-        // `Shape::line` and its `Vec`, deliberately, even for the two-point
-        // strokes that make up most of an icon: `line_segment` would avoid
-        // the allocation, but a rail icon in the armed accent then counts as
-        // a drawing stroke everywhere the tests measure what a tool painted
-        // by filtering `Shape::LineSegment` on the drawing colour. Trading a
-        // handful of two-element `Vec`s per frame for that ambiguity is the
-        // wrong side of the bargain — this is chrome, painted a dozen times
-        // a frame, not the per-trade path.
-        let points: Vec<egui::Pos2> = polyline.iter().copied().map(at).collect();
-        painter.add(egui::Shape::line(points, stroke));
-    }
-    // Over the strokes: the leg passes through its own anchors, and a dot
-    // half-hidden under a level line stops reading as an anchor at all.
-    for &dot in dots {
-        painter.circle_filled(at(dot), rect.height() * ICON_DOT_RADIUS_RATIO, color);
-    }
-    // Last, in the icon's own colour: the letter that names which of two
-    // near-identical pictures this is. Same colour as the strokes on
-    // purpose — a letter in a colour of its own would be a second signal
-    // competing with the armed accent, when all it has to say is `R` or `P`.
-    if let Some(letter) = letter {
-        painter.text(
-            at(letter.at),
-            egui::Align2::CENTER_CENTER,
-            letter.text,
-            egui::FontId::proportional(rect.height() * letter.height),
-            color,
-        );
     }
 }
 

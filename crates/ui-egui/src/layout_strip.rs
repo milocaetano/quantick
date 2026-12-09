@@ -11,39 +11,23 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
+use quantick_appearance::chrome_widgets;
 
 use crate::layouts::{ChartLayout, LayoutId, MAX_LAYOUT_NAME};
+use crate::scene_painter::{self, FontMeasure, boxed};
 use crate::theme;
 
 /// The strip's height, in pixels. One text line, its padding, and a floating
 /// horizontal scrollbar when the pane cannot hold the whole catalogue.
 pub const STRIP_HEIGHT: f32 = 28.0;
-/// Horizontal padding inside a tab.
-const TAB_PAD_X_PX: f32 = 10.0;
 /// Gap between tabs.
 const TAB_GAP_PX: f32 = 2.0;
-/// Corner radius of a tab's background.
-const TAB_RADIUS_PX: f32 = 3.0;
-/// The accent rule under the active tab — the same 1 px the focused pane
-/// wears, so "which one is on" reads the same way twice.
-const ACTIVE_RULE_PX: f32 = 1.5;
 /// Width of the rename box: room for [`MAX_LAYOUT_NAME`] characters of body
 /// text, so the longest legal name is typed without scrolling.
 const RENAME_WIDTH_PX: f32 = 150.0;
-/// Font size of a tab's label — the status bar's, so the two strips read as
-/// one band.
-const LABEL_SIZE_PX: f32 = 11.5;
 /// Size of the `+` glyph, a touch larger than the labels so it reads as a
 /// button rather than a tab called "+".
 const ADD_ICON_SIZE_PX: f32 = 12.0;
-/// How much brighter than the chrome the active tab's background is.
-const ACTIVE_TAB_BRIGHTNESS: f32 = 1.6;
-/// How much brighter than the chrome a hovered tab's background is.
-const HOVER_TAB_BRIGHTNESS: f32 = 1.3;
-/// Vertical inset of a tab's background inside the strip.
-const TAB_INSET_Y_PX: f32 = 2.0;
-/// Horizontal inset of the active rule inside its tab.
-const RULE_INSET_X_PX: f32 = 2.0;
 /// Thin floating scrollbar fits below the footer labels without shrinking them.
 const SCROLLBAR_WIDTH_PX: f32 = 3.0;
 
@@ -76,11 +60,8 @@ pub fn draw(
 ) -> Vec<StripAction> {
     let palette = theme::get(ui.ctx());
     let mut actions = Vec::new();
-    ui.painter().rect_filled(rect, 0.0, palette.chrome());
-    ui.painter().line_segment(
-        [rect.left_top(), rect.right_top()],
-        egui::Stroke::new(1.0_f32, palette.border()),
-    );
+    let chrome = chrome_widgets::layout_strip_chrome(boxed(rect));
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &chrome, &palette);
     let mut content = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(("layout_strip", salt))
@@ -153,58 +134,17 @@ fn draw_tab(
     actions: &mut Vec<StripAction>,
 ) {
     let palette = theme::get(ui.ctx());
-    let text = egui::RichText::new(&layout.name)
-        .size(LABEL_SIZE_PX)
-        .color(if active {
-            palette.text_primary()
-        } else {
-            palette.text_muted()
-        });
-    let galley = egui::WidgetText::from(text).into_galley(
-        ui,
-        Some(egui::TextWrapMode::Extend),
-        f32::INFINITY,
-        egui::TextStyle::Body,
-    );
-    let size = egui::vec2(galley.size().x + 2.0 * TAB_PAD_X_PX, ui.available_height());
+    let width = chrome_widgets::layout_tab_width(&layout.name, &FontMeasure(ui.ctx(), &palette));
+    let size = egui::vec2(width, ui.available_height());
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let response = response.on_hover_text("Click to switch · double-click to rename");
     if active && reveal_active {
         response.scroll_to_me(Some(egui::Align::Center));
     }
     if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        if active || response.hovered() {
-            painter.rect_filled(
-                rect.shrink2(egui::vec2(0.0, TAB_INSET_Y_PX)),
-                TAB_RADIUS_PX,
-                if active {
-                    palette.chrome().gamma_multiply(ACTIVE_TAB_BRIGHTNESS)
-                } else {
-                    palette.chrome().gamma_multiply(HOVER_TAB_BRIGHTNESS)
-                },
-            );
-        }
-        let text_pos = egui::pos2(
-            rect.left() + TAB_PAD_X_PX,
-            rect.center().y - galley.size().y / 2.0,
-        );
-        painter.galley(text_pos, galley, palette.text_primary());
-        if active {
-            // A filled rule rather than a stroked segment: it is chrome, and
-            // it must not read as a drawing to anything counting strokes.
-            painter.rect_filled(
-                egui::Rect::from_min_max(
-                    egui::pos2(
-                        rect.left() + RULE_INSET_X_PX,
-                        rect.bottom() - ACTIVE_RULE_PX,
-                    ),
-                    egui::pos2(rect.right() - RULE_INSET_X_PX, rect.bottom()),
-                ),
-                0.0,
-                palette.accent(),
-            );
-        }
+        let prims =
+            chrome_widgets::layout_strip_tab(boxed(rect), &layout.name, active, response.hovered());
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
     if response.double_clicked() {
         actions.push(StripAction::BeginRename(layout.id));

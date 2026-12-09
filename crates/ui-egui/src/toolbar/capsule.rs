@@ -9,7 +9,6 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
-use quantick_appearance::{PremultipliedRgba, layout_picker::ColourInks};
 use quantick_workspace::canvas::PaneTree;
 
 use super::ToolbarAction;
@@ -259,20 +258,6 @@ fn save_button(
         actions.push(ToolbarAction::SaveWorkspace);
     }
     rect
-}
-
-/// The tree's panes inside `rect`, exactly as the canvas lays them out: a
-/// timeframe chart outlined, the flow pane filled with `flow`'s tint.
-pub fn paint_tree(painter: &egui::Painter, rect: egui::Rect, tree: &PaneTree, flow: Token) {
-    let palette = theme::get(painter.ctx());
-    let ink = |colour: egui::Color32| PremultipliedRgba::from_premultiplied(colour.to_array());
-    let inks = ColourInks::panes(ink(*palette.get(flow)), ink(palette.text_faint()));
-    let at = picker::Rect::new(rect.left(), rect.top(), rect.width(), rect.height());
-    super::layout_popover::paint(
-        painter,
-        egui::Pos2::ZERO,
-        &picker::thumbnail(tree, at, &inks),
-    );
 }
 
 #[cfg(test)]
