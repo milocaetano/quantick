@@ -4,21 +4,18 @@
 //! (`add_menu`); a press is only recorded here, for the window to carry out
 //! through `canvas.widget.add`.
 
-use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, vec2};
+use eframe::egui::{self, Align2, Rect, Sense, Stroke, vec2};
 use egui_phosphor::regular as icons;
+use quantick_appearance::chrome_widgets;
+use quantick_appearance::scene::{Ink, Stroke as SceneStroke};
 use quantick_control_handlers::canvas::add_act;
 use quantick_workspace::canvas::{AddRow, WidgetSpec};
 
+use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
 use crate::toolbar::DrawnControl;
 
-pub(crate) const BUTTON_PX: f32 = 30.0;
-/// The menu's width, a row's height and a miniature's size.
-const MENU_PX: f32 = 280.0;
-const ROW_PX: f32 = 44.0;
-const MINIATURE: egui::Vec2 = vec2(40.0, 28.0);
-/// The + in Light: an outlined white button.
-const LIGHT_EDGE: Color32 = Color32::from_rgb(0x7C, 0x7C, 0x7C);
+pub(crate) const BUTTON_PX: f32 = chrome_widgets::ADD_BUTTON_PX;
 const HEADING: &str = "ADD TO CANVAS";
 const HOVER: &str = "Add to canvas";
 
@@ -39,23 +36,13 @@ pub(crate) struct AddMenu {
 pub(crate) fn button(ui: &mut egui::Ui, open: bool, tint: Option<Stroke>) -> egui::Response {
     let palette = theme::get(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(vec2(BUTTON_PX, BUTTON_PX), Sense::click());
-    let dark = ui.visuals().dark_mode;
-    let (fill, edge, ink) = if dark {
-        (palette.accent(), Stroke::NONE, palette.canvas())
-    } else {
-        (
-            Color32::WHITE,
-            Stroke::new(1.0_f32, LIGHT_EDGE),
-            Color32::BLACK,
-        )
-    };
-    let edge = tint.unwrap_or(edge);
+    let tint = tint.map(|s| SceneStroke {
+        width: s.width,
+        ink: Ink::Rgba(premultiplied(s.color)),
+    });
     let lit = response.hovered() || open;
-    let fill = if lit { fill.gamma_multiply(0.85) } else { fill };
-    ui.painter().rect(rect, 4.0_f32, fill, edge);
-    let font = egui::FontId::proportional(17.0);
-    ui.painter()
-        .text(rect.center(), Align2::CENTER_CENTER, icons::PLUS, font, ink);
+    let prims = chrome_widgets::add_button(boxed(rect), ui.visuals().dark_mode, lit, tint, icons::PLUS);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     response.on_hover_text(HOVER)
 }
 
@@ -118,52 +105,22 @@ fn row(
         click: ready,
         ..Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(MENU_PX, ROW_PX), sense);
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(chrome_widgets::ADD_MENU_PX, chrome_widgets::ADD_ROW_PX),
+        sense,
+    );
     let response = why
         .into_iter()
         .fold(response, |row, why| row.on_hover_text(why));
-    if ready && response.hovered() {
-        ui.painter().rect_filled(rect, 4.0, palette.hover_fill());
-    }
-    let fade = |ink: Color32| if ready { ink } else { ink.gamma_multiply(0.45) };
-    let mini = Rect::from_min_size(
-        rect.min + vec2(6.0, (ROW_PX - MINIATURE.y) / 2.0),
-        MINIATURE,
-    );
-    let painter = ui.painter();
-    painter.rect(
-        mini,
-        3.0_f32,
-        palette.chrome(),
-        Stroke::new(1.0_f32, palette.border()),
-    );
-    let glyph = egui::FontId::proportional(16.0);
-    painter.text(
-        mini.center(),
-        Align2::CENTER_CENTER,
+    let prims = chrome_widgets::add_row(
+        boxed(rect),
         icon(widget),
-        glyph,
-        fade(palette.accent()),
-    );
-    let left = mini.right() + 10.0;
-    let title = egui::pos2(left, rect.center().y - 1.0);
-    let font = egui::FontId::proportional(13.0);
-    painter.text(
-        title,
-        Align2::LEFT_BOTTOM,
         widget.title,
-        font,
-        fade(palette.text_primary()),
-    );
-    let line = egui::pos2(left, rect.center().y + 1.0);
-    let font = egui::FontId::proportional(11.0);
-    painter.text(
-        line,
-        Align2::LEFT_TOP,
         widget.line,
-        font,
-        fade(palette.text_muted()),
+        ready,
+        response.hovered(),
     );
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     let (capability, _) = add_act(widget);
     menu.drawn.push(DrawnControl {
         id: format!("add_widget.{}", widget.id),

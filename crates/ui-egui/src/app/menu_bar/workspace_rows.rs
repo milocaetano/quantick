@@ -9,7 +9,6 @@ use eframe::egui::scroll_area::ScrollBarVisibility::{AlwaysHidden, VisibleWhenNe
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, Color32, Key, Modifiers, Rect, RichText, Sense, TextWrapMode, vec2};
 use quantick_appearance::Token;
-use quantick_appearance::workspace_menu::mixed;
 use quantick_control_handlers::workspace_book::cell_menu::{self as cells, CellMenuCache, CellRow};
 use quantick_control_handlers::workspace_book::colour_popover;
 use quantick_session::colour_popover::{ColourIntent, ColourPopover, Key as PopoverKey};
@@ -18,10 +17,12 @@ use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBook;
 use quantick_ui_model::colour_palette as palette;
 use quantick_ui_model::workspace_menu::{self as marks, Mark, Piece, Sheet};
+use quantick_ui_model::workspace_menu_scene;
 
 use super::MenuCommand;
 use crate::app::QuantickApp;
-use crate::toolbar::capsule::paint_tree;
+use crate::scene_painter::{self, boxed};
+use crate::theme;
 
 type Asked = Option<Option<WorkspaceCommand>>; // A press's command; None on the tab's own row.
 pub(super) type Pen<'a, 'b> = (&'a Ink<'a>, &'b mut Drawn, bool);
@@ -243,8 +244,13 @@ pub(super) fn sheet(
             painted.asked = painted.asked.take().or(foot).or(scrolled.inner);
             painted.offset = scrolled.state.offset.y;
             let rim = ui.min_rect().expand(0.5); // The border, painted over the blocks.
-            let edge = egui::Stroke::new(model::CHIP_MENU_BORDER_PT, ink(Some(chrome.edge)));
-            ui.painter().rect_stroke(rim, RADIUS - 0.5, edge);
+            let rim = workspace_menu_scene::sheet_rim(
+                boxed(rim),
+                chrome.edge,
+                model::CHIP_MENU_BORDER_PT,
+                RADIUS - 0.5,
+            );
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[rim], &theme::get(ui.ctx()));
         });
     });
     painted.rect = Some(shown.response.rect);
@@ -329,61 +335,32 @@ pub(super) fn paint(
     ink: &Ink<'_>,
     drawn: &mut Drawn,
 ) -> Asked {
-    let rect = |a: marks::Area| place(at, a);
-    let (whole, painter, mut cut) = (rect(piece.at), ui.painter(), false);
+    let (whole, palette, mut cut) = (place(at, piece.at), theme::get(ui.ctx()), false);
     let key = piece.row.as_ref().map_or("", |row| row.key.as_str());
     let senses = [Sense::hover(), Sense::click(), Sense::click_and_drag()];
     let sense = senses[usize::from(piece.press) + usize::from(piece.drag)];
     let mut response = ui.interact(whole, ui.id().with(("workspace_menu", key)), sense);
     let opaque = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
     let solid = |t: Token| ink(Some(t)).to_array(); // The theme this paints.
-    let plate = |b: &marks::Plate| {
-        let own = (b.toward.zip(b.fill)).map(|(toward, base)| opaque(mixed(solid(base), toward)));
-        let fill = own.unwrap_or_else(|| ink(b.fill));
-        let fill = fill.gamma_multiply(f32::from(b.alpha) / 255.0);
-        let stroke = egui::Stroke::new(1.0_f32, ink(b.edge));
-        painter.rect(rect(b.at), b.radius, fill, stroke);
-    };
     for (index, mark) in piece.marks.iter().enumerate() {
         match mark {
-            Mark::Box(b) => plate(b),
             Mark::Text(t) => {
                 let words = RichText::new(&t.text).size(t.size);
                 let words = galley(ui, words.extra_letter_spacing(t.tracking), t.width);
                 let place = at + vec2(t.x, t.y - words.size().y / 2.0);
                 cut |= words.elided && t.names;
                 let own = t.rgb.or(t.on.map(|row| row.ink_by(t.ink, solid)));
-                painter.galley(place, words, own.map_or_else(|| ink(Some(t.ink)), opaque));
+                let colour = own.map_or_else(|| ink(Some(t.ink)), opaque);
+                scene_painter::paint_galley(ui.painter(), place, words, colour);
             }
-            Mark::Tree(area, tree) => paint_tree(painter, rect(*area), tree, Token::Accent),
-            Mark::Colour { at, radius, rgb } => {
-                painter.rect_filled(rect(*at), *radius, opaque(*rgb));
-            }
-            Mark::Shade(corners) => {
-                let mut mesh = egui::Mesh::default();
-                for ([x, y], [r, g, b]) in corners {
-                    mesh.colored_vertex(at + vec2(*x, *y), Color32::from_rgb(*r, *g, *b));
-                }
-                mesh.add_triangle(0, 1, 2);
-                mesh.add_triangle(0, 2, 3);
-                painter.add(mesh);
-            }
-            Mark::Hatch {
-                at,
-                ink: tone,
-                alpha,
-            } => {
-                let line = ink(Some(*tone)).gamma_multiply(f32::from(*alpha) / 255.0);
-                let (area, stroke) = (rect(*at), egui::Stroke::new(1.0_f32, line));
-                for step in (0..(area.width() + area.height()) as i32).step_by(6) {
-                    let from = area.left_bottom() + vec2(step as f32 - area.height(), 0.0);
-                    let line = [from, from + vec2(area.height(), -area.height())];
-                    painter.with_clip_rect(area).line_segment(line, stroke);
-                }
+            other => {
+                let prims = workspace_menu_scene::mark_prims(at.into(), other, &palette.resolved);
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
             }
         }
         if let Some(hover) = piece.hover.filter(|_| index == 0 && response.hovered()) {
-            plate(&hover);
+            let prim = workspace_menu_scene::plate_prim(at.into(), &hover, &palette.resolved);
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
         }
     }
     let row = piece.row.as_ref()?;

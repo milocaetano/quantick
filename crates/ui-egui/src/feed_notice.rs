@@ -23,7 +23,15 @@
 //! asked to diagnose their own feed to press the right button.
 
 use eframe::egui;
+use quantick_appearance::chrome_widgets::{
+    self, FEED_CAPTION_GAP_PX as CAPTION_GAP_PX, FEED_CAPTION_PT as CAPTION_PT,
+    FEED_DOT_DIAMETER_PX as DOT_DIAMETER_PX, FEED_DOT_GAP_PX as DOT_GAP_PX,
+    FEED_HEADLINE_PT as HEADLINE_PT, FEED_LINE_GAP_PX as LINE_GAP_PX, FEED_PAD_PX as PAD_PX,
+    FEED_STEP_PT as STEP_PT, FeedPopup,
+};
+use quantick_appearance::scene::Ink;
 
+use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
 pub use quantick_feed::notice_report::{NoticeAction, Report, Severity, report};
 use quantick_feed::notice_report::{RELOAD_CAPTION, ROLL_CAPTION, roll_label};
@@ -45,25 +53,8 @@ const POPUP_WIDTH_PX: f32 = 340.0;
 /// panic the layout; the popup is unreadable at that size either way, and this
 /// keeps it merely cramped.
 const MIN_TEXT_WIDTH_PX: f32 = 40.0;
-/// Padding inside the popup, in pixels.
-const PAD_PX: f32 = 14.0;
 /// Gap between the popup and the chip it opened from, in pixels.
 const POPUP_GAP_PX: f32 = 8.0;
-/// Gap between the headline and the next step, in pixels.
-const LINE_GAP_PX: f32 = 6.0;
-/// Diameter of the popup's leading state dot, in pixels.
-const DOT_DIAMETER_PX: f32 = 8.0;
-/// Gap between that dot and the headline, in pixels.
-const DOT_GAP_PX: f32 = 8.0;
-/// Headline font size, in points.
-const HEADLINE_PT: f32 = 14.0;
-/// Next-step font size, in points.
-const STEP_PT: f32 = 12.0;
-/// Consequence-caption font size, in points. Smaller than the next step: it is
-/// there to be read before pressing, not to compete with the instruction.
-const CAPTION_PT: f32 = 11.0;
-/// Corner radius of the popup, in pixels.
-const CORNER_RADIUS_PX: f32 = 6.0;
 /// Preferred size of one recovery button, in pixels.
 const BUTTON_SIZE_PX: egui::Vec2 = egui::vec2(108.0, 24.0);
 /// Floor for a button's width, in pixels, on a chart too narrow for two of
@@ -74,8 +65,6 @@ const MIN_BUTTON_WIDTH_PX: f32 = 44.0;
 const BUTTON_SPACING_PX: f32 = 8.0;
 /// Gap between the text above and the button row, in pixels.
 const BUTTON_GAP_PX: f32 = 10.0;
-/// Gap between the button row and the consequence caption, in pixels.
-const CAPTION_GAP_PX: f32 = 6.0;
 
 /// Whether `QUANTICK_FEED_POPUP` asks the chart to open the popup.
 ///
@@ -122,12 +111,12 @@ struct Geometry {
     popup: egui::Rect,
     /// Colour carrying the severity: the dot, the border.
     accent: egui::Color32,
-    /// The headline, already wrapped.
-    headline: std::sync::Arc<egui::Galley>,
-    /// The next step, already wrapped; absent when there is none.
-    step: Option<std::sync::Arc<egui::Galley>>,
-    /// The consequence caption, already wrapped.
-    caption: std::sync::Arc<egui::Galley>,
+    /// Wrap width of the popup's text column.
+    text_width: f32,
+    /// Measured height of the wrapped headline.
+    headline_height: f32,
+    /// The next step copy, when present.
+    step_text: Option<String>,
     /// The button offered first, and what pressing it means.
     primary: (egui::Rect, Recovery),
     /// The other one.
@@ -158,34 +147,31 @@ fn geometry(
     // unclamped width spills past its own border.
     let width = POPUP_WIDTH_PX.min(area.width());
     let text_width = (width - 2.0 * PAD_PX - DOT_DIAMETER_PX - DOT_GAP_PX).max(MIN_TEXT_WIDTH_PX);
-    let wrap = |text: &str, size: f32, color: egui::Color32| {
-        painter.layout(text.to_owned(), palette.body_font(size), color, text_width)
+    let wrap_height = |text: &str, size: f32| {
+        painter
+            .ctx()
+            .fonts(|f| f.layout(text.to_owned(), palette.body_font(size), egui::Color32::PLACEHOLDER, text_width))
+            .size()
+            .y
     };
-    let headline = wrap(report.headline, HEADLINE_PT, palette.text_primary());
-    let step = report
-        .next_step_text()
-        .map(|step| wrap(&step, STEP_PT, palette.text_muted()));
-    let caption = wrap(RELOAD_CAPTION, CAPTION_PT, palette.text_faint());
+    let headline_height = wrap_height(report.headline, HEADLINE_PT);
+    let step_text = report.next_step_text();
+    let step_height = step_text
+        .as_deref()
+        .map_or(0.0, |step| LINE_GAP_PX + wrap_height(step, STEP_PT));
+    let caption_height = wrap_height(RELOAD_CAPTION, CAPTION_PT);
     // As wide as its label, which names a contract of any length, and never
     // wider than the column: a clipped name is a roll to who knows where.
     let roll = report.roll_target().map(|target| {
         let font = egui::TextStyle::Button.resolve(&painter.ctx().style());
-        let label = painter.layout_no_wrap(roll_label(target), font, palette.text_primary());
+        let label = painter
+            .ctx()
+            .fonts(|f| f.layout_no_wrap(roll_label(target), font, egui::Color32::PLACEHOLDER));
         let pad = 2.0 * painter.ctx().style().spacing.button_padding.x;
         let width = (label.size().x + pad).max(BUTTON_SIZE_PX.x);
         egui::vec2(width.min(text_width), BUTTON_SIZE_PX.y)
     });
 
-    // Two buttons share the text column. On a chart too narrow for both at
-    // their preferred width they shrink together rather than one of them
-    // leaving the popup.
-    //
-    // The floor yields to the column rather than overriding it. Clamped up to
-    // 44 px unconditionally, each button kept its width while the column
-    // shrank, and on a pane under ~140 px the second one was drawn past the
-    // right edge, over the chart with no chrome behind it. Below that width
-    // the labels are unreadable either way, and a control whose edges the
-    // trader cannot see is worse than a cramped one.
     let half_column = ((text_width - BUTTON_SPACING_PX) / 2.0).max(1.0);
     let button_width = if half_column < MIN_BUTTON_WIDTH_PX {
         half_column
@@ -194,17 +180,10 @@ fn geometry(
     };
     let button_size = egui::vec2(button_width, BUTTON_SIZE_PX.y);
 
-    let step_height = step
-        .as_ref()
-        .map_or(0.0, |step| LINE_GAP_PX + step.size().y);
-    let mut height = 2.0 * PAD_PX + headline.size().y + step_height;
-    height += BUTTON_GAP_PX + button_size.y + CAPTION_GAP_PX + caption.size().y;
+    let mut height = 2.0 * PAD_PX + headline_height + step_height;
+    height += BUTTON_GAP_PX + button_size.y + CAPTION_GAP_PX + caption_height;
     height += roll.map_or(0.0, |size| size.y + BUTTON_SPACING_PX);
 
-    // Anchored to the chip, not to the middle of the chart: the popup grows
-    // out of the thing that was clicked, so the eye does not have to travel to
-    // find the answer it just asked for. Clamped into the chart, because a
-    // popup taller than the pane it explains would otherwise start above it.
     let bottom = (chip.top() - POPUP_GAP_PX).max(area.top() + height);
     let popup = egui::Rect::from_min_size(
         egui::pos2(
@@ -215,7 +194,7 @@ fn geometry(
     );
 
     let text_left = popup.left() + PAD_PX + DOT_DIAMETER_PX + DOT_GAP_PX;
-    let cursor = popup.top() + PAD_PX + headline.size().y + step_height;
+    let cursor = popup.top() + PAD_PX + headline_height + step_height;
     let roll = roll
         .map(|size| egui::Rect::from_min_size(egui::pos2(text_left, cursor + BUTTON_GAP_PX), size));
     let button_top = roll.map_or(cursor + BUTTON_GAP_PX, |roll| {
@@ -230,9 +209,9 @@ fn geometry(
     Geometry {
         popup,
         accent,
-        headline,
-        step,
-        caption,
+        text_width,
+        headline_height,
+        step_text,
         primary: (primary, report.primary),
         secondary: (secondary, report.primary.other()),
         roll,
@@ -276,73 +255,34 @@ pub fn draw_popup(
     let Geometry {
         popup,
         accent,
-        headline,
-        step,
-        caption,
+        text_width,
+        headline_height,
+        step_text,
         primary,
         secondary,
         roll,
     } = geometry(&painter, area, chip, report);
 
-    // The body claims the pointer before anything is drawn into it. A painted
-    // rectangle registers no widget, so without this a click on the headline
-    // — or a drag across the caption — reaches the chart underneath and pans
-    // it, or drops a drawing anchor on it. The card this replaced could
-    // mostly ignore that by only ever covering a pane with no bars; the
-    // corner's whole point is to work on a chart that is full.
-    //
-    // Registered before the buttons so they win inside their own rectangles,
-    // and after the canvas so this wins over it.
     let _ = ui.interact(
         popup,
         ui.id().with("feed_recovery_popup"),
         egui::Sense::click_and_drag(),
     );
 
-    // Chrome, not canvas: this belongs to the interface reporting on the chart
-    // rather than to the chart. Opaque, because an instruction someone has to
-    // follow should not be read through candles; the accent carries the
-    // severity.
-    painter.rect_filled(
-        popup,
-        egui::Rounding::same(CORNER_RADIUS_PX),
-        palette.chrome(),
-    );
-    painter.rect_stroke(
-        popup,
-        egui::Rounding::same(CORNER_RADIUS_PX),
-        egui::Stroke::new(1.0_f32, accent),
-    );
+    let (primary_rect, primary_recovery) = primary;
+    let spec = FeedPopup {
+        popup: boxed(popup),
+        accent: Ink::Rgba(premultiplied(accent)),
+        text_width,
+        headline: report.headline,
+        headline_height,
+        step: step_text.as_deref(),
+        caption: RELOAD_CAPTION,
+        primary_bottom: primary_rect.bottom(),
+    };
+    let prims = chrome_widgets::feed_popup(&spec, &palette.resolved.typography);
+    scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
 
-    let text_left = popup.left() + PAD_PX + DOT_DIAMETER_PX + DOT_GAP_PX;
-    let headline_top = popup.top() + PAD_PX;
-    painter.circle_filled(
-        egui::pos2(
-            popup.left() + PAD_PX + DOT_DIAMETER_PX / 2.0,
-            headline_top + HEADLINE_PT / 2.0,
-        ),
-        DOT_DIAMETER_PX / 2.0,
-        accent,
-    );
-    let headline_height = headline.size().y;
-    painter.galley(
-        egui::pos2(text_left, headline_top),
-        headline,
-        palette.text_primary(),
-    );
-    if let Some(step) = step {
-        painter.galley(
-            egui::pos2(text_left, headline_top + headline_height + LINE_GAP_PX),
-            step,
-            palette.text_muted(),
-        );
-    }
-
-    // The primary is filled and the secondary is not, so the button that fixes
-    // *this* stall is the one the eye lands on. Both are always present: the
-    // application's guess about which act is needed must never be the reason a
-    // trader cannot reach the other one. A roll off an unlisted contract goes
-    // above them, filled in the primary's place; the pair stays whole.
     let mut action = NoticeAction::None;
     if let (Some(rect), Some(target)) = (roll, report.roll_target()) {
         let label = egui::RichText::new(roll_label(target)).color(palette.chip_ink());
@@ -351,7 +291,6 @@ pub fn draw_popup(
             action = NoticeAction::Roll(target.to_owned());
         }
     }
-    let (primary_rect, primary_recovery) = primary;
     let (fill, ink) = match roll {
         Some(_) => (palette.control(), palette.text_primary()),
         None => (accent, palette.chip_ink()),
@@ -375,11 +314,6 @@ pub fn draw_popup(
     {
         action = secondary_recovery.into();
     }
-    painter.galley(
-        egui::pos2(text_left, primary_rect.bottom() + CAPTION_GAP_PX),
-        caption,
-        palette.text_faint(),
-    );
     (action, popup)
 }
 

@@ -115,7 +115,7 @@ pub(crate) fn draw(
         let (chip, (face, target)) = (&chips[index], &faces[index]);
         ui.push_id(("market_tab", chip.id), |ui| {
             let selected = active_chip == Some(index);
-            let surface = ui.painter().add(egui::Shape::Noop);
+            let surface = scene_painter::reserve(ui.painter());
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.spacing_mut().button_padding = egui::Vec2::ZERO; // × exactly its target
             let (body, response) = ui.allocate_exact_size(
@@ -328,7 +328,7 @@ fn draw_home_tab(
             let y = q.center().y + glyph.font_ascent - glyph.font_height / 2.0 - glyph.pos.y;
             let at = egui::pos2(x, y);
             x += galley.size().x;
-            ui.painter().galley(at, galley, color);
+            scene_painter::paint_galley(ui.painter(), at, galley, color);
         }
     }
     response.clicked()
