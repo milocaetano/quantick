@@ -2,16 +2,14 @@
 //! word, a bar filling with the day's loss and the figures; a click opens
 //! the day card below it. What it says is `quantick_ui_model::discipline`'s.
 use eframe::egui;
-use egui_phosphor::regular as icons;
+use quantick_appearance::chrome_scene::{self, LAMP_HEIGHT_PX};
 use quantick_ui_model::chrome_toolbar::Action;
 use quantick_ui_model::discipline::{DayView, Tone};
 
-/// The signal's width, which the toolbar's collapse plan reserves; longer
-/// words widen it rather than overlap.
-pub(crate) const WIDTH_PX: f32 = 190.0;
-/// The bar's widest; it narrows, then hides, before touching the figures.
-const BAR_PX: f32 = 56.0;
-const AIR_PX: f32 = 8.0;
+use crate::scene_painter::{self, FontMeasure};
+
+/// The signal's width, which the toolbar's collapse plan reserves.
+pub(crate) use quantick_appearance::chrome_scene::LAMP_WIDTH_PX as WIDTH_PX;
 
 /// The day card's popup, which the harness opens by this id.
 pub(crate) fn card_id() -> egui::Id {
@@ -22,44 +20,14 @@ pub(crate) fn card_id() -> egui::Id {
 pub(crate) fn draw(ui: &mut egui::Ui, day: &DayView, actions: &mut Vec<Action>) {
     let palette = crate::theme::get(ui.ctx());
     let signal = &day.signal;
-    let dark = palette.resolved.dark;
-    let tone = (signal.tone.rgb(dark)).map(|[r, g, b]| egui::Color32::from_rgb(r, g, b));
-    let solid = signal.tone == Tone::Locked;
-    let ink = match tone {
-        _ if solid => egui::Color32::WHITE,
-        Some(colour) => colour,
-        None => palette.text_muted(),
-    };
-    let font = egui::FontId::proportional(13.0);
-    let glyph = if solid { icons::LOCK } else { icons::LOCK_OPEN };
-    let text = |text: &str| (ui.painter()).layout_no_wrap(text.to_owned(), font.clone(), ink);
-    let (glyph, word, figures) = (text(glyph), text(&signal.label), text(&signal.figures));
-    let words = glyph.size().x + 6.0 + word.size().x + AIR_PX + figures.size().x;
-    let width = WIDTH_PX.max(words + 2.0 * AIR_PX);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::click());
-    let painter = ui.painter_at(rect);
-    let fill = if solid {
-        tone.unwrap_or(ink)
-    } else {
-        palette.control()
-    };
-    let stroke = egui::Stroke::new(1.0_f32, tone.unwrap_or_else(|| palette.border()));
-    painter.rect(rect, 4.0, fill, stroke);
-    let mid = rect.center().y;
-    let at = |x: f32, galley: &egui::Galley| egui::pos2(x, mid - galley.size().y / 2.0);
-    let word_x = rect.left() + AIR_PX + glyph.size().x + 6.0;
-    let figures_x = rect.right() - AIR_PX - figures.size().x;
-    let bar_x = word_x + word.size().x + AIR_PX;
-    let bar_px = (figures_x - AIR_PX - bar_x).min(BAR_PX);
-    if let Some(share) = signal.fill.filter(|_| bar_px >= 16.0) {
-        let bar = egui::Rect::from_min_size(egui::pos2(bar_x, mid - 2.5), egui::vec2(bar_px, 5.0));
-        painter.rect_filled(bar, 2.5, palette.border());
-        let used = egui::Rect::from_min_size(bar.min, egui::vec2(bar_px * share, 5.0));
-        painter.rect_filled(used, 2.5, tone.unwrap_or_else(|| palette.text_muted()));
-    }
-    painter.galley(at(rect.left() + AIR_PX, &glyph), glyph, ink);
-    painter.galley(at(word_x, &word), word, ink);
-    painter.galley(at(figures_x, &figures), figures, ink);
+    let lamp = signal.lamp(palette.resolved.dark);
+    let ctx = ui.ctx().clone();
+    let (typography, measure) = (&palette.resolved.typography, FontMeasure(&ctx, &palette));
+    let width = chrome_scene::lamp_width(&lamp, typography, &measure);
+    let size = egui::vec2(width, LAMP_HEIGHT_PX);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let prims = chrome_scene::lamp(scene_painter::bounds(rect), &lamp, typography, &measure);
+    scene_painter::paint(&ui.painter_at(rect), egui::Pos2::ZERO, &prims, &palette);
     if signal.tone == Tone::Pause {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs(1));

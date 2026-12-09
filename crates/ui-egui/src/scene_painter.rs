@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use eframe::egui::epaint::{RectShape, Vertex, WHITE_UV};
 use eframe::egui::layers::ShapeIdx;
-use eframe::egui::{self, Align2, Color32, Galley, Painter, Pos2, Rect, Shape, pos2, vec2};
+use eframe::egui::{
+    self, Align2, Color32, Galley, Painter, Pos2, Rect, Rounding, Shape, pos2, vec2,
+};
 use quantick_appearance::FontRole;
 use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::scene::{self, Align, Ink, ScenePrim, Stroke, TextMeasure};
@@ -142,6 +144,42 @@ pub(crate) fn shapes(
     shapes
 }
 
+/// Paint `prims` into `slot`, reserved by [`reserve`] before the widget
+/// over it: an underlay is fills only, so any other prim is skipped.
+pub(crate) fn paint_under(
+    painter: &Painter,
+    slot: ShapeIdx,
+    origin: Pos2,
+    prims: &[ScenePrim],
+    palette: &Palette,
+) {
+    let fills = prims.iter().filter_map(|prim| match prim {
+        ScenePrim::Rect([left, top, right, bottom], radius, ink) => {
+            let bounds =
+                Rect::from_min_max(origin + vec2(*left, *top), origin + vec2(*right, *bottom));
+            let fill = RectShape::filled(bounds, *radius, color(palette, *ink));
+            Some(Shape::from(fill))
+        }
+        other => {
+            debug_assert!(false, "an underlay is plain fills, not {other:?}");
+            None
+        }
+    });
+    let mut fills: Vec<Shape> = fills.collect();
+    let fill = if fills.len() == 1 {
+        fills.remove(0)
+    } else {
+        Shape::Vec(fills)
+    };
+    painter.set(slot, fill);
+}
+
+/// A slot under what is added next, which [`paint_under`] fills once the
+/// widget over it has answered the pointer.
+pub(crate) fn reserve(painter: &Painter) -> ShapeIdx {
+    painter.add(Shape::Noop)
+}
+
 /// Fill `slot`, reserved earlier, with `prims`: shapes only, so a builder can
 /// paint under what was added after the slot. Text needs the painter's fonts
 /// and is not placed here.
@@ -178,7 +216,7 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
             RectShape::stroke(rect(*bounds), *radius, stroke(line)).into()
         }
         ScenePrim::Plate(bounds, [nw, ne, sw, se], ink, edge) => {
-            let rounding = egui::Rounding {
+            let rounding = Rounding {
                 nw: *nw,
                 ne: *ne,
                 sw: *sw,
@@ -205,6 +243,20 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         }
         ScenePrim::OutlinedRect(bounds, radius, ink, line) => {
             RectShape::new(rect(*bounds), *radius, color(palette, *ink), stroke(line)).into()
+        }
+        ScenePrim::CornerRect(bounds, [nw, ne, sw, se], ink) => {
+            let rounding = Rounding {
+                nw: *nw,
+                ne: *ne,
+                sw: *sw,
+                se: *se,
+            };
+            RectShape::filled(rect(*bounds), rounding, color(palette, *ink)).into()
+        }
+        ScenePrim::BlurredRect(bounds, radius, ink, blur) => {
+            RectShape::filled(rect(*bounds), *radius, color(palette, *ink))
+                .with_blur_width(*blur)
+                .into()
         }
         ScenePrim::OutlinedCircle(centre, radius, ink, line) => egui::epaint::CircleShape {
             center: at(*centre),
@@ -262,6 +314,11 @@ pub(crate) fn flow_rect(rect: Rect) -> FlowRect {
         right: rect.right(),
         bottom: rect.bottom(),
     }
+}
+
+/// An egui box as a builder's `[left, top, right, bottom]`.
+pub(crate) fn bounds(rect: Rect) -> [f32; 4] {
+    boxed(rect)
 }
 
 /// An egui box as a scene's `[left, top, right, bottom]`.
