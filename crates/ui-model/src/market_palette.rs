@@ -1,4 +1,6 @@
 //! Presentation lifecycle and semantic input over the authoritative workspace palette.
+#[path = "market_palette/scene.rs"]
+pub mod scene;
 use std::sync::Arc;
 
 use quantick_control_handlers::market_palette::default_bar_size;

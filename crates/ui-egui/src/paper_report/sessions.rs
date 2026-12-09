@@ -444,12 +444,12 @@ pub(super) fn draw_hidden_live(ui: &mut egui::Ui, hidden: usize) {
         egui::Sense::hover(),
     );
     if ui.is_rect_visible(rect) {
-        ui.painter().text(
-            egui::pos2(rect.left() + SESSION_INDENT_PX, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            format!("current session · {hidden} hidden by filter"),
-            palette.mono_font(10.0),
-            palette.text_faint(),
+        let prims = quantick_paper::report::row_scene::hidden_live_scene(
+            crate::scene_painter::boxed(rect),
+            SESSION_INDENT_PX,
+            hidden,
+            &palette.resolved,
         );
+        crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
 }

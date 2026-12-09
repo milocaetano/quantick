@@ -15,7 +15,7 @@ pub use resolved::{
 pub use chrome::apply;
 #[cfg(test)]
 pub use ink::side_color;
-pub use ink::{active_tint, press_tint, with_opacity};
+pub use ink::{active_tint, press_tint};
 // The contrast arithmetic is read back by the tests that pin every number a
 // layer draws against its background; production code asks `ink_on` instead.
 #[cfg(test)]

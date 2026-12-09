@@ -4,6 +4,8 @@ pub use crate::strategy_describe_contract::*;
 pub mod conversation;
 #[path = "strategy_describe/credential.rs"]
 pub mod credential;
+#[path = "strategy_describe/preview_scene.rs"]
+pub mod preview_scene;
 #[path = "strategy_describe/protocol.rs"]
 pub mod protocol;
 #[path = "strategy_describe/settings.rs"]

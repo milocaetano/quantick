@@ -141,20 +141,11 @@ pub fn draw(
                 });
             // The side rail: 3 px of the position's colour down the card's
             // left edge, inside the border, rounded with the card.
-            let rect = card.response.rect;
-            ui.painter().rect_filled(
-                egui::Rect::from_min_max(
-                    rect.min + egui::vec2(1.0, 1.0),
-                    egui::pos2(rect.min.x + 4.0, rect.max.y - 1.0),
-                ),
-                egui::Rounding {
-                    nw: 3.0,
-                    sw: 3.0,
-                    ne: 0.0,
-                    se: 0.0,
-                },
-                side_color,
+            let prims = quantick_appearance::paper::hud_side_rail(
+                crate::scene_painter::boxed(card.response.rect),
+                summary.side == Side::Buy,
             );
+            crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         });
 }
 

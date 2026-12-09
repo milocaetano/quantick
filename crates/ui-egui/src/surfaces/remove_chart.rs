@@ -45,10 +45,13 @@ pub(crate) fn draw(
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             ui.allocate_exact_size(screen.size(), egui::Sense::click_and_drag());
-            ui.painter()
-                .rect_filled(screen, 0.0, theme::get(ctx).modal_scrim());
-            let red = (2.0, danger_ink(ui));
-            ui.painter().rect_stroke(doomed.shrink(1.0), 0.0, red);
+            let palette = theme::get(ctx);
+            let prims = quantick_appearance::chrome_scene::remove_chart_scrim(
+                crate::scene_painter::boxed(screen),
+                crate::scene_painter::boxed(doomed),
+                crate::scene_painter::premultiplied(danger_ink(ui)).into(),
+            );
+            crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         });
     let mut answer = None;
     let at = egui::pos2(

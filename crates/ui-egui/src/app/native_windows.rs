@@ -395,10 +395,19 @@ fn observe_strip(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId) {
 }
 
 fn paint_insertion(ctx: &egui::Context, bounds: egui::Rect, x: f32, ink: egui::Color32) {
+    let palette = crate::theme::get(ctx);
     let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("tab_insertion"));
-    let line = [egui::pos2(x, bounds.top()), egui::pos2(x, bounds.bottom())];
-    ctx.layer_painter(layer)
-        .line_segment(line, egui::Stroke::new(3.0_f32, ink));
+    let prims = quantick_appearance::chrome_scene::tab_insertion_line(
+        crate::scene_painter::boxed(bounds),
+        x,
+        crate::scene_painter::premultiplied(ink),
+    );
+    crate::scene_painter::paint(
+        &ctx.layer_painter(layer),
+        egui::Pos2::ZERO,
+        &prims,
+        &palette,
+    );
 }
 
 fn finish_drag(native: &mut NativeWindows, tabs: &mut ArrangementHost, ctx: &egui::Context) {

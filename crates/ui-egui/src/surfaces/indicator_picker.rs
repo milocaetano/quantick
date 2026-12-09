@@ -89,7 +89,10 @@ impl super::View<Model> for View {
             .show(ctx, |ui| {
                 let (rect, response) =
                     ui.allocate_exact_size(available, egui::Sense::click_and_drag());
-                ui.painter().rect_filled(rect, 0.0, palette.modal_scrim());
+                let prims = quantick_appearance::chrome_scene::modal_scrim(
+                    crate::scene_painter::boxed(rect),
+                );
+                crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
                 response
             })
             .inner;

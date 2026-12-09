@@ -49,7 +49,7 @@ pub(super) fn framed<R>(
     draw: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     let palette = theme::get(ui.ctx());
-    let back = ui.painter().add(egui::Shape::Noop);
+    let back = scene_painter::reserve(ui.painter());
     let full = ui.available_rect_before_wrap();
     let top = ui.cursor().top();
     let margin = frame.content;
@@ -67,8 +67,7 @@ pub(super) fn framed<R>(
     let rect = egui::Rect::from_x_y_ranges(full.x_range(), top..=ui.cursor().top());
     let prims = row_scene::frame_scene(frame, bounds(rect), &palette.resolved);
     let painter = ui.painter().with_clip_rect(rect);
-    let shapes = scene_painter::shapes(&painter, egui::Pos2::ZERO, &prims, &palette);
-    painter.set(back, egui::Shape::Vec(shapes));
+    scene_painter::set(&painter, back, &prims, &palette);
     inner
 }
 

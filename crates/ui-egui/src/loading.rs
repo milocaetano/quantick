@@ -93,14 +93,14 @@ fn decode_alpha(bytes: &[u8]) -> Option<(Vec<u8>, usize)> {
     Some((alpha.collect(), icon.width as usize))
 }
 
-/// The tab's logo run as one mesh, asking for a frame only when it next changes.
-fn logo_mesh(
+/// The tab's logo run as one scene prim, asking for a frame only when it next changes.
+fn logo_prim(
     ctx: &egui::Context,
     rect: egui::Rect,
     symbol: &str,
     now: i64,
     tab: u64,
-) -> egui::Mesh {
+) -> quantick_appearance::scene::ScenePrim {
     let palette = crate::theme::get(ctx);
     let ((alpha, side), still) = (logo_alpha(), reduced_motion());
     let (pass, size) = (ctx.cumulative_pass_nr(), rect.size().into());
@@ -109,12 +109,12 @@ fn logo_mesh(
         let (poses, next) = run.frame(size, symbol_seed(symbol), (alpha, *side), now, pass, still);
         let origin = rect.min.into();
         let mesh = quantick_chart::logo_shatter::mesh(poses, origin, &palette.loading_logo);
-        (scene_painter::egui_mesh(&mesh, egui::Pos2::ZERO), next)
+        (mesh, next)
     });
     if let Some(next) = next {
         ctx.request_repaint_after(LOGO_REPAINT.max(std::time::Duration::from_secs_f64(next)));
     }
-    mesh
+    quantick_appearance::scene::ScenePrim::Mesh(mesh)
 }
 
 /// The overlay laid out in the surface palette this frame.
@@ -170,9 +170,9 @@ pub fn draw_overlay(
         (hit, response.hovered(), response.clicked())
     });
     let lit = answer.is_some_and(|(_, lit, _)| lit);
-    let prims = overlay.prims(lit, &palette.resolved);
+    let mut prims = overlay.prims(lit, &palette.resolved);
+    prims.push(logo_prim(&ctx, rect, symbol, now_ms, tab));
     scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
-    painter.add(logo_mesh(&ctx, rect, symbol, now_ms, tab));
     answer.map_or((None, false), |(hit, _, clicked)| (Some(hit), clicked))
 }
 
