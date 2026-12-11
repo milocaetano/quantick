@@ -534,6 +534,9 @@ pub struct LiveMarks {
     pub dropped_cells: usize,
     /// The book the current rows among [`cells`](Self::cells) were read from.
     pub current_book: Option<BookSource>,
+    /// The tape marks this half left to its native cells
+    /// ([`HeatmapProjection::unbuilt_live_marks`]).
+    pub unbuilt: Option<UnbuiltMarks>,
 }
 
 impl SettledProjection {
@@ -634,7 +637,7 @@ impl SettledProjection {
             dropped_cells: self.dropped_cells + live.dropped_cells,
             folded_aggressions,
             dropped_liquidity_events,
-            unbuilt_live_marks: None,
+            unbuilt_live_marks: live.unbuilt,
         }
     }
 }

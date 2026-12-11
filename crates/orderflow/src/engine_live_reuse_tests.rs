@@ -8,8 +8,9 @@
 //! the carried allocation), and that the lineage survives the window sliding.
 use super::*;
 use crate::projection::{
-    LaneFold, NativeInputs, SealInputs, TapeFacts, TapeReuse, VolumeDots, native_grouping,
-    project_live_folded, project_settled, reusable_through, seal_from_ms, seal_tape,
+    LaneFold, LiveMarks, NativeInputs, SealInputs, TapeFacts, TapeReuse, UnbuiltMarks, VolumeDots,
+    native_grouping, project_live_folded, project_settled, reusable_through, seal_from_ms,
+    seal_tape,
 };
 
 /// What one played session observed.
@@ -148,6 +149,7 @@ fn play_tuned(
             Some(&dots),
             None,
             &mut LaneFold::placing_every_run(),
+            false,
         );
         let live = project_live_folded(
             history,
@@ -157,8 +159,24 @@ fn play_tuned(
             Some(&dots),
             reuse,
             &mut fold,
+            true,
         );
-        assert_eq!(live, complete, "the live pass at publication {step}");
+        // The worker leaves the tape's marks to its cells, keeping only what
+        // the frame's readers ask of them.
+        let (tape, candles): (Vec<_>, Vec<_>) = complete
+            .aggressions
+            .iter()
+            .cloned()
+            .partition(|mark| mark.live);
+        let expected = LiveMarks {
+            aggressions: candles,
+            unbuilt: Some(UnbuiltMarks {
+                count: tape.len(),
+                price_range: crate::projection::tape_price_range(&tape),
+            }),
+            ..complete.clone()
+        };
+        assert_eq!(live, expected, "the live pass at publication {step}");
         let facts = live.tape_facts.as_deref().expect("the tape has facts");
         assert_eq!(
             facts.carry,

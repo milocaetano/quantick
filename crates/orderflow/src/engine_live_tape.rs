@@ -38,6 +38,9 @@ impl BookEngine {
         let previous = previous
             .as_ref()
             .and_then(|frame| frame.projection.tape_facts.as_deref());
+        // A sealed native tape is drawn from its cells: its marks are not built.
+        let seal_from_ms = seal_from_ms(&self.history, timeline);
+        let leave_tape_marks = seal_from_ms.is_some() && self.view.leaves_tape_marks();
         let live = project_live_folded(
             &self.history,
             timeline,
@@ -49,6 +52,7 @@ impl BookEngine {
                 revision: self.config_revision,
             }),
             &mut self.view.lane_fold,
+            leave_tape_marks,
         );
         // The count cap leaves the live half's prints, so the next pass can
         // continue this one (`reusable_through`); never more than a window
@@ -74,7 +78,7 @@ impl BookEngine {
                 revision: self.config_revision,
                 window_ms: dots.tape_window_ms,
                 native_width: native_grouping(self.history.config()).bucket_width,
-                seal_from_ms: seal_from_ms(&self.history, timeline),
+                seal_from_ms,
                 lane_from_ms: timeline.lane_start_ms(),
                 recorded: self.history.counters().aggressions_recorded,
             };

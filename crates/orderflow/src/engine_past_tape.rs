@@ -24,6 +24,21 @@ pub(super) struct ViewAsk {
     /// ([`super::PAN_INTERVAL`]): the worker must come back for it even if
     /// nothing else arrives.
     pub(super) pan_held: bool,
+    /// Engine tests keep a sealed native tape's marks unless they ask
+    /// otherwise, so their complete-path oracle can read them.
+    #[cfg(test)]
+    pub(super) leaves_tape_marks: bool,
+}
+
+impl ViewAsk {
+    /// Whether a sealed native tape's marks are left to its cells: the
+    /// painter draws its dots from them, and no other reader needs a mark.
+    pub(super) fn leaves_tape_marks(&self) -> bool {
+        #[cfg(test)]
+        return self.leaves_tape_marks;
+        #[cfg(not(test))]
+        true
+    }
 }
 
 impl BookEngine {

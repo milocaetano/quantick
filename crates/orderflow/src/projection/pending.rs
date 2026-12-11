@@ -206,7 +206,13 @@ impl PendingTape {
         lanes: Option<(usize, usize)>,
     ) -> Option<TapeOverlay> {
         let facts = published.tape_facts.as_deref()?;
-        if facts.seal.as_ref().is_none_or(|seal| seal.evidence) {
+        // The painter draws the overlay over the sealed cells only on their
+        // own dot window; a published tape keeps no marks to draw it from.
+        if facts
+            .seal
+            .as_ref()
+            .is_none_or(|seal| seal.evidence || seal.window_ms != dots.tape_window_ms)
+        {
             return None;
         }
         let native = native_grouping(config);

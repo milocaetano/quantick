@@ -117,6 +117,13 @@ fn play_zooming(
     let mut config = first.clone();
     let mut worker = BookEngine::new("WINV26");
     worker.apply_visual_config(config.clone());
+    // The application's worker: it leaves the sealed tape's marks unbuilt.
+    // `worker` keeps them, for the complete path to draw from.
+    let mut leaving = BookEngine::new("WINV26");
+    leaving.view.leaves_tape_marks = true;
+    leaving.apply_visual_config(config.clone());
+    let mut left: Option<Arc<VisibleOrderflow>> = None;
+    let mut unbuilt = 0;
     let mut pending = PendingTape::default();
     let mut bars = TickBarBuilder::new(200);
     let mut closed: Vec<Bar> = Vec::new();
@@ -138,6 +145,7 @@ fn play_zooming(
         for (_, next_config) in changes.iter().filter(|(at, _)| *at == frame_index) {
             config = next_config.clone();
             worker.apply_visual_config(config.clone());
+            leaving.apply_visual_config(config.clone());
             sealed.clear();
             complete.clear();
         }
@@ -173,23 +181,42 @@ fn play_zooming(
             let through = queued.last().map(|(ordinal, _)| *ordinal).unwrap();
             for (_, trade) in queued.drain(..) {
                 worker.record_trade(&trade);
+                leaving.record_trade(&trade);
             }
             let at = started + std::time::Duration::from_millis(frame_index as u64 * 16);
             published = worker.project_at(&request, at);
+            left = leaving.project_at(&request, at);
+            assert_eq!(
+                left.as_ref().map(|frame| (*frame.projection).clone()),
+                published
+                    .as_ref()
+                    .map(|frame| without_tape_marks(&frame.projection)),
+                "publication at frame {frame_index}"
+            );
+            assert_eq!(
+                leaving.last_projection_aggressions, worker.last_projection_aggressions,
+                "the health report counts the marks left unbuilt"
+            );
+            unbuilt += left.as_ref().map_or(0, |frame| {
+                usize::from(frame.projection.unbuilt_live_marks.is_some())
+            });
             pending.acknowledge(through);
         }
-        let frame = if pending.is_empty() {
-            published.clone()
-        } else {
-            VisibleOrderflow::with_pending_overlay(
-                &pending,
-                &config,
-                &request,
-                published.as_deref(),
-            )
-            .map(Arc::new)
+        let complete_frame = |published: &Option<Arc<VisibleOrderflow>>| {
+            if pending.is_empty() {
+                published.clone()
+            } else {
+                VisibleOrderflow::with_pending_overlay(
+                    &pending,
+                    &config,
+                    &request,
+                    published.as_deref(),
+                )
+                .map(Arc::new)
+            }
         };
-        if let Some(frame) = frame {
+        let reference = complete_frame(&published);
+        if let (Some(frame), Some(reference)) = (complete_frame(&left), reference) {
             if let Some(facts) = published
                 .as_ref()
                 .and_then(|frame| frame.projection.tape_facts.as_deref())
@@ -197,7 +224,13 @@ fn play_zooming(
                 run.widest_tape = run.widest_tape.max(facts.clusters.len());
             }
             run.overlaid += usize::from(frame.tape_overlay.is_some());
-            let (actual, expected) = paint(&frame, &config, now_ms, &mut sealed, &mut complete);
+            let (actual, expected) = paint(
+                (&frame, &reference),
+                &config,
+                now_ms,
+                &mut sealed,
+                &mut complete,
+            );
             assert_eq!(
                 actual.marks, expected.marks,
                 "frame {frame_index} at {now_ms}"
@@ -215,6 +248,7 @@ fn play_zooming(
         now_ms += FRAME_MS;
         frame_index += 1;
     }
+    assert!(unbuilt > 0, "the application's worker left a tape unbuilt");
     run
 }
 
@@ -265,10 +299,37 @@ fn drawn(style: &OrderflowRenderStyle, projection: &HeatmapProjection) -> Vec<Ag
         .collect()
 }
 
-/// Paint `frame` twice: through the sealed path, and through the complete
-/// marks with no seal to trust, as every frame used to be painted.
+/// The published frame a worker that leaves its sealed tape's marks unbuilt
+/// publishes in `projection`'s place: the tape's marks reduced to what its
+/// readers ask of them.
+fn without_tape_marks(projection: &HeatmapProjection) -> HeatmapProjection {
+    let (tape, candles): (Vec<_>, Vec<_>) = projection
+        .aggressions
+        .iter()
+        .cloned()
+        .partition(|mark| mark.live);
+    let sealed = projection
+        .tape_facts
+        .as_ref()
+        .is_some_and(|facts| facts.seal.is_some());
+    if !sealed {
+        return projection.clone();
+    }
+    HeatmapProjection {
+        aggressions: candles,
+        unbuilt_live_marks: Some(crate::projection::UnbuiltMarks {
+            count: tape.len(),
+            price_range: crate::projection::tape_price_range(&tape),
+        }),
+        ..projection.clone()
+    }
+}
+
+/// Paint `frame` through the sealed path the application runs, and its
+/// `reference` (the same frame with its tape's marks built) through the
+/// complete marks with no seal to trust, as every frame used to be painted.
 fn paint(
-    frame: &VisibleOrderflow,
+    (frame, reference): (&VisibleOrderflow, &VisibleOrderflow),
     config: &HeatmapConfig,
     now_ms: i64,
     sealed: &mut TapeDotMemory,
@@ -292,7 +353,7 @@ fn paint(
         frame.tape_overlay.as_deref(),
     )
     .expect("the sealed painter draws the tape");
-    (actual, paint_complete(frame, config, now_ms, complete))
+    (actual, paint_complete(reference, config, now_ms, complete))
 }
 
 /// Paint `frame` through the complete marks alone: the reference.
