@@ -52,7 +52,17 @@ pub struct OrderBookState {
     /// The snapshot ended crossed (an auction): it goes out whole once the
     /// book uncrosses, instead of a delta.
     snapshot_pending: bool,
+    /// The price levels last sent to the host, nearest
+    /// [`PUBLISHED_LEVELS_PER_SIDE`] a side.
+    published_bids: BTreeMap<Decimal, Decimal>,
+    published_asks: BTreeMap<Decimal, Decimal>,
 }
+
+/// Price levels a side the host receives. Cedro's full book holds about 750
+/// levels a side on WIN; streaming all of them at thousands of updates a
+/// second starved the order-flow pane's worker and froze its tape. A hundred
+/// 5-point levels is 500 points each way, ten times what MT5 publishes.
+pub const PUBLISHED_LEVELS_PER_SIDE: usize = 100;
 
 impl OrderBookState {
     pub fn new() -> Self {
@@ -120,8 +130,10 @@ impl OrderBookState {
     fn snapshot(&mut self) -> BookOutput {
         self.dirty_bids.clear();
         self.dirty_asks.clear();
-        let bids = self.bid_totals.iter().rev().map(wire).collect();
-        let asks = self.ask_totals.iter().map(wire).collect();
+        self.published_bids = nearest_bids(&self.bid_totals);
+        self.published_asks = nearest_asks(&self.ask_totals);
+        let bids = self.published_bids.iter().rev().map(wire).collect();
+        let asks = self.published_asks.iter().map(wire).collect();
         BookOutput::Snapshot { bids, asks }
     }
 
@@ -159,8 +171,17 @@ impl OrderBookState {
             self.snapshot_pending = false;
             return Some(self.snapshot());
         }
-        let bids = drain_changes(&self.bid_totals, &mut self.dirty_bids);
-        let asks = drain_changes(&self.ask_totals, &mut self.dirty_asks);
+        if self.dirty_bids.is_empty() && self.dirty_asks.is_empty() {
+            return None;
+        }
+        self.dirty_bids.clear();
+        self.dirty_asks.clear();
+        let next_bids = nearest_bids(&self.bid_totals);
+        let next_asks = nearest_asks(&self.ask_totals);
+        let bids = diff_levels(&self.published_bids, &next_bids);
+        let asks = diff_levels(&self.published_asks, &next_asks);
+        self.published_bids = next_bids;
+        self.published_asks = next_asks;
         if bids.is_empty() && asks.is_empty() {
             return None;
         }
@@ -214,18 +235,36 @@ fn is_crossed(bids: &BTreeMap<Decimal, Decimal>, asks: &BTreeMap<Decimal, Decima
     }
 }
 
-/// Dirty prices whose total really changed, ascending.
-fn drain_changes(
-    totals: &BTreeMap<Decimal, Decimal>,
-    dirty: &mut BTreeMap<Decimal, Decimal>,
-) -> Vec<PluginBookLevelWire> {
-    std::mem::take(dirty)
-        .into_iter()
-        .filter_map(|(price, before)| {
-            let now = totals.get(&price).copied().unwrap_or(Decimal::ZERO);
-            (now != before).then(|| wire((&price, &now)))
-        })
+fn nearest_bids(totals: &BTreeMap<Decimal, Decimal>) -> BTreeMap<Decimal, Decimal> {
+    (totals.iter().rev().take(PUBLISHED_LEVELS_PER_SIDE))
+        .map(|(price, qty)| (*price, *qty))
         .collect()
+}
+
+fn nearest_asks(totals: &BTreeMap<Decimal, Decimal>) -> BTreeMap<Decimal, Decimal> {
+    (totals.iter().take(PUBLISHED_LEVELS_PER_SIDE))
+        .map(|(price, qty)| (*price, *qty))
+        .collect()
+}
+
+/// Levels that differ between two published images, ascending: a level that
+/// left (filled, cancelled or pushed past the published depth) goes out at 0.
+fn diff_levels(
+    before: &BTreeMap<Decimal, Decimal>,
+    after: &BTreeMap<Decimal, Decimal>,
+) -> Vec<PluginBookLevelWire> {
+    let mut changed: BTreeMap<Decimal, Decimal> = BTreeMap::new();
+    for price in before.keys() {
+        if !after.contains_key(price) {
+            changed.insert(*price, Decimal::ZERO);
+        }
+    }
+    for (price, qty) in after {
+        if before.get(price) != Some(qty) {
+            changed.insert(*price, *qty);
+        }
+    }
+    changed.iter().map(wire).collect()
 }
 
 #[cfg(test)]
@@ -373,6 +412,42 @@ mod tests {
         assert!(
             matches!(out, Some(BookOutput::Snapshot { .. })),
             "expected the held snapshot, got {out:?}"
+        );
+    }
+
+    #[test]
+    fn only_the_nearest_levels_are_published() {
+        let mut book = OrderBookState::new();
+        let deep = PUBLISHED_LEVELS_PER_SIDE as i64 + 5;
+        for i in 0..deep {
+            book.apply_add(&entry(BookSide::Bid, i as usize, 1000 - i * 5, 1));
+            book.apply_add(&entry(BookSide::Ask, i as usize, 1005 + i * 5, 1));
+        }
+        let Some(BookOutput::Snapshot { bids, asks }) = book.apply_snapshot_end() else {
+            panic!("expected a snapshot");
+        };
+        assert_eq!(bids.len(), PUBLISHED_LEVELS_PER_SIDE);
+        assert_eq!(asks.len(), PUBLISHED_LEVELS_PER_SIDE);
+
+        // A change past the published depth sends nothing.
+        assert_eq!(
+            book.apply_update(&entry(
+                BookSide::Bid,
+                (deep - 1) as usize,
+                1000 - (deep - 1) * 5,
+                9
+            )),
+            None
+        );
+        // A new best bid pushes the deepest published bid out at 0.
+        let out = book.apply_add(&entry(BookSide::Bid, 0, 1001, 2));
+        let deepest = 1000 - (PUBLISHED_LEVELS_PER_SIDE as i64 - 1) * 5;
+        assert_eq!(
+            out,
+            Some(BookOutput::Delta {
+                bids: vec![lvl(1001, 2), lvl(deepest, 0)],
+                asks: vec![],
+            })
         );
     }
 
