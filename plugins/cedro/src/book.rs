@@ -56,6 +56,9 @@ pub struct OrderBookState {
     /// [`PUBLISHED_LEVELS_PER_SIDE`] a side.
     published_bids: BTreeMap<Decimal, Decimal>,
     published_asks: BTreeMap<Decimal, Decimal>,
+    /// Mutations only accumulate; the caller publishes with
+    /// [`OrderBookState::take_output`] on its own cadence.
+    deferred: bool,
 }
 
 /// Price levels a side the host receives. Cedro's full book holds about 750
@@ -76,21 +79,21 @@ impl OrderBookState {
     /// Apply an `A` message (insert at position, shifting existing entries at `>= pos` down).
     pub fn apply_add(&mut self, entry: &RawBookEntry) -> Option<BookOutput> {
         self.insert(entry.side, entry.position, level_of(entry));
-        self.maybe_emit_delta()
+        self.emit()
     }
 
     /// Apply a `Z:<sym>:U:...` message (update level at position in place).
     pub fn apply_update(&mut self, entry: &RawBookEntry) -> Option<BookOutput> {
         self.remove(entry.side, entry.position);
         self.insert(entry.side, entry.position, level_of(entry));
-        self.maybe_emit_delta()
+        self.emit()
     }
 
     /// Apply a `B:<sym>:U:<new>:<old>:...` message (the order leaves `old`, enters `new`).
     pub fn apply_move(&mut self, old_position: usize, entry: &RawBookEntry) -> Option<BookOutput> {
         self.remove(entry.side, old_position);
         self.insert(entry.side, entry.position, level_of(entry));
-        self.maybe_emit_delta()
+        self.emit()
     }
 
     /// Apply a `D` message (type 1 single, type 2 better-or-equal, type 3 clear entire book).
@@ -114,7 +117,7 @@ impl OrderBookState {
                 }
             }
         }
-        self.maybe_emit_delta()
+        self.emit()
     }
 
     /// Apply the `E` message that ends the initial book snapshot.
@@ -124,6 +127,27 @@ impl OrderBookState {
     pub fn apply_snapshot_end(&mut self) -> Option<BookOutput> {
         self.snapshot_complete = true;
         self.snapshot_pending = true;
+        self.emit()
+    }
+
+    /// Stop publishing from each mutation: changes accumulate until
+    /// [`OrderBookState::take_output`]. Cedro sends thousands of book lines a
+    /// second; one diff per flush carries the same net book at a fraction of
+    /// the messages.
+    pub fn defer_output(&mut self) {
+        self.deferred = true;
+    }
+
+    /// The net change since the last output, under the same rules as an
+    /// immediate one: a crossed book is held, a pending snapshot goes first.
+    pub fn take_output(&mut self) -> Option<BookOutput> {
+        self.maybe_emit_delta()
+    }
+
+    fn emit(&mut self) -> Option<BookOutput> {
+        if self.deferred {
+            return None;
+        }
         self.maybe_emit_delta()
     }
 
@@ -413,6 +437,33 @@ mod tests {
             matches!(out, Some(BookOutput::Snapshot { .. })),
             "expected the held snapshot, got {out:?}"
         );
+    }
+
+    #[test]
+    fn a_deferred_book_publishes_many_lines_as_one_diff() {
+        let mut book = OrderBookState::new();
+        book.defer_output();
+        assert_eq!(book.apply_add(&entry(BookSide::Bid, 0, 100, 5)), None);
+        assert_eq!(book.apply_add(&entry(BookSide::Ask, 0, 105, 3)), None);
+        assert_eq!(book.apply_snapshot_end(), None);
+        assert_eq!(
+            book.take_output(),
+            Some(BookOutput::Snapshot {
+                bids: vec![lvl(100, 5)],
+                asks: vec![lvl(105, 3)],
+            })
+        );
+        assert_eq!(book.apply_add(&entry(BookSide::Bid, 0, 101, 1)), None);
+        assert_eq!(book.apply_update(&entry(BookSide::Bid, 0, 101, 4)), None);
+        assert_eq!(book.apply_add(&entry(BookSide::Ask, 0, 104, 2)), None);
+        assert_eq!(
+            book.take_output(),
+            Some(BookOutput::Delta {
+                bids: vec![lvl(101, 4)],
+                asks: vec![lvl(104, 2)],
+            })
+        );
+        assert_eq!(book.take_output(), None);
     }
 
     #[test]

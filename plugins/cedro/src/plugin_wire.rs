@@ -297,6 +297,9 @@ struct BridgeState {
     tape_snapshot_done: BTreeSet<String>,
     pending_tape_backfill: BTreeMap<String, Vec<PluginTradeWire>>,
     books: BTreeMap<String, OrderBookState>,
+    /// Books changed since the last flush, published together at `book_flush_at`.
+    dirty_books: BTreeSet<String>,
+    book_flush_at: Option<tokio::time::Instant>,
     book_seq: BTreeMap<String, u64>,
     quotes: BTreeMap<String, SymbolQuoteState>,
     published_symbol_modes: BTreeMap<String, DataMode>,
@@ -317,6 +320,8 @@ impl BridgeState {
             tape_snapshot_done: BTreeSet::new(),
             pending_tape_backfill: BTreeMap::new(),
             books: BTreeMap::new(),
+            dirty_books: BTreeSet::new(),
+            book_flush_at: None,
             book_seq: BTreeMap::new(),
             quotes: BTreeMap::new(),
             published_symbol_modes: BTreeMap::new(),
@@ -401,7 +406,17 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
     reconnect_sleep.tick().await;
 
     loop {
+        let book_flush_at = state.book_flush_at;
         tokio::select! {
+            () = async move {
+                match book_flush_at {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                flush_books(&mut state, &mut host_write).await?;
+            }
+
             host_res = host_lines.next_line() => {
                 match host_res {
                     Ok(Some(line)) => {
@@ -1009,28 +1024,12 @@ async fn handle_cedro_message(
 
         CedroMessage::BookAdd(entry) => {
             let symbol = entry.symbol.clone();
-            let output = state
-                .books
-                .entry(symbol.clone())
-                .or_default()
-                .apply_add(&entry);
-            if let Some(output) = output {
-                let seq = state.next_book_seq(&symbol);
-                emit_book_output(symbol.clone(), seq, output, host_write).await?;
-            }
+            defer_book(state, &symbol, |book| book.apply_add(&entry));
         }
 
         CedroMessage::BookUpdate(entry) => {
             let symbol = entry.symbol.clone();
-            let output = state
-                .books
-                .entry(symbol.clone())
-                .or_default()
-                .apply_update(&entry);
-            if let Some(output) = output {
-                let seq = state.next_book_seq(&symbol);
-                emit_book_output(symbol.clone(), seq, output, host_write).await?;
-            }
+            defer_book(state, &symbol, |book| book.apply_update(&entry));
         }
 
         CedroMessage::BookMove {
@@ -1038,39 +1037,15 @@ async fn handle_cedro_message(
             entry,
         } => {
             let symbol = entry.symbol.clone();
-            let output = state
-                .books
-                .entry(symbol.clone())
-                .or_default()
-                .apply_move(old_position, &entry);
-            if let Some(output) = output {
-                let seq = state.next_book_seq(&symbol);
-                emit_book_output(symbol.clone(), seq, output, host_write).await?;
-            }
+            defer_book(state, &symbol, |book| book.apply_move(old_position, &entry));
         }
 
         CedroMessage::BookDelete { symbol, kind } => {
-            let output = state
-                .books
-                .entry(symbol.clone())
-                .or_default()
-                .apply_delete(&kind);
-            if let Some(output) = output {
-                let seq = state.next_book_seq(&symbol);
-                emit_book_output(symbol.clone(), seq, output, host_write).await?;
-            }
+            defer_book(state, &symbol, |book| book.apply_delete(&kind));
         }
 
         CedroMessage::BookSnapshotEnd { symbol } => {
-            let output = state
-                .books
-                .entry(symbol.clone())
-                .or_default()
-                .apply_snapshot_end();
-            if let Some(output) = output {
-                let seq = state.next_book_seq(&symbol);
-                emit_book_output(symbol, seq, output, host_write).await?;
-            }
+            defer_book(state, &symbol, |book| book.apply_snapshot_end());
         }
 
         CedroMessage::Candle(raw) => {
@@ -1156,6 +1131,49 @@ async fn handle_cedro_message(
     }
 
     Ok(CedroLoopAction::Continue)
+}
+
+/// How long book changes gather before one diff a symbol goes to the host.
+/// Under a frame at 60 Hz; caps book messages near 60 a second whatever
+/// Cedro's line rate, so the host's depth pipeline never queues behind it.
+const BOOK_FLUSH_INTERVAL: Duration = Duration::from_millis(16);
+
+fn defer_book(
+    state: &mut BridgeState,
+    symbol: &str,
+    apply: impl FnOnce(&mut OrderBookState) -> Option<BookOutput>,
+) {
+    let book = match state.books.get_mut(symbol) {
+        Some(book) => book,
+        None => state.books.entry(symbol.to_string()).or_default(),
+    };
+    book.defer_output();
+    // Deferred: always `None`; the flush publishes the net change.
+    let _ = apply(book);
+    if !state.dirty_books.contains(symbol) {
+        state.dirty_books.insert(symbol.to_string());
+    }
+    if state.book_flush_at.is_none() {
+        state.book_flush_at = Some(tokio::time::Instant::now() + BOOK_FLUSH_INTERVAL);
+    }
+}
+
+async fn flush_books(
+    state: &mut BridgeState,
+    host_write: &mut tokio::net::tcp::OwnedWriteHalf,
+) -> Result<(), String> {
+    state.book_flush_at = None;
+    for symbol in std::mem::take(&mut state.dirty_books) {
+        let output = state
+            .books
+            .get_mut(&symbol)
+            .and_then(OrderBookState::take_output);
+        if let Some(output) = output {
+            let seq = state.next_book_seq(&symbol);
+            emit_book_output(symbol, seq, output, host_write).await?;
+        }
+    }
+    Ok(())
 }
 
 async fn emit_book_output(

@@ -288,7 +288,8 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
         }
     }
 
-    // 4. Subscribe book and verify snapshot + update delta + delete-to-zero delta.
+    // 4. Subscribe book. The snapshot, the `U` and the `D` arrive inside one
+    // flush window, so the host gets one image carrying the net book.
     write_host_json(
         &mut h_write,
         json!({"type": "subscribe_book", "symbol": "WINFUT", "depth": 20}),
@@ -298,24 +299,8 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
     let snap = read_host_json(&mut h_lines).await;
     assert_eq!(snap["type"], "book_snapshot");
     assert_eq!(snap["sequence"], 1);
-    assert_eq!(snap["bids"], json!([{"price": "131800", "quantity": "20"}]));
-    assert_eq!(snap["asks"], json!([{"price": "131805", "quantity": "15"}]));
-
-    let delta_u = read_host_json(&mut h_lines).await;
-    assert_eq!(delta_u["type"], "book_delta");
-    assert_eq!(delta_u["sequence"], 2);
-    assert_eq!(
-        delta_u["asks"],
-        json!([{"price": "131805", "quantity": "25"}])
-    );
-
-    let delta_d = read_host_json(&mut h_lines).await;
-    assert_eq!(delta_d["type"], "book_delta");
-    assert_eq!(delta_d["sequence"], 3);
-    assert_eq!(
-        delta_d["bids"],
-        json!([{"price": "131800", "quantity": "0"}])
-    );
+    assert_eq!(snap["bids"], json!([]));
+    assert_eq!(snap["asks"], json!([{"price": "131805", "quantity": "25"}]));
 
     // 5. Fetch historical candles (`GCH`) using canonical `interval_ms`/`span_ms`.
     write_host_json(
