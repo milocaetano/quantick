@@ -251,9 +251,23 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
     let mut saw_symbol_caps = false;
     let mut saw_backfill = false;
     let mut saw_live_trade = false;
-    while !(saw_merged_quote && saw_symbol_caps && saw_backfill && saw_live_trade) {
+    let mut saw_connected = false;
+    while !(saw_merged_quote && saw_symbol_caps && saw_backfill && saw_live_trade && saw_connected)
+    {
         let msg = read_host_json(&mut h_lines).await;
         match msg["type"].as_str().unwrap_or("") {
+            // The host holds the tab's link at "connecting" until a
+            // `connected` notice, and ignores arrivals until then: it lands
+            // once the backfill is out and before the first live print.
+            "notice" if msg["level"] == "connected" => {
+                assert_eq!(msg["symbol"], "WINFUT");
+                assert!(saw_backfill, "connected must follow the tape backfill");
+                assert!(
+                    !saw_live_trade,
+                    "connected must precede the first live trade"
+                );
+                saw_connected = true;
+            }
             "symbol_capabilities" => {
                 assert_eq!(msg["symbol"], "WINFUT");
                 assert_eq!(msg["data_mode"], "realtime");

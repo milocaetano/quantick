@@ -1002,9 +1002,25 @@ async fn handle_cedro_message(
             send_host_msg(
                 host_write,
                 &PluginToHostMsg::TapeBackfill {
-                    symbol,
+                    symbol: symbol.clone(),
                     trades,
                     complete: true,
+                },
+            )
+            .await?;
+            // The symbol's stream is live from here. The host keeps the tab's
+            // link at "connecting", ignores arrivals for the tape's age and
+            // pauses new entries until it hears `connected`. Per symbol, so a
+            // symbol subscribed later, or re-subscribed after a reconnect,
+            // gets its own.
+            send_host_msg(
+                host_write,
+                &PluginToHostMsg::Notice {
+                    level: PluginNoticeLevel::Connected,
+                    symbol: Some(symbol),
+                    headline: None,
+                    next_step: None,
+                    unlisted: None,
                 },
             )
             .await?;
