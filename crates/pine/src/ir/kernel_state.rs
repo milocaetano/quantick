@@ -1,9 +1,4 @@
 //! Stateful arithmetic operates directly on slices of the rollback arena.
-#![allow(
-    clippy::expect_used,
-    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
-)]
-
 use super::{Arena, Value};
 use quantick_indicators::ta::packed::{KernelKind, KernelLayout};
 use std::rc::Rc;
@@ -14,7 +9,7 @@ fn key(key: (u32, u32)) -> u64 {
     u64::from(key.0) << 32 | u64::from(key.1)
 }
 fn index(word: u64) -> usize {
-    usize::try_from(word).expect("kernel arena offset")
+    crate::invariant::narrow::<_, usize>(word)
 }
 
 impl Arena {

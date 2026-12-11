@@ -1,8 +1,3 @@
-#![allow(
-    clippy::expect_used,
-    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
-)]
-
 use super::view;
 // Ordered scalar records stored in the one authoritative arena.
 use super::{Element, Op};
@@ -11,7 +6,7 @@ const MAX_ELEMENTS: usize = 100_000;
 pub(crate) fn create(arena: &mut Arena, map: bool, values: Vec<Value>) -> Value {
     let record = super::storage::allocate(arena);
     arena.replace(record, values);
-    Value::Collection(map, u32::try_from(record).expect("bounded arena"))
+    Value::Collection(map, crate::invariant::narrow::<_, u32>(record))
 }
 pub(super) fn number(value: &Value) -> Result<usize, String> {
     match value {

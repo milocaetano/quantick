@@ -1,9 +1,4 @@
 //! Arena-owned drawing records. The public store is regenerated output only.
-#![allow(
-    clippy::expect_used,
-    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
-)]
-
 use super::{Arena, RunState, ScriptState, Value};
 use quantick_indicators::{
     BoxObj, LabelObj, LabelStyle, LineObj, MAX_OBJECTS_PER_KIND, ObjectId, ObjectStore, Rgba8,
@@ -18,8 +13,12 @@ pub(super) const NEXT_ID: usize = 22;
 const REVISION: usize = 23;
 
 fn index(word: u64) -> usize {
-    usize::try_from(word).expect("object offset")
+    crate::invariant::narrow::<_, usize>(word)
 }
+#[allow(
+    clippy::expect_used,
+    reason = "the type checker fixes the field as numeric before the record is written"
+)]
 fn num(value: &Value) -> f64 {
     value.as_num().expect("object numeric field")
 }
@@ -162,7 +161,7 @@ impl<T: Record> Drop for Edit<'_, T> {
 
 impl RunState<'_> {
     pub(super) fn new_object<T: Record>(&mut self, value: T) -> ObjectId {
-        let id = u32::try_from(self.arena.words[NEXT_ID]).expect("object id");
+        let id = crate::invariant::narrow::<_, u32>(self.arena.words[NEXT_ID]);
         self.arena.words[NEXT_ID] += 1;
         self.arena.words[REVISION] += 1;
         let (record, _) = self.arena.record(OBJECTS, T::KIND << 32 | u64::from(id), 5);
@@ -228,7 +227,7 @@ impl ScriptState {
         let mut record = index(self.arena.words[OBJECTS]);
         while record != 0 {
             let key = self.arena.words[record + 1];
-            let id = u32::try_from(key & u64::from(u32::MAX)).expect("object id");
+            let id = crate::invariant::narrow::<_, u32>(key & u64::from(u32::MAX));
             let value = self.arena.get(record + 2, 0);
             match key >> 32 {
                 0 => lines.push((id, LineObj::decode(value))),
@@ -245,7 +244,7 @@ impl ScriptState {
             lines,
             boxes,
             labels,
-            u32::try_from(self.arena.words[NEXT_ID]).expect("object counter"),
+            crate::invariant::narrow::<_, u32>(self.arena.words[NEXT_ID]),
             self.arena.words[REVISION],
         );
     }

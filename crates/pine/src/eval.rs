@@ -15,11 +15,6 @@
 //!
 //! `Value` stays ≤ 16 bytes (unit-tested): the per-bar path moves it by
 //! temporary value. Persistent values, including text and tuples, live in the word arena.
-#![allow(
-    clippy::expect_used,
-    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
-)]
-
 
 use std::rc::Rc;
 
@@ -369,6 +364,10 @@ impl<'a> Eval<'a> {
         }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let back = offset_value as usize;
+        #[allow(
+            clippy::expect_used,
+            reason = "resolve assigns a history series to every history node it accepts"
+        )]
         let series = self.script.history_series[id.index()].expect("history node has a series");
         let key = (series, self.path);
         Ok(self.state.arena.history(
@@ -417,7 +416,7 @@ impl<'a> Eval<'a> {
         // interned from (caller path, this call node).
         let call_key = (
             self.path,
-            u32::try_from(id.index()).expect("arena fits u32"),
+            crate::invariant::narrow::<_, u32>(id.index()),
         );
         let path = self.state.arena.path(call_key.0, call_key.1);
         let saved_base = self.frame_base;

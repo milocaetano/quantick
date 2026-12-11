@@ -1,9 +1,4 @@
 //! Pointer-free mutable words. Offsets remain valid when the backing allocation grows.
-#![allow(
-    clippy::expect_used,
-    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
-)]
-
 use super::{ObjKind, Value};
 use std::rc::Rc;
 
@@ -22,7 +17,7 @@ pub(crate) struct Arena {
 
 #[inline(always)]
 fn index(word: u64) -> usize {
-    usize::try_from(word).expect("arena offset fits address space")
+    crate::invariant::narrow::<_, usize>(word)
 }
 
 impl Default for Arena {
@@ -37,7 +32,7 @@ impl Arena {
     pub fn path(&mut self, parent: u32, node: u32) -> u32 {
         let key = u64::from(parent) << 32 | u64::from(node);
         let (record, _) = self.record(PATHS, key, 3);
-        u32::try_from(record).expect("path table fits u32")
+        crate::invariant::narrow::<_, u32>(record)
     }
 
     /// Keyed records link through offsets, including their index in snapshots.
@@ -314,22 +309,22 @@ fn scalar_words(value: &Value) -> (u64, u64) {
 #[inline(always)]
 fn scalar(tag: u64, payload: u64) -> Value {
     match tag {
-        15 => Value::UserObject(u32::try_from(payload).expect("object offset")),
+        15 => Value::UserObject(crate::invariant::narrow::<_, u32>(payload)),
         0 => Value::Na,
         1 => Value::Num(f64::from_bits(payload)),
         2 => Value::Bool(payload != 0),
-        3 => Value::Color(u32::try_from(payload).expect("color")),
+        3 => Value::Color(crate::invariant::narrow::<_, u32>(payload)),
         5..=7 => Value::Obj(
             match tag {
                 5 => ObjKind::Line,
                 6 => ObjKind::Box,
                 _ => ObjKind::Label,
             },
-            u32::try_from(payload).expect("object id"),
+            crate::invariant::narrow::<_, u32>(payload),
         ),
         13 | 14 => Value::Collection(
             tag == 14,
-            u32::try_from(payload).expect("collection offset"),
+            crate::invariant::narrow::<_, u32>(payload),
         ),
         8 => Value::NaBool,
         9 => Value::NaColor,
@@ -375,7 +370,12 @@ fn decode(words: &[u64], cursor: &mut usize) -> Value {
             }
             bytes.truncate(length);
             *cursor += count;
-            Value::Str(Rc::new(String::from_utf8(bytes).expect("stored UTF-8")))
+            #[allow(
+                clippy::expect_used,
+                reason = "the bytes were written from a `String` by this arena"
+            )]
+            let text = String::from_utf8(bytes).expect("stored UTF-8");
+            Value::Str(Rc::new(text))
         }
         12 => Value::Tuple(Rc::new(
             (0..index(payload)).map(|_| decode(words, cursor)).collect(),

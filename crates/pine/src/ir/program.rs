@@ -1,9 +1,4 @@
 //! Executable register instructions lowered once from the checked syntax arena.
-#![allow(
-    clippy::expect_used,
-    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
-)]
-
 use std::rc::Rc;
 
 use crate::{
@@ -71,17 +66,21 @@ pub(crate) struct Program {
 impl Program {
     pub fn lower(script: &CompiledScript) -> Self {
         let may_repeat = (0..script.ast.len()).any(|index| {
-            matches!(
-                script.ast.node(script.ast.id_at(index).expect("node")).kind,
-                NodeKind::For { .. } | NodeKind::While { .. }
-            )
+            script.ast.id_at(index).is_some_and(|id| {
+                matches!(
+                    script.ast.node(id).kind,
+                    NodeKind::For { .. } | NodeKind::While { .. }
+                )
+            })
         });
         let mut program = Self {
             may_repeat,
             ..Self::default()
         };
         for index in 0..script.ast.len() {
-            let id = script.ast.id_at(index).expect("existing arena slot");
+            let Some(id) = script.ast.id_at(index) else {
+                continue;
+            };
             program.entries.push(program.instructions.len());
             program.spans.push(script.ast.node(id).span);
             program.lower_node(script, id);
@@ -121,12 +120,14 @@ impl Program {
         program.kernel_reach = (0..script.types.coercions.len())
             .map(|context| {
                 (0..script.ast.len())
-                    .map(|index| {
-                        super::kernel_reach::contains_kernel(
-                            script,
-                            script.ast.id_at(index).expect("arena slot"),
-                            u32::try_from(context).expect("bounded type contexts"),
-                        )
+                    .filter_map(|index| {
+                        script.ast.id_at(index).map(|id| {
+                            super::kernel_reach::contains_kernel(
+                                script,
+                                id,
+                                crate::invariant::narrow::<_, u32>(context),
+                            )
+                        })
                     })
                     .collect()
             })
@@ -192,7 +193,7 @@ impl Program {
             super::kernel_reach::contains_kernel(
                 script,
                 node,
-                u32::try_from(context).expect("type context"),
+                crate::invariant::narrow::<_, u32>(context),
             )
         }) {
             code.push(Instruction::Advance(node));

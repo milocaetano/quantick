@@ -5,11 +5,6 @@
 //! No state, no ring, no call site — `super::Eval::builtin_call` falls
 //! through to here once the stateful kernels of [`super::kernels`] and the
 //! draw objects of [`super::objects`] have had their turn.
-#![allow(
-    clippy::expect_used,
-    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
-)]
-
 
 use quantick_indicators::fmath;
 
@@ -42,9 +37,15 @@ impl<'a> Eval<'a> {
                     });
                 }
                 return Ok(match builtin {
-                    Builtin::IntCast => Value::Num(v.as_num().expect("checked cast").trunc()),
+                    Builtin::IntCast => match v.as_num() {
+                        Some(n) => Value::Num(n.trunc()),
+                        None => return Err(self.type_err(id, "a number", &v)),
+                    },
                     Builtin::FloatCast => v,
-                    Builtin::BoolCast => Value::Bool(v.as_cond().expect("checked cast")),
+                    Builtin::BoolCast => match v.as_cond() {
+                        Some(b) => Value::Bool(b),
+                        None => return Err(self.type_err(id, "a condition", &v)),
+                    },
                     _ => v,
                 });
             }

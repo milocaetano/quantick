@@ -1,9 +1,4 @@
 //! Load-time inference, independent of runtime values and commit/preview state.
-#![allow(
-    clippy::expect_used,
-    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
-)]
-
 use super::model::{Base, Qualifier, Type, accepts, common};
 use std::collections::BTreeMap;
 
@@ -296,7 +291,7 @@ impl Checker<'_> {
                         self.error(id, "tuple arity does not match declaration");
                     }
                     for (offset, item) in items.iter().enumerate() {
-                        let offset = u32::try_from(offset).expect("bounded AST");
+                        let offset = crate::invariant::narrow::<_, u32>(offset);
                         let slot = match self.resolutions[id.index()] {
                             Resolution::Global(i) => Resolution::Global(i + offset),
                             Resolution::Local(i) => Resolution::Local(i + offset),
@@ -603,7 +598,7 @@ impl Checker<'_> {
             self.error(id, "no matching function overload");
             return Type::unknown();
         };
-        let index = u32::try_from(index).expect("bounded functions");
+        let index = crate::invariant::narrow::<_, u32>(index);
         self.resolutions[callee.index()] = Resolution::Function(index);
         let args: Vec<_> = order.iter().map(|i| args[*i].clone()).collect();
         let values = order.iter().map(|i| values[*i].clone()).collect();
@@ -659,7 +654,7 @@ impl Checker<'_> {
             .get(&key)
             .map(|(context, _, _)| *context)
             .unwrap_or_else(|| {
-                let context = u32::try_from(self.contexts.len()).expect("bounded call contexts");
+                let context = crate::invariant::narrow::<_, u32>(self.contexts.len());
                 self.contexts.push((Vec::new(), Vec::new()));
                 context
             });

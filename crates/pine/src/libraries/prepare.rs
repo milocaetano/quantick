@@ -1,9 +1,4 @@
 //! Normalize methods into existing user-function calls before name resolution.
-#![allow(
-    clippy::expect_used,
-    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
-)]
-
 use crate::{
     ast::{Arg, Ast, NodeKind},
     error::{ErrorCode, PineError},
@@ -96,7 +91,9 @@ pub(crate) fn prepare(ast: &mut Ast, two_state_bool: bool) -> Result<(), Vec<Pin
         }
     }
     for index in 0..ast.len() {
-        let id = ast.id_at(index).expect("AST node");
+        let Some(id) = ast.id_at(index) else {
+            continue;
+        };
         let NodeKind::Call { callee, mut args } = ast.node(id).kind.clone() else {
             continue;
         };

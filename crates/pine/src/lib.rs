@@ -17,6 +17,7 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+mod invariant;
 pub mod alert_titles;
 pub mod ast;
 pub mod builtins;

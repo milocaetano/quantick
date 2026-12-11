@@ -1,9 +1,4 @@
 //! User fields live entirely in the authoritative transactional word arena.
-#![allow(
-    clippy::expect_used,
-    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
-)]
-
 use super::{Eval, Value};
 use crate::{
     ast::{Arg, NodeId},
@@ -56,6 +51,10 @@ impl Eval<'_> {
         match op {
             ObjectOp::Get(field) => Ok(self.state.arena.get(offset, field as usize)),
             ObjectOp::Set(field) => {
+                #[allow(
+                    clippy::expect_used,
+                    reason = "the type checker guarantees a field assignment carries one value"
+                )]
                 let value = values.into_iter().next().expect("checked field assignment");
                 self.state.arena.set(offset, field as usize, value.clone());
                 Ok(value)
@@ -93,7 +92,7 @@ impl Eval<'_> {
             self.state.arena.set(offset, index, value.clone());
         }
         Ok(Value::UserObject(
-            u32::try_from(offset).expect("bounded arena"),
+            crate::invariant::narrow::<_, u32>(offset),
         ))
     }
 }

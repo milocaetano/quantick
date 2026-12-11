@@ -3,11 +3,6 @@
 //! Nodes live in one flat `Vec` addressed by [`NodeId`] — cache-friendly, no
 //! deep `Box` chains, and trivially shareable by later passes. Every node
 //! keeps its [`Span`]; every later diagnostic points through it.
-#![allow(
-    clippy::expect_used,
-    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
-)]
-
 
 use crate::error::Span;
 
@@ -288,7 +283,7 @@ impl Ast {
 
     /// Append a node, returning its id.
     pub fn push(&mut self, kind: NodeKind, span: Span) -> NodeId {
-        let id = NodeId(u32::try_from(self.nodes.len()).expect("scripts fit in u32 nodes"));
+        let id = NodeId(crate::invariant::narrow::<_, u32>(self.nodes.len()));
         self.nodes.push(Node { kind, span });
         id
     }
@@ -313,7 +308,7 @@ impl Ast {
     }
 
     pub(crate) fn id_at(&self, index: usize) -> Option<NodeId> {
-        (index < self.nodes.len()).then(|| NodeId(u32::try_from(index).expect("bounded AST")))
+        (index < self.nodes.len()).then(|| NodeId(crate::invariant::narrow::<_, u32>(index)))
     }
 
     pub(crate) fn annotate(&mut self, id: NodeId, words: Vec<Vec<String>>) {
