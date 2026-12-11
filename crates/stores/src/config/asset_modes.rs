@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 
-use super::{AppConfig, BubbleAsset, FeedConfig, declared};
+use super::{AppConfig, BubbleAsset, FeedConfig, ProviderKind, declared};
 
 /// What an asset gets only because the config switches it on: tick-chart
 /// spheres sized in its own quantity unit, under a saved-look key of its feed.
@@ -73,15 +73,27 @@ impl FeedConfig {
 impl AppConfig {
     /// `symbol`'s asset in a tab on `feed_id` when a mode is switched on for
     /// it: decided by the feed that offers the symbol (the tab's when it
-    /// does, else the first that does), so a recording keeps its market.
+    /// does, else the first that does). An unstyled plugin shares an offering
+    /// feed's mode for the same contract.
     pub(super) fn mode_asset(&self, feed_id: &str, symbol: &str) -> Option<BubbleAsset> {
         let tab_feed = self.feed(feed_id);
         let offers = |feed: &&FeedConfig| feed.symbols.iter().any(|offered| offered == symbol);
-        tab_feed
+        let feed = tab_feed
             .filter(offers)
             .or_else(|| self.feeds.iter().find(offers))
-            .or(tab_feed)?
-            .mode_asset(symbol)
+            .or(tab_feed)?;
+        feed.mode_asset(symbol).or_else(|| {
+            if feed.provider != ProviderKind::Plugin
+                || feed.declared_asset(symbol).is_some()
+                || feed.bubble_preset.is_some()
+            {
+                return None;
+            }
+            self.feeds
+                .iter()
+                .filter(|other| other.id != feed.id && other.symbols.iter().any(|s| s == symbol))
+                .find_map(|other| other.mode_asset(symbol))
+        })
     }
 
     /// Every saved-look key a mode moved: `(mode key, key without the mode)` for each

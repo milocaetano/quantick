@@ -347,13 +347,13 @@ impl BridgeState {
     }
 
     fn next_cedro_req_id(&mut self, host_request_id: u64) -> String {
-        let candidate = sanitize_request_id(&format!("r{host_request_id}"));
+        let candidate = sanitize_request_id(&format!("R{host_request_id}"));
         if !self.pending_candles.contains_key(&candidate) {
             return candidate;
         }
         let seq = self.next_req_seq;
         self.next_req_seq = self.next_req_seq.saturating_add(1);
-        sanitize_request_id(&format!("q{seq}"))
+        sanitize_request_id(&format!("Q{seq}"))
     }
 }
 

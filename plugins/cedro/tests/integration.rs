@@ -17,7 +17,7 @@ async fn cedro_handshake(
     reader: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
     writer: &mut tokio::net::tcp::OwnedWriteHalf,
 ) {
-    writer.write_all(b"Software Key:\r\n").await.unwrap();
+    writer.write_all(b"Connecting...\r\n").await.unwrap();
     writer.flush().await.unwrap();
     let mut key_line = String::new();
     reader.read_line(&mut key_line).await.unwrap();
@@ -154,12 +154,14 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
             } else if cmd.starts_with("GCH WINFUT N ") {
                 let parts: Vec<&str> = cmd.split_whitespace().collect();
                 let req_id = parts[3];
+                // The real server echoes the id upper-cased.
+                let echoed = req_id.to_ascii_uppercase();
                 assert!(req_id.len() <= 14);
                 assert_eq!(parts[4], "5");
                 let candle_line = format!(
-                    "H:WINFUT:{req_id}:131900:131800:131950:131780:131500:420:1500:197850000:202604150905:0\r\n"
+                    "H:WINFUT:{echoed}:131900:131800:131950:131780:131500:420:1500:197850000:202604150905:0\r\n"
                 );
-                let end_line = format!("H:WINFUT:{req_id}:E\r\n");
+                let end_line = format!("H:WINFUT:{echoed}:E\r\n");
                 write_half.write_all(candle_line.as_bytes()).await.unwrap();
                 write_half.write_all(end_line.as_bytes()).await.unwrap();
             } else if cmd == "QUIT" {

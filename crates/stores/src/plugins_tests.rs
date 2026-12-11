@@ -226,6 +226,25 @@ default_symbols = ["WINFUT", "WINZ26"]
         .collect();
     assert_eq!(cedro_symbols, vec!["WINFUT", "WINZ26"]);
 
+    let win = config.bubble_asset("cedro-crystal", "WINZ26");
+    assert_eq!(win.key, "WIN*");
+    assert_eq!(win.preset.as_deref(), Some("mini index regions"));
+    assert_eq!(
+        win.mode.as_ref().and_then(|mode| mode.look_key.as_deref()),
+        Some("WIN*")
+    );
+
+    let configured = config
+        .feeds
+        .iter_mut()
+        .find(|feed| feed.id == "cedro-crystal")
+        .expect("registered plugin feed");
+    configured.bubble_preset = Some("default".to_string());
+    let win = config.bubble_asset("cedro-crystal", "WINZ26");
+    assert_eq!(win.key, "WINZ26");
+    assert_eq!(win.preset.as_deref(), Some("default"));
+    assert!(win.mode.is_none());
+
     assert!(
         venues
             .iter()

@@ -704,6 +704,12 @@ mod tests {
     }
 
     #[test]
+    fn winz26_book_uses_aggregated_subscription() {
+        assert_eq!(cmd_subscribe_book("WINZ26"), "SAB WINZ26\r\n");
+        assert_eq!(cmd_unsubscribe_book("WINZ26"), "UAB WINZ26\r\n");
+    }
+
+    #[test]
     fn parses_gch_candles_and_enforces_request_id_limit() {
         let id = sanitize_request_id("very-long-request-identifier-123456");
         assert_eq!(id.len(), MAX_REQUEST_ID_LEN);
