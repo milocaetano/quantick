@@ -52,8 +52,7 @@ fn paint(
             egui::Color32::BLACK,
             rect.width(),
             false,
-            prices,
-            true,
+            (prices, true),
         );
     });
     let mut discs: Vec<_> = output

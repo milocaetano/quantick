@@ -111,8 +111,7 @@ fn an_accepted_tape_print_is_drawable_on_the_same_frame_with_the_worker_held() {
             egui::Color32::BLACK,
             rect.width(),
             false,
-            (90.0, 110.0),
-            true,
+            ((90.0, 110.0), true),
         );
     });
     assert!(

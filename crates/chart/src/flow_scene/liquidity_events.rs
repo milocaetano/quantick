@@ -16,17 +16,18 @@ use quantick_appearance::scene::{Quads, ScenePrim};
 use quantick_orderflow::LiquidityEvidence;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, finite_unit};
 use quantick_orderflow::projection::{EventBand, marker_band};
-use quantick_orderflow::{bubble_radius, side_offset_y};
 
+use super::bubbles::BubbleCut;
 use super::heatmap::{FlowFrame, corners, palette_of};
 use super::layer;
 use crate::flow_geometry::FlowRect;
 use crate::indicator_scene::SceneLayer;
 
 /// The reduction marks over the chart: the holes, then the tails, then the
-/// fronts, each one mesh.
+/// fronts, each one mesh. `cuts` are the painted bubbles that ate liquidity
+/// ([`super::bubbles::PaintedBubbles::cuts`]).
 #[must_use]
-pub fn liquidity_events(frame: FlowFrame<'_>) -> SceneLayer {
+pub fn liquidity_events(frame: FlowFrame<'_>, cuts: &[BubbleCut]) -> SceneLayer {
     let pass = EventPass::new(frame);
     let event_count = frame.projection.liquidity_events.len();
     let mut hole_mesh = Quads::default();
@@ -34,7 +35,7 @@ pub fn liquidity_events(frame: FlowFrame<'_>) -> SceneLayer {
     let mut fronts = Vec::with_capacity(event_count);
 
     pass.carve_event_holes(&mut hole_mesh, &mut fronts);
-    pass.carve_bubble_gaps(&mut hole_mesh);
+    pass.carve_bubble_gaps(&mut hole_mesh, cuts);
     let mut prims = vec![];
     add_mesh(&mut prims, hole_mesh);
 
@@ -167,41 +168,23 @@ impl<'a> EventPass<'a> {
 
     /// Carve a gap around each consumption bubble so a re-stacked wall does not
     /// slide through it: the eaten wall ends, the bubble marks the bite, and the
-    /// fresh wall only resumes to the bubble's right.
-    fn carve_bubble_gaps(&self, hole_mesh: &mut Quads) {
-        let layout = &self.frame.layout;
-        let bubbles = &self.style.bubbles;
-        let dots = self.frame.projection.volume_dots;
-        let shown = |mark: &&quantick_orderflow::AggressionPrimitive| {
-            quantick_orderflow::projection::draws_bubble(self.frame.style, mark)
-        };
-        for trade in self.frame.projection.aggressions.iter().filter(shown) {
-            if layout.in_lane(trade.x) && self.style.live_lane.depth_time_averaging {
-                continue;
-            }
-            if trade.matched_fraction <= 0.0 && trade.liquidity_event_ids.is_empty() {
-                continue;
-            }
-            let center = [layout.x(trade.x), layout.y_unclamped(trade.y)];
-            let pane = layout.pane(trade.x);
-            let inside = (pane.left..=pane.right).contains(&center[0])
-                && (pane.top..=pane.bottom).contains(&center[1]);
-            if !inside {
-                continue;
-            }
-            // Follow the bubble's own vertical nudge, so the carved gap stays
-            // centred on the bubble that will be drawn over it.
-            let nudge = side_offset_y(trade.side, bubbles.side_offset_for(dots), layout.inverted);
-            let center = [center[0], center[1] + nudge];
-            let r = bubble_radius(trade.size, bubbles.min_radius, bubbles.max_radius);
+    /// fresh wall only resumes to the bubble's right. Each gap is centred on
+    /// the bubble as painted, at its painted radius.
+    fn carve_bubble_gaps(&self, hole_mesh: &mut Quads, cuts: &[BubbleCut]) {
+        for &BubbleCut {
+            center: [x, y],
+            radius: r,
+            pane,
+        } in cuts
+        {
             // Carve from the bubble's midriff rightward: the eaten wall still
             // touches the bubble's left half (the bubble reads as biting into
             // it), while re-stacked liquidity cannot slide through to the right.
             let carve = FlowRect {
-                left: center[0] - r * 0.4,
-                top: center[1] - r - 2.0,
-                right: (center[0] + r + 4.0).min(pane.right),
-                bottom: center[1] + r + 2.0,
+                left: x - r * 0.4,
+                top: y - r - 2.0,
+                right: (x + r + 4.0).min(pane.right),
+                bottom: y + r + 2.0,
             };
             self.solid(hole_mesh, carve.intersect(pane), self.canvas);
         }

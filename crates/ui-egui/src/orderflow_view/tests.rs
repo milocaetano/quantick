@@ -452,7 +452,15 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
                 let painter = ctx.layer_painter(egui::LayerId::background());
                 let background = egui::Color32::BLACK;
                 view.draw_background(
-                    &painter, chart, &viewport, 1, frame, background, 300.0, false,
+                    &painter,
+                    chart,
+                    &viewport,
+                    1,
+                    frame,
+                    background,
+                    300.0,
+                    false,
+                    ((0.0, 1.0), false),
                 );
             });
             let painted = format!("{:?}", output.shapes).contains("Current book preview");

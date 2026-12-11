@@ -123,6 +123,9 @@ macro_rules! orderflow_pane {
             pub(crate) tape_end: quantick_orderflow::tape_view::TapeEnd,
             $vis past_dots: RefCell<quantick_orderflow::projection::PastTapeMemory>,
             pub(crate) past_heat: RefCell<quantick_orderflow::projection::PlacedPastHeat>,
+            /// This frame's bubbles as the depth pass placed them, kept for its
+            /// bubble pass, under the address of the frame they were placed for.
+            pub(crate) placed: RefCell<Option<(usize, quantick_chart::flow_scene::bubbles::PaintedBubbles)>>,
             /// The lane divider's drag in progress, from press to release.
             pub(crate) lane_drag: Option<quantick_orderflow::LaneDividerDrag>,
             /// The live strip's width left of the divider, as the pane's last
@@ -165,6 +168,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tape_end: Default::default(),
             past_dots: Default::default(),
             past_heat: Default::default(),
+            placed: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
         }
