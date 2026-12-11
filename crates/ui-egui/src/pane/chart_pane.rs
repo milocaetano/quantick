@@ -292,6 +292,7 @@ impl ChartPane {
     /// among the panes on screen.
     fn new(id: u64, spec: impl Into<BarConfiguration>, orderflow: Option<OrderflowView>) -> Self {
         let lit = orderflow.as_ref().map(|of| of.settings_panel.lights_on());
+        let price_view = PriceView::for_pane(orderflow.is_some());
         let drawings = Drawings::on_canvas(quantick_appearance::ChartSurface::pane(lit).into());
         let worker = crate::indicator_worker::spawn();
         Self {
@@ -303,7 +304,7 @@ impl ChartPane {
             presentation: Default::default(),
             frame: PaneFrame::default(),
             price_axis_levels: Vec::new(),
-            price_view: PriceView::new(),
+            price_view,
             price_band_label: std::sync::Arc::from(bands::PRICE_BAND_LABEL),
             hover_pos: None,
             paper_hud_anchor: None,
