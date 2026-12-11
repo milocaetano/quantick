@@ -1177,7 +1177,11 @@ fn inferred_tick(state: &BridgeState, symbol: &str) -> Option<Decimal> {
     if stated.is_some() {
         return None;
     }
-    book.price_grid()
+    let grid = book.price_grid();
+    if grid.is_none() {
+        warn!(symbol = %symbol, "no tick size: Cedro stated none and the book is too thin to read one");
+    }
+    grid
 }
 
 async fn flush_books(
@@ -1208,6 +1212,13 @@ async fn flush_books(
             .get_mut(&symbol)
             .and_then(OrderBookState::take_output);
         if let Some(output) = output {
+            if matches!(output, BookOutput::Snapshot { .. }) {
+                let stated = state
+                    .quotes
+                    .get(&symbol)
+                    .and_then(|quote| quote.to_reference(state.global_data_mode).tick_size);
+                info!(symbol = %symbol, stated_tick = ?stated, "publishing book image");
+            }
             let seq = state.next_book_seq(&symbol);
             emit_book_output(symbol, seq, output, host_write).await?;
         }

@@ -110,8 +110,11 @@ impl SymbolQuoteState {
             last: decimal_field(&self.fields, 2),
             // 110 is TickSize; 112, the minimum price increment, stands in
             // where a feed leaves 110 empty.
+            // A zero tick (Cedro sends one for WIN) states nothing.
             tick_size: decimal_field(&self.fields, 110)
-                .or_else(|| decimal_field(&self.fields, 112)),
+                .filter(|tick| *tick > Decimal::ZERO)
+                .or_else(|| decimal_field(&self.fields, 112))
+                .filter(|tick| *tick > Decimal::ZERO),
             session_date,
             data_mode,
         }
