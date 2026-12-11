@@ -197,19 +197,17 @@ impl OrderStrategy {
     /// The new row takes what is left of 100%, and when nothing is left it halves the
     /// last row, so a strategy never turns invalid the instant a row appears.
     ///
-    /// # Panics
-    ///
-    /// When the shares already reach 100% and there is no row to halve,
-    /// which a strategy with shares has not got.
+    /// With no row to halve and nothing left of 100% (not reachable from a
+    /// strategy with shares), nothing is added.
     pub fn push_row(&mut self) {
         let assigned: Decimal = self.rows.iter().map(|row| row.share_percent).sum();
         let share = if assigned < Decimal::ONE_HUNDRED {
             Decimal::ONE_HUNDRED - assigned
         } else {
-            let last = self
-                .rows
-                .last_mut()
-                .expect("a strategy always has a row to split");
+            // Shares of 100% or more imply a row exists; with none, nothing is added.
+            let Some(last) = self.rows.last_mut() else {
+                return;
+            };
             let half = (last.share_percent / Decimal::TWO).round_dp(2);
             last.share_percent -= half;
             half

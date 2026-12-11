@@ -225,6 +225,7 @@ pub struct StrategyDetail<D> {
 const NO_SUCH: &str = "no armed strategy on this tab has that id; read strategy.desk.list again";
 const STILL_WATCHING: &str = "the strategy is still watching; arm reaches only an ended one";
 const ENDED: &str = "the strategy has ended; arm it again before pausing or resuming it";
+const NOT_ARMED: &str = "the duplicated strategy did not arm; read strategy.desk.list again";
 const NO_SCRIPT: &str = "a strategy on a drawing has no script to save";
 const DRAWN_ACTION: &str =
     "a strategy on a drawing takes its action from its preset; edit the preset instead";
@@ -259,6 +260,20 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         }
     }
 
+    /// The pane of a located instance.
+    #[allow(
+        clippy::expect_used,
+        reason = "`locate` just found the instance in this pane, and nothing removes panes in between"
+    )]
+    fn located_pane(&self, pane_id: u64) -> &PaneStrategies<D> {
+        self.pane(pane_id)
+            .expect("a located instance's pane exists")
+    }
+
+    #[allow(
+        clippy::expect_used,
+        reason = "`locate` just found the instance in this pane, and nothing removes panes in between"
+    )]
     fn pane_at(&mut self, pane_id: u64) -> &mut PaneStrategies<D> {
         self.existing_mut(pane_id)
             .expect("a located instance's pane exists")
@@ -287,6 +302,10 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         rows
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "armed instances are numbered by the desk when armed; a row is only built for a located one"
+    )]
     fn row(
         &self,
         tab_id: u64,
@@ -295,7 +314,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     ) -> DeskRow<D> {
         match *located {
             Located::Drawn { pane_id, index } => {
-                let instances = &self.pane(pane_id).expect("located").anchors.instances;
+                let instances = &self.located_pane(pane_id).anchors.instances;
                 let instance = &instances[index];
                 let state = if !instance.watching() {
                     DeskState::Ended {
@@ -325,7 +344,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 }
             }
             Located::Script { pane_id, index } => {
-                let script = &self.pane(pane_id).expect("located").scripts[index];
+                let script = &self.located_pane(pane_id).scripts[index];
                 let paused = self.desk.script_paused(script.id);
                 let state = match script.state() {
                     ScriptState::Disarmed { reason } => DeskState::Ended { reason },
@@ -438,11 +457,11 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         };
         match self.locate(*id) {
             Some(Located::Drawn { pane_id, index }) => {
-                let instances = &self.pane(pane_id).expect("located").anchors.instances;
+                let instances = &self.located_pane(pane_id).anchors.instances;
                 !instances[index].alarm_only()
             }
             Some(Located::Script { pane_id, index }) => {
-                self.pane(pane_id).expect("located").scripts[index].places_orders()
+                self.located_pane(pane_id).scripts[index].places_orders()
             }
             None => false,
         }
@@ -452,7 +471,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     fn set_paused(&mut self, id: InstanceRef<D>, paused: bool) -> Result<usize, String> {
         match self.locate(id).ok_or(NO_SUCH)? {
             Located::Script { pane_id, index } => {
-                let script = &self.pane(pane_id).expect("located").scripts[index];
+                let script = &self.located_pane(pane_id).scripts[index];
                 if !script.watching() {
                     return Err(ENDED.to_owned());
                 }
@@ -515,7 +534,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     fn remove(&mut self, id: InstanceRef<D>) -> Result<(), String> {
         match self.locate(id).ok_or(NO_SUCH)? {
             Located::Script { pane_id, index } => {
-                let script = self.pane(pane_id).expect("located").scripts[index].id;
+                let script = self.located_pane(pane_id).scripts[index].id;
                 self.disarm_script(script);
             }
             Located::Drawn { pane_id, index } => {
@@ -534,11 +553,11 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     ) -> Result<(), String> {
         let (pane_id, drawing) = match *located {
             Located::Script { pane_id, index } => {
-                let pane = self.pane(pane_id).expect("located");
+                let pane = self.located_pane(pane_id);
                 (pane_id, pane.scripts[index].placement.drawing())
             }
             Located::Drawn { pane_id, index } => {
-                let pane = self.pane(pane_id).expect("located");
+                let pane = self.located_pane(pane_id);
                 (pane_id, Some(pane.anchors.instances[index].drawing))
             }
         };
@@ -553,14 +572,14 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     ) -> Result<(), String> {
         let located = self.locate(id).ok_or(NO_SUCH)?;
         if let Located::Script { pane_id, index } = located
-            && self.pane(pane_id).expect("located").scripts[index].watching()
+            && self.located_pane(pane_id).scripts[index].watching()
         {
             return Err(STILL_WATCHING.to_owned());
         }
         self.check_region(&located, check)?;
         match located {
             Located::Script { pane_id, index } => {
-                let held = &self.pane(pane_id).expect("located").scripts[index];
+                let held = &self.located_pane(pane_id).scripts[index];
                 let (script, side, placement) = (held.id, held.side(), held.placement);
                 let action = held.action();
                 let source = self.desk.scripts.get(&script).ok_or(NO_SUCH)?;
@@ -590,7 +609,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         self.check_region(&located, check)?;
         match located {
             Located::Script { pane_id, index } => {
-                let held = &self.pane(pane_id).expect("located").scripts[index];
+                let held = &self.located_pane(pane_id).scripts[index];
                 let (side, placement, action) = (held.side(), held.placement, held.action());
                 let source = self.desk.scripts.get(&held.id).ok_or(NO_SUCH)?.clone();
                 let copy = self.next_script_id;
@@ -609,9 +628,9 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                     (held.drawing, held.spec.clone(), held.preset.clone());
                 let warm = |depth| bars_of(warmup(pane_id, depth));
                 pane.arm(drawing, &spec, preset, || Ok(()), warm)?;
-                let copy = pane.anchors.instances.last_mut().expect("just armed");
+                let copy = pane.anchors.instances.last_mut().ok_or(NOT_ARMED)?;
                 pause_drawn(copy, true);
-                Ok(drawn_ref(pane_id, copy).expect("armed instances are numbered"))
+                drawn_ref(pane_id, copy).ok_or_else(|| NOT_ARMED.to_string())
             }
         }
     }

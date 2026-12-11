@@ -170,6 +170,10 @@ impl<'a, P: StackPane> PaneStack<'a, P> {
     pub fn trades_spec(self, index: PaneIndex) -> BarConfiguration {
         self.pane_at(index).map_or_else(
             || {
+                #[allow(
+                    clippy::expect_used,
+                    reason = "`trades` is a built-in bar kind, registered at startup"
+                )]
                 BUILTIN_BARS
                     .find(BarKind::Trades.as_ref())
                     .expect("registered trades")
@@ -347,6 +351,10 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
     /// The core of the pane at `owner`, which the caller checked is there.
     fn owner_core(&mut self, owner: PaneIndex) -> &mut PaneCore<P::Threads, P::Flow> {
         let pane = self.reborrow().pane_at_mut(owner);
+        #[allow(
+            clippy::expect_used,
+            reason = "the caller checked the owner is on this stack"
+        )]
         pane.expect("owner checked above").core_mut()
     }
 
