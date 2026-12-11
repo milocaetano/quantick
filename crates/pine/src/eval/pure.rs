@@ -5,6 +5,11 @@
 //! No state, no ring, no call site — `super::Eval::builtin_call` falls
 //! through to here once the stateful kernels of [`super::kernels`] and the
 //! draw objects of [`super::objects`] have had their turn.
+#![allow(
+    clippy::expect_used,
+    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
+)]
+
 
 use quantick_indicators::fmath;
 

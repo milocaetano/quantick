@@ -15,6 +15,11 @@
 //!
 //! `Value` stays ≤ 16 bytes (unit-tested): the per-bar path moves it by
 //! temporary value. Persistent values, including text and tuples, live in the word arena.
+#![allow(
+    clippy::expect_used,
+    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
+)]
+
 
 use std::rc::Rc;
 

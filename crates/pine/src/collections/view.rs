@@ -1,4 +1,9 @@
 //! Collection views keep a parent handle and range in the authoritative image.
+#![allow(
+    clippy::expect_used,
+    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
+)]
+
 use crate::{eval::arena::Arena, types::Value};
 pub(super) fn parent(arena: &Arena, record: usize) -> usize {
     arena.words[record + 3] as usize

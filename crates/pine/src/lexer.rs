@@ -283,17 +283,17 @@ impl<'a> Lexer<'a> {
     }
 
     fn apply_indentation(&mut self, column: usize, span: Span) {
-        let current = *self.indents.last().expect("indent stack is never empty");
+        let current = self.indents.last().copied().unwrap_or(0);
         if column > current {
             self.indents.push(column);
             self.push(Tok::Indent, span);
             return;
         }
-        while column < *self.indents.last().expect("indent stack is never empty") {
+        while column < self.indents.last().copied().unwrap_or(0) {
             self.indents.pop();
             self.push(Tok::Dedent, span);
         }
-        if column != *self.indents.last().expect("indent stack is never empty") {
+        if column != self.indents.last().copied().unwrap_or(0) {
             self.errors.push(PineError::new(
                 ErrorCode::PineIndent,
                 span,
@@ -449,10 +449,15 @@ impl<'a> Lexer<'a> {
                         // slicing: `&str` indexing inside a character panics,
                         // and the one function whose job is to turn bad input
                         // into an honest error must never do that.
-                        let ch = self.source[start..]
-                            .chars()
-                            .next()
-                            .expect("start is a char boundary and in bounds");
+                        let Some(ch) = self.source[start..].chars().next() else {
+                            self.pos = self.source.len();
+                            self.errors.push(PineError::new(
+                                ErrorCode::PineLex,
+                                Span::new(start, self.pos),
+                                "unexpected end of input",
+                            ));
+                            return;
+                        };
                         self.pos = start + ch.len_utf8();
                         self.errors.push(PineError::new(
                             ErrorCode::PineLex,
@@ -569,10 +574,9 @@ impl<'a> Lexer<'a> {
                 }
                 Some(_) => {
                     // Multi-byte UTF-8 advances by the full scalar.
-                    let ch = self.source[self.pos..]
-                        .chars()
-                        .next()
-                        .expect("in-bounds char");
+                    let Some(ch) = self.source[self.pos..].chars().next() else {
+                        break;
+                    };
                     value.push(ch);
                     self.pos += ch.len_utf8();
                 }

@@ -15,6 +15,8 @@
 //! indicator runtime, no UI, no clock, no I/O — the app owns files and
 //! folders; this crate only ever sees source text.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
 pub mod alert_titles;
 pub mod ast;
 pub mod builtins;

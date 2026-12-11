@@ -1,4 +1,9 @@
 //! User fields live entirely in the authoritative transactional word arena.
+#![allow(
+    clippy::expect_used,
+    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
+)]
+
 use super::{Eval, Value};
 use crate::{
     ast::{Arg, NodeId},

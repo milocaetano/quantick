@@ -6,6 +6,11 @@
 //! carries a [`Scope`] for lexical shadowing and a [`WalkCtx`] for the
 //! position facts a rejection needs — inside a loop, inside a function,
 //! still top level.
+#![allow(
+    clippy::expect_used,
+    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
+)]
+
 
 use quantick_indicators::{InputSpec, Rgba8, SourceId};
 

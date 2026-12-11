@@ -1,4 +1,9 @@
 //! Arena-owned drawing records. The public store is regenerated output only.
+#![allow(
+    clippy::expect_used,
+    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
+)]
+
 use super::{Arena, RunState, ScriptState, Value};
 use quantick_indicators::{
     BoxObj, LabelObj, LabelStyle, LineObj, MAX_OBJECTS_PER_KIND, ObjectId, ObjectStore, Rgba8,

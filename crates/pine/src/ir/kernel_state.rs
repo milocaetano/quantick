@@ -1,4 +1,9 @@
 //! Stateful arithmetic operates directly on slices of the rollback arena.
+#![allow(
+    clippy::expect_used,
+    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
+)]
+
 use super::{Arena, Value};
 use quantick_indicators::ta::packed::{KernelKind, KernelLayout};
 use std::rc::Rc;

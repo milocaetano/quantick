@@ -1,4 +1,9 @@
 //! Register machine. Syntax is inspected only by the compiler.
+#![allow(
+    clippy::expect_used,
+    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
+)]
+
 use super::{Eval, FLAGS, GLOBALS, LOCALS, REGISTERS, Value, values_equal};
 use crate::{
     ast::{BinOp, NodeId, UnOp, VarMode},

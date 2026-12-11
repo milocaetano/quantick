@@ -1,4 +1,9 @@
 //! Pointer-free mutable words. Offsets remain valid when the backing allocation grows.
+#![allow(
+    clippy::expect_used,
+    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
+)]
+
 use super::{ObjKind, Value};
 use std::rc::Rc;
 

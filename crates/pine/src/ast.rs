@@ -3,6 +3,11 @@
 //! Nodes live in one flat `Vec` addressed by [`NodeId`] — cache-friendly, no
 //! deep `Box` chains, and trivially shareable by later passes. Every node
 //! keeps its [`Span`]; every later diagnostic points through it.
+#![allow(
+    clippy::expect_used,
+    reason = "invariants established earlier in the pipeline: bounded arena offsets and u32 indices, AST nodes and call arguments already type-checked; a failure is a compiler bug, not script input"
+)]
+
 
 use crate::error::Span;
 
