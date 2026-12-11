@@ -415,9 +415,9 @@ pub fn heat_fill_parts(
 }
 
 /// Number of discrete magnitude bands the heatmap collapses intensity into:
-/// enough to separate quiet / medium / heavy, few enough that jitter does not
-/// fragment a band.
-const HEAT_LEVELS: f32 = 8.0;
+/// sixteen, so about a dozen sizes of a real book read apart on screen, few
+/// enough that per-update jitter does not fragment a band.
+const HEAT_LEVELS: f32 = 16.0;
 
 /// Snap an intensity onto one of the `HEAT_LEVELS` bands, clamped to `[0, 1]`.
 pub fn quantize_heat(intensity: f32) -> f32 {
