@@ -1178,8 +1178,9 @@ pub fn read_config_source(
     } else {
         return Ok((EMBEDDED_DEFAULT.to_owned(), ConfigSource::Embedded));
     };
-    let (ConfigSource::EnvPath(path) | ConfigSource::WorkingDir(path)) = &source else {
-        return Ok((EMBEDDED_DEFAULT.to_owned(), ConfigSource::Embedded));
+    let path = match &source {
+        ConfigSource::EnvPath(path) | ConfigSource::WorkingDir(path) => path,
+        ConfigSource::Embedded => return Ok((EMBEDDED_DEFAULT.to_owned(), source)),
     };
     let text = std::fs::read_to_string(path).map_err(|error| ConfigError::Read {
         path: path.clone(),
