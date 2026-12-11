@@ -5,6 +5,7 @@
 //! names the behaviour it reaches, so a row without a named command cannot be
 //! written and a menu cannot quietly become mouse-only.
 
+use crate::ids::Invariant as _;
 use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
 
 /// One command row of the window menu.
@@ -375,7 +376,7 @@ pub const fn submenu(id: SubmenuId) -> (&'static str, &'static [Item]) {
 pub fn row_of(id: RowId) -> &'static Row {
     ROWS.iter()
         .find(|row| row.id == id)
-        .expect("every row id has a row")
+        .invariant("every row id has a row")
 }
 
 /// A page of the help window.

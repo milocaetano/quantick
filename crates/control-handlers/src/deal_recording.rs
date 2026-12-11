@@ -11,6 +11,7 @@
 //! Rate class: a human or an agent asking about, or flipping, the recorder.
 //! Never per trade.
 
+use crate::ids::Invariant as _;
 use crate::call::parse;
 use crate::wire::deal_recording::{
     DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
@@ -172,7 +173,7 @@ pub fn recording_error(error: DealRefusal) -> ControlError {
     let retryable = matches!(error, DealRefusal::Recorder(DealRecordingError::Storage(_)));
     ControlError::new(
         ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)
-            .expect("the control error code is registered"),
+            .invariant("the control error code is registered"),
         error.to_string(),
         retryable,
     )

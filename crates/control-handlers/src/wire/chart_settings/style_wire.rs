@@ -1,4 +1,5 @@
 //! Decimal geometry uses the control plane's canonical string representation.
+use crate::ids::Invariant as _;
 use quantick_control::wire::CanonicalDecimal;
 use quantick_stores::chart_style::StyleFile;
 use serde_json::Value;
@@ -23,18 +24,18 @@ const GEOMETRY: &[(&str, &[&str])] = &[
 ];
 
 pub fn encode(style: &StyleFile) -> Value {
-    let mut value = serde_json::to_value(style).expect("finite chart style");
+    let mut value = serde_json::to_value(style).invariant("finite chart style");
     for (section, fields) in GEOMETRY {
         for field in *fields {
-            let number = value[section][field].as_f64().expect("style geometry") as f32;
+            let number = value[section][field].as_f64().invariant("style geometry") as f32;
             let text = if number == 0.0 {
                 "0".into()
             } else {
                 number.to_string()
             };
             value[section][field] =
-                serde_json::to_value(CanonicalDecimal::new(text).expect("bounded style decimal"))
-                    .expect("decimal serialization");
+                serde_json::to_value(CanonicalDecimal::new(text).invariant("bounded style decimal"))
+                    .invariant("decimal serialization");
         }
     }
     value

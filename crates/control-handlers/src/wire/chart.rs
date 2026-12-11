@@ -1,5 +1,6 @@
 //! Chart summary and append-only paginated bar-window projections.
 
+use crate::ids::Invariant as _;
 use quantick_control_host::wire::{
     BarSpecDto, DecimalRange, PaneSideDto, canonical_decimal, wire_usize,
 };
@@ -401,7 +402,7 @@ impl<'a> ChartWindowSelection<'a> {
         visible_slots: Option<(usize, usize)>,
     ) -> Result<Self, ControlError> {
         query.validate_page_size()?;
-        let scope_id = SnapshotScopeId::new(WINDOW_SCOPE_ID).expect("static scope ID is valid");
+        let scope_id = crate::ids::static_id(SnapshotScopeId::new(WINDOW_SCOPE_ID));
         let (position, high_water) = if let Some(cursor) = cursor {
             let high_water = cursor.high_water_position.ok_or_else(|| {
                 ControlError::invalid_request("append-only chart cursor has no high-water position")
@@ -433,7 +434,7 @@ impl<'a> ChartWindowSelection<'a> {
                             quantick_control::id::ErrorCode::new(
                                 quantick_control::error::codes::CAPABILITY_UNAVAILABLE,
                             )
-                            .expect("static error code is valid"),
+                            .invariant("static error code is valid"),
                             "visible chart range is unavailable before the pane has painted",
                             true,
                         );

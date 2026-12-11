@@ -1,5 +1,6 @@
 //! Market-tab presentation and native-window inspection, validated here and
 //! carried out through one host port. Runtime ownership stays in workspace.
+use crate::ids::Invariant as _;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::wire::native_window::{WindowInput, WindowState};
@@ -88,8 +89,8 @@ pub fn register_scope<H: NativeWindowHost + ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), quantick_control_host::projection::ProjectionRegistryError> {
     registry.register_scope(
-        quantick_control::id::SnapshotScopeId::new(WINDOWS_SCOPE_ID).expect("static window scope"),
-        quantick_control::id::ModuleId::new(crate::wire::workspace::MODULE_ID).expect("static workspace module"),
+        quantick_control::id::SnapshotScopeId::new(WINDOWS_SCOPE_ID).invariant("static window scope"),
+        quantick_control::id::ModuleId::new(crate::wire::workspace::MODULE_ID).invariant("static workspace module"),
         1, "Market windows",
         "Bounded windows, stable IDs, ordered tabs, independent selections, staged gesture state and observed native geometry. Join tab IDs with workspace.summary, chart.summary, health.summary and session.replay for runtime and processing continuity. Observations are independent of accepted requests.",
         &["observe", "observe.workspace"], project,

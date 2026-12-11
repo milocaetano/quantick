@@ -34,7 +34,7 @@ const UNAVAILABLE_NEXT_STEP: &str = "Read strategy.describe.read for conversatio
 pub const MAX_TEXT_BYTES: usize = 4096;
 
 pub fn unavailable_error() -> ControlError {
-    let code = ErrorCode::new(codes::CAPABILITY_UNAVAILABLE).expect("static error code");
+    let code = crate::ids::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE));
     let mut error = ControlError::new(code, "Strategy description is unavailable", false);
     error.context.details = Some(json!({"reason_code": UNAVAILABLE_REASON}));
     error.context.next_steps.push(UNAVAILABLE_NEXT_STEP.into());
@@ -232,7 +232,7 @@ const STEP: auth::Posture = auth::Posture {
 fn unavailable(desc: &mut CapabilityDescriptor) {
     desc.availability.status = AvailabilityStatus::Unavailable;
     desc.availability.reason_code =
-        Some(AvailabilityReasonId::new(UNAVAILABLE_REASON).expect("static"));
+        Some(crate::ids::static_id(AvailabilityReasonId::new(UNAVAILABLE_REASON)));
     desc.availability.next_step = Some(UNAVAILABLE_NEXT_STEP.into());
 }
 

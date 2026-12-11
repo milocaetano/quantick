@@ -1,5 +1,6 @@
 //! Wire-to-canvas adapter for the addressed vertical splitter operation.
 
+use crate::ids::Invariant as _;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec};
 use crate::wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES;
@@ -52,7 +53,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for ResizePairInput {
             upper_pane_id: input.upper_pane_id,
             lower_pane_id: input.lower_pane_id,
             fraction: canonical_f32(fraction, SPLIT_FRACTION_DECIMAL_PLACES)
-                .expect("a clamped canvas fraction is a finite canonical decimal"),
+                .invariant("a clamped canvas fraction is a finite canonical decimal"),
             changed,
         })
     }

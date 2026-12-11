@@ -293,7 +293,7 @@ fn preset_error(error: PresetError) -> ControlError {
     match error {
         PresetError::Refused(reason) => ControlError::invalid_request(reason),
         PresetError::NotWritten(_) => {
-            let code = ErrorCode::new(codes::CAPABILITY_UNAVAILABLE).expect("static error code");
+            let code = crate::ids::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE));
             let mut refused = ControlError::new(code, error.message(), true);
             refused.context.details = Some(json!({ "reason": "presets_not_written" }));
             refused

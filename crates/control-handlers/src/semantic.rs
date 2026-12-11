@@ -82,8 +82,8 @@ impl SemanticJournal for EventJournal {
     fn record_observed(&mut self, module: &str, kind: &str, payload: Value, now: i64) {
         self.record(
             NewEvent {
-                module_id: ModuleId::new(module).expect("static module ID is valid"),
-                kind: EventKind::new(kind).expect("static event kind is valid"),
+                module_id: crate::ids::static_id(ModuleId::new(module)),
+                kind: crate::ids::static_id(EventKind::new(kind)),
                 actor: None,
                 payload,
             },

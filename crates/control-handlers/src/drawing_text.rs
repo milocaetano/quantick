@@ -1,4 +1,5 @@
 //! Validated note editing and style-only repetition through the drawing store.
+use crate::ids::Invariant as _;
 use crate::JournalAccess;
 use crate::annotate::{AnnotateHost, AnnotateOwner, AnnotatedPane, annotation_author};
 use crate::call::{journal_answer, parse};
@@ -176,7 +177,7 @@ pub fn repeat(
         return Err(crate::invalid(reason));
     }
     let placement = Placement {
-        tool: DrawingTool::by_id("text").expect("registered text"),
+        tool: DrawingTool::by_id("text").invariant("registered text"),
         points: vec![point],
         band,
         opening: quantick_drawings::repeat_opening(drawing),
