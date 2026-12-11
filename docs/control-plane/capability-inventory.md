@@ -178,6 +178,7 @@ capability that cannot change application state.
 | `orderflow.bubbles.save_changes.set` | 1 | `orderflow` | no | `cockpit`, `cockpit.layout` |
 | `orderflow.bubbles.size.set` | 1 | `orderflow` | no | `cockpit`, `cockpit.layout` |
 | `orderflow.bubbles.tick.set` | 1 | `orderflow` | no | `cockpit`, `cockpit.layout` |
+| `orderflow.heatmap.look.set` | 1 | `orderflow` | no | `cockpit`, `cockpit.layout` |
 | `orderflow.settings.close` | 1 | `orderflow` | no | `cockpit`, `cockpit.layout` |
 | `orderflow.settings.lights.set` | 1 | `orderflow` | no | `cockpit`, `cockpit.layout` |
 | `orderflow.settings.open` | 1 | `orderflow` | no | `cockpit`, `cockpit.layout` |

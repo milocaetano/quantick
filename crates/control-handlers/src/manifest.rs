@@ -51,6 +51,7 @@ macro_rules! control_families {
             feed_status { wire: none, handlers: [pub feed_status], actions: [] }
             flow_door { wire: none, handlers: [pub flow_door], actions: [] }
             health { wire: [], handlers: [pub health], actions: [] }
+            heatmap_look_set { wire: [readbacks], handlers: [pub heatmap_look_set], actions: [register] }
             history { wire: [readbacks], handlers: [pub history], actions: [register] }
             home_tab { wire: [readbacks], handlers: [pub home_tab], actions: [register] }
             indicator_guide { wire: [readbacks], handlers: [pub indicator_guide], actions: [register] }

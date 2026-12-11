@@ -1,0 +1,54 @@
+{
+  "$defs": {
+    "CanonicalDecimal": {
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+      "type": "string"
+    },
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "gamma": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CanonicalDecimal"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The colour curve's exponent, 0.1 through 5: below 1 lifts quiet\nliquidity up the ramp, above 1 sinks it; left out, kept.",
+      "x-unit": "ratio"
+    },
+    "opacity": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CanonicalDecimal"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The heat's maximum opacity, 0 through 1; left out, kept.",
+      "x-unit": "ratio"
+    },
+    "pane_id": {
+      "$ref": "#/$defs/WireU64"
+    },
+    "tab_id": {
+      "$ref": "#/$defs/WireU64"
+    }
+  },
+  "required": [
+    "tab_id",
+    "pane_id"
+  ],
+  "title": "HeatmapLookSetInput",
+  "type": "object"
+}
