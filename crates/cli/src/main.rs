@@ -22,17 +22,30 @@ fn builder(rule: &str) -> Result<Box<dyn BarBuilder>, String> {
     let (kind, arg) = rule
         .split_once(':')
         .ok_or_else(|| format!("bar rule `{rule}` must look like tick:N, volume:N or time:MS"))?;
+    // The engine's constructors assert on a non-positive size, so the CLI
+    // refuses one here and exits with a message instead of a panic.
     match kind {
-        "tick" => Ok(Box::new(TickBarBuilder::new(
-            arg.parse().map_err(|e| format!("tick count: {e}"))?,
-        ))),
+        "tick" => {
+            let n: u64 = arg.parse().map_err(|e| format!("tick count: {e}"))?;
+            if n == 0 {
+                return Err("tick count must be at least 1".to_owned());
+            }
+            Ok(Box::new(TickBarBuilder::new(n)))
+        }
         "volume" => {
             let units: Decimal = arg.parse().map_err(|e| format!("volume units: {e}"))?;
+            if units <= Decimal::ZERO {
+                return Err("volume units must be greater than 0".to_owned());
+            }
             Ok(Box::new(VolumeBarBuilder::new(units)))
         }
-        "time" => Ok(Box::new(TimeBarBuilder::new(
-            arg.parse().map_err(|e| format!("time interval: {e}"))?,
-        ))),
+        "time" => {
+            let ms: i64 = arg.parse().map_err(|e| format!("time interval: {e}"))?;
+            if ms <= 0 {
+                return Err("time interval must be greater than 0 ms".to_owned());
+            }
+            Ok(Box::new(TimeBarBuilder::new(ms)))
+        }
         other => Err(format!("unknown bar rule `{other}`")),
     }
 }
@@ -61,6 +74,21 @@ fn main() -> ExitCode {
         Err(message) => {
             eprintln!("quantick-cli: {message}");
             ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::builder;
+
+    #[test]
+    fn a_non_positive_bar_size_is_refused_not_panicked_on() {
+        for rule in ["tick:0", "volume:0", "volume:-1", "time:0", "time:-5"] {
+            assert!(builder(rule).is_err(), "{rule} must be refused");
+        }
+        for rule in ["tick:3", "volume:5", "time:1000"] {
+            assert!(builder(rule).is_ok(), "{rule} must build");
         }
     }
 }
