@@ -984,7 +984,7 @@ impl BookEngine {
         let live_started = clock();
         let projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
         self.last_live_ms = elapsed_ms(live_started, clock());
-        self.last_projection_aggressions = projection.aggressions.len();
+        self.last_projection_aggressions = projection.mark_count();
         self.last_projection_liquidity_events = projection.liquidity_events.len();
         self.last_folded_aggressions = projection.folded_aggressions;
         self.last_floored_quantity = projection.floored_quantity;
