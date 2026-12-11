@@ -738,7 +738,11 @@ fn every_check_and_select_choice_round_trips_the_menu_wire() {
         break_even_dashed: true,
     };
     let mut entries = describe(&model, &facts);
-    entries.extend([bar_progress_entry(true), inverted_entry(false)]);
+    entries.extend([
+        bar_progress_entry(true),
+        inverted_entry(false),
+        flip_on_drag_entry(true),
+    ]);
     entries.extend(lock_mark_entries(&lock));
     let mut choices = Vec::new();
     walk(&entries, &mut choices);
@@ -755,7 +759,7 @@ fn every_check_and_select_choice_round_trips_the_menu_wire() {
             kinds.push(kind);
         }
     }
-    assert_eq!(kinds.len(), 5, "every kind of row is offered: {choices:?}");
+    assert_eq!(kinds.len(), 6, "every kind of row is offered: {choices:?}");
     for choice in choices {
         let wire = serde_json::to_value(&choice).expect("a menu choice is on the wire");
         let back: MenuIntent = serde_json::from_value(wire.clone()).expect("and comes back");
