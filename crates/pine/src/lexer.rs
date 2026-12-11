@@ -282,18 +282,23 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// The innermost open indentation; the bottom entry, column 0, is never popped.
+    fn base_indent(&self) -> usize {
+        crate::invariant::present(self.indents.last().copied(), "indent stack keeps column 0")
+    }
+
     fn apply_indentation(&mut self, column: usize, span: Span) {
-        let current = self.indents.last().copied().unwrap_or(0);
+        let current = self.base_indent();
         if column > current {
             self.indents.push(column);
             self.push(Tok::Indent, span);
             return;
         }
-        while column < self.indents.last().copied().unwrap_or(0) {
+        while column < self.base_indent() {
             self.indents.pop();
             self.push(Tok::Dedent, span);
         }
-        if column != self.indents.last().copied().unwrap_or(0) {
+        if column != self.base_indent() {
             self.errors.push(PineError::new(
                 ErrorCode::PineIndent,
                 span,
@@ -574,9 +579,10 @@ impl<'a> Lexer<'a> {
                 }
                 Some(_) => {
                     // Multi-byte UTF-8 advances by the full scalar.
-                    let Some(ch) = self.source[self.pos..].chars().next() else {
-                        break;
-                    };
+                    let ch = crate::invariant::present(
+                        self.source[self.pos..].chars().next(),
+                        "string scanner stays on a character boundary",
+                    );
                     value.push(ch);
                     self.pos += ch.len_utf8();
                 }

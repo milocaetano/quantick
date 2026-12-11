@@ -21,10 +21,10 @@ pub(super) fn scopes(source: &str) -> Vec<(usize, usize, Vec<String>)> {
                 let declaration = field.split('=').next().unwrap_or(field);
                 if let Some(name) = declaration.split_whitespace().last() {
                     // Only protect the field label, not identifiers in its default.
-                    let Some(label) = declaration.rfind(name) else {
-                        field_offset += field.len();
-                        continue;
-                    };
+                    let label = crate::invariant::present(
+                        declaration.rfind(name),
+                        "the last word of a declaration occurs in it",
+                    );
                     let start = field_offset + label;
                     result.push((start, start + name.len(), vec![name.to_owned()]));
                 }
