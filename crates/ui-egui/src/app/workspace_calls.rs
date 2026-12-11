@@ -12,9 +12,9 @@ use quantick_control_handlers::annotate::{
 };
 use quantick_control_handlers::desk::{DeskAct, DeskOwner};
 use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
+use quantick_control_handlers::pane_menu::{NO_OWNER, UNKNOWN_PANE};
 use quantick_control_handlers::tab_index;
 use quantick_control_handlers::window_act::{WindowAct, WindowOwner};
-use quantick_control_handlers::wire::pane_menu::{NO_OWNER, UNKNOWN_PANE};
 use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
