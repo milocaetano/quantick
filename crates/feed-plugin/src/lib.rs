@@ -10,7 +10,10 @@
 pub mod hub;
 pub mod supervisor;
 
-pub use hub::{PluginNotice, PluginSessionHub, PluginSubscription, SubscriberCommand};
+pub use hub::{
+    BOOK_EVENT_CHANNEL_CAPACITY, PluginNotice, PluginSessionHub, PluginSubscription,
+    SubscriberCommand,
+};
 pub use quantick_sources::plugin::{
     HostToPluginMsg, PLUGIN_MANIFEST_SCHEMA_V1, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
     PluginCandleWire, PluginCapabilitiesWire, PluginCapabilityKind, PluginDataMode, PluginManifest,

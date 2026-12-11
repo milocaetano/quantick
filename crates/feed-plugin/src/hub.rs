@@ -121,6 +121,12 @@ enum HubControl {
     },
 }
 
+/// Book events a subscriber may queue before the hub falls back to re-sending
+/// a whole image: the built-in feeds' depth (`feed::binance`) and the UI's
+/// per-frame drain are sized for this, so a frame stall at a full-book venue's
+/// few thousand updates a second does not cut a gap.
+pub const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
+
 struct SubscriberState {
     symbol: String,
     events_tx: mpsc::Sender<FeedEvent>,
@@ -371,7 +377,7 @@ impl PluginSessionHub {
     ) -> Result<PluginSubscription, String> {
         let sub_id = NEXT_SUBSCRIBER_ID.fetch_add(1, Ordering::Relaxed);
         let (events_tx, events) = mpsc::channel(2048);
-        let (book_tx, book_events) = mpsc::channel(256);
+        let (book_tx, book_events) = mpsc::channel(BOOK_EVENT_CHANNEL_CAPACITY);
         let (notices_tx, notices) = mpsc::channel(32);
         let (caps_tx, capabilities) = watch::channel(self.initial_caps);
         let (commands, mut commands_rx) = mpsc::channel::<SubscriberCommand>(64);

@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use quantick_engine::Side;
 use quantick_feed_plugin::{
-    HostToPluginMsg, MAX_LINE_BYTES, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
-    PluginCandleWire, PluginCapabilitiesWire, PluginDataMode, PluginHostPlaceholder, PluginNotice,
-    PluginNoticeLevel, PluginSessionHub, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
-    SubscriberCommand, connect_accepted_stream, encode_host_line, generate_secret_hex,
-    parse_plugin_line,
+    BOOK_EVENT_CHANNEL_CAPACITY, HostToPluginMsg, MAX_LINE_BYTES, PLUGIN_PROTOCOL_VERSION_V1,
+    PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginDataMode,
+    PluginHostPlaceholder, PluginNotice, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg,
+    PluginTradeSide, PluginTradeWire, SubscriberCommand, connect_accepted_stream, encode_host_line,
+    generate_secret_hex, parse_plugin_line,
 };
 use quantick_orderbook::{DepthEvent, DepthStatus, OrderBook};
 use quantick_sources::feed_event::FeedEvent;
@@ -461,7 +461,9 @@ async fn book_burst_resyncs_without_stalling_other_symbols() {
     let _ = sub.book_events.recv().await;
     let _ = sub.book_events.recv().await;
 
-    for sequence in 2..=602 {
+    // One more burst than the queue holds forces a resync image.
+    let last = BOOK_EVENT_CHANNEL_CAPACITY as u64 + 346;
+    for sequence in 2..=last {
         peer.send(&PluginToHostMsg::BookDelta {
             symbol: "WINZ26".to_string(),
             timestamp_ms: sequence as i64,
@@ -472,7 +474,7 @@ async fn book_burst_resyncs_without_stalling_other_symbols() {
         .await;
     }
     timeout(Duration::from_secs(2), async {
-        while sub.book_events.len() < 256 {
+        while sub.book_events.len() < BOOK_EVENT_CHANNEL_CAPACITY {
             tokio::task::yield_now().await;
         }
     })
@@ -505,7 +507,7 @@ async fn book_burst_resyncs_without_stalling_other_symbols() {
         Some(FeedEvent::Live(_))
     ));
 
-    for sequence in 2..=257 {
+    for sequence in 2..=(BOOK_EVENT_CHANNEL_CAPACITY as u64 + 1) {
         let event = timeout(Duration::from_secs(2), sub.book_events.recv())
             .await
             .expect("book update")
@@ -523,18 +525,18 @@ async fn book_burst_resyncs_without_stalling_other_symbols() {
     let DepthEvent::Snapshot { snapshot, .. } = image else {
         panic!("expected resync snapshot, got {image:?}");
     };
-    assert_eq!(snapshot.last_update_id(), 602);
+    assert_eq!(snapshot.last_update_id(), last);
     assert!(matches!(
         timeout(Duration::from_secs(2), sub.book_events.recv())
             .await
             .expect("resync status"),
         Some(DepthEvent::Status {
             status: DepthStatus::Synchronized {
-                last_update_id: 602,
+                last_update_id,
                 ..
             },
             ..
-        })
+        }) if last_update_id == last
     ));
 }
 
