@@ -32,11 +32,12 @@ fn indicator(id: &str) -> SavedIndicator {
 
 /// A recipe on `layout` with `count` flow indicators.
 fn recipe(layout: DeclaredLayout, count: usize) -> WorkspaceRecipe {
-    WorkspaceRecipe {
+    let mut recipe = WorkspaceRecipe {
         layout,
-        flow_indicators: (0..count).map(|_| indicator("native.ema")).collect(),
         ..WorkspaceRecipe::default()
-    }
+    };
+    recipe.panes[0].indicators = (0..count).map(|_| indicator("native.ema")).collect();
+    recipe
 }
 
 /// `name` saved from tab `tab` as `recipe` holds it.
@@ -132,7 +133,7 @@ fn inherited_intervals_enable_an_explicit_save_without_a_dirty_mark() {
     for autosave in [false, true] {
         let mut book = desk(autosave);
         let mut live = book.tab_copy(1).unwrap().clone();
-        live.flow_bars = Some("time:60000".to_owned());
+        live.panes[0].bars = Some("time:60000".to_owned());
         book.settle_tab(1, &live);
         let menu = menu_of(&book, 1);
         assert!(!menu.current.dot);

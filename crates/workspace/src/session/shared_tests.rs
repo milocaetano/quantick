@@ -9,7 +9,7 @@ use crate::book_upkeep::{
 };
 use crate::indicator_document::SavedKind;
 use crate::workspace_book::{SaveOutcome, WorkspaceBook};
-use crate::workspace_recipe::{ContextPaneRecipe, WorkspaceRecipe};
+use crate::workspace_recipe::{PaneRecipe, WorkspaceRecipe};
 use crate::workspace_sync::TabRecipeSync;
 use std::time::{Duration, Instant};
 
@@ -42,11 +42,16 @@ fn panes(tab: u64) -> [u64; 2] {
 fn showing(flow: Vec<SavedIndicator>, trend: Vec<SavedIndicator>) -> WorkspaceRecipe {
     WorkspaceRecipe {
         split_fraction: Some(0.5),
-        flow_indicators: flow,
-        context_panes: vec![ContextPaneRecipe {
-            indicators: trend,
-            ..ContextPaneRecipe::default()
-        }],
+        panes: vec![
+            PaneRecipe {
+                indicators: flow,
+                ..PaneRecipe::default()
+            },
+            PaneRecipe {
+                indicators: trend,
+                ..PaneRecipe::default()
+            },
+        ],
         ..WorkspaceRecipe::default()
     }
 }
@@ -379,7 +384,10 @@ fn a_tab_landing_on_a_held_workspace_takes_what_its_tabs_show() {
     desk.add(21, script("cvd.pine"));
     desk.frames(2);
     let stored = desk.book.recipe("Scalp").cloned().unwrap();
-    assert!(stored.flow_indicators.is_empty(), "Scalp's edit is held");
+    assert!(
+        stored.panes[0].indicators.is_empty(),
+        "Scalp's edit is held"
+    );
 
     desk.book.set(20, "Scalp").unwrap();
     show_recipe(&mut desk, 20, &stored);
@@ -396,7 +404,10 @@ fn a_tab_landing_on_a_held_workspace_takes_what_its_tabs_show() {
     // Its save writes what both show, and both read clean: one edit, once.
     let saved = desk.save(20);
     assert!(saved.changed);
-    assert_eq!(desk.book.recipe("Scalp").unwrap().flow_indicators, shown);
+    assert_eq!(
+        desk.book.recipe("Scalp").unwrap().panes[0].indicators,
+        shown
+    );
     assert!(!desk.modified(10) && !desk.modified(20));
     assert!(!desk.save(10).changed, "nothing left to save");
 }
@@ -414,7 +425,7 @@ fn a_save_from_the_second_tab_writes_what_both_tabs_show() {
     let saved = desk.save(20);
     assert!(saved.changed);
     let recipe = desk.book.recipe("Scalp").unwrap();
-    assert_eq!(recipe.context_panes[0].indicators, [native("native.ema")]);
+    assert_eq!(recipe.context_panes()[0].indicators, [native("native.ema")]);
     assert_eq!(desk.set(12), [native("native.ema")], "tab 10's Trend pane");
     assert!(!desk.modified(10) && !desk.modified(20));
 }
@@ -430,7 +441,7 @@ fn an_edit_two_tabs_show_is_written_once() {
     let written = desk.frames(8);
     assert_eq!(written.len(), 1, "{written:?}");
     let recipe = desk.book.recipe("Scalp").unwrap();
-    assert_eq!(recipe.flow_indicators, [native("native.cvd")]);
+    assert_eq!(recipe.panes[0].indicators, [native("native.cvd")]);
     assert!(desk.book.differing_tabs().is_empty());
 }
 
@@ -530,7 +541,7 @@ fn a_save_as_writes_the_held_edit_the_tab_shows() {
     let mut desk = held_edit_outlives(|desk| desk.close(10));
     desk.save_as(20, "Scalp 2");
     let recipe = desk.book.recipe("Scalp 2").unwrap();
-    assert_eq!(recipe.flow_indicators, [native("native.cvd")]);
+    assert_eq!(recipe.panes[0].indicators, [native("native.cvd")]);
 }
 
 /// With autosave on, an edit a landing tab shows is still written once, by
@@ -550,7 +561,7 @@ fn with_autosave_on_a_landing_writes_nothing_of_its_own() {
     let written = desk.frames(8);
     assert_eq!(written, [10], "the tab that made the edit, once");
     let recipe = desk.book.recipe("Scalp").unwrap();
-    assert_eq!(recipe.flow_indicators, [native("native.cvd")]);
+    assert_eq!(recipe.panes[0].indicators, [native("native.cvd")]);
     assert!(!desk.modified(10) && !desk.modified(20));
     assert!(desk.book.differing_tabs().is_empty());
 }
@@ -575,7 +586,7 @@ fn a_restore_keeps_a_held_add(autosave: bool) {
         "one held edit, on both"
     );
     assert!(desk.save(20).changed);
-    assert_eq!(desk.book.recipe("Pair").unwrap().flow_indicators, both);
+    assert_eq!(desk.book.recipe("Pair").unwrap().panes[0].indicators, both);
     assert!(!desk.modified(10) && !desk.modified(20));
 }
 

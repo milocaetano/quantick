@@ -26,7 +26,7 @@ use crate::indicator_document::SavedIndicator;
 use crate::layout_document::{LayoutBook, LayoutId};
 use crate::market_settings::DrawingKey;
 use crate::workspace_colour::{self, ColourOutcome, ColourTaken, Colours, WorkspaceColour};
-use crate::workspace_recipe::{ContextPaneRecipe, FACTORY_SUMMARY, WorkspaceRecipe};
+use crate::workspace_recipe::{FACTORY_SUMMARY, PaneRecipe, WorkspaceRecipe};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -52,7 +52,9 @@ pub const DEFAULT_WORKSPACE: &str = "Default";
 /// Longest a workspace name may be: it sits on a tab chip.
 pub const MAX_WORKSPACE_NAME: usize = 32;
 /// Bumped on breaking format changes; unknown versions are refused whole.
-pub const FORMAT_VERSION: u32 = 2;
+/// Version 3 writes each recipe's panes as one `panes` list, which a build
+/// reading 2 would drop.
+pub const FORMAT_VERSION: u32 = 3;
 
 /// Why a workspace call was refused. `code` is stable and `Display` is the
 /// sentence shown under the field.
@@ -501,7 +503,7 @@ where
 pub fn parse_book(text: &str) -> Result<WorkspaceBook, BookParseError> {
     let mut book: WorkspaceBook =
         toml::from_str(text).map_err(|error| BookParseError::Malformed(error.to_string()))?;
-    if !matches!(book.version, 1 | FORMAT_VERSION) {
+    if !matches!(book.version, 1 | 2 | FORMAT_VERSION) {
         return Err(BookParseError::Version(book.version));
     }
     book.version = FORMAT_VERSION;
@@ -697,9 +699,7 @@ impl WorkspaceBook {
         let Some(state) = self.tabs.get_mut(&tab) else {
             return;
         };
-        let copy = &mut state.copy;
-        copy.flow_indicators.clone_from(&shown.flow_indicators);
-        for (pane, seen) in copy.context_panes.iter_mut().zip(&shown.context_panes) {
+        for (pane, seen) in state.copy.panes.iter_mut().zip(&shown.panes) {
             pane.indicators.clone_from(&seen.indicators);
         }
     }
@@ -950,9 +950,9 @@ impl WorkspaceBook {
         let own = (factory && state.settled.is_none()).then_some(&state.copy);
         if let Some(rules) = state.settled.as_ref().or(own) {
             // Only the panes the workspace keeps: a chart added since goes.
-            let panes = copy.context_panes.len();
+            let panes = copy.panes.len();
             copy.take_inherited_bars(rules);
-            copy.context_panes.truncate(panes);
+            copy.panes.truncate(panes);
         }
         Some(copy)
     }
@@ -1403,8 +1403,7 @@ impl WorkspaceBook {
 /// `copy` with the indicator sets `from` names, pane by pane.
 fn with_sets_of(copy: &WorkspaceRecipe, from: &WorkspaceRecipe) -> WorkspaceRecipe {
     let mut copy = copy.clone();
-    copy.flow_indicators.clone_from(&from.flow_indicators);
-    for (pane, named) in copy.context_panes.iter_mut().zip(&from.context_panes) {
+    for (pane, named) in copy.panes.iter_mut().zip(&from.panes) {
         pane.indicators.clone_from(&named.indicators);
     }
     copy
@@ -1412,10 +1411,9 @@ fn with_sets_of(copy: &WorkspaceRecipe, from: &WorkspaceRecipe) -> WorkspaceReci
 
 /// Whether two recipes name the same indicator sets, pane by pane.
 fn same_sets(one: &WorkspaceRecipe, other: &WorkspaceRecipe) -> bool {
-    fn context(recipe: &WorkspaceRecipe) -> impl Iterator<Item = &[SavedIndicator]> {
-        (recipe.context_panes.iter()).map(|pane| pane.indicators.as_slice())
-    }
-    one.flow_indicators == other.flow_indicators && context(one).eq(context(other))
+    let (one, other) = (one.panes.iter(), other.panes.iter());
+    one.map(|pane| &pane.indicators)
+        .eq(other.map(|pane| &pane.indicators))
 }
 
 /// A pane's layout id as a copy of what it holds, the book's active layout where
@@ -1430,14 +1428,14 @@ fn indicators_of(layouts: &LayoutBook, id: Option<u64>) -> Vec<SavedIndicator> {
 
 /// The recipe a saved tab amounts to: the canvas it carries, and copies of the
 /// indicators its panes' layout ids point at. The caller adds what the window
-/// keeps elsewhere: each pane's layer switches, flow first and then the context
-/// panes top to bottom, and the footprint style; each pane's drag flip it puts
-/// on the result ([`WorkspaceRecipe::set_flip_on_drag`]).
+/// keeps elsewhere: each pane's layer switches, in [`WorkspaceRecipe::panes`]
+/// order, and the footprint style; each pane's drag flip it puts on the
+/// result ([`WorkspaceRecipe::set_flip_on_drag`]).
 #[must_use]
 pub fn capture_recipe(
     tab: &SavedTab,
     layouts: &LayoutBook,
-    (layers, context_layers): (BTreeMap<String, bool>, Vec<BTreeMap<String, bool>>),
+    layers: &[BTreeMap<String, bool>],
     footprint_style: Option<String>,
 ) -> WorkspaceRecipe {
     let context_bars = if tab.context_bars.is_empty() {
@@ -1452,6 +1450,10 @@ pub fn capture_recipe(
     context_heights.resize(context_heights.len().max(panes), 0.0);
     let mut context_panes_collapsed = tab.context_panes_collapsed.clone();
     context_panes_collapsed.resize(context_panes_collapsed.len().max(panes), false);
+    let context = (0..panes).map(|slot| {
+        let layout = tab.context_layouts.get(slot).copied();
+        (layout, context_bars.get(slot).cloned())
+    });
     WorkspaceRecipe {
         layout: tab.layout,
         split_fraction: tab.split_fraction,
@@ -1459,21 +1461,19 @@ pub fn capture_recipe(
         flow_collapsed: tab.flow_collapsed,
         context_heights,
         context_panes_collapsed,
-        flow_indicators: indicators_of(layouts, tab.flow_layout),
-        context_panes: (0..panes)
-            .map(|pane| ContextPaneRecipe {
-                indicators: indicators_of(layouts, tab.context_layouts.get(pane).copied()),
-                layers: context_layers.get(pane).cloned().unwrap_or_default(),
-                bars: context_bars.get(pane).cloned(),
+        panes: std::iter::once((tab.flow_layout, Some(tab.flow_bars.clone())))
+            .chain(context)
+            .enumerate()
+            .map(|(index, (layout, bars))| PaneRecipe {
+                indicators: indicators_of(layouts, layout),
+                layers: layers.get(index).cloned().unwrap_or_default(),
+                bars,
                 flip_on_drag: None,
             })
             .collect(),
-        layers,
         footprint_style,
         reset_presentation: false,
         candle_styles: (!tab.candle_styles.is_empty()).then(|| tab.candle_styles.clone()),
-        flow_bars: Some(tab.flow_bars.clone()),
-        flow_flip_on_drag: None,
         legacy_context_bars: Vec::new(),
         canvas: None,
     }
