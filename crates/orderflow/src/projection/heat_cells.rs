@@ -108,22 +108,20 @@ pub(super) struct HeatKey {
 
 impl HeatKey {
     /// The ramp position of a band holding `quantity`: average size per base
-    /// level against the scale's full end, never below the presence band
-    /// while anything rests there.
+    /// level on the scale's log range ([`HeatScale::intensity`]), never below
+    /// the presence band while anything rests there.
     fn intensity(&self, quantity: Decimal, gamma: f32) -> f32 {
         if quantity <= Decimal::ZERO {
             return 0.0;
         }
-        let curve = match self.scale {
+        match self.scale {
             Some(scale) => {
                 let per_level = quantity.to_f64().unwrap_or(0.0) / f64::from(self.multiple.max(1));
-                let ratio = (per_level / scale.full()).max(0.0);
-                let logarithmic = (1.0 + 9.0 * ratio).log10().clamp(0.0, 1.0);
-                logarithmic.powf(f64::from(gamma)) as f32
+                scale.intensity(per_level, gamma)
             }
-            None => super::normalized_log_intensity(quantity, self.reference, gamma),
-        };
-        curve.max(PRESENCE_INTENSITY)
+            None => super::normalized_log_intensity(quantity, self.reference, gamma)
+                .max(PRESENCE_INTENSITY),
+        }
     }
 }
 

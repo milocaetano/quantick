@@ -3,17 +3,14 @@
 //! on, measured in CIELAB (CIE76). Adjacent bands and size ratios must stay
 //! visibly apart.
 //!
-//! Sizes reach the ramp through the auto-ranged log scale,
-//! `t = (4 log2 d - floor_q) / span_q`, floored at the presence band; it is
-//! spelled out here (`intensity_of`) until the projection owns it, so these
-//! tests pin the intensity-to-colour stage alone.
+//! Sizes reach the ramp through the projection's own auto-ranged log scale,
+//! [`HeatScale::intensity`]. The lit pane's palette is read on white.
 use super::*;
 use crate::config::HeatmapConfig;
-use crate::config::theme::{heat_fill_parts, quantize_heat};
-use quantick_appearance::ResolvedTheme;
+use crate::config::theme::{HEAT_LEVELS as BANDS, heat_fill_parts, quantize_heat};
+use crate::projection::HeatScale;
+use quantick_appearance::{ChartSurface, LIGHT, ResolvedTheme};
 
-/// The heat's bands; [`sixteen_bands_and_the_lowest_is_painted`] pins it.
-const BANDS: f32 = 16.0;
 /// The chart's dark canvas and the slate flow island.
 const CANVASES: [[u8; 3]; 2] = [[0x13, 0x17, 0x22], [0x25, 0x2F, 0x37]];
 const SIDES: [BookSide; 2] = [BookSide::Bid, BookSide::Ask];
@@ -75,27 +72,6 @@ fn painted(
     std::array::from_fn(|i| f64::from(rgb[i]) * alpha + f64::from(canvas[i]) * (1.0 - alpha))
 }
 
-/// A heat scale of anchors in quarter octaves: the size at `floor_q` sits at
-/// the ramp's foot, the one at `floor_q + span_q` at its top.
-#[derive(Clone, Copy, Debug)]
-struct Scale {
-    floor_q: i32,
-    span_q: i32,
-}
-
-impl Scale {
-    fn floor(self) -> f64 {
-        (f64::from(self.floor_q) / 4.0).exp2()
-    }
-    fn full(self) -> f64 {
-        (f64::from(self.floor_q + self.span_q) / 4.0).exp2()
-    }
-    fn intensity_of(self, size: f64) -> f32 {
-        let t = (4.0 * size.log2() - f64::from(self.floor_q)) / f64::from(self.span_q);
-        (t.clamp(0.0, 1.0) as f32).max(1.0 / BANDS)
-    }
-}
-
 #[test]
 fn sixteen_bands_and_the_lowest_is_painted() {
     for k in 0..=16 {
@@ -138,18 +114,20 @@ fn adjacent_dark_heat_bands_read_apart_on_both_grounds() {
 
 /// On the widest scale (eight octaves) and the narrowest (two), sizes 2x apart
 /// read at least 20 apart, 5x at least 30, 20x at least 40, wherever both sit
-/// inside the scale.
+/// inside the scale. A size within one band of the floor paints the presence
+/// band, so doubling it on the widest scale climbs a single band: that pair
+/// is held to the adjacent-band distance (10) instead.
 #[test]
 fn size_ratios_are_visibly_distinct() {
     let style = dark_style();
     let scales = [
-        Scale {
+        HeatScale {
             floor_q: 8,
-            span_q: 32,
+            full_q: 40,
         },
-        Scale {
+        HeatScale {
             floor_q: 32,
-            span_q: 8,
+            full_q: 40,
         },
     ];
     for scale in scales {
@@ -163,9 +141,12 @@ fn size_ratios_are_visibly_distinct() {
                 }
                 for canvas in CANVASES {
                     for side in SIDES {
-                        let small = painted(&style, side, scale.intensity_of(size), canvas);
-                        let large = painted(&style, side, scale.intensity_of(size * ratio), canvas);
+                        let small = painted(&style, side, scale.intensity(size, 1.0), canvas);
+                        let large =
+                            painted(&style, side, scale.intensity(size * ratio, 1.0), canvas);
                         let apart = delta_e(small, large);
+                        let at_presence = scale.position(size) < f64::from(1.0 / BANDS);
+                        let at_least = if at_presence { 10.0 } else { at_least };
                         assert!(
                             apart >= at_least,
                             "{scale:?} {side:?} on {canvas:?}: {size} against {ratio}x: {apart}"
@@ -177,6 +158,35 @@ fn size_ratios_are_visibly_distinct() {
             // The narrowest scale spans only 4x: 5x and 20x pairs cannot sit in it.
             let fits = scale.full() / scale.floor() >= ratio;
             assert_eq!(pairs > 0, fits, "{scale:?} {ratio}x");
+        }
+    }
+}
+
+/// On the lit pane every band paints, the lowest reads apart from the white
+/// ground, and each band is at least as dark as the one below it.
+#[test]
+fn every_lit_band_paints_and_darkens_up_the_ramp() {
+    let light = ResolvedTheme::parse(LIGHT).unwrap();
+    let mut style = OrderflowRenderStyle::default();
+    style.resolve_palette(
+        PaletteChoice::Inherited,
+        &light.surface(ChartSurface::LitFlow).orderflow,
+    );
+    let white = [0xFF; 3];
+    for side in SIDES {
+        let mut darkness = f64::NEG_INFINITY;
+        for k in 1..=16 {
+            let painted = painted(&style, side, k as f32 / BANDS, white);
+            if k == 1 {
+                let apart = delta_e(painted, ground(white));
+                assert!(apart >= 8.0, "{side:?}: lowest band {apart} from white");
+            }
+            let dark = 100.0 - lab(painted)[0];
+            assert!(
+                dark >= darkness,
+                "{side:?} band {k}: {dark} under {darkness}"
+            );
+            darkness = dark;
         }
     }
 }

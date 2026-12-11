@@ -5,6 +5,7 @@
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
+use crate::config::theme::PRESENCE_INTENSITY;
 use crate::config::{HeatmapConfig, IntensityMode};
 use crate::history::LiquidityHistory;
 
@@ -77,6 +78,33 @@ impl HeatScale {
     #[must_use]
     pub fn full(&self) -> f64 {
         2.0_f64.powf(f64::from(self.full_q) / 4.0)
+    }
+
+    /// The size per base price level at the quiet end.
+    #[must_use]
+    pub fn floor(&self) -> f64 {
+        2.0_f64.powf(f64::from(self.floor_q) / 4.0)
+    }
+
+    /// Where `per_level` (resting size per base price level) sits between the
+    /// anchors on a log scale, 0 at the floor and 1 at full: equal size
+    /// ratios are equal steps, and at or above the 99th percentile is the top.
+    #[must_use]
+    pub fn position(&self, per_level: f64) -> f64 {
+        if !(per_level.is_finite() && per_level > 0.0) {
+            return 0.0;
+        }
+        let span = f64::from((self.full_q - self.floor_q).max(1));
+        ((4.0 * per_level.log2() - f64::from(self.floor_q)) / span).clamp(0.0, 1.0)
+    }
+
+    /// The ramp position of `per_level` under the look's `gamma`: the
+    /// position raised to it, never below the presence band, so any resting
+    /// size is painted.
+    #[must_use]
+    pub fn intensity(&self, per_level: f64, gamma: f32) -> f32 {
+        let curve = self.position(per_level).powf(f64::from(gamma)) as f32;
+        curve.max(PRESENCE_INTENSITY)
     }
 }
 

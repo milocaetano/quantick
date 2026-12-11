@@ -114,3 +114,65 @@ fn the_scale_is_measured_on_the_whole_newest_book() {
         HeatScale::from_sample(win_sample(), &IntensityMode::VisibleP99)
     );
 }
+
+/// The band a size per level paints on `scale` at gamma 1, 1 through 16.
+fn band(scale: &HeatScale, per_level: f64) -> u32 {
+    let intensity = crate::config::theme::quantize_heat(scale.intensity(per_level, 1.0));
+    (intensity * crate::config::theme::HEAT_LEVELS).round() as u32
+}
+
+#[test]
+fn mapping_golden() {
+    let scale = HeatScale::from_sample(win_sample(), &IntensityMode::VisibleP99).unwrap();
+    assert_eq!((scale.floor(), scale.full()), (256.0, 1024.0));
+    for (size, t) in [
+        (256.0, 0.0),
+        (362.0, 0.25),
+        (512.0, 0.5),
+        (724.0, 0.75),
+        (1024.0, 1.0),
+        (1213.0, 1.0),
+    ] {
+        let position = scale.position(size);
+        assert!((position - t).abs() < 0.005, "{size}: {position}");
+    }
+    // The floor itself paints the presence band.
+    assert_eq!(
+        scale.intensity(256.0, 1.0),
+        crate::config::theme::PRESENCE_INTENSITY
+    );
+    let mut census = [0_u32; 17];
+    for size in WIN_ASKS.iter().chain(&WIN_BIDS) {
+        census[band(&scale, f64::from(*size)) as usize] += 1;
+    }
+    assert_eq!(
+        census,
+        [0, 19, 6, 14, 17, 10, 14, 17, 17, 15, 8, 5, 2, 0, 0, 1, 1]
+    );
+    assert!(census.iter().filter(|count| **count > 0).count() >= 12);
+}
+
+/// Doubling a size moves it the same number of bands wherever it sits, on
+/// the widest scale (eight octaves) and the narrowest (two).
+#[test]
+fn equal_ratios_are_equal_steps() {
+    for scale in [
+        HeatScale {
+            floor_q: 8,
+            full_q: 40,
+        },
+        HeatScale {
+            floor_q: 32,
+            full_q: 40,
+        },
+    ] {
+        let span = f64::from(scale.full_q - scale.floor_q);
+        let expected = (crate::config::theme::HEAT_LEVELS as f64 * 4.0 / span).round() as i64;
+        let mut size = scale.floor();
+        while size * 2.0 <= scale.full() {
+            let step = i64::from(band(&scale, size * 2.0)) - i64::from(band(&scale, size));
+            assert!((step - expected).abs() <= 1, "{scale:?} at {size}: {step}");
+            size *= 1.07;
+        }
+    }
+}
