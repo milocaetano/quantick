@@ -17,6 +17,7 @@ mod indicators;
 mod pane;
 mod paper;
 mod tab;
+mod unreached;
 mod window;
 
 pub(crate) use access::FakeAccess;
@@ -24,6 +25,7 @@ pub(crate) use indicators::FakeIndicators;
 pub(crate) use pane::{FakeBubbles, FakeDoor, FakePane, FakeTape, FlowPane, lane_starts};
 pub(crate) use paper::{DeskWindow, NoDesk, PaperDesk};
 pub(crate) use tab::FakeTab;
+pub(crate) use unreached::Unreached;
 pub(crate) use window::{FakeWindow, TabsWindow};
 
 /// The main-click default a fake window opens with.

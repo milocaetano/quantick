@@ -1,0 +1,226 @@
+//! The standard control contract: every snapshot scope and action an instance
+//! docks, in one place, over any host that implements the families' ports.
+//!
+//! Contract: the window instantiates these at its own port and lens; a test
+//! instantiates them at a host no code ever reaches, because the contract's
+//! descriptors and schemas do not depend on the host. So the committed
+//! catalog, schemas, inventory and retry matrix are checked here, headless,
+//! against the same registration the running application serves.
+
+use std::sync::Arc;
+
+use quantick_control::registry::{CapabilityDescriptor, RegistryError};
+use quantick_control_host::{
+    actions::ActionRegistry,
+    clock::HostClock,
+    evidence::EvidenceStore,
+    projection::{ProjectionRegistry, ProjectionRegistryError},
+    system::BuiltBy,
+};
+
+use crate::{
+    JournalAccess, OpenTabs, TabDirectory,
+    addressed_pane::AddressedPanePort,
+    alerts::AlertsHost,
+    analysis::AnalysisTab,
+    annotate::AnnotateHost,
+    appearance::{AppearanceHost, AppearanceRead},
+    attention::MarkTab,
+    axis_pane::AxisPane,
+    bubble_pane::{BubblePane, BubbleTheme},
+    bubble_preset::PaneTheme,
+    bubble_scale::BubbleScalePort,
+    canvas::CanvasHost,
+    chart::{ChartPort, ChartTab},
+    chart_context::{ArmedTab, ChartContextHost},
+    chart_settings::ChartStyleHost,
+    desk::DeskHost,
+    drawing_magnet::RailMagnetHost,
+    drawing_position::DrawingDefaultsHost,
+    feed_source::FeedLens,
+    flow_door::FlowConfigPane,
+    health::{HealthScopePort, HealthTab},
+    home_tab::HomeTabHost,
+    indicator_host::IndicatorControlHost,
+    interaction::InteractionLens,
+    layout::LayoutHost,
+    market_switch::SwitchHost,
+    market_tab::MarketTabHost,
+    market_windows::NativeWindowHost,
+    notify::{AttentionHost, NotifyAccess},
+    observer::ObserverContract,
+    opening_scale::OpeningScalePort,
+    orderflow::OrderflowPort,
+    orderflow_settings::OrderflowSettingsHost,
+    pane_marks::PaneMarks,
+    replay::ReplayHost,
+    scene::SceneLens,
+    script_strategy::ScriptStrategyHost,
+    session::SessionTab,
+    strategy_describe::StrategyDescribeHost,
+    strategy_desk::StrategyDeskHost,
+    trade::PaperHost,
+    widgets::WidgetHost,
+    window_act::WindowHost,
+    workspace::{WorkspaceScopePort, WorkspaceScopeTab},
+};
+
+/// Every port the standard families read and act through, as one host.
+///
+/// No blanket: the window names itself a standard host in one line, so a
+/// family that adds a port adds it here and the compiler points at the
+/// window's missing adapter, not at a registration far from it.
+pub trait StandardHost:
+    OpenTabs<
+        Tab: AnalysisTab
+                 + ArmedTab
+                 + ChartTab
+                 + HealthTab
+                 + MarkTab
+                 + SessionTab
+                 + WorkspaceScopeTab,
+        Workspace: AppearanceRead + BubbleTheme<PaneTheme<Self>> + ChartPort + OrderflowPort,
+    > + AddressedPanePort<
+        Pane: AxisPane
+                  + BubblePane
+                  + BubbleScalePort
+                  + FlowConfigPane
+                  + OpeningScalePort
+                  + PaneMarks,
+    > + AlertsHost
+    + AnnotateHost
+    + AppearanceHost
+    + AttentionHost
+    + CanvasHost
+    + ChartContextHost
+    + ChartStyleHost
+    + DeskHost
+    + DrawingDefaultsHost
+    + HealthScopePort
+    + HomeTabHost
+    + IndicatorControlHost
+    + LayoutHost
+    + MarketTabHost
+    + NativeWindowHost
+    + OrderflowSettingsHost
+    + PaperHost
+    + RailMagnetHost
+    + ReplayHost
+    + ScriptStrategyHost
+    + StrategyDescribeHost
+    + StrategyDeskHost
+    + SwitchHost
+    + TabDirectory
+    + WidgetHost
+    + WindowHost
+    + WorkspaceScopePort
+    + 'static
+{
+}
+
+/// Everything a standard action asks of the gateway's access between calls.
+pub trait StandardAccess: JournalAccess + NotifyAccess {}
+
+/// What only the window can read for the scopes it paints: the scene, the
+/// feed tabs and the pointer, and the build it was compiled as.
+pub trait WindowLens<H: ?Sized>: SceneLens<H> + FeedLens<H> + InteractionLens<H> + BuiltBy {}
+
+impl<H: ?Sized, L> WindowLens<H> for L where
+    L: SceneLens<H> + FeedLens<H> + InteractionLens<H> + BuiltBy
+{
+}
+
+/// Every snapshot module an instance docks. Adding one is one line here.
+pub fn standard_projections<H, L>(
+    clock: Arc<dyn HostClock>,
+) -> Result<ProjectionRegistry<H>, ProjectionRegistryError>
+where
+    H: StandardHost + ?Sized,
+    L: WindowLens<H>,
+{
+    let mut registry = ProjectionRegistry::new(clock);
+    quantick_control_host::system::register::<_, L>(&mut registry)?;
+    crate::appearance::register(&mut registry)?;
+    crate::workspace::register(&mut registry)?;
+    crate::market_windows::register_scope(&mut registry)?;
+    crate::feed_source::register_scope::<_, L>(&mut registry)?;
+    crate::chart::register(&mut registry)?;
+    crate::health::register(&mut registry)?;
+    crate::analysis::register(&mut registry)?;
+    crate::interaction::register::<_, L>(&mut registry)?;
+    crate::orderflow::register(&mut registry)?;
+    crate::session::register(&mut registry)?;
+    crate::scene::register::<_, L>(&mut registry)?;
+    crate::layers::register_scope(&mut registry)?;
+    Ok(registry)
+}
+
+/// Every action an instance docks: the family manifest's, then
+/// `strategy.describe.*`, available only when the host says so.
+pub fn standard_actions<H, A>(
+    strategy_describe: bool,
+) -> Result<ActionRegistry<H, A>, RegistryError>
+where
+    H: StandardHost + ?Sized,
+    A: StandardAccess,
+{
+    let mut registry = ActionRegistry::new();
+    crate::control_families!(crate::register_family_actions, &mut registry);
+    crate::strategy_describe::register(&mut registry, strategy_describe)?;
+    Ok(registry)
+}
+
+/// Render `docs/control-plane/capability-inventory.md` from `contract`.
+///
+/// Deterministic by construction: the registry stores capabilities in a
+/// `BTreeMap` keyed by `(id, version)`, so the row order is the identifier
+/// order and the committed copy can be compared byte for byte.
+pub fn capability_inventory_markdown<H: ?Sized + 'static, A>(
+    contract: &ObserverContract<H, A>,
+) -> String {
+    let capabilities: Vec<&CapabilityDescriptor> = contract.registry().capabilities().collect();
+    quantick_control_host::inventory::render(&capabilities)
+}
+
+/// Render `docs/control-plane/retry-matrix.md` from `contract`, or say why
+/// the rows and the registry disagree.
+pub fn retry_matrix_markdown<H: ?Sized + 'static, A>(
+    contract: &ObserverContract<H, A>,
+) -> Result<String, String> {
+    let findings =
+        crate::retry_matrix::drift(crate::retry_matrix::READBACKS, contract.capabilities());
+    if !findings.is_empty() {
+        let lines: Vec<String> = findings.iter().map(ToString::to_string).collect();
+        return Err(format!(
+            "the retry matrix disagrees with the registry:\n  {}",
+            lines.join("\n  ")
+        ));
+    }
+    Ok(crate::retry_matrix::render(contract.capabilities()))
+}
+
+/// The contract an instance serves, built offline for a generator or a check.
+pub fn standard_contract<H, A, L>(
+    clock: Arc<dyn HostClock>,
+) -> Result<ObserverContract<H, A>, String>
+where
+    H: StandardHost + ?Sized,
+    A: StandardAccess,
+    L: WindowLens<H>,
+{
+    let projections = standard_projections::<H, L>(clock)
+        .map_err(|error| format!("projection registry: {error}"))?;
+    let actions =
+        standard_actions::<H, A>(false).map_err(|error| format!("action registry: {error}"))?;
+    ObserverContract::new(
+        &projections,
+        Arc::new(actions),
+        EvidenceStore::new(),
+        L::BUILD,
+    )
+    .map_err(|error| format!("observer contract: {error}"))
+}
+
+#[cfg(test)]
+#[path = "standard_tests.rs"]
+mod tests;

@@ -1,17 +1,15 @@
-use super::*;
-use quantick_control::handshake::ProfileAuthority as _;
-use quantick_control::{id::RequestId, wire::RequestEnvelope};
-use quantick_control_handlers::observer::{ANALYST_PROFILE_ID, OBSERVER_PROFILE_ID};
+//! The standard contract's tiers: what the observer ceiling reaches and which
+//! revisions it admits.
 
-fn contract() -> ObserverContract {
-    ObserverContract::new(
-        &super::super::standard_registry().unwrap(),
-        Arc::new(super::super::actions::standard_actions().unwrap()),
-        EvidenceStore::new(),
-        crate::control::system::BUILD,
-    )
-    .unwrap()
-}
+use super::{Unreached, contract, standard_actions};
+use crate::observer::{ANALYST_PROFILE_ID, OBSERVER_PROFILE_ID};
+use crate::wire::attention::MARK_CAPABILITY_ID;
+use quantick_control::handshake::{CURRENT_PROTOCOL_VERSION, ProfileAuthority as _};
+use quantick_control::id::{CapabilityId, InstanceId, RequestId};
+use quantick_control::wire::{ModuleRevision, RequestEnvelope, WireU64};
+use quantick_control_host::authority::{module, profile};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 fn request(capability: &str, payload: Value) -> RequestEnvelope {
     RequestEnvelope {
@@ -38,7 +36,7 @@ fn observer_registry_contains_only_read_capabilities() {
     const READ_CAPABILITIES: usize = 9;
     let contract = contract();
     let capabilities = contract.registry().capabilities().collect::<Vec<_>>();
-    let actions = super::super::actions::standard_actions()
+    let actions = standard_actions::<Unreached, Unreached>(false)
         .unwrap()
         .descriptors()
         .count();
@@ -83,7 +81,7 @@ fn observer_registry_contains_only_read_capabilities() {
     assert!(
         capabilities
             .iter()
-            .any(|capability| capability.id.as_str() == super::super::actions::MARK_CAPABILITY_ID)
+            .any(|capability| capability.id.as_str() == MARK_CAPABILITY_ID)
     );
 }
 
