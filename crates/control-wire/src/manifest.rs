@@ -77,6 +77,7 @@ macro_rules! control_families {
             pane_marks { wire: none, handlers: [pub pane_marks], actions: [] }
             pnl_display { wire: [readbacks], handlers: [pub pnl_display], actions: [register] }
             price_axis { wire: [catalog, readbacks], handlers: [pub price_axis], actions: [register] }
+            price_axis_flip { wire: [catalog, readbacks], handlers: [pub price_axis_flip], actions: [register] }
             price_tag_progress { wire: [catalog, readbacks], handlers: [pub price_tag_progress], actions: [register] }
             readback { wire: [], handlers: [], actions: [] }
             recovery { wire: [], handlers: [pub recovery], actions: [register] }

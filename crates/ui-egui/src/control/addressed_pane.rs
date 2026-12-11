@@ -37,6 +37,9 @@ impl AxisPane for ChartPane {
         self.sync_price_axis_mode();
         self.price_view.reset();
     }
+    fn switch_flip_on_drag(&mut self, on: bool) -> bool {
+        self.price_view.set_flip_on_drag(on)
+    }
     fn reset_time_strip(&mut self, tape: bool) -> bool {
         self.reset_time_axis(tape)
     }

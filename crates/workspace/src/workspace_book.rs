@@ -1431,7 +1431,8 @@ fn indicators_of(layouts: &LayoutBook, id: Option<u64>) -> Vec<SavedIndicator> {
 /// The recipe a saved tab amounts to: the canvas it carries, and copies of the
 /// indicators its panes' layout ids point at. The caller adds what the window
 /// keeps elsewhere: each pane's layer switches, flow first and then the context
-/// panes top to bottom, and the footprint style.
+/// panes top to bottom, and the footprint style; each pane's drag flip it puts
+/// on the result ([`WorkspaceRecipe::set_flip_on_drag`]).
 #[must_use]
 pub fn capture_recipe(
     tab: &SavedTab,
@@ -1464,6 +1465,7 @@ pub fn capture_recipe(
                 indicators: indicators_of(layouts, tab.context_layouts.get(pane).copied()),
                 layers: context_layers.get(pane).cloned().unwrap_or_default(),
                 bars: context_bars.get(pane).cloned(),
+                flip_on_drag: None,
             })
             .collect(),
         layers,
@@ -1471,6 +1473,7 @@ pub fn capture_recipe(
         reset_presentation: false,
         candle_styles: (!tab.candle_styles.is_empty()).then(|| tab.candle_styles.clone()),
         flow_bars: Some(tab.flow_bars.clone()),
+        flow_flip_on_drag: None,
         legacy_context_bars: Vec::new(),
         canvas: None,
     }

@@ -14,6 +14,7 @@ members = [
     "crates/control-handlers",
     "crates/control-wire",
     "crates/mcp",
+    "crates/cli",
     "crates/operability",
     "crates/engine",
     "crates/indicators",
