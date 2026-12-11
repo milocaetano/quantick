@@ -142,8 +142,7 @@ struct PaneGesture {
 ///
 /// `flip_span` is the price gutter's privilege: an expanding drag past that many flip spans turns
 /// the chart upside down ([`PriceView::drag_zoom_against`]) and the drag's sense mirrors with it.
-/// Indicator gutters pass `None`: a pane's values have no upside down, and so does a price gutter
-/// whose pane has "Flip on drag" off ([`PriceView::drag_flip_span`]). The wheel never flips.
+/// Indicator gutters and a gutter with "Flip on drag" off pass `None`. The wheel never flips.
 ///
 /// Returns the band's response, so the price gutter can hang its context menu off the region the
 /// gesture owns, beside the intent that scales `target`; `inverted` is whether it is upside down.
@@ -296,8 +295,7 @@ pub(super) fn handle_axis_gestures(
         ScaleTarget::Price,
         auto,
         pane.price_view.is_inverted(),
-        (pane.price_view)
-            .drag_flip_span(auto.map(|(lo, hi)| pane.frame.flip_span.unwrap_or(hi - lo))),
+        pane.price_view.drag_flip_span(auto, pane.frame.flip_span),
     );
     navigate(pane, intent);
     // The axis's own menu: about the scale and what is written on it, not the canvas (the layer

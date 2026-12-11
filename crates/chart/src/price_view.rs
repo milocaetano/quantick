@@ -127,12 +127,14 @@ impl PriceView {
         moved
     }
 
-    /// The flip span the price gutter hands its drag: `reference` while this
-    /// view flips on drag, else `None`, which makes the drag a plain zoom
-    /// with no flip and no ceiling.
+    /// The flip span the price gutter hands its drag: the frame's `fitted`
+    /// span, else `auto`'s, while this view flips on drag and a fit exists;
+    /// otherwise `None`, which makes the drag a plain zoom with no flip and
+    /// no ceiling.
     #[must_use]
-    pub fn drag_flip_span(&self, reference: Option<f64>) -> Option<f64> {
-        reference.filter(|_| self.flip_on_drag)
+    pub fn drag_flip_span(&self, auto: Option<(f64, f64)>, fitted: Option<f64>) -> Option<f64> {
+        let auto = auto.filter(|_| self.flip_on_drag);
+        auto.map(|(lo, hi)| fitted.unwrap_or(hi - lo))
     }
 
     /// The `(lo, hi)` range to display: the manual range if set, else `auto`.
@@ -565,7 +567,11 @@ mod tests {
         ];
         for (name, view, flips) in rows {
             assert_eq!(view.flips_on_drag(), flips, "{name}");
-            assert_eq!(view.drag_flip_span(Some(10.0)).is_some(), flips, "{name}");
+            assert_eq!(
+                view.drag_flip_span(Some((0.0, 10.0)), None).is_some(),
+                flips,
+                "{name}"
+            );
             assert!(
                 view.is_auto() && !view.is_inverted(),
                 "{name}: framing as new"
@@ -584,7 +590,7 @@ mod tests {
             v.apply_scale(ScaleAction::Zoom {
                 factor: 1000.0,
                 auto: AUTO,
-                flip_span: v.drag_flip_span(Some(10.0)),
+                flip_span: v.drag_flip_span(Some(AUTO), Some(10.0)),
             });
             assert!(!v.is_inverted(), "a plain zoom never flips");
         }
