@@ -48,6 +48,8 @@ jobs:
   # The per-pull-request gate only type-checks `fuzz/`; this actually runs each
   # target for a bounded time, where a slow run blocks nobody.
   fuzz:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
