@@ -84,6 +84,7 @@ fn field_diffs(e: &Bar, g: &Bar) -> Vec<String> {
     diffs
 }
 
+#[allow(clippy::expect_used, clippy::panic, reason = "invariant established by the caller or constructor, stated at the call")]
 /// Assert replaying `trades_csv` yields `expected_bars_csv` twice over (`make_builder` is a factory).
 /// # Panics
 /// On a fixture parse failure, non-determinism, or bars differing (with the [`diff_bars`] report).

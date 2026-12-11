@@ -120,6 +120,7 @@ impl<R: HistoryRunner> HistoryPublication<R> {
         });
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// Only a complete recut with an ordered live tail can replace the display.
     pub fn poll(&mut self, displayed: &ChartState) -> bool {
         if self.failed {

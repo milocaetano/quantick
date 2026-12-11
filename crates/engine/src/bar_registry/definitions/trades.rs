@@ -6,6 +6,7 @@ use crate::{
     },
 };
 use rust_decimal::{Decimal, prelude::ToPrimitive};
+#[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
 pub static TRADES: BarDefinition = BarDefinition {
     id: "trades",
     parameter: ParameterDescriptor {

@@ -4,6 +4,7 @@ use crate::indicator_session::{
 use quantick_indicators::{IndicatorHost, Rgba8};
 use std::collections::BTreeMap;
 
+#[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
 /// Emit exactly the difference between what the UI has and what the host now
 /// holds: full snapshots after a rebuild, appended rows otherwise, error
 /// transitions once, and the current preview frame for every healthy slot.

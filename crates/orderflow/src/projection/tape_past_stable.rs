@@ -138,6 +138,7 @@ pub(super) fn bucket_count(memory: &TapeDotMemory, block_ms: i64) -> usize {
     buckets(memory, block_ms).len()
 }
 
+#[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
 pub(super) fn trim(memory: &mut TapeDotMemory, block_ms: i64, view: TapeDotView) {
     let first = view
         .now_ms

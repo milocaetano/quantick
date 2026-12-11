@@ -119,6 +119,7 @@ fn settle_ids(mark: &mut AggressionPrimitive) {
     mark.liquidity_event_ids.truncate(MAX_FOLD_IDS);
 }
 
+#[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
 /// Merge one group of compatible marks into a single mark anchored on the
 /// heaviest of them — the group's point of control.
 fn fold_chunk(mut chunk: Vec<AggressionPrimitive>, reference: Decimal) -> AggressionPrimitive {

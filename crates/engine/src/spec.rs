@@ -43,6 +43,7 @@ impl BarKind {
         BarKind::Trades,
     ];
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// The spec this kind opens on when nothing chose a parameter; comes from the registered definition.
     #[must_use]
     pub fn default_spec(self) -> BarSpec {
@@ -68,6 +69,7 @@ impl BarKind {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     /// Whether this rule counts the venue's deals and so needs a feed that reports that count.
     /// A consumer without one does not offer the kind: it has nothing to cut on.
     #[must_use]
@@ -79,6 +81,7 @@ impl BarKind {
             .deal_counter
     }
 
+    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     /// Whether this rule measures traded size and so needs a venue that prints one.
     /// Tick, time and imbalance (trades unit) count events and work on quote-driven feeds;
     /// volume and dollar do not. Imbalance volume/dollar units are gated per feed.
@@ -91,6 +94,7 @@ impl BarKind {
             .traded_volume
     }
 
+    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     /// The unit the closing rule counts in, for the forming bar's countdown.
     #[must_use]
     pub fn progress_unit(self) -> &'static str {
@@ -137,6 +141,7 @@ impl BarSpec {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     /// This spec with its parameter held to what the builders accept: a zero-length rule would
     /// close on every trade. Floors are `1` for counted kinds, [`DECIMAL_PARAM_FLOOR`] for Decimal.
     #[must_use]
@@ -300,6 +305,7 @@ impl AsRef<str> for BarKind {
     }
 }
 impl From<BarKind> for &'static crate::bar_registry::BarDefinition {
+    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     fn from(kind: BarKind) -> Self {
         BUILTIN_BARS
             .find(kind.label())
@@ -310,6 +316,7 @@ impl From<BarKind> for &'static crate::bar_registry::BarDefinition {
 /// The closed public enum is a compatibility codec, never the registry's
 /// internal representation. Generic consumers keep BarConfiguration throughout.
 impl From<BarSpec> for BarConfiguration {
+    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     fn from(spec: BarSpec) -> Self {
         let (parameter, choice) = match spec {
             BarSpec::Tick(n) | BarSpec::Trades(n) => (Decimal::from(n), None),
@@ -329,6 +336,7 @@ impl From<BarSpec> for BarConfiguration {
 
 impl TryFrom<BarConfiguration> for BarSpec {
     type Error = BarConfigurationError;
+    #[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
     fn try_from(config: BarConfiguration) -> Result<Self, Self::Error> {
         let canonical = BUILTIN_BARS.find(config.id()).ok();
         if !canonical.is_some_and(|definition| std::ptr::eq(definition, config.definition())) {
@@ -367,6 +375,7 @@ impl PartialEq<BarConfiguration> for BarSpec {
     }
 }
 
+#[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
 fn legacy_error(error: BarConfigurationError) -> BarSpecError {
     match error {
         BarConfigurationError::NotKindParameter { text } => BarSpecError::NotKindParameter { text },

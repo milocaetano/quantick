@@ -120,6 +120,7 @@ impl RenkoBarBuilder {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// A builder on a caller-stated step, cutting from the first print. Panics as [`Self::new`], or
     /// if `step` is not positive or `ticks - 1` of it overflow.
     #[must_use]

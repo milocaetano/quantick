@@ -24,6 +24,7 @@ pub struct FormingRun {
 }
 
 impl FormingRun {
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// Append newly arrived prints, in order, folding each once.
     pub fn extend(&mut self, run: Vec<Trade>) {
         let appended = run.len();

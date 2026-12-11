@@ -3,6 +3,7 @@ use crate::{
     bar_registry::{BarDefinition, NumberEditor, NumberKind, ParameterDescriptor, QuickAlias},
 };
 use rust_decimal::{Decimal, prelude::ToPrimitive};
+#[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
 pub static RENKO: BarDefinition = BarDefinition {
     id: "renko",
     parameter: ParameterDescriptor {

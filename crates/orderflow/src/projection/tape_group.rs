@@ -45,6 +45,7 @@ struct Placement {
 }
 
 impl Group {
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     pub(super) fn of(sources: BTreeMap<NativeKey, AggressionPrimitive>) -> Self {
         let mark = combine_tape_facts(sources.values()).expect("a group has native facts");
         let price_quantity = sources
@@ -157,6 +158,7 @@ impl Group {
         })
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     fn first_key(&self) -> NativeKey {
         *self
             .sources
@@ -165,6 +167,7 @@ impl Group {
             .expect("a group has native facts")
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     fn last_key(&self) -> NativeKey {
         *self
             .sources
@@ -173,6 +176,7 @@ impl Group {
             .expect("a group has native facts")
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// [`Group::of`] over every member's facts: members in key order continue
     /// the first member's fold; interleaved members are refolded from facts.
     pub(super) fn merge(mut members: Vec<Self>) -> Self {
@@ -190,6 +194,7 @@ impl Group {
         Self::of(sources)
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// The mark and exact price moment [`Group::merge`] would give `members`.
     fn merged_mark(members: &[&Self]) -> (AggressionPrimitive, Decimal) {
         let mut members = members.to_vec();
@@ -374,6 +379,7 @@ impl MergeDisc for GroupDisc {
     }
 }
 
+#[allow(clippy::expect_used, clippy::unwrap_used, reason = "invariant established by the caller or constructor, stated at the call")]
 /// Which of `groups` merge, as the output's members in output order; `None`
 /// where all pass through. Each group is placed in a frame spanning just these
 /// groups and identified by a temporary local ID, never a venue's reused IDs.
@@ -505,6 +511,7 @@ fn merge_plan(
     ))
 }
 
+#[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
 /// Merge `groups` into the retained groups the frontier holds next.
 pub(super) fn merge_groups(
     groups: Vec<Group>,

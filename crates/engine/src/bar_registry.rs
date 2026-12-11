@@ -149,6 +149,7 @@ impl BarConfiguration {
     pub fn build(self) -> Box<dyn BarBuilder> {
         (self.definition.factory)(self.parameter, self.choice)
     }
+    #[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
     pub fn time_interval_ms(self) -> Option<i64> {
         self.definition
             .fixed_time_interval

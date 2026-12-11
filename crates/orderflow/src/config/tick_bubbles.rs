@@ -319,6 +319,7 @@ impl TickBubbleStyle {
         self.opacity = style.opacity;
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// The configured reference before any optional viewport presentation:
     /// [`Self::reference_quantity`] while it is a positive amount a decimal
     /// can hold, else [`FALLBACK_REFERENCE_QUANTITY`]. Without `viewport_scale`

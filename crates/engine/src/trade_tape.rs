@@ -186,6 +186,7 @@ impl TradeTape {
         (whole << CHUNK_SHIFT) + chunk.partition_point(pred)
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// `range` as a start and an end position, checked as slicing a `Vec`
     /// would check it.
     fn bounds(&self, range: &impl RangeBounds<usize>) -> (usize, usize) {
@@ -262,6 +263,7 @@ impl TradeTape {
 impl Index<usize> for TradeTape {
     type Output = Trade;
 
+    #[allow(clippy::panic, reason = "the panic is this function's documented contract")]
     #[inline]
     fn index(&self, index: usize) -> &Trade {
         self.get(index).unwrap_or_else(|| {

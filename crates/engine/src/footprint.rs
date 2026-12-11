@@ -183,6 +183,7 @@ impl BarFootprint {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// An **approximated** ladder from a bar's summary alone (venue candles, no tape): volume spreads
     /// uniformly over the low-high buckets, remainders on the close's. Totals exact, placement not: label
     /// it. `None` if nothing traded. Panics on a non-positive `base_group` or a zero `level_cap`.

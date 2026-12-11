@@ -21,6 +21,7 @@ impl BookWorker {
     /// Block until every command sent before this call has been applied and
     /// published. A flush the worker never acknowledged is this call's
     /// failure, named here.
+    #[allow(clippy::panic, reason = "test-side helper: an unacknowledged flush is the test's failure, named in the message")]
     pub fn flush(&self) {
         use quantick_backpressure::worker::barrier;
         let (ack_tx, ack_rx) = std::sync::mpsc::channel();

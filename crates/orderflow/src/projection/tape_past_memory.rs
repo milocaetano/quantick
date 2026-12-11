@@ -86,6 +86,7 @@ impl PastTapeMemory {
         })
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// The frame at `view.now_ms`, a past instant, from `facts`, the native
     /// facts of `tape`'s blocks. A block the facts do not cover yet is drawn
     /// once they do; a frozen block only while the retained tape holds all of it.

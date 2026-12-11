@@ -891,6 +891,7 @@ impl LiquidityHistory {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     fn archive_run(&mut self, run: LiquidityRun) {
         let end_ms = run
             .end_ms
@@ -926,6 +927,7 @@ impl LiquidityHistory {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     fn reconcile_current_book(&mut self, timestamp_ms: i64, generation: u64) {
         let next = aggregate_book(&self.book, self.config.price_grouping);
         let existing: Vec<LevelKey> = self.active.keys().copied().collect();

@@ -97,6 +97,7 @@ pub struct BarSelection {
     pending: Option<BarConfiguration>,
 }
 impl Default for BarSelection {
+    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     fn default() -> Self {
         Self::new(
             BUILTIN_BARS
@@ -107,6 +108,7 @@ impl Default for BarSelection {
     }
 }
 impl BarSelection {
+    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     pub fn new(spec: impl Into<BarConfiguration>) -> Self {
         Self::with_registry(BUILTIN_BARS, spec.into().clamped())
             .expect("registered built-in configuration")
@@ -147,12 +149,14 @@ impl BarSelection {
     pub fn pending(&self) -> Option<BarConfiguration> {
         self.pending
     }
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     pub fn retained(&self, id: impl AsRef<str>) -> &BarConfiguration {
         self.retained
             .iter()
             .find(|config| config.id() == id.as_ref())
             .expect("registered retained kind")
     }
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// In-memory legacy restore intentionally keeps its historical positive floors.
     pub fn set(&mut self, spec: impl Into<BarConfiguration>) {
         let spec = spec.into().clamped();
@@ -161,6 +165,7 @@ impl BarSelection {
             .expect("configuration belongs to this registry");
         self.retained[self.selected] = spec;
     }
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     pub fn retain(&mut self, spec: impl Into<BarConfiguration>) {
         let spec = spec.into().clamped();
         let slot = self

@@ -414,6 +414,7 @@ impl Neighbours {
     }
 }
 
+#[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
 /// The collision merge: discs taken in time then price order, each absorbing
 /// the nearest disc it would obscure until none is left. Areas start from the
 /// largest reference volume when `by_reference`, else from the pane's full

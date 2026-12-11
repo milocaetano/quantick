@@ -229,6 +229,7 @@ pub fn generation_at(timestamp_ms: i64, coverage: &[CoverageSegment]) -> Option<
         .map(|segment| segment.generation)
 }
 
+#[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
 /// Cluster aggressive prints by taker side, visual range, coverage and time.
 ///
 /// `cluster_ms == 0` is raw mode. Otherwise a cluster is anchored at its first

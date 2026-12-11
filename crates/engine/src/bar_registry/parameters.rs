@@ -204,6 +204,7 @@ impl ParameterDescriptor {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
     pub fn validate(&self, id: &str, value: Decimal) -> Result<(), BarConfigurationError> {
         let valid = value > Decimal::ZERO
             && match self.kind {
@@ -238,6 +239,7 @@ impl ParameterDescriptor {
         self.check_minimum(id, value)
     }
 
+    #[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
     pub fn format(&self, value: Decimal) -> String {
         if self.kind == NumberKind::Duration {
             fmt_time_interval(value.to_i64().expect("interval representation"))

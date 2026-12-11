@@ -173,6 +173,7 @@ impl FlowTapeSource {
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
+    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// Each ordinal is admitted once, even when a retried source packet overlaps.
     pub fn append<'a>(&mut self, executions: impl IntoIterator<Item = FlowExecution<'a>>) {
         for execution in executions {
