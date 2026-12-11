@@ -470,6 +470,8 @@ pub fn project_settled(
     // Coverage primitives describe the depth layer, so a bubbles-only frame emits no
     // gap marks. The gap switch also covers the leading span before capture: it is one
     // legend entry.
+    // Paint order once here, so each frame merges rather than sorts this half.
+    model::order_marks(&mut aggressions, dots.is_some());
     let gaps = if depth_enabled && config.show_gaps {
         book_gaps(history, time_start, time_end, |time_ms| {
             timeline.locate_clamped(time_ms).map(|x| x.normalized)
