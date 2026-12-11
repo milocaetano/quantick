@@ -1,0 +1,4 @@
+# `narrow` is the one place a compiler- or arena-bounded integer conversion is
+# unwrapped: a single justified expect replaces scattered `try_from(..).expect(..)`.
+crates/pine/src/invariant.rs +1
+!budget +1

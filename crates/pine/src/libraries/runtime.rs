@@ -91,8 +91,8 @@ impl Eval<'_> {
         for (index, value) in fields.iter().enumerate() {
             self.state.arena.set(offset, index, value.clone());
         }
-        Ok(Value::UserObject(
-            crate::invariant::narrow::<_, u32>(offset),
-        ))
+        Ok(Value::UserObject(crate::invariant::narrow::<_, u32>(
+            offset,
+        )))
     }
 }

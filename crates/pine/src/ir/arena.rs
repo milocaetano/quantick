@@ -322,10 +322,7 @@ fn scalar(tag: u64, payload: u64) -> Value {
             },
             crate::invariant::narrow::<_, u32>(payload),
         ),
-        13 | 14 => Value::Collection(
-            tag == 14,
-            crate::invariant::narrow::<_, u32>(payload),
-        ),
+        13 | 14 => Value::Collection(tag == 14, crate::invariant::narrow::<_, u32>(payload)),
         8 => Value::NaBool,
         9 => Value::NaColor,
         10 => Value::NaString,

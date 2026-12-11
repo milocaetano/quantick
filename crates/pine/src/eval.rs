@@ -414,10 +414,7 @@ impl<'a> Eval<'a> {
         }
         // Enter the callee: fresh frame on the reused stack, child path
         // interned from (caller path, this call node).
-        let call_key = (
-            self.path,
-            crate::invariant::narrow::<_, u32>(id.index()),
-        );
+        let call_key = (self.path, crate::invariant::narrow::<_, u32>(id.index()));
         let path = self.state.arena.path(call_key.0, call_key.1);
         let saved_base = self.frame_base;
         let saved_path = self.path;
