@@ -12,8 +12,8 @@ use rust_decimal::Decimal;
 use super::bbo_lines::{BboLine, StepPoint};
 use super::heat_cells::{DraftCell, book_gaps, bucket_rows, finish_cells, liquidity_reference};
 use super::model::{
-    BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, GapPrimitive, HeatmapCell,
-    HeatmapProjection, PriceWindow,
+    BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, GapPrimitive,
+    HISTORY_EVICTED, HeatmapCell, HeatmapProjection, PriceWindow,
 };
 use crate::grouping::{EffectiveGrouping, GroupingWindow, sweep_grouped_runs};
 use crate::history::LiquidityHistory;
@@ -189,18 +189,23 @@ impl PastHeat {
             let before_read = self
                 .gaps
                 .iter()
-                .any(|gap| gap.precedes_capture() && gap.x0 <= 0.0);
+                .filter(|gap| gap.precedes_capture() && gap.x0 <= 0.0)
+                // The reason nearest the read, where the stretch beyond it begins.
+                .max_by(|a, b| a.x1.total_cmp(&b.x1))
+                .map(|gap| {
+                    if gap.reason == HISTORY_EVICTED {
+                        HISTORY_EVICTED
+                    } else {
+                        BEFORE_CAPTURE
+                    }
+                });
             let lane_end = place.lane_x0 + place.lane_width;
             for (from, to, x, reason) in [
                 (
                     f64::NEG_INFINITY,
                     -place.lead,
                     place.lane_x0,
-                    if before_read {
-                        BEFORE_CAPTURE
-                    } else {
-                        BOOK_BEYOND_LEAD
-                    },
+                    before_read.unwrap_or(BOOK_BEYOND_LEAD),
                 ),
                 (
                     1.0 + place.lead,
@@ -468,7 +473,7 @@ pub fn project_past_heat(
                 .any(|gap| gap.precedes_capture() && gap.x1 >= fraction(retained))
         {
             heat.gaps
-                .push(reason_gap(0.0, fraction(retained), BEFORE_CAPTURE));
+                .push(reason_gap(0.0, fraction(retained), HISTORY_EVICTED));
         }
     }
     heat

@@ -1,6 +1,6 @@
 //! Interpretation of displayed depth and coverage, independent of a painter.
 
-use super::{BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING};
+use super::{BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, HISTORY_EVICTED};
 use crate::config::painting::GAP_EDGE_EPSILON;
 
 /// Only a current, exactly confirmed row can preview the book in chart forward
@@ -61,8 +61,9 @@ pub struct GapMarks {
     pub right_boundary: bool,
 }
 
-/// A leading absence needs its capture boundary, while interior gaps need
-/// both boundaries and a fill. Viewport edges are not coverage transitions.
+/// Every absence is filled, so none reads as an empty book; a leading one
+/// marks only its capture boundary, while interior gaps mark both. Viewport
+/// edges are not coverage transitions.
 pub fn gap_marks_bounds(
     left: f32,
     right: f32,
@@ -74,7 +75,7 @@ pub fn gap_marks_bounds(
         (x - chart_left).abs() < GAP_EDGE_EPSILON || (x - chart_right).abs() < GAP_EDGE_EPSILON
     };
     GapMarks {
-        fill: !leading,
+        fill: true,
         left_boundary: !leading && !on_chart_edge(left),
         right_boundary: !on_chart_edge(right),
     }
@@ -84,6 +85,7 @@ pub fn gap_label(reason: &str) -> &'static str {
     match reason {
         BEFORE_CAPTURE => "L2 unavailable before capture",
         BOOK_PENDING => "L2 loading for this stretch",
+        HISTORY_EVICTED => "L2 history beyond retention",
         BOOK_BEYOND_LEAD => "L2 not read this far from the window",
         BOOK_NOT_CURRENT => "L2 not current · no book past NOW",
         "capture_disabled" => "L2 capture disabled",

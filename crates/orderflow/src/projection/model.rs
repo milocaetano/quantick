@@ -270,6 +270,11 @@ pub struct LiquidityEventPrimitive {
 /// Exported so a renderer's label table matches on it, not on the literal.
 pub const BEFORE_CAPTURE: &str = "book_unavailable_before_capture";
 
+/// Reason for the stretch whose book was recorded and then evicted by
+/// retention or a cap ([`LiquidityHistory::book_eviction`](crate::LiquidityHistory::book_eviction)):
+/// history beyond retention, never an empty book.
+pub const HISTORY_EVICTED: &str = "book_evicted_beyond_retention";
+
 /// Reason for the stretch of a held tape whose book has not been read yet: a
 /// drag outran the published blocks. Unknown, never an empty book.
 pub const BOOK_PENDING: &str = "book_pending_for_held_tape";
@@ -305,16 +310,18 @@ pub struct GapPrimitive {
 }
 
 impl GapPrimitive {
-    /// Whether this is the leading stretch that predates local capture, as
-    /// opposed to a discontinuity inside covered time.
+    /// Whether this is the leading stretch with no kept book — before local
+    /// capture, or evicted by retention — as opposed to a discontinuity
+    /// inside covered time.
     #[must_use]
     pub fn precedes_capture(&self) -> bool {
-        self.reason == BEFORE_CAPTURE
+        self.reason == BEFORE_CAPTURE || self.reason == HISTORY_EVICTED
     }
 
-    /// Whether the painter marks only this gap's capture boundary, as it
-    /// marks the stretch before capture across the chart; in a native tape's
-    /// inset the stretch is filled, or it would read as an empty book.
+    /// Whether this gap has no left boundary to mark: the stretch with no
+    /// kept book across the chart begins at the viewport, not at a moment
+    /// coverage ended. It is filled like any gap, so it never reads as an
+    /// empty book; in a native tape's inset it keeps both boundaries.
     #[must_use]
     pub fn marks_boundary_only(&self) -> bool {
         self.precedes_capture() && self.lead_span.is_none()

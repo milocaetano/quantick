@@ -77,19 +77,20 @@ fn a_gap_draws_the_marks_its_position_calls_for() {
         right_boundary,
     };
     let rows = [
-        // The span older than the capture is its boundary alone.
+        // The span older than the capture is filled, so it never reads as an
+        // empty book, and marks only its capture boundary.
         (
             "leading",
             rect(0.0, 0.0, 120.0, 200.0),
             true,
-            marks(false, false, true),
+            marks(true, false, true),
         ),
         // A chart the bars do not fill starts it at the oldest bar: still one line.
         (
             "inset",
             rect(60.0, 0.0, 120.0, 200.0),
             true,
-            marks(false, false, true),
+            marks(true, false, true),
         ),
         // An interior gap is a few pixels wide: without a fill it reads as an empty book.
         (
@@ -98,8 +99,9 @@ fn a_gap_draws_the_marks_its_position_calls_for() {
             false,
             marks(true, true, true),
         ),
-        // Nothing captured at all: framing the whole chart says nothing the label does not.
-        ("whole chart", chart, true, marks(false, false, false)),
+        // Nothing captured at all: filled, but framing the whole chart says
+        // nothing the label does not.
+        ("whole chart", chart, true, marks(true, false, false)),
     ];
     for (name, gap_rect, leading, expected) in rows {
         assert_eq!(gap_marks(gap_rect, chart, leading), expected, "{name}");
@@ -182,9 +184,10 @@ fn the_strip_previews_a_live_current_book_and_drops_an_expired_one() {
     }
 }
 
-/// A pane whose lane does not ask for the forward preview keeps the strip
-/// between the last candle and the tape empty, caption and all, even while
-/// its frame holds a current book, with depth averaging on or off.
+/// A pane whose lane does not ask for the forward preview draws no preview
+/// rows or caption in the strip between the last candle and the tape, even
+/// while its frame holds a current book, with depth averaging on or off; the
+/// book carried there is the uncovered layer's (`uncovered_tests.rs`).
 #[test]
 fn a_lane_without_the_forward_preview_keeps_the_strip_empty() {
     for averaging in [false, true] {
@@ -243,18 +246,22 @@ fn a_held_book_clamped_to_the_lane_opening_is_drawn_from_the_divider() {
             .iter()
             .filter(|prim| matches!(prim, ScenePrim::Rect(_, _, ink) if *ink == fill.into()))
             .count();
-        assert_eq!(fills, 1, "the pending stretch is filled");
-        // Its reason comes out with the pointer on the mark, and only there: a
-        // pointer in the stretch is reading the chart.
+        assert_eq!(
+            fills, 2,
+            "the stretch before capture and the pending one are filled"
+        );
+        // Filled like any gap, so its reason comes out anywhere over it, and
+        // nowhere else.
         let reasons = (0..=chart.width() as i32)
             .filter(|x| {
                 let scene = draw(layout, Some([*x as f32, 200.0]));
                 texts(&scene.prims).any(|text| text == "L2 unavailable before capture")
             })
             .count();
+        let stretch = layout.x(0.95) - divider;
         assert!(
-            (1..=7).contains(&reasons),
-            "{reasons} px bring out the reason"
+            (reasons as f32 - stretch).abs() <= 2.0,
+            "{reasons} px bring out the reason over a {stretch} px stretch"
         );
     }
 }

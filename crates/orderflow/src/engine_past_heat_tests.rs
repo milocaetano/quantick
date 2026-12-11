@@ -3,7 +3,7 @@
 //! honest gap where none was recorded.
 use super::*;
 use crate::history::RestingSide;
-use crate::projection::{BEFORE_CAPTURE, BOOK_PENDING, PastTape, PlacedPastHeat};
+use crate::projection::{BOOK_PENDING, PastTape, PlacedPastHeat};
 use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
 
@@ -429,8 +429,8 @@ fn a_tape_held_at_the_edge_draws_the_live_lanes_bands() {
     assert_eq!(rows(&mut held.cells.iter()), live_rows);
 }
 
-/// Before the retained book there is nothing to draw, and the tape says so
-/// instead of reading as an empty book.
+/// Before the retained book there is nothing to draw, and the tape says the
+/// book there was evicted instead of reading as an empty book.
 #[test]
 fn a_past_tape_before_the_retained_book_says_so() {
     let trades = tape();
@@ -450,8 +450,8 @@ fn a_past_tape_before_the_retained_book_says_so() {
     let gap = heat
         .gaps
         .iter()
-        .find(|gap| gap.reason == BEFORE_CAPTURE)
-        .expect("the unrecorded stretch is labelled");
+        .find(|gap| gap.reason == crate::projection::HISTORY_EVICTED)
+        .expect("the evicted stretch is labelled");
     assert!((gap.x0 - lane).abs() < EPSILON, "from where the tape opens");
     assert!(
         (gap.x1 - middle).abs() < 0.03,

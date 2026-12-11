@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
 
-use super::model::{BEFORE_CAPTURE, GapPrimitive, HeatmapCell, PriceWindow};
+use super::model::{BEFORE_CAPTURE, GapPrimitive, HISTORY_EVICTED, HeatmapCell, PriceWindow};
 use crate::config::{HeatmapConfig, IntensityMode};
 use crate::grouping::EffectiveGrouping;
 use crate::history::{LiquidityHistory, RestingSide};
@@ -205,25 +205,43 @@ pub(super) fn book_gaps(
         })
         .collect();
     // Prints can precede the first captured snapshot: that absence is a mark,
-    // never a transparent stretch that reads as an empty book.
-    let leading = match history.coverage_segments().next() {
-        Some(first) if first.start_ms > start_ms => {
-            match (locate(start_ms), locate(first.start_ms.min(end_ms))) {
-                (Some(x0), Some(x1)) if x1 > x0 => Some((Some(first.generation), x0, x1)),
-                _ => None,
-            }
-        }
-        None => Some((None, 0.0, 1.0)),
+    // never a transparent stretch that reads as an empty book. Where retention
+    // or a cap evicted the front of the book, that stretch says so instead.
+    let kept_from = match history.coverage_segments().next() {
+        Some(first) if first.start_ms > start_ms => Some((Some(first.generation), first.start_ms)),
+        None => Some((None, end_ms)),
         Some(_) => None,
     };
-    gaps.extend(leading.map(|(to_generation, x0, x1)| GapPrimitive {
-        from_generation: None,
-        to_generation,
-        x0,
-        x1,
-        reason: BEFORE_CAPTURE.to_owned(),
-        lead_span: None,
-    }));
+    if let Some((to_generation, kept_from)) = kept_from {
+        let evicted_from = history
+            .book_eviction()
+            .filter(|eviction| to_generation.is_none() || eviction.retained_from_ms >= kept_from)
+            .map_or(kept_from, |eviction| eviction.captured_from_ms);
+        for (from, to, reason) in [
+            (start_ms, evicted_from, BEFORE_CAPTURE),
+            (evicted_from.max(start_ms), kept_from, HISTORY_EVICTED),
+        ] {
+            let (from, to) = (from.max(start_ms), to.min(end_ms));
+            if to <= from {
+                continue;
+            }
+            let located = if to_generation.is_none() && from == start_ms && to == end_ms {
+                Some((0.0, 1.0))
+            } else {
+                locate(from).zip(locate(to))
+            };
+            if let Some((x0, x1)) = located.filter(|(x0, x1)| x1 > x0) {
+                gaps.push(GapPrimitive {
+                    from_generation: None,
+                    to_generation,
+                    x0,
+                    x1,
+                    reason: reason.to_owned(),
+                    lead_span: None,
+                });
+            }
+        }
+    }
     gaps.sort_by(|a, b| a.x0.total_cmp(&b.x0).then_with(|| a.x1.total_cmp(&b.x1)));
     gaps
 }

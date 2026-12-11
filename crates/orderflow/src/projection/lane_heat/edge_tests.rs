@@ -267,7 +267,7 @@ fn the_held_lead_never_moves_the_windows_own_bands() {
 }
 
 /// A held lead reaching before the retained book marks that stretch as
-/// before capture, as the live lead does.
+/// evicted or before capture, never as unread.
 #[test]
 fn a_held_lead_before_the_retained_book_is_marked() {
     let mut config = sized(MAX_BUBBLE_MAX_RADIUS, MAX_BUBBLE_DISPLAY_SCALE);
@@ -298,7 +298,12 @@ fn a_held_lead_before_the_retained_book_is_marked() {
         let mut marks = book(painted(geometry, &placed.cells, 1, false));
         marks.extend(gap_px(geometry, &placed.gaps, 1));
         let (left, _) = edges(&marks, width);
-        assert_eq!(left, Some(Some(BEFORE_CAPTURE.to_owned())), "{width} px");
+        // Recorded and evicted, or never recorded: either says why, never unread.
+        let reason = left.flatten().unwrap_or_default();
+        assert!(
+            [crate::projection::HISTORY_EVICTED, BEFORE_CAPTURE].contains(&reason.as_str()),
+            "{width} px: {reason}"
+        );
         assert!(
             placed
                 .gaps
