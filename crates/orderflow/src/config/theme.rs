@@ -386,8 +386,8 @@ fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
 }
 
 /// Colour and opacity of one resting-liquidity block — the heatmap's exact
-/// pipeline, shared so the live strip reads on the same ramp. `None` means the
-/// block is too faint to draw at all.
+/// pipeline, shared so the live strip reads on the same ramp. `None` only for
+/// no resting size or no opacity: presence never depends on the scale.
 pub fn heat_fill_parts(
     style: &OrderflowRenderStyle,
     side: BookSide,
@@ -399,15 +399,15 @@ pub fn heat_fill_parts(
     if raw_intensity <= 0.0 || base_alpha <= 0.0 {
         return None;
     }
-    // Quantize so per-update jitter maps to the same colour; noise rounding to
-    // zero drops out. The palette may read the ramp further up and paint cells
-    // opaque past a fade point (the lit pane on white).
-    let intensity = quantize_heat(style.heat_position(raw_intensity));
-    if intensity <= 0.0 {
-        return None;
-    }
+    // Quantize so per-update jitter maps to the same colour. Resting size is
+    // never quantized away: it paints at least the presence band, at least
+    // at the presence share of the look's opacity (carried dimming kept).
+    // The palette may read the ramp further up and paint cells opaque past a
+    // fade point (the lit pane on white).
+    let intensity = quantize_heat(style.heat_position(raw_intensity)).max(PRESENCE_INTENSITY);
     let coverage = style.heat_coverage(raw_intensity).unwrap_or(intensity);
-    let alpha = finite_unit(base_alpha * (coverage / raw_intensity) * style.heat_opacity);
+    let opacity = (base_alpha / raw_intensity) * style.heat_opacity;
+    let alpha = finite_unit((coverage * opacity).max(PRESENCE_ALPHA * opacity));
     if alpha <= 0.0 {
         return None;
     }
@@ -417,7 +417,14 @@ pub fn heat_fill_parts(
 /// Number of discrete magnitude bands the heatmap collapses intensity into:
 /// enough to separate quiet / medium / heavy, few enough that jitter does not
 /// fragment a band.
-const HEAT_LEVELS: f32 = 8.0;
+pub const HEAT_LEVELS: f32 = 8.0;
+
+/// The lowest ramp position a band with resting size reads at: one band.
+pub const PRESENCE_INTENSITY: f32 = 1.0 / HEAT_LEVELS;
+
+/// The share of the look's opacity a band with resting size never falls
+/// below, so it stays visibly apart from an empty level on every canvas.
+pub const PRESENCE_ALPHA: f32 = 0.5;
 
 /// Snap an intensity onto one of the `HEAT_LEVELS` bands, clamped to `[0, 1]`.
 pub fn quantize_heat(intensity: f32) -> f32 {

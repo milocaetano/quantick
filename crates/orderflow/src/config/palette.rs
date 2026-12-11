@@ -359,7 +359,14 @@ mod lit_tests {
                 assert_eq!(style.heat_position(v).to_bits(), v.to_bits());
                 assert_eq!(style.heat_coverage(v), None);
             }
-            assert_eq!(heat_fill_parts(&style, BookSide::Bid, 0.05, 0.05), None);
+            // Resting size is never quantized away: it paints the presence
+            // band at the presence floor of the look's opacity.
+            let (rgb, alpha) = heat_fill_parts(&style, BookSide::Bid, 0.05, 0.05).unwrap();
+            assert_eq!(
+                rgb,
+                style.resting_rgb(BookSide::Bid, super::super::theme::PRESENCE_INTENSITY)
+            );
+            assert_eq!(alpha, super::super::theme::PRESENCE_ALPHA);
         }
     }
 }

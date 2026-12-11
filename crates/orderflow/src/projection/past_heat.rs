@@ -10,7 +10,9 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 
 use super::bbo_lines::{BboLine, StepPoint};
-use super::heat_cells::{DraftCell, book_gaps, bucket_rows, finish_cells, liquidity_reference};
+use super::heat_cells::{
+    DraftCell, HeatKey, book_gaps, bucket_rows, finish_cells, liquidity_reference,
+};
 use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, GapPrimitive,
     HISTORY_EVICTED, HeatmapCell, HeatmapProjection, PriceWindow,
@@ -442,7 +444,12 @@ pub fn project_past_heat(
     }
     heat.liquidity_reference =
         liquidity_reference(config, blocks.iter().map(|draft| draft.quantity));
-    (heat.cells, _) = finish_cells(blocks, heat.liquidity_reference, config);
+    let key = HeatKey {
+        reference: heat.liquidity_reference,
+        scale: super::HeatScale::measure(history, config),
+        multiple: grouping.multiple,
+    };
+    (heat.cells, _) = finish_cells(blocks, key, config);
     // The insets take a budget of their own, nearest the window first; past
     // the budget is a labelled gap, never a dark strip.
     let distance = |draft: &DraftCell| (blocks_x0 - draft.x1).max(draft.x0 - blocks_x1);
@@ -453,8 +460,7 @@ pub fn project_past_heat(
         beside.retain(|draft| distance(draft) < reach);
         reach
     });
-    heat.cells
-        .extend(finish_cells(beside, heat.liquidity_reference, config).0);
+    heat.cells.extend(finish_cells(beside, key, config).0);
     if config.show_gaps {
         heat.gaps = book_gaps(history, from_ms, until_ms, |time_ms| {
             Some(fraction(time_ms))

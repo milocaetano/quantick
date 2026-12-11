@@ -25,6 +25,7 @@ mod dots;
 pub mod flow_tape;
 mod fold;
 mod heat_cells;
+mod heat_scale;
 mod lane_heat;
 mod model;
 mod past_heat;
@@ -104,7 +105,8 @@ use tiers::{TierClusters, TierCut, TierGrouping, cluster_tier, refine_tier, tier
 
 #[cfg(test)]
 use heat_cells::percentile_99;
-use heat_cells::{DraftCell, PriceRows, book_gaps, finish_cells};
+use heat_cells::{DraftCell, HeatKey, PriceRows, book_gaps, finish_cells};
+pub use heat_scale::HeatScale;
 
 /// One level's resting liquidity inside one bar: every size it showed and
 /// for how long.
@@ -350,7 +352,17 @@ pub fn project_settled(
     // Hidden heat is gated after the reference, so the depletion floors keyed to the
     // P99 never move with the map switch, and before the drop accounting, so the health
     // counters never blame the cap for hidden cells. The cap keeps the strongest walls.
-    let (cells, dropped_cells) = finish_cells(drafts, liquidity_reference, config);
+    // Colour reads the whole newest book, never the drawn slice: zoom and pan
+    // cannot recolour a level.
+    let heat_scale = depth_enabled
+        .then(|| HeatScale::measure(history, config))
+        .flatten();
+    let key = HeatKey {
+        reference: liquidity_reference,
+        scale: heat_scale,
+        multiple: effective_grouping.multiple,
+    };
+    let (cells, dropped_cells) = finish_cells(drafts, key, config);
 
     // A print is on the tape while inside the rolling window, and belongs to its bar's
     // slot once it ages out or, while summarizing, immediately: a summary must be
@@ -489,6 +501,7 @@ pub fn project_settled(
         gaps: Arc::new(gaps),
         effective_grouping,
         liquidity_reference,
+        heat_scale,
         aggression_reference,
         summary_reference,
         dropped_cells,
@@ -560,12 +573,12 @@ pub fn project_live_folded(
     let live_now_x = timeline
         .live_now_position()
         .map(|position| position.normalized);
-    let (cells, dropped_cells, current_book) = lane_heat::project_lane_heat_folded(
+    let (cells, dropped_cells, current_book) = lane_heat::project_lane_heat_scaled(
         history,
         timeline,
         prices,
         settled.effective_grouping,
-        settled.liquidity_reference,
+        (settled.liquidity_reference, settled.heat_scale),
         fold,
     );
     let gaps = lane_heat::lead_gaps(history, timeline);
