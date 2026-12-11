@@ -1,8 +1,9 @@
 //! A chart pane's framing, as the axis calls act on it: the window resolves
 //! the addressed pane ([`crate::addressed_pane::AddressedPanePort`]), the pane
 //! frames its axes and its native tape frames itself. Its callers:
-//! `chart.price_axis.set` and `chart.tape_view.set` ([`crate::price_axis`])
-//! and `chart.time_axis.reset` ([`crate::time_axis`]). They take the same
+//! `chart.price_axis.set` and `chart.tape_view.set` ([`crate::price_axis`]),
+//! `chart.price_axis.flip_on_drag.set` ([`crate::price_axis_flip`]) and
+//! `chart.time_axis.reset` ([`crate::time_axis`]). They take the same
 //! paths the axis gestures take, so the call and the hand cannot drift. The
 //! pane's marks are [`crate::pane_marks::PaneMarks`].
 use crate::wire::chart::ViewportSnapshot;
@@ -18,6 +19,10 @@ pub trait AxisPane {
     fn frame_price_range(&mut self, low: f64, high: f64);
     /// Fit prices to the bars in view again, in the axis mode the pane draws.
     fn fit_prices(&mut self);
+    /// Let the price axis's expanding drag flip the chart, or make it a plain
+    /// zoom, as the axis menu's "Flip on drag" row does. Answers whether the
+    /// choice moved.
+    fn switch_flip_on_drag(&mut self, on: bool) -> bool;
     /// A time strip's double click: the tape's own strip when `tape`, else
     /// the chart's opening framing. Answers whether the pane has that strip.
     fn reset_time_strip(&mut self, tape: bool) -> bool;

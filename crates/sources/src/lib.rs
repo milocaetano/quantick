@@ -15,6 +15,9 @@
 //! feed host in `quantick-feed` share them without the first linking the
 //! second's network stack.
 
+// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 pub mod candle_base;
 pub mod candle_series;
 pub mod candles;

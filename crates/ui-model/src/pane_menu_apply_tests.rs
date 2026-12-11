@@ -413,6 +413,20 @@ fn price_inverted_intent_flips_the_price_view() {
 }
 
 #[test]
+fn flip_on_drag_intent_switches_the_drag_and_keeps_the_orientation() {
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    apply(&mut pane, &mut window, [MenuIntent::SetFlipOnDrag(false)]);
+    assert!(!pane.price_view.flips_on_drag());
+    assert!(
+        !pane.price_view.is_inverted(),
+        "switching the drag flips nothing"
+    );
+    apply(&mut pane, &mut window, [MenuIntent::SetFlipOnDrag(true)]);
+    assert!(pane.price_view.flips_on_drag());
+}
+
+#[test]
 fn bar_progress_intent_lands_on_layer_actions() {
     let mut pane = Pane::on("time:5m", None);
     let mut window = Window::new();
