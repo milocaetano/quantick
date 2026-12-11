@@ -15,6 +15,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use quantick_engine::{Bar, DealSample, Side, Trade};
 use quantick_orderbook::{
@@ -130,6 +131,7 @@ struct SubscriberState {
     book_generation: u64,
     book_synchronized: bool,
     book_last_update_id: u64,
+    book_needs_resync: bool,
 }
 
 struct CachedBook {
@@ -213,6 +215,45 @@ impl CachedBook {
     }
 }
 
+impl SubscriberState {
+    fn try_publish_book_image(&mut self, cached: &CachedBook, price_step: Option<Decimal>) -> bool {
+        if self.book_tx.capacity() < 2 {
+            self.book_needs_resync = true;
+            return false;
+        }
+        let (snapshot, bid_levels, ask_levels) = cached.to_snapshot();
+        let symbol = self.symbol.clone();
+        let sequence = cached.last_update_id;
+        let snapshot_sent = self.book_tx.try_send(DepthEvent::Snapshot {
+            symbol: symbol.clone(),
+            generation: self.book_generation,
+            observed_at_ms: cached.last_timestamp_ms,
+            effective_at_ms: cached.last_timestamp_ms,
+            price_step,
+            snapshot,
+        });
+        let status_sent = snapshot_sent.is_ok()
+            && self
+                .book_tx
+                .try_send(DepthEvent::Status {
+                    symbol,
+                    generation: self.book_generation,
+                    status: DepthStatus::Synchronized {
+                        last_update_id: sequence,
+                        bid_levels,
+                        ask_levels,
+                    },
+                })
+                .is_ok();
+        self.book_needs_resync = !status_sent;
+        if status_sent {
+            self.book_synchronized = true;
+            self.book_last_update_id = sequence;
+        }
+        status_sent
+    }
+}
+
 struct HubActor {
     plugin_id: String,
     reader: SessionReader,
@@ -226,6 +267,7 @@ struct HubActor {
     cached_books: BTreeMap<String, CachedBook>,
     trade_agg_ids: BTreeMap<String, u64>,
     last_trade_price: BTreeMap<String, Decimal>,
+    last_trade_side: BTreeMap<String, Side>,
     book_sequences: BTreeMap<String, u64>,
     symbol_tick_sizes: BTreeMap<String, Decimal>,
     pending_ohlcv: BTreeMap<u64, (u64, i64)>,
@@ -277,6 +319,7 @@ impl PluginSessionHub {
             cached_books: BTreeMap::new(),
             trade_agg_ids: BTreeMap::new(),
             last_trade_price: BTreeMap::new(),
+            last_trade_side: BTreeMap::new(),
             book_sequences: BTreeMap::new(),
             symbol_tick_sizes: BTreeMap::new(),
             pending_ohlcv: BTreeMap::new(),
@@ -368,8 +411,11 @@ impl PluginSessionHub {
 
 impl HubActor {
     async fn run(mut self, mut control_rx: mpsc::Receiver<HubControl>) {
+        let mut book_resync = tokio::time::interval(Duration::from_millis(100));
+        book_resync.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
+                _ = book_resync.tick() => self.retry_book_images(),
                 control = control_rx.recv() => {
                     match control {
                         Some(msg) => {
@@ -435,6 +481,7 @@ impl HubActor {
                         book_generation: 0,
                         book_synchronized: false,
                         book_last_update_id: 0,
+                        book_needs_resync: false,
                     },
                 );
 
@@ -491,6 +538,7 @@ impl HubActor {
                 if enabled && !sub.book_enabled {
                     sub.book_enabled = true;
                     sub.book_synchronized = false;
+                    sub.book_needs_resync = false;
                     let _ = sub.book_tx.try_send(DepthEvent::Status {
                         symbol: symbol.clone(),
                         generation: initial_generation,
@@ -509,35 +557,15 @@ impl HubActor {
                     } else if let Some(cached) = self.cached_books.get(&symbol) {
                         // Replay the maintained book image so late subscribers
                         // initialize their local OrderBook before any deltas.
-                        let (snapshot, bid_count, ask_count) = cached.to_snapshot();
-                        let last_update_id = cached.last_update_id;
-                        let timestamp_ms = cached.last_timestamp_ms;
                         let price_step = self.symbol_tick_sizes.get(&symbol).copied();
                         if let Some(sub) = self.subscribers.get_mut(&sub_id) {
-                            let _ = sub.book_tx.try_send(DepthEvent::Snapshot {
-                                symbol: symbol.clone(),
-                                generation: initial_generation,
-                                observed_at_ms: timestamp_ms,
-                                effective_at_ms: timestamp_ms,
-                                price_step,
-                                snapshot,
-                            });
-                            let _ = sub.book_tx.try_send(DepthEvent::Status {
-                                symbol,
-                                generation: initial_generation,
-                                status: DepthStatus::Synchronized {
-                                    last_update_id,
-                                    bid_levels: bid_count,
-                                    ask_levels: ask_count,
-                                },
-                            });
-                            sub.book_synchronized = true;
-                            sub.book_last_update_id = last_update_id;
+                            sub.try_publish_book_image(cached, price_step);
                         }
                     }
                 } else if !enabled && sub.book_enabled {
                     sub.book_enabled = false;
                     sub.book_synchronized = false;
+                    sub.book_needs_resync = false;
                     let _ = sub.book_tx.try_send(DepthEvent::Status {
                         symbol: symbol.clone(),
                         generation: sub.book_generation,
@@ -553,6 +581,7 @@ impl HubActor {
                 let symbol = sub.symbol.clone();
                 sub.book_generation = initial_generation;
                 sub.book_synchronized = false;
+                sub.book_needs_resync = false;
                 if sub.book_enabled {
                     let _ = sub.book_tx.try_send(DepthEvent::Status {
                         symbol: symbol.clone(),
@@ -628,6 +657,18 @@ impl HubActor {
         }
     }
 
+    fn retry_book_images(&mut self) {
+        for sub in self.subscribers.values_mut() {
+            if sub.book_enabled
+                && sub.book_needs_resync
+                && let Some(cached) = self.cached_books.get(&sub.symbol)
+            {
+                let price_step = self.symbol_tick_sizes.get(&sub.symbol).copied();
+                sub.try_publish_book_image(cached, price_step);
+            }
+        }
+    }
+
     fn handle_plugin_msg(&mut self, msg: PluginToHostMsg) {
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
@@ -677,37 +718,15 @@ impl HubActor {
                 let update_id = self.next_book_sequence(&symbol, sequence);
                 let bid_levels = convert_book_levels(&bids);
                 let ask_levels = convert_book_levels(&asks);
-                let bid_count = bid_levels.len();
-                let ask_count = ask_levels.len();
                 self.cached_books.insert(
                     symbol.clone(),
                     CachedBook::from_snapshot(update_id, timestamp_ms, &bid_levels, &ask_levels),
                 );
-                let snapshot =
-                    BookSnapshot::new(update_id, bid_levels, ask_levels, BookCoverage::Full);
                 let price_step = self.symbol_tick_sizes.get(&symbol).copied();
-
+                let cached = self.cached_books.get(&symbol).expect("just inserted");
                 for sub in self.subscribers.values_mut() {
                     if sub.symbol == symbol && sub.book_enabled {
-                        let _ = sub.book_tx.try_send(DepthEvent::Snapshot {
-                            symbol: symbol.clone(),
-                            generation: sub.book_generation,
-                            observed_at_ms: timestamp_ms,
-                            effective_at_ms: timestamp_ms,
-                            price_step,
-                            snapshot: snapshot.clone(),
-                        });
-                        let _ = sub.book_tx.try_send(DepthEvent::Status {
-                            symbol: symbol.clone(),
-                            generation: sub.book_generation,
-                            status: DepthStatus::Synchronized {
-                                last_update_id: update_id,
-                                bid_levels: bid_count,
-                                ask_levels: ask_count,
-                            },
-                        });
-                        sub.book_synchronized = true;
-                        sub.book_last_update_id = update_id;
+                        sub.try_publish_book_image(cached, price_step);
                     }
                 }
             }
@@ -725,8 +744,16 @@ impl HubActor {
                     cached.apply_delta(update_id, timestamp_ms, &bid_levels, &ask_levels);
                 }
 
+                let cached = self.cached_books.get(&symbol);
+                let price_step = self.symbol_tick_sizes.get(&symbol).copied();
                 for sub in self.subscribers.values_mut() {
                     if sub.symbol == symbol && sub.book_enabled {
+                        if sub.book_needs_resync || !sub.book_synchronized {
+                            if let Some(cached) = cached {
+                                sub.try_publish_book_image(cached, price_step);
+                            }
+                            continue;
+                        }
                         let mut delta = BookDelta::new(
                             update_id,
                             update_id,
@@ -736,13 +763,21 @@ impl HubActor {
                         if sub.book_synchronized && update_id > sub.book_last_update_id {
                             delta = delta.with_previous_update_id(sub.book_last_update_id);
                         }
-                        sub.book_last_update_id = update_id;
-                        let _ = sub.book_tx.try_send(DepthEvent::Update {
-                            symbol: symbol.clone(),
-                            generation: sub.book_generation,
-                            event_time_ms: timestamp_ms,
-                            delta,
-                        });
+                        if sub
+                            .book_tx
+                            .try_send(DepthEvent::Update {
+                                symbol: symbol.clone(),
+                                generation: sub.book_generation,
+                                event_time_ms: timestamp_ms,
+                                delta,
+                            })
+                            .is_ok()
+                        {
+                            sub.book_last_update_id = update_id;
+                        } else {
+                            sub.book_needs_resync = true;
+                            sub.book_synchronized = false;
+                        }
                     }
                 }
             }
@@ -782,9 +817,17 @@ impl HubActor {
             } => {
                 if let Some(sub_id) = self.pending_load_older.remove(&request_id) {
                     let mut local_prev_price: Option<Decimal> = None;
+                    let mut local_prev_side: Option<Side> = None;
                     let converted: Vec<Trade> = trades
                         .iter()
-                        .map(|t| self.convert_historical_trade(&symbol, t, &mut local_prev_price))
+                        .map(|t| {
+                            self.convert_historical_trade(
+                                &symbol,
+                                t,
+                                &mut local_prev_price,
+                                &mut local_prev_side,
+                            )
+                        })
                         .collect();
                     if let Some(sub) = self.subscribers.get(&sub_id) {
                         let _ = sub
@@ -950,9 +993,13 @@ impl HubActor {
 
     fn convert_trade(&mut self, symbol: &str, wire: &PluginTradeWire) -> Trade {
         let mut prev = self.last_trade_price.get(symbol).copied();
-        let trade = self.convert_historical_trade(symbol, wire, &mut prev);
+        let mut prev_side = self.last_trade_side.get(symbol).copied();
+        let trade = self.convert_historical_trade(symbol, wire, &mut prev, &mut prev_side);
         if let Some(price) = prev {
             self.last_trade_price.insert(symbol.to_string(), price);
+        }
+        if let Some(side) = prev_side {
+            self.last_trade_side.insert(symbol.to_string(), side);
         }
         trade
     }
@@ -962,6 +1009,7 @@ impl HubActor {
         symbol: &str,
         wire: &PluginTradeWire,
         prev_price: &mut Option<Decimal>,
+        prev_side: &mut Option<Side>,
     ) -> Trade {
         let agg_entry = self.trade_agg_ids.entry(symbol.to_string()).or_insert(0);
         *agg_entry = agg_entry.saturating_add(1);
@@ -972,10 +1020,12 @@ impl HubActor {
             PluginTradeSide::Sell => Side::Sell,
             PluginTradeSide::Unknown => match *prev_price {
                 Some(prev) if wire.price < prev => Side::Sell,
+                Some(prev) if wire.price == prev => prev_side.unwrap_or(Side::Buy),
                 _ => Side::Buy,
             },
         };
         *prev_price = Some(wire.price);
+        *prev_side = Some(side);
 
         Trade {
             agg_id,

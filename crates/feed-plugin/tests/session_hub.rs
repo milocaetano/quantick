@@ -394,6 +394,153 @@ async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
 }
 
 #[tokio::test]
+async fn book_burst_resyncs_without_stalling_other_symbols() {
+    let (hub, mut peer) = start_authenticated_hub(
+        "cedro-crystal",
+        PluginCapabilitiesWire {
+            book_capture: true,
+            ..PluginCapabilitiesWire::default()
+        },
+    )
+    .await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    sub.commands
+        .send(SubscriberCommand::SetBookCapture {
+            enabled: true,
+            initial_generation: 1,
+        })
+        .await
+        .expect("enable book");
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::SubscribeBook { .. }
+    ));
+    let _ = sub.book_events.recv().await;
+    peer.send(&PluginToHostMsg::BookSnapshot {
+        symbol: "WINZ26".to_string(),
+        timestamp_ms: 1,
+        sequence: Some(1),
+        bids: Vec::new(),
+        asks: Vec::new(),
+    })
+    .await;
+    let _ = sub.book_events.recv().await;
+    let _ = sub.book_events.recv().await;
+
+    for sequence in 2..=602 {
+        peer.send(&PluginToHostMsg::BookDelta {
+            symbol: "WINZ26".to_string(),
+            timestamp_ms: sequence as i64,
+            sequence: Some(sequence),
+            bids: Vec::new(),
+            asks: Vec::new(),
+        })
+        .await;
+    }
+    timeout(Duration::from_secs(2), async {
+        while sub.book_events.len() < 256 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("book queue filled");
+
+    let mut other = hub
+        .subscribe("PETR4", None)
+        .expect("other symbol subscribes");
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::SubscribeTape { symbol, .. } if symbol == "PETR4"
+    ));
+    peer.send(&PluginToHostMsg::Trade {
+        symbol: "PETR4".to_string(),
+        trade: PluginTradeWire {
+            timestamp_ms: 603,
+            price: Decimal::new(30, 0),
+            quantity: Decimal::ONE,
+            side: PluginTradeSide::Buy,
+            trade_id: None,
+            deal_count: None,
+        },
+    })
+    .await;
+    assert!(matches!(
+        timeout(Duration::from_secs(2), other.events.recv())
+            .await
+            .expect("other symbol keeps moving"),
+        Some(FeedEvent::Live(_))
+    ));
+
+    for sequence in 2..=257 {
+        let event = timeout(Duration::from_secs(2), sub.book_events.recv())
+            .await
+            .expect("book update")
+            .expect("book channel open");
+        let DepthEvent::Update { delta, .. } = event else {
+            panic!("expected book update, got {event:?}");
+        };
+        assert_eq!(delta.final_update_id(), sequence);
+        assert_eq!(delta.previous_update_id(), Some(sequence - 1));
+    }
+    let image = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("resync image")
+        .expect("book channel open");
+    let DepthEvent::Snapshot { snapshot, .. } = image else {
+        panic!("expected resync snapshot, got {image:?}");
+    };
+    assert_eq!(snapshot.last_update_id(), 602);
+    assert!(matches!(
+        timeout(Duration::from_secs(2), sub.book_events.recv())
+            .await
+            .expect("resync status"),
+        Some(DepthEvent::Status {
+            status: DepthStatus::Synchronized {
+                last_update_id: 602,
+                ..
+            },
+            ..
+        })
+    ));
+}
+
+#[tokio::test]
+async fn unknown_flat_trade_carries_previous_aggressor_side() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    for (id, side) in [
+        ("sell", PluginTradeSide::Sell),
+        ("flat", PluginTradeSide::Unknown),
+    ] {
+        peer.send(&PluginToHostMsg::Trade {
+            symbol: "WINZ26".to_string(),
+            trade: PluginTradeWire {
+                timestamp_ms: 1,
+                price: Decimal::new(131_800, 0),
+                quantity: Decimal::ONE,
+                side,
+                trade_id: Some(id.to_string()),
+                deal_count: None,
+            },
+        })
+        .await;
+    }
+    for _ in 0..2 {
+        let event = timeout(Duration::from_secs(2), sub.events.recv())
+            .await
+            .expect("trade")
+            .expect("feed open");
+        let FeedEvent::Live(trade) = event else {
+            panic!("expected live trade")
+        };
+        assert_eq!(trade.side, Side::Sell);
+    }
+}
+
+#[tokio::test]
 async fn fetch_ohlcv_routes_only_to_requesting_subscriber_and_broadcasts_attention_notice() {
     let (hub, mut peer) = start_authenticated_hub(
         "cedro-crystal",
