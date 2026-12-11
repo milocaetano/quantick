@@ -389,7 +389,10 @@ pub struct HeatmapProjection {
 }
 
 /// Exact native dots and their retention horizon across an asynchronous swap.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// Equal when the facts are: the [`carry`](Self::carry) is the worker's
+/// bookkeeping for its next pass, and a painter's frame never holds one.
+#[derive(Debug, Clone)]
 pub struct TapeFacts {
     pub clusters: Vec<crate::interaction::AggressionCluster>,
     pub evicted_through_ms: Option<i64>,
@@ -400,6 +403,29 @@ pub struct TapeFacts {
     pub floor: Decimal,
     /// The cells a painter may keep from an earlier frame; `None` rereads all.
     pub seal: Option<super::TapeSeal>,
+    /// What the next live pass needs to continue this tape exactly, depth
+    /// evidence included; `None` folds the whole tape again.
+    pub carry: Option<Arc<super::TapeCarry>>,
+}
+
+impl PartialEq for TapeFacts {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            clusters,
+            evicted_through_ms,
+            floored_quantity,
+            opening_bursts,
+            floor,
+            seal,
+            carry: _,
+        } = self;
+        *clusters == other.clusters
+            && *evicted_through_ms == other.evicted_through_ms
+            && *floored_quantity == other.floored_quantity
+            && *opening_bursts == other.opening_bursts
+            && *floor == other.floor
+            && *seal == other.seal
+    }
 }
 
 impl HeatmapProjection {
@@ -479,6 +505,10 @@ pub struct SettledProjection {
     /// Handed over rather than matched: the prints that could account for them
     /// are the ones the live half rebuilds.
     pub live_events: Vec<LiquidityEvent>,
+    /// [`live_events`](Self::live_events) holds every reduction up to and
+    /// including this instant; the live half sweeps the book after it itself,
+    /// so a reduction never waits for this half's cadence.
+    pub live_events_through_ms: Option<i64>,
 }
 
 /// The marks of the part of the chart that is still moving.
@@ -528,6 +558,7 @@ impl SettledProjection {
             dropped_liquidity_events: 0,
             live_from_ms: None,
             live_events: Vec::new(),
+            live_events_through_ms: None,
         }
     }
 

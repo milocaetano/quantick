@@ -430,8 +430,8 @@ fn evictions_inside_the_window_draw_what_the_complete_path_draws() {
 #[test]
 fn the_worker_continues_its_sealed_tape_and_builds_the_complete_live_pass() {
     use crate::projection::{
-        SealInputs, TapeReuse, VolumeDots, project_live, project_live_after, project_settled,
-        reusable_through, seal_tape,
+        NativeInputs, SealInputs, TapeReuse, VolumeDots, project_live, project_live_after,
+        project_settled, reusable_through, seal_tape,
     };
     let mut config = config(40_000, 100_000);
     config.bubbles.min_quantity = 3.0;
@@ -478,20 +478,18 @@ fn the_worker_continues_its_sealed_tape_and_builds_the_complete_live_pass() {
         let complete = project_live(&history, &timeline, prices, &settled, Some(&dots));
         let live = project_live_after(&history, &timeline, prices, &settled, Some(&dots), reuse);
         assert_eq!(live, complete, "the live pass at {now_ms}");
-        let coverage = Vec::new();
         continued += usize::from(reuse.is_some_and(|reuse| {
-            let live_from_ms = settled.live_from_ms.unwrap_or(i64::MAX);
-            let lane_from_ms = timeline.lane_start_ms();
-            reusable_through(
-                reuse,
-                &history,
-                lane_from_ms,
-                &settled,
-                Some(&dots),
-                &coverage,
-                live_from_ms,
-            )
-            .is_some()
+            let inputs = NativeInputs {
+                history: &history,
+                timeline: &timeline,
+                prices,
+                settled: &settled,
+                dots: &dots,
+                coverage: &[],
+                live_from_ms: settled.live_from_ms.unwrap_or(i64::MAX),
+                lane_from_ms: timeline.lane_start_ms().unwrap_or(i64::MIN),
+            };
+            reusable_through(reuse, &inputs).is_some()
         }));
         builds += 1;
         let mut facts = live
@@ -669,6 +667,7 @@ fn a_seal_on_another_native_grid_starts_a_new_lineage() {
         opening_bursts: Vec::new(),
         floor: Decimal::ZERO,
         seal: None,
+        carry: None,
     };
     let cent = Decimal::new(1, 2);
     let mut previous = empty.clone();

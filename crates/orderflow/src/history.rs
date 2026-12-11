@@ -277,6 +277,9 @@ pub struct LiquidityHistory {
     /// [`Self::book_eviction`]: where the recorded book began, and the first
     /// instant whose book retention or a cap has kept.
     book_eviction: Option<BookEviction>,
+    /// The print count cap leaves every print at or after this instant: the
+    /// drawn tape's live half (`protect_prints_from`).
+    protected_from_ms: Option<i64>,
     archived: VecDeque<LiquidityRun>,
     active: BTreeMap<LevelKey, LiquidityRun>,
     /// Levels the book held on each side (bids, asks) when it was last
@@ -319,6 +322,7 @@ impl LiquidityHistory {
             opening_bursts: RecordedOpenings::default(),
             evicted_through_ms: None,
             book_eviction: None,
+            protected_from_ms: None,
             archived: VecDeque::new(),
             active: BTreeMap::new(),
             side_levels: (0, 0),
@@ -458,6 +462,18 @@ impl LiquidityHistory {
                 .filter(|watched| *watched > 0)
                 .map(TapeAge::NothingYet),
         }
+    }
+
+    /// Keep every print at or after `from_ms` past the print count cap
+    /// ([`HeatmapConfig::max_aggressions`]); retention and the byte cap
+    /// ([`HeatmapConfig::max_history_bytes`]) still apply.
+    ///
+    /// The worker protects the live half of the drawn tape: a count cap a
+    /// busy book outruns inside the window would evict prints from the
+    /// tape's front on every delta, so the tape could never continue its
+    /// sealed cells. Takes effect at the next record.
+    pub fn protect_prints_from(&mut self, from_ms: Option<i64>) {
+        self.protected_from_ms = from_ms;
     }
 
     /// The newest timestamp among the prints evicted so far — by retention, a
@@ -1020,7 +1036,12 @@ impl LiquidityHistory {
             };
             self.truncate_before(end_ms);
         }
-        while self.aggressions.len() > self.config.max_aggressions {
+        while self.aggressions.len() > self.config.max_aggressions
+            && self.aggressions.front().is_some_and(|trade| {
+                self.protected_from_ms
+                    .is_none_or(|protected| trade.timestamp_ms < protected)
+            })
+        {
             self.pop_aggression_front();
         }
 
@@ -1613,6 +1634,47 @@ mod tests {
         assert_eq!(history.aggressions().count(), 1);
         assert_eq!(history.counters().aggressions_evicted, 1);
         assert_eq!(history.bubble_size_reference(), anchored);
+    }
+
+    /// The count cap leaves the protected prints and still evicts older ones;
+    /// the byte cap bounds even protected ones.
+    #[test]
+    fn the_count_cap_leaves_protected_prints() {
+        let config = HeatmapConfig {
+            enabled: true,
+            price_grouping: Decimal::ONE,
+            max_aggressions: 2,
+            bubble_cluster_ms: 0,
+            ..HeatmapConfig::default()
+        };
+        let mut history = LiquidityHistory::new(config.clone());
+        history.protect_prints_from(Some(200));
+        for (agg_id, timestamp_ms) in [(1, 100), (2, 150), (3, 200), (4, 250), (5, 300)] {
+            history.record_aggression(&trade(agg_id, timestamp_ms, Side::Buy));
+        }
+        let kept: Vec<i64> = history
+            .aggressions()
+            .map(|print| print.timestamp_ms)
+            .collect();
+        assert_eq!(
+            kept,
+            [200, 250, 300],
+            "the cap stops at the protected print"
+        );
+        assert_eq!(history.evicted_through_ms(), Some(150));
+
+        let mut bounded = LiquidityHistory::new(HeatmapConfig {
+            max_history_bytes: 1_024,
+            ..config
+        });
+        bounded.protect_prints_from(Some(0));
+        for agg_id in 1..=200 {
+            bounded.record_aggression(&trade(agg_id, i64::try_from(agg_id).unwrap(), Side::Buy));
+        }
+        assert!(
+            bounded.approximate_history_bytes() <= 1_024,
+            "the byte cap still holds"
+        );
     }
 
     /// Changing the clustering window changes what "one cluster" means, so

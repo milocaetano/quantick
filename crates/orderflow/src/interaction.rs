@@ -5,7 +5,7 @@
 //! cancellation versus execution causally. The vocabulary here deliberately
 //! remains factual: matched aggression evidence or depth-only reduction.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::Side;
 use quantick_orderbook::BookSide;
@@ -86,7 +86,8 @@ impl AggressionCluster {
 /// One factual liquidity reduction before projection into chart coordinates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LiquidityEvent {
-    /// Deterministic frame-local id.
+    /// Deterministic id of the reduction itself ([`liquidity_events`]): the
+    /// same reduction keeps it in every window, frame and half it is drawn in.
     pub event_id: u64,
     pub generation: u64,
     pub side: RestingSide,
@@ -631,6 +632,11 @@ pub fn summarize_clusters(
 }
 
 /// Convert factual grouped transitions into reduction events.
+///
+/// Each id is keyed on what makes the reduction unique in a sweep (instant,
+/// generation, side, visual range), never on its position: a positional id was
+/// renumbered whenever the window slid, so the same sealed print changed its
+/// evidence ids and the tape's lineage broke on every publication.
 #[must_use]
 pub fn liquidity_events(transitions: &[LiquidityTransition]) -> Vec<LiquidityEvent> {
     let mut reductions: Vec<&LiquidityTransition> = transitions
@@ -646,15 +652,19 @@ pub fn liquidity_events(transitions: &[LiquidityTransition]) -> Vec<LiquidityEve
             .then_with(|| resting_side_key(a.side).cmp(&resting_side_key(b.side)))
             .then_with(|| a.price_bucket.cmp(&b.price_bucket))
     });
+    let mut taken = BTreeSet::new();
     reductions
         .into_iter()
-        .enumerate()
-        .map(|(index, transition)| {
+        .map(|transition| {
             let removed = transition.before - transition.after;
+            // A collision, astronomically rare, steps to the next free id in
+            // the sweep's own order, so it stays deterministic; 0 is never one.
+            let mut event_id = reduction_id(transition);
+            while event_id == 0 || !taken.insert(event_id) {
+                event_id = event_id.wrapping_add(1);
+            }
             LiquidityEvent {
-                event_id: u64::try_from(index)
-                    .unwrap_or(u64::MAX - 1)
-                    .saturating_add(1),
+                event_id,
                 generation: transition.generation,
                 side: transition.side,
                 price_bucket: transition.price_bucket,
@@ -691,11 +701,35 @@ pub fn correlate_liquidity(
     clusters: &mut [AggressionCluster],
     correlation_ms: i64,
 ) {
+    correlate_carried(events, clusters, correlation_ms, &BTreeMap::new(), None);
+}
+
+/// [`correlate_liquidity`], continuing a pass that already allocated
+/// `carried` of some events (by id) to clusters no longer in `clusters`, and
+/// reporting, per event, what it holds of clusters whose first print is
+/// before `cut_ms` (carried quantity included).
+///
+/// Exact when the carried clusters are all older than these and the carried
+/// events were processed against them identically: an event walks its
+/// candidates nearest first, so what it gives the newer ones is the greedy
+/// over them alone with its carried share taken off its budget.
+pub(crate) fn correlate_carried(
+    events: &mut [LiquidityEvent],
+    clusters: &mut [AggressionCluster],
+    correlation_ms: i64,
+    carried: &BTreeMap<u64, Decimal>,
+    cut_ms: Option<i64>,
+) -> Vec<Decimal> {
     let correlation_ms = correlation_ms.max(0);
+    let mut before_cut = Vec::with_capacity(events.len());
     for event in events.iter_mut() {
-        event.matched_quantity = Decimal::ZERO;
+        event.matched_quantity = carried
+            .get(&event.event_id)
+            .copied()
+            .unwrap_or(Decimal::ZERO);
         event.matched_fraction = 0.0;
         event.evidence = LiquidityEvidence::DepthOnly;
+        before_cut.push(event.matched_quantity);
     }
     for cluster in clusters.iter_mut() {
         cluster.matched_quantity = Decimal::ZERO;
@@ -739,7 +773,8 @@ pub fn correlate_liquidity(
             continue;
         };
         let reach = candidates.reach(events[event_index].timestamp_ms, correlation_ms);
-        let mut event_remaining = events[event_index].removed;
+        let mut event_remaining =
+            events[event_index].removed - events[event_index].matched_quantity;
         while event_remaining > Decimal::ZERO {
             let best = reach
                 .iter()
@@ -777,6 +812,9 @@ pub fn correlate_liquidity(
             events[event_index].matched_quantity += allocation;
             clusters[cluster_index].matched_quantity += allocation;
             event_remaining -= allocation;
+            if cut_ms.is_some_and(|cut| clusters[cluster_index].first_timestamp_ms < cut) {
+                before_cut[event_index] += allocation;
+            }
             if !clusters[cluster_index]
                 .liquidity_event_ids
                 .contains(&events[event_index].event_id)
@@ -786,15 +824,15 @@ pub fn correlate_liquidity(
                     .push(events[event_index].event_id);
             }
         }
-
-        events[event_index].matched_fraction = decimal_fraction(
-            events[event_index].matched_quantity,
-            events[event_index].removed,
-        );
-        if events[event_index].matched_quantity > Decimal::ZERO {
-            events[event_index].evidence = LiquidityEvidence::AggressionAligned;
+    }
+    // After the walk, so an event whose whole match was carried reads aligned.
+    for event in events.iter_mut() {
+        event.matched_fraction = decimal_fraction(event.matched_quantity, event.removed);
+        if event.matched_quantity > Decimal::ZERO {
+            event.evidence = LiquidityEvidence::AggressionAligned;
         }
     }
+    before_cut
 }
 
 /// The clusters one match key offers, ordered by first print, so an event
@@ -865,6 +903,23 @@ fn decimal_fraction(numerator: Decimal, denominator: Decimal) -> f32 {
         .clamp(0.0, 1.0)
 }
 
+/// FNV-1a over the reduction's identity. The price bucket is normalized, so
+/// `1.0` and `1.00` name one range.
+fn reduction_id(transition: &LiquidityTransition) -> u64 {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0100_0000_01b3;
+    transition
+        .timestamp_ms
+        .to_le_bytes()
+        .into_iter()
+        .chain(transition.generation.to_le_bytes())
+        .chain([resting_side_key(transition.side)])
+        .chain(transition.price_bucket.normalize().serialize())
+        .fold(OFFSET, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(PRIME)
+        })
+}
+
 pub(crate) fn consumed_side(side: AggressorSide) -> RestingSide {
     match side {
         Side::Buy => BookSide::Ask,
@@ -912,6 +967,43 @@ mod tests {
             side,
             generation: stored_generation,
         }
+    }
+
+    /// A reduction keeps its id when the window slides past older ones, or
+    /// when its price is spelled with more decimals: the id names the
+    /// reduction, not where it sits in one sweep.
+    #[test]
+    fn a_reduction_keeps_its_id_when_the_window_slides() {
+        let reduction = |timestamp_ms: i64, price: &str, side: RestingSide| LiquidityTransition {
+            generation: 1,
+            side,
+            price_bucket: dec(price),
+            timestamp_ms,
+            before: dec("10"),
+            after: dec("4"),
+        };
+        let wide = [
+            reduction(100, "10", BookSide::Bid),
+            reduction(200, "10", BookSide::Ask),
+            reduction(200, "11", BookSide::Ask),
+            reduction(300, "12", BookSide::Bid),
+        ];
+        let slid = [
+            reduction(200, "11.00", BookSide::Ask),
+            reduction(300, "12", BookSide::Bid),
+        ];
+        let ids = |events: Vec<LiquidityEvent>| -> Vec<(i64, u64)> {
+            events
+                .into_iter()
+                .map(|event| (event.timestamp_ms, event.event_id))
+                .collect()
+        };
+        let wide = ids(liquidity_events(&wide));
+        let slid = ids(liquidity_events(&slid));
+        assert_eq!(&wide[2..], &slid[..], "the same reductions, the same ids");
+        let distinct: BTreeSet<u64> = wide.iter().map(|(_, id)| *id).collect();
+        assert_eq!(distinct.len(), wide.len(), "no two reductions share an id");
+        assert!(!distinct.contains(&0));
     }
 
     fn coverage(start_ms: i64, end_ms: Option<i64>) -> CoverageSegment {

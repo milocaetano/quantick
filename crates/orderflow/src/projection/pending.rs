@@ -370,6 +370,7 @@ pub(super) fn project_suffix<'t>(
         opening_bursts,
         floor,
         seal: None,
+        carry: None,
     });
     let reference = dot_full_quantity(config);
     let mut projection = published
