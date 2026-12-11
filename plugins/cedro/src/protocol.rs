@@ -125,6 +125,10 @@ pub enum CedroMessage {
     },
     BookAdd(RawBookEntry),
     BookUpdate(RawBookEntry),
+    BookMove {
+        old_position: usize,
+        entry: RawBookEntry,
+    },
     BookDelete {
         symbol: String,
         kind: BookDeleteKind,
@@ -235,11 +239,11 @@ pub fn cmd_unsubscribe_trades(symbol: &str) -> String {
 }
 
 pub fn cmd_subscribe_book(symbol: &str) -> String {
-    format!("SAB {}\r\n", sanitize_symbol(symbol))
+    format!("BQT {}\r\n", sanitize_symbol(symbol))
 }
 
 pub fn cmd_unsubscribe_book(symbol: &str) -> String {
-    format!("UAB {}\r\n", sanitize_symbol(symbol))
+    format!("UBQ {}\r\n", sanitize_symbol(symbol))
 }
 
 pub fn cmd_subscribe_quote(symbol: &str) -> String {
@@ -288,6 +292,9 @@ pub fn parse_line(raw_line: &str) -> CedroMessage {
 
     if let Some(rest) = line.strip_prefix("V:") {
         return parse_trade_line(rest, line);
+    }
+    if let Some(rest) = line.strip_prefix("B:") {
+        return parse_full_book_line(rest, line);
     }
     if let Some(rest) = line.strip_prefix("Z:") {
         return parse_book_line(rest, line);
@@ -372,6 +379,46 @@ fn parse_trade_line(rest: &str, full: &str) -> CedroMessage {
             })
         }
         _ => CedroMessage::Unknown(full.to_string()),
+    }
+}
+
+/// `B:<sym>:A:<pos>:<dir>:<price>:<qty>:<broker>:...` is one order; `U` carries
+/// `<new pos>:<old pos>` before the direction. `D` and `E` match the `Z:` book.
+fn parse_full_book_line(rest: &str, full: &str) -> CedroMessage {
+    let parts: Vec<&str> = rest.split(':').collect();
+    let op = parts.get(1).map(|op| op.trim()).unwrap_or("");
+    let shift = match op {
+        "A" => 0,
+        "U" => 1,
+        _ => return parse_book_line(rest, full),
+    };
+    let field = |i: usize| parts.get(i).copied().unwrap_or("").trim();
+    let (Ok(position), Some(side), Some(price), Some(qty)) = (
+        field(2).parse::<usize>(),
+        BookSide::from_cedro(field(3 + shift)),
+        parse_decimal(field(4 + shift)),
+        parse_decimal(field(5 + shift)),
+    ) else {
+        return CedroMessage::Unknown(full.to_string());
+    };
+    let entry = RawBookEntry {
+        symbol: field(0).to_ascii_uppercase(),
+        position,
+        side,
+        price,
+        qty,
+        orders: 1,
+        timestamp: field(7 + shift).to_string(),
+    };
+    if shift == 0 {
+        return CedroMessage::BookAdd(entry);
+    }
+    match field(3).parse::<usize>() {
+        Ok(old_position) => CedroMessage::BookMove {
+            old_position,
+            entry,
+        },
+        Err(_) => CedroMessage::Unknown(full.to_string()),
     }
 }
 
@@ -704,9 +751,10 @@ mod tests {
     }
 
     #[test]
-    fn winz26_book_uses_aggregated_subscription() {
-        assert_eq!(cmd_subscribe_book("WINZ26"), "SAB WINZ26\r\n");
-        assert_eq!(cmd_unsubscribe_book("WINZ26"), "UAB WINZ26\r\n");
+    fn winz26_book_uses_the_full_order_book() {
+        // `SAB` stops at 15 price levels a side; `BQT` carries every order.
+        assert_eq!(cmd_subscribe_book("WINZ26"), "BQT WINZ26\r\n");
+        assert_eq!(cmd_unsubscribe_book("WINZ26"), "UBQ WINZ26\r\n");
     }
 
     #[test]

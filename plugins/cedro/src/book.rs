@@ -14,7 +14,6 @@ use crate::protocol::{BookDeleteKind, BookSide, RawBookEntry};
 struct PositionalLevel {
     price: Decimal,
     qty: Decimal,
-    orders: u64,
 }
 
 /// Wire order-book price level (`quantity == 0` removes a level in a delta).
@@ -45,18 +44,21 @@ pub struct OrderBookState {
     bids: Vec<PositionalLevel>,
     asks: Vec<PositionalLevel>,
     snapshot_complete: bool,
-    published_bids: BTreeMap<Decimal, Decimal>,
-    published_asks: BTreeMap<Decimal, Decimal>,
+    bid_totals: BTreeMap<Decimal, Decimal>,
+    ask_totals: BTreeMap<Decimal, Decimal>,
+    /// Prices changed since the last output, with the total each had before.
+    dirty_bids: BTreeMap<Decimal, Decimal>,
+    dirty_asks: BTreeMap<Decimal, Decimal>,
     /// Consecutive post-snapshot mutations that left the book crossed or locked.
     crossed_streak: u32,
 }
 
 /// Mutations a crossed or locked book may last before the local image is
-/// treated as drifted and rebuilt from a fresh `SAB` snapshot. Cedro sends one
-/// line per level, so a trade can lock the book for a line or two (the new
-/// bid lands before the consumed ask leaves); a cross that outlives this many
-/// lines is no longer that.
-pub const CROSSED_RESYNC_AFTER: u32 = 64;
+/// treated as drifted and rebuilt from a fresh snapshot. Cedro sends one line
+/// per order, so a trade can lock the book for a few lines (the new bid lands
+/// before the consumed ask leaves); a cross that outlives this many lines is
+/// no longer that.
+pub const CROSSED_RESYNC_AFTER: u32 = 256;
 
 impl OrderBookState {
     pub fn new() -> Self {
@@ -73,92 +75,77 @@ impl OrderBookState {
         self.crossed_streak >= CROSSED_RESYNC_AFTER
     }
 
-    /// Apply `Z:<sym>:A:...` (insert at position, shifting existing entries at `>= pos` down).
+    /// Apply an `A` message (insert at position, shifting existing entries at `>= pos` down).
     pub fn apply_add(&mut self, entry: &RawBookEntry) -> Option<BookOutput> {
-        let side_vec = self.side_mut(entry.side);
-        let level = PositionalLevel {
-            price: entry.price,
-            qty: entry.qty,
-            orders: entry.orders,
-        };
-        if entry.position <= side_vec.len() {
-            side_vec.insert(entry.position, level);
-        } else {
-            side_vec.push(level);
-        }
+        self.insert(entry.side, entry.position, level_of(entry));
         self.maybe_emit_delta()
     }
 
-    /// Apply `Z:<sym>:U:...` (update level at position in place).
+    /// Apply a `Z:<sym>:U:...` message (update level at position in place).
     pub fn apply_update(&mut self, entry: &RawBookEntry) -> Option<BookOutput> {
-        let side_vec = self.side_mut(entry.side);
-        let level = PositionalLevel {
-            price: entry.price,
-            qty: entry.qty,
-            orders: entry.orders,
-        };
-        if entry.position < side_vec.len() {
-            side_vec[entry.position] = level;
-        } else {
-            side_vec.push(level);
-        }
+        self.remove(entry.side, entry.position);
+        self.insert(entry.side, entry.position, level_of(entry));
         self.maybe_emit_delta()
     }
 
-    /// Apply `Z:<sym>:D:...` (type 1 single, type 2 better-or-equal, type 3 clear entire book).
+    /// Apply a `B:<sym>:U:<new>:<old>:...` message (the order leaves `old`, enters `new`).
+    pub fn apply_move(&mut self, old_position: usize, entry: &RawBookEntry) -> Option<BookOutput> {
+        self.remove(entry.side, old_position);
+        self.insert(entry.side, entry.position, level_of(entry));
+        self.maybe_emit_delta()
+    }
+
+    /// Apply a `D` message (type 1 single, type 2 better-or-equal, type 3 clear entire book).
     pub fn apply_delete(&mut self, kind: &BookDeleteKind) -> Option<BookOutput> {
         match kind {
-            BookDeleteKind::Single { side, position } => {
-                let side_vec = self.side_mut(*side);
-                if *position < side_vec.len() {
-                    side_vec.remove(*position);
+            BookDeleteKind::Single { side, position } => self.remove(*side, *position),
+            BookDeleteKind::BetterOrEqual { side, position } => {
+                let count = position.saturating_add(1).min(self.side_mut(*side).0.len());
+                for _ in 0..count {
+                    self.remove(*side, 0);
                 }
             }
-            BookDeleteKind::BetterOrEqual { side, position } => {
-                let side_vec = self.side_mut(*side);
-                let remove_count = position.saturating_add(1).min(side_vec.len());
-                side_vec.drain(0..remove_count);
-            }
             BookDeleteKind::ClearAll => {
-                self.bids.clear();
-                self.asks.clear();
+                for side in [BookSide::Bid, BookSide::Ask] {
+                    let (levels, totals, dirty) = self.side_mut(side);
+                    levels.clear();
+                    for (price, qty) in std::mem::take(totals) {
+                        dirty.entry(price).or_insert(qty);
+                    }
+                }
             }
         }
         self.maybe_emit_delta()
     }
 
-    /// Apply `Z:<sym>:E` (end of initial book snapshot).
+    /// Apply the `E` message that ends the initial book snapshot.
     pub fn apply_snapshot_end(&mut self) -> BookOutput {
         self.snapshot_complete = true;
-        let agg_bids = aggregate_levels(&self.bids);
-        let agg_asks = aggregate_levels(&self.asks);
-
-        let bids: Vec<PluginBookLevelWire> = agg_bids
-            .iter()
-            .rev()
-            .map(|(p, q)| PluginBookLevelWire {
-                price: p.normalize(),
-                quantity: q.normalize(),
-            })
-            .collect();
-        let asks: Vec<PluginBookLevelWire> = agg_asks
-            .iter()
-            .map(|(p, q)| PluginBookLevelWire {
-                price: p.normalize(),
-                quantity: q.normalize(),
-            })
-            .collect();
-
-        self.published_bids = agg_bids;
-        self.published_asks = agg_asks;
-
+        self.dirty_bids.clear();
+        self.dirty_asks.clear();
+        let bids = self.bid_totals.iter().rev().map(wire).collect();
+        let asks = self.ask_totals.iter().map(wire).collect();
         BookOutput::Snapshot { bids, asks }
     }
 
-    fn side_mut(&mut self, side: BookSide) -> &mut Vec<PositionalLevel> {
+    fn side_mut(&mut self, side: BookSide) -> SideMut<'_> {
         match side {
-            BookSide::Bid => &mut self.bids,
-            BookSide::Ask => &mut self.asks,
+            BookSide::Bid => (&mut self.bids, &mut self.bid_totals, &mut self.dirty_bids),
+            BookSide::Ask => (&mut self.asks, &mut self.ask_totals, &mut self.dirty_asks),
+        }
+    }
+
+    fn insert(&mut self, side: BookSide, position: usize, level: PositionalLevel) {
+        let (levels, totals, dirty) = self.side_mut(side);
+        adjust(totals, dirty, level.price, level.qty.max(Decimal::ZERO));
+        levels.insert(position.min(levels.len()), level);
+    }
+
+    fn remove(&mut self, side: BookSide, position: usize) {
+        let (levels, totals, dirty) = self.side_mut(side);
+        if position < levels.len() {
+            let level = levels.remove(position);
+            adjust(totals, dirty, level.price, -level.qty.max(Decimal::ZERO));
         }
     }
 
@@ -166,34 +153,62 @@ impl OrderBookState {
         if !self.snapshot_complete {
             return None;
         }
-        let next_bids = aggregate_levels(&self.bids);
-        let next_asks = aggregate_levels(&self.asks);
-
         // A crossed or locked image is never published as live liquidity: the
-        // change is held back and goes out as part of the next uncrossed diff.
-        if is_crossed(&next_bids, &next_asks) {
+        // changed prices stay dirty and go out with the next uncrossed diff.
+        if is_crossed(&self.bid_totals, &self.ask_totals) {
             self.crossed_streak = self.crossed_streak.saturating_add(1);
             return None;
         }
         self.crossed_streak = 0;
-
-        let bid_deltas = diff_levels(&self.published_bids, &next_bids, true);
-        let ask_deltas = diff_levels(&self.published_asks, &next_asks, false);
-
-        self.published_bids = next_bids;
-        self.published_asks = next_asks;
-
-        if bid_deltas.is_empty() && ask_deltas.is_empty() {
+        let bids = drain_changes(&self.bid_totals, &mut self.dirty_bids);
+        let asks = drain_changes(&self.ask_totals, &mut self.dirty_asks);
+        if bids.is_empty() && asks.is_empty() {
             return None;
         }
-
         Some(BookOutput::Delta {
-            bids: bid_deltas,
-            asks: ask_deltas,
+            bids: bids.into_iter().rev().collect(),
+            asks,
         })
     }
 }
 
+type SideMut<'a> = (
+    &'a mut Vec<PositionalLevel>,
+    &'a mut BTreeMap<Decimal, Decimal>,
+    &'a mut BTreeMap<Decimal, Decimal>,
+);
+
+fn level_of(entry: &RawBookEntry) -> PositionalLevel {
+    PositionalLevel {
+        price: entry.price,
+        qty: entry.qty,
+    }
+}
+
+fn adjust(
+    totals: &mut BTreeMap<Decimal, Decimal>,
+    dirty: &mut BTreeMap<Decimal, Decimal>,
+    price: Decimal,
+    change: Decimal,
+) {
+    let before = totals.get(&price).copied().unwrap_or(Decimal::ZERO);
+    dirty.entry(price).or_insert(before);
+    let after = before.saturating_add(change);
+    if after > Decimal::ZERO {
+        totals.insert(price, after);
+    } else {
+        totals.remove(&price);
+    }
+}
+
+fn wire((price, qty): (&Decimal, &Decimal)) -> PluginBookLevelWire {
+    PluginBookLevelWire {
+        price: price.normalize(),
+        quantity: qty.normalize(),
+    }
+}
+
+/// Dirty prices whose total really changed, ascending.
 fn is_crossed(bids: &BTreeMap<Decimal, Decimal>, asks: &BTreeMap<Decimal, Decimal>) -> bool {
     match (bids.last_key_value(), asks.first_key_value()) {
         (Some((best_bid, _)), Some((best_ask, _))) => best_bid >= best_ask,
@@ -201,61 +216,17 @@ fn is_crossed(bids: &BTreeMap<Decimal, Decimal>, asks: &BTreeMap<Decimal, Decima
     }
 }
 
-fn aggregate_levels(levels: &[PositionalLevel]) -> BTreeMap<Decimal, Decimal> {
-    let mut map: BTreeMap<Decimal, Decimal> = BTreeMap::new();
-    for lvl in levels {
-        if lvl.qty <= Decimal::ZERO {
-            continue;
-        }
-        map.entry(lvl.price)
-            .and_modify(|q| *q = q.saturating_add(lvl.qty))
-            .or_insert(lvl.qty);
-    }
-    map
-}
-
-fn diff_levels(
-    prev: &BTreeMap<Decimal, Decimal>,
-    next: &BTreeMap<Decimal, Decimal>,
-    descending: bool,
+fn drain_changes(
+    totals: &BTreeMap<Decimal, Decimal>,
+    dirty: &mut BTreeMap<Decimal, Decimal>,
 ) -> Vec<PluginBookLevelWire> {
-    let mut changed: BTreeMap<Decimal, Decimal> = BTreeMap::new();
-
-    for (price, prev_qty) in prev {
-        match next.get(price) {
-            None => {
-                changed.insert(*price, Decimal::ZERO);
-            }
-            Some(next_qty) if next_qty != prev_qty => {
-                changed.insert(*price, *next_qty);
-            }
-            Some(_) => {}
-        }
-    }
-    for (price, next_qty) in next {
-        if !prev.contains_key(price) {
-            changed.insert(*price, *next_qty);
-        }
-    }
-
-    if descending {
-        changed
-            .iter()
-            .rev()
-            .map(|(p, q)| PluginBookLevelWire {
-                price: p.normalize(),
-                quantity: q.normalize(),
-            })
-            .collect()
-    } else {
-        changed
-            .iter()
-            .map(|(p, q)| PluginBookLevelWire {
-                price: p.normalize(),
-                quantity: q.normalize(),
-            })
-            .collect()
-    }
+    std::mem::take(dirty)
+        .into_iter()
+        .filter_map(|(price, before)| {
+            let now = totals.get(&price).copied().unwrap_or(Decimal::ZERO);
+            (now != before).then(|| wire((&price, &now)))
+        })
+        .collect()
 }
 
 #[cfg(test)]

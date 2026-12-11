@@ -135,22 +135,22 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
                     .write_all(b"V:WINFUT:A:090005500:131805:85:120:5:2:0:V:0\r\n")
                     .await
                     .unwrap();
-            } else if cmd == "SAB WINFUT" {
+            } else if cmd == "BQT WINFUT" {
                 write_half
-                    .write_all(b"Z:WINFUT:A:0:A:131800:20:4:15040900\r\n")
+                    .write_all(b"B:WINFUT:A:0:A:131800:20:85:15040900:1:L\r\n")
                     .await
                     .unwrap();
                 write_half
-                    .write_all(b"Z:WINFUT:A:0:V:131805:15:3:15040900\r\n")
+                    .write_all(b"B:WINFUT:A:0:V:131805:15:3:15040900:2:L\r\n")
                     .await
                     .unwrap();
-                write_half.write_all(b"Z:WINFUT:E\r\n").await.unwrap();
+                write_half.write_all(b"B:WINFUT:E\r\n").await.unwrap();
                 // Post-snapshot update and deletion.
                 write_half
-                    .write_all(b"Z:WINFUT:U:0:V:131805:25:5:15040901\r\n")
+                    .write_all(b"B:WINFUT:U:0:0:V:131805:25:3:15040901:2:L\r\n")
                     .await
                     .unwrap();
-                write_half.write_all(b"Z:WINFUT:D:1:A:0\r\n").await.unwrap();
+                write_half.write_all(b"B:WINFUT:D:1:A:0\r\n").await.unwrap();
             } else if cmd.starts_with("GCH WINFUT N ") {
                 let parts: Vec<&str> = cmd.split_whitespace().collect();
                 let req_id = parts[3];

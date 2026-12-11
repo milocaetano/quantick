@@ -1065,6 +1065,29 @@ async fn handle_cedro_message(
             }
         }
 
+        CedroMessage::BookMove {
+            old_position,
+            entry,
+        } => {
+            let symbol = entry.symbol.clone();
+            let output = state
+                .books
+                .entry(symbol.clone())
+                .or_default()
+                .apply_move(old_position, &entry);
+            if let Some(output) = output {
+                let seq = state.next_book_seq(&symbol);
+                emit_book_output(symbol.clone(), seq, output, host_write).await?;
+            }
+            if state
+                .books
+                .get(&symbol)
+                .is_some_and(OrderBookState::needs_resync)
+            {
+                return Ok(CedroLoopAction::ResyncBook(symbol));
+            }
+        }
+
         CedroMessage::BookDelete { symbol, kind } => {
             let output = state
                 .books
