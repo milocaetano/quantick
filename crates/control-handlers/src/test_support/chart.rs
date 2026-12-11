@@ -11,6 +11,7 @@ use crate::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use crate::wire::layers::LayerSnapshot;
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
+use quantick_chart_interaction::pane::MenuIntent;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
 use quantick_control_host::wire::PaneSideDto;
@@ -116,21 +117,26 @@ impl ChartStyleOwner for &mut FakeWindow {
         self.layer_switches
             .push((pane_id, layer_id.to_owned(), visible));
     }
-    /// The switch is kept for the pane's tab, the market it shows; a repeat
-    /// is no change.
-    fn set_price_tag_progress(
+    /// The progress switch is kept for the pane's tab, the market it shows,
+    /// the flip switch on the pane; every choice is recorded.
+    fn invoke_pane_menu(
         &mut self,
         tab: u64,
         pane: u64,
-        on: bool,
-    ) -> Result<bool, ControlError> {
-        self.pane_mut(WireU64::new(tab), WireU64::new(pane))?;
-        let was_on = !self.progress_off.contains(&tab);
-        self.progress_off.retain(|off| *off != tab);
-        if !on {
-            self.progress_off.push(tab);
+        choice: MenuIntent,
+    ) -> Result<(), ControlError> {
+        let held = self.pane_mut(WireU64::new(tab), WireU64::new(pane))?;
+        if let MenuIntent::SetFlipOnDrag(on) = choice {
+            held.flip_on_drag = on;
         }
-        Ok(was_on != on)
+        if let MenuIntent::SetBarProgress(on) = choice {
+            self.progress_off.retain(|off| *off != tab);
+            if !on {
+                self.progress_off.push(tab);
+            }
+        }
+        self.menu_choices.push((pane, choice));
+        Ok(())
     }
 }
 
