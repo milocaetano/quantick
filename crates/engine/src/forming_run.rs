@@ -23,6 +23,15 @@ pub struct FormingRun {
     folds: Cell<u64>,
 }
 
+/// The fold of the prints held, once a print has opened it.
+#[allow(
+    clippy::expect_used,
+    reason = "called only right after `extend` folded a print into `running`, which opens the bar on the run's first print"
+)]
+fn opened(running: &Option<Bar>) -> &Bar {
+    running.as_ref().expect("a print opened the bar")
+}
+
 impl FormingRun {
     /// Append newly arrived prints, in order, folding each once.
     pub fn extend(&mut self, run: Vec<Trade>) {
@@ -34,10 +43,8 @@ impl FormingRun {
                 Some(bar) => bar.extend(&trade),
             }
             self.trades.push(trade);
-            if self.trades.len().is_multiple_of(CHECKPOINT_SPACING)
-                && let Some(bar) = &self.running
-            {
-                self.checkpoints.push(bar.clone());
+            if self.trades.len().is_multiple_of(CHECKPOINT_SPACING) {
+                self.checkpoints.push(opened(&self.running).clone());
             }
         }
         self.count_folds(appended);

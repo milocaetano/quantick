@@ -325,10 +325,15 @@ impl TickBubbleStyle {
     /// this is the fixed reference or visible-reference floor.
     #[must_use]
     pub fn reference(self) -> Decimal {
-        usable_reference(self.reference_quantity)
-            .or_else(|| usable_reference(FALLBACK_REFERENCE_QUANTITY))
-            // Unreachable: the fallback constant is a positive finite quantity.
-            .unwrap_or(Decimal::ONE)
+        usable_reference(self.reference_quantity).unwrap_or_else(|| {
+            #[allow(
+                clippy::expect_used,
+                reason = "FALLBACK_REFERENCE_QUANTITY is the positive finite constant 40.0, which `usable_reference` always accepts"
+            )]
+            let fallback = usable_reference(FALLBACK_REFERENCE_QUANTITY)
+                .expect("the fallback reference is a positive decimal");
+            fallback
+        })
     }
 
     /// Whether each zoom region is divided at its peaks.

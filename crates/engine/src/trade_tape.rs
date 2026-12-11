@@ -191,11 +191,17 @@ impl TradeTape {
     fn bounds(&self, range: &impl RangeBounds<usize>) -> (usize, usize) {
         let start = match range.start_bound() {
             Bound::Included(&start) => start,
-            Bound::Excluded(&start) => start.saturating_add(1),
+            Bound::Excluded(&start) => {
+                assert!(start != usize::MAX, "tape range start overflows usize");
+                start.saturating_add(1)
+            }
             Bound::Unbounded => 0,
         };
         let end = match range.end_bound() {
-            Bound::Included(&end) => end.saturating_add(1),
+            Bound::Included(&end) => {
+                assert!(end != usize::MAX, "tape range end overflows usize");
+                end.saturating_add(1)
+            }
             Bound::Excluded(&end) => end,
             Bound::Unbounded => self.len(),
         };
