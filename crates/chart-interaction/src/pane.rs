@@ -52,7 +52,9 @@ pub enum MenuIntent {
     SetPriceInverted(bool),
     /// Switch the forming bar's progress on the market's last-price tag.
     SetBarProgress(bool),
-    /// Persist drawings independently of workspace configuration.
+    /// Persist drawings independently of workspace configuration. Has its own
+    /// capability, `chart.drawings.autosave.set`, which writes before it answers.
+    #[serde(skip)]
     SetDrawingAutosave(bool),
     SetIgnoreFlowOpening(bool),
     #[serde(skip)]

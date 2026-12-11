@@ -672,7 +672,7 @@ fn save_drawing_checkbox_reads_the_preference_and_emits_an_explicit_choice() {
 /// Every choice a check or select row offers, in every menu, travels the
 /// `chart.pane_menu.invoke` wire unchanged, so a new boolean or select row
 /// needs no capability, handler or schema file of its own. Layer rows keep
-/// `layers.visibility.set`.
+/// `layers.visibility.set`, Save drawing `chart.drawings.autosave.set`.
 #[test]
 fn every_check_and_select_choice_round_trips_the_menu_wire() {
     fn walk(entries: &[Entry], out: &mut Vec<MenuIntent>) {
@@ -723,14 +723,20 @@ fn every_check_and_select_choice_round_trips_the_menu_wire() {
     entries.extend(lock_mark_entries(&lock));
     let mut choices = Vec::new();
     walk(&entries, &mut choices);
-    choices.retain(|choice| !matches!(choice, MenuIntent::SetLayerVisible { .. }));
+    let own = |choice: &MenuIntent| {
+        matches!(
+            choice,
+            MenuIntent::SetLayerVisible { .. } | MenuIntent::SetDrawingAutosave(_)
+        )
+    };
+    choices.retain(|choice| !own(choice));
     let mut kinds = Vec::new();
     for kind in choices.iter().map(std::mem::discriminant) {
         if !kinds.contains(&kind) {
             kinds.push(kind);
         }
     }
-    assert_eq!(kinds.len(), 6, "every kind of row is offered: {choices:?}");
+    assert_eq!(kinds.len(), 5, "every kind of row is offered: {choices:?}");
     for choice in choices {
         let wire = serde_json::to_value(&choice).expect("a menu choice is on the wire");
         let back: MenuIntent = serde_json::from_value(wire.clone()).expect("and comes back");

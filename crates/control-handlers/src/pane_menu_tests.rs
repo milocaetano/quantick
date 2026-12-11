@@ -36,10 +36,6 @@ fn each_wire_choice_reaches_the_owner_as_the_rows_intent() {
             MenuIntent::SetBarProgress(false),
         ),
         (
-            json!({"set_drawing_autosave": false}),
-            MenuIntent::SetDrawingAutosave(false),
-        ),
-        (
             json!({"set_ignore_flow_opening": true}),
             MenuIntent::SetIgnoreFlowOpening(true),
         ),
@@ -82,6 +78,7 @@ fn a_bad_address_or_choice_is_refused_before_anything_changes() {
         json!({"tab_id": "9", "pane_id": "10", "choice": {"set_price_inverted": true}}),
         json!({"tab_id": "4", "pane_id": "99", "choice": {"set_price_inverted": true}}),
         json!({"tab_id": "4", "pane_id": "10", "choice": {"select_drawing": 1}}),
+        json!({"tab_id": "4", "pane_id": "10", "choice": {"set_drawing_autosave": false}}),
         json!({"tab_id": "4", "pane_id": "10", "choice": "open_discipline"}),
         json!({"tab_id": "4", "pane_id": "10", "choice": {"set_lane_window": "fast"}}),
         json!({"tab_id": "4", "pane_id": "10", "choice": {"set_price_inverted": "yes"}}),

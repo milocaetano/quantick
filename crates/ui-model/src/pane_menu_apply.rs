@@ -93,17 +93,14 @@ pub struct MenuWindow<'a, A> {
 }
 
 impl<'a, A> MenuWindow<'a, A> {
-    /// The window as a named call lends it: the market and layer hosts, the
-    /// tab's strategies, its paper and the presets. No tool rail answers, so
-    /// a placing tool never repeats.
-    pub fn named_call(
+    /// The window's hosts in one call, for the canvas and the named call.
+    pub fn new(
         (market, layer_actions): (&'a mut MarketSettingsStore, &'a mut LayerActions),
-        strategies: &'a mut TabStrategies<DrawingId>,
-        paper: &'a mut TabPaper<A>,
+        (strategies, paper): (&'a mut TabStrategies<DrawingId>, &'a mut TabPaper<A>),
         presets: &'a dyn PresetHost,
+        repeat: bool,
         now: Instant,
     ) -> Self {
-        let repeat = false;
         Self {
             layer_actions,
             market,
@@ -125,6 +122,9 @@ pub struct MenuOutcome {
     pub begin_text_edit: bool,
     /// The objects list's ask, for the drawing chrome of this pane.
     pub objects: Option<DrawingChromeAsk>,
+    /// The pane has no owner for the choice (a tape row on a pane without
+    /// one), so nothing changed: a named call refuses it.
+    pub missed: bool,
 }
 
 /// Apply one menu choice: the model admits it, then each admitted effect
@@ -174,21 +174,19 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
                 window.market.set_drawing_autosave(key, on, window.now);
             }
         }
-        MenuIntent::SetIgnoreFlowOpening(ignore) => {
-            if let Some(flow) = flow {
-                flow.set_ignore_flow_opening(ignore);
-            }
-        }
+        MenuIntent::SetIgnoreFlowOpening(ignore) => match flow {
+            Some(flow) => _ = flow.set_ignore_flow_opening(ignore),
+            None => outcome.missed = true,
+        },
         // The pane model recorded these as asks of the window.
         MenuIntent::OpenFootprintSettings
         | MenuIntent::OpenDiscipline
         | MenuIntent::OpenLayerSettings(_)
         | MenuIntent::ToggleIndicatorHidden(_) => {}
-        MenuIntent::SetLaneWindow(lane) => {
-            if let Some(flow) = flow {
-                flow.set_live_lane_window(lane);
-            }
-        }
+        MenuIntent::SetLaneWindow(lane) => match flow {
+            Some(flow) => flow.set_live_lane_window(lane),
+            None => outcome.missed = true,
+        },
         MenuIntent::Place { tool, point } => {
             let Some(tool) = DRAWING_TOOLS.into_iter().find(|entry| entry.id() == tool) else {
                 return;

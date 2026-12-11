@@ -824,15 +824,18 @@ impl ChartPane {
         choice: PaneMenuIntent,
         chrome: &mut PaneChrome<'_>,
     ) {
-        let window = MenuWindow {
-            layer_actions: chrome.layers,
-            market: chrome.market,
-            strategies: chrome.strategies,
-            paper: &mut **chrome.paper,
-            presets: chrome.presets,
-            repeat: chrome.toolrail.repeat(),
-            now: std::time::Instant::now(),
-        };
+        let (seat, repeat) = (
+            (&mut *chrome.strategies, &mut **chrome.paper),
+            chrome.toolrail.repeat(),
+        );
+        let settings = (&mut *chrome.market, &mut *chrome.layers);
+        let window = MenuWindow::new(
+            settings,
+            seat,
+            chrome.presets,
+            repeat,
+            std::time::Instant::now(),
+        );
         let outcome = apply_menu(self.menu_write(), window, choice);
         if outcome.arm_pointer {
             chrome.toolrail.arm(Tool::Pointer);

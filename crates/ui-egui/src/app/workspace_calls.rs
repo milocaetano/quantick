@@ -14,6 +14,7 @@ use quantick_control_handlers::desk::{DeskAct, DeskOwner};
 use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
 use quantick_control_handlers::tab_index;
 use quantick_control_handlers::window_act::{WindowAct, WindowOwner};
+use quantick_control_handlers::wire::pane_menu::{NO_OWNER, UNKNOWN_PANE};
 use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
@@ -452,20 +453,20 @@ impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCal
         pane: u64,
         choice: MenuIntent,
     ) -> Result<(), ControlError> {
-        self.require_pane(tab, pane)?;
         let index = tab_index(&*self, Some(WireU64::new(tab)))?;
         let (runtime, presets) = (&mut *self.runtime, &self.drawings.presets);
         let tab = runtime.tabs.runtime_mut(index);
         let mut panes = std::iter::once(&mut tab.flow_pane).chain(&mut tab.time_panes);
-        let Some(pane) = panes.find(|held| held.id == pane) else {
-            return Ok(());
-        };
+        let refuse = ControlError::invalid_request;
+        let pane = panes
+            .find(|held| held.id == pane)
+            .ok_or_else(|| refuse(UNKNOWN_PANE))?;
         let settings = runtime.workspace.files.canvas_settings();
-        let (strategies, paper) = (&mut tab.core.market.strategies, &mut *tab.paper);
-        let window = MenuWindow::named_call(settings, strategies, paper, presets, Instant::now());
-        apply_menu(pane.menu_write(), window, choice);
+        let seat = (&mut tab.core.market.strategies, &mut *tab.paper);
+        let window = MenuWindow::new(settings, seat, presets, false, Instant::now());
+        let missed = apply_menu(pane.menu_write(), window, choice).missed;
         self.layer_wiring().apply_actions(Some(index));
-        Ok(())
+        (!missed).then_some(()).ok_or_else(|| refuse(NO_OWNER))
     }
 }
 
