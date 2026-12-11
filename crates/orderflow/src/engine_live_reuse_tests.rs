@@ -9,7 +9,7 @@
 use super::*;
 use crate::projection::{
     LaneFold, NativeInputs, SealInputs, TapeFacts, TapeReuse, VolumeDots, native_grouping,
-    project_live, project_live_folded, project_settled, reusable_through, seal_from_ms, seal_tape,
+    project_live_folded, project_settled, reusable_through, seal_from_ms, seal_tape,
 };
 
 /// What one played session observed.
@@ -19,6 +19,10 @@ struct Played {
     lineage_breaks: usize,
     seam_moves: usize,
     matched_cells: usize,
+    /// Bands the lane's cap dropped, and current-book rows it kept, over
+    /// every pass.
+    dropped_cells: usize,
+    current_rows: usize,
 }
 
 /// Play `publications` worker publications, three deltas apart, on a
@@ -34,7 +38,14 @@ fn play(
     settled_every: usize,
     late: bool,
 ) -> Played {
-    play_capped(minutes, window_ms, publications, settled_every, late, None)
+    play_tuned(
+        minutes,
+        window_ms,
+        publications,
+        settled_every,
+        late,
+        |_| {},
+    )
 }
 
 /// [`play`] with the print count cap at `max_aggressions`, protecting the
@@ -45,12 +56,32 @@ fn play_capped(
     publications: usize,
     settled_every: usize,
     late: bool,
-    max_aggressions: Option<usize>,
+    max_aggressions: usize,
+) -> Played {
+    play_tuned(
+        minutes,
+        window_ms,
+        publications,
+        settled_every,
+        late,
+        |config| {
+            config.max_aggressions = max_aggressions;
+        },
+    )
+}
+
+/// [`play`] on a configuration `tune` adjusts.
+fn play_tuned(
+    minutes: i64,
+    window_ms: i64,
+    publications: usize,
+    settled_every: usize,
+    late: bool,
+    tune: impl Fn(&mut HeatmapConfig),
 ) -> Played {
     let mut config = config(false, window_ms);
-    if let Some(cap) = max_aggressions {
-        config.max_aggressions = cap;
-    }
+    tune(&mut config);
+    let capped = config.max_aggressions != HeatmapConfig::default().max_aggressions;
     let mut session = session_with(minutes, config);
     let mut previous: Option<TapeFacts> = None;
     let mut settled = None;
@@ -62,6 +93,8 @@ fn play_capped(
         lineage_breaks: 0,
         seam_moves: 0,
         matched_cells: 0,
+        dropped_cells: 0,
+        current_rows: 0,
     };
     for step in 0..publications {
         for _ in 0..3 {
@@ -106,7 +139,16 @@ fn play_capped(
             previous,
             revision: 0,
         });
-        let complete = project_live(history, &timeline, prices, settled, Some(&dots));
+        // The complete pass: one read of everything, every run placed.
+        let complete = project_live_folded(
+            history,
+            &timeline,
+            prices,
+            settled,
+            Some(&dots),
+            None,
+            &mut LaneFold::placing_every_run(),
+        );
         let live = project_live_folded(
             history,
             &timeline,
@@ -128,6 +170,8 @@ fn play_capped(
             "a native pass carries its allocation"
         );
         played.passes += 1;
+        played.dropped_cells += live.dropped_cells;
+        played.current_rows += live.cells.iter().filter(|cell| cell.current_book).count();
         played.continued += usize::from(reuse.is_some_and(|reuse| {
             let inputs = NativeInputs {
                 history,
@@ -167,7 +211,7 @@ fn play_capped(
         played.lineage_breaks += usize::from(previous.is_some() && !kept);
         let protect = settled.live_from_ms;
         previous = Some(facts);
-        if max_aggressions.is_some() {
+        if capped {
             session.engine.history.protect_prints_from(protect);
         }
     }
@@ -217,7 +261,7 @@ fn late_prints_beside_a_drawn_book_build_the_complete_pass() {
 /// protects the live half, so the tape still continues, exactly.
 #[test]
 fn a_count_cap_inside_the_window_still_continues_the_sealed_tape() {
-    let played = play_capped(2, 15_000, 200, 4, false, Some(1_000));
+    let played = play_capped(2, 15_000, 200, 4, false, 1_000);
     assert!(
         played.continued * 10 >= played.passes * 9,
         "{} of {} passes continued the sealed tape",
@@ -239,4 +283,17 @@ fn a_drawn_book_refolds_exactly_when_the_seam_moves() {
         played.passes,
         played.seam_moves
     );
+}
+
+/// A lane past its cell cap, with the book previewed at the edge: the held
+/// runs keep, pass after pass, the bands placing every run keeps, in its
+/// order, and drop as many.
+#[test]
+fn a_capped_lane_keeps_what_placing_every_run_keeps() {
+    let played = play_tuned(2, 15_000, 200, 4, true, |config| {
+        config.max_visible_cells = 150;
+        config.live_lane.forward_book_preview = true;
+    });
+    assert!(played.dropped_cells > 0, "the lane is past its cap");
+    assert!(played.current_rows > 0, "the cap keeps current-book rows");
 }

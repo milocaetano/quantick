@@ -13,7 +13,7 @@ use crate::grouping::EffectiveGrouping;
 use crate::history::{LiquidityHistory, RestingSide};
 
 /// A band before it is coloured: the scale is read from all of them first.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct DraftCell {
     pub(super) generation: u64,
     pub(super) side: RestingSide,

@@ -6,6 +6,7 @@
 //! sweeps only the stretch from there to the live edge, stitching the run
 //! that crosses it to the one held open.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
@@ -18,6 +19,10 @@ use quantick_orderbook::BookSide;
 type Range = (u64, bool, Decimal);
 /// A run's place in the sweep's order: start, end, then its range.
 type Order = (i64, i64, u64, bool, Decimal);
+/// A settled run's place in the cell cap's order: biggest quantity first,
+/// then generation, bucket and start (where its band begins), then end and
+/// side, the order the sweep lists two runs that tie on all of those.
+pub(super) type Rank = (Reverse<Decimal>, u64, Decimal, i64, i64, bool);
 
 /// The lane's runs ([`sweep_grouped_runs`] over the window), kept between
 /// passes so a pass sweeps only what changed since the last one.
@@ -39,6 +44,12 @@ pub(crate) struct LaneRuns {
     settled: BTreeMap<Order, Decimal>,
     /// Each range's run reaching the frontier: its start and quantity.
     open: BTreeMap<Range, (i64, Decimal)>,
+    /// The swept runs not settled: those reaching the frontier or after it.
+    live: Vec<(Order, Decimal)>,
+    /// The settled runs in the cap's order.
+    ranked: std::collections::BTreeSet<Rank>,
+    /// How many settled runs each bucket holds.
+    per_bucket: BTreeMap<Decimal, usize>,
     /// How many passes swept the whole window.
     #[cfg(test)]
     refolds: usize,
@@ -47,27 +58,42 @@ pub(crate) struct LaneRuns {
 impl LaneRuns {
     /// The runs [`sweep_grouped_runs`] draws over `window` from the history's
     /// runs intersecting it, sweeping only the stretch since the last pass.
+    #[cfg(test)]
     pub(super) fn project(
         &mut self,
         history: &LiquidityHistory,
         grouping: EffectiveGrouping,
         window: GroupingWindow,
     ) -> Vec<VisualLiquidityRun> {
+        match self.advance(history, grouping, window) {
+            Ok(()) => self.runs(window, grouping.bucket_width, false),
+            Err(runs) => runs,
+        }
+    }
+
+    /// Bring the held runs to `window`. `Err` carries the window's runs
+    /// when they are not held: an empty window, or one under the retention
+    /// floor, which clips runs the history no longer hands out (the lane
+    /// never asks for one).
+    pub(super) fn advance(
+        &mut self,
+        history: &LiquidityHistory,
+        grouping: EffectiveGrouping,
+        window: GroupingWindow,
+    ) -> Result<(), Vec<VisualLiquidityRun>> {
         let render_end = window.end_ms.min(window.open_run_end_ms);
         if window.end_ms <= window.start_ms
             || window.price_high <= window.price_low
             || grouping.bucket_width <= Decimal::ZERO
             || render_end < window.start_ms
         {
-            return Vec::new();
+            return Err(Vec::new());
         }
-        // A window under the retention floor clips runs the history no
-        // longer hands out; the lane never asks for one.
         if history
             .retention_start_ms()
             .is_some_and(|retained| retained > window.start_ms)
         {
-            return sweep(history, grouping, window);
+            return Err(sweep(history, grouping, window));
         }
         let widths = (history.config().price_grouping, grouping.bucket_width);
         let seen = counts(history);
@@ -88,13 +114,36 @@ impl LaneRuns {
         self.seen = seen;
         self.prune(window.start_ms);
         let stitched = self.stitch(history, grouping, window);
-        let runs = self.clip(&stitched, window, grouping.bucket_width, render_end);
         let frontier_ms = history
             .latest_book_ms()
             .map_or(self.frontier_ms, |latest| latest.min(render_end))
             .max(self.frontier_ms);
         self.settle(stitched, frontier_ms);
-        runs
+        Ok(())
+    }
+
+    /// The settled runs in the cap's order. Each ends after the window's
+    /// start and before its end; one that starts before the window's start
+    /// is clipped there, so it is among [`Self::runs`]' fresh ones.
+    pub(super) fn ranked(&self) -> impl Iterator<Item = &Rank> {
+        self.ranked.iter()
+    }
+
+    /// The buckets of the settled runs starting before `start_ms`.
+    pub(super) fn buckets_starting_before(&self, start_ms: i64) -> impl Iterator<Item = Decimal> {
+        self.settled
+            .range(..(start_ms, i64::MIN, 0, false, Decimal::MIN))
+            .map(|(order, _)| order.4)
+    }
+
+    /// How many settled runs each bucket in `(low, high)` holds.
+    pub(super) fn held_between(
+        &self,
+        low: Decimal,
+        high: Decimal,
+    ) -> impl Iterator<Item = (&Decimal, &usize)> {
+        use std::ops::Bound::Excluded;
+        self.per_bucket.range((Excluded(low), Excluded(high)))
     }
 
     /// Whether the history since the last pass only closed, opened and
@@ -127,14 +176,21 @@ impl LaneRuns {
 
     /// Drop the runs a window starting at `start_ms` no longer shows.
     fn prune(&mut self, start_ms: i64) {
-        let gone: Vec<Order> = self
+        let gone: Vec<(Order, Decimal)> = self
             .settled
             .range(..(start_ms, i64::MIN, 0, false, Decimal::MIN))
             .filter(|(order, _)| order.1 <= start_ms)
-            .map(|(order, _)| *order)
+            .map(|(order, quantity)| (*order, *quantity))
             .collect();
-        for order in gone {
+        for (order, quantity) in gone {
             self.settled.remove(&order);
+            self.ranked.remove(&rank_of(&order, quantity));
+            if let Some(count) = self.per_bucket.get_mut(&order.4) {
+                *count -= 1;
+                if *count == 0 {
+                    self.per_bucket.remove(&order.4);
+                }
+            }
         }
         self.pruned_through_ms = start_ms;
     }
@@ -200,15 +256,16 @@ impl LaneRuns {
         stitched
     }
 
-    /// The settled runs and `stitched`, clipped to the window, in the
-    /// sweep's order.
-    fn clip(
+    /// The held runs clipped to `window`, in the sweep's order. With
+    /// `fresh_only`, only the runs not [`Self::ranked`] in place: the live
+    /// ones and the settled ones the window's start clips.
+    pub(super) fn runs(
         &self,
-        stitched: &[(Order, Decimal)],
         window: GroupingWindow,
         width: Decimal,
-        render_end: i64,
+        fresh_only: bool,
     ) -> Vec<VisualLiquidityRun> {
+        let render_end = window.end_ms.min(window.open_run_end_ms);
         // A range shows when it reaches into the prices: `bucket + width > low`.
         let lowest = window.price_low - width;
         let clipped = |order: &Order, quantity: Decimal| {
@@ -229,7 +286,7 @@ impl LaneRuns {
                 },
             )
         };
-        // Settled and stitched runs are each held sorted; clipping moves only
+        // Settled and live runs are each held sorted; clipping moves only
         // the few that start before the window.
         let mut moved = Vec::new();
         let mut keep = |runs: &mut Vec<VisualLiquidityRun>, order: &Order, quantity| {
@@ -241,12 +298,18 @@ impl LaneRuns {
                 }
             }
         };
-        let mut settled = Vec::with_capacity(self.settled.len());
-        for (order, &quantity) in &self.settled {
+        let held = if fresh_only {
+            self.settled
+                .range(..(window.start_ms, i64::MIN, 0, false, Decimal::MIN))
+        } else {
+            self.settled.range(..)
+        };
+        let mut settled = Vec::with_capacity(if fresh_only { 0 } else { self.settled.len() });
+        for (order, &quantity) in held {
             keep(&mut settled, order, quantity);
         }
-        let mut open = Vec::with_capacity(stitched.len());
-        for (order, quantity) in stitched {
+        let mut open = Vec::with_capacity(self.live.len());
+        for (order, quantity) in &self.live {
             keep(&mut open, order, *quantity);
         }
         moved.sort_unstable_by_key(order_of);
@@ -257,16 +320,34 @@ impl LaneRuns {
     /// each range reaching it.
     fn settle(&mut self, stitched: Vec<(Order, Decimal)>, frontier_ms: i64) {
         self.open.clear();
+        self.live.clear();
         for (order, quantity) in stitched {
             if order.1 < frontier_ms {
                 self.settled.insert(order, quantity);
-            } else if order.0 < frontier_ms {
+                self.ranked.insert(rank_of(&order, quantity));
+                *self.per_bucket.entry(order.4).or_default() += 1;
+                continue;
+            }
+            if order.0 < frontier_ms {
                 self.open
                     .insert((order.2, order.3, order.4), (order.0, quantity));
             }
+            self.live.push((order, quantity));
         }
         self.frontier_ms = frontier_ms;
     }
+}
+
+/// `order`'s place in the cap's order.
+fn rank_of(order: &Order, quantity: Decimal) -> Rank {
+    (
+        Reverse(quantity),
+        order.2,
+        order.4,
+        order.0,
+        order.1,
+        order.3,
+    )
 }
 
 /// The history's runs closed, evicted and created, its archive's length and
