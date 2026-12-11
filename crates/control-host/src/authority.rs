@@ -7,6 +7,7 @@
 //! authority as data is what lets a generator, a test or a second host build
 //! the same contract the gateway serves without the window.
 
+use quantick_control::id::static_id;
 use std::collections::BTreeSet;
 
 use quantick_control::{
@@ -198,7 +199,7 @@ pub fn retired_capability(id: &str) -> Option<quantick_control::error::ControlEr
         format!(", of which {} is not built yet", planned.join(", "))
     };
     let mut refusal = ControlError::new(
-        ErrorCode::new(codes::CAPABILITY_RETIRED).expect("static error code is valid"),
+        static_id(ErrorCode::new(codes::CAPABILITY_RETIRED)),
         format!(
             "{id} is retired; its successors are {}{not_built}",
             successors.join(", ")
@@ -852,16 +853,16 @@ pub fn effects() -> Vec<EffectPolicy> {
                 idempotent: false,
                 open_world: true,
             },
-            required_risk_flags: BTreeSet::from([
-                RiskFlagId::new(STRATEGY_PROVIDER_RISK).expect("static risk flag")
-            ]),
+            required_risk_flags: BTreeSet::from([static_id(RiskFlagId::new(
+                STRATEGY_PROVIDER_RISK,
+            ))]),
             constraints: EffectConstraints {
                 required_read_only: Some(false),
                 allows_destructive: false,
                 durable_requires_reversible: true,
-                irreversible_transient_risk: Some(
-                    RiskFlagId::new(STRATEGY_PROVIDER_RISK).expect("static risk flag"),
-                ),
+                irreversible_transient_risk: Some(static_id(RiskFlagId::new(
+                    STRATEGY_PROVIDER_RISK,
+                ))),
                 allows_risk_reducing: false,
             },
         },
@@ -907,9 +908,9 @@ pub fn effects() -> Vec<EffectPolicy> {
                 idempotent: false,
                 open_world: false,
             },
-            required_risk_flags: BTreeSet::from([
-                RiskFlagId::new(INDICATORS_CHANGED_RISK_FLAG).expect("static risk flag is valid")
-            ]),
+            required_risk_flags: BTreeSet::from([static_id(RiskFlagId::new(
+                INDICATORS_CHANGED_RISK_FLAG,
+            ))]),
             constraints: EffectConstraints {
                 required_read_only: Some(false),
                 allows_destructive: true,
@@ -941,9 +942,9 @@ pub fn effects() -> Vec<EffectPolicy> {
             },
             // Every capability here says, in its own descriptor, that it can
             // cost the trader their timeline.
-            required_risk_flags: BTreeSet::from([
-                RiskFlagId::new(TIMELINE_REBUILT_RISK_FLAG).expect("static risk flag is valid")
-            ]),
+            required_risk_flags: BTreeSet::from([static_id(RiskFlagId::new(
+                TIMELINE_REBUILT_RISK_FLAG,
+            ))]),
             constraints: EffectConstraints {
                 required_read_only: Some(false),
                 // The one effect in this contract that may. It exists because
@@ -980,9 +981,9 @@ pub fn effects() -> Vec<EffectPolicy> {
                 idempotent: true,
                 open_world: false,
             },
-            required_risk_flags: BTreeSet::from([
-                RiskFlagId::new(SESSION_REMOVED_RISK_FLAG).expect("static risk flag is valid")
-            ]),
+            required_risk_flags: BTreeSet::from([static_id(RiskFlagId::new(
+                SESSION_REMOVED_RISK_FLAG,
+            ))]),
             constraints: EffectConstraints {
                 required_read_only: Some(false),
                 allows_destructive: true,
@@ -1008,9 +1009,9 @@ pub fn effects() -> Vec<EffectPolicy> {
                 idempotent: true,
                 open_world: false,
             },
-            required_risk_flags: BTreeSet::from([
-                RiskFlagId::new(ALERT_REMOVED_RISK_FLAG).expect("static risk flag is valid")
-            ]),
+            required_risk_flags: BTreeSet::from([static_id(RiskFlagId::new(
+                ALERT_REMOVED_RISK_FLAG,
+            ))]),
             constraints: EffectConstraints {
                 required_read_only: Some(false),
                 allows_destructive: true,
@@ -1334,7 +1335,7 @@ where
 {
     let posture = &spec.posture;
     CapabilityDescriptor {
-        id: CapabilityId::new(spec.id).expect("static capability ID is valid"),
+        id: static_id(CapabilityId::new(spec.id)),
         version: CAPABILITY_VERSION,
         title: spec.title.to_owned(),
         description: spec.description.to_owned(),
@@ -1346,7 +1347,7 @@ where
         risk_flags: posture
             .risk_flags
             .iter()
-            .map(|id| RiskFlagId::new(*id).expect("static risk flag is valid"))
+            .map(|id| static_id(RiskFlagId::new(*id)))
             .collect(),
         read_only: posture.read_only,
         idempotency: posture.idempotency,
@@ -1362,14 +1363,14 @@ where
             .preconditions
             .iter()
             .map(|(id, description)| PreconditionDescriptor {
-                id: PreconditionId::new(*id).expect("static precondition ID is valid"),
+                id: static_id(PreconditionId::new(*id)),
                 description: (*description).to_owned(),
             })
             .collect(),
         confirmation_class: confirmation(posture.confirmation),
         availability: Availability::available(),
         expected_cost: ExpectedCost {
-            class: CostClassId::new(UI_BOUNDED_COST_ID).expect("static cost ID is valid"),
+            class: static_id(CostClassId::new(UI_BOUNDED_COST_ID)),
             max_items: spec.pagination.map(|(_, max_items)| max_items),
             max_response_bytes: Some(posture.cost),
         },
@@ -1382,12 +1383,10 @@ where
 #[must_use]
 pub fn notify_effect_policy(annotator: &quantick_control::id::ProfileId) -> EffectPolicy {
     EffectPolicy {
-        id: EffectId::new(NOTIFY_EFFECT_ID).expect("static effect ID is valid"),
-        permission_floor: PermissionId::new(ANNOTATE_PERMISSION_ID)
-            .expect("static permission ID is valid"),
+        id: static_id(EffectId::new(NOTIFY_EFFECT_ID)),
+        permission_floor: static_id(PermissionId::new(ANNOTATE_PERMISSION_ID)),
         profile_ceilings: BTreeSet::from([annotator.clone()]),
-        confirmation_class: ConfirmationClassId::new(NO_CONFIRMATION_ID)
-            .expect("static confirmation class is valid"),
+        confirmation_class: static_id(ConfirmationClassId::new(NO_CONFIRMATION_ID)),
         risk_reducing_confirmation_class: None,
         mcp_hint_floor: McpHintFloor {
             read_only: false,
@@ -1396,18 +1395,14 @@ pub fn notify_effect_policy(annotator: &quantick_control::id::ProfileId) -> Effe
             open_world: false,
         },
         // Every capability under this policy must say that it interrupts.
-        required_risk_flags: BTreeSet::from([
-            RiskFlagId::new(USER_INTERRUPT_RISK_FLAG).expect("static risk flag is valid")
-        ]),
+        required_risk_flags: BTreeSet::from([static_id(RiskFlagId::new(USER_INTERRUPT_RISK_FLAG))]),
         constraints: EffectConstraints {
             required_read_only: Some(false),
             allows_destructive: false,
             durable_requires_reversible: true,
             // A notification is transient and cannot be taken back, so the
             // contract demands the flag that says so.
-            irreversible_transient_risk: Some(
-                RiskFlagId::new(USER_INTERRUPT_RISK_FLAG).expect("static risk flag is valid"),
-            ),
+            irreversible_transient_risk: Some(static_id(RiskFlagId::new(USER_INTERRUPT_RISK_FLAG))),
             allows_risk_reducing: false,
         },
     }
@@ -1416,25 +1411,25 @@ pub fn notify_effect_policy(annotator: &quantick_control::id::ProfileId) -> Effe
 /// Dock the notification actions.
 #[must_use]
 pub fn module(id: &str) -> ModuleId {
-    ModuleId::new(id).expect("static module ID is valid")
+    static_id(ModuleId::new(id))
 }
 
 #[must_use]
 pub fn permission(id: &str) -> PermissionId {
-    PermissionId::new(id).expect("static permission ID is valid")
+    static_id(PermissionId::new(id))
 }
 
 #[must_use]
 pub fn profile(id: &str) -> ProfileId {
-    ProfileId::new(id).expect("static profile ID is valid")
+    static_id(ProfileId::new(id))
 }
 
 #[must_use]
 pub fn effect(id: &str) -> EffectId {
-    EffectId::new(id).expect("static effect ID is valid")
+    static_id(EffectId::new(id))
 }
 
 #[must_use]
 pub fn confirmation(id: &str) -> ConfirmationClassId {
-    ConfirmationClassId::new(id).expect("static confirmation ID is valid")
+    static_id(ConfirmationClassId::new(id))
 }

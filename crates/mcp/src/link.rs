@@ -15,7 +15,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use quantick_control::{
     error::{ControlError, codes},
-    id::{ErrorCode, IdempotencyKey, InstanceId},
+    id::{ErrorCode, IdempotencyKey, InstanceId, static_id},
     wire::ResponseEnvelope,
 };
 use quantick_control_local::{
@@ -227,10 +227,13 @@ impl ControlLink for LocalLink {
         idempotency_key: Option<IdempotencyKey>,
     ) -> Result<ResponseEnvelope, ControlError> {
         let id = self.connection(instance)?;
-        let client = self
-            .clients
-            .get_mut(&id)
-            .expect("a connection was just selected or cached");
+        let Some(client) = self.clients.get_mut(&id) else {
+            return Err(ControlError::new(
+                static_id(ErrorCode::new(codes::INSTANCE_GONE)),
+                "the selected instance connection is no longer held",
+                true,
+            ));
+        };
         // A parked wait answers only when the journal moves or its timeout
         // elapses, which is longer than an ordinary request's patience; the
         // client waits for the wait's own timeout plus the request timeout,
@@ -275,7 +278,7 @@ impl ControlLink for LocalLink {
 /// effect for the caller is the same, and the message says why.
 fn discovery_failed(error: DiscoveryError) -> ControlError {
     let mut control = ControlError::new(
-        ErrorCode::new(codes::INSTANCE_GONE).expect("static error code is valid"),
+        static_id(ErrorCode::new(codes::INSTANCE_GONE)),
         format!("instance discovery failed: {error}"),
         true,
     );

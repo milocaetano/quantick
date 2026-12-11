@@ -6,6 +6,7 @@ use quantick_control::annotation::{
     ANNOTATION_PRICE_DECIMALS, AnnotationAuthor, ChartResolvedAnchor, ResolvedAnchor,
     canonical_bar_position,
 };
+use quantick_control::id::static_id;
 use quantick_control::wire::{ActorContext, CanonicalDecimal, WireU64};
 use quantick_engine::bar_registry::BarConfiguration;
 use rust_decimal::Decimal;
@@ -94,8 +95,7 @@ pub fn bounds_not_recorded() -> AvailabilitySnapshot {
 pub const SCREEN_DECIMAL_PLACES: u32 = 3;
 
 pub fn canonical_decimal(value: Decimal) -> CanonicalDecimal {
-    CanonicalDecimal::new(value.normalize().to_string())
-        .expect("rust_decimal normalization is canonical")
+    static_id(CanonicalDecimal::new(value.normalize().to_string()))
 }
 
 pub fn canonical_f64(value: f64, decimal_places: u32) -> Option<CanonicalDecimal> {
