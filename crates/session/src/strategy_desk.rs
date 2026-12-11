@@ -302,10 +302,6 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         rows
     }
 
-    #[allow(
-        clippy::expect_used,
-        reason = "armed instances are numbered by the desk when armed; a row is only built for a located one"
-    )]
     fn row(
         &self,
         tab_id: u64,
@@ -325,10 +321,15 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 } else {
                     DeskState::Watching
                 };
+                #[allow(
+                    clippy::expect_used,
+                    reason = "armed instances are numbered by the desk when armed; a row is only built for a located one"
+                )]
+                let id = drawn_ref(pane_id, instance).expect("armed instances are numbered");
                 DeskRow {
                     tab_id,
                     pane_id,
-                    id: drawn_ref(pane_id, instance).expect("armed instances are numbered"),
+                    id,
                     name: instance.preset.clone(),
                     state,
                     link: DeskLink::Drawing {
