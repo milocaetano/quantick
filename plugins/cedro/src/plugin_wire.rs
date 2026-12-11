@@ -3,7 +3,7 @@
 //! Wire types match `crates/sources/src/plugin.rs` byte-for-byte.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -12,11 +12,13 @@ use tokio::net::TcpStream;
 use tracing::{debug, info, warn};
 
 use crate::book::{BookOutput, OrderBookState, PluginBookLevelWire};
+use crate::book_hold::{BookCondition, CrossHold, HoldStep};
 use crate::cedro_client::{CedroConfig, CedroConnection, ConnectError};
 use crate::protocol::{
-    Aggressor, CedroMessage, RawCandle, RawTrade, cmd_fetch_candles, cmd_subscribe_book,
-    cmd_subscribe_quote, cmd_subscribe_trades, cmd_unsubscribe_book, cmd_unsubscribe_quote,
-    cmd_unsubscribe_trades, map_interval_ms_to_candle_period, sanitize_request_id, sanitize_symbol,
+    Aggressor, CedroMessage, RawCandle, RawTrade, cmd_fetch_candles, cmd_get_time,
+    cmd_subscribe_book, cmd_subscribe_quote, cmd_subscribe_trades, cmd_unsubscribe_book,
+    cmd_unsubscribe_quote, cmd_unsubscribe_trades, map_interval_ms_to_candle_period,
+    sanitize_request_id, sanitize_symbol,
 };
 use crate::quote::{DataMode, SymbolQuoteState};
 use crate::time::{
@@ -301,6 +303,15 @@ struct BridgeState {
     dirty_books: BTreeSet<String>,
     book_flush_at: Option<tokio::time::Instant>,
     book_seq: BTreeMap<String, u64>,
+    /// How long each book has been held crossed, and when it may resync.
+    book_holds: BTreeMap<String, CrossHold>,
+    /// Books being resubscribed: their lines are dropped until the `GTC`
+    /// sent after `UBQ` answers (or `book_barrier_at`), so no line of the old
+    /// subscription lands in the fresh image.
+    book_barrier: BTreeSet<String>,
+    book_barrier_at: Option<tokio::time::Instant>,
+    /// Books whose resync the host was told about, cleared by the fresh image.
+    book_resync_announced: BTreeSet<String>,
     quotes: BTreeMap<String, SymbolQuoteState>,
     published_symbol_modes: BTreeMap<String, DataMode>,
     pending_candles: BTreeMap<String, PendingCandleRequest>,
@@ -323,6 +334,10 @@ impl BridgeState {
             dirty_books: BTreeSet::new(),
             book_flush_at: None,
             book_seq: BTreeMap::new(),
+            book_holds: BTreeMap::new(),
+            book_barrier: BTreeSet::new(),
+            book_barrier_at: None,
+            book_resync_announced: BTreeSet::new(),
             quotes: BTreeMap::new(),
             published_symbol_modes: BTreeMap::new(),
             pending_candles: BTreeMap::new(),
@@ -353,6 +368,9 @@ impl BridgeState {
         for book in self.books.values_mut() {
             *book = OrderBookState::new();
         }
+        self.book_holds.clear();
+        self.book_barrier.clear();
+        self.book_barrier_at = None;
     }
 
     fn next_cedro_req_id(&mut self, host_request_id: u64) -> String {
@@ -407,14 +425,15 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
 
     loop {
         let book_flush_at = state.book_flush_at;
+        let book_barrier_at = state.book_barrier_at;
         tokio::select! {
-            () = async move {
-                match book_flush_at {
-                    Some(at) => tokio::time::sleep_until(at).await,
-                    None => std::future::pending().await,
-                }
-            } => {
-                flush_books(&mut state, &mut host_write).await?;
+            () = sleep_until_some(book_flush_at) => {
+                flush_books(&mut state, cedro_conn.as_mut(), &mut host_write).await?;
+            }
+
+            () = sleep_until_some(book_barrier_at) => {
+                warn!("no GTC answer after UBQ; subscribing the fresh book anyway");
+                finish_book_resyncs(&mut state, cedro_conn.as_mut()).await;
             }
 
             host_res = host_lines.next_line() => {
@@ -473,6 +492,9 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
                         let action = handle_cedro_message(msg, &mut state, &mut host_write).await?;
                         match action {
                             CedroLoopAction::Continue => {}
+                            CedroLoopAction::BookBarrier => {
+                                finish_book_resyncs(&mut state, cedro_conn.as_mut()).await;
+                            }
                             CedroLoopAction::StopLockedOut => {
                                 state.locked_out = true;
                                 if let Some(conn) = cedro_conn.take() {
@@ -529,6 +551,8 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
 
 enum CedroLoopAction {
     Continue,
+    /// The `GTC` sent behind a `UBQ` answered: the old book stream is over.
+    BookBarrier,
     StopLockedOut,
     Redirect(String),
 }
@@ -795,6 +819,9 @@ async fn handle_host_message(
             if state.book_subs.remove(&sym) {
                 state.books.remove(&sym);
                 state.book_seq.remove(&sym);
+                state.book_holds.remove(&sym);
+                state.book_barrier.remove(&sym);
+                state.book_resync_announced.remove(&sym);
                 if let Some(conn) = cedro_conn.as_mut() {
                     let _ = conn.send_raw(&cmd_unsubscribe_book(&sym)).await;
                 }
@@ -909,6 +936,9 @@ async fn handle_cedro_message(
                 state.session_date = Some(date);
                 debug!(session_date = %date.to_yyyymmdd(), "Updated session date from Cedro GTC");
             }
+            if !state.book_barrier.is_empty() {
+                return Ok(CedroLoopAction::BookBarrier);
+            }
         }
 
         CedroMessage::Warning { severity, message } => {
@@ -976,6 +1006,10 @@ async fn handle_cedro_message(
             let date = state.effective_session_date(&symbol);
             let wire = raw_trade_to_wire(&raw, date);
             if state.tape_snapshot_done.contains(&symbol) {
+                // A live print: a held cross is no auction any more.
+                if let Some(hold) = state.book_holds.get_mut(&symbol) {
+                    hold.note_trade();
+                }
                 send_host_msg(
                     host_write,
                     &PluginToHostMsg::Trade {
@@ -1062,6 +1096,14 @@ async fn handle_cedro_message(
 
         CedroMessage::BookSnapshotEnd { symbol } => {
             defer_book(state, &symbol, |book| book.apply_snapshot_end());
+        }
+
+        CedroMessage::BookUnreadable { symbol, raw } => {
+            warn!(symbol = %symbol, raw = %raw, "unreadable Cedro book line: positions after it are unreliable");
+            defer_book(state, &symbol, |book| {
+                book.mark_unreadable();
+                None
+            });
         }
 
         CedroMessage::Candle(raw) => {
@@ -1162,6 +1204,9 @@ fn defer_book(
     symbol: &str,
     apply: impl FnOnce(&mut OrderBookState) -> Option<BookOutput>,
 ) {
+    if state.book_barrier.contains(symbol) {
+        return;
+    }
     let book = match state.books.get_mut(symbol) {
         Some(book) => book,
         None => state.books.entry(symbol.to_string()).or_default(),
@@ -1202,9 +1247,11 @@ fn inferred_tick(state: &BridgeState, symbol: &str) -> Option<Decimal> {
 
 async fn flush_books(
     state: &mut BridgeState,
+    mut cedro_conn: Option<&mut CedroConnection>,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
 ) -> Result<(), String> {
     state.book_flush_at = None;
+    let mut resyncs = Vec::new();
     for symbol in std::mem::take(&mut state.dirty_books) {
         if let Some(tick) = inferred_tick(state, &symbol) {
             info!(symbol = %symbol, tick = %tick, "tick size read off the book's price grid");
@@ -1223,12 +1270,16 @@ async fn flush_books(
             )
             .await?;
         }
+        if observe_hold(state, &symbol) {
+            resyncs.push(symbol.clone());
+        }
         let output = state
             .books
             .get_mut(&symbol)
             .and_then(OrderBookState::take_output);
         if let Some(output) = output {
-            if matches!(output, BookOutput::Snapshot { .. }) {
+            let image = matches!(output, BookOutput::Snapshot { .. });
+            if image {
                 let stated = state
                     .quotes
                     .get(&symbol)
@@ -1236,10 +1287,141 @@ async fn flush_books(
                 info!(symbol = %symbol, stated_tick = ?stated, "publishing book image");
             }
             let seq = state.next_book_seq(&symbol);
-            emit_book_output(symbol, seq, output, host_write).await?;
+            emit_book_output(symbol.clone(), seq, output, host_write).await?;
+            // The fresh image ends the resync the host was told about; a
+            // delayed-data notice it would clear is not overwritten.
+            if image
+                && state.book_resync_announced.remove(&symbol)
+                && state.global_data_mode != DataMode::Delay
+            {
+                send_host_msg(
+                    host_write,
+                    &symbol_notice(&symbol, PluginNoticeLevel::Clear, None),
+                )
+                .await?;
+            }
         }
     }
+    for symbol in resyncs {
+        start_book_resync(state, cedro_conn.as_deref_mut(), &symbol, host_write).await?;
+    }
     Ok(())
+}
+
+/// Look at `symbol`'s book through its crossed hold; logs entering and
+/// leaving the hold, and answers whether the book must be resubscribed.
+fn observe_hold(state: &mut BridgeState, symbol: &str) -> bool {
+    let Some(book) = state.books.get(symbol) else {
+        return false;
+    };
+    if !book.is_snapshot_complete() && !book.is_unreadable() {
+        return false;
+    }
+    let condition = BookCondition {
+        crossed: book.is_crossed(),
+        unreadable: book.is_unreadable(),
+        auction: state
+            .quotes
+            .get(symbol)
+            .is_some_and(SymbolQuoteState::in_auction),
+    };
+    let (best_bid, best_ask) = book.best_bid_ask();
+    let hold = state.book_holds.entry(symbol.to_string()).or_default();
+    match hold.observe(condition, Instant::now()) {
+        HoldStep::Steady => false,
+        HoldStep::Entered => {
+            info!(symbol = %symbol, best_bid = ?best_bid, best_ask = ?best_ask, auction = condition.auction, "book crossed: holding its output");
+            false
+        }
+        HoldStep::Left { held } => {
+            info!(symbol = %symbol, best_bid = ?best_bid, best_ask = ?best_ask, held_ms = held.as_millis(), "book uncrossed: publishing again");
+            false
+        }
+        HoldStep::Resync(reason) => {
+            warn!(symbol = %symbol, best_bid = ?best_bid, best_ask = ?best_ask, reason = ?reason, "book image is stale: resubscribing it");
+            true
+        }
+    }
+}
+
+/// Drop `symbol`'s book and unsubscribe it; the `GTC` behind the `UBQ` marks
+/// where the old stream ends ([`finish_book_resyncs`] subscribes it again).
+/// The host keeps the last image, labelled stale by a notice until the fresh
+/// one replaces it whole.
+async fn start_book_resync(
+    state: &mut BridgeState,
+    cedro_conn: Option<&mut CedroConnection>,
+    symbol: &str,
+    host_write: &mut tokio::net::tcp::OwnedWriteHalf,
+) -> Result<(), String> {
+    let Some(conn) = cedro_conn else {
+        return Ok(());
+    };
+    if !state.book_subs.contains(symbol) {
+        return Ok(());
+    }
+    state
+        .books
+        .insert(symbol.to_string(), OrderBookState::new());
+    state.dirty_books.remove(symbol);
+    state.book_barrier.insert(symbol.to_string());
+    state
+        .book_barrier_at
+        .get_or_insert_with(|| tokio::time::Instant::now() + BOOK_BARRIER_TIMEOUT);
+    let _ = conn.send_raw(&cmd_unsubscribe_book(symbol)).await;
+    let _ = conn.send_raw(cmd_get_time()).await;
+    state.book_resync_announced.insert(symbol.to_string());
+    send_host_msg(
+        host_write,
+        &symbol_notice(
+            symbol,
+            PluginNoticeLevel::Working,
+            Some("Cedro book went stale; downloading it again".to_string()),
+        ),
+    )
+    .await
+}
+
+/// The old book streams are over: subscribe every book awaiting a resync.
+async fn finish_book_resyncs(
+    state: &mut BridgeState,
+    mut cedro_conn: Option<&mut CedroConnection>,
+) {
+    state.book_barrier_at = None;
+    for symbol in std::mem::take(&mut state.book_barrier) {
+        if !state.book_subs.contains(&symbol) {
+            continue;
+        }
+        state.books.insert(symbol.clone(), OrderBookState::new());
+        if let Some(conn) = cedro_conn.as_deref_mut() {
+            info!(symbol = %symbol, "subscribing the book again");
+            let _ = conn.send_raw(&cmd_subscribe_book(&symbol)).await;
+        }
+    }
+}
+
+/// The longest wait for the `GTC` answer behind a `UBQ`.
+const BOOK_BARRIER_TIMEOUT: Duration = Duration::from_secs(2);
+
+fn symbol_notice(
+    symbol: &str,
+    level: PluginNoticeLevel,
+    headline: Option<String>,
+) -> PluginToHostMsg {
+    PluginToHostMsg::Notice {
+        level,
+        symbol: Some(symbol.to_string()),
+        headline,
+        next_step: None,
+        unlisted: None,
+    }
+}
+
+async fn sleep_until_some(at: Option<tokio::time::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
 }
 
 async fn emit_book_output(

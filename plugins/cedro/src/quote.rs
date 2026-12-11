@@ -82,6 +82,18 @@ impl SymbolQuoteState {
             .or_else(|| self.field(54).and_then(parse_yyyymmdd))
     }
 
+    /// The quote states an auction or a phase that runs one (pre-opening,
+    /// pre-closing, after-market pre-opening, a pause), where B3's book is
+    /// crossed for real: instrument status 67 `102`, asset status 84 `3`, or
+    /// group phase 88. Field 109 (BMF FIX TradingPhase) is not read: its
+    /// codes are not documented. No field states nothing.
+    pub fn in_auction(&self) -> bool {
+        let field = |idx| self.field(idx).map(str::trim);
+        field(67) == Some("102")
+            || field(84) == Some("3")
+            || matches!(field(88), Some("P" | "PN" | "E" | "T"))
+    }
+
     /// Build a `QuoteReference` snapshot from the currently merged fields.
     ///
     /// If field `96` is absent or unknown, falls back to `fallback_mode` (e.g. from `GUP PM`).
@@ -171,6 +183,20 @@ mod tests {
         assert_eq!(quote.tick_size, Some(Decimal::from(5)));
         assert_eq!(quote.session_date.as_deref(), Some("20260415"));
         assert_eq!(quote.data_mode, DataMode::Realtime);
+    }
+
+    #[test]
+    fn the_auction_phase_is_read_from_status_and_group_phase() {
+        let mut state = SymbolQuoteState::new("WINZ26");
+        assert!(!state.in_auction(), "no field states nothing");
+        state.merge(&[(67, "101".into()), (84, "0".into()), (88, "A".into())]);
+        assert!(!state.in_auction());
+        state.merge(&[(88, "P".into())]);
+        assert!(state.in_auction());
+        state.merge(&[(88, "A".into()), (67, "102".into())]);
+        assert!(state.in_auction());
+        state.merge(&[(67, "101".into()), (84, "3".into())]);
+        assert!(state.in_auction());
     }
 
     #[test]

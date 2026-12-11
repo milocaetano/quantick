@@ -10,9 +10,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::protocol::{BookDeleteKind, BookSide, RawBookEntry};
 
+/// One order (`BQT`) or price level (`SAB`) at its queue position. An order
+/// without a limit price holds its position but no price level.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PositionalLevel {
-    price: Decimal,
+    price: Option<Decimal>,
     qty: Decimal,
 }
 
@@ -59,6 +61,9 @@ pub struct OrderBookState {
     /// Mutations only accumulate; the caller publishes with
     /// [`OrderBookState::take_output`] on its own cadence.
     deferred: bool,
+    /// A line was lost: later positions may land on the wrong orders, so
+    /// only a fresh snapshot makes the image trustworthy again.
+    unreadable: bool,
 }
 
 /// Price levels a side the host receives: enough for WIN's whole book (about
@@ -170,6 +175,30 @@ impl OrderBookState {
         (grid > Decimal::ZERO).then(|| grid.normalize())
     }
 
+    /// A book line could not be read; see [`OrderBookState::is_unreadable`].
+    pub fn mark_unreadable(&mut self) {
+        self.unreadable = true;
+    }
+
+    /// A line was lost since this book was created: its positions are
+    /// unreliable until it is replaced by a fresh snapshot.
+    pub fn is_unreadable(&self) -> bool {
+        self.unreadable
+    }
+
+    /// The best bid and best ask of the aggregated book, published or not.
+    pub fn best_bid_ask(&self) -> (Option<Decimal>, Option<Decimal>) {
+        (
+            self.bid_totals.last_key_value().map(|(price, _)| *price),
+            self.ask_totals.first_key_value().map(|(price, _)| *price),
+        )
+    }
+
+    /// The best bid reaches the best ask: nothing goes out until it does not.
+    pub fn is_crossed(&self) -> bool {
+        is_crossed(&self.bid_totals, &self.ask_totals)
+    }
+
     fn emit(&mut self) -> Option<BookOutput> {
         if self.deferred {
             return None;
@@ -255,12 +284,17 @@ fn level_of(entry: &RawBookEntry) -> PositionalLevel {
     }
 }
 
+/// Move one order's quantity in or out of its price level; an unpriced order
+/// has none.
 fn adjust(
     totals: &mut BTreeMap<Decimal, Decimal>,
     dirty: &mut BTreeMap<Decimal, Decimal>,
-    price: Decimal,
+    price: Option<Decimal>,
     change: Decimal,
 ) {
+    let Some(price) = price else {
+        return;
+    };
     let before = totals.get(&price).copied().unwrap_or(Decimal::ZERO);
     dirty.entry(price).or_insert(before);
     let after = before.saturating_add(change);
@@ -337,7 +371,7 @@ mod tests {
             symbol: "WINFUT".into(),
             position,
             side,
-            price: Decimal::from(price),
+            price: Some(Decimal::from(price)),
             qty: Decimal::from(qty),
             orders: 1,
             timestamp: "15040900".into(),
@@ -427,6 +461,73 @@ mod tests {
                 asks: vec![lvl(131855, 0)],
             })
         );
+    }
+
+    /// Apply raw Cedro `BQT` lines the way the bridge does.
+    fn feed(book: &mut OrderBookState, lines: &[&str]) -> Option<BookOutput> {
+        use crate::protocol::{CedroMessage, parse_line};
+        let mut last = None;
+        for line in lines {
+            last = match parse_line(line) {
+                CedroMessage::BookAdd(entry) => book.apply_add(&entry),
+                CedroMessage::BookMove {
+                    old_position,
+                    entry,
+                } => book.apply_move(old_position, &entry),
+                CedroMessage::BookDelete { kind, .. } => book.apply_delete(&kind),
+                CedroMessage::BookSnapshotEnd { .. } => book.apply_snapshot_end(),
+                other => panic!("not a book line: {line} -> {other:?}"),
+            };
+        }
+        last
+    }
+
+    #[test]
+    fn an_unpriced_order_keeps_later_positions_on_the_right_orders() {
+        let mut book = OrderBookState::new();
+        let snap = feed(
+            &mut book,
+            &[
+                "B:WINZ26:A:0:A:165865:2:3:11041005:1:L",
+                "B:WINZ26:A:0:V:165870:4:3:11041005:2:L",
+                "B:WINZ26:A:1:V:165875:6:3:11041005:3:L",
+                "B:WINZ26:E",
+            ],
+        );
+        assert!(matches!(snap, Some(BookOutput::Snapshot { .. })));
+
+        // A market sell queues ahead of every ask with no limit price. It is
+        // no price level, but it holds position 0.
+        assert_eq!(feed(&mut book, &["B:WINZ26:A:0:V::1:3:11041006:4:M"]), None);
+        // It fills and leaves; then the 165,870 ask is cancelled. Had the
+        // market order's line been dropped, `D:1:V:0` would take 165,870 and
+        // `D:1:V:1` would take 165,875, leaving a ghost at 165,870.
+        assert_eq!(feed(&mut book, &["B:WINZ26:D:1:V:0"]), None);
+        assert_eq!(
+            feed(&mut book, &["B:WINZ26:D:1:V:0"]),
+            Some(BookOutput::Delta {
+                bids: vec![],
+                asks: vec![lvl(165870, 0)],
+            })
+        );
+        // Buyers lift the offer; the bid moves up to 165,875 (`U` new:old).
+        book.defer_output();
+        feed(
+            &mut book,
+            &[
+                "B:WINZ26:D:2:V:0",
+                "B:WINZ26:A:0:V:165880:3:3:11041007:5:L",
+                "B:WINZ26:U:0:0:A:165875:2:3:11041007:1:L",
+            ],
+        );
+        assert_eq!(
+            book.take_output(),
+            Some(BookOutput::Delta {
+                bids: vec![lvl(165875, 2), lvl(165865, 0)],
+                asks: vec![lvl(165875, 0), lvl(165880, 3)],
+            })
+        );
+        assert!(!book.is_crossed());
     }
 
     #[test]

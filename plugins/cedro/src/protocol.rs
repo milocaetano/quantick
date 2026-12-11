@@ -72,7 +72,9 @@ pub struct RawBookEntry {
     pub symbol: String,
     pub position: usize,
     pub side: BookSide,
-    pub price: Decimal,
+    /// `None` for an order with no limit price (market or opening-price):
+    /// it still holds its position in a `BQT` book.
+    pub price: Option<Decimal>,
     pub qty: Decimal,
     pub orders: u64,
     pub timestamp: String,
@@ -135,6 +137,12 @@ pub enum CedroMessage {
     },
     BookSnapshotEnd {
         symbol: String,
+    },
+    /// A `B:` add, move or delete that could not be read: every later
+    /// position on the book is unreliable until a fresh snapshot.
+    BookUnreadable {
+        symbol: String,
+        raw: String,
     },
     Candle(RawCandle),
     CandleEnd {
@@ -384,29 +392,42 @@ fn parse_trade_line(rest: &str, full: &str) -> CedroMessage {
 
 /// `B:<sym>:A:<pos>:<dir>:<price>:<qty>:<broker>:...` is one order; `U` carries
 /// `<new pos>:<old pos>` before the direction. `D` and `E` match the `Z:` book.
+///
+/// Every order line counts for the positions after it, so one is never
+/// dropped: an order without a limit price keeps its slot unpriced, and a line
+/// whose position or side cannot be read is reported as unreadable.
 fn parse_full_book_line(rest: &str, full: &str) -> CedroMessage {
     let parts: Vec<&str> = rest.split(':').collect();
+    let symbol = parts.first().map(|s| s.trim().to_ascii_uppercase());
+    let unreadable = || CedroMessage::BookUnreadable {
+        symbol: symbol.clone().unwrap_or_default(),
+        raw: full.to_string(),
+    };
     let op = parts.get(1).map(|op| op.trim()).unwrap_or("");
     let shift = match op {
         "A" => 0,
         "U" => 1,
+        "D" => {
+            return match parse_book_line(rest, full) {
+                CedroMessage::Unknown(_) => unreadable(),
+                message => message,
+            };
+        }
         _ => return parse_book_line(rest, full),
     };
     let field = |i: usize| parts.get(i).copied().unwrap_or("").trim();
-    let (Ok(position), Some(side), Some(price), Some(qty)) = (
+    let (Ok(position), Some(side)) = (
         field(2).parse::<usize>(),
         BookSide::from_cedro(field(3 + shift)),
-        parse_decimal(field(4 + shift)),
-        parse_decimal(field(5 + shift)),
     ) else {
-        return CedroMessage::Unknown(full.to_string());
+        return unreadable();
     };
     let entry = RawBookEntry {
         symbol: field(0).to_ascii_uppercase(),
         position,
         side,
-        price,
-        qty,
+        price: parse_decimal(field(4 + shift)).filter(|price| *price > Decimal::ZERO),
+        qty: parse_decimal(field(5 + shift)).unwrap_or(Decimal::ZERO),
         orders: 1,
         timestamp: field(7 + shift).to_string(),
     };
@@ -418,7 +439,7 @@ fn parse_full_book_line(rest: &str, full: &str) -> CedroMessage {
             old_position,
             entry,
         },
-        Err(_) => CedroMessage::Unknown(full.to_string()),
+        Err(_) => unreadable(),
     }
 }
 
@@ -456,7 +477,7 @@ fn parse_book_line(rest: &str, full: &str) -> CedroMessage {
                 symbol,
                 position,
                 side,
-                price,
+                price: Some(price),
                 qty,
                 orders,
                 timestamp,
@@ -748,6 +769,44 @@ mod tests {
                 symbol: "WINFUT".into()
             }
         );
+    }
+
+    #[test]
+    fn an_unpriced_order_still_holds_its_position() {
+        // A market or opening-price order queues ahead of every limit and may
+        // carry no limit price; dropping its line shifts every later position.
+        assert!(matches!(
+            parse_line("B:WINZ26:A:0:V::5:3:11041005:123:M"),
+            CedroMessage::BookAdd(e) if e.position == 0 && e.side == BookSide::Ask
+                && e.price.is_none() && e.qty == Decimal::from(5)
+        ));
+        assert!(matches!(
+            parse_line("B:WINZ26:U:0:2:A:0:7:3:11041005:124:O"),
+            CedroMessage::BookMove { old_position: 2, entry }
+                if entry.position == 0 && entry.price.is_none()
+        ));
+        assert!(matches!(
+            parse_line("B:WINZ26:A:3:A:165870:2:3:11041005:125:L"),
+            CedroMessage::BookAdd(e) if e.price == Some(Decimal::from(165870))
+        ));
+    }
+
+    #[test]
+    fn an_unreadable_book_line_is_reported_not_dropped() {
+        for line in [
+            "B:WINZ26:A:x:V:165870:1:3:11041005",
+            "B:WINZ26:U:1:?:A:165870:1:3:11041005",
+            "B:WINZ26:D:1:V",
+        ] {
+            assert_eq!(
+                parse_line(line),
+                CedroMessage::BookUnreadable {
+                    symbol: "WINZ26".into(),
+                    raw: line.into()
+                },
+                "{line}"
+            );
+        }
     }
 
     #[test]
