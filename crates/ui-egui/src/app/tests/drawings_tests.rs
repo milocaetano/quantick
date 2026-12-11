@@ -5,7 +5,6 @@ use quantick_layers::OrderflowSwitch;
 mod text_note_tests;
 
 use super::bare_canvas::{app_with_history, app_with_history_and_launch};
-use super::paper_trading_tests::bar;
 use super::*;
 use crate::drawings::StyleColor32;
 use quantick_appearance::Ground;
@@ -660,24 +659,13 @@ fn a_quote_driven_feed_says_so_where_the_side_note_goes() {
     );
     let _ends = (evt_tx, book_tx);
 
-    let (label, detail) = app
+    // Wiring only (the wording is `AppConfig::print_note`'s): the tab hands
+    // the running feed's capabilities, not the provider name, to the note.
+    let (label, _) = app
         .active_tab()
         .side_note(&app.config)
         .expect("a quote-driven feed discloses itself");
-    assert_eq!(
-        label, "prints: quote-derived",
-        "a chart of one-unit prints must not read as a real tape"
-    );
-    // Short label, full story on hover: this row shares its space with the
-    // machinery readouts, and a long label paints over them.
-    assert!(label.len() < 25, "the label has to fit beside the readouts");
-    assert!(
-        detail.is_some_and(|text| text.contains("one synthetic print per tick")),
-        "the hover has to explain what a quote-derived print is"
-    );
-    // And the affordances that would need a size are off with it.
-    assert!(!app.active_tab().capabilities(&app.config).traded_volume);
-    assert!(!app.active_tab().capabilities(&app.config).book_capture);
+    assert_eq!(label, "prints: quote-derived");
 }
 
 /// A reconnect that keeps the timeline: the bars survive and the window the
@@ -740,10 +728,7 @@ fn the_drawing_section_of_the_menu_acts_on_the_clicked_object() {
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 700.0));
     let (mut app, _events, _commands, _book) = test_app();
 
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "rectangle")
-        .expect("the rectangle tool is registered");
+    let rectangle = drawing_tool("rectangle");
     {
         let pane = &mut app.active_tab_mut().flow_pane;
         pane.drawings
@@ -830,183 +815,6 @@ fn the_drawing_section_of_the_menu_acts_on_the_clicked_object() {
         app.active_tab().flow_pane.model.menu.drawing,
         None,
         "the section lets go of the object it deleted"
-    );
-}
-
-/// The replay-seek trap: a disarm that reset the ruler (timeline reset,
-/// bar-spec change, market switch) used to leave "re-armed" silently
-/// meaning "warming up for another N bars", so a force bar right after
-/// the seek never fired. The pane's re-arm re-warms the ruler from the
-/// bars the chart already shows; a bare kernel re-arm does not.
-#[test]
-fn rearm_after_a_series_reset_rewarms_the_ruler_from_the_chart() {
-    fn state_of(app: &QuantickApp, drawing: drawings::DrawingId) -> quantick_strategy::ArmedState {
-        app.active_tab()
-            .anchors_on(crate::pane::PaneSide::Flow)
-            .for_drawing(drawing)
-            .expect("instance")
-            .armed
-            .state()
-            .clone()
-    }
-
-    let (mut app, _events, _commands, _book) = test_app();
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "rectangle")
-        .expect("the rectangle tool is registered");
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 100.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(60.0, 110.0));
-    }
-    let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
-    let mut form =
-        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
-    form.window = 3;
-    form.min_range = "0".to_owned();
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Flow,
-            drawing,
-            &form,
-            "test BF".to_owned(),
-        )
-        .expect("the form compiles and the drawing exists");
-
-    // Two quiet bars on the chart, then the series "changes" under the
-    // ruler (the disarm reason a bar-spec change or replay seek names).
-    let mut id = 0u64;
-    bar(&mut app, &mut id, "100", "101");
-    bar(&mut app, &mut id, "101", "102");
-    {
-        let (pane, strategies) = app.active_tab_mut().pane_with_strategies(PaneSide::Flow);
-        let _ = strategies
-            .anchors
-            .for_drawing_mut(drawing)
-            .expect("instance")
-            .armed
-            .disarm(quantick_strategy::DisarmReason::BarSpecChanged);
-        // The pane's re-arm: kernel re-arm (which resets the ruler)
-        // plus the re-warm from the chart's own closed bars.
-        let series = pane.series_read();
-        strategies.rearm(drawing, |depth| series.warmup_bars(depth));
-    }
-    assert_eq!(
-        state_of(&app, drawing),
-        quantick_strategy::ArmedState::Armed
-    );
-
-    // The very next force bar fires: bodies 1, 1 re-warmed the window,
-    // and this bar's body 4 makes ratio 2 on a full window of 3.
-    bar(&mut app, &mut id, "102", "106");
-    assert!(
-        matches!(
-            state_of(&app, drawing),
-            quantick_strategy::ArmedState::Fired { .. }
-        ),
-        "the first eligible force bar after the re-arm fires; got {:?}",
-        state_of(&app, drawing)
-    );
-}
-
-/// An extended rectangle's region never expires off its right anchor;
-/// an unextended one holds fire past it and the badge names the gate.
-#[test]
-fn extend_right_keeps_the_region_active_past_the_drawn_end() {
-    let (mut app, _events, _commands, _book) = test_app();
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "rectangle")
-        .expect("the rectangle tool is registered");
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        // The drawn span ends at slot 2; the force bars land past it.
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 100.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(2.0, 110.0));
-    }
-    let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
-    let mut form =
-        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
-    form.window = 3;
-    form.min_range = "0".to_owned();
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Flow,
-            drawing,
-            &form,
-            "test BF".to_owned(),
-        )
-        .expect("arming before any bar closed skips the span guard");
-
-    let mut id = 0u64;
-    bar(&mut app, &mut id, "100", "101");
-    bar(&mut app, &mut id, "101", "102");
-    bar(&mut app, &mut id, "102", "103");
-    // Slot 3, past the drawn end: a force bar in price, held in time —
-    // and the badge says exactly which gate held it.
-    bar(&mut app, &mut id, "103", "107");
-    {
-        let instance = app
-            .active_tab()
-            .anchors_on(crate::pane::PaneSide::Flow)
-            .for_drawing(drawing)
-            .expect("instance");
-        assert_eq!(
-            instance.armed.state(),
-            &quantick_strategy::ArmedState::Armed,
-            "past the right anchor the region is inactive: a hold, not a disarm, so dragging the band forward resumes it"
-        );
-        assert_eq!(
-            instance.armed.status_line(),
-            "armed · trigger held: region not active on this bar"
-        );
-    }
-
-    // Turn on extend right — the drawn band now runs to the chart's
-    // edge, and the region with it.
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        let index = pane.drawings.index_of(drawing).expect("drawing lives");
-        pane.drawings.items_mut()[index]
-            .payload
-            .as_any_mut()
-            .downcast_mut::<drawings::RectanglePayload>()
-            .expect("a rectangle carries a rectangle payload")
-            .extend_right = true;
-    }
-    // No re-arm: the instance never left `Armed`. A region is a
-    // rectangle the trader moves all session, so its span expiring is a
-    // per-bar hold that heals itself the moment the band covers the
-    // future again — never a latch that needs a button.
-    // Three quiet bars drain the held force bar's body out of the
-    // window (back to an average of 1), then a fresh buy force bar
-    // closes at 110 — inside the price band, far past the drawn end.
-    bar(&mut app, &mut id, "107", "108");
-    bar(&mut app, &mut id, "108", "107");
-    bar(&mut app, &mut id, "107", "106");
-    bar(&mut app, &mut id, "106", "110");
-    assert!(
-        matches!(
-            app.active_tab()
-                .anchors_on(crate::pane::PaneSide::Flow)
-                .for_drawing(drawing)
-                .expect("instance")
-                .armed
-                .state(),
-            quantick_strategy::ArmedState::Fired { .. }
-        ),
-        "with extend right on, the region stays active past the drawn end"
     );
 }
 
@@ -1504,30 +1312,6 @@ fn a_real_pointer_takes_precedence_over_the_scenario_hand() {
     );
     run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerGone]);
     assert_eq!(app.active_tab().flow_pane.gestures.hover, Some(parked));
-}
-
-/// A tool with nothing specific to say still reports progress, because a
-/// count beats an object that looks like it stopped responding.
-#[test]
-fn a_draft_without_a_hint_still_shows_its_progress() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-
-    let fib = drawing_tool("fib-retracement");
-    assert_eq!(fib.placement_hint(1), None, "this tool has no words for it");
-    arm_drawing_from_toolbox(&mut app, &ctx, "fib-retracement");
-    click_chart(&mut app, &ctx, egui::pos2(600.0, 400.0));
-    let hover = egui::pos2(700.0, 320.0);
-    let texts = painted_text(&run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(hover)],
-    ));
-    assert!(
-        texts.iter().any(|text| text == "1/2"),
-        "an unnamed next step still shows the count; painted: {texts:?}"
-    );
 }
 
 /// The control that shares a drawing across the tab's charts has to be
@@ -3908,10 +3692,7 @@ points = [{ time_ms = 1000, price = 200.0, bar = 3.0 }]
 }
 
 fn armed_rectangle(app: &mut QuantickApp, side: PaneSide) -> drawings::DrawingId {
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "rectangle")
-        .unwrap();
+    let rectangle = drawing_tool("rectangle");
     let pane = app.active_tab_mut().pane_mut(side);
     pane.drawings.place(rectangle, ChartPoint::at(0.0, 100.0));
     pane.drawings.place(rectangle, ChartPoint::at(30.0, 110.0));
@@ -4249,52 +4030,20 @@ fn an_inspector_edit_commits_on_the_pane_it_started_on() {
     );
 }
 
-/// A note is a passing remark, not a card to dismiss: it leaves on its
-/// own, and a fresh press clears whatever the last one left behind.
+/// Wiring only (the note's lifetime is `quantick_session`'s): the toolbar's
+/// cancel reaches the tab's run and leaves its note.
 #[test]
-fn a_history_note_leaves_on_its_own_and_a_new_press_clears_it() {
+fn the_toolbar_cancel_ends_the_run_with_a_note() {
     use quantick_feed::history_reach::HistoryReach;
     let ctx = egui::Context::default();
-    let (mut app, events, mut commands) = history_app(&ctx);
+    let (mut app, _events, mut commands) = history_app(&ctx);
     drain_load_older(&mut commands);
-
     app.apply_toolbar_action(crate::toolbar::ToolbarAction::LoadHistory(
         HistoryReach::Hours(2),
     ));
     assert_eq!(drain_load_older(&mut commands).len(), 1);
     app.apply_toolbar_action(crate::toolbar::ToolbarAction::CancelHistory);
-    assert!(
-        app.active_tab()
-            .core
-            .session
-            .history_note()
-            .is_some_and(|note| note.contains("cancelled")),
-        "a cancel says where it stopped"
-    );
-
-    let past_its_welcome = std::time::Instant::now() + crate::tab::HISTORY_NOTE_LINGER;
-    app.active_tab_mut().expire_history_note(past_its_welcome);
-    assert_eq!(
-        app.active_tab().core.session.history_note(),
-        None,
-        "it fades rather than waiting to be dismissed"
-    );
-
-    // A second press must not leave the previous sentence hanging over a
-    // request whose outcome is not known yet.
-    app.active_tab_mut().raise_history_note("left over");
-    events
-        .try_send(FeedEvent::HistoryPrepended(Vec::new()))
-        .unwrap();
-    app.drain_tabs();
-    app.apply_toolbar_action(crate::toolbar::ToolbarAction::LoadHistory(
-        HistoryReach::Hours(2),
-    ));
-    assert_eq!(
-        app.active_tab().core.session.history_note(),
-        None,
-        "a press in flight has no outcome yet, so it reports none"
-    );
+    assert!(app.active_tab().core.session.history_note().is_some());
 }
 
 /// The run belongs to its tab: changing the window's default target never

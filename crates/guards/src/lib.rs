@@ -14,7 +14,8 @@
 //! ceiling ([`impl_spread`]), the window may not reach further into the UI
 //! crate than its signed ceiling ([`window_reach`]), no file in the UI crate
 //! may paint through egui more directly than its signed count
-//! ([`direct_paint`]), a crate with one
+//! ([`direct_paint`]), no production file may gain a panic site or a string
+//! error past its signed count ([`panic_hygiene`]), a crate with one
 //! consumer must be signed for ([`single_consumer`]),
 //! a test's temporary directory is minted by its
 //! crate's scratch module rather than spelled by hand ([`scratch`]), the
@@ -73,6 +74,7 @@ pub mod headless;
 pub mod impl_spread;
 pub mod instruction_links;
 pub mod language;
+pub mod panic_hygiene;
 pub mod ratchet;
 pub mod report;
 pub mod scratch;
@@ -297,6 +299,16 @@ pub const GUARDS: &[Guard] = &[
             tighten: direct_paint::tighten,
             policy: &direct_paint::POLICY,
             measured: direct_paint::measured,
+        }),
+    },
+    Guard {
+        name: "panic-hygiene",
+        check: panic_hygiene::check,
+        check_file: panic_hygiene::check_file,
+        ratchet: Some(Ratchet {
+            tighten: panic_hygiene::tighten,
+            policy: &panic_hygiene::POLICY,
+            measured: panic_hygiene::measured,
         }),
     },
     Guard {

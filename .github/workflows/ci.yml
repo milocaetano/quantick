@@ -108,7 +108,7 @@ jobs:
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The prose classifier diffs the PR base against its head, and both
           # must be in the clone.
@@ -166,7 +166,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The ratchets diff the PR base against its head, and both must be
           # in the clone.
@@ -322,7 +322,7 @@ jobs:
       group: fast-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The affected set diffs the PR's base against its head, and both
           # must be in the clone.
@@ -356,7 +356,7 @@ jobs:
       # them as a comment on the pull request they are already reading.
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The calculator reads both immutable PR objects. A shallow checkout
           # can contain only GitHub's synthetic merge commit and would make a
@@ -376,7 +376,7 @@ jobs:
             > artifacts/read-cost.json
           cat artifacts/read-cost.json
       - name: Upload SHA-bound read cost
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: read-cost-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
           path: artifacts/read-cost.json
@@ -435,7 +435,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Generate the ledger from main history
@@ -445,7 +445,7 @@ jobs:
           # A rerun stays bound to this push even after main advances.
           git update-ref refs/remotes/origin/main "$GITHUB_SHA"
           python3 tools/read_cost/ledger.py backfill --repo .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: read-cost-ledger-${{ github.sha }}
           path: docs/quality/read-cost/ledger.md
@@ -461,7 +461,7 @@ jobs:
          contains(github.event.pull_request.labels.*.name, 'full-ci'))))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Python tooling lint
         # The MetaTrader bridge and the session exporter are Python, so not one
         # of the cargo steps below can see them. An undefined name reached main
@@ -485,7 +485,7 @@ jobs:
         # RustSec database, which moves on its own and would redden a change
         # that never touched the dependency — it runs on a schedule instead,
         # in `supply-chain.yml`. `deny.toml` owns the policy both read.
-        uses: EmbarkStudios/cargo-deny-action@v2.1.1
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
         with:
           command: check bans licenses
       - uses: ./.github/actions/rust-setup
@@ -586,7 +586,7 @@ jobs:
     if: *full-ci
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - uses: ./.github/actions/rust-setup
@@ -608,7 +608,7 @@ jobs:
     if: *full-ci
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
       - name: Test all app harness families
         run: cargo test -p quantick-ui-egui --features harness
@@ -652,7 +652,7 @@ jobs:
     env:
       QUANTICK_BUBBLES: ${{ github.workspace }}/crates/ui-egui/config/bubbles.toml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Edit-loop Windows safety fixtures
         run: python -m unittest discover -s tools/edit_loop -p 'test_*.py'
       - uses: ./.github/actions/rust-setup
@@ -708,7 +708,7 @@ jobs:
     env:
       QUANTICK_BUBBLES: ${{ github.workspace }}/crates/ui-egui/config/bubbles.toml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - uses: ./.github/actions/rust-setup
@@ -731,7 +731,7 @@ jobs:
     env:
       QUANTICK_BUBBLES: ${{ github.workspace }}/crates/ui-egui/config/bubbles.toml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
         with:
           desktop-deps: "false"
@@ -746,7 +746,7 @@ jobs:
     env:
       QUANTICK_BUBBLES: ${{ github.workspace }}/crates/ui-egui/config/bubbles.toml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
         with:
           desktop-deps: "false"
@@ -770,7 +770,7 @@ jobs:
       contents: read
       checks: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Full CI at this head
         env:
           GH_TOKEN: ${{ github.token }}
