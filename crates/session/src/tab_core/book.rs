@@ -48,6 +48,8 @@ pub trait BookOwners {
     fn capturing(&self) -> bool;
     /// The capture epoch generations are allocated from.
     fn epoch(&mut self) -> &mut u64;
+    /// Whether the attached feed session was asked for the book.
+    fn session_asked(&mut self) -> &mut bool;
     /// Put `command` on the feed's channel.
     fn send(&mut self, command: BookCommand) -> Delivery;
     /// Commit a queued start or stop to the tape.
@@ -73,10 +75,39 @@ pub trait BookOwners {
 /// Idempotent, so the frame loop can call it as a heartbeat: already
 /// recording sends nothing and burns no generation.
 pub fn ensure(facts: BookFacts<'_>, owners: &mut impl BookOwners) {
-    if owners.capturing() || !facts.supported {
+    if !facts.supported || *owners.session_asked() {
+        return;
+    }
+    if owners.capturing() {
+        resume(facts, owners);
         return;
     }
     request(facts, true, owners);
+}
+
+/// Ask a freshly attached feed session for the book the tape is still
+/// recording. A reconnect keeps the tab's history but not the old session's
+/// subscription: without this the new session never streams depth.
+fn resume(facts: BookFacts<'_>, owners: &mut impl BookOwners) {
+    let generation = next_generation(owners.epoch());
+    let command = BookCommand::SetCapture {
+        enabled: true,
+        initial_generation: generation,
+    };
+    match owners.send(command) {
+        Delivery::Sent => *owners.session_asked() = true,
+        Delivery::Busy => tracing::warn!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "HEATMAP_COMMAND_BACKPRESSURE",
+            symbol = facts.symbol,
+            enabled = true,
+            generation,
+            action = "retry_on_next_frame",
+            "book capture command channel is full"
+        ),
+        Delivery::Gone => {}
+    }
 }
 
 /// Start or stop the depth pipeline without touching trades or candle
@@ -102,7 +133,10 @@ pub fn request(facts: BookFacts<'_>, enabled: bool, owners: &mut impl BookOwners
         initial_generation: generation,
     };
     match owners.send(command) {
-        Delivery::Sent => owners.set_enabled(enabled, generation),
+        Delivery::Sent => {
+            *owners.session_asked() = enabled;
+            owners.set_enabled(enabled, generation);
+        }
         Delivery::Busy => tracing::warn!(
             target: "quantick::app",
             schema_version = 1_u8,

@@ -15,6 +15,7 @@ enum Call {
 /// A tab whose channel answers `delivery` and whose tape commits are recorded.
 struct Owners {
     capturing: bool,
+    session_asked: bool,
     epoch: u64,
     delivery: Delivery,
     calls: Vec<Call>,
@@ -24,6 +25,8 @@ impl Owners {
     fn new(capturing: bool, delivery: Delivery) -> Self {
         Self {
             capturing,
+            // A capturing tab has asked its session, until a reattach.
+            session_asked: capturing,
             epoch: 0,
             delivery,
             calls: Vec::new(),
@@ -37,6 +40,9 @@ impl BookOwners for Owners {
     }
     fn epoch(&mut self) -> &mut u64 {
         &mut self.epoch
+    }
+    fn session_asked(&mut self) -> &mut bool {
+        &mut self.session_asked
     }
     fn send(&mut self, command: BookCommand) -> Delivery {
         self.calls.push(Call::Send(command));
@@ -81,6 +87,22 @@ fn ensure_is_free_while_capturing() {
     ensure(facts(true), &mut owners);
     assert!(owners.calls.is_empty());
     assert_eq!(owners.epoch, 0);
+}
+
+#[test]
+fn a_reattached_session_is_asked_for_the_book_again_without_resetting_the_tape() {
+    let mut owners = Owners::new(true, Delivery::Sent);
+    owners.session_asked = false; // a reconnect attached a new feed session
+    ensure(facts(true), &mut owners);
+    ensure(facts(true), &mut owners);
+    assert_eq!(
+        owners.calls,
+        [Call::Send(BookCommand::SetCapture {
+            enabled: true,
+            initial_generation: FIRST,
+        })],
+        "asked once, and the recording tape is left as it is"
+    );
 }
 
 #[test]
