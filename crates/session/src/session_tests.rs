@@ -222,6 +222,19 @@ fn a_press_not_yet_judged_carries_no_verdict_from_the_one_before() {
     assert_eq!(session.last_press(), None);
 }
 
+/// A press in flight has no outcome yet, so it leaves no sentence from
+/// before hanging over it.
+#[test]
+fn a_press_clears_the_note_the_last_one_left() {
+    let mut session = TabSession::new();
+    let mut shell = Shell::new(&[None]);
+    let now = Instant::now();
+    shell.dispatch(&mut session, Act::RaiseNote("left over".to_owned()), now);
+    assert_eq!(session.history_note(), Some("left over"));
+    shell.dispatch(&mut session, Act::PressHistory(YESTERDAY), now);
+    assert_eq!(session.history_note(), None);
+}
+
 #[test]
 fn a_page_that_never_left_ends_the_run_and_releases_the_panes() {
     let mut session = TabSession::new();
@@ -249,7 +262,12 @@ fn cancel_ends_the_run_with_a_note_that_lingers_for_the_time_it_is_told() {
         Some(Cancelled::Run(_))
     ));
     assert!(!shell.held);
-    assert!(session.history_note().is_some());
+    assert!(
+        session
+            .history_note()
+            .is_some_and(|note| note.contains("cancelled")),
+        "a cancel says where it stopped"
+    );
     shell.dispatch(
         &mut session,
         Act::ExpireNote,

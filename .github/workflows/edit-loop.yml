@@ -34,7 +34,7 @@ jobs:
     # thirty it is a hang, not a measurement.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -59,7 +59,7 @@ jobs:
       # the incremental state name it, and so does the benchmark worktree's.
       - name: Restore the warm target
         id: restore
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -71,7 +71,7 @@ jobs:
       # Only refs/heads/main can publish this cache. Main runs share the
       # uncancelled concurrency group above, so history updates are serialized.
       - name: Restore main timing history
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/edit-loop-history
           key: edit-loop-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
@@ -93,13 +93,13 @@ jobs:
             --history "$RUNNER_TEMP/edit-loop-history/reports.json"
       - name: Publish main timing history
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/edit-loop-history
           key: edit-loop-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain raw timing and failure evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: edit-loop-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/edit-loop-evidence
@@ -156,7 +156,7 @@ jobs:
         # `!cancelled()` keeps the save after an over-budget or failing run:
         # what it compiled is still valid for the next one.
         if: steps.prune.outcome == 'success' && !cancelled()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry/index
