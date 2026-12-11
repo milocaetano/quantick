@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_support::{FakePane, FakeTab, FakeWindow};
 use quantick_chart_interaction::pane::LockMarkPick;
+use quantick_control::error::codes;
 use quantick_orderflow::LaneWindow;
 use serde_json::json;
 
@@ -125,4 +126,37 @@ fn the_price_tag_alias_switches_through_the_menu_door() {
         );
     }
     assert_eq!(window.progress_off, [4], "kept nothing");
+}
+
+fn flips(window: &FakeWindow) -> Vec<bool> {
+    let panes = window.tabs[0].panes.iter();
+    panes.map(|pane| pane.flip_on_drag).collect()
+}
+
+/// The flip alias lands on the menu door: off then off again is one change,
+/// the tab's other pane keeps its own, and a bad address or input is refused
+/// and moves nothing.
+#[test]
+fn the_flip_call_switches_the_addressed_pane_alone_and_answers_what_stands() {
+    let mut window = window();
+    let off = json!({"tab_id": "4", "pane_id": "10", "on": false});
+    let first = call(set_flip_on_drag, &mut window, off.clone()).unwrap();
+    assert_eq!(
+        first,
+        json!({"tab_id": "4", "pane_id": "10", "on": false, "changed": true})
+    );
+    let again = call(set_flip_on_drag, &mut window, off).unwrap();
+    assert_eq!(again["changed"], false, "the same value is no change");
+    assert_eq!(flips(&window), [false, true]);
+    for input in [
+        json!({"tab_id": "9", "pane_id": "10", "on": true}),
+        json!({"tab_id": "4", "pane_id": "99", "on": true}),
+        json!({"tab_id": "4", "pane_id": "10", "on": true, "extra": 1}),
+        json!({"tab_id": "4", "pane_id": "10"}),
+        json!({"tab_id": "4", "pane_id": "10", "on": "no"}),
+    ] {
+        let error = call(set_flip_on_drag, &mut window, input.clone()).unwrap_err();
+        assert_eq!(error.code.as_str(), codes::INVALID_REQUEST, "{input}");
+    }
+    assert_eq!(flips(&window), [false, true], "moved nothing");
 }
