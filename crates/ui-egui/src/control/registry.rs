@@ -16,7 +16,7 @@ use quantick_control_host::{clock::HostClock, projection};
 
 use crate::{app::ControlWindow, metrics};
 
-pub(crate) use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
+pub(crate) use quantick_control_host::projection::ProjectionRegistryError;
 
 /// The projection registry over the running application: the generic
 /// registry with the window's port as its host, which every family docks

@@ -7,6 +7,8 @@
 
 #[cfg(test)]
 pub(crate) use quantick_control_handlers::retry_matrix::*;
+#[cfg(test)]
+pub(crate) use quantick_control_handlers::wire::retry_matrix::*;
 
 use super::inventory::standard_contract;
 
