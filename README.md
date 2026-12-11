@@ -242,7 +242,7 @@ Full reference: [`crates/mcp/README.md`](crates/mcp/README.md) and [`docs/contro
 
 Most of this repository is written by AI agents (Claude Code and Codex) working for one human maintainer, who decides what gets built and uses every build. Every change is reviewed and tested before it lands, and GitHub auto-merges it to `main` once CI passes ([rule](CLAUDE.md#workflow)). More than 550 pull requests have merged since July 2026.
 
-- **Rules the build enforces.** [`crates/guards`](crates/guards) fails the build on a reverse crate dependency, a module cycle, UI or wall-clock code below the app, or a file over 1,500 lines.
+- **Rules the build enforces.** [`crates/guards`](crates/guards) fails the build on a reverse crate dependency, a module cycle, UI or wall-clock code below the app, or a file over the 1,500-production-line cap (signed exceptions in [`size-baseline.txt`](crates/guards/size-baseline.txt) only tighten).
 - **Determinism proven by tests.** Engine work is test-first: fixture trades and expected bars come before the code.
 - **Workflows are versioned skills** under [`.claude/skills/`](.claude/skills/), shared with Codex through [`.agents/skills/`](.agents/skills/).
 - **The author never grades its own work.** A separate agent reviews each diff, and the maintainer proves user-facing changes by using the build.
@@ -312,6 +312,7 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 [docs/README.md](docs/README.md) indexes the documentation: the control-plane contract, the Pine dialect, the liquidity map, market replay and the design records. [AGENTS.md](AGENTS.md) is the entry point for an AI agent.
 
 - New contributor? [docs/START_HERE.md](docs/START_HERE.md) is the short path.
+- Building or changing the code? [docs/development.md](docs/development.md) covers build, tests, the crate map and the glossary.
 - What the crate sizes mean, and where the weak spots are: [docs/architecture/sizes.md](docs/architecture/sizes.md).
 
 ## Contributing

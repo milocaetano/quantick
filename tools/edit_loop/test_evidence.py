@@ -320,7 +320,7 @@ class WorkflowTests(Fixture):
     def test_warm_target_is_restored_before_and_saved_after_the_measurement(self):
         source = (inputs.ROOT / ".github/workflows/edit-loop.yml").read_text(encoding="utf-8")
         positions = [source.index(step) for step in (
-            "actions/cache/restore@v4", "measure.py run", "actions/cache/save@v4")]
+            "actions/cache/restore@", "measure.py run", "actions/cache/save@")]
         self.assertEqual(positions, sorted(positions))
         # A pull request reads the main branch's target and saves only to seed an empty cache.
         self.assertIn("github.event_name != 'pull_request'", source)

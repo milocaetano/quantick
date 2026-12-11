@@ -28,6 +28,9 @@
 //! [`Trade`](quantick_engine::Trade) and the civil day a stored rate belongs
 //! to, and on nothing else in the workspace.
 
+// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 pub mod broker;
 mod command;
 mod costs;
