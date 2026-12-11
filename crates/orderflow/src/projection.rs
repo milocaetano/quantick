@@ -68,7 +68,7 @@ pub use lane_heat::{
 pub use model::{
     AggressionPrimitive, BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING,
     BookSource, CellHitContext, FlowCellHit, GapPrimitive, HeatmapCell, HeatmapProjection,
-    LiquidityEventPrimitive, LiveMarks, PriceWindow, SettledProjection, TapeFacts,
+    LiquidityEventPrimitive, LiveMarks, PriceWindow, SettledProjection, TapeFacts, UnbuiltMarks,
     normalized_area_size, normalized_log_intensity,
 };
 pub use past_heat::{PastHeat, PlacedPastHeat, project_past_heat};

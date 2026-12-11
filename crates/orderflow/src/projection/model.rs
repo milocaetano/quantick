@@ -379,6 +379,10 @@ pub struct HeatmapProjection {
     pub folded_aggressions: usize,
     /// Liquidity events omitted by the visible-cell safety cap.
     pub dropped_liquidity_events: usize,
+    /// The live tape marks this frame leaves to its sealed tape cells
+    /// ([`tape_facts`](Self::tape_facts)), which the painter places itself;
+    /// `None` while [`aggressions`](Self::aggressions) carries them.
+    pub unbuilt_live_marks: Option<UnbuiltMarks>,
 }
 
 /// Exact native dots and their retention horizon across an asynchronous swap.
@@ -455,6 +459,7 @@ impl HeatmapProjection {
             dropped_cells: 0,
             folded_aggressions: 0,
             dropped_liquidity_events: 0,
+            unbuilt_live_marks: None,
         }
     }
 }
@@ -629,6 +634,34 @@ impl SettledProjection {
             dropped_cells: self.dropped_cells + live.dropped_cells,
             folded_aggressions,
             dropped_liquidity_events,
+            unbuilt_live_marks: None,
+        }
+    }
+}
+
+/// What a frame's readers ask of the live marks it left unbuilt
+/// ([`HeatmapProjection::unbuilt_live_marks`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UnbuiltMarks {
+    /// How many live marks the frame would carry.
+    pub count: usize,
+    /// Where they traded, `(low, high)`: [`super::tape_price_range`] of them.
+    pub price_range: Option<(f64, f64)>,
+}
+
+impl HeatmapProjection {
+    /// The marks the frame carries, live marks it left unbuilt included.
+    #[must_use]
+    pub fn mark_count(&self) -> usize {
+        self.aggressions.len() + self.unbuilt_live_marks.map_or(0, |unbuilt| unbuilt.count)
+    }
+
+    /// Where the frame's live marks traded, `(low, high)`, built or not.
+    #[must_use]
+    pub fn live_price_range(&self) -> Option<(f64, f64)> {
+        match self.unbuilt_live_marks {
+            Some(unbuilt) => unbuilt.price_range,
+            None => super::tape_price_range(&self.aggressions),
         }
     }
 }

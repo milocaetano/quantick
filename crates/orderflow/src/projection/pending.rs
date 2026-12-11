@@ -443,6 +443,7 @@ fn without_live_aggressions(frame: &HeatmapProjection) -> HeatmapProjection {
         dropped_cells: frame.dropped_cells,
         folded_aggressions: frame.folded_aggressions,
         dropped_liquidity_events: frame.dropped_liquidity_events,
+        unbuilt_live_marks: None,
     }
 }
 
