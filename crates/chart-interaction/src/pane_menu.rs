@@ -163,6 +163,15 @@ pub fn inverted_entry(inverted: bool) -> Entry {
         checked: inverted, choice: MenuIntent::SetPriceInverted(!inverted), shortcut: None,
     }).hint("flip the chart upside down \u{2014} low prices at the top. Also reached by dragging the axis down until the bars flatten and turn over")
 }
+/// The price gutter's drag choice: whether an expanding drag that flattens
+/// the bars turns the chart over, or only squeezes the scale.
+pub fn flip_on_drag_entry(on: bool) -> Entry {
+    Entry::new(FLIP_ON_DRAG_LABEL, Kind::Check {
+        checked: on, choice: MenuIntent::SetFlipOnDrag(!on), shortcut: None,
+    }).hint("Dragging this axis until the bars flatten turns the chart upside down. Off: the drag only squeezes the scale, so you can zoom far out (e.g. to see resting liquidity) without flipping.")
+}
+/// The row's label.
+pub const FLIP_ON_DRAG_LABEL: &str = "Flip on drag";
 /// The axis menu's first row: the forming bar's progress on the last-price
 /// tag, a setting of the market the pane shows.
 pub fn bar_progress_entry(on: bool) -> Entry {

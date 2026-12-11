@@ -254,6 +254,9 @@ fn flip_travel(app: &mut QuantickApp) -> Option<f32> {
     run_frame(app, ctx);
     run_frame(app, ctx);
     assert!(app.active_tab().flow_pane.price_view.is_auto());
+    // The flow pane opens with "Flip on drag" off; the flip is what this measures.
+    let price_view = &mut app.active_tab_mut().flow_pane.price_view;
+    price_view.set_flip_on_drag(true);
     let gutter = app
         .active_tab()
         .flow_pane
