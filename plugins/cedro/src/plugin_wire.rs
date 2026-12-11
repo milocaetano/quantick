@@ -300,6 +300,9 @@ struct BridgeState {
     /// Books changed since the last flush, published together at `book_flush_at`.
     dirty_books: BTreeSet<String>,
     book_flush_at: Option<tokio::time::Instant>,
+    /// When each symbol's first book image became ready while its tick was
+    /// still unknown; see [`BOOK_TICK_WAIT`].
+    book_tick_wait: BTreeMap<String, tokio::time::Instant>,
     book_seq: BTreeMap<String, u64>,
     quotes: BTreeMap<String, SymbolQuoteState>,
     published_symbol_modes: BTreeMap<String, DataMode>,
@@ -322,6 +325,7 @@ impl BridgeState {
             books: BTreeMap::new(),
             dirty_books: BTreeSet::new(),
             book_flush_at: None,
+            book_tick_wait: BTreeMap::new(),
             book_seq: BTreeMap::new(),
             quotes: BTreeMap::new(),
             published_symbol_modes: BTreeMap::new(),
@@ -1158,12 +1162,51 @@ fn defer_book(
     }
 }
 
+/// How long a book image waits for the symbol's tick (quote field 110). The
+/// host sizes its liquidity rows from the tick stated with the first image;
+/// without it WIN's 5-point grid is guessed at 2 points and every other row
+/// stays empty. Past this the image goes out without one.
+const BOOK_TICK_WAIT: Duration = Duration::from_secs(3);
+
+/// Whether a symbol's first image should wait for its tick.
+fn hold_for_tick(state: &mut BridgeState, symbol: &str, now: tokio::time::Instant) -> bool {
+    let waiting = state
+        .books
+        .get(symbol)
+        .is_some_and(OrderBookState::snapshot_waiting);
+    let tick_known = state
+        .quotes
+        .get(symbol)
+        .and_then(|quote| quote.to_reference(state.global_data_mode).tick_size)
+        .is_some();
+    if !waiting || tick_known {
+        state.book_tick_wait.remove(symbol);
+        return false;
+    }
+    let since = *state
+        .book_tick_wait
+        .entry(symbol.to_string())
+        .or_insert(now);
+    if now.duration_since(since) < BOOK_TICK_WAIT {
+        return true;
+    }
+    warn!(symbol = %symbol, "publishing the book without a tick size; Cedro sent none in time");
+    state.book_tick_wait.remove(symbol);
+    false
+}
+
 async fn flush_books(
     state: &mut BridgeState,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
 ) -> Result<(), String> {
     state.book_flush_at = None;
+    let now = tokio::time::Instant::now();
     for symbol in std::mem::take(&mut state.dirty_books) {
+        if hold_for_tick(state, &symbol, now) {
+            state.dirty_books.insert(symbol);
+            state.book_flush_at = Some(now + BOOK_FLUSH_INTERVAL);
+            continue;
+        }
         let output = state
             .books
             .get_mut(&symbol)

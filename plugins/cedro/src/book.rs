@@ -144,6 +144,11 @@ impl OrderBookState {
         self.maybe_emit_delta()
     }
 
+    /// The next output is the snapshot image (not yet published).
+    pub fn snapshot_waiting(&self) -> bool {
+        self.snapshot_complete && self.snapshot_pending
+    }
+
     fn emit(&mut self) -> Option<BookOutput> {
         if self.deferred {
             return None;
