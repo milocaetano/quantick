@@ -307,6 +307,11 @@ impl Ast {
         }
     }
 
+    /// Every node id, in arena order.
+    pub(crate) fn node_ids(&self) -> impl Iterator<Item = NodeId> + '_ {
+        (0..self.nodes.len()).map(|index| NodeId(crate::invariant::narrow::<_, u32>(index)))
+    }
+
     pub(crate) fn id_at(&self, index: usize) -> Option<NodeId> {
         (index < self.nodes.len()).then(|| NodeId(crate::invariant::narrow::<_, u32>(index)))
     }

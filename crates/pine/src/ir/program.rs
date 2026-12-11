@@ -65,22 +65,17 @@ pub(crate) struct Program {
 
 impl Program {
     pub fn lower(script: &CompiledScript) -> Self {
-        let may_repeat = (0..script.ast.len()).any(|index| {
-            script.ast.id_at(index).is_some_and(|id| {
-                matches!(
-                    script.ast.node(id).kind,
-                    NodeKind::For { .. } | NodeKind::While { .. }
-                )
-            })
+        let may_repeat = script.ast.node_ids().any(|id| {
+            matches!(
+                script.ast.node(id).kind,
+                NodeKind::For { .. } | NodeKind::While { .. }
+            )
         });
         let mut program = Self {
             may_repeat,
             ..Self::default()
         };
-        for index in 0..script.ast.len() {
-            let Some(id) = script.ast.id_at(index) else {
-                continue;
-            };
+        for id in script.ast.node_ids() {
             program.entries.push(program.instructions.len());
             program.spans.push(script.ast.node(id).span);
             program.lower_node(script, id);
@@ -107,7 +102,7 @@ impl Program {
                 };
                 program.instructions.push(instruction);
             }
-            let start = program.entries[index];
+            let start = program.entries[id.index()];
             if program.instructions.len() == start + 1
                 && let Instruction::Constant(node, literal) = &program.instructions[start]
             {
@@ -119,15 +114,15 @@ impl Program {
         program.flatten();
         program.kernel_reach = (0..script.types.coercions.len())
             .map(|context| {
-                (0..script.ast.len())
-                    .filter_map(|index| {
-                        script.ast.id_at(index).map(|id| {
-                            super::kernel_reach::contains_kernel(
-                                script,
-                                id,
-                                crate::invariant::narrow::<_, u32>(context),
-                            )
-                        })
+                script
+                    .ast
+                    .node_ids()
+                    .map(|id| {
+                        super::kernel_reach::contains_kernel(
+                            script,
+                            id,
+                            crate::invariant::narrow::<_, u32>(context),
+                        )
                     })
                     .collect()
             })

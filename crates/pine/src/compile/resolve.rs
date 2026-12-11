@@ -172,9 +172,8 @@ impl Compiler {
                     },
                 };
                 self.walk_expr(body, scope, &mut inner);
-                if let Some(frame) = inner.frame {
-                    self.functions[index as usize].local_slots = frame.next_slot as usize;
-                }
+                let frame = crate::invariant::present(inner.frame, "frame survives the walk");
+                self.functions[index as usize].local_slots = frame.next_slot as usize;
                 scope.names.truncate(mark);
                 self.resolutions[id.index()] = Resolution::Function(index);
             }
@@ -290,9 +289,8 @@ impl Compiler {
         for &statement in statements {
             self.walk_statement(statement, scope, ctx);
         }
-        if let Some(mark) = scope.block_marks.pop() {
-            scope.names.truncate(mark);
-        }
+        let mark = crate::invariant::present(scope.block_marks.pop(), "block mark pushed above");
+        scope.names.truncate(mark);
     }
 
     /// A `for` loop after its bounds: the loop variable is a block-scoped
@@ -317,9 +315,8 @@ impl Compiler {
         };
         self.resolutions[id.index()] = resolution;
         self.walk_loop_body(body, scope, ctx);
-        if let Some(mark) = scope.block_marks.pop() {
-            scope.names.truncate(mark);
-        }
+        let mark = crate::invariant::present(scope.block_marks.pop(), "block mark pushed above");
+        scope.names.truncate(mark);
     }
 
     /// A loop body: nested, with the in-loop flag raised for its duration.
