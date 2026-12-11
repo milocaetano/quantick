@@ -22,6 +22,7 @@ use super::heatmap::{heatmap_background, pending_depth};
 use super::lane::{live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::liquidity_events;
+use super::uncovered::uncovered_depth;
 use crate::flow_execution::FlowRegionVisual;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -56,11 +57,16 @@ pub fn depth_layers(pass: &DepthPass<'_>) -> Vec<SceneLayer> {
         .heat_frame();
     let mut layers = Layers::default();
     layers.push(heatmap_background(book, pass.pointer), depth);
+    layers.push(uncovered_depth(layout, pass.frame, pass.style), depth);
     let bar_slots = pass
         .frame
         .slot_count
         .saturating_sub(usize::from(pass.frame.live_edge.is_some()));
-    layers.push(pending_depth(layout, bar_slots, pass.style), depth);
+    let catching_up = pass.frame.on_newest_bar;
+    layers.push(
+        pending_depth(layout, bar_slots, pass.style).filter(|_| catching_up),
+        depth,
+    );
     if let Some(heat) = pass.held {
         let tape = OrderflowRenderStyle {
             depth_layer: false,

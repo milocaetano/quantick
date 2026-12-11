@@ -212,6 +212,8 @@ pub struct ProjectedLayout<'a> {
     /// Regions the normalized x axis is divided into: one per bar, plus the
     /// live lane when the frame has one.
     pub slot_count: usize,
+    /// Venue bars before the first state bar: no book was recorded under them.
+    pub prefix_len: usize,
     /// Width in pixels of the live lane's pane, taken off the right edge of
     /// the chart; `0.0` means the frame has no lane.
     pub lane_width_px: f32,
@@ -243,6 +245,7 @@ impl<'a> ProjectedLayout<'a> {
             total_bars,
             first_bar_index,
             slot_count,
+            prefix_len: 0,
             lane_width_px: if lane_width_px.is_finite() {
                 lane_width_px.max(0.0)
             } else {
@@ -296,6 +299,21 @@ impl<'a> ProjectedLayout<'a> {
         let position = self.first_bar_index as f32 - 0.5 + ext_pos;
         self.viewport
             .x_at_bar_position(position, self.history_right(), self.total_bars)
+    }
+
+    /// Screen x of the left edge of global bar slot `slot`, on the frame's
+    /// own mapping: a slot past the newest bar lands in the forward space.
+    #[must_use]
+    pub fn slot_edge_x(self, slot: usize) -> f32 {
+        self.x_at_ext(slot as f32 - self.first_bar_index as f32)
+    }
+
+    /// `band`'s width over one heat cell's rows, grown to `min` height like
+    /// any band: a carried book row.
+    #[must_use]
+    pub fn carried_rect(self, band: FlowRect, cell: &HeatmapCell, min: f32) -> FlowRect {
+        let corners = ((band.left, self.y(cell.y0)), (band.right, self.y(cell.y1)));
+        readable_band(FlowRect::from_corners(corners.0, corners.1), min, band)
     }
 
     /// The candles' pane over the bars newer than this frame's first

@@ -20,11 +20,11 @@ use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
 
 /// The lane depth caption's offset from the lane's left edge and chart top.
-const DEPTH_CAPTION_OFFSET: [f32; 2] = [8.0, 30.0];
+pub(super) const DEPTH_CAPTION_OFFSET: [f32; 2] = [8.0, 30.0];
 /// The small print the depth caption and the gap labels share.
 const SMALL_PRINT_FONT_PX: f32 = 10.0;
 /// Dashes of a gap's boundary: length, then the space between.
-const GAP_DASH_PX: [f32; 2] = [4.0, 5.0];
+pub(super) const GAP_DASH_PX: [f32; 2] = [4.0, 5.0];
 
 /// What the depth layers read of a frame: the projection, where it lands and
 /// how it is dressed.
@@ -254,7 +254,7 @@ pub fn gap_marks(rect: FlowRect, pane: FlowRect, leading: bool) -> GapMarks {
 }
 
 /// `text` as small print at `at`, over a one-pixel shadow.
-fn text_with_shadow(
+pub(super) fn text_with_shadow(
     prims: &mut Vec<ScenePrim>,
     [x, y]: [f32; 2],
     align: Align,

@@ -128,6 +128,9 @@ macro_rules! orderflow_pane {
             /// The live strip's width left of the divider, as the pane's last
             /// frame carved it.
             pub trail_strip_px: f32,
+            /// The venue bars before the first state bar, as the pane's last
+            /// frame counted them: no book was recorded under them.
+            pub prefix_len: usize,
         }
     };
 }
@@ -167,6 +170,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             past_heat: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
+            prefix_len: 0,
         }
     }
 
@@ -366,6 +370,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     #[must_use]
     pub fn lane_width_px(&self, chart_width: f32) -> f32 {
         self.config.live_lane.resolved_width_px(chart_width)
+    }
+
+    /// What the pane's last frame carved and counted: the live strip's
+    /// width left of the divider, and the venue bars before the first state bar.
+    pub fn set_slice_marks(&mut self, trail_strip_px: f32, prefix_len: usize) {
+        (self.trail_strip_px, self.prefix_len) = (trail_strip_px, prefix_len);
     }
 
     /// State that a surface other than the bubbles (the live strip beside the price axis) reads the

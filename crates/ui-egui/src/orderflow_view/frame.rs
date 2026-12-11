@@ -40,7 +40,7 @@ impl OrderflowView {
             slots,
             lane_px,
         );
-        layout.trail_strip_px = self.trail_strip_px;
+        (layout.trail_strip_px, layout.prefix_len) = (self.trail_strip_px, self.prefix_len);
         layout
     }
 
