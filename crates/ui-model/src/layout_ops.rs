@@ -15,7 +15,7 @@
 //! order the pane, its marks and the workspace book commit in.
 
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_control_handlers::wire::alerts::{DrawingSelector, TargetResolveError};
+use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::drawing_identity::DurableDrawingRef;

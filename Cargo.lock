@@ -3033,6 +3033,7 @@ dependencies = [
  "quantick-chart-interaction",
  "quantick-control",
  "quantick-control-host",
+ "quantick-control-wire",
  "quantick-drawings",
  "quantick-engine",
  "quantick-indicators",
@@ -3081,6 +3082,28 @@ dependencies = [
  "quantick-test-support",
  "serde_json",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "quantick-control-wire"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "quantick-control",
+ "quantick-control-host",
+ "quantick-engine",
+ "quantick-indicators",
+ "quantick-layers",
+ "quantick-operability",
+ "quantick-orderflow",
+ "quantick-paper",
+ "quantick-pine",
+ "quantick-stores",
+ "quantick-trading",
+ "rust_decimal",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3493,6 +3516,7 @@ dependencies = [
  "quantick-chart-interaction",
  "quantick-control",
  "quantick-control-handlers",
+ "quantick-control-wire",
  "quantick-drawings",
  "quantick-engine",
  "quantick-indicators",

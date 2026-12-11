@@ -108,13 +108,11 @@ pub fn settle(host: &mut impl EditorHost, intent: Intent) {
 /// The validation the host runs off the frame thread.
 #[must_use]
 pub fn validation(revision: u64, document: ScriptDocument) -> CompileResult {
-    let (inputs, error) = match quantick_control_handlers::wire::script::validate_script(
-        &document.source,
-        &document.title,
-    ) {
-        Ok(inputs) => (inputs, None),
-        Err(error) => (Vec::new(), Some(error)),
-    };
+    let (inputs, error) =
+        match quantick_control_wire::script::validate_script(&document.source, &document.title) {
+            Ok(inputs) => (inputs, None),
+            Err(error) => (Vec::new(), Some(error)),
+        };
     (revision, document, error, inputs)
 }
 

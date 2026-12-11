@@ -19,7 +19,7 @@ impl HealthScopePort for dyn ControlPort {
 
 impl HealthTab for Tab {
     fn feed_integrity(&self) -> FeedIntegritySnapshot {
-        self.link.feed_integrity.into()
+        quantick_control_handlers::health::feed_integrity_snapshot(self.link.feed_integrity)
     }
     fn loading(&self) -> &LoadingTracker {
         &self.loading

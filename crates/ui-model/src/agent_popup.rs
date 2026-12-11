@@ -1,5 +1,5 @@
 //! Assistant notification presentation state; notification policy stays in control-handlers' wire module.
-use quantick_control_handlers::wire::notify::AgentPopup;
+use quantick_control_wire::notify::AgentPopup;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct State {
