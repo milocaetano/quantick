@@ -132,6 +132,10 @@ struct SubscriberState {
     book_synchronized: bool,
     book_last_update_id: u64,
     book_needs_resync: bool,
+    /// A snapshot already went out at `book_generation`: the next one must
+    /// advance it, because the order-flow history accepts one snapshot per
+    /// generation and drops every delta after a repeated one.
+    book_image_sent: bool,
 }
 
 struct CachedBook {
@@ -224,6 +228,12 @@ impl SubscriberState {
         let (snapshot, bid_levels, ask_levels) = cached.to_snapshot();
         let symbol = self.symbol.clone();
         let sequence = cached.last_update_id;
+        // Each UI capture epoch reserves `BOOK_GENERATION_STRIDE` generations
+        // for exactly this: a re-sent image is a reconnect generation.
+        if self.book_image_sent {
+            self.book_generation = self.book_generation.saturating_add(1);
+        }
+        self.book_image_sent = true;
         let snapshot_sent = self.book_tx.try_send(DepthEvent::Snapshot {
             symbol: symbol.clone(),
             generation: self.book_generation,
@@ -482,6 +492,7 @@ impl HubActor {
                         book_synchronized: false,
                         book_last_update_id: 0,
                         book_needs_resync: false,
+                        book_image_sent: false,
                     },
                 );
 
@@ -534,6 +545,7 @@ impl HubActor {
                 };
                 let symbol = sub.symbol.clone();
                 sub.book_generation = initial_generation;
+                sub.book_image_sent = false;
 
                 if enabled && !sub.book_enabled {
                     sub.book_enabled = true;
@@ -580,6 +592,7 @@ impl HubActor {
                 };
                 let symbol = sub.symbol.clone();
                 sub.book_generation = initial_generation;
+                sub.book_image_sent = false;
                 sub.book_synchronized = false;
                 sub.book_needs_resync = false;
                 if sub.book_enabled {

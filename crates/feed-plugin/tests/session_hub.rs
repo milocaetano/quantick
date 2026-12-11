@@ -377,6 +377,39 @@ async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
         other => panic!("expected DepthEvent::Update, got {other:?}"),
     }
 
+    // A second image (the plugin resubscribed) opens a new generation: the
+    // order-flow history drops a repeated snapshot and every delta after it.
+    peer.send(&PluginToHostMsg::BookSnapshot {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_700_000_003_000,
+        sequence: Some(12),
+        bids: vec![PluginBookLevelWire {
+            price: Decimal::new(131_490, 0),
+            quantity: Decimal::new(5, 0),
+        }],
+        asks: vec![PluginBookLevelWire {
+            price: Decimal::new(131_495, 0),
+            quantity: Decimal::new(6, 0),
+        }],
+    })
+    .await;
+    let resent = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("second snapshot")
+        .expect("open");
+    assert!(
+        matches!(resent, DepthEvent::Snapshot { generation: 4, .. }),
+        "expected a snapshot at generation 4, got {resent:?}"
+    );
+    let resynced = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("second synced")
+        .expect("open");
+    assert!(
+        matches!(resynced, DepthEvent::Status { generation: 4, .. }),
+        "expected a status at generation 4, got {resynced:?}"
+    );
+
     drop(sub);
     assert_eq!(
         peer.recv().await,
