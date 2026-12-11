@@ -82,9 +82,14 @@ struct Session {
 }
 
 fn session(minutes: i64, averaging: bool, window_ms: i64) -> Session {
+    session_with(minutes, config(averaging, window_ms))
+}
+
+/// [`session`] recorded under `config`.
+fn session_with(minutes: i64, config: HeatmapConfig) -> Session {
     let mut engine = BookEngine::new("WINZ26");
     engine.set_enabled(true, GENERATION);
-    engine.apply_visual_config(config(averaging, window_ms));
+    engine.apply_visual_config(config);
     let mut random = Lcg(7);
     let bids = (0..BID_LEVELS)
         .map(|index| level(MID - index * TICK, 5 + random.below(200)))

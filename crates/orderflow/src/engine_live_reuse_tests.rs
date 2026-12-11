@@ -34,7 +34,24 @@ fn play(
     settled_every: usize,
     late: bool,
 ) -> Played {
-    let mut session = session(minutes, false, window_ms);
+    play_capped(minutes, window_ms, publications, settled_every, late, None)
+}
+
+/// [`play`] with the print count cap at `max_aggressions`, protecting the
+/// live half as the worker does.
+fn play_capped(
+    minutes: i64,
+    window_ms: i64,
+    publications: usize,
+    settled_every: usize,
+    late: bool,
+    max_aggressions: Option<usize>,
+) -> Played {
+    let mut config = config(false, window_ms);
+    if let Some(cap) = max_aggressions {
+        config.max_aggressions = cap;
+    }
+    let mut session = session_with(minutes, config);
     let mut previous: Option<TapeFacts> = None;
     let mut settled = None;
     let mut played = Played {
@@ -138,7 +155,11 @@ fn play(
             .zip(facts.seal.as_ref())
             .is_some_and(|(before, after)| Arc::ptr_eq(&before.lineage, &after.lineage));
         played.lineage_breaks += usize::from(previous.is_some() && !kept);
+        let protect = settled.live_from_ms;
         previous = Some(facts);
+        if max_aggressions.is_some() {
+            session.engine.history.protect_prints_from(protect);
+        }
     }
     played
 }
@@ -180,6 +201,19 @@ fn late_prints_beside_a_drawn_book_build_the_complete_pass() {
         played.passes
     );
     assert!(played.continued < played.passes - 1, "a late print refolds");
+}
+
+/// A print count cap a busy book outruns inside the window: the worker
+/// protects the live half, so the tape still continues, exactly.
+#[test]
+fn a_count_cap_inside_the_window_still_continues_the_sealed_tape() {
+    let played = play_capped(2, 15_000, 200, 4, false, Some(1_000));
+    assert!(
+        played.continued * 10 >= played.passes * 9,
+        "{} of {} passes continued the sealed tape",
+        played.continued,
+        played.passes
+    );
 }
 
 /// The same across a minute, so the seam steps to a new bar mid-play: the

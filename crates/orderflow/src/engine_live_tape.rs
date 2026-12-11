@@ -50,6 +50,18 @@ impl BookEngine {
             }),
             &mut self.view.lane_fold,
         );
+        // The count cap leaves the live half's prints, so the next pass can
+        // continue this one (`reusable_through`); never more than a window
+        // before the tape, so candles panned far back pin nothing.
+        self.history.protect_prints_from(
+            settled
+                .live_from_ms
+                .zip(timeline.lane_bounds_ms())
+                .filter(|_| self.view.tape_end_ms.is_none())
+                .map(|(live_from_ms, (start_ms, end_ms))| {
+                    live_from_ms.max(start_ms.saturating_sub(end_ms.saturating_sub(start_ms)))
+                }),
+        );
         let mut projection = settled.with_live(live, &self.config);
         // A held tape draws its own lines on its own clock (`PastHeat`).
         if self.view.tape_end_ms.is_none() {
