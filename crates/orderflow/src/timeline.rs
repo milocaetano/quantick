@@ -250,6 +250,9 @@ impl BarTimeline {
     /// steps once per window, and never back into the candles on screen.
     #[must_use]
     pub fn live_boundary_ms(&self) -> Option<i64> {
+        /// How many seam positions a window holds where the tape starts
+        /// before the bars: the live half rereads at most one more of them.
+        const SEAM_STEPS_PER_WINDOW: i64 = 8;
         let newest = self.slots.last()?;
         if let Some(lane) = self.lane.filter(|_| self.full_lane_coverage)
             && newest.end_ms <= lane.start_ms
@@ -261,8 +264,16 @@ impl BarTimeline {
         let from = self
             .lane
             .map_or(newest.start_ms, |lane| lane.start_ms.min(newest.start_ms));
+        // A tape that reaches before every bar on screen starts the live half
+        // at its own edge, which moves every frame; snapped down to an eighth
+        // of its window, the seam holds still while the tape rolls, so the
+        // settled half stays cached, and the live half reads at most an
+        // eighth more of the tape.
         if self.full_lane_coverage && from < self.slots.first()?.start_ms {
-            return Some(from);
+            let step = self.lane.map_or(1, |lane| {
+                ((lane.end_ms - lane.start_ms) / SEAM_STEPS_PER_WINDOW).max(1)
+            });
+            return Some(from - from.rem_euclid(step));
         }
         let partition = self.slots.partition_point(|slot| slot.start_ms <= from);
         Some(self.slots[partition.saturating_sub(1)].start_ms)
@@ -778,6 +789,22 @@ mod tests {
                 .with_full_lane_coverage()
                 .live_boundary_ms()
         };
+        // Following live with the tape reaching before every bar on screen,
+        // the seam steps on an eighth of the window, never with each frame.
+        let reaching = |now_ms: i64| {
+            let edge = LiveEdge {
+                now_ms,
+                window_ms: 40_000,
+                ..edge(true)
+            };
+            BarTimeline::from_bars(90, &bars[90..100], None, Some(edge))
+                .with_full_lane_coverage()
+                .live_boundary_ms()
+        };
+        assert_eq!(reaching(100_016), Some(60_000));
+        assert_eq!(reaching(104_999), Some(60_000), "still while it rolls");
+        assert_eq!(reaching(105_000), Some(65_000), "one step per eighth");
+
         assert_eq!(panned(80, 100_016), Some(90_000));
         assert_eq!(panned(80, 109_999), Some(90_000), "still while it rolls");
         assert_eq!(panned(80, 110_000), Some(100_000), "one step per window");
