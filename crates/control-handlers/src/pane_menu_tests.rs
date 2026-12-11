@@ -32,6 +32,10 @@ fn each_wire_choice_reaches_the_owner_as_the_rows_intent() {
             MenuIntent::SetPriceInverted(true),
         ),
         (
+            json!({"set_flip_on_drag": false}),
+            MenuIntent::SetFlipOnDrag(false),
+        ),
+        (
             json!({"set_bar_progress": false}),
             MenuIntent::SetBarProgress(false),
         ),

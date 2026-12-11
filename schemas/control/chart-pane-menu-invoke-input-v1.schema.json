@@ -65,6 +65,19 @@
         },
         {
           "additionalProperties": false,
+          "description": "Let the price gutter's drag flip the chart, or make it a plain zoom.",
+          "properties": {
+            "set_flip_on_drag": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "set_flip_on_drag"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Switch the forming bar's progress on the market's last-price tag.",
           "properties": {
             "set_bar_progress": {
@@ -73,19 +86,6 @@
           },
           "required": [
             "set_bar_progress"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Persist drawings independently of workspace configuration.",
-          "properties": {
-            "set_drawing_autosave": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "set_drawing_autosave"
           ],
           "type": "object"
         },

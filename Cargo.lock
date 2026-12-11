@@ -3010,6 +3010,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "quantick-cli"
+version = "0.1.0"
+dependencies = [
+ "quantick-engine",
+ "rust_decimal",
+]
+
+[[package]]
 name = "quantick-control"
 version = "0.1.0"
 dependencies = [

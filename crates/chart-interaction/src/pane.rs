@@ -50,6 +50,8 @@ pub enum MenuIntent {
         visible: bool,
     },
     SetPriceInverted(bool),
+    /// Let the price gutter's drag flip the chart, or make it a plain zoom.
+    SetFlipOnDrag(bool),
     /// Switch the forming bar's progress on the market's last-price tag.
     SetBarProgress(bool),
     /// Persist drawings independently of workspace configuration. Has its own

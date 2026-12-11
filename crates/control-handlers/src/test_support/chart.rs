@@ -117,15 +117,18 @@ impl ChartStyleOwner for &mut FakeWindow {
         self.layer_switches
             .push((pane_id, layer_id.to_owned(), visible));
     }
-    /// The progress switch is kept for the pane's tab, the market it shows;
-    /// every choice is recorded.
+    /// The progress switch is kept for the pane's tab, the market it shows,
+    /// the flip switch on the pane; every choice is recorded.
     fn invoke_pane_menu(
         &mut self,
         tab: u64,
         pane: u64,
         choice: MenuIntent,
     ) -> Result<(), ControlError> {
-        self.pane_mut(WireU64::new(tab), WireU64::new(pane))?;
+        let held = self.pane_mut(WireU64::new(tab), WireU64::new(pane))?;
+        if let MenuIntent::SetFlipOnDrag(on) = choice {
+            held.flip_on_drag = on;
+        }
         if let MenuIntent::SetBarProgress(on) = choice {
             self.progress_off.retain(|off| *off != tab);
             if !on {

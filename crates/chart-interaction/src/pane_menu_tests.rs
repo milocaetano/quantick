@@ -171,6 +171,25 @@ fn descriptors_pin_empty_sections_utf8_and_captured_tape_order() {
             "flip the chart upside down \u{2014} low prices at the top. Also reached by dragging the axis down until the bars flatten and turn over"
         )
     );
+    // Checked, the row switches the flip off; unchecked, on.
+    for on in [true, false] {
+        let flip = flip_on_drag_entry(on);
+        assert_eq!(flip.label, "Flip on drag");
+        assert!(
+            flip.hint
+                .as_deref()
+                .is_some_and(|hint| hint.contains("resting liquidity")),
+            "{on}: the hint says why to turn it off"
+        );
+        assert!(
+            matches!(
+                flip.kind,
+                Kind::Check { checked, choice: MenuIntent::SetFlipOnDrag(next), shortcut: None }
+                    if checked == on && next == !on
+            ),
+            "{on}"
+        );
+    }
 }
 /// A region already carrying bots still offers another — instances stack —
 /// and offers Disarm and Re-arm together when one watches and one ended.
