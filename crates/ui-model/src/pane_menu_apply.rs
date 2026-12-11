@@ -93,7 +93,7 @@ pub struct MenuWindow<'a, A> {
 }
 
 impl<'a, A> MenuWindow<'a, A> {
-    /// The window's hosts in one call, for the canvas and the named call.
+    /// The window as a named call lends it, its hosts in one call.
     pub fn new(
         (market, layer_actions): (&'a mut MarketSettingsStore, &'a mut LayerActions),
         (strategies, paper): (&'a mut TabStrategies<DrawingId>, &'a mut TabPaper<A>),
