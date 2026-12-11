@@ -1089,6 +1089,9 @@ async fn handle_cedro_message(
                 state.session_date = Some(date);
             }
             let reference = quote_state.to_reference(state.global_data_mode);
+            if reference.tick_size.is_none() {
+                debug!(symbol = %symbol, "quote carries no tick size (fields 110 and 112 empty)");
+            }
             let date = state.effective_session_date(&symbol);
             let timestamp_ms = brt_date_time_to_utc_ms(date, &time).unwrap_or_else(now_utc_ms);
 
