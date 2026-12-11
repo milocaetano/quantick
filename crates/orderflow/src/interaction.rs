@@ -716,6 +716,10 @@ pub fn correlate_liquidity(
             .or_default()
             .push(index);
     }
+    let compatible: BTreeMap<MatchKey, Candidates> = compatible
+        .into_iter()
+        .map(|(key, indices)| (key, Candidates::new(indices, clusters)))
+        .collect();
 
     let mut event_order: Vec<usize> = (0..events.len()).collect();
     event_order.sort_by(|&a, &b| {
@@ -734,9 +738,10 @@ pub fn correlate_liquidity(
         let Some(candidates) = compatible.get(&key) else {
             continue;
         };
+        let reach = candidates.reach(events[event_index].timestamp_ms, correlation_ms);
         let mut event_remaining = events[event_index].removed;
         while event_remaining > Decimal::ZERO {
-            let best = candidates
+            let best = reach
                 .iter()
                 .copied()
                 .filter(|&cluster_index| {
@@ -789,6 +794,54 @@ pub fn correlate_liquidity(
         if events[event_index].matched_quantity > Decimal::ZERO {
             events[event_index].evidence = LiquidityEvidence::AggressionAligned;
         }
+    }
+}
+
+/// The clusters one match key offers, ordered by first print, so an event
+/// reads only those its correlation window can reach instead of every print
+/// of the key the window has drawn: a wide tape on a full-depth book holds
+/// thousands of each, and a scan per reduction made the match quadratic.
+struct Candidates {
+    /// Cluster indices by `(first_timestamp_ms, index)`; equal starts keep
+    /// the caller's order, so a full tie resolves to the same cluster.
+    order: Vec<usize>,
+    /// `first_timestamp_ms` of each entry of `order`.
+    first_ms: Vec<i64>,
+    /// The latest `last_timestamp_ms` among `order[..=i]`: nondecreasing,
+    /// so the first entry that can still reach back to an event is a bisection.
+    latest_last_ms: Vec<i64>,
+}
+
+impl Candidates {
+    fn new(mut order: Vec<usize>, clusters: &[AggressionCluster]) -> Self {
+        order.sort_by_key(|&index| (clusters[index].first_timestamp_ms, index));
+        let first_ms = order
+            .iter()
+            .map(|&index| clusters[index].first_timestamp_ms)
+            .collect();
+        let latest_last_ms = order
+            .iter()
+            .scan(i64::MIN, |latest, &index| {
+                *latest = (*latest).max(clusters[index].last_timestamp_ms);
+                Some(*latest)
+            })
+            .collect();
+        Self {
+            order,
+            first_ms,
+            latest_last_ms,
+        }
+    }
+
+    /// Every cluster within `correlation_ms` of `timestamp_ms`, in the order
+    /// the key collected them by start; a superset is harmless (the caller
+    /// filters by distance), a missing one is not, so both bounds saturate.
+    fn reach(&self, timestamp_ms: i64, correlation_ms: i64) -> &[usize] {
+        let from_ms = timestamp_ms.saturating_sub(correlation_ms);
+        let until_ms = timestamp_ms.saturating_add(correlation_ms);
+        let low = self.latest_last_ms.partition_point(|&last| last < from_ms);
+        let high = self.first_ms.partition_point(|&first| first <= until_ms);
+        self.order.get(low..high).unwrap_or(&[])
     }
 }
 
@@ -1306,3 +1359,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod correlate_tests;
