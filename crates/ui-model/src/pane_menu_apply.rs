@@ -143,6 +143,7 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
             set_visible(&mut pane.layer, layer, visible, window.layer_actions);
         }
         MenuIntent::SetPriceInverted(inverted) => pane.price_view.set_inverted(inverted),
+        MenuIntent::SetFlipOnDrag(on) => drop(pane.price_view.set_flip_on_drag(on)),
         MenuIntent::SetBarProgress(on) => window.layer_actions.bar_progress = Some(on),
         MenuIntent::LockMark(pick) => window.paper.pick_lock_mark(pick),
         MenuIntent::SetDrawingAutosave(on) => {

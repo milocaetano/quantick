@@ -362,6 +362,13 @@
         "price_auto_fit": {
           "type": "boolean"
         },
+        "price_axis_flip_on_drag": {
+          "description": "Whether an expanding drag on the price axis flips the chart once the\nbars flatten (`chart.price_axis.flip_on_drag.set`); off, it only zooms.\nOptional on the wire, as `price_tag_progress` is.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "price_axis_inverted": {
           "type": "boolean"
         },

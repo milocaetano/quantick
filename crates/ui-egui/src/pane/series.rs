@@ -3,7 +3,6 @@
 //! that drops the framing the draw measured with the bars.
 
 use crate::orderflow_view::OrderflowView;
-use crate::price_view::PriceView;
 
 use super::ChartPane;
 use quantick_session::pane_core::PaneFlow;
@@ -32,12 +31,7 @@ impl ChartPane {
     /// rebuild of the same market.
     pub fn reset_series_with(&mut self, keep_readings: bool) {
         self.core.reset_series_with(keep_readings);
-        // Framing dies with the series; orientation is the trader's standing
-        // choice about the view, not about these bars — it survives the way
-        // the drawings do.
-        let inverted = self.price_view.is_inverted();
-        self.price_view = PriceView::new();
-        self.price_view.set_inverted(inverted);
+        self.price_view.forget_framing();
         self.frame.auto_range = None;
         self.hover_pos = None;
     }
