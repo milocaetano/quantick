@@ -236,6 +236,31 @@ fn disarm_and_rearm_reach_every_instance_on_the_drawing() {
     );
 }
 
+/// The replay-seek trap: a re-arm after a series reset re-warms the ruler
+/// on the bars the chart already shows, so the very next force bar fires
+/// instead of "re-armed" silently meaning "warming up for N more bars".
+#[test]
+fn a_rearm_after_a_series_reset_fires_on_the_next_force_bar() {
+    let region = Region::new(Decimal::from(100), Decimal::from(110));
+    for (chart, fires) in [(vec![bar(100, 101), bar(101, 102)], true), (vec![], false)] {
+        let mut strategies = TabStrategies::default();
+        let pane = strategies.pane_mut(PANE);
+        pane.anchors.arm(instance(DrawingId(1)));
+        let _ = (pane.anchors.instances[0].armed).disarm(DisarmReason::BarSpecChanged);
+        pane.rearm(DrawingId(1), |_| chart.clone());
+        let armed = &mut pane.anchors.instances[0].armed;
+        assert_eq!(armed.state(), &quantick_strategy::ArmedState::Armed);
+        // Bodies 1, 1 and then 4: ratio 2 on a full window of 3.
+        let commands = armed.on_closed_bar(&bar(102, 106), &region, true, true);
+        assert_eq!(
+            !commands.is_empty(),
+            fires,
+            "warmed on {} chart bars",
+            chart.len()
+        );
+    }
+}
+
 /// A copy of a drawing re-arms what still watches it: not a bot that
 /// ended, not another drawing's, and nothing on a pane that never held one.
 #[test]
