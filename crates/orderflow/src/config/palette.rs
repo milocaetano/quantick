@@ -318,7 +318,7 @@ mod lit_tests {
         let mut style = OrderflowRenderStyle::default();
         style.resolve_palette(PaletteChoice::Inherited, &lit);
         assert_eq!(style.thermal_rgb(0.0), [255, 255, 255]);
-        assert_eq!(style.thermal_rgb(0.15), [0xF1, 0xF2, 0xF4]);
+        assert_eq!(style.thermal_rgb(0.15), [0xDD, 0xE1, 0xE7]);
         assert_eq!(style.thermal_rgb(0.90), [0x8A, 0x2C, 0x7C]);
         assert_eq!(style.thermal_rgb(1.0), [0x3A, 0x0A, 0x33]);
         let rims = Some([[0x0A, 0x63, 0x44, 255], [0x8F, 0x1B, 0x27, 255]]);
@@ -358,7 +358,7 @@ mod lit_tests {
         assert!(rgb.into_iter().max().unwrap() < 200, "{rgb:?}");
         // Below the fade point a cell fades in; a carried one keeps its dimming.
         let (_, faint) = heat_fill_parts(&lit, BookSide::Ask, 0.05, 0.05).unwrap();
-        assert!((faint - 0.5).abs() < 1e-5, "{faint}");
+        assert!((faint - 0.05 / 0.063).abs() < 1e-5, "{faint}");
         let (_, carried) = heat_fill_parts(&lit, BookSide::Ask, 0.5, 0.25).unwrap();
         assert!((carried - 0.5).abs() < 1e-5, "{carried}");
 

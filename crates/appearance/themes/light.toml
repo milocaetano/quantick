@@ -432,8 +432,8 @@ casing = "#FFFFFFE6"
 # levels land on visible grey instead of washing out to the white ground.
 [lit_flow.orderflow]
 heat_gamma = 0.7
-heat_fade_below = 0.1
-ramp = ["#FFFFFF", "#F1F2F4", "#DADDE2", "#B9BEC7", "#8F96A3", "#6B7382", "#8A2C7C", "#621B58", "#3A0A33"]
+heat_fade_below = 0.0625
+ramp = ["#FFFFFF", "#DDE1E7", "#DADDE2", "#B9BEC7", "#8F96A3", "#6B7382", "#8A2C7C", "#621B58", "#3A0A33"]
 ramp_stops = [0.0, 0.15, 0.40, 0.62, 0.80, 0.87, 0.90, 0.95, 1.0]
 
 # Flat bubbles with a darker rim and a white hair (the separator) between them
