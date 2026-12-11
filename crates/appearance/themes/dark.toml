@@ -248,7 +248,9 @@ sell = ["#510E16", "#6A111A", "#951520", "#BD1217", "#FE3800", "#FDAF89"]
 ink = ["#96A0AF", "#96A0AF", "#D2DAE2", "#D2DAE2", "#0E121A", "#0E121A"]
 
 [orderflow]
-ramp = ["#000000", "#040a28", "#0a2e78", "#0078c4", "#00c2c4", "#3cd078", "#d0dc3c", "#fa9e2c", "#fffae8"]
+ramp = ["#1A1F5C", "#2748B0", "#1D86D0", "#17B3B0", "#7FC24A", "#E6D23A", "#FF9A2E", "#F2542A", "#FFF6EA"]
+ramp_stops = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0]
+heat_fade_below = 0.1875
 
 [orderflow.colors]
 crown_backing = "#0000006E"

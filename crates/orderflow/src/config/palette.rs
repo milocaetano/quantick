@@ -185,14 +185,21 @@ fn read_snapshot<'de, D: serde::Deserializer<'de>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The bundled dark theme keeps every historical palette byte but now
+    /// authors its own heat ramp (indigo to white-hot); the Bookmap choice
+    /// keeps the historical ramp, sample for sample.
     #[test]
-    fn configured_dark_preserves_every_historical_palette_byte_and_ramp_sample() {
+    fn configured_dark_keeps_historical_bytes_and_the_bookmap_choice_its_ramp() {
         let inherited = &quantick_appearance::ResolvedTheme::bundled_dark().orderflow;
         let mut style = OrderflowRenderStyle::default();
         style.resolve_palette(PaletteChoice::Inherited, inherited);
         let p = style.colors(|c| c);
         let old = Palette::for_theme(HeatmapTheme::Bookmap, |c| c);
         assert_eq!(format!("{p:?}"), format!("{old:?}"));
+        assert_eq!(style.thermal_rgb(0.0), [0x1A, 0x1F, 0x5C]);
+        assert_eq!(style.thermal_rgb(0.5), [0x7F, 0xC2, 0x4A]);
+        assert_eq!(style.thermal_rgb(1.0), [0xFF, 0xF6, 0xEA]);
+        style.resolve_palette(PaletteChoice::Historical(HeatmapTheme::Bookmap), inherited);
         for i in 0..=1000 {
             let intensity = i as f32 / 1000.0;
             assert_eq!(
@@ -234,6 +241,10 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "palette_contrast_tests.rs"]
+mod contrast_tests;
 
 #[cfg(test)]
 mod decoration_tests {
@@ -318,7 +329,8 @@ mod lit_tests {
 
     /// On the lit pane weak liquidity reads further up the ramp and every cell
     /// from the fade point up paints its grey opaque, so the book does not
-    /// wash out to the white ground. Paper, the island and Dark read as before.
+    /// wash out to the white ground. Paper, the island and Dark read the
+    /// intensity unchanged and fill from the dark ramp's own fade point.
     #[test]
     fn the_lit_palette_lifts_weak_liquidity_and_paints_it_opaque() {
         use super::super::theme::heat_fill_parts;
@@ -350,6 +362,8 @@ mod lit_tests {
         let (_, carried) = heat_fill_parts(&lit, BookSide::Ask, 0.5, 0.25).unwrap();
         assert!((carried - 0.5).abs() < 1e-5, "{carried}");
 
+        // The dark ramp reads the look's intensity unchanged, and fills a cell
+        // whole from its fade point (band 3 of 16) up, fading in below it.
         let dark = ResolvedTheme::parse(quantick_appearance::DARK).unwrap();
         for plain in [&light, light.bookmap(), &dark, dark.bookmap()] {
             let mut style = OrderflowRenderStyle::default();
@@ -357,9 +371,10 @@ mod lit_tests {
             for i in 0..=1000 {
                 let v = i as f32 / 1000.0;
                 assert_eq!(style.heat_position(v).to_bits(), v.to_bits());
-                assert_eq!(style.heat_coverage(v), None);
+                assert_eq!(style.heat_coverage(v), Some((v / 0.188).min(1.0)));
             }
-            assert_eq!(heat_fill_parts(&style, BookSide::Bid, 0.05, 0.05), None);
+            let (_, faint) = heat_fill_parts(&style, BookSide::Bid, 0.05, 0.05).unwrap();
+            assert!((faint - 0.05 / 0.188).abs() < 1e-5, "{faint}");
         }
     }
 }
