@@ -10,7 +10,7 @@ use crate::config::theme::PaletteChoice;
 use crate::config::theme::{OrderflowRenderStyle, PRESENCE_ALPHA, heat_fill_parts};
 use crate::projection::heat_scale::tests::{WIN_ASKS, WIN_BIDS, win_snapshot};
 
-const DARK_CANVAS: [u8; 3] = [0x13, 0x17, 0x22];
+pub(super) const DARK_CANVAS: [u8; 3] = [0x13, 0x17, 0x22];
 const SLATE_CANVAS: [u8; 3] = [0x25, 0x2F, 0x37];
 
 fn heat_config(display_grouping: DisplayGrouping) -> HeatmapConfig {
@@ -51,7 +51,7 @@ fn window(low: i64, high: i64) -> PriceWindow {
     PriceWindow::new(Decimal::from(low), Decimal::from(high)).unwrap()
 }
 
-fn dark_style() -> OrderflowRenderStyle {
+pub(super) fn dark_style() -> OrderflowRenderStyle {
     let mut style = OrderflowRenderStyle::default();
     style.resolve_palette(
         PaletteChoice::Inherited,
@@ -65,7 +65,7 @@ fn fill(style: &OrderflowRenderStyle, cell: &HeatmapCell) -> Option<([u8; 3], f3
 }
 
 /// CIE76 distance between two sRGB colours (D65).
-fn cie76(a: [f32; 3], b: [f32; 3]) -> f32 {
+pub(super) fn cie76(a: [f32; 3], b: [f32; 3]) -> f32 {
     fn lab(rgb: [f32; 3]) -> [f32; 3] {
         let [r, g, b] = rgb.map(|channel| {
             let c = channel / 255.0;
@@ -92,7 +92,7 @@ fn cie76(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
-fn over(rgb: [u8; 3], alpha: f32, canvas: [u8; 3]) -> [f32; 3] {
+pub(super) fn over(rgb: [u8; 3], alpha: f32, canvas: [u8; 3]) -> [f32; 3] {
     [0, 1, 2].map(|i| f32::from(rgb[i]) * alpha + f32::from(canvas[i]) * (1.0 - alpha))
 }
 

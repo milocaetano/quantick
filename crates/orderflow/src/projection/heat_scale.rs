@@ -1,13 +1,17 @@
-//! The one scale every heat band is coloured against, measured on the whole
-//! newest book at capture resolution: never on the visible slice, the display
-//! grouping or the cell cap, so wheel zoom and pan cannot recolour a level.
+//! The one scale every heat band is coloured against, measured on the newest
+//! book's levels nearest the touch at capture resolution: never on the
+//! visible slice, the display grouping or the cell cap, so wheel zoom and pan
+//! cannot recolour a level.
 
+use std::collections::BTreeMap;
+
+use quantick_orderbook::BookSide;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use crate::config::theme::PRESENCE_INTENSITY;
 use crate::config::{HeatmapConfig, IntensityMode};
-use crate::history::LiquidityHistory;
+use crate::history::{LiquidityHistory, LiquidityRun};
 
 /// The scale's anchors in quarter-octave indices: a value is `2^(index / 4)`.
 ///
@@ -26,25 +30,24 @@ pub struct HeatScale {
 const MIN_SPAN_Q: i32 = 8;
 const MAX_SPAN_Q: i32 = 32;
 
+/// Price levels a side, nearest the touch, the scale is measured on. A deep
+/// book (BTC: 1,850 levels a side) is mostly far dust and far round-number
+/// walls; measured whole, the dust set the quiet anchor and every level a
+/// trader reads climbed the ramp. A book no deeper than this is measured
+/// whole.
+pub(crate) const NEAR_LEVELS: usize = 200;
+
 impl HeatScale {
-    /// The scale of the newest book `history` holds: its open runs, both sides,
-    /// every price; failing those, every retained run of the newest
-    /// generation. `None` when neither holds a positive size.
+    /// The scale of the newest book `history` holds: its open runs on the
+    /// [`NEAR_LEVELS`] prices a side nearest the touch; failing those, the
+    /// retained runs of the newest generation on those prices. `None` when
+    /// neither holds a positive size.
     #[must_use]
     pub fn measure(history: &LiquidityHistory, config: &HeatmapConfig) -> Option<Self> {
-        let mut sample: Vec<Decimal> = history
-            .open_runs()
-            .map(|run| run.quantity)
-            .filter(|quantity| *quantity > Decimal::ZERO)
-            .collect();
+        let mut sample = near_touch(history.open_runs());
         if sample.is_empty() {
             let newest = history.runs().map(|run| run.generation).max();
-            sample = history
-                .runs()
-                .filter(|run| Some(run.generation) == newest)
-                .map(|run| run.quantity)
-                .filter(|quantity| *quantity > Decimal::ZERO)
-                .collect();
+            sample = near_touch(history.runs().filter(|run| Some(run.generation) == newest));
         }
         Self::from_sample(sample, &config.intensity_mode)
     }
@@ -106,6 +109,23 @@ impl HeatScale {
         let curve = self.position(per_level).powf(f64::from(gamma)) as f32;
         curve.max(PRESENCE_INTENSITY)
     }
+}
+
+/// The positive sizes of `runs` on the [`NEAR_LEVELS`] prices a side nearest
+/// the touch: the highest bids and the lowest asks.
+fn near_touch<'a>(runs: impl Iterator<Item = &'a LiquidityRun>) -> Vec<Decimal> {
+    let mut sides: [BTreeMap<Decimal, Vec<Decimal>>; 2] = Default::default();
+    for run in runs.filter(|run| run.quantity > Decimal::ZERO) {
+        let side = usize::from(run.side == BookSide::Ask);
+        sides[side]
+            .entry(run.price_bucket)
+            .or_default()
+            .push(run.quantity);
+    }
+    let [bids, asks] = sides;
+    let bids = bids.into_values().rev().take(NEAR_LEVELS);
+    let asks = asks.into_values().take(NEAR_LEVELS);
+    bids.chain(asks).flatten().collect()
 }
 
 /// `p(k)` over an ascending, non-empty `sorted`: the element at

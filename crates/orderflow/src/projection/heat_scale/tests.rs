@@ -176,3 +176,79 @@ fn equal_ratios_are_equal_steps() {
         }
     }
 }
+
+/// `count` levels a side cycling through the WIN sizes from the touch out,
+/// then `far` more levels of `far_size` beyond them, with a `wall` at the
+/// outermost level.
+fn deep_snapshot(count: usize, far: usize, far_size: u32, wall: u32) -> BookSnapshot {
+    let side = |sizes: &[u32], from: i64, step: i64| -> Vec<BookLevel> {
+        (0..count + far)
+            .map(|index| {
+                let size = if index + 1 == count + far && far > 0 {
+                    wall
+                } else if index < count {
+                    sizes[index % sizes.len()]
+                } else {
+                    far_size
+                };
+                let price = Decimal::from(from + step * index as i64);
+                BookLevel::new(price, Decimal::from(size)).unwrap()
+            })
+            .collect()
+    };
+    BookSnapshot::new(
+        1,
+        side(&WIN_BIDS, WIN_TOUCH, -5),
+        side(&WIN_ASKS, WIN_TOUCH + 5, 5),
+        BookCoverage::Full,
+    )
+}
+
+fn measured(snapshot: BookSnapshot) -> Option<HeatScale> {
+    let mut history = LiquidityHistory::new(HeatmapConfig {
+        enabled: true,
+        price_grouping: Decimal::from(5),
+        ..HeatmapConfig::default()
+    });
+    history.install_snapshot(0, 1, snapshot).unwrap();
+    HeatScale::measure(&history, history.config())
+}
+
+/// A deep book's far dust and far round-number walls never set the scale:
+/// only the levels nearest the touch do, so the liquidity a trader reads
+/// is not pushed up the ramp by a floor of distant dust.
+#[test]
+fn the_scale_ignores_the_book_beyond_the_near_band() {
+    let near = measured(deep_snapshot(NEAR_LEVELS, 0, 0, 0)).unwrap();
+    let deep = deep_snapshot(NEAR_LEVELS, 1_600, 1, 100_000);
+    let whole: Vec<Decimal> = deep
+        .bids()
+        .iter()
+        .chain(deep.asks())
+        .map(|level| level.quantity())
+        .collect();
+    let whole = HeatScale::from_sample(whole, &IntensityMode::VisibleP99).unwrap();
+    assert_ne!(
+        whole, near,
+        "the far book must be able to move a whole-book scale"
+    );
+    assert_eq!(measured(deep), Some(near));
+}
+
+/// A book no deeper than the near band reads exactly as the whole book did.
+#[test]
+fn a_book_inside_the_near_band_is_measured_whole() {
+    for count in [WIN_BIDS.len(), NEAR_LEVELS] {
+        let snapshot = deep_snapshot(count, 0, 0, 0);
+        let whole: Vec<Decimal> = snapshot
+            .bids()
+            .iter()
+            .chain(snapshot.asks())
+            .map(|level| level.quantity())
+            .collect();
+        assert_eq!(
+            measured(snapshot),
+            HeatScale::from_sample(whole, &IntensityMode::VisibleP99)
+        );
+    }
+}
