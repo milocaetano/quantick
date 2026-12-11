@@ -78,7 +78,7 @@ runs:
         cargo clippy --version
         cargo fmt --version
 
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         shared-key: ${{ inputs.cache-key }}
         # Only a push to main writes a cache. A pull request restores main's
