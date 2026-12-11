@@ -23,7 +23,7 @@
 !budget 266
 ui-egui::ChartPane 13
 ui-egui::Tab 23
-control-wire::OrderflowHealthSnapshot 31
+control-handlers::OrderflowHealthSnapshot 31
 feed::FeedLink 30
 orderflow::BookEngine 31
 orderflow::BubbleStyle 32

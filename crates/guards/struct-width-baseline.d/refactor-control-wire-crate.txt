@@ -1,0 +1,5 @@
+# Moved, not grown: `OrderflowHealthSnapshot` left `control-handlers` with the
+# wire module for `quantick-control-wire`, with the same 31 fields; the budget
+# is unchanged.
+control-handlers::OrderflowHealthSnapshot -31
+control-wire::OrderflowHealthSnapshot +31
