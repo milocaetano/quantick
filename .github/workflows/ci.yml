@@ -564,6 +564,12 @@ jobs:
             -p quantick-stores \
             -p quantick-session \
             -p quantick-backtest
+      - name: Headless CLI golden
+        # The running proof of the portable core: a second shell executes the
+        # engine on a committed fixture and its CSV must match the golden.
+        run: |
+          cargo run -q -p quantick-cli -- crates/cli/tests/fixtures/trades.csv tick:3 \
+            | diff - crates/cli/tests/fixtures/tick3_golden.csv
       - name: Fuzz targets check
         run: cargo check --manifest-path fuzz/Cargo.toml
 

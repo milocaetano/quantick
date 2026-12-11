@@ -289,6 +289,8 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 2. **Deterministic.** Same trades in, same bars out. Always.
 3. **Data honesty.** Inferred or incomplete data is labelled, never silently patched: a depth reduction is an "unattributed L2 reduction", never a cancellation.
 4. **Desktop and local today, a portable core always.** No web app, mobile app or cloud ships yet, and a real-broker venue stays off until enabled in configuration. The headless core never assumes the desktop shell, so a port to mobile or web is a new thin shell over the same core, not a rewrite. The Linux kernel is the model: a small, sound core that later runs everywhere.
+
+The headless core is checked for `wasm32-unknown-unknown` in CI, and `quantick-cli`, a second shell with no UI, feed or network, runs on a committed trade fixture in CI and must print the golden bars.
 5. **Operable without a hand.** Every capability has a named call, a readable result and a registry entry. That is what makes the MCP control plane possible.
 
 ## Roadmap
