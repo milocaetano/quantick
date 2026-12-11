@@ -346,9 +346,9 @@ impl Default for HeatmapConfig {
             price_grouping: Decimal::new(1, 2),
             display_grouping: DisplayGrouping::default(),
             opacity: 0.9,
-            // Above one so quiet liquidity sinks into the dark canvas and only
-            // real walls glow; below one paints a dense book edge-to-edge.
-            gamma: 1.8,
+            // One: equal size ratios are equal steps up the ramp. Below one
+            // lifts quiet liquidity, above one sinks it into the canvas.
+            gamma: 1.0,
             show_aggressions: false,
             projection_demand: false,
             bubble_cluster_ms: DEFAULT_BUBBLE_CLUSTER_MS,

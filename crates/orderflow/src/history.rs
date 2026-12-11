@@ -85,6 +85,16 @@ pub struct CoverageSegment {
     pub end_ms: Option<i64>,
 }
 
+/// The book retention or a cap has evicted: recorded from
+/// `captured_from_ms`, kept only from `retained_from_ms`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BookEviction {
+    /// Where the first recorded book began.
+    pub captured_from_ms: i64,
+    /// The first instant whose book is still kept.
+    pub retained_from_ms: i64,
+}
+
 /// An interval across which the renderer must not connect liquidity runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoverageGap {
@@ -266,6 +276,9 @@ pub struct LiquidityHistory {
     evicted_through_ms: Option<i64>,
     /// The latest end among the runs retention or a cap has evicted.
     runs_evicted_through_ms: Option<i64>,
+    /// [`Self::book_eviction`]: where the recorded book began, and the first
+    /// instant whose book retention or a cap has kept.
+    book_eviction: Option<BookEviction>,
     /// The print count cap leaves every print at or after this instant: the
     /// drawn tape's live half (`protect_prints_from`).
     protected_from_ms: Option<i64>,
@@ -311,6 +324,7 @@ impl LiquidityHistory {
             opening_bursts: RecordedOpenings::default(),
             evicted_through_ms: None,
             runs_evicted_through_ms: None,
+            book_eviction: None,
             protected_from_ms: None,
             archived: VecDeque::new(),
             active: BTreeMap::new(),
@@ -478,6 +492,15 @@ impl LiquidityHistory {
     #[must_use]
     pub fn runs_evicted_through_ms(&self) -> Option<i64> {
         self.runs_evicted_through_ms
+    }
+
+    /// Where the recorded book began and where what is kept of it begins,
+    /// once retention or a cap has evicted part of it: the book between the
+    /// two was recorded and is gone, never an empty book. `None` until the
+    /// first eviction.
+    #[must_use]
+    pub fn book_eviction(&self) -> Option<BookEviction> {
+        self.book_eviction
     }
 
     /// The first instant any stream reached this history: nothing before it
@@ -859,6 +882,7 @@ impl LiquidityHistory {
         self.active.clear();
         self.bbo.clear();
         self.coverage.clear();
+        self.book_eviction = None;
         self.gaps.clear();
         self.pending_gap = None;
         Ok(reset)
@@ -1044,6 +1068,22 @@ impl LiquidityHistory {
     }
 
     fn truncate_before(&mut self, cutoff: i64) {
+        if let Some(front) = self
+            .coverage
+            .front()
+            .filter(|front| front.start_ms < cutoff)
+        {
+            let captured_from_ms = self
+                .book_eviction
+                .map_or(front.start_ms, |eviction| eviction.captured_from_ms);
+            let retained_from_ms = self
+                .book_eviction
+                .map_or(cutoff, |eviction| eviction.retained_from_ms.max(cutoff));
+            self.book_eviction = Some(BookEviction {
+                captured_from_ms,
+                retained_from_ms,
+            });
+        }
         while self
             .archived
             .front()

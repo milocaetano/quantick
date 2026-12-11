@@ -112,6 +112,9 @@ pub struct VisibleOrderflow {
     pub slot_count: usize,
     /// The market-time edge used to project this frame.
     pub live_edge: Option<LiveEdge>,
+    /// Whether the frame was built over the newest bar of the series, so its
+    /// newest book is the book at its live edge.
+    pub on_newest_bar: bool,
     /// The rungs and size scales this frame's volume dots were built on;
     /// `None` when the frame holds no dots.
     pub volume_dots: Option<DotScale>,
@@ -994,6 +997,7 @@ impl BookEngine {
             first_bar_index: request.first_bar_index,
             slot_count: timeline.region_count(),
             live_edge,
+            on_newest_bar: request.on_newest_bar,
             volume_dots: dots
                 .as_ref()
                 .map(|dots| dots.scale(&self.config, request.price_range)),
@@ -1322,6 +1326,7 @@ mod tests {
             first_bar_index: 40,
             slot_count: 10,
             live_edge: None,
+            on_newest_bar: true,
             volume_dots: None,
             tape_overlay: None,
             current_book_live: true,

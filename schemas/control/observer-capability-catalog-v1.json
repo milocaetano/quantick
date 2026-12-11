@@ -5900,6 +5900,44 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Sets a flow pane's depth heat look, as the order-flow settings panel's opacity and quiet-liquidity sliders do: opacity is the heat's maximum opacity, 0 through 1; gamma is the exponent the colour curve reads intensity through, 0.1 through 5, where below 1 lifts quiet liquidity up the ramp and above 1 sinks it. A value left out is kept; one out of range is clamped, and the result reports the values kept. Presentation only: the book, its capture and its history are untouched. Lasts for the session.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "orderflow.heatmap.look.set",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "orderflow-heatmap-look-set-input-v1.schema.json"
+      },
+      "module": "orderflow",
+      "output_schema": {
+        "$ref": "orderflow-heatmap-look-set-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.layout"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "Stable tab and pane IDs select the pane; repeating a look has no further effect, and the result and orderflow.heatmap report the values kept.",
+      "title": "Set the depth heatmap's opacity and gamma",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Closes the panel attached to the tab's flow pane, and the chart takes back its width. Presentation only.",
       "destructive": false,
       "dry_run_supported": false,

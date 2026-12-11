@@ -1,0 +1,271 @@
+version = 1
+name = "Dark"
+dark = true
+candle_fill_opacity = 0.20
+candle_outline_width = 1.25
+candle_outline_opacity = 0.96
+candle_wick_opacity = 0.90
+chart_time_grid = false
+
+[colors]
+drawing_default = "#8AB4F8"
+drawing_buy = "#26A69A"
+drawing_sell = "#EF5350"
+drawing_vwap = "#4DD0E1"
+drawing_profile = "#8AB4F8"
+flow_surface = "#1e2433"
+flow_divider = "#3a4357"
+flow_ink = "#e8ecf2"
+flow_key_down = "#141924"
+flow_key_down_shade = { premultiplied = [0, 0, 0, 179] }
+flow_key_down_rim = { premultiplied = [0, 0, 0, 102] }
+flow_key_down_ink = "#7e8799"
+flow_key_up_top = "#3d485e"
+flow_key_up_bottom = "#2e3749"
+flow_key_up_lip = { premultiplied = [56, 56, 56, 56] }
+flow_key_up_edge = { premultiplied = [0, 0, 0, 153] }
+flow_key_up_shadow = { premultiplied = [0, 0, 0, 128] }
+flow_key_up_ink = "#ffffff"
+flow_band_rule = "#2e3648"
+# The band: Dark keeps the frame's slate under it. Its keys carry no body,
+# a dot lit or unlit beside the word, and the gear is bare.
+flow_band = "#1e2433"
+flow_key_lit_dot = "#3AF0B2"
+flow_key_unlit_dot = "#6B7482"
+flow_key_unlit_ink = "#9AA3B0"
+flow_gear_ink = "#C9CFD8"
+# Dark offers no bulb (it authors no [lit_flow]); the token is here so a theme
+# derived from this file is complete.
+flow_bulb_lit = "#EAF4FF"
+trade_selection_halo = { premultiplied = [40, 40, 40, 40] }
+candle_preview_background = "#0C0F16"
+candle_preview_bid = "#14B9E6"
+candle_preview_ask = "#F54646"
+candle_preview_buy = "#37E2B0D2"
+candle_preview_sell = "#FF5B69D2"
+retained_tape_shade = "#0000005A"
+text_shadow = "#000000"
+replay_error = "#5A1E1978"
+replay_inset = { premultiplied = [0, 0, 0, 90] }
+replay_well = { premultiplied = [0, 0, 0, 60] }
+error_text = "#FF8080"
+action_ink = "#000000"
+modal_scrim = { premultiplied = [0, 0, 0, 90] }
+widget_open_border = "#3C3C3C"
+widget_active_border = "#FFFFFF"
+widget_noninteractive = "#1B1B1B"
+widget_shadow = { premultiplied = [0, 0, 0, 96] }
+widget_cursor = "#C0DEFF"
+widget_error = "#FF0000"
+widget_warn = "#FF8F00"
+widget_code = "#404040"
+drawing_readout_plate = { premultiplied = [14, 18, 26, 216] }
+drawing_selection_halo = { premultiplied = [28, 28, 28, 28] }
+flow_buy = "#70B9F4"
+flow_sell = "#E8AF63"
+tape_path = "#8EA6B15F"
+tape_label = "#8EA6B1"
+quantity_shadow = { premultiplied = [0, 0, 0, 190] }
+crosshair_ink = "#FFFFFF"
+footprint_total_ink = "#FFFFFF"
+loading_logo_low = "#969696"
+loading_logo_high = "#D2D2D2"
+loading_title = "#D7DDE8"
+loading_meta = "#7C8799"
+loading_faint = "#4B5566"
+loading_border = "#1B2330"
+footprint_profile = "#D8D8D8"
+footprint_bevel_highlight = { premultiplied = [56, 56, 56, 56] }
+footprint_bevel_shadow = { premultiplied = [0, 0, 0, 120] }
+canvas = "#131722"
+chrome = "#171B26"
+inset = "#10141D"
+control = "#232936"
+chart_grid = "#232936"
+# The market tab strip and window title area, the wordmark's "tick" and a
+# replaying tab's mark (docs/ux/layout-appearance-2026-11-06).
+tab_strip = "#10141D"
+# The capsule's layout miniature: a neutral grey, so the workspace's colour
+# is the capsule's only hue.
+capsule_miniature = "#8A93A1"
+# Manage's resting pencil and trash, and its key hints (4.5:1 on its blocks).
+resting_icon = "#4A5262"
+key_hint = "#8792A3"
+brand = "#3AF0B2"
+replay_ink = "#C58CFF"
+# The tabs: the active tab and the toolbar row
+# are one sheet; an idle tab is the strip lifted by #0B0C10 and edged by the
+# strip lifted by #323743; the active one wears the band on its top edge.
+toolbar_sheet = "#171B26"
+tab_idle_fill = "#1B202D"
+tab_idle_outline = "#424B60"
+tab_band = "#3AF0B2"
+# The glow behind the Q while Home is shown, in the band's green. egui blends
+# in linear light, so this opacity reads as the mock's ~25% rise at the peak.
+home_glow = "#3AF0B210"
+# The open tab's day change: the mock's gain green and loss red
+# (docs/label/tabs-final), brighter than the ladder's buy and sell inks.
+tab_change_up = "#3AF0B2"
+tab_change_down = "#FF6B78"
+# Dark writes its axes in text_muted and rules them in the chart grid's own
+# colour, so the rules follow the grid switch: these three are read by light
+# themes only, and record what Dark's axes look like by default.
+axis_ink = "#96A0AF"
+chart_canvas = "#131722"
+# Dark's chip wears the candle outline; these are read by light themes only.
+last_price_up = "#68E0C9"
+last_price_down = "#FF898B"
+price_axis_rule = "#232936A6"
+time_axis_rule = "#232936A6"
+border = "#2E3648"
+text_primary = "#D2DAE2"
+text_muted = "#96A0AF"
+text_faint = "#6E7887"
+buy = "#26A69A"
+sell = "#EF5350"
+poc = "#FFD54F"
+accent = "#8AB4F8"
+amber = "#F0B90B"
+pane_mark = { premultiplied = [190, 156, 63, 217] }
+pane_action = "#AAB0BF"
+off = "#F29A4B"
+capsule_fill = { premultiplied = [8, 10, 15, 189] }
+capsule_border = { premultiplied = [23, 23, 23, 23] }
+capsule_shadow = { premultiplied = [0, 0, 0, 115] }
+bare_hover = { premultiplied = [15, 15, 15, 15] }
+seam_line = { premultiplied = [60, 60, 60, 60] }
+day_rule = { premultiplied = [30, 30, 30, 30] }
+seam_label = { premultiplied = [80, 80, 80, 80] }
+warn = "#FF6347"
+rec = "#FF4D4D"
+gap_line = { premultiplied = [120, 92, 10, 150] }
+gap_label = "#9A823A"
+tag_bg = "#373F50"
+text_support = "#8692A4"
+chip_ink = "#0E121A"
+casing = { premultiplied = [5, 7, 12, 235] }
+draw_violet = "#C58AF9"
+draw_cyan = "#4DD0E1"
+float_shadow = { premultiplied = [0, 0, 0, 96] }
+candle_bull_outline = "#68E0C9"
+candle_bear_outline = "#FF898B"
+candle_wick = "#A0A9B8"
+
+buy_ink = "#88CEC7"
+sell_ink = "#F6A09F"
+# The filled replay key is Dark's amber with chip ink; a light theme lays
+# dark plates under its replay key, chart order labels and ledger session
+# rows instead. Dark paints its order labels on inset with side inks, and
+# writes gains and losses in buy_ink and sell_ink.
+replay_plate = "#F0B90B"
+replay_plate_ink = "#0E121A"
+order_plate = "#10141D"
+order_plate_ink = "#D2DAE2"
+plate_gain = "#88CEC7"
+plate_loss = "#F6A09F"
+# A hovered control lifts onto the border colour; a resting one is unedged;
+# the connection screen's Reconnect is in the loading meta grey.
+hover_fill = "#2E3648"
+control_edge = "#00000000"
+connection_action = "#7C8799"
+# A light theme's own gain and loss inks; Dark writes signed amounts in buy
+# and sell, which these mirror.
+loss_ink = "#EF5350"
+bright_gain_ink = "#26A69A"
+bright_loss_ink = "#EF5350"
+# The trade ledger: a day card one step above the chrome, a bluish session
+# box inside it, and the selected trade (docs/layout/trades, option 3).
+ledger_card = "#1E2330"
+ledger_card_edge = "#2E3648"
+ledger_session = "#262E40"
+ledger_session_edge = "#34405A"
+ledger_selection = "#2B3F63"
+# Light's paper plates; Dark lays none, so these mirror its own chip and
+# draw no readout edge.
+paper_tag_gain = "#26A69A"
+paper_tag_loss = "#EF5350"
+readout_edge = "#00000000"
+# The settings panels' blocks in Dark's own colours: chrome ground, inset
+# plates, ledger cards as blocks, the card edge as the band.
+panel_ground = "#171B26"
+panel_plate = "#10141D"
+panel_plate_ink = "#D2DAE2"
+panel_block = "#1E2330"
+panel_block_edge = "#2E3648"
+panel_band = "#2E3648"
+panel_band_state = "#96A0AF"
+panel_caption = "#96A0AF"
+panel_caption_rule = "#2E3648"
+panel_footer = "#10141D"
+panel_strong_ink = "#D2DAE2"
+panel_filter_bar = "#10141D"
+panel_live_row = "#262E40"
+panel_stripe_loss = "#EF5350"
+panel_gain_ink = "#88CEC7"
+# A folded pane's rail, lit so it reads as a pane put away rather than a
+# border: a band, a 1 px edge on each long side not on the window's chrome
+# and the marks (chevron and dashes); then the three while the pointer is on
+# the rail's hit area.
+rail_band = "#38425C"
+rail_edge = "#4A5573"
+rail_grip = "#C8D0DC"
+rail_band_hover = "#4A5A80"
+rail_edge_hover = "#63739C"
+rail_grip_hover = "#FFFFFF"
+
+# Logical pixels. Both families retain the bundled glyph fallback chain.
+[typography.heading]
+family = "proportional"
+size = 18.0
+[typography.body]
+family = "proportional"
+size = 12.5
+[typography.button]
+family = "proportional"
+size = 12.5
+[typography.monospace]
+family = "monospace"
+size = 12.0
+[typography.small]
+family = "proportional"
+size = 9.0
+[typography.chart_axis]
+family = "monospace"
+size = 11.0
+[typography.chart_label]
+family = "proportional"
+size = 11.0
+[typography.footprint]
+family = "monospace"
+size = 10.0
+[typography.drawing]
+family = "proportional"
+size = 12.0
+
+[footprint_heat]
+buy = ["#0A2D2B", "#0D3B38", "#11554E", "#0D6A5F", "#009880", "#29D9AE"]
+sell = ["#510E16", "#6A111A", "#951520", "#BD1217", "#FE3800", "#FDAF89"]
+ink = ["#96A0AF", "#96A0AF", "#D2DAE2", "#D2DAE2", "#0E121A", "#0E121A"]
+
+[orderflow]
+ramp = ["#000000", "#040a28", "#0a2e78", "#0078c4", "#00c2c4", "#3cd078", "#d0dc3c", "#fa9e2c", "#fffae8"]
+
+[orderflow.colors]
+crown_backing = "#0000006E"
+separator = "#000000AA"
+buy = { premultiplied = [46, 224, 150, 255] }
+sell = { premultiplied = [255, 82, 96, 255] }
+consumption = { premultiplied = [255, 246, 205, 255] }
+depth_only = { premultiplied = [184, 130, 240, 255] }
+bubble_text = { premultiplied = [255, 255, 255, 255] }
+gap_fill = { premultiplied = [21, 24, 32, 20] }
+gap_boundary = { premultiplied = [157, 167, 188, 115] }
+lane_now = { premultiplied = [226, 234, 250, 150] }
+muted_text = { premultiplied = [186, 194, 209, 255] }
+legend_text = { premultiplied = [225, 230, 239, 255] }
+legend_background = { premultiplied = [8, 12, 23, 225] }
+legend_border = { premultiplied = [130, 145, 170, 90] }
+bid_tint = { premultiplied = [0, 174, 231, 255] }
+ask_tint = { premultiplied = [255, 90, 108, 255] }
+preview_grid = { premultiplied = [16, 16, 16, 16] }
+preview_path = { premultiplied = [145, 145, 145, 145] }

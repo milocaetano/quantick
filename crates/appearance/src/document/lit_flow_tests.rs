@@ -226,16 +226,21 @@ fn an_invalid_lit_surface_rejects_the_whole_theme() {
     }
 }
 
+/// Only the lit pane lifts its heat. Every surface fills it from a fade
+/// point, kept in thousandths: the lit pane from its first band of sixteen
+/// (0.0625), the dark ramp from its third (0.1875), so colour alone carries
+/// size there.
 #[test]
 fn only_the_lit_pane_lifts_and_fills_its_heat() {
     let (dark, light) = (ResolvedTheme::parse(DARK).unwrap(), light());
     let lit = &light.surface(ChartSurface::LitFlow).orderflow;
     assert_eq!(lit.heat_gamma(), Some(0.7));
-    assert_eq!(lit.heat_fade_below(), Some(0.1));
+    assert_eq!(lit.heat_fade_below(), Some(0.063));
     lit.validate().unwrap();
     for plain in [&light, light.bookmap(), &dark, dark.bookmap()] {
         assert_eq!(plain.orderflow.heat_gamma, None);
-        assert_eq!(plain.orderflow.heat_fade_below, None);
+        assert_eq!(plain.orderflow.heat_fade_below, Some(188));
+        plain.orderflow.validate().unwrap();
     }
     let mut saved = *lit;
     saved.heat_gamma = Some(9_000);

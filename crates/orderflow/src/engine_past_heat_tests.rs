@@ -3,7 +3,7 @@
 //! honest gap where none was recorded.
 use super::*;
 use crate::history::RestingSide;
-use crate::projection::{BEFORE_CAPTURE, BOOK_PENDING, PastTape, PlacedPastHeat};
+use crate::projection::{BOOK_PENDING, PastTape, PlacedPastHeat};
 use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
 
@@ -268,7 +268,7 @@ fn past_bands_follow_the_tape_clock() {
     );
 }
 
-/// The past is coloured against its own book and held: the live book
+/// The past is coloured on the book scale when read, and held: the live book
 /// growing a wall far bigger than anything in the held window neither dims
 /// the past bands nor makes the engine read them again.
 #[test]
@@ -300,9 +300,17 @@ fn a_held_past_keeps_its_own_scale_and_reads_its_book_once() {
     let heat = after.heat.placed(end_ms, after.window_ms, slots);
     let bid = side(&heat, RestingSide::Bid);
     assert!(!bid.is_empty());
-    assert!(
-        bid.iter().all(|cell| (cell.intensity - 1.0).abs() < 1e-6),
-        "the held wall still reads full against its own book"
+    // Colour reads the book scale measured when the window was read, not
+    // the held window's own strongest wall: it is kept, never dimmed by the
+    // wall that grew since.
+    let held = before.heat.placed(end_ms, before.window_ms, slots);
+    assert_eq!(
+        bid.iter().map(|cell| cell.intensity).collect::<Vec<_>>(),
+        side(&held, RestingSide::Bid)
+            .iter()
+            .map(|cell| cell.intensity)
+            .collect::<Vec<_>>(),
+        "the held wall keeps the colour it was read with"
     );
 
     // Its own inputs moving does read it again.
@@ -429,8 +437,8 @@ fn a_tape_held_at_the_edge_draws_the_live_lanes_bands() {
     assert_eq!(rows(&mut held.cells.iter()), live_rows);
 }
 
-/// Before the retained book there is nothing to draw, and the tape says so
-/// instead of reading as an empty book.
+/// Before the retained book there is nothing to draw, and the tape says the
+/// book there was evicted instead of reading as an empty book.
 #[test]
 fn a_past_tape_before_the_retained_book_says_so() {
     let trades = tape();
@@ -450,8 +458,8 @@ fn a_past_tape_before_the_retained_book_says_so() {
     let gap = heat
         .gaps
         .iter()
-        .find(|gap| gap.reason == BEFORE_CAPTURE)
-        .expect("the unrecorded stretch is labelled");
+        .find(|gap| gap.reason == crate::projection::HISTORY_EVICTED)
+        .expect("the evicted stretch is labelled");
     assert!((gap.x0 - lane).abs() < EPSILON, "from where the tape opens");
     assert!(
         (gap.x1 - middle).abs() < 0.03,

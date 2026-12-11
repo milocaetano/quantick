@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use quantick_orderbook::{BookSide, OrderBook};
 
-use super::heat_cells::{DraftCell, PriceRows, book_gaps, finish_with_priority};
+use super::heat_cells::{DraftCell, HeatKey, PriceRows, book_gaps, finish_with_priority};
 use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BookSource, GapPrimitive, HeatmapCell, PriceWindow,
 };
@@ -286,14 +286,29 @@ fn depth_runs(runs: Vec<crate::grouping::VisualLiquidityRun>) -> Vec<DepthRun> {
         .collect()
 }
 
-/// [`project_lane_heat`] on a lane `fold` kept between requests: an averaged
-/// lane folds only the runs closed since the last one.
+/// [`project_lane_heat_scaled`] with no measured book scale.
+#[cfg(test)]
 pub(super) fn project_lane_heat_folded(
     history: &LiquidityHistory,
     timeline: &BarTimeline,
     prices: PriceWindow,
     grouping: EffectiveGrouping,
     reference: Decimal,
+    fold: &mut LaneFold,
+) -> (Vec<HeatmapCell>, usize, Option<BookSource>) {
+    let key = (reference, None);
+    project_lane_heat_scaled(history, timeline, prices, grouping, key, fold)
+}
+
+/// [`project_lane_heat`] on a lane `fold` kept between requests: an averaged
+/// lane folds only the runs closed since the last one. Bands colour on the
+/// settled half's book scale, falling back to `reference` without one.
+pub(super) fn project_lane_heat_scaled(
+    history: &LiquidityHistory,
+    timeline: &BarTimeline,
+    prices: PriceWindow,
+    grouping: EffectiveGrouping,
+    (reference, scale): (Decimal, Option<super::HeatScale>),
     fold: &mut LaneFold,
 ) -> (Vec<HeatmapCell>, usize, Option<BookSource>) {
     let config = history.config();
@@ -488,7 +503,12 @@ pub(super) fn project_lane_heat_folded(
             (drafts, 0, lead_drafts)
         }
     };
-    let (mut cells, mut dropped) = finish_with_priority(drafts, reference, config, averaging);
+    let key = HeatKey {
+        reference,
+        scale,
+        multiple: grouping.multiple,
+    };
+    let (mut cells, mut dropped) = finish_with_priority(drafts, key, config, averaging);
     dropped += capped_out;
     // The lead only takes what the lane left of the cap, newest first: it
     // never displaces a band of the lane's own window.
@@ -497,7 +517,7 @@ pub(super) fn project_lane_heat_folded(
     let room = config.max_visible_cells.saturating_sub(cells.len());
     dropped += lead_drafts.len().saturating_sub(room);
     lead_drafts.truncate(room);
-    cells.extend(finish_with_priority(lead_drafts, reference, config, false).0);
+    cells.extend(finish_with_priority(lead_drafts, key, config, false).0);
     (cells, dropped, source.map(|(_, source)| source))
 }
 

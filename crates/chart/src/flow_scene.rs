@@ -21,6 +21,7 @@ pub mod legend;
 pub mod liquidity_events;
 pub mod pane;
 pub mod preview;
+pub mod uncovered;
 
 #[cfg(test)]
 mod bubble_support;
@@ -42,6 +43,8 @@ mod lane_tests;
 mod legend_tests;
 #[cfg(test)]
 mod pane_tests;
+#[cfg(test)]
+mod uncovered_tests;
 
 /// `prims` under `clip`, in the pane's own palette.
 fn layer(clip: FlowRect, prims: Vec<ScenePrim>) -> SceneLayer {

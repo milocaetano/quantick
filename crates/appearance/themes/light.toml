@@ -241,7 +241,9 @@ sell = ["#FCEEEA", "#F9DCD3", "#F3BDB0", "#EB9783", "#B74730", "#8B2F20"]
 ink = ["#374151", "#374151", "#273142", "#202A38", "#FFFFFF", "#FFFFFF"]
 
 [orderflow]
-ramp = ["#000000", "#040a28", "#0a2e78", "#0078c4", "#00c2c4", "#3cd078", "#d0dc3c", "#fa9e2c", "#fffae8"]
+ramp = ["#1A1F5C", "#2748B0", "#1D86D0", "#17B3B0", "#7FC24A", "#E6D23A", "#FF9A2E", "#F2542A", "#FFF6EA"]
+ramp_stops = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0]
+heat_fade_below = 0.1875
 
 [orderflow.colors]
 crown_backing = "#0000006E"
@@ -430,8 +432,8 @@ casing = "#FFFFFFE6"
 # levels land on visible grey instead of washing out to the white ground.
 [lit_flow.orderflow]
 heat_gamma = 0.7
-heat_fade_below = 0.1
-ramp = ["#FFFFFF", "#F1F2F4", "#DADDE2", "#B9BEC7", "#8F96A3", "#6B7382", "#8A2C7C", "#621B58", "#3A0A33"]
+heat_fade_below = 0.0625
+ramp = ["#FFFFFF", "#DDE1E7", "#DADDE2", "#B9BEC7", "#8F96A3", "#6B7382", "#8A2C7C", "#621B58", "#3A0A33"]
 ramp_stops = [0.0, 0.15, 0.40, 0.62, 0.80, 0.87, 0.90, 0.95, 1.0]
 
 # Flat bubbles with a darker rim and a white hair (the separator) between them
