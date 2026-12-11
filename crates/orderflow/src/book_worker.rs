@@ -197,6 +197,16 @@ pub fn fold_parked(older: &mut BookCommand, newer: BookCommand) -> Option<BookCo
     }
 }
 
+/// The most commands one worker cycle applies before it projects and publishes.
+///
+/// A full-depth feed can keep the queue at [`BOOK_COMMAND_QUEUE`]; draining it whole
+/// would hold a tape print queued behind thousands of depth updates until all of
+/// them were applied. Capping the cycle bounds that wait to this many commands; the
+/// rest stay queued, in order, for the next cycle, so the applied sequence and its
+/// output are unchanged. A flush is still acknowledged only after the cycle that
+/// applied every command before it has published.
+const BOOK_CYCLE_BUDGET: usize = 256;
+
 fn run(
     mut engine: BookEngine,
     rx: &Receiver<BookCommand>,
@@ -214,7 +224,9 @@ fn run(
 
     while let Ok(first) = rx.recv() {
         let mut batch = vec![first];
-        while let Ok(next) = rx.try_recv() {
+        while batch.len() < BOOK_CYCLE_BUDGET
+            && let Ok(next) = rx.try_recv()
+        {
             batch.push(next);
         }
 

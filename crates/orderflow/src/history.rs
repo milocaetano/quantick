@@ -1,6 +1,6 @@
 //! Honest, run-length encoded history derived from a synchronized order book.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem::size_of;
 
 use quantick_engine::{Side, Trade};
@@ -14,6 +14,8 @@ use super::scale::{SessionScale, SummaryScale};
 
 mod bbo;
 mod openings;
+#[cfg(test)]
+mod reconcile_tests;
 mod tape_range;
 #[cfg(test)]
 pub(crate) use bbo::tests::fixture as bbo_fixture;
@@ -704,7 +706,7 @@ impl LiquidityHistory {
                 changed_levels: 0, ..
             } => self.counters.deltas_applied += 1,
             ApplyOutcome::Applied { .. } => {
-                self.reconcile_current_book(timestamp_ms, generation);
+                self.reconcile_touched(timestamp_ms, generation, delta);
                 self.bbo.observe(timestamp_ms, Some(generation), &self.book);
                 self.counters.deltas_applied += 1;
             }
@@ -926,41 +928,61 @@ impl LiquidityHistory {
         }
     }
 
-    fn reconcile_current_book(&mut self, timestamp_ms: i64, generation: u64) {
-        let next = aggregate_book(&self.book, self.config.price_grouping);
-        let existing: Vec<LevelKey> = self.active.keys().copied().collect();
-        let view = ViewEdge::of(&self.book, self.side_levels, self.config.price_grouping);
+    /// Reconcile the runs of the buckets `delta` touched against the book it
+    /// was just applied to.
+    ///
+    /// The book changes only at the delta's prices, so every other bucket keeps
+    /// its total and its run: the outcome equals re-aggregating the whole book
+    /// (`reconcile_tests` proves it) without walking a full-depth ladder per update.
+    /// The view edge only labels a vanished run, so a moved edge re-reads nothing
+    /// the delta left alone. Touched keys are visited in key order, the order a
+    /// full pass archives them in.
+    fn reconcile_touched(&mut self, timestamp_ms: i64, generation: u64, delta: &BookDelta) {
+        let grouping = self.config.price_grouping;
+        let touched: BTreeSet<LevelKey> = delta
+            .bids()
+            .iter()
+            .map(|level| (SideKey::Bid, bucket_of(level.price(), grouping)))
+            .chain(
+                delta
+                    .asks()
+                    .iter()
+                    .map(|level| (SideKey::Ask, bucket_of(level.price(), grouping))),
+            )
+            .collect();
+        let view = ViewEdge::of(&self.book, self.side_levels, grouping);
         self.side_levels = (self.book.bids().len(), self.book.asks().len());
 
-        for key in existing {
-            let changed = next
-                .get(&key)
-                .is_none_or(|quantity| quantity_diverged(self.active[&key].quantity, *quantity));
-            if changed {
-                let mut run = self.active.remove(&key).expect("key came from active");
-                run.end_ms = Some(timestamp_ms);
-                run.left_view = !next.contains_key(&key) && view.is_past(key);
-                self.archive_run(run);
-            }
-        }
-
-        for (key, quantity) in next {
-            if self.active.contains_key(&key) {
+        for key in touched {
+            let current = bucket_total(&self.book, key, grouping);
+            let changed = match (self.active.get(&key), current) {
+                (Some(run), Some((_, quantity))) => quantity_diverged(run.quantity, quantity),
+                (None, None) => false,
+                _ => true,
+            };
+            if !changed {
                 continue;
             }
-            self.active.insert(
-                key,
-                LiquidityRun {
-                    generation,
-                    side: key.0.public(),
-                    price_bucket: key.1,
-                    quantity,
-                    start_ms: timestamp_ms,
-                    end_ms: None,
-                    left_view: false,
-                },
-            );
-            self.counters.runs_created += 1;
+            if let Some(mut run) = self.active.remove(&key) {
+                run.end_ms = Some(timestamp_ms);
+                run.left_view = current.is_none() && view.is_past(key);
+                self.archive_run(run);
+            }
+            if let Some((bucket, quantity)) = current {
+                self.active.insert(
+                    (key.0, bucket),
+                    LiquidityRun {
+                        generation,
+                        side: key.0.public(),
+                        price_bucket: bucket,
+                        quantity,
+                        start_ms: timestamp_ms,
+                        end_ms: None,
+                        left_view: false,
+                    },
+                );
+                self.counters.runs_created += 1;
+            }
         }
     }
 
@@ -1131,8 +1153,41 @@ fn add_bucket(
     quantity: Decimal,
     grouping: Decimal,
 ) {
-    let bucket = (price / grouping).trunc() * grouping;
-    *grouped.entry((side, bucket)).or_insert(Decimal::ZERO) += quantity;
+    *grouped
+        .entry((side, bucket_of(price, grouping)))
+        .or_insert(Decimal::ZERO) += quantity;
+}
+
+/// The bucket `price` aggregates into: the one rule both reconcile paths share.
+fn bucket_of(price: Decimal, grouping: Decimal) -> Decimal {
+    (price / grouping).trunc() * grouping
+}
+
+/// The total resting in one bucket, read off the book alone, with the key as
+/// a full pass would spell it (its lowest level's); `None` when the bucket is empty.
+///
+/// The scan reaches one bucket past each bound and keeps only the levels
+/// [`bucket_of`] puts in the bucket, so a quotient rounded across a bucket
+/// boundary is summed exactly where `aggregate_book` sums it.
+fn bucket_total(
+    book: &OrderBook,
+    (side, bucket): LevelKey,
+    grouping: Decimal,
+) -> Option<(Decimal, Decimal)> {
+    let levels = match side {
+        SideKey::Bid => book.bids(),
+        SideKey::Ask => book.asks(),
+    };
+    let low = bucket.saturating_sub(grouping);
+    let high = bucket.saturating_add(grouping).saturating_add(grouping);
+    let mut total: Option<(Decimal, Decimal)> = None;
+    for (&price, &quantity) in levels.range(low..high) {
+        let level_bucket = bucket_of(price, grouping);
+        if level_bucket == bucket {
+            total.get_or_insert((level_bucket, Decimal::ZERO)).1 += quantity;
+        }
+    }
+    total
 }
 
 #[cfg(test)]
