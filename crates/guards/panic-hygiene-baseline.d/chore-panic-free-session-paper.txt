@@ -1,0 +1,7 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/paper/src/account/risk.rs -1
+crates/paper/src/order_strategies.rs -1
+crates/paper/src/report/session_edit.rs -1
+crates/paper/src/report/sessions.rs -1
+crates/session/src/strategy_desk.rs -12
+!budget -16
