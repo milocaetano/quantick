@@ -27,10 +27,7 @@ pub(crate) fn scene_snapshot<P: TabsPort + ChromePort + ?Sized>(app: &P) -> Scen
     quantick_control_handlers::scene::scene_snapshot(&Painted(app))
 }
 
-/// The lens the projection registry reads the scene through.
-pub(crate) struct Lens;
-
-impl<P: TabsPort + ChromePort + ?Sized> SceneLens<P> for Lens {
+impl<P: TabsPort + ChromePort + ?Sized> SceneLens<P> for super::registry::Lens {
     fn scene(host: &P) -> SceneSnapshot {
         scene_snapshot(host)
     }

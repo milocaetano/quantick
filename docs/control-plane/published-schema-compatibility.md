@@ -97,8 +97,8 @@ Run these standalone tests from the repository root without update flags:
 cargo test -p quantick-control --test published_schema_compatibility
 cargo test -p quantick-control-handlers published_schema_compatibility_tests
 cargo test -p quantick-control --test schema_snapshots --test schema_compatibility --test registry_contract
-cargo test -p quantick-ui-egui observer_schemas_are_versioned_valid_and_ui_framework_free
-cargo test -p quantick-ui-egui observer_capability_catalog_is_registry_derived_and_versioned
+cargo test -p quantick-control-handlers --lib observer_schemas_are_versioned_valid_and_ui_framework_free
+cargo test -p quantick-control-handlers --lib observer_capability_catalog_is_registry_derived_and_versioned
 ```
 
 Both new suites are unignored and run in normal `cargo test --workspace` and CI.

@@ -1,0 +1,81 @@
+//! The `interaction` module's scopes: what the pointer is over and what the
+//! trader has selected. The window resolves both from what it painted; this
+//! module owns their identity, permissions and revision.
+
+use quantick_control::{
+    id::{ModuleId, SnapshotScopeId},
+    registry::ModuleDescriptor,
+};
+use quantick_control_host::projection::{
+    CaptureContext, ProjectionRegistry, ProjectionRegistryError,
+};
+
+use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};
+
+pub const CURSOR_SCOPE_ID: &str = "interaction.cursor";
+pub const SELECTION_SCOPE_ID: &str = "interaction.selection";
+const MODULE_ID: &str = "interaction";
+const SCHEMA_VERSION: u32 = 1;
+
+/// What the window reads the interaction scopes through.
+pub trait InteractionLens<H: ?Sized> {
+    /// What is under the pointer on the active tab.
+    fn cursor(host: &H) -> CursorSnapshot;
+    /// The selected drawing and paper-trade row.
+    fn selection(host: &H) -> SelectionSnapshot;
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct InteractionRevision {
+    cursor: CursorSnapshot,
+    selection: SelectionSnapshot,
+}
+
+/// Dock the `interaction` module and its cursor and selection scopes, read
+/// through `L`.
+pub fn register<H: ?Sized + 'static, L: InteractionLens<H>>(
+    registry: &mut ProjectionRegistry<H>,
+) -> Result<(), ProjectionRegistryError> {
+    let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
+    registry.register_module(
+        ModuleDescriptor {
+            id: module_id.clone(),
+            title: "Interaction".to_owned(),
+            description: "Semantic pointer resolution and current UI selections.".to_owned(),
+        },
+        |host: &H| InteractionRevision {
+            cursor: L::cursor(host),
+            selection: L::selection(host),
+        },
+    )?;
+    registry.register_scope(
+        SnapshotScopeId::new(CURSOR_SCOPE_ID).expect("static scope ID is valid"),
+        module_id.clone(),
+        SCHEMA_VERSION,
+        "Semantic cursor",
+        "Resolves the last painted pointer position to pane, axis, bar, flow cell, and drawing meaning.",
+        &[
+            "observe",
+            "observe.attention",
+            "observe.market",
+            "observe.chart",
+            "observe.drawings",
+            "observe.orderflow",
+        ],
+        |host: &H, _context: CaptureContext| L::cursor(host),
+    )?;
+    registry.register_scope(
+        SnapshotScopeId::new(SELECTION_SCOPE_ID).expect("static scope ID is valid"),
+        module_id,
+        SCHEMA_VERSION,
+        "Current selection",
+        "Reports the selected drawing and paper-trade row, with unsupported selections stated explicitly.",
+        &[
+            "observe",
+            "observe.attention",
+            "observe.drawings",
+            "observe.paper",
+        ],
+        |host: &H, _context: CaptureContext| L::selection(host),
+    )
+}

@@ -2,8 +2,8 @@
 //! in this crate and in the host. This crate owns it, so a family docks here.
 //!
 //! A family docks by adding its files and one row. Support modules also have
-//! rows so module declarations have no second list; this file alone is a plain
-//! `mod`, as an exported macro its own expansion declares is unreachable by path.
+//! rows so module declarations have no second list; this file and `families.rs`
+//! are plain `mod`s, as an exported macro an expansion declares is unreachable by path.
 //! `wire: none` declares no `wire::<family>` module; `wire: [..]` declares it
 //! and names the facets it publishes, `catalog` then `readbacks`. A family whose wire types live with
 //! its handlers names that module instead: `handler_readbacks: <module>` for
@@ -46,7 +46,7 @@ macro_rules! control_families {
             drawing_scope { wire: [readbacks], handlers: [pub drawing_scope], actions: [] }
             drawing_text { wire: [readbacks], handlers: [pub drawing_text], actions: [register] }
             evidence { wire: [], handlers: [], actions: [] }
-            families { wire: none, handlers: [families], actions: [] }
+            families { wire: none, handlers: [], actions: [] }
             feed_source { wire: [handler_catalog_readbacks: feed_source], handlers: [pub feed_source], actions: [register] }
             feed_status { wire: none, handlers: [pub feed_status], actions: [] }
             flow_door { wire: none, handlers: [pub flow_door], actions: [] }
@@ -56,7 +56,7 @@ macro_rules! control_families {
             indicator_guide { wire: [readbacks], handlers: [pub indicator_guide], actions: [register] }
             indicator_host { wire: none, handlers: [pub indicator_host], actions: [] }
             indicator_picker { wire: [catalog, readbacks], handlers: [pub indicator_picker], actions: [register] }
-            interaction { wire: [], handlers: [], actions: [] }
+            interaction { wire: [], handlers: [pub interaction], actions: [] }
             journal_sessions { wire: [catalog, readbacks], handlers: [pub journal_sessions], actions: [register] }
             launch_calls { wire: [], handlers: [], actions: [] }
             launch_values { wire: [], handlers: [], actions: [] }
@@ -74,10 +74,11 @@ macro_rules! control_families {
             orderflow { wire: none, handlers: [pub orderflow], actions: [] }
             orderflow_settings { wire: [handler_readbacks: orderflow_settings], handlers: [pub orderflow_settings], actions: [register] }
             pane_marks { wire: none, handlers: [pub pane_marks], actions: [] }
+            pane_menu { wire: [handler_catalog_readbacks: pane_menu], handlers: [pub pane_menu], actions: [register] }
             pnl_display { wire: [readbacks], handlers: [pub pnl_display], actions: [register] }
             price_axis { wire: [catalog, readbacks], handlers: [pub price_axis], actions: [register] }
-            price_axis_flip { wire: [catalog, readbacks], handlers: [pub price_axis_flip], actions: [register] }
-            price_tag_progress { wire: [catalog, readbacks], handlers: [pub price_tag_progress], actions: [register] }
+            price_axis_flip { wire: [catalog, readbacks], handlers: [], actions: [] }
+            price_tag_progress { wire: [catalog, readbacks], handlers: [], actions: [] }
             readback { wire: [], handlers: [], actions: [] }
             recovery { wire: [], handlers: [pub recovery], actions: [register] }
             replay { wire: [readbacks], handlers: [pub replay], actions: [register] }
@@ -93,6 +94,7 @@ macro_rules! control_families {
             session_reports { wire: [catalog, readbacks], handlers: [pub session_reports], actions: [register] }
             settings { wire: none, handlers: [pub settings], actions: [] }
             settings_sections { wire: [], handlers: [], actions: [] }
+            standard { wire: none, handlers: [pub standard], actions: [] }
             strategy_describe { wire: [handler_catalog_readbacks: strategy_describe], handlers: [pub strategy_describe], actions: [] }
             strategy_desk { wire: [handler_catalog_readbacks: strategy_desk], handlers: [pub strategy_desk], actions: [register] }
             tabs { wire: none, handlers: [tabs], actions: [] }

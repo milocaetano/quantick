@@ -23,22 +23,8 @@ use super::gateway::ControlAccess;
 pub(crate) type ActionRegistry =
     quantick_control_host::actions::ActionRegistry<ControlWindow, ControlAccess>;
 
-/// The actions every instance registers through the shared family manifest.
-pub(crate) fn standard_actions() -> Result<ActionRegistry, RegistryError> {
-    actions_for_strategy_describe(false)
+/// The actions every instance registers: the standard set, with
+/// `strategy.describe.*` available only when the host says so.
+pub(crate) fn standard_actions(strategy_describe: bool) -> Result<ActionRegistry, RegistryError> {
+    quantick_control_handlers::standard::standard_actions(strategy_describe)
 }
-
-pub(super) fn actions_for_strategy_describe(
-    available: bool,
-) -> Result<ActionRegistry, RegistryError> {
-    let mut registry = ActionRegistry::new();
-    quantick_control_handlers::control_families!(
-        quantick_control_handlers::register_family_actions,
-        &mut registry
-    );
-    quantick_control_handlers::strategy_describe::register(&mut registry, available)?;
-    Ok(registry)
-}
-
-#[cfg(test)]
-mod tests;

@@ -78,22 +78,24 @@ impl<'a> LayerWiring<'a> {
             visible,
             &mut self.workspace.files.layers_mut().actions,
         );
-        self.apply_actions();
+        self.apply_actions(Some(tab));
     }
 
-    /// What a pane's layer menu could not switch itself.
+    /// What a pane's layer menu on tab `tab` (an index; the active tab when
+    /// `None`) could not switch itself.
     ///
-    /// Drained right after the canvas, so the frame that clicked the entry is
-    /// the frame that applies it. Each wish reaches the real owner — the shared
+    /// Drained right after the canvas or the named call, so the frame that
+    /// clicked the entry is the frame that applies it. Each wish reaches the real owner — the shared
     /// style, the indicator state file, the market settings — instead of a
     /// second copy on the pane.
-    pub(crate) fn apply_actions(&mut self) {
+    pub(crate) fn apply_actions(&mut self, tab: Option<usize>) {
+        let tab = tab.unwrap_or(self.tabs.active_index());
         let actions = std::mem::take(&mut self.workspace.files.layers_mut().actions);
         if let Some(on) = actions.bar_progress {
-            self.set_bar_progress(self.tabs.id_at(self.tabs.active_index()), on);
+            self.set_bar_progress(self.tabs.id_at(tab), on);
         }
         if actions.grid.is_some() || actions.time_grid.is_some() {
-            let tab = self.tabs.runtime_mut(self.tabs.active_index());
+            let tab = self.tabs.runtime_mut(tab);
             let side = match actions.grid_pane {
                 Some(id) => tab
                     .panes()

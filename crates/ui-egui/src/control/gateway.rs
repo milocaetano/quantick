@@ -15,7 +15,7 @@ use quantick_gateway::{
 use crate::{app::ControlWindow, metrics};
 
 use super::{
-    actions::{ActionRegistry, actions_for_strategy_describe},
+    actions::ActionRegistry,
     contract::{
         DeferredActionResult, ObserverContract, PreparedDispatch, UiReadContext, UiReadExecution,
     },
@@ -124,7 +124,7 @@ impl ControlAccess {
         let projections = super::standard_registry()
             .expect("built-in semantic projection registry must be valid");
         let actions = Arc::new(
-            actions_for_strategy_describe(available)
+            super::actions::standard_actions(available)
                 .expect("built-in action registry must be valid"),
         );
         let evidence = EvidenceStore::new();

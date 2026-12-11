@@ -411,7 +411,7 @@ impl QuantickApp {
                 // The grid, the indicator state and the price tag's progress
                 // belong to the window or the market, not to the pane whose
                 // menu switched them.
-                self.layers().apply_actions();
+                self.layers().apply_actions(None);
                 let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
                 canvas::overlays(
                     &mut self.surfaces.feed_notice,
