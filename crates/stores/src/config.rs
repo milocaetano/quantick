@@ -1923,6 +1923,36 @@ mod tests {
         assert_eq!(config.side_note("mt"), Some("side: broker flags"));
     }
 
+    /// A recording's note wins; then a quote-only venue discloses that its
+    /// prints are derived, in a label short enough to sit beside the status
+    /// bar's readouts with the story on hover; then the side note.
+    #[test]
+    fn print_note_discloses_a_recording_then_quote_derived_prints_then_sides() {
+        let (config, _) = sample();
+        let replay = || Some("replay".to_owned());
+        assert_eq!(
+            config.print_note("binance", replay(), false),
+            Some(("replay".to_owned(), None)),
+            "a recording's note comes first"
+        );
+        assert_eq!(
+            config.print_note("binance", None, true),
+            None,
+            "true trades"
+        );
+        assert_eq!(config.print_note("nope", None, false), None, "no provider");
+
+        let (label, hover) = config
+            .print_note("binance", None, false)
+            .expect("a quote-only venue discloses itself");
+        assert_eq!(label, "prints: quote-derived");
+        assert!(label.len() < 25, "the label has to fit beside the readouts");
+        assert!(
+            hover.is_some_and(|text| text.contains("one synthetic print per tick")),
+            "the hover explains what a quote-derived print is"
+        );
+    }
+
     #[test]
     fn provider_kind_deserializes_case_insensitively_lowercase() {
         let text = r#"
