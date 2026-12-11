@@ -120,14 +120,17 @@ impl RenkoBarBuilder {
         }
     }
 
-    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// A builder on a caller-stated step, cutting from the first print. Panics as [`Self::new`], or
     /// if `step` is not positive or `ticks - 1` of it overflow.
     #[must_use]
     pub fn with_step(ticks: u64, step: Decimal) -> Self {
         let mut builder = Self::new(ticks);
-        builder.measure =
-            Some(Measure::of(ticks, step).expect("a positive step a brick height can hold"));
+        #[allow(
+            clippy::expect_used,
+            reason = "documented precondition of `with_step`: a positive step whose brick height fits, stated in its Panics section"
+        )]
+        let measure = Measure::of(ticks, step).expect("a positive step a brick height can hold");
+        builder.measure = Some(measure);
         builder
     }
 

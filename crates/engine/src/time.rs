@@ -26,7 +26,6 @@ pub struct TimeBarBuilder {
 }
 
 impl TimeBarBuilder {
-    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// Create a builder with the given interval, in milliseconds.
     /// # Panics
     /// Panics if `interval_ms <= 0`: a non-positive interval has no bucket boundary.
@@ -36,6 +35,10 @@ impl TimeBarBuilder {
             interval_ms > 0,
             "time bar interval must be > 0 ms, got {interval_ms}"
         );
+        #[allow(
+            clippy::expect_used,
+            reason = "the assert above guarantees interval_ms > 0, and every positive interval has a bucket law"
+        )]
         let law =
             TimeBucketLaw::of(interval_ms).expect("a positive interval always has a bucket law");
         Self {

@@ -1,12 +1,12 @@
 use crate::{
     DealBarBuilder,
     bar_registry::{
-        BarDefinition, InputRequirements, NumberEditor, NumberKind, ParameterDescriptor,
-        QuickAlias,
+        BarDefinition, InputRequirements, NumberEditor, NumberKind, ParameterDescriptor, QuickAlias,
     },
 };
-use rust_decimal::{Decimal, prelude::ToPrimitive};
-#[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
+use rust_decimal::Decimal;
+
+use crate::bar_registry::count_of;
 pub static TRADES: BarDefinition = BarDefinition {
     id: "trades",
     parameter: ParameterDescriptor {
@@ -37,9 +37,5 @@ pub static TRADES: BarDefinition = BarDefinition {
         plural: "Trades",
     }),
     path_dependent: false,
-    factory: |value, _| {
-        Box::new(DealBarBuilder::new(
-            value.to_u64().expect("count representation"),
-        ))
-    },
+    factory: |value, _| Box::new(DealBarBuilder::new(count_of(value))),
 };

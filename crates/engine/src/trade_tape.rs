@@ -186,19 +186,16 @@ impl TradeTape {
         (whole << CHUNK_SHIFT) + chunk.partition_point(pred)
     }
 
-    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// `range` as a start and an end position, checked as slicing a `Vec`
     /// would check it.
     fn bounds(&self, range: &impl RangeBounds<usize>) -> (usize, usize) {
         let start = match range.start_bound() {
             Bound::Included(&start) => start,
-            Bound::Excluded(&start) => start
-                .checked_add(1)
-                .expect("tape range start overflows usize"),
+            Bound::Excluded(&start) => start.saturating_add(1),
             Bound::Unbounded => 0,
         };
         let end = match range.end_bound() {
-            Bound::Included(&end) => end.checked_add(1).expect("tape range end overflows usize"),
+            Bound::Included(&end) => end.saturating_add(1),
             Bound::Excluded(&end) => end,
             Bound::Unbounded => self.len(),
         };
@@ -263,8 +260,11 @@ impl TradeTape {
 impl Index<usize> for TradeTape {
     type Output = Trade;
 
-    #[allow(clippy::panic, reason = "the panic is this function's documented contract")]
     #[inline]
+    #[allow(
+        clippy::panic,
+        reason = "`Index` has no error channel; like `Vec`, an out-of-range position is the caller's bug and panics with the position and length"
+    )]
     fn index(&self, index: usize) -> &Trade {
         self.get(index).unwrap_or_else(|| {
             panic!(

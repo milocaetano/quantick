@@ -414,7 +414,6 @@ impl Neighbours {
     }
 }
 
-#[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
 /// The collision merge: discs taken in time then price order, each absorbing
 /// the nearest disc it would obscure until none is left. Areas start from the
 /// largest reference volume when `by_reference`, else from the pane's full
@@ -490,7 +489,9 @@ pub(super) fn collide<D: MergeDisc>(
                 .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.2.cmp(&b.2)))
                 .map(|candidate| candidate.0);
             let Some(index) = collision else { break };
-            let absorbed = active[index].take().expect("an indexed dot is active");
+            let Some(absorbed) = active[index].take() else {
+                break;
+            };
             neighbours.remove(index, absorbed.x(), absorbed.y());
             pending.absorb(absorbed, geometry.right_x);
         }

@@ -24,7 +24,6 @@ pub struct FormingRun {
 }
 
 impl FormingRun {
-    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// Append newly arrived prints, in order, folding each once.
     pub fn extend(&mut self, run: Vec<Trade>) {
         let appended = run.len();
@@ -35,9 +34,10 @@ impl FormingRun {
                 Some(bar) => bar.extend(&trade),
             }
             self.trades.push(trade);
-            if self.trades.len().is_multiple_of(CHECKPOINT_SPACING) {
-                self.checkpoints
-                    .push(self.running.clone().expect("a print opened the bar"));
+            if self.trades.len().is_multiple_of(CHECKPOINT_SPACING)
+                && let Some(bar) = &self.running
+            {
+                self.checkpoints.push(bar.clone());
             }
         }
         self.count_folds(appended);

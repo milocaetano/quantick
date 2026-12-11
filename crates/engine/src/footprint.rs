@@ -183,7 +183,6 @@ impl BarFootprint {
         }
     }
 
-    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// An **approximated** ladder from a bar's summary alone (venue candles, no tape): volume spreads
     /// uniformly over the low-high buckets, remainders on the close's. Totals exact, placement not: label
     /// it. `None` if nothing traded. Panics on a non-positive `base_group` or a zero `level_cap`.
@@ -204,10 +203,7 @@ impl BarFootprint {
         }
         // The remainders every share rounded away, all of them on the close's
         // row: totals conserve exactly, whichever way the spread was applied.
-        let close_level = ladder
-            .levels
-            .get_mut(&spread.close)
-            .expect("close bucket is clamped into the spread range");
+        let close_level = ladder.levels.entry(spread.close).or_default();
         close_level.buy = close_level.buy.saturating_add(spread.buy_extra);
         close_level.sell = close_level.sell.saturating_add(spread.sell_extra);
         close_level.trade_count += spread.count_extra;

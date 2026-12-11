@@ -2,8 +2,9 @@ use crate::{
     RenkoBarBuilder,
     bar_registry::{BarDefinition, NumberEditor, NumberKind, ParameterDescriptor, QuickAlias},
 };
-use rust_decimal::{Decimal, prelude::ToPrimitive};
-#[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
+use rust_decimal::Decimal;
+
+use crate::bar_registry::count_of;
 pub static RENKO: BarDefinition = BarDefinition {
     id: "renko",
     parameter: ParameterDescriptor {
@@ -31,9 +32,5 @@ pub static RENKO: BarDefinition = BarDefinition {
         plural: "Ticks (Renko)",
     }),
     path_dependent: true,
-    factory: |value, _| {
-        Box::new(RenkoBarBuilder::new(
-            value.to_u64().expect("count representation"),
-        ))
-    },
+    factory: |value, _| Box::new(RenkoBarBuilder::new(count_of(value))),
 };

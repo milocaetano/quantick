@@ -64,7 +64,6 @@ impl PendingTape {
         epoch
     }
 
-    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     pub fn record(&mut self, trade: &Trade, config: &HeatmapConfig) -> u64 {
         self.observe_opening_burst(trade.timestamp_ms);
         self.next_ordinal = self.next_ordinal.saturating_add(1);
@@ -83,10 +82,9 @@ impl PendingTape {
                 .front()
                 .is_some_and(|record| record.2 < cutoff)
         {
-            let (id, time, _) = self
-                .retained
-                .pop_front()
-                .expect("the retained prefix exists");
+            let Some((id, time, _)) = self.retained.pop_front() else {
+                break;
+            };
             self.evicted_through_ms =
                 Some(self.evicted_through_ms.map_or(time, |old| old.max(time)));
             self.acknowledge(id);

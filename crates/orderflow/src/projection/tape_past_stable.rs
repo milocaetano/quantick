@@ -138,7 +138,6 @@ pub(super) fn bucket_count(memory: &TapeDotMemory, block_ms: i64) -> usize {
     buckets(memory, block_ms).len()
 }
 
-#[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
 pub(super) fn trim(memory: &mut TapeDotMemory, block_ms: i64, view: TapeDotView) {
     let first = view
         .now_ms
@@ -160,8 +159,9 @@ pub(super) fn trim(memory: &mut TapeDotMemory, block_ms: i64, view: TapeDotView)
         .copied()
         .collect();
     while held.len() > MAX_PAST_BLOCKS {
-        let oldest = *held.first().expect("a populated cache has a first bucket");
-        let newest = *held.last().expect("a populated cache has a last bucket");
+        let (Some(&oldest), Some(&newest)) = (held.first(), held.last()) else {
+            break;
+        };
         let far = if first.saturating_sub(oldest) >= newest.saturating_sub(last) {
             oldest
         } else {

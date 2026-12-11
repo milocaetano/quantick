@@ -7,7 +7,6 @@
 //! ```
 //! The header is optional; `side` is the aggressor ([`Side`]). [`write_trades`] inverts [`parse_trades`].
 
-use std::fmt::Write as _;
 use std::str::FromStr as _;
 
 use rust_decimal::Decimal;
@@ -95,7 +94,6 @@ fn parse_trade_line(line: &str, line_no: usize) -> Result<Trade, ParseError> {
     })
 }
 
-#[allow(clippy::expect_used, reason = "writing to a String cannot fail")]
 /// Serialise trades to CSV fixture text, with the [`HEADER`] line; inverse of [`parse_trades`].
 #[must_use]
 pub fn write_trades(trades: &[Trade]) -> String {
@@ -103,16 +101,14 @@ pub fn write_trades(trades: &[Trade]) -> String {
     out.push_str(HEADER);
     out.push('\n');
     for t in trades {
-        writeln!(
-            out,
-            "{},{},{},{},{}",
+        out.push_str(&format!(
+            "{},{},{},{},{}\n",
             t.agg_id,
             t.timestamp_ms,
             t.price,
             t.quantity,
             t.side.as_str()
-        )
-        .expect("writing to a String is infallible");
+        ));
     }
     out
 }
@@ -167,7 +163,6 @@ fn parse_bar_line(line: &str, line_no: usize) -> Result<Bar, ParseError> {
     })
 }
 
-#[allow(clippy::expect_used, reason = "writing to a String cannot fail")]
 /// Serialise bars to CSV fixture text, with the [`BAR_HEADER`] line; inverse of [`parse_bars`].
 /// Output is deterministic (fixed field order, canonical `Decimal`), so runs diff byte for byte.
 #[must_use]
@@ -176,9 +171,8 @@ pub fn write_bars(bars: &[Bar]) -> String {
     out.push_str(BAR_HEADER);
     out.push('\n');
     for b in bars {
-        writeln!(
-            out,
-            "{},{},{},{},{},{},{},{},{}",
+        out.push_str(&format!(
+            "{},{},{},{},{},{},{},{},{}\n",
             b.open_time,
             b.close_time,
             b.open,
@@ -188,8 +182,7 @@ pub fn write_bars(bars: &[Bar]) -> String {
             b.buy_volume,
             b.sell_volume,
             b.trade_count
-        )
-        .expect("writing to a String is infallible");
+        ));
     }
     out
 }

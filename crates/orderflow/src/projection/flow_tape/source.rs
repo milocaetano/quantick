@@ -173,7 +173,6 @@ impl FlowTapeSource {
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
-    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// Each ordinal is admitted once, even when a retried source packet overlaps.
     pub fn append<'a>(&mut self, executions: impl IntoIterator<Item = FlowExecution<'a>>) {
         for execution in executions {
@@ -219,7 +218,9 @@ impl FlowTapeSource {
             match self.cells.entry(key) {
                 std::collections::btree_map::Entry::Occupied(mut held) => {
                     let cell = held.get_mut();
-                    cell.mark = combine_tape_facts([&cell.mark, &mark]).expect("two native facts");
+                    if let Some(combined) = combine_tape_facts([&cell.mark, &mark]) {
+                        cell.mark = combined;
+                    }
                     cell.position_quantity += position * trade.quantity;
                     cell.positions[0] = cell.positions[0].min(position);
                     cell.positions[1] = cell.positions[1].max(position);

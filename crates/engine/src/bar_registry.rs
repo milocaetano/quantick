@@ -6,7 +6,7 @@ mod quick_switch;
 pub use parameters::*;
 pub use quick_switch::{QUICK_DURATION_SCALES_MS, QuickAlias, quick_query_text};
 
-use crate::BarBuilder;
+use crate::{BarBuilder, ImbalanceUnit};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use std::borrow::Cow;
 
@@ -149,11 +149,10 @@ impl BarConfiguration {
     pub fn build(self) -> Box<dyn BarBuilder> {
         (self.definition.factory)(self.parameter, self.choice)
     }
-    #[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
     pub fn time_interval_ms(self) -> Option<i64> {
         self.definition
             .fixed_time_interval
-            .then(|| self.parameter.to_i64().expect("interval representation"))
+            .then(|| interval_of(self.parameter))
     }
     pub fn requirements(self) -> InputRequirements {
         self.definition.requirements_for(self.choice)
@@ -354,3 +353,25 @@ impl BarRegistry {
 pub const BUILTIN_BARS: BarRegistry = BarRegistry {
     definitions: Cow::Borrowed(definitions::DEFINITIONS),
 };
+
+/// The built-in definition for a label the engine itself wrote.
+#[allow(
+    clippy::expect_used,
+    reason = "every BarKind label and the id \"tick\" name a definition in BUILTIN_BARS, which the registry tests list one by one"
+)]
+pub(crate) fn builtin(id: &str) -> &'static BarDefinition {
+    BUILTIN_BARS
+        .find(id)
+        .expect("a built-in bar id names a built-in definition")
+}
+
+/// The unit an imbalance configuration carries.
+#[allow(
+    clippy::expect_used,
+    reason = "an imbalance configuration is only built by the registry, which checks its choice token against ImbalanceUnit before building it"
+)]
+pub(crate) fn imbalance_unit_of(choice: Option<&str>) -> ImbalanceUnit {
+    choice
+        .and_then(ImbalanceUnit::parse_token)
+        .expect("an imbalance configuration always carries a registered unit")
+}

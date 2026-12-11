@@ -4,13 +4,15 @@
 
 use rust_decimal::Decimal;
 
-use crate::bar_registry::{BUILTIN_BARS, BarConfiguration, BarConfigurationError};
+use crate::bar_registry::{
+    BUILTIN_BARS, BarConfiguration, BarConfigurationError, builtin, count_of, imbalance_unit_of,
+    interval_of,
+};
 pub use crate::bar_registry::{
     DECIMAL_PARAM_FLOOR, DEFAULT_TIME_INTERVAL_MS, MAX_TIME_INTERVAL_MS, MIN_TIME_INTERVAL_MS,
     fmt_time_interval, parse_time_interval,
 };
 use crate::{BarBuilder, ImbalanceUnit};
-use rust_decimal::prelude::ToPrimitive;
 
 /// Which bar rule, without its parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,17 +45,10 @@ impl BarKind {
         BarKind::Trades,
     ];
 
-    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// The spec this kind opens on when nothing chose a parameter; comes from the registered definition.
     #[must_use]
     pub fn default_spec(self) -> BarSpec {
-        BarSpec::try_from(
-            BUILTIN_BARS
-                .find(self.label())
-                .expect("built-in registration")
-                .default_config(),
-        )
-        .expect("legacy kind")
+        legacy_spec(builtin(self.label()).default_config())
     }
 
     /// A short display label.
@@ -69,39 +64,25 @@ impl BarKind {
         }
     }
 
-    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     /// Whether this rule counts the venue's deals and so needs a feed that reports that count.
     /// A consumer without one does not offer the kind: it has nothing to cut on.
     #[must_use]
     pub fn needs_deal_counter(self) -> bool {
-        BUILTIN_BARS
-            .find(self.label())
-            .expect("built-in registration")
-            .requirements
-            .deal_counter
+        builtin(self.label()).requirements.deal_counter
     }
 
-    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     /// Whether this rule measures traded size and so needs a venue that prints one.
     /// Tick, time and imbalance (trades unit) count events and work on quote-driven feeds;
     /// volume and dollar do not. Imbalance volume/dollar units are gated per feed.
     #[must_use]
     pub fn needs_traded_volume(self) -> bool {
-        BUILTIN_BARS
-            .find(self.label())
-            .expect("built-in registration")
-            .requirements
-            .traded_volume
+        builtin(self.label()).requirements.traded_volume
     }
 
-    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     /// The unit the closing rule counts in, for the forming bar's countdown.
     #[must_use]
     pub fn progress_unit(self) -> &'static str {
-        BUILTIN_BARS
-            .find(self.label())
-            .expect("built-in registration")
-            .progress_unit
+        builtin(self.label()).progress_unit
     }
 }
 
@@ -141,12 +122,11 @@ impl BarSpec {
         }
     }
 
-    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     /// This spec with its parameter held to what the builders accept: a zero-length rule would
     /// close on every trade. Floors are `1` for counted kinds, [`DECIMAL_PARAM_FLOOR`] for Decimal.
     #[must_use]
     pub fn clamped(&self) -> BarSpec {
-        Self::try_from(BarConfiguration::from(*self).clamped()).expect("legacy kind")
+        legacy_spec(BarConfiguration::from(*self).clamped())
     }
 
     /// Construct the matching builder. This is the whole "bar rule → builder"
@@ -305,18 +285,14 @@ impl AsRef<str> for BarKind {
     }
 }
 impl From<BarKind> for &'static crate::bar_registry::BarDefinition {
-    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     fn from(kind: BarKind) -> Self {
-        BUILTIN_BARS
-            .find(kind.label())
-            .expect("built-in registration")
+        builtin(kind.label())
     }
 }
 
 /// The closed public enum is a compatibility codec, never the registry's
 /// internal representation. Generic consumers keep BarConfiguration throughout.
 impl From<BarSpec> for BarConfiguration {
-    #[allow(clippy::expect_used, reason = "built-in registrations are static and verified by the registry tests")]
     fn from(spec: BarSpec) -> Self {
         let (parameter, choice) = match spec {
             BarSpec::Tick(n) | BarSpec::Trades(n) => (Decimal::from(n), None),
@@ -324,19 +300,12 @@ impl From<BarSpec> for BarConfiguration {
             BarSpec::Time(ms) => (Decimal::from(ms), None),
             BarSpec::Imbalance(unit, n) => (Decimal::from(n), Some(unit.as_str())),
         };
-        Self::legacy(
-            BUILTIN_BARS
-                .find(spec.kind().label())
-                .expect("built-in registration"),
-            parameter,
-            choice,
-        )
+        Self::legacy(builtin(spec.kind().label()), parameter, choice)
     }
 }
 
 impl TryFrom<BarConfiguration> for BarSpec {
     type Error = BarConfigurationError;
-    #[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
     fn try_from(config: BarConfiguration) -> Result<Self, Self::Error> {
         let canonical = BUILTIN_BARS.find(config.id()).ok();
         if !canonical.is_some_and(|definition| std::ptr::eq(definition, config.definition())) {
@@ -346,16 +315,12 @@ impl TryFrom<BarConfiguration> for BarSpec {
         }
         let value = config.parameter();
         Ok(match config.id() {
-            "tick" => Self::Tick(value.to_u64().expect("count representation")),
-            "trades" => Self::Trades(value.to_u64().expect("count representation")),
+            "tick" => Self::Tick(count_of(value)),
+            "trades" => Self::Trades(count_of(value)),
             "volume" => Self::Volume(value),
             "dollar" => Self::Dollar(value),
-            "time" => Self::Time(value.to_i64().expect("interval representation")),
-            "imbalance" => Self::Imbalance(
-                ImbalanceUnit::parse_token(config.choice().expect("imbalance unit"))
-                    .expect("imbalance unit"),
-                value.to_u64().expect("count representation"),
-            ),
+            "time" => Self::Time(interval_of(value)),
+            "imbalance" => Self::Imbalance(imbalance_unit_of(config.choice()), count_of(value)),
             kind => {
                 return Err(BarConfigurationError::LegacyKindUnavailable {
                     kind: kind.to_owned(),
@@ -375,7 +340,15 @@ impl PartialEq<BarConfiguration> for BarSpec {
     }
 }
 
-#[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
+/// The legacy spec of a configuration the built-in registry produced.
+#[allow(
+    clippy::expect_used,
+    reason = "callers pass only configurations built from a built-in definition, for which `TryFrom` is total; unknown ids are the only error and the registry cannot make one"
+)]
+fn legacy_spec(config: BarConfiguration) -> BarSpec {
+    BarSpec::try_from(config).expect("a built-in configuration has a legacy spec")
+}
+
 fn legacy_error(error: BarConfigurationError) -> BarSpecError {
     match error {
         BarConfigurationError::NotKindParameter { text } => BarSpecError::NotKindParameter { text },
@@ -386,20 +359,22 @@ fn legacy_error(error: BarConfigurationError) -> BarSpecError {
         BarConfigurationError::InvalidCount { kind, parameter } if kind == "imbalance" => {
             BarSpecError::NotPositiveTarget { target: parameter }
         }
-        BarConfigurationError::InvalidCount { kind, parameter } => BarSpecError::NotPositiveCount {
-            kind: BarKind::ALL
-                .into_iter()
-                .find(|k| k.label() == kind)
-                .expect("built-in kind"),
-            param: parameter,
-        },
+        BarConfigurationError::InvalidCount { kind, parameter } => {
+            match BarKind::ALL.into_iter().find(|k| k.label() == kind) {
+                Some(kind) => BarSpecError::NotPositiveCount {
+                    kind,
+                    param: parameter,
+                },
+                None => BarSpecError::UnknownKind { kind },
+            }
+        }
         BarConfigurationError::InvalidNumber { kind, parameter } => {
-            BarSpecError::NotPositiveNumber {
-                kind: BarKind::ALL
-                    .into_iter()
-                    .find(|k| k.label() == kind)
-                    .expect("built-in kind"),
-                param: parameter,
+            match BarKind::ALL.into_iter().find(|k| k.label() == kind) {
+                Some(kind) => BarSpecError::NotPositiveNumber {
+                    kind,
+                    param: parameter,
+                },
+                None => BarSpecError::UnknownKind { kind },
             }
         }
         BarConfigurationError::UnknownChoice { choice } => {

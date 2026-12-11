@@ -4,7 +4,6 @@ use crate::indicator_session::{
 use quantick_indicators::{IndicatorHost, Rgba8};
 use std::collections::BTreeMap;
 
-#[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
 /// Emit exactly the difference between what the UI has and what the host now
 /// holds: full snapshots after a rebuild, appended rows otherwise, error
 /// transitions once, and the current preview frame for every healthy slot.
@@ -22,9 +21,9 @@ pub(crate) fn publish_deltas(
         let Some(plots) = host.plots(host_id) else {
             continue;
         };
-        let descriptor = host
-            .descriptor(host_id)
-            .expect("instance with plots has a descriptor");
+        let Some(descriptor) = host.descriptor(host_id) else {
+            continue;
+        };
         let rows = plots.len();
 
         if rebuilt || !mirror.synced {

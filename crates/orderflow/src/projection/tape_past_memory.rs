@@ -86,7 +86,6 @@ impl PastTapeMemory {
         })
     }
 
-    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// The frame at `view.now_ms`, a past instant, from `facts`, the native
     /// facts of `tape`'s blocks. A block the facts do not cover yet is drawn
     /// once they do; a frozen block only while the retained tape holds all of it.
@@ -155,10 +154,11 @@ impl PastTapeMemory {
             shown.extend(groups);
         }
         while self.blocks.len() > MAX_PAST_BLOCKS {
-            let (oldest, newest) = (
-                *self.blocks.keys().next().expect("non-empty"),
-                *self.blocks.keys().next_back().expect("non-empty"),
-            );
+            let (Some(&oldest), Some(&newest)) =
+                (self.blocks.keys().next(), self.blocks.keys().next_back())
+            else {
+                break;
+            };
             let far = if first - oldest >= newest - last {
                 oldest
             } else {

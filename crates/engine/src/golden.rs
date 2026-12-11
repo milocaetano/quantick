@@ -84,7 +84,15 @@ fn field_diffs(e: &Bar, g: &Bar) -> Vec<String> {
     diffs
 }
 
-#[allow(clippy::expect_used, clippy::panic, reason = "invariant established by the caller or constructor, stated at the call")]
+/// A golden check failed: this module exists to fail the test that called it.
+#[allow(
+    clippy::panic,
+    reason = "golden assertions report a failed fixture or a bar diff by panicking, as `assert!` does"
+)]
+fn fail(message: &str) -> ! {
+    panic!("{message}")
+}
+
 /// Assert replaying `trades_csv` yields `expected_bars_csv` twice over (`make_builder` is a factory).
 /// # Panics
 /// On a fixture parse failure, non-determinism, or bars differing (with the [`diff_bars`] report).
@@ -93,9 +101,14 @@ where
     B: BarBuilder,
     F: Fn() -> B,
 {
-    let trades = fixture::parse_trades(trades_csv).expect("trade fixture should parse");
-    let expected =
-        fixture::parse_bars(expected_bars_csv).expect("expected-bars fixture should parse");
+    let trades = match fixture::parse_trades(trades_csv) {
+        Ok(trades) => trades,
+        Err(why) => fail(&format!("trade fixture should parse: {why:?}")),
+    };
+    let expected = match fixture::parse_bars(expected_bars_csv) {
+        Ok(bars) => bars,
+        Err(why) => fail(&format!("expected-bars fixture should parse: {why:?}")),
+    };
 
     let run1 = replay(&mut make_builder(), &trades);
     let run2 = replay(&mut make_builder(), &trades);
@@ -108,7 +121,7 @@ where
     );
 
     if let Some(report) = diff_bars(&expected, &run1) {
-        panic!("{report}");
+        fail(&report);
     }
 }
 

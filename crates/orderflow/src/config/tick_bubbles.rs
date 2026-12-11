@@ -319,17 +319,16 @@ impl TickBubbleStyle {
         self.opacity = style.opacity;
     }
 
-    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// The configured reference before any optional viewport presentation:
     /// [`Self::reference_quantity`] while it is a positive amount a decimal
     /// can hold, else [`FALLBACK_REFERENCE_QUANTITY`]. Without `viewport_scale`
     /// this is the fixed reference or visible-reference floor.
     #[must_use]
     pub fn reference(self) -> Decimal {
-        usable_reference(self.reference_quantity).unwrap_or_else(|| {
-            usable_reference(FALLBACK_REFERENCE_QUANTITY)
-                .expect("the fallback reference is a positive decimal")
-        })
+        usable_reference(self.reference_quantity)
+            .or_else(|| usable_reference(FALLBACK_REFERENCE_QUANTITY))
+            // Unreachable: the fallback constant is a positive finite quantity.
+            .unwrap_or(Decimal::ONE)
     }
 
     /// Whether each zoom region is divided at its peaks.

@@ -2,8 +2,9 @@ use crate::{
     TickBarBuilder,
     bar_registry::{BarDefinition, NumberKind, ParameterDescriptor, QuickAlias},
 };
-use rust_decimal::{Decimal, prelude::ToPrimitive};
-#[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
+use rust_decimal::Decimal;
+
+use crate::bar_registry::count_of;
 pub static TICK: BarDefinition = BarDefinition {
     id: "tick",
     parameter: ParameterDescriptor {
@@ -26,9 +27,5 @@ pub static TICK: BarDefinition = BarDefinition {
         plural: "Ticks",
     }),
     path_dependent: false,
-    factory: |value, _| {
-        Box::new(TickBarBuilder::new(
-            value.to_u64().expect("count representation"),
-        ))
-    },
+    factory: |value, _| Box::new(TickBarBuilder::new(count_of(value))),
 };

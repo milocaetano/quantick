@@ -120,7 +120,6 @@ impl<R: HistoryRunner> HistoryPublication<R> {
         });
     }
 
-    #[allow(clippy::expect_used, reason = "invariant established by the caller or constructor, stated at the call")]
     /// Only a complete recut with an ordered live tail can replace the display.
     pub fn poll(&mut self, displayed: &ChartState) -> bool {
         if self.failed {
@@ -143,7 +142,9 @@ impl<R: HistoryRunner> HistoryPublication<R> {
                         .is_some_and(|trade| sample.time_ms <= trade.timestamp_ms)
                 });
         if active.series_revision != displayed.series_revision() || readings_changed {
-            let active = self.active.take().expect("active recut");
+            let Some(active) = self.active.take() else {
+                return self.queued.is_empty();
+            };
             active.cancelled.store(true, Ordering::Relaxed);
             if let Some(result) = active.result {
                 self.runner.retire(result);
@@ -160,7 +161,9 @@ impl<R: HistoryRunner> HistoryPublication<R> {
                 Ok(Some(result)) => active.result = Some(result),
                 Ok(None) => return false,
                 Err(HistoryRunnerStopped) => {
-                    let active = self.active.take().expect("active recut");
+                    let Some(active) = self.active.take() else {
+                        return false;
+                    };
                     let mut pages = active.pages;
                     pages.append(&mut self.queued);
                     self.queued = pages;
@@ -171,7 +174,9 @@ impl<R: HistoryRunner> HistoryPublication<R> {
             }
         }
         if !self.queued.is_empty() {
-            let active = self.active.take().expect("completed recut");
+            let Some(active) = self.active.take() else {
+                return false;
+            };
             if let Some(result) = active.result {
                 self.runner.retire(result);
             }
@@ -181,7 +186,9 @@ impl<R: HistoryRunner> HistoryPublication<R> {
             self.start(displayed);
             return false;
         }
-        let candidate = active.result.as_mut().expect("recut completed");
+        let Some(candidate) = active.result.as_mut() else {
+            return false;
+        };
         // Samples may arrive while the worker runs. Readings are ingested
         // before their tail, as on the ordinary chart path.
         candidate.observe_deals_batch(&displayed.deal_samples()[active.samples..]);

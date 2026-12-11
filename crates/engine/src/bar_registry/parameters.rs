@@ -138,6 +138,24 @@ pub const TIME_PRESETS: [(&str, i64); 7] = [
     ("1mo", CALENDAR_MONTH_MS),
 ];
 
+/// A validated count parameter as the `u64` a builder takes.
+#[allow(
+    clippy::expect_used,
+    reason = "a Count parameter is a whole number in u64 range once `validate` accepted it, and no builder is built from an unvalidated one"
+)]
+pub(crate) fn count_of(value: Decimal) -> u64 {
+    value.to_u64().expect("a validated count fits u64")
+}
+
+/// A validated Duration parameter as whole milliseconds.
+#[allow(
+    clippy::expect_used,
+    reason = "a Duration parameter is a whole number of milliseconds in i64 range once `validate` accepted it; `validate` itself checks this before the range test"
+)]
+pub(crate) fn interval_of(value: Decimal) -> i64 {
+    value.to_i64().expect("a validated interval fits i64")
+}
+
 /// Whether `ms` is an interval a time bar accepts: a fixed duration inside
 /// [`MIN_TIME_INTERVAL_MS`]..=[`MAX_TIME_INTERVAL_MS`], or a whole number of
 /// calendar months up to a year.
@@ -204,7 +222,6 @@ impl ParameterDescriptor {
         }
     }
 
-    #[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
     pub fn validate(&self, id: &str, value: Decimal) -> Result<(), BarConfigurationError> {
         let valid = value > Decimal::ZERO
             && match self.kind {
@@ -228,7 +245,7 @@ impl ParameterDescriptor {
             });
         }
         if self.kind == NumberKind::Duration {
-            let ms = value.to_i64().expect("validated interval");
+            let ms = interval_of(value);
             if !is_time_interval(ms) {
                 return Err(BarConfigurationError::IntervalOutOfRange {
                     ms,
@@ -239,10 +256,9 @@ impl ParameterDescriptor {
         self.check_minimum(id, value)
     }
 
-    #[allow(clippy::expect_used, reason = "the parameter was validated against its number kind when the configuration was built")]
     pub fn format(&self, value: Decimal) -> String {
         if self.kind == NumberKind::Duration {
-            fmt_time_interval(value.to_i64().expect("interval representation"))
+            fmt_time_interval(interval_of(value))
         } else {
             value.to_string()
         }
