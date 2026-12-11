@@ -20,6 +20,10 @@ pub(super) struct ViewAsk {
     pub(super) past_tape: Option<Arc<PastTape>>,
     /// The averaged lane of the view's requests, folded once per closed run.
     pub(super) lane_fold: crate::projection::LaneFold,
+    /// The last request was a pan answered with the last frame
+    /// ([`super::PAN_INTERVAL`]): the worker must come back for it even if
+    /// nothing else arrives.
+    pub(super) pan_held: bool,
 }
 
 impl BookEngine {

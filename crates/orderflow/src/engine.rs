@@ -31,7 +31,7 @@ mod published;
 pub use published::{BookLadder, BookPublished, CaptureStatus, OrderflowHealth};
 
 pub use crate::constants::{
-    LADDER_LEVELS_PER_SIDE, PENDING_LANE_REFERENCE_MS, PROJECTION_INTERVAL,
+    LADDER_LEVELS_PER_SIDE, PAN_INTERVAL, PENDING_LANE_REFERENCE_MS, PROJECTION_INTERVAL,
 };
 
 /// Quantize the price window before it keys the projection cache, so the sub-pixel
@@ -164,6 +164,13 @@ pub struct ProjectionLayout {
 }
 
 impl ProjectionLayout {
+    /// Whether `other` differs from this layout only in which bars it shows.
+    fn same_rows_and_lane(&self, other: &Self) -> bool {
+        self.lane == other.lane
+            && self.price_low_bits == other.price_low_bits
+            && self.price_high_bits == other.price_high_bits
+    }
+
     #[must_use]
     pub fn new(
         first_bar_index: usize,
@@ -186,7 +193,7 @@ impl ProjectionLayout {
 
 /// Everything the projection needs from one chart frame, owned so it can cross
 /// the worker channel.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ProjectionRequest {
     /// O(1) identity of the chart's current temporal bar partition.
     pub timeline_revision: u64,
@@ -248,6 +255,20 @@ struct ProjectionCache {
     /// The finished half of the chart, reused until the layout moves or a dirty
     /// revision is old enough to rebuild.
     settled: Arc<SettledProjection>,
+    /// What the last frame on this half was built from; the same again
+    /// draws the same frame, so a request that changes nothing rebuilds nothing.
+    live_key: Option<LiveKey>,
+}
+
+/// Everything the live half reads besides the settled half it joins: the
+/// request, the history and configuration versions, and where the tape is held.
+/// The engine reads no clock, so equal keys build equal frames.
+#[derive(Debug, PartialEq)]
+struct LiveKey {
+    request: ProjectionRequest,
+    settled_revision: u64,
+    config_revision: u64,
+    tape_end_ms: Option<i64>,
 }
 
 /// The series' typical bar duration a request carries, or failing that the
@@ -405,6 +426,7 @@ impl BookEngine {
         self.settled_revision = 0;
         self.projection_cache = None;
         self.last_frame = None;
+        self.view.pan_held = false;
         self.view.price_window = None;
     }
 
@@ -868,6 +890,12 @@ impl BookEngine {
         cache_now: Instant,
         mut clock: impl FnMut() -> Instant,
     ) -> Option<Arc<VisibleOrderflow>> {
+        self.view.pan_held = false;
+        if let Some(frame) = self.pan_frame(request, cache_now) {
+            self.view.pan_held = true;
+            self.projection_cache_hits = self.projection_cache_hits.saturating_add(1);
+            return Some(frame);
+        }
         let held = self.view.past_tape.take();
         if !self.config.any_layer_enabled() {
             return None;
@@ -933,10 +961,25 @@ impl BookEngine {
                     seam_ms: timeline.live_boundary_ms(),
                     dot_rungs,
                     settled: Arc::clone(&settled),
+                    live_key: None,
                 });
                 settled
             }
         };
+
+        let live_key = LiveKey {
+            request: request.clone(),
+            settled_revision: self.settled_revision,
+            config_revision: self.config_revision,
+            tape_end_ms: self.view.tape_end_ms,
+        };
+        if let (Some(cache), Some(frame)) = (&self.projection_cache, &self.last_frame)
+            && Arc::ptr_eq(&cache.settled, &settled)
+            && cache.live_key.as_ref() == Some(&live_key)
+        {
+            self.view.past_tape = held;
+            return Some(Arc::clone(frame));
+        }
 
         let live_started = clock();
         let projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
@@ -959,7 +1002,42 @@ impl BookEngine {
         });
         self.view.past_tape = self.project_past(request, &settled, dots.as_ref(), prices, held);
         self.last_frame = Some(Arc::clone(&frame));
+        if let Some(cache) = &mut self.projection_cache {
+            cache.live_key = Some(live_key);
+        }
         Some(frame)
+    }
+
+    /// The last frame again, for a request that only moved the visible bars
+    /// along the time axis less than [`PAN_INTERVAL`] after the last build.
+    ///
+    /// A drag asks for a new slice every frame, and each one rebuilt the whole
+    /// settled half; the pane paints a frame at the bars it was built for, so
+    /// the last one stays right, only short of the newly exposed edge, until
+    /// the next build. The newest bar is never held: its prints may not wait.
+    fn pan_frame(
+        &self,
+        request: &ProjectionRequest,
+        cache_now: Instant,
+    ) -> Option<Arc<VisibleOrderflow>> {
+        let cache = self.projection_cache.as_ref()?;
+        let layout = request.layout();
+        (!request.on_newest_bar
+            && cache.layout != layout
+            && cache.layout.same_rows_and_lane(&layout)
+            && cache.timeline_revision == request.timeline_revision
+            && self.view.past_tape.is_none()
+            && cache_now.saturating_duration_since(cache.built_at) < PAN_INTERVAL)
+            .then(|| self.last_frame.clone())
+            .flatten()
+    }
+
+    /// Whether the last request was answered with an older frame, so the
+    /// caller must project again within [`PAN_INTERVAL`] even if nothing new
+    /// arrives: the pane stops asking once the drag stops.
+    #[must_use]
+    pub fn pan_held(&self) -> bool {
+        self.view.pan_held
     }
 
     /// Mark retained history newer without throwing away the last good frame, which
@@ -2568,3 +2646,7 @@ mod tape_seal_tests;
 #[cfg(test)]
 #[path = "engine_book_carry_tests.rs"]
 mod book_carry_tests;
+
+#[cfg(test)]
+#[path = "engine_live_perf_tests.rs"]
+mod live_perf_tests;

@@ -1,0 +1,404 @@
+//! A full-depth book (Cedro WIN: ~700 bid and ~960 ask levels, a 2-point
+//! capture bucket, ~30 depth deltas a second) recorded for fifteen minutes,
+//! then projected as the worker does: the live half per request, the settled
+//! half per pan. The timing test is manual; the drag test pins that a pan
+//! inside [`PAN_INTERVAL`] reuses the last frame and builds the same frame
+//! a fresh engine would once it is past.
+use super::*;
+use quantick_engine::{Side, Trade};
+use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
+use std::hint::black_box;
+
+const GENERATION: u64 = 1;
+const TICK: i64 = 5;
+const MID: i64 = 130_000;
+const BID_LEVELS: i64 = 700;
+const ASK_LEVELS: i64 = 960;
+const START_MS: i64 = 1_000;
+const DELTA_MS: i64 = 33;
+/// ~90 prints a second, the rate a busy WIN morning reaches.
+const PRINTS_PER_DELTA: i64 = 3;
+const BAR_MS: i64 = 60_000;
+
+/// A deterministic stream of numbers, so every run records the same session.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        self.0 >> 33
+    }
+
+    fn below(&mut self, bound: i64) -> i64 {
+        i64::try_from(self.next() % u64::try_from(bound).unwrap()).unwrap()
+    }
+}
+
+fn level(price: i64, quantity: i64) -> BookLevel {
+    BookLevel::new(Decimal::from(price), Decimal::from(quantity)).unwrap()
+}
+
+fn config(averaging: bool, window_ms: i64) -> HeatmapConfig {
+    HeatmapConfig {
+        enabled: true,
+        show_depth: false,
+        show_aggressions: true,
+        price_grouping: Decimal::from(2),
+        live_lane: crate::LiveLaneStyle {
+            enabled: true,
+            show_depth: true,
+            show_aggressions: true,
+            native_tape: true,
+            depth_time_averaging: averaging,
+            forward_book_preview: averaging,
+            window: crate::LaneWindow::Fixed { ms: window_ms },
+            ..Default::default()
+        },
+        volume_dots: crate::config::VolumeDotStyle {
+            enabled: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// The recorded session and the bars its prints built.
+struct Session {
+    engine: BookEngine,
+    bars: Vec<Bar>,
+    latest_ms: i64,
+    random: Lcg,
+    update_id: u64,
+    agg_id: u64,
+    step: i64,
+    /// The cache clock's origin: market milliseconds are added to it.
+    epoch: Instant,
+}
+
+fn session(minutes: i64, averaging: bool, window_ms: i64) -> Session {
+    let mut engine = BookEngine::new("WINZ26");
+    engine.set_enabled(true, GENERATION);
+    engine.apply_visual_config(config(averaging, window_ms));
+    let mut random = Lcg(7);
+    let bids = (0..BID_LEVELS)
+        .map(|index| level(MID - index * TICK, 5 + random.below(200)))
+        .collect();
+    let asks = (0..ASK_LEVELS)
+        .map(|index| level(MID + TICK + index * TICK, 5 + random.below(200)))
+        .collect();
+    engine.handle_depth_event(DepthEvent::Snapshot {
+        symbol: "WINZ26".to_owned(),
+        generation: GENERATION,
+        observed_at_ms: START_MS,
+        effective_at_ms: START_MS,
+        price_step: None,
+        snapshot: BookSnapshot::new(10, bids, asks, BookCoverage::Full),
+    });
+    let mut session = Session {
+        engine,
+        bars: Vec::new(),
+        latest_ms: START_MS,
+        random,
+        update_id: 11,
+        agg_id: 1,
+        step: 0,
+        epoch: Instant::now(),
+    };
+    session.advance(minutes * 60_000);
+    session
+}
+
+impl Session {
+    /// The cache clock `after_ms` past the newest event.
+    fn clock(&self, after_ms: i64) -> Instant {
+        self.epoch
+            + std::time::Duration::from_millis(u64::try_from(self.latest_ms + after_ms).unwrap())
+    }
+
+    /// Record `span_ms` more of the session: a delta every [`DELTA_MS`], a
+    /// print every [`TRADE_EVERY`] deltas.
+    fn advance(&mut self, span_ms: i64) {
+        let end_ms = self.latest_ms + span_ms;
+        while self.latest_ms < end_ms {
+            self.delta();
+        }
+        assert!(
+            matches!(self.engine.history.status(), HistoryStatus::Synced { .. }),
+            "the fixture keeps the book synchronized"
+        );
+    }
+
+    fn delta(&mut self) {
+        self.latest_ms += DELTA_MS;
+        self.step += 1;
+        let random = &mut self.random;
+        // Three changes near the touch and one anywhere in the book.
+        let mut bid_changes = std::collections::BTreeMap::new();
+        let mut ask_changes = std::collections::BTreeMap::new();
+        for near in [true, true, true, false] {
+            let depth = if near {
+                random.below(40)
+            } else {
+                random.below(BID_LEVELS)
+            };
+            let quantity = 1 + random.below(300);
+            if random.below(2) == 0 {
+                bid_changes.insert(MID - depth * TICK, quantity);
+            } else {
+                let depth = depth.min(ASK_LEVELS - 1);
+                ask_changes.insert(MID + TICK + depth * TICK, quantity);
+            }
+        }
+        self.engine.handle_depth_event(DepthEvent::Update {
+            symbol: "WINZ26".to_owned(),
+            generation: GENERATION,
+            event_time_ms: self.latest_ms,
+            delta: BookDelta::new(
+                self.update_id,
+                self.update_id,
+                bid_changes.into_iter().map(|(p, q)| level(p, q)).collect(),
+                ask_changes.into_iter().map(|(p, q)| level(p, q)).collect(),
+            ),
+        });
+        self.update_id += 1;
+        for _ in 0..PRINTS_PER_DELTA {
+            let buy = random.below(2) == 0;
+            let trade = Trade {
+                agg_id: self.agg_id,
+                timestamp_ms: self.latest_ms,
+                price: Decimal::from(MID + random.below(4) * TICK - TICK),
+                quantity: Decimal::from(1 + random.below(20)),
+                side: if buy { Side::Buy } else { Side::Sell },
+            };
+            self.agg_id += 1;
+            self.engine.record_trade(&trade);
+            match self.bars.last_mut() {
+                Some(bar) if trade.timestamp_ms - bar.open_time < BAR_MS => bar.extend(&trade),
+                _ => self.bars.push(Bar::opened_by(&trade)),
+            }
+        }
+    }
+}
+
+/// The request for bars `from..to` of `bars`; the newest bar is the partial
+/// one, and only a slice that holds it draws the lane.
+fn request(session: &Session, from: usize, to: usize, revision: u64) -> ProjectionRequest {
+    let newest = to == session.bars.len();
+    let mut closed = session.bars[from..to].to_vec();
+    let partial = if newest { closed.pop() } else { None };
+    let lane_open = partial
+        .as_ref()
+        .map_or(session.latest_ms, |bar| bar.open_time);
+    ProjectionRequest {
+        timeline_revision: revision,
+        first_bar_index: from,
+        closed,
+        partial,
+        lane: newest,
+        on_newest_bar: newest,
+        lane_reference_ms: Some(BAR_MS),
+        lane_now_ms: Some(session.latest_ms),
+        lane_end_cap_ms: None,
+        price_range: ((MID - 150) as f64, (MID + 150) as f64),
+        dot_zoom: Some(DotZoom {
+            native_tape: true,
+            tape_window_ms: 100,
+            tape_level_ticks: 1,
+            candle_level_ticks: 1,
+            lane_bars: vec![(lane_open, session.latest_ms)],
+            tape_lead_share: 0.0,
+        }),
+    }
+}
+
+fn millis(elapsed: std::time::Duration) -> f64 {
+    elapsed.as_secs_f64() * 1_000.0
+}
+
+/// Ten seconds of the worker's loop: one delta, then one request at the new
+/// edge, the settled half rebuilt whenever its cadence lets it. Returns the
+/// mean live and settled milliseconds and the settled rebuild count.
+fn worker_loop(session: &mut Session) -> (f64, f64, u64) {
+    let builds = session.engine.projection_builds;
+    let (mut live, mut settled, mut frames) = (0.0, 0.0, 0_u32);
+    for _ in 0..(10_000 / DELTA_MS) {
+        session.delta();
+        let bars = session.bars.len();
+        let request = request(session, 0, bars, u64::try_from(bars).unwrap());
+        let cache_now = session.clock(0);
+        let before = session.engine.projection_builds;
+        black_box(
+            session
+                .engine
+                .project_timed(&request, cache_now, Instant::now),
+        );
+        live += f64::from(session.engine.last_live_ms);
+        if session.engine.projection_builds > before {
+            settled += f64::from(session.engine.last_projection_ms);
+        }
+        frames += 1;
+    }
+    let rebuilt = session.engine.projection_builds - builds;
+    (
+        live / f64::from(frames),
+        settled / (rebuilt.max(1) as f64),
+        rebuilt,
+    )
+}
+
+#[test]
+#[ignore = "manual measurement; run in release with no concurrent compilation"]
+fn full_depth_projection_cost() {
+    for (averaging, window_ms) in [
+        (false, 15_000),
+        (true, 15_000),
+        (false, 180_000),
+        (true, 180_000),
+    ] {
+        let built = Instant::now();
+        let mut session = session(15, averaging, window_ms);
+        let setup_ms = millis(built.elapsed());
+        let health = session.engine.health();
+        let (live_ms, settled_ms, rebuilt) = worker_loop(&mut session);
+        let bars = session.bars.len();
+
+        // A drag along the candle axis at 60 frames a second, one bar per
+        // frame, back and forth: each slice is a new layout.
+        let started = Instant::now();
+        let builds = session.engine.projection_builds;
+        let mut frames = 0_u32;
+        for step in 0..120_usize {
+            let from = (step % 10).min(bars - 6);
+            let cache_now = session.clock(1_000 + 16 * i64::try_from(step).unwrap());
+            black_box(
+                session
+                    .engine
+                    .project_at(&request(&session, from, from + 5, 1), cache_now),
+            );
+            frames += 1;
+        }
+        let pan_total = millis(started.elapsed());
+        let pan_builds = session.engine.projection_builds - builds;
+        let pans = frames;
+
+        // A drag of the tape into the past.
+        let live_request = request(&session, 0, bars, 2);
+        let mut tape_total = 0.0;
+        let mut tape_pans = 0_u32;
+        for back in 1..=20 {
+            session
+                .engine
+                .set_tape_end(Some(session.latest_ms - back * 15_000));
+            let started = Instant::now();
+            black_box(
+                session
+                    .engine
+                    .project_at(&live_request, session.clock(5_000)),
+            );
+            tape_total += millis(started.elapsed());
+            tape_pans += 1;
+        }
+        session.engine.set_tape_end(None);
+
+        println!(
+            "full_depth profile={} averaging={averaging} window_ms={window_ms} setup_ms={setup_ms:.0} bars={bars} archived_runs={} active_levels={} aggressions={} live_ms={live_ms:.2} settled_ms={settled_ms:.2} settled_builds={rebuilt} candle_pan_ms_per_frame={:.2} candle_pan_builds={pan_builds}/{pans} tape_pan_ms={:.2}",
+            if cfg!(debug_assertions) {
+                "debug"
+            } else {
+                "release"
+            },
+            health.archived_runs,
+            health.active_levels,
+            health.aggression_count,
+            pan_total / f64::from(pans),
+            tape_total / f64::from(tape_pans.max(1)),
+        );
+    }
+}
+
+/// A drag along the time axis is answered with the last frame until
+/// [`PAN_INTERVAL`] has passed since the last build, then built where it
+/// is; the newest bar is never held, and a held pan asks to be revisited.
+#[test]
+fn a_drag_reuses_the_last_frame_until_the_pan_interval() {
+    let mut dragged = session(4, false, 15_000);
+    let bars = dragged.bars.len();
+    assert!(bars >= 4, "the fixture spans several bars");
+    let first = dragged
+        .engine
+        .project_at(&request(&dragged, 0, 2, 1), dragged.clock(0))
+        .expect("a frame");
+    assert_eq!(first.first_bar_index, 0);
+    assert!(!dragged.engine.pan_held());
+
+    let held = dragged
+        .engine
+        .project_at(&request(&dragged, 1, 3, 1), dragged.clock(16))
+        .expect("a frame");
+    assert!(Arc::ptr_eq(&first, &held), "the drag shows the last frame");
+    assert!(dragged.engine.pan_held(), "the worker must come back");
+
+    let built = dragged
+        .engine
+        .project_at(&request(&dragged, 1, 3, 1), dragged.clock(16 + 100))
+        .expect("a frame");
+    assert_eq!(built.first_bar_index, 1, "built where the drag stopped");
+    assert!(!dragged.engine.pan_held());
+    let mut fresh = session(4, false, 15_000);
+    let expected = fresh
+        .engine
+        .project_at(&request(&fresh, 1, 3, 1), fresh.clock(0))
+        .expect("a frame");
+    assert_eq!(
+        built.projection.cells, expected.projection.cells,
+        "a build after a held drag is the frame a fresh engine draws"
+    );
+
+    let newest = dragged
+        .engine
+        .project_at(&request(&dragged, 1, bars, 1), dragged.clock(16 + 116))
+        .expect("a frame");
+    assert!(
+        !Arc::ptr_eq(&built, &newest),
+        "the newest bar is never held"
+    );
+    assert!(!dragged.engine.pan_held());
+}
+
+/// A request that changes nothing rebuilds nothing: the same frame comes
+/// back until the history, the configuration or the request moves.
+#[test]
+fn an_unchanged_request_reuses_the_live_frame() {
+    let mut live = session(2, false, 15_000);
+    let bars = live.bars.len();
+    let ask = request(&live, 0, bars, 1);
+    let first = live
+        .engine
+        .project_at(&ask, live.clock(0))
+        .expect("a frame");
+    let again = live
+        .engine
+        .project_at(&ask, live.clock(16))
+        .expect("a frame");
+    assert!(
+        Arc::ptr_eq(&first, &again),
+        "nothing moved, nothing rebuilt"
+    );
+
+    live.delta();
+    let moved = live
+        .engine
+        .project_at(&ask, live.clock(32))
+        .expect("a frame");
+    assert!(!Arc::ptr_eq(&first, &moved), "a new delta is drawn");
+    let mut panned = ask.clone();
+    panned.lane_now_ms = panned.lane_now_ms.map(|now_ms| now_ms + 50);
+    let later = live
+        .engine
+        .project_at(&panned, live.clock(48))
+        .expect("a frame");
+    assert!(!Arc::ptr_eq(&moved, &later), "a new edge is drawn");
+}
