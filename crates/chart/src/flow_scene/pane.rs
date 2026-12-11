@@ -16,7 +16,7 @@ use quantick_orderflow::projection::{PastTape, PastTapeMemory, TapeDotMemory};
 use quantick_orderflow::{DotRungMemory, HeatmapProjection, LiveEdge};
 
 use super::bbo_lines::bbo_lines;
-use super::bubbles::aggression_bubbles;
+use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
 use super::heatmap::{heatmap_background, pending_depth};
 use super::lane::{live_lane_marks, past_tape_edge};
@@ -41,6 +41,9 @@ pub struct DepthPass<'a> {
     pub pointer: Option<[f32; 2]>,
     /// The best bid and ask lines are drawn.
     pub bbo_lines: bool,
+    /// The frame's bubbles as the bubble pass paints them: the liquidity
+    /// they ate is carved around them.
+    pub bubbles: Option<&'a PaintedBubbles>,
 }
 
 /// Resting liquidity, coverage gaps and liquidity changes behind the candles,
@@ -78,7 +81,8 @@ pub fn depth_layers(pass: &DepthPass<'_>) -> Vec<SceneLayer> {
     }
     layers.push(bbo_lines(book, pass.bbo_lines), depth);
     layers.push(live_lane_marks(book), None);
-    layers.push(Some(liquidity_events(book)), depth);
+    let cuts = pass.bubbles.map_or(&[][..], |painted| &painted.cuts);
+    layers.push(Some(liquidity_events(book, cuts)), depth);
     layers.0
 }
 
@@ -114,21 +118,50 @@ pub struct BubblePass<'a> {
     pub tape_edge: Option<LiveEdge>,
 }
 
+/// The bubbles `pass` paints, placed once for the frame: the depth pass
+/// carves around them ([`DepthPass::bubbles`]) and [`bubble_layers`] draws
+/// them, so the tape is projected once and both read the same dots.
+#[must_use]
+pub fn painted_bubbles(pass: &BubblePass<'_>) -> PaintedBubbles {
+    with_bubble_context(pass, None, |context, _| {
+        super::bubbles::painted_bubbles(context)
+    })
+    .unwrap_or_default()
+}
+
 /// Factual aggressive prints over the candles, then a held tape's edge. A held
 /// native tape draws its own frozen past, and nothing until it has one.
+/// `painted` is this frame's [`painted_bubbles`] of `pass`.
 #[must_use]
 pub fn bubble_layers(
-    pass: BubblePass<'_>,
+    pass: &BubblePass<'_>,
+    painted: &PaintedBubbles,
     measure: &dyn TextMeasure,
     fold_glyph: &str,
 ) -> Vec<SceneLayer> {
+    with_bubble_context(pass, Some(painted), |context, past| {
+        let mut layers = aggression_bubbles(context, measure, fold_glyph);
+        let edge = context.tape_time.map(|(edge, _)| edge);
+        layers.extend(past_tape_edge(context.heat_frame(), edge, past));
+        layers
+    })
+    .unwrap_or_default()
+}
+
+/// `paint` over the bubble pass's context; `None` for a held native tape
+/// with no frozen past yet, which draws nothing.
+fn with_bubble_context<R>(
+    pass: &BubblePass<'_>,
+    painted: Option<&PaintedBubbles>,
+    paint: impl FnOnce(&RenderContext<'_>, Option<&PastTape>) -> R,
+) -> Option<R> {
     let BubblePass {
         frame,
         layout,
-        mut style,
         memory,
         ..
     } = pass;
+    let mut style = pass.style.clone();
     // FLOW owns tick-candle executions even when the Tape lane is hidden.
     style.aggression_layer &= !pass.flow_replaces_history;
     style.bubbles.display_scale = style.bubbles.display_scale.painted(pass.tick_chart);
@@ -139,10 +172,10 @@ pub fn bubble_layers(
     let past = match pass.past_tape {
         _ if pass.tape_live || !pass.native_tape => None,
         Some(past) => Some(past),
-        None => return Vec::new(),
+        None => return None,
     };
     let projection = past.map_or(&*frame.projection, |past| &*past.projection);
-    let context = RenderContext::new(projection, layout, &style)
+    let context = RenderContext::new(projection, *layout, &style)
         .with_tape_price_range(pass.price_range)
         .with_tape_memory(
             memory.dots,
@@ -152,15 +185,13 @@ pub fn bubble_layers(
             past.is_none()
                 .then_some((memory.rebuilds, &frame.projection)),
         )
-        .with_past_tape(past.map(|past| (memory.past, past)));
+        .with_past_tape(past.map(|past| (memory.past, past)))
+        .with_painted(painted);
     let context = match (pass.tape_edge, frame.volume_dots.as_ref()) {
         (Some(edge), Some(dots)) => context.with_tape_time(edge, dots.tape_window_ms),
         _ => context,
     };
-    let mut layers = aggression_bubbles(&context, measure, fold_glyph);
-    let edge = context.tape_time.map(|(edge, _)| edge);
-    layers.extend(past_tape_edge(context.heat_frame(), edge, past));
-    layers
+    Some(paint(&context, past))
 }
 
 /// What the canvas's key is drawn from.

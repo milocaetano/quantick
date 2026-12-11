@@ -389,6 +389,10 @@ pub struct HeatmapProjection {
     pub folded_aggressions: usize,
     /// Liquidity events omitted by the visible-cell safety cap.
     pub dropped_liquidity_events: usize,
+    /// The live tape marks this frame leaves to its sealed tape cells
+    /// ([`tape_facts`](Self::tape_facts)), which the painter places itself;
+    /// `None` while [`aggressions`](Self::aggressions) carries them.
+    pub unbuilt_live_marks: Option<UnbuiltMarks>,
 }
 
 /// Exact native dots and their retention horizon across an asynchronous swap.
@@ -465,6 +469,7 @@ impl HeatmapProjection {
             dropped_cells: 0,
             folded_aggressions: 0,
             dropped_liquidity_events: 0,
+            unbuilt_live_marks: None,
         }
     }
 }
@@ -542,6 +547,9 @@ pub struct LiveMarks {
     pub dropped_cells: usize,
     /// The book the current rows among [`cells`](Self::cells) were read from.
     pub current_book: Option<BookSource>,
+    /// The tape marks this half left to its native cells
+    /// ([`HeatmapProjection::unbuilt_live_marks`]).
+    pub unbuilt: Option<UnbuiltMarks>,
 }
 
 impl SettledProjection {
@@ -578,24 +586,25 @@ impl SettledProjection {
     pub fn with_live(&self, live: LiveMarks, config: &HeatmapConfig) -> HeatmapProjection {
         let _ = config;
         let folded_aggressions = self.folded_aggressions + live.folded_aggressions;
-        let mut aggressions = Vec::with_capacity(self.aggressions.len() + live.aggressions.len());
-        aggressions.extend(self.aggressions.iter().cloned());
-        aggressions.extend(live.aggressions);
         // Folded first, then ordered by time, so a chart over the budget stacks its
-        // bubbles the same way as one under it.
-        aggressions.sort_by(|a, b| {
-            a.first_timestamp_ms
-                .cmp(&b.first_timestamp_ms)
-                .then_with(|| a.last_timestamp_ms.cmp(&b.last_timestamp_ms))
-                .then_with(|| a.live.cmp(&b.live))
-                .then_with(|| a.price_bucket.cmp(&b.price_bucket))
-                .then_with(|| a.agg_id.cmp(&b.agg_id))
-        });
-        // Dots overlap by design, so the smallest paints first and the biggest
-        // stays on top; a tie keeps the time order above.
-        if self.volume_dots {
-            aggressions.sort_by_key(|mark| mark.quantity);
+        // bubbles the same way as one under it; dots, smallest first. This half
+        // was put in that order when it was built (`order_marks`), so only the
+        // live half is sorted here and the two runs are merged, ties to this
+        // half: the order one stable sort of both, this half first, gives.
+        let mut live_marks = live.aggressions;
+        order_marks(&mut live_marks, self.volume_dots);
+        let mut aggressions = Vec::with_capacity(self.aggressions.len() + live_marks.len());
+        let mut settled = self.aggressions.iter().peekable();
+        let mut live_marks = live_marks.into_iter().peekable();
+        while let (Some(left), Some(right)) = (settled.peek(), live_marks.peek()) {
+            if mark_order(right, left, self.volume_dots).is_lt() {
+                aggressions.extend(live_marks.next());
+            } else {
+                aggressions.extend(settled.next().cloned());
+            }
         }
+        aggressions.extend(settled.cloned());
+        aggressions.extend(live_marks);
 
         // The display switches are not applied here: the projection is the observed
         // fact several surfaces read (bubbles, consumption carve, the live strip's
@@ -642,8 +651,111 @@ impl SettledProjection {
             dropped_cells: self.dropped_cells + live.dropped_cells,
             folded_aggressions,
             dropped_liquidity_events,
+            unbuilt_live_marks: live.unbuilt,
         }
     }
+}
+
+/// What a frame's readers ask of the live marks it left unbuilt
+/// ([`HeatmapProjection::unbuilt_live_marks`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UnbuiltMarks {
+    /// How many live marks the frame would carry.
+    pub count: usize,
+    /// Where they traded, `(low, high)`: [`super::tape_price_range`] of them.
+    pub price_range: Option<(f64, f64)>,
+}
+
+impl HeatmapProjection {
+    /// The marks the frame carries, live marks it left unbuilt included.
+    #[must_use]
+    pub fn mark_count(&self) -> usize {
+        self.aggressions.len() + self.unbuilt_live_marks.map_or(0, |unbuilt| unbuilt.count)
+    }
+
+    /// Where the frame's live marks traded, `(low, high)`, built or not.
+    #[must_use]
+    pub fn live_price_range(&self) -> Option<(f64, f64)> {
+        match self.unbuilt_live_marks {
+            Some(unbuilt) => unbuilt.price_range,
+            None => super::tape_price_range(&self.aggressions),
+        }
+    }
+}
+
+/// The order a frame paints its marks in ([`SettledProjection::with_live`]):
+/// by time (first and last print, settled before live, range, id) and, for
+/// dots, by quantity first, so the smallest paints first and the biggest stays
+/// on top.
+pub(super) fn mark_order(
+    a: &AggressionPrimitive,
+    b: &AggressionPrimitive,
+    volume_dots: bool,
+) -> std::cmp::Ordering {
+    let by_quantity = if volume_dots {
+        a.quantity.cmp(&b.quantity)
+    } else {
+        std::cmp::Ordering::Equal
+    };
+    by_quantity
+        .then_with(|| a.first_timestamp_ms.cmp(&b.first_timestamp_ms))
+        .then_with(|| a.last_timestamp_ms.cmp(&b.last_timestamp_ms))
+        .then_with(|| a.live.cmp(&b.live))
+        .then_with(|| a.price_bucket.cmp(&b.price_bucket))
+        .then_with(|| a.agg_id.cmp(&b.agg_id))
+}
+
+/// Put one half's marks in paint order ([`mark_order`]), stably.
+///
+/// A mark is a few hundred bytes and a `Decimal` comparison rescales, so the
+/// quantities and ranges are brought to one scale as integers, the keys
+/// sorted, and every mark moved once. Values no `i128` holds at that scale
+/// sort the marks themselves.
+pub(super) fn order_marks(marks: &mut Vec<AggressionPrimitive>, volume_dots: bool) {
+    let quantities = if volume_dots {
+        exact_keys(marks.iter().map(|mark| mark.quantity))
+    } else {
+        Some(vec![0; marks.len()])
+    };
+    let (Some(quantities), Some(ranges)) = (
+        quantities,
+        exact_keys(marks.iter().map(|mark| mark.price_bucket)),
+    ) else {
+        marks.sort_by(|a, b| mark_order(a, b, volume_dots));
+        return;
+    };
+    let mut keys: Vec<_> = marks
+        .iter()
+        .enumerate()
+        .map(|(index, mark)| {
+            (
+                quantities[index],
+                mark.first_timestamp_ms,
+                mark.last_timestamp_ms,
+                mark.live,
+                ranges[index],
+                mark.agg_id,
+                index,
+            )
+        })
+        .collect();
+    // The index makes every key distinct, so unstable is the stable order.
+    keys.sort_unstable();
+    let mut slots: Vec<Option<AggressionPrimitive>> = marks.drain(..).map(Some).collect();
+    marks.extend(keys.into_iter().filter_map(|key| slots[key.6].take()));
+}
+
+/// `values` as integers on their largest scale, ordered as the decimals are;
+/// `None` when one does not fit.
+pub(super) fn exact_keys(values: impl Iterator<Item = Decimal> + Clone) -> Option<Vec<i128>> {
+    let scale = values.clone().map(|value| value.scale()).max().unwrap_or(0);
+    values
+        .map(|value| {
+            10_i128
+                .checked_pow(scale - value.scale())?
+                .checked_mul(value.mantissa())
+        })
+        .collect()
 }
 
 /// How the safety cap ranks reductions, wherever it is applied: aligned
@@ -668,15 +780,41 @@ fn cap_events(events: &mut Vec<LiquidityEventPrimitive>, limit: usize) {
     if events.len() <= limit {
         return;
     }
-    events.sort_by_key(|event| {
-        event_cap_key(
-            event.evidence,
-            event.removed,
-            event.timestamp_ms,
-            event.event_id,
-        )
-    });
-    events.truncate(limit);
+    // The cap key on integers ([`exact_keys`]); the stable sort it replaces
+    // kept equal keys in place, so the index breaks ties the same way.
+    let Some(removed) = exact_keys(events.iter().map(|event| event.removed)) else {
+        events.sort_by_key(|event| {
+            event_cap_key(
+                event.evidence,
+                event.removed,
+                event.timestamp_ms,
+                event.event_id,
+            )
+        });
+        events.truncate(limit);
+        return;
+    };
+    let mut keys: Vec<_> = events
+        .iter()
+        .enumerate()
+        .map(|(index, event)| {
+            (
+                Reverse(matches!(
+                    event.evidence,
+                    LiquidityEvidence::AggressionAligned
+                )),
+                Reverse(removed[index]),
+                event.timestamp_ms,
+                event.event_id,
+                index,
+            )
+        })
+        .collect();
+    keys.select_nth_unstable(limit);
+    keys.truncate(limit);
+    keys.sort_unstable();
+    let mut slots: Vec<Option<LiquidityEventPrimitive>> = events.drain(..).map(Some).collect();
+    events.extend(keys.into_iter().filter_map(|key| slots[key.4].take()));
 }
 
 /// Shared with the live strip in the chart, which normalizes its

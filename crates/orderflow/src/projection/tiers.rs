@@ -13,7 +13,9 @@ use super::constants::{
     SCREEN_FRACTION_BOUNDARY_TOLERANCE,
 };
 use super::dots::{DotHorizon, VolumeDots, fold_dots, native_grouping, window_start};
-use super::model::{AggressionPrimitive, PriceWindow, normalized_area_size};
+use super::model::{
+    AggressionPrimitive, PriceWindow, UnbuiltMarks, normalized_area_size, price_span,
+};
 use crate::config::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
 use crate::history::{CoverageSegment, LiquidityHistory};
@@ -314,6 +316,29 @@ pub(super) fn tier_primitives(
             Some(aggression_primitive(cluster, x, y, size, live))
         })
         .collect()
+}
+
+/// What [`native_tape_primitives`] would place of `clusters`, without
+/// building a mark: how many, and where they traded.
+pub(super) fn native_tape_summary(
+    clusters: &[AggressionCluster],
+    timeline: &BarTimeline,
+    prices: PriceWindow,
+    dots: &VolumeDots,
+) -> UnbuiltMarks {
+    let mut count = 0;
+    let price_range = TapeExecutionGeometry::resolve(timeline, dots, prices).and_then(|geometry| {
+        price_span(
+            clusters
+                .iter()
+                .filter(|cluster| {
+                    geometry.x(cluster).is_some() && geometry.y(cluster.price).is_some()
+                })
+                .inspect(|_| count += 1)
+                .map(|cluster| cluster.price),
+        )
+    });
+    UnbuiltMarks { count, price_range }
 }
 
 /// Place native facts directly, without another cluster buffer.

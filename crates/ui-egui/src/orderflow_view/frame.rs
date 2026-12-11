@@ -81,17 +81,24 @@ impl OrderflowView {
         canvas_background: egui::Color32,
         lane_width_px: f32,
         inverted: bool,
+        bubbles: ((f64, f64), bool),
     ) {
         let layout = self.projected((chart_rect, viewport, total_bars), frame, lane_width_px);
+        let (layout, style) = (
+            layout.with_inverted(inverted),
+            self.style(painter, canvas_background),
+        );
         let held = self.held_heat(frame);
+        let placed = self.place_bubbles(&self.bubble_pass(frame, layout, style.clone(), bubbles));
         let layers = pane::depth_layers(&pane::DepthPass {
             frame,
-            layout: layout.with_inverted(inverted),
-            style: &self.style(painter, canvas_background),
+            layout,
+            style: &style,
             held: held.as_deref(),
             tape_live: self.tape_end().is_live(),
             pointer: painter.ctx().pointer_hover_pos().map(|at| [at.x, at.y]),
             bbo_lines: super::layers::bbo_lines_drawn(self.cached_config()),
+            bubbles: placed.as_deref(),
         });
         paint_layers(painter, &layers);
     }
@@ -111,33 +118,19 @@ impl OrderflowView {
         canvas_background: egui::Color32,
         lane_width_px: f32,
         inverted: bool,
-        price_range: (f64, f64),
-        tick_chart: bool,
+        bubbles: ((f64, f64), bool),
     ) {
         let layout = self.projected((chart_rect, viewport, total_bars), frame, lane_width_px);
-        let (dots, rebuilds, past) = self.tape_memories();
-        let pass = pane::BubblePass {
-            frame,
-            layout: layout.with_inverted(inverted),
-            style: self.style(painter, canvas_background),
-            price_range,
-            tick_chart,
-            flow_replaces_history: self.flow_execution_replaces_history(),
-            dot_rungs: self.dot_rungs(),
-            memory: pane::TapeMemory {
-                dots,
-                rebuilds,
-                past,
-            },
-            native_tape: self.cached_config().native_tape(),
-            tape_live: self.tape_end().is_live(),
-            past_tape: self.published().past_tape.as_deref(),
-            tape_edge: self.tape_edge(frame),
-        };
+        let (layout, style) = (
+            layout.with_inverted(inverted),
+            self.style(painter, canvas_background),
+        );
+        let pass = self.bubble_pass(frame, layout, style, bubbles);
         let theme = crate::theme::get(painter.ctx());
         let measure = FontMeasure(painter.ctx(), &theme);
         let fold_glyph = egui_phosphor::regular::PLUS_CIRCLE;
-        paint_layers(painter, &pane::bubble_layers(pass, &measure, fold_glyph));
+        let layers = pane::bubble_layers(&pass, &self.painted_bubbles(&pass), &measure, fold_glyph);
+        paint_layers(painter, &layers);
     }
 
     /// Draw the canvas's compact visual key, as [`pane::flow_key`] composes it.

@@ -344,6 +344,7 @@ fn bars_newer_than_the_frame_carry_its_book_while_it_catches_up() {
             tape_live: true,
             pointer: None,
             bbo_lines: false,
+            bubbles: None,
         });
         let words: Vec<_> = layers
             .iter()

@@ -18,6 +18,7 @@ use super::context::TapeProjector;
 use super::heatmap::PENDING_DEPTH_LABEL;
 use super::pane::{
     BubblePass, DepthPass, KeyPass, TapeMemory, bubble_layers, depth_layers, flow_key,
+    painted_bubbles,
 };
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -140,6 +141,7 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
             tape_live,
             pointer: None,
             bbo_lines: true,
+            bubbles: None,
         }))
     };
     assert_eq!(
@@ -185,6 +187,7 @@ fn bars_newer_than_the_drawn_frame_read_as_pending_depth() {
             tape_live: true,
             pointer: None,
             bbo_lines: false,
+            bubbles: None,
         });
         layers
             .iter()
@@ -235,7 +238,7 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
             past_tape: None,
             tape_edge: None,
         };
-        let layers = bubble_layers(pass, &FixedMeasure, "+");
+        let layers = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
         layers.iter().map(|layer| layer.prims.len()).sum::<usize>()
     };
     assert!(pass(true, false) > 0, "the live frame's print draws");

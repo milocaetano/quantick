@@ -313,7 +313,7 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
         ..OrderflowRenderStyle::default()
     };
     let ink = |style: &OrderflowRenderStyle| {
-        let scene = liquidity_events(frame(&projection, layout, style, true));
+        let scene = liquidity_events(frame(&projection, layout, style, true), &[]);
         let vertices: usize = scene
             .prims
             .iter()

@@ -70,7 +70,7 @@ pub use model::{
     AggressionPrimitive, BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING,
     BookSource, CellHitContext, FlowCellHit, GapPrimitive, HISTORY_EVICTED, HeatmapCell,
     HeatmapProjection, LiquidityEventPrimitive, LiveMarks, PriceWindow, SettledProjection,
-    TapeFacts, normalized_area_size, normalized_log_intensity,
+    TapeFacts, UnbuiltMarks, normalized_area_size, normalized_log_intensity,
 };
 pub use past_heat::{PastHeat, PlacedPastHeat, project_past_heat};
 pub use past_tape::{PastBars, PastTape, past_block_ms, past_span, project_past_tape};
@@ -482,6 +482,8 @@ pub fn project_settled(
     // Coverage primitives describe the depth layer, so a bubbles-only frame emits no
     // gap marks. The gap switch also covers the leading span before capture: it is one
     // legend entry.
+    // Paint order once here, so each frame merges rather than sorts this half.
+    model::order_marks(&mut aggressions, dots.is_some());
     let gaps = if depth_enabled && config.show_gaps {
         book_gaps(history, time_start, time_end, |time_ms| {
             timeline.locate_clamped(time_ms).map(|x| x.normalized)
@@ -551,12 +553,19 @@ pub fn project_live_after(
     reuse: Option<TapeReuse<'_>>,
 ) -> LiveMarks {
     let mut fold = LaneFold::default();
-    project_live_folded(history, timeline, prices, settled, dots, reuse, &mut fold)
+    project_live_folded(
+        history, timeline, prices, settled, dots, reuse, &mut fold, false,
+    )
 }
 
 /// [`project_live_after`] on the lane `fold` its worker keeps between
 /// requests, so an averaged lane folds only the runs closed since the last.
+/// With `leave_tape_marks`, a native tape's marks are not built: the painter
+/// places its dots from the cells ([`LiveMarks::tape_facts`]), which the
+/// frame seals, and only their count and price span are kept
+/// ([`LiveMarks::unbuilt`]).
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn project_live_folded(
     history: &LiquidityHistory,
     timeline: &BarTimeline,
@@ -565,6 +574,7 @@ pub fn project_live_folded(
     dots: Option<&VolumeDots>,
     reuse: Option<TapeReuse<'_>>,
     fold: &mut LaneFold,
+    leave_tape_marks: bool,
 ) -> LiveMarks {
     let config = history.config();
     if !settled.enabled || !config.any_layer_enabled() {
@@ -704,6 +714,14 @@ pub fn project_live_folded(
     // per pane, so a merged mark would be wrong in both.
     // Dots carry the typed scale the settled half carries; the painter sizes
     // each pane on screen.
+    let unbuilt = native.as_ref().filter(|_| leave_tape_marks).map(|native| {
+        tiers::native_tape_summary(
+            &std::mem::take(&mut marks.tape),
+            timeline,
+            prices,
+            native.dots,
+        )
+    });
     let (mut tape_marks, mut slot_marks): (Vec<_>, Vec<_>) = tier_primitives(
         marks,
         timeline,
@@ -754,6 +772,7 @@ pub fn project_live_folded(
         gaps,
         dropped_cells,
         current_book,
+        unbuilt,
     }
 }
 

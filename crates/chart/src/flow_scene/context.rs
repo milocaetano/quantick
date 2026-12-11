@@ -48,6 +48,9 @@ pub struct RenderContext<'a> {
     pub tape_overlay: Option<&'a Arc<TapeOverlay>>,
     /// The frame's verdict on its current book (`VisibleOrderflow::current_book_live`).
     pub current_book_live: bool,
+    /// The bubbles this frame already placed ([`super::pane::painted_bubbles`]):
+    /// its tape is read from them instead of projected again.
+    pub painted: Option<&'a super::bubbles::PaintedBubbles>,
 }
 
 impl<'a> RenderContext<'a> {
@@ -75,6 +78,7 @@ impl<'a> RenderContext<'a> {
             past_tape: None,
             tape_overlay: None,
             current_book_live: true,
+            painted: None,
         }
     }
 
@@ -132,6 +136,13 @@ impl<'a> RenderContext<'a> {
         rebuilds: Option<(&'a dyn TapeProjector, &'a Arc<HeatmapProjection>)>,
     ) -> Self {
         self.tape_rebuilds = rebuilds;
+        self
+    }
+
+    /// Paint the bubbles `painted` placed, without projecting the tape again.
+    #[must_use]
+    pub fn with_painted(mut self, painted: Option<&'a super::bubbles::PaintedBubbles>) -> Self {
+        self.painted = painted;
         self
     }
 

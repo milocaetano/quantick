@@ -274,6 +274,8 @@ pub struct LiquidityHistory {
     /// The newest timestamp among the prints retention or a cap has evicted:
     /// every print at or before it may be gone, none after it is.
     evicted_through_ms: Option<i64>,
+    /// The latest end among the runs retention or a cap has evicted.
+    runs_evicted_through_ms: Option<i64>,
     /// [`Self::book_eviction`]: where the recorded book began, and the first
     /// instant whose book retention or a cap has kept.
     book_eviction: Option<BookEviction>,
@@ -321,6 +323,7 @@ impl LiquidityHistory {
             first_stream_ms: None,
             opening_bursts: RecordedOpenings::default(),
             evicted_through_ms: None,
+            runs_evicted_through_ms: None,
             book_eviction: None,
             protected_from_ms: None,
             archived: VecDeque::new(),
@@ -482,6 +485,13 @@ impl LiquidityHistory {
     #[must_use]
     pub fn evicted_through_ms(&self) -> Option<i64> {
         self.evicted_through_ms
+    }
+
+    /// The latest end among the closed runs retention or a cap evicted:
+    /// the history after it is whole. `None` until the first eviction.
+    #[must_use]
+    pub fn runs_evicted_through_ms(&self) -> Option<i64> {
+        self.runs_evicted_through_ms
     }
 
     /// Where the recorded book began and where what is kept of it begins,
@@ -1080,7 +1090,9 @@ impl LiquidityHistory {
             .and_then(|run| run.end_ms)
             .is_some_and(|end| end <= cutoff)
         {
-            self.archived.pop_front();
+            if let Some(end_ms) = self.archived.pop_front().and_then(|run| run.end_ms) {
+                self.runs_evicted_through_ms = self.runs_evicted_through_ms.max(Some(end_ms));
+            }
             self.counters.runs_evicted += 1;
         }
         for run in self.active.values_mut() {

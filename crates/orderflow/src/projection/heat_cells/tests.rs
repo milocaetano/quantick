@@ -117,6 +117,58 @@ fn selected_percentile_matches_the_sorted_positive_rank() {
     }
 }
 
+/// The cap ranked on integer keys keeps what ranking the drafts keeps, in
+/// the same order, ties, mixed scales, negative and signed-zero x included.
+#[test]
+fn the_integer_cap_keeps_what_the_draft_ranking_keeps() {
+    let drafts = || {
+        (0_i64..600)
+            .map(|index| DraftCell {
+                generation: u64::try_from(index % 3).unwrap(),
+                side: if index % 2 == 0 {
+                    RestingSide::Bid
+                } else {
+                    RestingSide::Ask
+                },
+                price_bucket: Decimal::new(100 + index % 17, u32::try_from(index % 3).unwrap()),
+                quantity: Decimal::new((index * 37) % 23, u32::try_from(index % 4).unwrap()),
+                x0: [-0.0, 0.0, -0.25, 0.5][usize::try_from(index % 4).unwrap()],
+                x1: f64::from(i32::try_from((index * 11) % 7).unwrap()) / 7.0,
+                y0: 0.0,
+                y1: 1.0,
+                carried: index % 5 == 0,
+                time_averaged: index % 7 == 0,
+                current_book: index % 11 == 0,
+                lead_span: None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let shape = |cells: Vec<DraftCell>| {
+        cells
+            .into_iter()
+            .map(|cell| {
+                (
+                    cell.generation,
+                    cell.price_bucket,
+                    cell.quantity,
+                    cell.x0.to_bits(),
+                    cell.x1.to_bits(),
+                    cell.carried,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    for current_first in [false, true] {
+        for limit in [0, 1, 299, 599] {
+            assert_eq!(
+                shape(keep_strongest(drafts(), limit, current_first)),
+                shape(rank_drafts(drafts(), limit, current_first)),
+                "limit {limit}, current first {current_first}"
+            );
+        }
+    }
+}
+
 /// A book recorded from 0 and kept only from 9,000 under a one-second
 /// retention: the evicted stretch says so, and only the stretch before the
 /// recording began reads as before capture. Never an unexplained hole.

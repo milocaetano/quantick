@@ -1,14 +1,19 @@
 //! The pane's per-frame reads: the projection request the pane sends every
 //! frame, the native tape's held end and clock, the live strip's rows and
 //! FLOW's execution capture. The painters that draw the answers are app's.
+use std::cell::Ref;
 use std::sync::Arc;
 
 use quantick_backpressure::worker::WorkerThreads;
+use quantick_chart::flow_geometry::ProjectedLayout;
+use quantick_chart::flow_scene::bubbles::PaintedBubbles;
+use quantick_chart::flow_scene::pane::{self, BubblePass, TapeMemory};
 use quantick_chart::live_strip::{HistogramRow, forming_rows};
 use quantick_chart::state::ChartState;
 use quantick_control_handlers::wire::tape_view::TapeViewSnapshot;
 use quantick_engine::BarFootprint;
 use quantick_orderflow::book_worker::BookCommand;
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{PENDING_LANE_REFERENCE_MS, ProjectionRequest, VisibleOrderflow};
 use quantick_orderflow::projection::PaneGeometry;
 use quantick_orderflow::projection::flow_tape::{FlowProgress, FlowTapeFrame};
@@ -31,6 +36,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         price_range: (f64, f64),
         pane_geometry: Option<PaneGeometry>,
     ) -> Option<Arc<VisibleOrderflow>> {
+        self.placed.get_mut().take();
         if !self.config.any_layer_enabled() {
             return None;
         }
@@ -82,6 +88,58 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let clock = (edge.now_ms, edge.window_ms, frame.slot_count);
         let grouping = frame.projection.effective_grouping;
         Some(self.past_heat.borrow_mut().place(past, clock, grouping))
+    }
+
+    /// The bubble pass over `frame` from the pane's state: the tape's
+    /// memories, clock and held past, and whether FLOW replaces the history.
+    pub fn bubble_pass<'a>(
+        &'a self,
+        frame: &'a VisibleOrderflow,
+        layout: ProjectedLayout<'a>,
+        style: OrderflowRenderStyle,
+        (price_range, tick_chart): ((f64, f64), bool),
+    ) -> BubblePass<'a> {
+        let (dots, rebuilds, past) = self.tape_memories();
+        BubblePass {
+            frame,
+            layout,
+            style,
+            price_range,
+            tick_chart,
+            flow_replaces_history: self.flow_execution_replaces_history(),
+            dot_rungs: &self.dot_rungs,
+            memory: TapeMemory {
+                dots,
+                rebuilds,
+                past,
+            },
+            native_tape: self.config.native_tape(),
+            tape_live: self.tape_end.is_live(),
+            past_tape: self.published.past_tape.as_deref(),
+            tape_edge: self.tape_edge(frame),
+        }
+    }
+
+    /// This frame's bubbles ([`pane::painted_bubbles`]), placed for the
+    /// depth pass, which carves around them, and kept for the bubble pass
+    /// that paints them ([`Self::painted_bubbles`]).
+    pub fn place_bubbles(&self, pass: &BubblePass<'_>) -> Option<Ref<'_, PaintedBubbles>> {
+        let placed = pane::painted_bubbles(pass);
+        *self.placed.borrow_mut() = Some((frame_key(pass.frame), placed));
+        Ref::filter_map(self.placed.borrow(), |placed| {
+            placed.as_ref().map(|(_, painted)| painted)
+        })
+        .ok()
+    }
+
+    /// The bubbles the bubble pass paints: those [`Self::place_bubbles`] placed
+    /// for this frame, or placed now when no depth pass did.
+    pub fn painted_bubbles(&self, pass: &BubblePass<'_>) -> PaintedBubbles {
+        let key = frame_key(pass.frame);
+        match self.placed.borrow_mut().take() {
+            Some((placed_for, painted)) if placed_for == key => painted,
+            _ => pane::painted_bubbles(pass),
+        }
     }
 
     /// The native tape's clock: its prints and its past book are placed on it.
@@ -235,4 +293,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             },
         );
     }
+}
+
+/// The address of the frame a pass paints, which the bubbles placed for it are
+/// kept under: the pane drops them at every projection, so one frame's
+/// bubbles never reach another's paint.
+fn frame_key(frame: &VisibleOrderflow) -> usize {
+    std::ptr::from_ref(frame) as usize
 }

@@ -429,12 +429,35 @@ pub struct LaneFold {
     /// The current book's rows, kept apart from the fold: a lane that only
     /// previews the book reads them too.
     pub(super) current: super::CurrentRows,
+    /// The exact lane's runs, when it is not averaged.
+    pub(super) runs: super::run_cache::LaneRuns,
+    /// Place every run before the cap picks: the complete pass the cap's
+    /// pick over the held runs is tested against.
+    #[cfg(test)]
+    place_every_run: bool,
 }
 
 impl LaneFold {
     /// Forget the fold: the lane is not averaged. The current rows stay.
     pub(crate) fn clear(&mut self) {
         self.fold = None;
+    }
+
+    /// A fold that places every run before the cap picks.
+    #[cfg(test)]
+    pub(crate) fn placing_every_run() -> Self {
+        Self {
+            place_every_run: true,
+            ..Self::default()
+        }
+    }
+
+    /// Whether the cap picks only after every run is placed.
+    pub(super) fn places_every_run(&self) -> bool {
+        #[cfg(test)]
+        return self.place_every_run;
+        #[cfg(not(test))]
+        false
     }
 
     /// How many times the current rows were read from the book.
