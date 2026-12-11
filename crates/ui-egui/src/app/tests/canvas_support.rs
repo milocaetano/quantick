@@ -94,7 +94,7 @@ pub(super) fn switch_layer(app: &mut QuantickApp, layer: ChartLayer, visible: bo
     with_flow_pane(app, |pane, chrome| {
         pane.set_layer_visible(layer, visible, chrome.layers);
     });
-    app.layers().apply_actions();
+    app.layers().apply_actions(None);
 }
 
 /// Whether the active tab's flow pane is painting `layer`.

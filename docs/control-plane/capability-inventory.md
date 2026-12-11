@@ -94,6 +94,7 @@ capability that cannot change application state.
 | `catalog.remove` | 1 | `catalog` | no | `cockpit`, `cockpit.desk` |
 | `chart.context.read` | 1 | `chart` | yes | `observe`, `observe.chart`, `observe.drawings`, `observe.indicators`, `observe.market`, `observe.paper`, `observe.user_text` |
 | `chart.drawings.autosave.set` | 1 | `chart` | no | `cockpit`, `cockpit.layout` |
+| `chart.pane_menu.invoke` | 1 | `chart` | no | `cockpit`, `cockpit.layout` |
 | `chart.price_axis.flip_on_drag.set` | 1 | `chart` | no | `cockpit`, `cockpit.layout` |
 | `chart.price_axis.set` | 1 | `chart` | no | `cockpit`, `cockpit.layout` |
 | `chart.price_tag.progress.set` | 1 | `chart` | no | `cockpit`, `cockpit.layout` |
