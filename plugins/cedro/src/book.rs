@@ -47,7 +47,16 @@ pub struct OrderBookState {
     snapshot_complete: bool,
     published_bids: BTreeMap<Decimal, Decimal>,
     published_asks: BTreeMap<Decimal, Decimal>,
+    /// Consecutive post-snapshot mutations that left the book crossed or locked.
+    crossed_streak: u32,
 }
+
+/// Mutations a crossed or locked book may last before the local image is
+/// treated as drifted and rebuilt from a fresh `SAB` snapshot. Cedro sends one
+/// line per level, so a trade can lock the book for a line or two (the new
+/// bid lands before the consumed ask leaves); a cross that outlives this many
+/// lines is no longer that.
+pub const CROSSED_RESYNC_AFTER: u32 = 64;
 
 impl OrderBookState {
     pub fn new() -> Self {
@@ -56,6 +65,12 @@ impl OrderBookState {
 
     pub fn is_snapshot_complete(&self) -> bool {
         self.snapshot_complete
+    }
+
+    /// True once the book has stayed crossed or locked for
+    /// [`CROSSED_RESYNC_AFTER`] mutations: the caller should resubscribe.
+    pub fn needs_resync(&self) -> bool {
+        self.crossed_streak >= CROSSED_RESYNC_AFTER
     }
 
     /// Apply `Z:<sym>:A:...` (insert at position, shifting existing entries at `>= pos` down).
@@ -154,6 +169,14 @@ impl OrderBookState {
         let next_bids = aggregate_levels(&self.bids);
         let next_asks = aggregate_levels(&self.asks);
 
+        // A crossed or locked image is never published as live liquidity: the
+        // change is held back and goes out as part of the next uncrossed diff.
+        if is_crossed(&next_bids, &next_asks) {
+            self.crossed_streak = self.crossed_streak.saturating_add(1);
+            return None;
+        }
+        self.crossed_streak = 0;
+
         let bid_deltas = diff_levels(&self.published_bids, &next_bids, true);
         let ask_deltas = diff_levels(&self.published_asks, &next_asks, false);
 
@@ -168,6 +191,13 @@ impl OrderBookState {
             bids: bid_deltas,
             asks: ask_deltas,
         })
+    }
+}
+
+fn is_crossed(bids: &BTreeMap<Decimal, Decimal>, asks: &BTreeMap<Decimal, Decimal>) -> bool {
+    match (bids.last_key_value(), asks.first_key_value()) {
+        (Some((best_bid, _)), Some((best_ask, _))) => best_bid >= best_ask,
+        _ => false,
     }
 }
 
@@ -327,6 +357,46 @@ mod tests {
                 asks: vec![lvl(131855, 0)],
             })
         );
+    }
+
+    #[test]
+    fn a_transient_lock_is_held_back_and_published_as_one_uncrossed_diff() {
+        let mut book = OrderBookState::new();
+        book.apply_add(&entry(BookSide::Bid, 0, 166850, 10));
+        book.apply_add(&entry(BookSide::Ask, 0, 166855, 7));
+        book.apply_add(&entry(BookSide::Ask, 1, 166860, 4));
+        book.apply_snapshot_end();
+
+        // The new bid lands on the ask price before the consumed ask leaves.
+        assert_eq!(book.apply_add(&entry(BookSide::Bid, 0, 166855, 3)), None);
+        assert!(!book.needs_resync());
+
+        let out = book.apply_delete(&BookDeleteKind::Single {
+            side: BookSide::Ask,
+            position: 0,
+        });
+        assert_eq!(
+            out,
+            Some(BookOutput::Delta {
+                bids: vec![lvl(166855, 3)],
+                asks: vec![lvl(166855, 0)],
+            })
+        );
+    }
+
+    #[test]
+    fn a_lasting_cross_asks_for_a_resync() {
+        let mut book = OrderBookState::new();
+        book.apply_add(&entry(BookSide::Bid, 0, 100, 1));
+        book.apply_add(&entry(BookSide::Ask, 0, 101, 1));
+        book.apply_snapshot_end();
+
+        book.apply_add(&entry(BookSide::Bid, 0, 102, 1));
+        assert!(!book.needs_resync());
+        for _ in 1..CROSSED_RESYNC_AFTER {
+            assert_eq!(book.apply_update(&entry(BookSide::Bid, 0, 102, 2)), None);
+        }
+        assert!(book.needs_resync());
     }
 
     #[test]
