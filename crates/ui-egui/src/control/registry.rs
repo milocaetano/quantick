@@ -27,9 +27,6 @@ pub(crate) type ProjectionRegistry = projection::ProjectionRegistry<ControlWindo
 /// implemented beside the projection it serves.
 pub(crate) struct Lens;
 
-impl quantick_control_handlers::standard::StandardHost for ControlWindow {}
-impl quantick_control_handlers::standard::StandardAccess for super::ControlAccess {}
-
 /// The clock a capture is stamped and timed by: the process wall clock, and a
 /// monotonic clock measured from its first reading.
 pub(crate) struct SystemClock;

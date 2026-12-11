@@ -46,9 +46,6 @@ use crate::{JournalAccess, OpenTabs, TabDirectory};
 /// The host, its tab, pane, workspace, lent calls, access and lens at once.
 pub(crate) enum Unreached {}
 
-impl crate::standard::StandardHost for Unreached {}
-impl crate::standard::StandardAccess for Unreached {}
-
 impl BuiltBy for Unreached {
     const BUILD: BuildIdentity = BuildIdentity {
         application_version: "unreached",

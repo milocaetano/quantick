@@ -65,13 +65,21 @@ use crate::{
     workspace::{WorkspaceScopePort, WorkspaceScopeTab},
 };
 
-/// Every port the standard families read and act through, as one host.
-///
-/// No blanket: the window names itself a standard host in one line, so a
-/// family that adds a port adds it here and the compiler points at the
-/// window's missing adapter, not at a registration far from it.
-pub trait StandardHost:
-    OpenTabs<
+/// The trait and its blanket from one bound list, so the two cannot drift.
+macro_rules! standard_host {
+    ($(#[$meta:meta])* trait $($bounds:tt)+) => {
+        $(#[$meta])*
+        pub trait StandardHost: $($bounds)+ {}
+
+        impl<T: ?Sized> StandardHost for T where Self: $($bounds)+ {}
+    };
+}
+
+standard_host! {
+    /// Every port the standard families read and act through, as one host.
+    /// Any host with them all is one, so a family that adds a port adds it
+    /// here and the compiler points at the window's missing adapter.
+    trait OpenTabs<
         Tab: AnalysisTab
                  + ArmedTab
                  + ChartTab
@@ -115,11 +123,12 @@ pub trait StandardHost:
     + WindowHost
     + WorkspaceScopePort
     + 'static
-{
 }
 
 /// Everything a standard action asks of the gateway's access between calls.
 pub trait StandardAccess: JournalAccess + NotifyAccess {}
+
+impl<T: JournalAccess + NotifyAccess + ?Sized> StandardAccess for T {}
 
 /// What only the window can read for the scopes it paints: the scene, the
 /// feed tabs and the pointer, and the build it was compiled as.

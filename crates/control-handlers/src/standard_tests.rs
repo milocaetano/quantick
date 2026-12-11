@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::Unreached;
+use unreached::Unreached;
 use crate::wire::attention::MARK_CAPABILITY_ID;
 use quantick_control_host::authority::{ANNOTATE_EFFECT_ID, CAPABILITY_VERSION, TRADE_EFFECT_ID};
 
@@ -9,6 +9,8 @@ mod contract_tests;
 mod retry_matrix;
 #[path = "standard/schemas_tests.rs"]
 mod schemas;
+#[path = "standard/unreached_tests.rs"]
+mod unreached;
 
 /// The standard contract over a host no code reaches: what every check here
 /// reads, since its descriptors and schemas are the window's.
