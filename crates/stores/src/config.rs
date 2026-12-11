@@ -1179,7 +1179,7 @@ pub fn read_config_source(
         return Ok((EMBEDDED_DEFAULT.to_owned(), ConfigSource::Embedded));
     };
     let (ConfigSource::EnvPath(path) | ConfigSource::WorkingDir(path)) = &source else {
-        unreachable!()
+        return Ok((EMBEDDED_DEFAULT.to_owned(), ConfigSource::Embedded));
     };
     let text = std::fs::read_to_string(path).map_err(|error| ConfigError::Read {
         path: path.clone(),
