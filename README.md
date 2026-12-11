@@ -312,6 +312,7 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 [docs/README.md](docs/README.md) indexes the documentation: the control-plane contract, the Pine dialect, the liquidity map, market replay and the design records. [AGENTS.md](AGENTS.md) is the entry point for an AI agent.
 
 - New contributor? [docs/START_HERE.md](docs/START_HERE.md) is the short path.
+- Building or changing the code? [docs/development.md](docs/development.md) covers build, tests, the crate map and the glossary.
 - What the crate sizes mean, and where the weak spots are: [docs/architecture/sizes.md](docs/architecture/sizes.md).
 
 ## Contributing
