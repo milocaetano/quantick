@@ -166,9 +166,11 @@ impl WorkspaceRuntime {
     }
     /// This workspace as `view` reaches it; a view that no longer resolves is
     /// a broken binding, so it panics rather than answering for another view.
+    #[allow(clippy::expect_used, reason = "a view that no longer resolves is a broken binding; answering for another view would be worse")]
     pub(super) fn bound(&self, view: &WorkspaceView) -> &Self {
         self.resolve(view).expect("bound workspace")
     }
+    #[allow(clippy::expect_used, reason = "a view that no longer resolves is a broken binding; answering for another view would be worse")]
     pub(super) fn bound_mut(&mut self, view: &WorkspaceView) -> &mut Self {
         self.resolve_mut(view).expect("bound workspace")
     }
@@ -244,20 +246,15 @@ pub(super) struct WindowPresentation {
     pub(super) native: super::native_windows::NativeWindows,
 }
 impl WindowPresentation {
-    pub(super) fn new(owner: &mut WorkspaceRuntime) -> Self {
-        let binding = owner
-            .lifetime
-            .bind_view(ViewId(0))
-            .expect("initial workspace view");
+    pub(super) fn new(owner: &mut WorkspaceRuntime) -> Result<Self, LifetimeError> {
+        let binding = owner.lifetime.bind_view(ViewId(0))?;
         let mut presentation = Self {
             binding,
             native: Default::default(),
             context: None,
         };
-        presentation
-            .rebind(owner, egui::ViewportId::ROOT)
-            .expect("initial native binding");
-        presentation
+        presentation.rebind(owner, egui::ViewportId::ROOT)?;
+        Ok(presentation)
     }
     /// Change native placement and the headless binding together, before paint.
     pub(super) fn rebind(

@@ -92,10 +92,9 @@ impl Paint<'_, '_> {
             return;
         }
         self.ledger(LedgerIntent::PrepareCalendar(tz));
-        let days = self
-            .ledger_days()
-            .as_ref()
-            .expect("prepared calendar index");
+        let Some(days) = self.ledger_days().as_ref() else {
+            return;
+        };
         let mut calendar = self.ledger_calendar();
         egui::popup::popup_below_widget(
             ui,

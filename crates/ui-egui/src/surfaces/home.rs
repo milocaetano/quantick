@@ -84,6 +84,7 @@ pub(crate) fn paint_logo(ui: &egui::Ui, rect: egui::Rect, logo: Logo) {
 /// sRGB, as browsers do.
 pub(crate) fn logo_image(logo: Logo) -> egui::ColorImage {
     let png = eframe::icon_data::from_png_bytes(LOGOS[logo as usize].1);
+    #[allow(clippy::expect_used, reason = "the logos are bundled assets, bundled by the build")]
     let mut icon = png.expect("bundled logo is a valid PNG");
     let size = [icon.width as usize, icon.height as usize];
     if logo == Logo::Plated {

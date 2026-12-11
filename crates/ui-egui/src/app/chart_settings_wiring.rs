@@ -83,7 +83,10 @@ impl LayerWiring<'_> {
         );
         let applied = settings::apply(
             &mut state.session,
-            state.candles.as_mut().expect("initialized settings"),
+            state
+                .candles
+                .as_mut()
+                .ok_or(PresetError::Refused("the candle presets are unavailable"))?,
             input,
             current.map(|_| target),
             current,

@@ -117,16 +117,14 @@ pub(crate) struct ControlAccess {
 impl ControlAccess {
     #[cfg(test)]
     pub fn new() -> Self {
-        Self::with_strategy_describe(false)
+        Self::with_strategy_describe(false).expect("built-in control registries are valid")
     }
 
-    pub fn with_strategy_describe(available: bool) -> Self {
-        let projections = super::standard_registry()
-            .expect("built-in semantic projection registry must be valid");
-        let actions = Arc::new(
-            actions_for_strategy_describe(available)
-                .expect("built-in action registry must be valid"),
-        );
+    /// The control plane's registries; an error means a built-in registry is
+    /// invalid, and the caller runs the app without the control plane.
+    pub fn with_strategy_describe(available: bool) -> Result<Self, Box<dyn std::error::Error>> {
+        let projections = super::standard_registry()?;
+        let actions = Arc::new(actions_for_strategy_describe(available)?);
         let evidence = EvidenceStore::new();
         let contract = Arc::new(
             ObserverContract::new(
@@ -134,8 +132,7 @@ impl ControlAccess {
                 Arc::clone(&actions),
                 evidence.clone(),
                 crate::control::system::BUILD,
-            )
-            .expect("built-in observer capability registry must be valid"),
+            )?,
         );
         let (journal, journal_ticks) = EventJournal::new();
         let seat = AccessSeat::new(
@@ -144,7 +141,7 @@ impl ControlAccess {
             journal.signal(),
             journal_ticks,
         );
-        Self {
+        Ok(Self {
             seat,
             projections,
             contract,
@@ -159,7 +156,7 @@ impl ControlAccess {
             trace_reinjection: TraceWalks::default(),
             evidence,
             captures: screenshot::CaptureService::default(),
-        }
+        })
     }
 
     /// Whom an object this call produces belongs to, when the call is a
@@ -229,11 +226,14 @@ impl ControlAccess {
         } else {
             None
         };
-        let session = self
-            .seat
-            .identity()
-            .expect("an admitted request ran under this instance's identity")
-            .session();
+        let Some(identity) = self.seat.identity() else {
+            return Err(known_error(
+                codes::CAPABILITY_UNAVAILABLE,
+                "an admitted request ran without this instance's identity",
+                false,
+            ));
+        };
+        let session = identity.session();
         let result = request.prepared.dispatch.execute_ui(&mut UiReadContext {
             projections: &mut self.projections,
             journal: &self.journal,

@@ -28,13 +28,26 @@ struct Focused<'a> {
     opened: bool,
 }
 
-fn focused_tab(tabs: &ArrangementHost) -> u64 {
+#[allow(clippy::expect_used, reason = "the focused market window always selects a live tab")]
+fn focused_tab(tabs: &ArrangementHost) -> (u64, &crate::tab::Tab) {
     let windows = tabs.windows();
     windows
         .window(windows.focused())
-        .expect("focused market window")
-        .selected()
-        .0
+        .and_then(|window| {
+            let id = window.selected().0;
+            tabs.by_id(id).map(|tab| (id, tab))
+        })
+        .expect("focused market window selects a live tab")
+}
+
+#[allow(clippy::expect_used, reason = "a pinned context was validated against a live tab before the call")]
+fn pinned_tab<'a>(tabs: &'a ArrangementHost, context: &Context) -> &'a crate::tab::Tab {
+    tabs.by_id(context.tab).expect("validated pinned tab")
+}
+
+#[allow(clippy::expect_used, reason = "a pinned context was validated against a live tab before the call")]
+fn pinned_tab_mut<'a>(tabs: &'a mut ArrangementHost, context: &Context) -> &'a mut crate::tab::Tab {
+    tabs.by_id_mut(context.tab).expect("validated pinned tab")
 }
 
 fn history(
@@ -53,18 +66,14 @@ fn history(
 
 impl Focused<'_> {
     fn pinned(&self, context: &Context) -> &crate::pane::ChartPane {
-        self.tabs
-            .by_id(context.tab)
-            .expect("validated pinned tab")
-            .focused_pane()
+        pinned_tab(self.tabs, context).focused_pane()
     }
 }
 
 impl Chart for Focused<'_> {
     fn capture(&mut self) -> Context {
         let tabs = &*self.tabs;
-        let id = focused_tab(tabs);
-        let tab = tabs.by_id(id).expect("focused tab");
+        let (id, tab) = focused_tab(tabs);
         let pane = tab.focused_pane();
         let facts = ChartFacts {
             workspace: tabs.owner(),
@@ -79,8 +88,7 @@ impl Chart for Focused<'_> {
         Context::assemble(facts, |placement| history(pane, placement, false))
     }
     fn shows(&self, context: &Context) -> bool {
-        let id = focused_tab(self.tabs);
-        let tab = self.tabs.by_id(id).expect("focused tab");
+        let (id, tab) = focused_tab(self.tabs);
         let pane = tab.focused_pane();
         context.matches_chart(
             self.tabs.owner(),
@@ -111,8 +119,7 @@ impl Chart for Focused<'_> {
             .map(drop)
     }
     fn strategies(&mut self, context: &Context) -> &mut TabStrategies<DrawingId> {
-        let tab = self.tabs.by_id_mut(context.tab);
-        &mut tab.expect("validated pinned tab").core.market.strategies
+        &mut pinned_tab_mut(self.tabs, context).core.market.strategies
     }
 }
 

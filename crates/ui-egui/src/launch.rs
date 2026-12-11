@@ -53,8 +53,16 @@ impl LaunchConfig {
     /// The native window this run opens: the saved size (see
     /// [`Self::window_size`]), the title and the bundled icon.
     pub fn native_options(&self, saved: Option<[f32; 2]>) -> eframe::NativeOptions {
-        let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
-            .expect("bundled assets/icon.png is a valid PNG");
+        let mut viewport = eframe::egui::ViewportBuilder::default()
+            .with_inner_size(self.window_size(saved))
+            .with_title("quantick")
+            .with_decorations(false);
+        match eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) {
+            Ok(icon) => viewport = viewport.with_icon(icon),
+            Err(error) => {
+                tracing::warn!(target: "quantick::app", schema_version = 1_u8, event_code = "WINDOW_ICON_INVALID", %error, action = "open_without_icon", "the bundled window icon is not a valid PNG");
+            }
+        }
         eframe::NativeOptions {
             // No `with_min_inner_size`: the window has no floor. Below roughly
             // 900x560 the chrome stops collapsing and starts clipping — the
@@ -64,11 +72,7 @@ impl LaunchConfig {
             // in a sliver beside another window is a real thing to want. The
             // one place a floor is still kept is what the app *reopens* at;
             // see `quantick_stores::launch_env::REOPEN_FLOOR_PX`.
-            viewport: eframe::egui::ViewportBuilder::default()
-                .with_inner_size(self.window_size(saved))
-                .with_title("quantick")
-                .with_decorations(false)
-                .with_icon(icon),
+            viewport,
             ..Default::default()
         }
     }

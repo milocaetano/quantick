@@ -211,6 +211,7 @@ impl Tab {
     /// The flow pane is built with one ([`ChartPane::flow`]) and never gives it
     /// up; the `Option` on the pane exists so a *time* pane can go without a
     /// book worker, not because this one can be missing.
+    #[allow(clippy::expect_used, reason = "the flow pane is built with a tape and never drops it")]
     pub fn tape(&self) -> &OrderflowView {
         self.flow_pane
             .orderflow
@@ -219,6 +220,7 @@ impl Tab {
     }
 
     /// See [`Self::tape`].
+    #[allow(clippy::expect_used, reason = "the flow pane is built with a tape and never drops it")]
     pub fn tape_mut(&mut self) -> &mut OrderflowView {
         self.flow_pane
             .orderflow

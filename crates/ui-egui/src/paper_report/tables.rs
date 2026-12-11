@@ -141,7 +141,9 @@ pub(super) fn draw_trade_list(
         let widths = list_widths(rows, &palette.resolved, &measure);
         *cache = Some((font, scale, dpi, widths));
     }
-    let widths = &cache.as_ref().expect("measured above").3;
+    let Some((_, _, _, widths)) = cache.as_ref() else {
+        return toggled;
+    };
     let width = widths.iter().sum();
     // Wide by nature — ten columns of facts — and long by nature too. It
     // scrolls both ways inside a bounded strip rather than pushing the

@@ -59,7 +59,16 @@ pub(crate) fn draw(
     let mut open = true;
     let mut changed = false;
     let mut style_changed = false;
-    let dialog = session.state().dialog().expect("resolved editor");
+    let Some(dialog) = session.state().dialog() else {
+        // The editor resolved before this draw; if it did not, nothing paints.
+        return Intent::FinishPaint {
+            changed: false,
+            style_changed: false,
+            outcome: SettingsOutcome::Open,
+            window_closed: false,
+            escape: false,
+        };
+    };
     let previewed = dialog.previewed;
     let slot_id = dialog.target.slot.0;
     let has_style = !plots.is_empty();
@@ -78,7 +87,10 @@ pub(crate) fn draw(
                             SettingsTab::Style => "Style",
                         };
                         if ui
-                            .selectable_label(session.state().dialog().unwrap().tab == tab, label)
+                            .selectable_label(
+                                session.state().dialog().is_some_and(|dialog| dialog.tab == tab),
+                                label,
+                            )
                             .clicked()
                         {
                             session.update(Intent::SelectTab(tab));
@@ -87,17 +99,27 @@ pub(crate) fn draw(
                 });
                 ui.separator();
             }
-            if session.state().dialog().unwrap().tab == SettingsTab::Style {
+            if session
+                .state()
+                .dialog()
+                .is_some_and(|dialog| dialog.tab == SettingsTab::Style)
+            {
                 style_changed = draw_style(ui, plots, style);
                 draw_buttons(ui, previewed, &mut outcome);
                 return;
             }
             if let Some(names) = presets {
-                let dialog = session.state().dialog().unwrap();
+                let Some(dialog) = session.state().dialog() else {
+                    return;
+                };
                 let mut name = dialog.preset_name_draft.clone();
                 let label = &dialog.preset_label;
                 preset_row(ui, slot_id, names, label, &mut name, &mut outcome);
-                if name != session.state().dialog().unwrap().preset_name_draft {
+                if session
+                    .state()
+                    .dialog()
+                    .is_some_and(|dialog| name != dialog.preset_name_draft)
+                {
                     session.update(Intent::EditPresetName(name));
                 }
                 ui.separator();
@@ -117,10 +139,16 @@ pub(crate) fn draw(
                             ui.label("");
                             ui.end_row();
                         }
-                        let dialog = session.state().dialog().unwrap();
+                        let Some(dialog) = session.state().dialog() else {
+                            break;
+                        };
                         let mut value = dialog.draft[index].clone();
                         changed |= input_row(ui, spec, &mut value, &dialog.committed[index], label);
-                        if value != session.state().dialog().unwrap().draft[index] {
+                        if session
+                            .state()
+                            .dialog()
+                            .is_some_and(|dialog| value != dialog.draft[index])
+                        {
                             session.update(Intent::EditInput { index, value });
                         }
                         ui.end_row();

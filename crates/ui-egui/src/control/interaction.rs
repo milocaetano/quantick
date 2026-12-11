@@ -19,10 +19,10 @@ use crate::{
 
 use super::{
     chart::{self, BarStateDto},
-    registry::{CaptureContext, ProjectionRegistry, ProjectionRegistryError},
+    registry::{CaptureContext, ProjectionRegistry, ProjectionRegistryError, invalid_static_id},
     scene,
     types::{
-        SCREEN_DECIMAL_PLACES, available, canonical_f32, canonical_f64, unavailable, visible_panes,
+        SCREEN_DECIMAL_PLACES, available, canonical_f64, finite_f32, unavailable, visible_panes,
         wire_usize,
     },
 };
@@ -40,7 +40,7 @@ struct InteractionRevision {
 }
 
 pub(crate) fn register(registry: &mut ProjectionRegistry) -> Result<(), ProjectionRegistryError> {
-    let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
+    let module_id = ModuleId::new(MODULE_ID).map_err(invalid_static_id)?;
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -50,7 +50,7 @@ pub(crate) fn register(registry: &mut ProjectionRegistry) -> Result<(), Projecti
         revision,
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(CURSOR_SCOPE_ID).expect("static scope ID is valid"),
+        SnapshotScopeId::new(CURSOR_SCOPE_ID).map_err(invalid_static_id)?,
         module_id.clone(),
         SCHEMA_VERSION,
         "Semantic cursor",
@@ -66,7 +66,7 @@ pub(crate) fn register(registry: &mut ProjectionRegistry) -> Result<(), Projecti
         project_cursor,
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(SELECTION_SCOPE_ID).expect("static scope ID is valid"),
+        SnapshotScopeId::new(SELECTION_SCOPE_ID).map_err(invalid_static_id)?,
         module_id,
         SCHEMA_VERSION,
         "Current selection",
@@ -160,10 +160,8 @@ fn pointer_snapshot(
         pane_focused: tab.focused_side() == side,
         feed_id: tab.core.feed_id.clone(),
         symbol: tab.core.symbol.clone(),
-        screen_x_px: canonical_f32(hit.screen_x_px, SCREEN_DECIMAL_PLACES)
-            .expect("egui pointer coordinates are finite"),
-        screen_y_px: canonical_f32(hit.screen_y_px, SCREEN_DECIMAL_PLACES)
-            .expect("egui pointer coordinates are finite"),
+        screen_x_px: finite_f32(hit.screen_x_px, SCREEN_DECIMAL_PLACES),
+        screen_y_px: finite_f32(hit.screen_y_px, SCREEN_DECIMAL_PLACES),
         band: hit.band,
         price: (hit.axis_unit == "price")
             .then(|| axis_value.clone())

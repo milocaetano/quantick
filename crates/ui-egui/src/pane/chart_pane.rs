@@ -972,7 +972,10 @@ impl ChartPane {
         let state = self.flow_header_state();
         let shown = state.map(|state| state.shown_view);
         let headers = side_headers(shown, row.left(), row.right(), self.frame.lane_divider_x);
-        let bars = model.header.as_ref().expect("flow band refreshed header");
+        // The flow band refreshed the header model before this draw.
+        let Some(bars) = model.header.as_ref() else {
+            return (None, false);
+        };
         let (mut intent, mut indicators) = (None, false);
         for (index, (side, left, right)) in headers.into_iter().flatten().enumerate() {
             let parts = side_parts(side, index == 0, state.is_some());

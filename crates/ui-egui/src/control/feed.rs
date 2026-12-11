@@ -9,10 +9,12 @@ use quantick_control::{
 use quantick_control_handlers::feed_source::*;
 use quantick_control_handlers::wire::recovery::{FEED_SCOPE_ID, RECOVERY_MODULE_ID};
 
-use super::registry::{CaptureContext, ProjectionRegistry, ProjectionRegistryError};
+use super::registry::{
+    CaptureContext, ProjectionRegistry, ProjectionRegistryError, invalid_static_id,
+};
 
 pub(crate) fn register(registry: &mut ProjectionRegistry) -> Result<(), ProjectionRegistryError> {
-    let module_id = ModuleId::new(RECOVERY_MODULE_ID).expect("static module ID is valid");
+    let module_id = ModuleId::new(RECOVERY_MODULE_ID).map_err(invalid_static_id)?;
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -22,7 +24,7 @@ pub(crate) fn register(registry: &mut ProjectionRegistry) -> Result<(), Projecti
         revision,
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(FEED_SCOPE_ID).expect("static scope ID is valid"),
+        SnapshotScopeId::new(FEED_SCOPE_ID).map_err(invalid_static_id)?,
         module_id,
         SCHEMA_VERSION,
         "Feed status",

@@ -6,6 +6,15 @@
 //! projectors read (the window's [`ControlWindow`] port) and the clock
 //! ([`SystemClock`]).
 
+/// A static module or scope ID that failed validation: a registration error.
+pub(crate) fn invalid_static_id<E: std::fmt::Debug>(
+    error: E,
+) -> quantick_control_host::projection::ProjectionRegistryError {
+    quantick_control_host::projection::ProjectionRegistryError::InvalidDescriptor(format!(
+        "invalid static identifier: {error:?}"
+    ))
+}
+
 use std::{
     sync::OnceLock,
     time::{Duration, Instant},

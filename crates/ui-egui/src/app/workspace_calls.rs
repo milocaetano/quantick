@@ -399,9 +399,13 @@ impl OrderflowSettingsOwner for WorkspaceCalls<'_> {
         let (tab, folds) = (self.runtime.tabs.with_panel_folds(index))
             .ok_or_else(|| ControlError::invalid_request("the tab closed while the call ran"))?;
         let flow_shown = crate::orderflow_panel::flow_pane_shown(tab);
-        let view = tab.flow_pane.orderflow.as_mut();
+        let view = tab
+            .flow_pane
+            .orderflow
+            .as_mut()
+            .ok_or_else(|| ControlError::invalid_request("the flow pane has no tape"))?;
         Ok(PanelSeat {
-            panel: &mut view.expect("the flow pane keeps a tape").settings_panel,
+            panel: &mut view.settings_panel,
             folds,
             asset: &tab.core.symbol,
             flow_shown,

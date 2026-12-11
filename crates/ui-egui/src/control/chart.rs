@@ -15,7 +15,7 @@ use quantick_engine::Bar;
 
 use crate::{app::control_host::WorkspaceRuntime, config::AppConfig, pane::ChartPane, tab::Tab};
 
-use super::types::{DecimalRange, canonical_f32, canonical_f64, wire_usize};
+use super::types::{DecimalRange, canonical_f32, finite_f32, canonical_f64, wire_usize};
 
 impl ChartPort for WorkspaceRuntime {
     fn price_tag_progress(&self, tab_id: u64) -> bool {
@@ -133,13 +133,11 @@ pub(crate) fn viewport_snapshot(pane: &ChartPane) -> ViewportSnapshot {
         geometry_available: pane.frame.chart_area.is_some(),
         visible_start_slot: wire_usize(start),
         visible_end_slot_exclusive: wire_usize(end),
-        pixels_per_bar: canonical_f32(pane.model.viewport.px_per_bar(), VIEWPORT_DECIMAL_PLACES)
-            .expect("viewport pixels per bar is finite"),
-        right_edge_bar: canonical_f32(
+        pixels_per_bar: finite_f32(pane.model.viewport.px_per_bar(), VIEWPORT_DECIMAL_PLACES),
+        right_edge_bar: finite_f32(
             pane.shown_viewport().right_edge_bar(total),
             VIEWPORT_DECIMAL_PLACES,
-        )
-        .expect("viewport right edge is finite"),
+        ),
         follows_live: pane.shown_viewport().follows_live(),
         price_auto_fit: pane.price_view.is_auto(),
         price_axis_inverted: pane.price_view.is_inverted(),

@@ -42,7 +42,10 @@ impl super::View<Model> for View {
         if session.state().dialog().is_none() {
             return SurfaceResponse::default();
         }
-        let view = env.view.as_deref_mut().expect("validated view");
+        // `valid` above said a view exists; without one there is nothing to draw.
+        let Some(view) = env.view.as_deref_mut() else {
+            return SurfaceResponse::default();
+        };
         let plots = view.themed_plots();
         let names: Option<Vec<String>> = env
             .kind
