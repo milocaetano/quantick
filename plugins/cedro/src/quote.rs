@@ -108,7 +108,10 @@ impl SymbolQuoteState {
             high: decimal_field(&self.fields, 11),
             low: decimal_field(&self.fields, 12),
             last: decimal_field(&self.fields, 2),
-            tick_size: decimal_field(&self.fields, 110),
+            // 110 is TickSize; 112, the minimum price increment, stands in
+            // where a feed leaves 110 empty.
+            tick_size: decimal_field(&self.fields, 110)
+                .or_else(|| decimal_field(&self.fields, 112)),
             session_date,
             data_mode,
         }

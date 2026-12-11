@@ -61,11 +61,10 @@ pub struct OrderBookState {
     deferred: bool,
 }
 
-/// Price levels a side the host receives. Cedro's full book holds about 750
-/// levels a side on WIN; streaming all of them at thousands of updates a
-/// second starved the order-flow pane's worker and froze its tape. A hundred
-/// 5-point levels is 500 points each way, ten times what MT5 publishes.
-pub const PUBLISHED_LEVELS_PER_SIDE: usize = 100;
+/// Price levels a side the host receives: enough for WIN's whole book (about
+/// 750 levels a side), so the trader sees the full depth Cedro sells. Only a
+/// runaway book is cut, nearest levels kept.
+pub const PUBLISHED_LEVELS_PER_SIDE: usize = 2_000;
 
 impl OrderBookState {
     pub fn new() -> Self {
@@ -147,6 +146,28 @@ impl OrderBookState {
     /// The next output is the snapshot image (not yet published).
     pub fn snapshot_waiting(&self) -> bool {
         self.snapshot_complete && self.snapshot_pending
+    }
+
+    /// The price grid the book's levels sit on: the greatest common divisor
+    /// of the gaps between them. Needs [`MIN_GRID_LEVELS`] prices, so a thin
+    /// book that happens to skip ticks is not read as a coarser grid.
+    pub fn price_grid(&self) -> Option<Decimal> {
+        let prices: Vec<Decimal> = self
+            .bid_totals
+            .keys()
+            .chain(self.ask_totals.keys())
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if prices.len() < MIN_GRID_LEVELS {
+            return None;
+        }
+        let grid = prices
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .fold(Decimal::ZERO, gcd);
+        (grid > Decimal::ZERO).then(|| grid.normalize())
     }
 
     fn emit(&mut self) -> Option<BookOutput> {
@@ -262,6 +283,17 @@ fn is_crossed(bids: &BTreeMap<Decimal, Decimal>, asks: &BTreeMap<Decimal, Decima
         (Some((best_bid, _)), Some((best_ask, _))) => best_bid >= best_ask,
         _ => false,
     }
+}
+
+/// Prices a book needs before [`OrderBookState::price_grid`] reads a grid off it.
+const MIN_GRID_LEVELS: usize = 20;
+
+fn gcd(a: Decimal, b: Decimal) -> Decimal {
+    let (mut a, mut b) = (a.abs(), b.abs());
+    while !b.is_zero() {
+        (a, b) = (b, a % b);
+    }
+    a
 }
 
 fn nearest_bids(totals: &BTreeMap<Decimal, Decimal>) -> BTreeMap<Decimal, Decimal> {
@@ -469,6 +501,20 @@ mod tests {
             })
         );
         assert_eq!(book.take_output(), None);
+    }
+
+    #[test]
+    fn the_price_grid_is_read_off_a_deep_book_only() {
+        let mut book = OrderBookState::new();
+        for i in 0..9 {
+            book.apply_add(&entry(BookSide::Bid, i, 1000 - (i as i64) * 10, 1));
+            book.apply_add(&entry(BookSide::Ask, i, 1005 + (i as i64) * 15, 1));
+        }
+        assert_eq!(book.price_grid(), None);
+        for i in 9..12 {
+            book.apply_add(&entry(BookSide::Bid, i, 1000 - (i as i64) * 10, 1));
+        }
+        assert_eq!(book.price_grid(), Some(Decimal::from(5)));
     }
 
     #[test]
