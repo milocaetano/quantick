@@ -298,6 +298,29 @@ impl<'a> ProjectedLayout<'a> {
             .x_at_bar_position(position, self.history_right(), self.total_bars)
     }
 
+    /// The candles' pane over the bars newer than this frame's first
+    /// `bar_slots` slots, up to the newest bar, and how many such bars there
+    /// are: bars on screen the frame was not built over. `None` when the frame
+    /// reaches the newest bar or none of the newer bars is in the pane.
+    #[must_use]
+    pub fn uncovered_newest(self, bar_slots: usize) -> Option<(FlowRect, usize)> {
+        let newest = self.total_bars.saturating_sub(self.first_bar_index);
+        let missing = newest
+            .checked_sub(bar_slots)
+            .filter(|missing| *missing > 0)?;
+        let history = self.history_rect();
+        let left = self.x_at_ext(bar_slots as f32).max(history.left);
+        let right = self.x_at_ext(newest as f32).min(history.right);
+        (right > left).then_some((
+            FlowRect {
+                left,
+                right,
+                ..history
+            },
+            missing,
+        ))
+    }
+
     /// Screen x where the live lane opens. `None` when this frame has no lane.
     #[must_use]
     pub fn lane_left_x(self) -> Option<f32> {

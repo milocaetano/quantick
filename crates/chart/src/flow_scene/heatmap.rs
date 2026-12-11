@@ -81,6 +81,55 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     Some(layer(clip, prims))
 }
 
+/// What reads over bars newer than the drawn frame's last slot.
+pub const PENDING_DEPTH_LABEL: &str = "depth catching up";
+/// The fewest bars past the frame that are marked: one is a bar that has just
+/// opened, which the next published frame covers.
+const PENDING_DEPTH_MIN_BARS: usize = 2;
+
+/// Bars on screen newer than the frame's first `bar_slots` slots, whose depth
+/// the worker has not built yet: a dashed edge where the frame stops and a
+/// label, so the bare canvas there never reads as an empty book. `None` when
+/// the frame reaches the newest bar or the history draws no depth.
+#[must_use]
+pub fn pending_depth(
+    layout: ProjectedLayout<'_>,
+    bar_slots: usize,
+    style: &OrderflowRenderStyle,
+) -> Option<SceneLayer> {
+    if !style.depth_layer {
+        return None;
+    }
+    let (band, missing) = layout.uncovered_newest(bar_slots)?;
+    if missing < PENDING_DEPTH_MIN_BARS {
+        return None;
+    }
+    let palette = palette_of(&style.sanitized());
+    let mut prims = vec![];
+    let boundary = stroke(1.0, palette.gap_boundary);
+    dashed_vertical(
+        &mut prims,
+        band.left,
+        [band.top, band.bottom],
+        GAP_DASH_PX,
+        boundary,
+    );
+    // Right-aligned on the band and clipped to the candles' pane, so a narrow
+    // band still reads whole.
+    let at = [
+        band.right - DEPTH_CAPTION_OFFSET[0],
+        band.top + DEPTH_CAPTION_OFFSET[1],
+    ];
+    text_with_shadow(
+        &mut prims,
+        at,
+        Align::TopRight,
+        PENDING_DEPTH_LABEL,
+        palette.muted_text,
+    );
+    Some(layer(layout.history_rect(), prims))
+}
+
 /// One mesh of every cell's fill, its glow and the current book's preview.
 fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
     let layout = frame.layout;

@@ -18,7 +18,7 @@ use quantick_orderflow::{DotRungMemory, HeatmapProjection, LiveEdge};
 use super::bbo_lines::bbo_lines;
 use super::bubbles::aggression_bubbles;
 use super::context::{RenderContext, TapeProjector};
-use super::heatmap::heatmap_background;
+use super::heatmap::{heatmap_background, pending_depth};
 use super::lane::{live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::liquidity_events;
@@ -56,6 +56,11 @@ pub fn depth_layers(pass: &DepthPass<'_>) -> Vec<SceneLayer> {
         .heat_frame();
     let mut layers = Layers::default();
     layers.push(heatmap_background(book, pass.pointer), depth);
+    let bar_slots = pass
+        .frame
+        .slot_count
+        .saturating_sub(usize::from(pass.frame.live_edge.is_some()));
+    layers.push(pending_depth(layout, bar_slots, pass.style), depth);
     if let Some(heat) = pass.held {
         let tape = OrderflowRenderStyle {
             depth_layer: false,

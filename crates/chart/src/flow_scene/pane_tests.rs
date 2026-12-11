@@ -15,6 +15,7 @@ use rust_decimal::Decimal;
 
 use super::bubble_support::{cheap_dots, empty_projection, mark, rect};
 use super::context::TapeProjector;
+use super::heatmap::PENDING_DEPTH_LABEL;
 use super::pane::{
     BubblePass, DepthPass, KeyPass, TapeMemory, bubble_layers, depth_layers, flow_key,
 };
@@ -160,6 +161,37 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
             "clip 0,0 300,200 []",
         ]
     );
+}
+
+/// Bars newer than the drawn frame's last slot — the worker still building
+/// the depth behind them — are marked as pending, never left as bare canvas a
+/// trader reads as an empty book. One bar past the frame is the ordinary lag
+/// of a bar that just opened and stays unmarked.
+#[test]
+fn bars_newer_than_the_drawn_frame_read_as_pending_depth() {
+    let viewport = Viewport::new();
+    let style = OrderflowRenderStyle::default();
+    let frame = frame();
+    let pending = |total_bars: usize| {
+        let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, total_bars, 0, 4, 0.0);
+        let layers = depth_layers(&DepthPass {
+            frame: &frame,
+            layout,
+            style: &style,
+            held: None,
+            tape_live: true,
+            pointer: None,
+            bbo_lines: false,
+        });
+        layers
+            .iter()
+            .flat_map(|layer| texts(&layer.prims))
+            .filter(|text| *text == PENDING_DEPTH_LABEL)
+            .count()
+    };
+    assert_eq!(pending(4), 0, "the frame reaches the newest bar");
+    assert_eq!(pending(5), 0, "one bar behind is a bar that just opened");
+    assert!(pending(8) > 0, "four bars the frame never covered");
 }
 
 /// The bubbles of a live frame, of a held tape before its past arrives, and
