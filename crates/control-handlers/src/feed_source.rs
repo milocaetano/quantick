@@ -7,8 +7,13 @@
 //! the pair it left: an assistant's switch never reads as the trader's own.
 
 use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
+use quantick_control::id::{ModuleId, SnapshotScopeId};
+use quantick_control::registry::ModuleDescriptor;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{Spec, TAB_MODULE_ID};
+use quantick_control_host::projection::{
+    CaptureContext, ProjectionRegistry, ProjectionRegistryError,
+};
 use std::collections::BTreeMap;
 
 use quantick_control::registry::IdempotencyPolicy::Optional;
@@ -867,6 +872,36 @@ where
 {
     dock_call::<FeedSourceInput, _, _>(registry)?;
     dock_call::<TabMarketSetInput, _, _>(registry)
+}
+
+/// What the window reads the `feed.status` scope through: its tabs' feeds,
+/// stalls stated only when `now_ms` says when the capture is.
+pub trait FeedLens<H: ?Sized> {
+    fn feed(host: &H, now_ms: Option<i64>) -> FeedSnapshot;
+}
+
+/// Dock the recovery module and its `feed.status` scope, read through `L`.
+pub fn register_scope<H: ?Sized + 'static, L: FeedLens<H>>(
+    registry: &mut ProjectionRegistry<H>,
+) -> Result<(), ProjectionRegistryError> {
+    let module_id = ModuleId::new(RECOVERY_MODULE_ID).expect("static module ID is valid");
+    registry.register_module(
+        ModuleDescriptor {
+            id: module_id.clone(),
+            title: "Feed".to_owned(),
+            description: "Feed connection, capabilities, and market-data provenance.".to_owned(),
+        },
+        |host: &H| L::feed(host, None),
+    )?;
+    registry.register_scope(
+        SnapshotScopeId::new(FEED_SCOPE_ID).expect("static scope ID is valid"),
+        module_id,
+        SCHEMA_VERSION,
+        "Feed status",
+        "Reports the selected and active markets, source health, capabilities, and provenance.",
+        &["observe", "observe.market"],
+        |host: &H, context: CaptureContext| L::feed(host, Some(context.captured_at_unix_ms)),
+    )
 }
 
 #[cfg(test)]
