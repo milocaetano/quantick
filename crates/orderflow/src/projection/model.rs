@@ -697,7 +697,7 @@ pub(super) fn order_marks(marks: &mut Vec<AggressionPrimitive>, volume_dots: boo
 
 /// `values` as integers on their largest scale, ordered as the decimals are;
 /// `None` when one does not fit.
-fn exact_keys(values: impl Iterator<Item = Decimal> + Clone) -> Option<Vec<i128>> {
+pub(super) fn exact_keys(values: impl Iterator<Item = Decimal> + Clone) -> Option<Vec<i128>> {
     let scale = values.clone().map(|value| value.scale()).max().unwrap_or(0);
     values
         .map(|value| {

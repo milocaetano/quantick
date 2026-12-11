@@ -429,6 +429,8 @@ pub struct LaneFold {
     /// The current book's rows, kept apart from the fold: a lane that only
     /// previews the book reads them too.
     pub(super) current: super::CurrentRows,
+    /// The exact lane's runs, when it is not averaged.
+    pub(super) runs: super::run_cache::LaneRuns,
 }
 
 impl LaneFold {

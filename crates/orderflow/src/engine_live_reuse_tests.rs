@@ -8,8 +8,8 @@
 //! the carried allocation), and that the lineage survives the window sliding.
 use super::*;
 use crate::projection::{
-    NativeInputs, SealInputs, TapeFacts, TapeReuse, VolumeDots, native_grouping, project_live,
-    project_live_after, project_settled, reusable_through, seal_from_ms, seal_tape,
+    LaneFold, NativeInputs, SealInputs, TapeFacts, TapeReuse, VolumeDots, native_grouping,
+    project_live, project_live_folded, project_settled, reusable_through, seal_from_ms, seal_tape,
 };
 
 /// What one played session observed.
@@ -54,6 +54,8 @@ fn play_capped(
     let mut session = session_with(minutes, config);
     let mut previous: Option<TapeFacts> = None;
     let mut settled = None;
+    // The worker's lane fold, kept across publications as the worker keeps it.
+    let mut fold = LaneFold::default();
     let mut played = Played {
         passes: 0,
         continued: 0,
@@ -105,7 +107,15 @@ fn play_capped(
             revision: 0,
         });
         let complete = project_live(history, &timeline, prices, settled, Some(&dots));
-        let live = project_live_after(history, &timeline, prices, settled, Some(&dots), reuse);
+        let live = project_live_folded(
+            history,
+            &timeline,
+            prices,
+            settled,
+            Some(&dots),
+            reuse,
+            &mut fold,
+        );
         assert_eq!(live, complete, "the live pass at publication {step}");
         let facts = live.tape_facts.as_deref().expect("the tape has facts");
         assert_eq!(

@@ -15,12 +15,12 @@ use super::heat_cells::{DraftCell, PriceRows, book_gaps, finish_with_priority};
 use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BookSource, GapPrimitive, HeatmapCell, PriceWindow,
 };
-use crate::grouping::{EffectiveGrouping, GroupingWindow, bucket_for_price, sweep_grouped_runs};
+use crate::grouping::{EffectiveGrouping, GroupingWindow, bucket_for_price};
 use crate::history::{HistoryStatus, LiquidityHistory, RestingSide};
 use crate::timeline::BarTimeline;
 
 mod lane_fold;
-mod native_runs;
+mod run_cache;
 
 use lane_fold::DepthRun;
 pub use lane_fold::LaneFold;
@@ -312,6 +312,7 @@ pub(super) fn project_lane_heat_folded(
         // Only the averaged native book is drawn on the dots' inset clock, so
         // only it reads the older depth under the inset left of the oldest
         // dot, on the bins and in the mode the window chose without it.
+        fold.runs = run_cache::LaneRuns::default();
         let lead_start_ms = lane_start_ms.saturating_sub(timeline.lane_lead_ms());
         fold.project_with_lead(
             history,
@@ -328,17 +329,7 @@ pub(super) fn project_lane_heat_folded(
         )
     } else {
         fold.clear();
-        let runs = if grouping.multiple == 1 && grouping.bucket_width == config.price_grouping {
-            native_runs::project(history, window)
-        } else {
-            sweep_grouped_runs(
-                history.runs_intersecting(start_ms, lane_end_ms),
-                history.coverage_segments(),
-                grouping,
-                window,
-            )
-            .runs
-        };
+        let runs = fold.runs.project(history, grouping, window);
         let runs = runs
             .into_iter()
             .map(|run| DepthRun {

@@ -2,6 +2,7 @@
 //! rule the live frame and a tape held in the past both cut their bands and
 //! gaps by, so the two cannot drift apart.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
@@ -118,31 +119,7 @@ pub(super) fn finish_with_priority(
     }
     let dropped = drafts.len().saturating_sub(config.max_visible_cells);
     if dropped > 0 {
-        // Select the retained prefix before sorting it. The original position
-        // breaks equal ranks, so ties at the cap preserve side, geometry and
-        // carried/observed provenance.
-        let mut ranked: Vec<_> = drafts.into_iter().enumerate().collect();
-        let rank = |a: &(usize, DraftCell), b: &(usize, DraftCell)| {
-            (current_first && !a.1.current_book)
-                .cmp(&(current_first && !b.1.current_book))
-                .then_with(|| a.1.time_averaged.cmp(&b.1.time_averaged))
-                .then_with(|| {
-                    if current_first {
-                        b.1.x1.total_cmp(&a.1.x1)
-                    } else {
-                        std::cmp::Ordering::Equal
-                    }
-                })
-                .then_with(|| b.1.quantity.cmp(&a.1.quantity))
-                .then_with(|| a.1.generation.cmp(&b.1.generation))
-                .then_with(|| a.1.price_bucket.cmp(&b.1.price_bucket))
-                .then_with(|| a.1.x0.total_cmp(&b.1.x0))
-                .then_with(|| a.0.cmp(&b.0))
-        };
-        ranked.select_nth_unstable_by(config.max_visible_cells, rank);
-        ranked.truncate(config.max_visible_cells);
-        ranked.sort_unstable_by(rank);
-        drafts = ranked.into_iter().map(|(_, draft)| draft).collect();
+        drafts = keep_strongest(drafts, config.max_visible_cells, current_first);
     }
     let cells = drafts
         .into_iter()
@@ -174,6 +151,79 @@ pub(super) fn finish_with_priority(
         })
         .collect();
     (cells, dropped)
+}
+
+/// The `limit` drafts the cap keeps, in rank order. The original position
+/// breaks equal ranks, so ties at the cap preserve side, geometry and
+/// carried/observed provenance. Ranked on integer keys; [`rank_drafts`] when
+/// a quantity or bucket does not fit one.
+fn keep_strongest(drafts: Vec<DraftCell>, limit: usize, current_first: bool) -> Vec<DraftCell> {
+    let (Some(quantities), Some(buckets)) = (
+        super::model::exact_keys(drafts.iter().map(|draft| draft.quantity)),
+        super::model::exact_keys(drafts.iter().map(|draft| draft.price_bucket)),
+    ) else {
+        return rank_drafts(drafts, limit, current_first);
+    };
+    let mut keys: Vec<_> = drafts
+        .iter()
+        .zip(quantities.into_iter().zip(buckets))
+        .enumerate()
+        .map(|(index, (draft, (quantity, bucket)))| {
+            (
+                current_first && !draft.current_book,
+                draft.time_averaged,
+                Reverse(if current_first {
+                    total_key(draft.x1)
+                } else {
+                    0
+                }),
+                Reverse(quantity),
+                draft.generation,
+                bucket,
+                total_key(draft.x0),
+                index,
+            )
+        })
+        .collect();
+    keys.select_nth_unstable(limit);
+    keys.truncate(limit);
+    keys.sort_unstable();
+    let mut slots: Vec<Option<DraftCell>> = drafts.into_iter().map(Some).collect();
+    keys.into_iter()
+        .filter_map(|key| slots[key.7].take())
+        .collect()
+}
+
+/// `value` as an integer ordered as [`f64::total_cmp`] orders it.
+fn total_key(value: f64) -> i64 {
+    let bits = value.to_bits() as i64;
+    bits ^ (((bits >> 63) as u64) >> 1) as i64
+}
+
+/// [`keep_strongest`] on the drafts themselves.
+fn rank_drafts(drafts: Vec<DraftCell>, limit: usize, current_first: bool) -> Vec<DraftCell> {
+    let mut ranked: Vec<_> = drafts.into_iter().enumerate().collect();
+    let rank = |a: &(usize, DraftCell), b: &(usize, DraftCell)| {
+        (current_first && !a.1.current_book)
+            .cmp(&(current_first && !b.1.current_book))
+            .then_with(|| a.1.time_averaged.cmp(&b.1.time_averaged))
+            .then_with(|| {
+                if current_first {
+                    b.1.x1.total_cmp(&a.1.x1)
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| b.1.quantity.cmp(&a.1.quantity))
+            .then_with(|| a.1.generation.cmp(&b.1.generation))
+            .then_with(|| a.1.price_bucket.cmp(&b.1.price_bucket))
+            .then_with(|| a.1.x0.total_cmp(&b.1.x0))
+            .then_with(|| a.0.cmp(&b.0))
+    };
+    ranked.select_nth_unstable_by(limit, rank);
+    ranked.truncate(limit);
+    ranked.sort_unstable_by(rank);
+    ranked.into_iter().map(|(_, draft)| draft).collect()
 }
 
 /// Where the book is missing over `[start_ms, end_ms)`, located by `locate`:
