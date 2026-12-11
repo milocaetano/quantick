@@ -90,9 +90,10 @@ pub use tape_memory::{
 };
 pub use tape_rebuild::{RunnerStopped, TapeRebuildRunner, TapeRebuilds};
 pub use tape_rebuild_thread::RebuildThread;
-pub use tape_reuse::TapeReuse;
+pub(crate) use tape_reuse::seal_from_ms;
 #[cfg(test)]
-pub(crate) use tape_reuse::reusable_through;
+pub(crate) use tape_reuse::{NativeInputs, reusable_through};
+pub use tape_reuse::{TapeCarry, TapeReuse};
 pub(crate) use tape_seal::{PendingInputs, SealInputs, into_lane_of, lane_relabel, seal_tape};
 pub use tape_seal::{TapeLineage, TapeOverlay, TapeSeal, draws_bubble};
 
@@ -378,6 +379,7 @@ pub fn project_settled(
             tape_from_ms: None,
             reach_ms: None,
             dots,
+            match_before_tape: false,
         },
         summarizing,
     );
@@ -494,6 +496,8 @@ pub fn project_settled(
         dropped_liquidity_events,
         live_from_ms,
         live_events,
+        live_events_through_ms: (depth_enabled && config.liquidity_events_enabled())
+            .then(|| open_run_end_ms.min(time_end.saturating_sub(1))),
     }
 }
 
@@ -591,17 +595,23 @@ pub fn project_live_folded(
         Vec::new()
     };
     let lane_from_ms = timeline.lane_start_ms();
-    let through_ms = reuse.and_then(|reuse| {
-        tape_reuse::reusable_through(
-            reuse,
-            history,
-            lane_from_ms,
-            settled,
-            dots,
-            &coverage,
-            live_from_ms,
-        )
-    });
+    let native =
+        dots.filter(|dots| dots.native_tape)
+            .zip(lane_from_ms)
+            .map(|(dots, lane_from_ms)| tape_reuse::NativeInputs {
+                history,
+                timeline,
+                prices,
+                settled,
+                dots,
+                coverage: &coverage,
+                live_from_ms,
+                lane_from_ms,
+            });
+    let continuation = reuse
+        .zip(native.as_ref())
+        .and_then(|(reuse, native)| tape_reuse::reusable_through(reuse, native));
+    let through_ms = continuation.map(|continuation| continuation.through_ms);
     let mut tier = cluster_tier(
         history,
         timeline,
@@ -619,11 +629,25 @@ pub fn project_live_folded(
             tape_from_ms: lane_from_ms,
             reach_ms: None,
             dots,
+            match_before_tape: native.is_some(),
         },
         summarizing,
     );
-    let mut events = settled.live_events.clone();
-    correlate_tier(&mut events, &mut tier, config, summarizing);
+    let (mut events, carry) = match &native {
+        Some(native) => tape_reuse::match_native(&mut tier, native, continuation),
+        None => {
+            let mut events = tape_reuse::live_reductions(
+                history,
+                timeline,
+                prices,
+                settled,
+                &coverage,
+                live_from_ms,
+            );
+            correlate_tier(&mut events, &mut tier, config, summarizing);
+            (events, None)
+        }
+    };
     let dropped_liquidity_events = filter_events(&mut events, config, settled.liquidity_reference);
     let (mut marks, mut floored_quantity) = refine_tier(
         tier,
@@ -659,6 +683,7 @@ pub fn project_live_folded(
             opening_bursts: history.opening_bursts().to_vec(),
             floor,
             seal: None,
+            carry: carry.map(Arc::new),
         })
     });
     // This half carries marks for *both* panes (tape prints and, with the summary on,

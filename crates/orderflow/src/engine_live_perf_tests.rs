@@ -9,6 +9,9 @@ use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
 use std::hint::black_box;
 
+#[path = "engine_live_reuse_tests.rs"]
+mod live_reuse_tests;
+
 const GENERATION: u64 = 1;
 const TICK: i64 = 5;
 const MID: i64 = 130_000;
@@ -257,6 +260,7 @@ fn full_depth_projection_cost() {
         (true, 15_000),
         (false, 180_000),
         (true, 180_000),
+        (false, 600_000),
     ] {
         let built = Instant::now();
         let mut session = session(15, averaging, window_ms);

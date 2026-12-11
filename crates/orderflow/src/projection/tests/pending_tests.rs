@@ -128,6 +128,7 @@ impl Scene {
             opening_bursts: openings,
             floor,
             seal: None,
+            carry: None,
         }));
         expected.aggressions.retain(|mark| !mark.live);
         let reference = dot_full_quantity(&self.config);

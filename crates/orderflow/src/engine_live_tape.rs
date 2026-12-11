@@ -1,7 +1,8 @@
 //! The live half of a frame, continuing the last publication's sealed tape.
 use super::BookEngine;
 use crate::projection::{
-    SealInputs, TapeReuse, native_grouping, project_bbo_paths, project_live_folded, seal_tape,
+    SealInputs, TapeReuse, native_grouping, project_bbo_paths, project_live_folded, seal_from_ms,
+    seal_tape,
 };
 use crate::{BarTimeline, HeatmapProjection, PriceWindow, SettledProjection, VolumeDots};
 use std::sync::Arc;
@@ -23,8 +24,9 @@ impl BookEngine {
 
     /// Build the moving half on `settled`, folding only the native tape after
     /// the last publication's seal, and seal the result for the next frame
-    /// and for the painter. Sealed short of the correlation reach: a
-    /// reduction still on its way may match a print that recent.
+    /// and for the painter. Sealed short of the correlation reach
+    /// ([`seal_from_ms`]): a reduction still on its way may match a print
+    /// that recent.
     pub(super) fn project_live_half(
         &mut self,
         timeline: &BarTimeline,
@@ -56,15 +58,11 @@ impl BookEngine {
         if let (Some(facts), Some(dots)) =
             (projection.tape_facts.as_mut().and_then(Arc::get_mut), dots)
         {
-            let reach = self.config.liquidity_correlation_ms.max(0);
             let inputs = SealInputs {
                 revision: self.config_revision,
                 window_ms: dots.tape_window_ms,
                 native_width: native_grouping(self.history.config()).bucket_width,
-                seal_from_ms: self
-                    .history
-                    .latest_ms()
-                    .map(|latest| latest.saturating_sub(reach)),
+                seal_from_ms: seal_from_ms(&self.history, timeline),
                 lane_from_ms: timeline.lane_start_ms(),
                 recorded: self.history.counters().aggressions_recorded,
             };

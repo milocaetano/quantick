@@ -701,11 +701,35 @@ pub fn correlate_liquidity(
     clusters: &mut [AggressionCluster],
     correlation_ms: i64,
 ) {
+    correlate_carried(events, clusters, correlation_ms, &BTreeMap::new(), None);
+}
+
+/// [`correlate_liquidity`], continuing a pass that already allocated
+/// `carried` of some events (by id) to clusters no longer in `clusters`, and
+/// reporting, per event, what it holds of clusters whose first print is
+/// before `cut_ms` (carried quantity included).
+///
+/// Exact when the carried clusters are all older than these and the carried
+/// events were processed against them identically: an event walks its
+/// candidates nearest first, so what it gives the newer ones is the greedy
+/// over them alone with its carried share taken off its budget.
+pub(crate) fn correlate_carried(
+    events: &mut [LiquidityEvent],
+    clusters: &mut [AggressionCluster],
+    correlation_ms: i64,
+    carried: &BTreeMap<u64, Decimal>,
+    cut_ms: Option<i64>,
+) -> Vec<Decimal> {
     let correlation_ms = correlation_ms.max(0);
+    let mut before_cut = Vec::with_capacity(events.len());
     for event in events.iter_mut() {
-        event.matched_quantity = Decimal::ZERO;
+        event.matched_quantity = carried
+            .get(&event.event_id)
+            .copied()
+            .unwrap_or(Decimal::ZERO);
         event.matched_fraction = 0.0;
         event.evidence = LiquidityEvidence::DepthOnly;
+        before_cut.push(event.matched_quantity);
     }
     for cluster in clusters.iter_mut() {
         cluster.matched_quantity = Decimal::ZERO;
@@ -749,7 +773,8 @@ pub fn correlate_liquidity(
             continue;
         };
         let reach = candidates.reach(events[event_index].timestamp_ms, correlation_ms);
-        let mut event_remaining = events[event_index].removed;
+        let mut event_remaining =
+            events[event_index].removed - events[event_index].matched_quantity;
         while event_remaining > Decimal::ZERO {
             let best = reach
                 .iter()
@@ -787,6 +812,9 @@ pub fn correlate_liquidity(
             events[event_index].matched_quantity += allocation;
             clusters[cluster_index].matched_quantity += allocation;
             event_remaining -= allocation;
+            if cut_ms.is_some_and(|cut| clusters[cluster_index].first_timestamp_ms < cut) {
+                before_cut[event_index] += allocation;
+            }
             if !clusters[cluster_index]
                 .liquidity_event_ids
                 .contains(&events[event_index].event_id)
@@ -796,15 +824,15 @@ pub fn correlate_liquidity(
                     .push(events[event_index].event_id);
             }
         }
-
-        events[event_index].matched_fraction = decimal_fraction(
-            events[event_index].matched_quantity,
-            events[event_index].removed,
-        );
-        if events[event_index].matched_quantity > Decimal::ZERO {
-            events[event_index].evidence = LiquidityEvidence::AggressionAligned;
+    }
+    // After the walk, so an event whose whole match was carried reads aligned.
+    for event in events.iter_mut() {
+        event.matched_fraction = decimal_fraction(event.matched_quantity, event.removed);
+        if event.matched_quantity > Decimal::ZERO {
+            event.evidence = LiquidityEvidence::AggressionAligned;
         }
     }
+    before_cut
 }
 
 /// The clusters one match key offers, ordered by first print, so an event

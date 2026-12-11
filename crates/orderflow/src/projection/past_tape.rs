@@ -237,6 +237,7 @@ fn past_marks(
             tape_from_ms: Some(from_ms),
             reach_ms: Some(until_ms.saturating_add(window_ms)),
             dots: Some(dots),
+            match_before_tape: false,
         },
         false,
     );
@@ -262,6 +263,7 @@ fn past_marks(
             opening_bursts: history.opening_bursts().to_vec(),
             floor,
             seal: None,
+            carry: None,
         })
     });
     let mut projection = HeatmapProjection::empty(true, settled.effective_grouping);
