@@ -207,16 +207,28 @@ pub fn sweep_grouped_runs<'a>(
         .map(|segment| (segment.generation, (segment.start_ms, segment.end_ms)))
         .collect();
     let mut groups: BTreeMap<GroupKey, BTreeMap<i64, Change>> = BTreeMap::new();
+    // A visual range starts within one width at or below its base bucket, so
+    // a base bucket a full width outside the window cannot reach it; only the
+    // rest pay for the division, once per distinct base bucket.
+    let reach_low = window.price_low - grouping.bucket_width;
+    let reach_high = window.price_high + grouping.bucket_width;
+    let mut visual: BTreeMap<Decimal, Option<Decimal>> = BTreeMap::new();
 
     for run in runs {
-        let price_bucket = bucket_for_price(run.price_bucket, grouping);
-        let bucket_high = price_bucket + grouping.bucket_width;
-        if bucket_high <= window.price_low || price_bucket >= window.price_high {
-            continue;
-        }
         if run.start_ms > render_end || run.end_ms.is_some_and(|end_ms| end_ms <= window.start_ms) {
             continue;
         }
+        if run.price_bucket <= reach_low || run.price_bucket >= reach_high {
+            continue;
+        }
+        let Some(price_bucket) = *visual.entry(run.price_bucket).or_insert_with(|| {
+            let price_bucket = bucket_for_price(run.price_bucket, grouping);
+            let bucket_high = price_bucket + grouping.bucket_width;
+            (bucket_high > window.price_low && price_bucket < window.price_high)
+                .then_some(price_bucket)
+        }) else {
+            continue;
+        };
 
         let key = GroupKey::new(run.generation, run.side, price_bucket);
         let changes = groups.entry(key).or_default();
@@ -296,7 +308,9 @@ pub fn sweep_grouped_runs<'a>(
         }
     }
 
-    output.runs.sort_by(|a, b| {
+    // Unstable is exact here: a group's intervals and observations are
+    // disjoint in time, so no two entries share a whole key.
+    output.runs.sort_unstable_by(|a, b| {
         a.start_ms
             .cmp(&b.start_ms)
             .then_with(|| a.end_ms.cmp(&b.end_ms))
@@ -304,7 +318,7 @@ pub fn sweep_grouped_runs<'a>(
             .then_with(|| side_key(a.side).cmp(&side_key(b.side)))
             .then_with(|| a.price_bucket.cmp(&b.price_bucket))
     });
-    output.transitions.sort_by(|a, b| {
+    output.transitions.sort_unstable_by(|a, b| {
         a.timestamp_ms
             .cmp(&b.timestamp_ms)
             .then_with(|| a.generation.cmp(&b.generation))
@@ -374,6 +388,59 @@ mod tests {
             open_run_end_ms: 1_000,
             price_low: dec("99"),
             price_high: dec("104"),
+        }
+    }
+
+    /// Culling by raw price before the bucket division drops only runs the
+    /// visual window could never show: the sweep equals one over the runs the
+    /// division itself keeps, edge-straddling ranges included.
+    #[test]
+    fn the_raw_price_cull_keeps_every_run_a_visible_range_sums() {
+        let mut runs = Vec::new();
+        for (index, price) in (90..120).enumerate() {
+            let index = i64::try_from(index).unwrap();
+            let side = if price < 105 {
+                BookSide::Bid
+            } else {
+                BookSide::Ask
+            };
+            for step in 0..4 {
+                let start_ms = step * 250 + index;
+                let end_ms = (step < 3).then_some(start_ms + 250);
+                runs.push(run(side, &format!("{price}.5"), "3", start_ms, end_ms));
+            }
+        }
+        for multiple in [1, 2, 3, 7] {
+            let grouping = EffectiveGrouping::resolve(
+                DisplayGrouping::Multiple(multiple),
+                dec("0.5"),
+                dec("5"),
+            );
+            for (low, high) in [
+                ("99", "104"),
+                ("98.7", "99.2"),
+                ("100.25", "113"),
+                ("85", "95"),
+            ] {
+                let window = GroupingWindow {
+                    price_low: dec(low),
+                    price_high: dec(high),
+                    ..window()
+                };
+                let visible: Vec<_> = runs
+                    .iter()
+                    .filter(|run| {
+                        let bucket = bucket_for_price(run.price_bucket, grouping);
+                        bucket + grouping.bucket_width > window.price_low
+                            && bucket < window.price_high
+                    })
+                    .collect();
+                assert_eq!(
+                    sweep_grouped_runs(&runs, [&coverage(0, None)], grouping, window),
+                    sweep_grouped_runs(visible, [&coverage(0, None)], grouping, window),
+                    "x{multiple} {low}..{high}"
+                );
+            }
         }
     }
 
