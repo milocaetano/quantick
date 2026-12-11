@@ -7,8 +7,8 @@ use std::fs;
 use std::process::Command;
 
 use quantick_guards::{
-    GUARDS, app_lines, direct_paint, extension_boundary as boundary, impl_spread, single_consumer,
-    struct_width, ui_free, window_reach,
+    GUARDS, app_lines, direct_paint, extension_boundary as boundary, impl_spread, panic_hygiene,
+    single_consumer, struct_width, ui_free, window_reach,
 };
 use scratch_dir::ScratchDir;
 
@@ -113,6 +113,8 @@ crates/ui-egui {ceiling}
 ",
     )
     .unwrap();
+    // The fixture source neither panics nor returns a string error.
+    fs::write(root.join(panic_hygiene::BASELINE_FILE), "!budget 0\n").unwrap();
     // No crate in the fixture reaches the impl-spread size, so no ceiling.
     fs::write(
         root.join(impl_spread::BASELINE_FILE),

@@ -23,6 +23,9 @@
 //! `tests/determinism_guard.rs` enforces that boundary by scanning the
 //! sources.
 
+// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
