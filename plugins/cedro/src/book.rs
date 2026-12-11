@@ -49,16 +49,10 @@ pub struct OrderBookState {
     /// Prices changed since the last output, with the total each had before.
     dirty_bids: BTreeMap<Decimal, Decimal>,
     dirty_asks: BTreeMap<Decimal, Decimal>,
-    /// Consecutive post-snapshot mutations that left the book crossed or locked.
-    crossed_streak: u32,
+    /// The snapshot ended crossed (an auction): it goes out whole once the
+    /// book uncrosses, instead of a delta.
+    snapshot_pending: bool,
 }
-
-/// Mutations a crossed or locked book may last before the local image is
-/// treated as drifted and rebuilt from a fresh snapshot. Cedro sends one line
-/// per order, so a trade can lock the book for a few lines (the new bid lands
-/// before the consumed ask leaves); a cross that outlives this many lines is
-/// no longer that.
-pub const CROSSED_RESYNC_AFTER: u32 = 256;
 
 impl OrderBookState {
     pub fn new() -> Self {
@@ -67,12 +61,6 @@ impl OrderBookState {
 
     pub fn is_snapshot_complete(&self) -> bool {
         self.snapshot_complete
-    }
-
-    /// True once the book has stayed crossed or locked for
-    /// [`CROSSED_RESYNC_AFTER`] mutations: the caller should resubscribe.
-    pub fn needs_resync(&self) -> bool {
-        self.crossed_streak >= CROSSED_RESYNC_AFTER
     }
 
     /// Apply an `A` message (insert at position, shifting existing entries at `>= pos` down).
@@ -100,9 +88,10 @@ impl OrderBookState {
         match kind {
             BookDeleteKind::Single { side, position } => self.remove(*side, *position),
             BookDeleteKind::BetterOrEqual { side, position } => {
-                let count = position.saturating_add(1).min(self.side_mut(*side).0.len());
-                for _ in 0..count {
-                    self.remove(*side, 0);
+                let (levels, totals, dirty) = self.side_mut(*side);
+                let count = position.saturating_add(1).min(levels.len());
+                for level in levels.drain(0..count) {
+                    adjust(totals, dirty, level.price, -level.qty.max(Decimal::ZERO));
                 }
             }
             BookDeleteKind::ClearAll => {
@@ -119,8 +108,16 @@ impl OrderBookState {
     }
 
     /// Apply the `E` message that ends the initial book snapshot.
-    pub fn apply_snapshot_end(&mut self) -> BookOutput {
+    ///
+    /// A crossed snapshot (B3 auctions cross the book for minutes) is held and
+    /// published whole by the first mutation that uncrosses it.
+    pub fn apply_snapshot_end(&mut self) -> Option<BookOutput> {
         self.snapshot_complete = true;
+        self.snapshot_pending = true;
+        self.maybe_emit_delta()
+    }
+
+    fn snapshot(&mut self) -> BookOutput {
         self.dirty_bids.clear();
         self.dirty_asks.clear();
         let bids = self.bid_totals.iter().rev().map(wire).collect();
@@ -156,10 +153,12 @@ impl OrderBookState {
         // A crossed or locked image is never published as live liquidity: the
         // changed prices stay dirty and go out with the next uncrossed diff.
         if is_crossed(&self.bid_totals, &self.ask_totals) {
-            self.crossed_streak = self.crossed_streak.saturating_add(1);
             return None;
         }
-        self.crossed_streak = 0;
+        if self.snapshot_pending {
+            self.snapshot_pending = false;
+            return Some(self.snapshot());
+        }
         let bids = drain_changes(&self.bid_totals, &mut self.dirty_bids);
         let asks = drain_changes(&self.ask_totals, &mut self.dirty_asks);
         if bids.is_empty() && asks.is_empty() {
@@ -208,7 +207,6 @@ fn wire((price, qty): (&Decimal, &Decimal)) -> PluginBookLevelWire {
     }
 }
 
-/// Dirty prices whose total really changed, ascending.
 fn is_crossed(bids: &BTreeMap<Decimal, Decimal>, asks: &BTreeMap<Decimal, Decimal>) -> bool {
     match (bids.last_key_value(), asks.first_key_value()) {
         (Some((best_bid, _)), Some((best_ask, _))) => best_bid >= best_ask,
@@ -216,6 +214,7 @@ fn is_crossed(bids: &BTreeMap<Decimal, Decimal>, asks: &BTreeMap<Decimal, Decima
     }
 }
 
+/// Dirty prices whose total really changed, ascending.
 fn drain_changes(
     totals: &BTreeMap<Decimal, Decimal>,
     dirty: &mut BTreeMap<Decimal, Decimal>,
@@ -277,10 +276,10 @@ mod tests {
         let snap = book.apply_snapshot_end();
         assert_eq!(
             snap,
-            BookOutput::Snapshot {
+            Some(BookOutput::Snapshot {
                 bids: vec![lvl(131845, 20), lvl(131840, 35)],
                 asks: vec![lvl(131850, 15), lvl(131855, 50)],
-            }
+            })
         );
 
         // Update best bid qty.
@@ -340,7 +339,6 @@ mod tests {
 
         // The new bid lands on the ask price before the consumed ask leaves.
         assert_eq!(book.apply_add(&entry(BookSide::Bid, 0, 166855, 3)), None);
-        assert!(!book.needs_resync());
 
         let out = book.apply_delete(&BookDeleteKind::Single {
             side: BookSide::Ask,
@@ -356,18 +354,26 @@ mod tests {
     }
 
     #[test]
-    fn a_lasting_cross_asks_for_a_resync() {
+    fn a_crossed_snapshot_is_held_until_the_book_uncrosses() {
         let mut book = OrderBookState::new();
-        book.apply_add(&entry(BookSide::Bid, 0, 100, 1));
-        book.apply_add(&entry(BookSide::Ask, 0, 101, 1));
-        book.apply_snapshot_end();
-
         book.apply_add(&entry(BookSide::Bid, 0, 102, 1));
-        assert!(!book.needs_resync());
-        for _ in 1..CROSSED_RESYNC_AFTER {
-            assert_eq!(book.apply_update(&entry(BookSide::Bid, 0, 102, 2)), None);
-        }
-        assert!(book.needs_resync());
+        book.apply_add(&entry(BookSide::Ask, 0, 101, 1));
+        assert_eq!(book.apply_snapshot_end(), None);
+        assert_eq!(
+            book.apply_add(&entry(BookSide::Ask, 0, 101, 2)),
+            None,
+            "still crossed"
+        );
+
+        // The auction uncrosses: both crossed asks leave at once (D type 2).
+        let out = book.apply_delete(&BookDeleteKind::BetterOrEqual {
+            side: BookSide::Ask,
+            position: 1,
+        });
+        assert!(
+            matches!(out, Some(BookOutput::Snapshot { .. })),
+            "expected the held snapshot, got {out:?}"
+        );
     }
 
     #[test]

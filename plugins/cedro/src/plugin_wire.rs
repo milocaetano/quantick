@@ -245,6 +245,10 @@ pub enum PluginToHostMsg {
         low: Option<Decimal>,
         #[serde(default)]
         last: Option<Decimal>,
+        /// The instrument's minimum price increment: the host sizes the book
+        /// heatmap's rows on it (WIN moves in 5-point ticks).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tick_size: Option<Decimal>,
     },
     SymbolsList {
         request_id: u64,
@@ -454,11 +458,6 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
                         let action = handle_cedro_message(msg, &mut state, &mut host_write).await?;
                         match action {
                             CedroLoopAction::Continue => {}
-                            CedroLoopAction::ResyncBook(symbol) => {
-                                if let Some(conn) = cedro_conn.as_mut() {
-                                    resync_book(&symbol, &mut state, conn).await;
-                                }
-                            }
                             CedroLoopAction::StopLockedOut => {
                                 state.locked_out = true;
                                 if let Some(conn) = cedro_conn.take() {
@@ -517,9 +516,6 @@ enum CedroLoopAction {
     Continue,
     StopLockedOut,
     Redirect(String),
-    /// The local image of this symbol's book stayed crossed: rebuild it from
-    /// a fresh `SAB` snapshot.
-    ResyncBook(String),
 }
 
 async fn flush_pending_candles_empty(
@@ -885,20 +881,6 @@ async fn handle_host_message(
     Ok(())
 }
 
-/// Drop the local image of `symbol`'s book and ask Cedro for a fresh one; the
-/// snapshot that answers replaces the host's book whole.
-async fn resync_book(symbol: &str, state: &mut BridgeState, conn: &mut CedroConnection) {
-    if !state.book_subs.contains(symbol) {
-        return;
-    }
-    warn!(symbol = %symbol, "Cedro book stayed crossed; resubscribing for a fresh snapshot");
-    state
-        .books
-        .insert(symbol.to_string(), OrderBookState::new());
-    let _ = conn.send_raw(&cmd_unsubscribe_book(symbol)).await;
-    let _ = conn.send_raw(&cmd_subscribe_book(symbol)).await;
-}
-
 async fn handle_cedro_message(
     msg: CedroMessage,
     state: &mut BridgeState,
@@ -1036,13 +1018,6 @@ async fn handle_cedro_message(
                 let seq = state.next_book_seq(&symbol);
                 emit_book_output(symbol.clone(), seq, output, host_write).await?;
             }
-            if state
-                .books
-                .get(&symbol)
-                .is_some_and(OrderBookState::needs_resync)
-            {
-                return Ok(CedroLoopAction::ResyncBook(symbol));
-            }
         }
 
         CedroMessage::BookUpdate(entry) => {
@@ -1055,13 +1030,6 @@ async fn handle_cedro_message(
             if let Some(output) = output {
                 let seq = state.next_book_seq(&symbol);
                 emit_book_output(symbol.clone(), seq, output, host_write).await?;
-            }
-            if state
-                .books
-                .get(&symbol)
-                .is_some_and(OrderBookState::needs_resync)
-            {
-                return Ok(CedroLoopAction::ResyncBook(symbol));
             }
         }
 
@@ -1079,13 +1047,6 @@ async fn handle_cedro_message(
                 let seq = state.next_book_seq(&symbol);
                 emit_book_output(symbol.clone(), seq, output, host_write).await?;
             }
-            if state
-                .books
-                .get(&symbol)
-                .is_some_and(OrderBookState::needs_resync)
-            {
-                return Ok(CedroLoopAction::ResyncBook(symbol));
-            }
         }
 
         CedroMessage::BookDelete { symbol, kind } => {
@@ -1098,13 +1059,6 @@ async fn handle_cedro_message(
                 let seq = state.next_book_seq(&symbol);
                 emit_book_output(symbol.clone(), seq, output, host_write).await?;
             }
-            if state
-                .books
-                .get(&symbol)
-                .is_some_and(OrderBookState::needs_resync)
-            {
-                return Ok(CedroLoopAction::ResyncBook(symbol));
-            }
         }
 
         CedroMessage::BookSnapshotEnd { symbol } => {
@@ -1113,8 +1067,10 @@ async fn handle_cedro_message(
                 .entry(symbol.clone())
                 .or_default()
                 .apply_snapshot_end();
-            let seq = state.next_book_seq(&symbol);
-            emit_book_output(symbol, seq, output, host_write).await?;
+            if let Some(output) = output {
+                let seq = state.next_book_seq(&symbol);
+                emit_book_output(symbol, seq, output, host_write).await?;
+            }
         }
 
         CedroMessage::Candle(raw) => {
@@ -1188,6 +1144,7 @@ async fn handle_cedro_message(
                     high: reference.high,
                     low: reference.low,
                     last: reference.last,
+                    tick_size: reference.tick_size,
                 },
             )
             .await?;
