@@ -54,6 +54,9 @@
 //! [`strategies::PlotSignal`], and [`script_orders::ScriptOrders`] for a
 //! script's `alertcondition`s trading as the chart's script instance does.
 
+// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 pub mod bars;
 pub mod diagnostics;
 pub mod fills;
