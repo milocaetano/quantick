@@ -80,7 +80,7 @@ impl PaneRecordRead for ChartPane {
     fn layer_read(&self) -> PaneLayerRead<'_, OrderflowView> {
         ChartPane::layer_read(self)
     }
-    fn price_inverted(&self) -> bool {
-        self.price_view.is_inverted()
+    fn price_view(&self) -> &quantick_chart::price_view::PriceView {
+        &self.price_view
     }
 }

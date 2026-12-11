@@ -500,12 +500,12 @@ fn a_full_recipe_round_trips_through_the_file_exactly() {
             ContextPaneRecipe {
                 indicators: vec![ema()],
                 layers: BTreeMap::from([("grid".to_owned(), true)]),
-                bars: None,
+                ..ContextPaneRecipe::default()
             },
             ContextPaneRecipe {
                 indicators: Vec::new(),
                 layers: BTreeMap::new(),
-                bars: None,
+                ..ContextPaneRecipe::default()
             },
         ],
         layers: BTreeMap::from([("grid".to_owned(), false)]),
@@ -573,7 +573,7 @@ fn each_listed_workspace_says_its_panes_interval_and_indicator_count() {
         ContextPaneRecipe {
             indicators: vec![ema()],
             layers: BTreeMap::new(),
-            bars: None,
+            ..ContextPaneRecipe::default()
         };
         2
     ];
