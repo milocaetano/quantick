@@ -3,8 +3,8 @@
 //! The first two tests are the guard: the committed document is what the
 //! generator emits, and the rows agree with the registry. The last two hold
 //! the proof column and the rendered columns to it. The guard's own fixtures
-//! — [`drift`] handed a table with one thing wrong — are its owner's, in
-//! `quantick_control_handlers::retry_matrix`, against a contract written there.
+//! — [`drift`] handed a table with one thing wrong — are in
+//! `retry_matrix/drift_tests.rs`.
 
 use super::{contract, retry_matrix_markdown};
 use crate::retry_matrix::{READBACKS, drift};
