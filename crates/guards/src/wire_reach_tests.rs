@@ -86,7 +86,11 @@ fn wire_names_only_the_crates_control_schema_could_link() {
     let prefix = "crates/control-wire/src/";
     let source = crate::size::measure(&root);
     let mut scanned = 0;
-    for (path, _) in source.counts.iter().filter(|(path, _)| path.starts_with(prefix)) {
+    for (path, _) in source
+        .counts
+        .iter()
+        .filter(|(path, _)| path.starts_with(prefix))
+    {
         scanned += 1;
         let contents = std::fs::read_to_string(root.join(path)).unwrap();
         for line in crate::size::production_source(&contents) {
