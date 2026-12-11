@@ -17,7 +17,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 20] = [
+const TESTED: [&str; 21] = [
     "size",
     "language",
     "encoding",
@@ -38,6 +38,7 @@ const TESTED: [&str; 20] = [
     "window-reach",
     "durable-write",
     "direct-paint",
+    "panic-hygiene",
 ];
 
 /// Run one named guard and fail with everything it found.
