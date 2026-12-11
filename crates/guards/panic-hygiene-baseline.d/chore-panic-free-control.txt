@@ -1,0 +1,20 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/control/src/canonical.rs -2
+crates/control/src/error.rs -1
+crates/control/src/fake.rs -32
+crates/control/src/registry.rs -5
+crates/control/src/schema.rs -1
+crates/control-host/src/admission.rs -2
+crates/control-host/src/authority.rs -21
+crates/control-host/src/dispatch.rs -1
+crates/control-host/src/evidence.rs -2
+crates/control-host/src/grant.rs -3
+crates/control-host/src/idempotency.rs -2
+crates/control-host/src/journal.rs -2
+crates/control-host/src/projection.rs -2
+crates/control-host/src/system.rs -2
+crates/control-host/src/wire.rs -1
+crates/mcp/src/capture_chart.rs -3
+crates/mcp/src/link.rs -2
+crates/mcp/src/tools.rs -1
+!budget -85
