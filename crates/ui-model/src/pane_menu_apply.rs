@@ -92,6 +92,30 @@ pub struct MenuWindow<'a, A> {
     pub now: Instant,
 }
 
+impl<'a, A> MenuWindow<'a, A> {
+    /// The window as a named call lends it: the market and layer hosts, the
+    /// tab's strategies, its paper and the presets. No tool rail answers, so
+    /// a placing tool never repeats.
+    pub fn named_call(
+        (market, layer_actions): (&'a mut MarketSettingsStore, &'a mut LayerActions),
+        strategies: &'a mut TabStrategies<DrawingId>,
+        paper: &'a mut TabPaper<A>,
+        presets: &'a dyn PresetHost,
+        now: Instant,
+    ) -> Self {
+        let repeat = false;
+        Self {
+            layer_actions,
+            market,
+            strategies,
+            paper,
+            presets,
+            repeat,
+            now,
+        }
+    }
+}
+
 /// What a choice asks of hosts only the app holds.
 #[derive(Debug, Default)]
 pub struct MenuOutcome {

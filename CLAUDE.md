@@ -21,7 +21,7 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 - **One engine, three consumers** — chart, backtest and bot share the aggregator. Never fork bar-building per consumer.
 - **Data honesty** — inferred or incomplete data is labelled, never silently patched: a depth reduction is an "unattributed L2 reduction", never a cancellation.
 - **Desktop and local today, a portable core always** — no web app, mobile or cloud ships yet; a real-broker venue stays off until enabled in config. The core assumes no shell: a mobile or web port is a new thin shell over the same core, never a rewrite.
-- **Operable without a hand** — no capability ships reachable by mouse alone: a named call, a readable result, a registry entry.
+- **Operable without a hand** — nothing ships mouse-only: a named call, a readable result, a registry entry; `MenuIntent` rows via `chart.pane_menu.invoke`; capabilities for what no row does.
 - **English is the repository's language** — identifiers, comments, doc comments, log/error/panic messages, UI strings, test names, assertion text, `.pine` scripts, config comments, everything under `docs/`, and branch names, commit messages and PR titles and bodies. Sessions with the trader happen in any language; the rule starts where something lands in the repo. Four exemptions, each where the foreign text *is* the data or the name: proper names of real people and products (`López de Prado`; B3's *mini índice* / *mini dólar*); localisation resources and language-detector word lists; a fixture reproducing text a real system emits; a marked, attributed quotation. The code, comment and test name around one stay English. Pre-existing lines are grandfathered — the finding is a line a diff *authors*. This bullet is the rule's single owner: `guards/src/language.rs` enforces the mechanical half.
 
 ## Keeping the trunk small
@@ -32,9 +32,9 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 
 ## Workflow
 
-- Engine code is test-first: fixture trades plus expected bars, then implement until green.
+- Engine code is test-first: fixture trades and expected bars first.
 - Task branches `feat/` `fix/` `docs/`; integration branches `feature/`. Conventional commits, imperative.
 - **One goal, one worktree** — cut from updated target under `../quantick-worktrees/`, never in the main checkout or a shared writer's tree: `git fetch origin && git worktree add -b <prefix>/<slug> ../quantick-worktrees/<prefix>-<slug> origin/main`, then `cargo build -p quantick-guards` in it. After the merge, from the main checkout: `git worktree remove ../quantick-worktrees/<prefix>-<slug> && git branch -d <prefix>/<slug>`.
 - **Process belongs to the skill that runs it** — verification, review and the PR flow live in `implement` (`feature` for integration branches); `CONTRIBUTING.md` holds the checks.
-- **Auto-merge lands PRs on `main`** once `ci-ok` is green; Copilot review comments but gates nothing. After handoff an agent enables it on its own PR; it merges by hand only under a `feature` grant, never bypasses protection or force-pushes.
+- **Auto-merge lands PRs on `main`** once `ci-ok` is green; Copilot gates nothing. After handoff an agent enables it on its own PR; it merges by hand only under a `feature` grant, never bypasses protection or force-pushes.
 - **Name the subagent model at the call** — retrieval `haiku`, checklist application `sonnet`, open judgement (bugs, docking, design) the default strong model.

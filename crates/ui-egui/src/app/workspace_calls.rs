@@ -5,6 +5,7 @@
 use std::time::Instant;
 
 use eframe::egui;
+use quantick_chart_interaction::pane::MenuIntent;
 use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_handlers::annotate::{
     AnnotateOwner, AnnotatedPane, PaneSide as AnnotatedSide, annotated_side, pane_side,
@@ -17,6 +18,7 @@ use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
+use quantick_ui_model::pane_menu_apply::{MenuWindow, apply_menu};
 use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
 
@@ -411,7 +413,7 @@ impl OrderflowSettingsOwner for WorkspaceCalls<'_> {
 }
 
 /// The chart look's calls: the settings window, the layer switches and the
-/// markets' price tags, on the tabs the workspace holds.
+/// panes' menu rows, on the tabs the workspace holds.
 impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCalls<'_> {
     fn drawing_autosave(
         &mut self,
@@ -444,15 +446,26 @@ impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCal
             self.layer_wiring().set_visible(index, side, layer, visible);
         }
     }
-    fn set_price_tag_progress(
+    fn invoke_pane_menu(
         &mut self,
         tab: u64,
         pane: u64,
-        on: bool,
-    ) -> Result<bool, ControlError> {
+        choice: MenuIntent,
+    ) -> Result<(), ControlError> {
         self.require_pane(tab, pane)?;
-        let changed = self.layer_wiring().set_bar_progress(tab, on);
-        changed.ok_or_else(|| ControlError::invalid_request("the tab closed while the call ran"))
+        let index = tab_index(&*self, Some(WireU64::new(tab)))?;
+        let (runtime, presets) = (&mut *self.runtime, &self.drawings.presets);
+        let tab = runtime.tabs.runtime_mut(index);
+        let mut panes = std::iter::once(&mut tab.flow_pane).chain(&mut tab.time_panes);
+        let Some(pane) = panes.find(|held| held.id == pane) else {
+            return Ok(());
+        };
+        let settings = runtime.workspace.files.canvas_settings();
+        let (strategies, paper) = (&mut tab.core.market.strategies, &mut *tab.paper);
+        let window = MenuWindow::named_call(settings, strategies, paper, presets, Instant::now());
+        apply_menu(pane.menu_write(), window, choice);
+        self.layer_wiring().apply_actions(Some(index));
+        Ok(())
     }
 }
 

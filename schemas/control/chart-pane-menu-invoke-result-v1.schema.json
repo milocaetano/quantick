@@ -1,0 +1,161 @@
+{
+  "$defs": {
+    "LockMarkPick": {
+      "description": "One choice the price axis's day-lock section makes; the paper account\nowns the display it changes.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The lock mark as a dashed line across the pane (`true`) or a tick.",
+          "properties": {
+            "lock_dashed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "lock_dashed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Show the break-even mark.",
+          "properties": {
+            "break_even": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "break_even"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The break-even mark as a dashed line across the pane (`true`) or a tick.",
+          "properties": {
+            "break_even_dashed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "break_even_dashed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MenuIntent": {
+      "description": "Menu commands name domain identities, never mutable collection positions.\n\nWire contract: the variants that are not `#[serde(skip)]` are the choices\n`chart.pane_menu.invoke` takes, snake_case and externally tagged\n(`{\"set_price_inverted\": true}`), so a new boolean or select row needs no\ncapability of its own: its variant joins the schema when it regenerates.\nA choice that names a drawing, a placement or a window to open stays off\nthe wire.",
+      "oneOf": [
+        {
+          "enum": [],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "set_price_inverted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "set_price_inverted"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Switch the forming bar's progress on the market's last-price tag.",
+          "properties": {
+            "set_bar_progress": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "set_bar_progress"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Persist drawings independently of workspace configuration.",
+          "properties": {
+            "set_drawing_autosave": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "set_drawing_autosave"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "set_ignore_flow_opening": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "set_ignore_flow_opening"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The tape's window as a human types it ([`LaneWindow::parse`]): `auto`\nor a duration such as `90s`; the setter clamps it.",
+          "properties": {
+            "set_lane_window": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "set_lane_window"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The price axis's day-lock section: how the trading lock's marks draw.",
+          "properties": {
+            "lock_mark": {
+              "$ref": "#/$defs/LockMarkPick"
+            }
+          },
+          "required": [
+            "lock_mark"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The call and its answer: the answer repeats the choice once it applied.",
+  "properties": {
+    "choice": {
+      "$ref": "#/$defs/MenuIntent",
+      "description": "The row's choice, the value a click on it would set."
+    },
+    "pane_id": {
+      "$ref": "#/$defs/WireU64",
+      "description": "A pane on that tab, as `chart.summary` lists it."
+    },
+    "tab_id": {
+      "$ref": "#/$defs/WireU64",
+      "description": "The tab, as `chart.summary` lists it."
+    }
+  },
+  "required": [
+    "tab_id",
+    "pane_id",
+    "choice"
+  ],
+  "title": "PaneMenuChoice",
+  "type": "object"
+}

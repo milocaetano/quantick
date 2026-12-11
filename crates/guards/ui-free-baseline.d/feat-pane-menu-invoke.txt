@@ -1,0 +1,6 @@
+# chart.pane_menu.invoke lends the addressed pane and the window's hosts
+# (tab fields, drawing presets: app-only state) to the headless
+# quantick_ui_model::pane_menu_apply::apply_menu, replacing the per-toggle
+# price-tag adapter; one generic door instead of one adapter per menu row.
+crates/ui-egui +13
+!budget +13

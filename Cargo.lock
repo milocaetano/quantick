@@ -3003,6 +3003,9 @@ version = "0.1.0"
 dependencies = [
  "quantick-layers",
  "quantick-orderflow",
+ "schemars",
+ "serde",
+ "serde_json",
  "smallvec",
 ]
 

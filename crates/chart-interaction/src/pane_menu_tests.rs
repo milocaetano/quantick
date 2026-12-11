@@ -669,3 +669,71 @@ fn save_drawing_checkbox_reads_the_preference_and_emits_an_explicit_choice() {
         );
     }
 }
+/// Every choice a check or select row offers, in every menu, travels the
+/// `chart.pane_menu.invoke` wire unchanged, so a new boolean or select row
+/// needs no capability, handler or schema file of its own. Layer rows keep
+/// `layers.visibility.set`.
+#[test]
+fn every_check_and_select_choice_round_trips_the_menu_wire() {
+    fn walk(entries: &[Entry], out: &mut Vec<MenuIntent>) {
+        for entry in entries {
+            match &entry.kind {
+                Kind::Check { choice, .. } => out.push(choice.clone()),
+                Kind::Select {
+                    choice: Some(choice),
+                    ..
+                } => out.push(choice.clone()),
+                Kind::Submenu(children)
+                | Kind::Indent { children, .. }
+                | Kind::Scroll { children, .. }
+                | Kind::Row { children, .. } => walk(children, out),
+                _ => {}
+            }
+        }
+    }
+    let mut model = Model::default();
+    let press = ContextPress {
+        price: 1.0,
+        on_tape: true,
+        drawing: None,
+        places: vec![],
+    };
+    let _ = update(&mut model, Intent::OpenMenu(press));
+    let mut facts = facts();
+    facts.flow_opening = Some(false);
+    facts.layers = vec![LayerFact {
+        layer: ChartLayer::Bubbles,
+        blocked: None,
+        visible: true,
+    }];
+    facts.tape = Some(TapeFact {
+        window: LaneWindow::Fixed { ms: 60_000 },
+        reference_ms: None,
+        window_setting: LaneWindow::Fixed { ms: 60_000 },
+    });
+    let lock = LockMarkFact {
+        lock_heading: "DAY LOCK".into(),
+        lock_dashed: false,
+        break_even: true,
+        break_even_heading: Some("BREAK-EVEN".into()),
+        break_even_dashed: true,
+    };
+    let mut entries = describe(&model, &facts);
+    entries.extend([bar_progress_entry(true), inverted_entry(false)]);
+    entries.extend(lock_mark_entries(&lock));
+    let mut choices = Vec::new();
+    walk(&entries, &mut choices);
+    choices.retain(|choice| !matches!(choice, MenuIntent::SetLayerVisible { .. }));
+    let mut kinds = Vec::new();
+    for kind in choices.iter().map(std::mem::discriminant) {
+        if !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+    assert_eq!(kinds.len(), 6, "every kind of row is offered: {choices:?}");
+    for choice in choices {
+        let wire = serde_json::to_value(&choice).expect("a menu choice is on the wire");
+        let back: MenuIntent = serde_json::from_value(wire.clone()).expect("and comes back");
+        assert_eq!(back, choice, "{wire}");
+    }
+}

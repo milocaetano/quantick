@@ -1,0 +1,76 @@
+//! `chart.pane_menu.invoke`: one named call for every check and select row of
+//! a chart pane's menus.
+//!
+//! The choice is the menu's own [`MenuIntent`], whose wire variants are the
+//! rows' choices, so a new boolean or select row docks with its variant and
+//! no capability, handler or schema file of its own. Behaviour with no menu
+//! row is the only reason for a capability of its own.
+
+use quantick_chart_interaction::pane::MenuIntent;
+use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::wire::chart::{MODULE_ID, SCOPE_ID};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
+
+pub const PANE_MENU_INVOKE_CAPABILITY_ID: &str = "chart.pane_menu.invoke";
+
+/// The call and its answer: the answer repeats the choice once it applied.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PaneMenuChoice {
+    /// The tab, as `chart.summary` lists it.
+    pub tab_id: WireU64,
+    /// A pane on that tab, as `chart.summary` lists it.
+    pub pane_id: WireU64,
+    /// The row's choice, the value a click on it would set.
+    pub choice: MenuIntent,
+}
+
+pub const PANE_MENU_INVOKE: Spec = Spec {
+    id: PANE_MENU_INVOKE_CAPABILITY_ID,
+    module: MODULE_ID,
+    title: "Choose a row of a chart pane's menu",
+    description: "Applies one check or select row of the addressed pane's canvas or axis menus through the same path a click takes: set_price_inverted, set_bar_progress (kept for the pane's market), set_drawing_autosave, set_ignore_flow_opening, set_lane_window (`auto` or a duration such as `90s`) and lock_mark. Each names the value to set, so repeating it is harmless. Read the row back where its owner reports it: chart.summary panes[].viewport.price_axis_inverted, panes[].price_tag_progress and panes[].viewport.tape.window_ms; orderflow.bubbles tabs[].panes[].opening_scale; trade.lock.mark.read. Unknown tab or pane, an unknown choice and malformed input are refused before anything changes. Layer rows use layers.visibility.set.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
+        "Stable tab and pane IDs name the pane before anything changes, and every choice names the value it sets, so a repeat changes nothing.",
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
+
+pub const READBACKS: &[Readback] = &[snapshot(
+    PANE_MENU_INVOKE_CAPABILITY_ID,
+    IdempotencyPolicy::Optional,
+    SCOPE_ID,
+    "panes[].viewport.price_axis_inverted",
+    "the addressed pane reports the inverted scale the choice set",
+    &[
+        EVERY_OPTIONAL_TEST,
+        "the_price_tag_progress_call_switches_the_market_and_reads_it_back",
+    ],
+)
+.replays(
+    1,
+    Expect::Moves,
+    r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "choice": {"set_price_inverted": true}}"#,
+)];
+
+/// The documents this module publishes, as `(file name, schema)`.
+#[must_use]
+pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
+    use quantick_control::schema::generated_schema as schema;
+    vec![
+        (
+            "chart-pane-menu-invoke-input-v1.schema.json",
+            schema::<PaneMenuChoice>(),
+        ),
+        (
+            "chart-pane-menu-invoke-result-v1.schema.json",
+            schema::<PaneMenuChoice>(),
+        ),
+    ]
+}
