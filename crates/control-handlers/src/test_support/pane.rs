@@ -113,9 +113,6 @@ impl AxisPane for FakePane {
     fn fit_prices(&mut self) {
         self.framed.push(None);
     }
-    fn switch_flip_on_drag(&mut self, on: bool) -> bool {
-        std::mem::replace(&mut self.flip_on_drag, on) != on
-    }
     fn reset_time_strip(&mut self, tape: bool) -> bool {
         if tape && self.tape.is_none() {
             return false;

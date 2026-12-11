@@ -45,6 +45,8 @@ pub(crate) struct FakeWindow {
     /// The tabs whose market has the price tag's progress switched off; each
     /// fake tab shows one market.
     pub progress_off: Vec<u64>,
+    /// Every pane menu choice invoked, with its pane.
+    pub menu_choices: Vec<(u64, quantick_chart_interaction::pane::MenuIntent)>,
 }
 
 impl FakeWindow {
@@ -65,6 +67,7 @@ impl FakeWindow {
             record_by_default: None,
             indicators: FakeIndicators::default(),
             progress_off: Vec::new(),
+            menu_choices: Vec::new(),
         }
     }
 

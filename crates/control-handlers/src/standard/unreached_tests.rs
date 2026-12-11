@@ -379,9 +379,6 @@ impl crate::axis_pane::AxisPane for Unreached {
     fn fit_prices(&mut self) {
         match *self {}
     }
-    fn switch_flip_on_drag(&mut self, _: bool) -> bool {
-        match *self {}
-    }
     fn reset_time_strip(&mut self, _: bool) -> bool {
         match *self {}
     }

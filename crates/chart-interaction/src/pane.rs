@@ -33,8 +33,18 @@ pub enum ObjectAction {
 }
 
 /// Menu commands name domain identities, never mutable collection positions.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// Wire contract: the variants that are not `#[serde(skip)]` are the choices
+/// `chart.pane_menu.invoke` takes, snake_case and externally tagged
+/// (`{"set_price_inverted": true}`), so a new boolean or select row needs no
+/// capability of its own: its variant joins the schema when it regenerates.
+/// A choice that names a drawing, a placement or a window to open stays off
+/// the wire.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum MenuIntent {
+    /// Has its own capability, `layers.visibility.set`, by registered layer id.
+    #[serde(skip)]
     SetLayerVisible {
         layer: ChartLayer,
         visible: bool,
@@ -44,48 +54,95 @@ pub enum MenuIntent {
     SetFlipOnDrag(bool),
     /// Switch the forming bar's progress on the market's last-price tag.
     SetBarProgress(bool),
-    /// Persist drawings independently of workspace configuration.
+    /// Persist drawings independently of workspace configuration. Has its own
+    /// capability, `chart.drawings.autosave.set`, which writes before it answers.
+    #[serde(skip)]
     SetDrawingAutosave(bool),
     SetIgnoreFlowOpening(bool),
+    #[serde(skip)]
     OpenFootprintSettings,
     /// The trading lock's Discipline window, from the price axis's day-lock
     /// section.
+    #[serde(skip)]
     OpenDiscipline,
     /// Open the flow pane's settings panel on the section that configures
     /// `layer`, the door its header glyph uses.
+    #[serde(skip)]
     OpenLayerSettings(ChartLayer),
-    SetLaneWindow(LaneWindow),
+    /// The tape's window as a human types it ([`LaneWindow::parse`]): `auto`
+    /// or a duration such as `90s`; the setter clamps it.
+    SetLaneWindow(
+        #[serde(with = "lane_window_wire")]
+        #[schemars(with = "String")]
+        LaneWindow,
+    ),
+    #[serde(skip)]
     Place {
+        // Skipped again so the derive borrows nothing for `'static`.
+        #[serde(skip)]
         tool: &'static str,
         point: ChartPoint,
     },
+    #[serde(skip)]
     ToggleIndicatorHidden(u64),
+    #[serde(skip)]
     SelectDrawing(DrawingId),
+    #[serde(skip)]
     RenameDrawing {
         id: DrawingId,
         name: String,
     },
+    #[serde(skip)]
     SetDrawingLocked {
         id: DrawingId,
         locked: bool,
     },
+    #[serde(skip)]
     SetDrawingHidden {
         id: DrawingId,
         hidden: bool,
     },
+    #[serde(skip)]
     DeleteDrawing(DrawingId),
+    #[serde(skip)]
     StrategyAdd(DrawingId),
+    #[serde(skip)]
     StrategyDisarm(DrawingId),
+    #[serde(skip)]
     StrategyRearm(DrawingId),
+    #[serde(skip)]
     StrategyRemove(DrawingId),
+    #[serde(skip)]
     ObjectsAsk(ObjectAction),
     /// The price axis's day-lock section: how the trading lock's marks draw.
     LockMark(LockMarkPick),
 }
 
+/// [`MenuIntent::SetLaneWindow`] on the wire, through the parser the tape's
+/// typed window uses, so a typo is refused rather than guessed.
+mod lane_window_wire {
+    use quantick_orderflow::LaneWindow;
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(window: &LaneWindow, out: S) -> Result<S::Ok, S::Error> {
+        match window {
+            LaneWindow::Auto { .. } => out.serialize_str("auto"),
+            LaneWindow::Fixed { ms } => out.collect_str(&format_args!("{ms}ms")),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<LaneWindow, D::Error> {
+        let text = String::deserialize(input)?;
+        LaneWindow::parse(&text).ok_or_else(|| D::Error::custom("expected `auto` or a duration"))
+    }
+}
+
 /// One choice the price axis's day-lock section makes; the paper account
 /// owns the display it changes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum LockMarkPick {
     /// The lock mark as a dashed line across the pane (`true`) or a tick.
     LockDashed(bool),
