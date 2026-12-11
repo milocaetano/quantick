@@ -21,6 +21,35 @@ fn placed(tool_id: &str) -> (Drawings<DrawingTool>, DrawingId) {
     (drawings, id)
 }
 
+/// A region is active across its drawn span; past the right anchor only an
+/// extended rectangle stays active, so a strategy riding it holds rather
+/// than fires there (`quantick_strategy::armed` owns the hold).
+#[test]
+fn only_an_extended_region_stays_active_past_its_drawn_end() {
+    for (extend_right, slot, active) in [
+        (false, 1, true),
+        (false, 3, false),
+        (true, 3, true),
+        (true, 300, true),
+    ] {
+        let mut drawings = Drawings::default();
+        let rectangle = tool(RECTANGLE_TOOL_ID);
+        drawings.place(rectangle, ChartPoint::at(0.0, 100.0));
+        drawings.place(rectangle, ChartPoint::at(2.0, 110.0));
+        let id = drawings.items()[0].id;
+        let payload = drawings.items_mut()[0].payload.as_any_mut();
+        let payload = payload
+            .downcast_mut::<RectanglePayload>()
+            .expect("rectangle");
+        payload.extend_right = extend_right;
+        assert_eq!(
+            region_at(&drawings, id, slot),
+            Some((100.0, 110.0, active)),
+            "extend_right {extend_right}, slot {slot}"
+        );
+    }
+}
+
 #[test]
 fn a_price_rectangle_that_covers_the_next_bar_arms() {
     let (drawings, id) = placed(RECTANGLE_TOOL_ID);
