@@ -6,7 +6,11 @@ use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
 
+use rust_decimal::prelude::ToPrimitive as _;
+
+use super::heat_scale::HeatScale;
 use super::model::{BEFORE_CAPTURE, GapPrimitive, HISTORY_EVICTED, HeatmapCell, PriceWindow};
+use crate::config::theme::PRESENCE_INTENSITY;
 use crate::config::{HeatmapConfig, IntensityMode};
 use crate::grouping::EffectiveGrouping;
 use crate::history::{LiquidityHistory, RestingSide};
@@ -92,15 +96,46 @@ pub(super) fn percentile_99(values: impl Iterator<Item = Decimal>) -> Decimal {
     *positive.select_nth_unstable(rank.saturating_sub(1)).1
 }
 
-/// Colour `drafts` against `reference`, keeping the strongest walls when
+/// What a projection colours its bands against: the book's [`HeatScale`],
+/// read per base price level (`multiple` base levels to a band), or the
+/// pre-existing `reference` while no book has been measured.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct HeatKey {
+    pub(super) reference: Decimal,
+    pub(super) scale: Option<HeatScale>,
+    pub(super) multiple: u32,
+}
+
+impl HeatKey {
+    /// The ramp position of a band holding `quantity`: average size per base
+    /// level against the scale's full end, never below the presence band
+    /// while anything rests there.
+    fn intensity(&self, quantity: Decimal, gamma: f32) -> f32 {
+        if quantity <= Decimal::ZERO {
+            return 0.0;
+        }
+        let curve = match self.scale {
+            Some(scale) => {
+                let per_level = quantity.to_f64().unwrap_or(0.0) / f64::from(self.multiple.max(1));
+                let ratio = (per_level / scale.full()).max(0.0);
+                let logarithmic = (1.0 + 9.0 * ratio).log10().clamp(0.0, 1.0);
+                logarithmic.powf(f64::from(gamma)) as f32
+            }
+            None => super::normalized_log_intensity(quantity, self.reference, gamma),
+        };
+        curve.max(PRESENCE_INTENSITY)
+    }
+}
+
+/// Colour `drafts` against `key`, keeping the strongest walls when
 /// there are more than the cap allows. Returns the bands and how many the
 /// cap dropped. Hidden heat drops nothing: the trader chose to hide it.
 pub(super) fn finish_cells(
     drafts: Vec<DraftCell>,
-    reference: Decimal,
+    key: HeatKey,
     config: &HeatmapConfig,
 ) -> (Vec<HeatmapCell>, usize) {
-    finish_with_priority(drafts, reference, config, false)
+    finish_with_priority(drafts, key, config, false)
 }
 
 /// [`finish_cells`] for the live lane: an averaged lane, where only the
@@ -109,7 +144,7 @@ pub(super) fn finish_cells(
 /// the current rows compete with the lane's runs like any band.
 pub(super) fn finish_with_priority(
     mut drafts: Vec<DraftCell>,
-    reference: Decimal,
+    key: HeatKey,
     config: &HeatmapConfig,
     current_first: bool,
 ) -> (Vec<HeatmapCell>, usize) {
@@ -147,8 +182,7 @@ pub(super) fn finish_with_priority(
     let cells = drafts
         .into_iter()
         .map(|draft| {
-            let intensity =
-                super::normalized_log_intensity(draft.quantity, reference, config.gamma);
+            let intensity = key.intensity(draft.quantity, config.gamma);
             HeatmapCell {
                 generation: draft.generation,
                 side: draft.side,

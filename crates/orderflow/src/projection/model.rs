@@ -148,7 +148,10 @@ pub struct HeatmapCell {
     /// Normalized top and bottom positions.
     pub y0: f64,
     pub y1: f64,
-    /// Gamma-adjusted colour-ramp position.
+    /// Gamma-adjusted colour-ramp position of the average resting size per
+    /// base price level in this band (`quantity` over the grouping multiple)
+    /// on the book's [`HeatScale`](super::HeatScale); at least the presence
+    /// band whenever `quantity` is positive.
     pub intensity: f32,
     /// Final alpha after applying configured opacity.
     pub alpha: f32,
@@ -487,6 +490,9 @@ pub struct SettledProjection {
     pub gaps: Arc<Vec<GapPrimitive>>,
     pub effective_grouping: EffectiveGrouping,
     pub liquidity_reference: Decimal,
+    /// The scale the bands are coloured on ([`HeatScale::measure`]); the live
+    /// half colours on it too. `None` when no book was measured.
+    pub heat_scale: Option<super::HeatScale>,
     pub aggression_reference: Decimal,
     pub summary_reference: Decimal,
     pub dropped_cells: usize,
@@ -551,6 +557,7 @@ impl SettledProjection {
             gaps: Arc::new(Vec::new()),
             effective_grouping,
             liquidity_reference: Decimal::ZERO,
+            heat_scale: None,
             aggression_reference: Decimal::ZERO,
             summary_reference: Decimal::ZERO,
             dropped_cells: 0,

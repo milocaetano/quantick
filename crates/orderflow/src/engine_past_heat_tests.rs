@@ -268,7 +268,7 @@ fn past_bands_follow_the_tape_clock() {
     );
 }
 
-/// The past is coloured against its own book and held: the live book
+/// The past is coloured on the book scale when read, and held: the live book
 /// growing a wall far bigger than anything in the held window neither dims
 /// the past bands nor makes the engine read them again.
 #[test]
@@ -300,9 +300,17 @@ fn a_held_past_keeps_its_own_scale_and_reads_its_book_once() {
     let heat = after.heat.placed(end_ms, after.window_ms, slots);
     let bid = side(&heat, RestingSide::Bid);
     assert!(!bid.is_empty());
-    assert!(
-        bid.iter().all(|cell| (cell.intensity - 1.0).abs() < 1e-6),
-        "the held wall still reads full against its own book"
+    // Colour reads the book scale measured when the window was read, not
+    // the held window's own strongest wall: it is kept, never dimmed by the
+    // wall that grew since.
+    let held = before.heat.placed(end_ms, before.window_ms, slots);
+    assert_eq!(
+        bid.iter().map(|cell| cell.intensity).collect::<Vec<_>>(),
+        side(&held, RestingSide::Bid)
+            .iter()
+            .map(|cell| cell.intensity)
+            .collect::<Vec<_>>(),
+        "the held wall keeps the colour it was read with"
     );
 
     // Its own inputs moving does read it again.

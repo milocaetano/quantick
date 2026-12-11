@@ -23,6 +23,15 @@ fn cached_rows_match_exact_clipping_on_each_price_grid() {
     }
 }
 
+/// The pre-existing reference path: a reference of one, no measured book.
+fn one() -> HeatKey {
+    HeatKey {
+        reference: Decimal::ONE,
+        scale: None,
+        multiple: 1,
+    }
+}
+
 fn drafts(count: usize) -> Vec<DraftCell> {
     (0..count)
         .map(|index| {
@@ -70,9 +79,9 @@ fn selection_keeps_the_stable_full_sort_prefix_and_drop_count() {
                 });
                 expected.truncate(cap);
             }
-            let actual = finish_cells(drafts(count), Decimal::ONE, &config);
+            let actual = finish_cells(drafts(count), one(), &config);
             config.max_visible_cells = usize::MAX;
-            let (expected, _) = finish_cells(expected, Decimal::ONE, &config);
+            let (expected, _) = finish_cells(expected, one(), &config);
             assert_eq!(actual, (expected, count.saturating_sub(cap)));
         }
     }
@@ -85,10 +94,7 @@ fn hidden_heat_does_not_report_a_cap_drop() {
         show_liquidity: false,
         ..HeatmapConfig::default()
     };
-    assert_eq!(
-        finish_cells(drafts(97), Decimal::ONE, &config),
-        (Vec::new(), 0)
-    );
+    assert_eq!(finish_cells(drafts(97), one(), &config), (Vec::new(), 0));
 }
 
 #[test]
