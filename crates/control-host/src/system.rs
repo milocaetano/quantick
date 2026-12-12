@@ -15,6 +15,7 @@ use quantick_control::{
 use schemars::JsonSchema;
 
 use crate::projection::{CaptureContext, ProjectionRegistry, ProjectionRegistryError};
+use quantick_control::id::static_id;
 use serde::{Deserialize, Serialize};
 
 pub const SCOPE_ID: &str = "system.info";
@@ -86,7 +87,7 @@ pub fn snapshot(build: BuildIdentity) -> SystemSnapshot {
 pub fn register<H: ?Sized + 'static, B: BuiltBy>(
     registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), ProjectionRegistryError> {
-    let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
+    let module_id = static_id(ModuleId::new(MODULE_ID));
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -96,7 +97,7 @@ pub fn register<H: ?Sized + 'static, B: BuiltBy>(
         revision::<H, B>,
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(SCOPE_ID).expect("static scope ID is valid"),
+        static_id(SnapshotScopeId::new(SCOPE_ID)),
         module_id,
         SCHEMA_VERSION,
         "System information",

@@ -10,7 +10,7 @@ use crate::{
     id::{
         CapabilityId, ConfirmationClassId, ConnectionId, CostClassId, EffectId, IdValidationError,
         IdempotencyKey, InstanceId, ModuleId, PermissionId, PreconditionId, PrincipalId, ProfileId,
-        RequestId, RiskFlagId,
+        RequestId, RiskFlagId, static_id,
     },
     limits::{
         CONTROL_IDEMPOTENCY_MAX_ENTRIES, CONTROL_IDEMPOTENCY_RECORD_MAX_BYTES,
@@ -49,9 +49,9 @@ pub fn reference_registry_with(
     extra_modules: &[&dyn ControlModule],
 ) -> Result<ControlRegistry, RegistryError> {
     let mut registry = ControlRegistry::new();
-    let observer = ProfileId::new("observer").expect("static ID is valid");
-    let developer = ProfileId::new("developer").expect("static ID is valid");
-    let observe = PermissionId::new("observe").expect("static ID is valid");
+    let observer = static_id(ProfileId::new("observer"));
+    let developer = static_id(ProfileId::new("developer"));
+    let observe = static_id(PermissionId::new("observe"));
 
     registry.register_permission(PermissionDescriptor {
         id: observe.clone(),
@@ -84,10 +84,10 @@ pub fn reference_registry_with(
     registry.finalize_authority()?;
 
     registry.register_effect(EffectPolicy {
-        id: EffectId::new("observe").expect("static ID is valid"),
+        id: static_id(EffectId::new("observe")),
         permission_floor: observe,
         profile_ceilings: BTreeSet::from([observer, developer]),
-        confirmation_class: ConfirmationClassId::new("none").expect("static ID is valid"),
+        confirmation_class: static_id(ConfirmationClassId::new("none")),
         risk_reducing_confirmation_class: None,
         mcp_hint_floor: McpHintFloor {
             read_only: true,
@@ -118,32 +118,30 @@ pub struct FakeCounterModule;
 impl ControlModule for FakeCounterModule {
     fn register_permissions(&self, registry: &mut ControlRegistry) -> Result<(), RegistryError> {
         registry.register_permission(PermissionDescriptor {
-            id: PermissionId::new("fake.write").expect("static ID is valid"),
+            id: static_id(PermissionId::new("fake.write")),
             label: "Change fake state".to_owned(),
             description: "Replace the in-memory reference counter.".to_owned(),
             sensitive: false,
             default_grant: DefaultGrant::Prompt,
-            profile_ceilings: BTreeSet::from([
-                ProfileId::new("developer").expect("static ID is valid")
-            ]),
+            profile_ceilings: BTreeSet::from([static_id(ProfileId::new("developer"))]),
         })
     }
 
     fn register(&self, registry: &mut ControlRegistry) -> Result<(), RegistryError> {
-        let module = ModuleId::new("fake").expect("static ID is valid");
-        let fake_write = PermissionId::new("fake.write").expect("static ID is valid");
-        let developer = ProfileId::new("developer").expect("static ID is valid");
-        let state_loss = RiskFlagId::new("state_loss").expect("static ID is valid");
+        let module = static_id(ModuleId::new("fake"));
+        let fake_write = static_id(PermissionId::new("fake.write"));
+        let developer = static_id(ProfileId::new("developer"));
+        let state_loss = static_id(RiskFlagId::new("state_loss"));
         registry.register_module(ModuleDescriptor {
             id: module.clone(),
             title: "Reference counter".to_owned(),
             description: "Deterministic state used to prove the control contract.".to_owned(),
         })?;
         registry.register_effect(EffectPolicy {
-            id: EffectId::new("fake.mutate").expect("static ID is valid"),
+            id: static_id(EffectId::new("fake.mutate")),
             permission_floor: fake_write.clone(),
             profile_ceilings: BTreeSet::from([developer]),
-            confirmation_class: ConfirmationClassId::new("session").expect("static ID is valid"),
+            confirmation_class: static_id(ConfirmationClassId::new("session")),
             risk_reducing_confirmation_class: None,
             mcp_hint_floor: McpHintFloor {
                 read_only: false,
@@ -162,7 +160,7 @@ impl ControlModule for FakeCounterModule {
         })?;
 
         registry.register_capability(CapabilityDescriptor {
-            id: CapabilityId::new(COUNTER_READ).expect("static ID is valid"),
+            id: static_id(CapabilityId::new(COUNTER_READ)),
             version: 1,
             title: "Read reference counter".to_owned(),
             description: "Return one coherent value and revision.".to_owned(),
@@ -180,7 +178,7 @@ impl ControlModule for FakeCounterModule {
                 input: json!({}),
                 output: json!({"value": 0, "revision": "0"}),
             }],
-            effect: EffectId::new("observe").expect("static ID is valid"),
+            effect: static_id(EffectId::new("observe")),
             risk_flags: BTreeSet::new(),
             read_only: true,
             idempotency: IdempotencyPolicy::Forbidden,
@@ -191,14 +189,12 @@ impl ControlModule for FakeCounterModule {
             reversible: false,
             destructive: false,
             risk_reducing: false,
-            required_permissions: BTreeSet::from([
-                PermissionId::new("observe").expect("static ID is valid")
-            ]),
+            required_permissions: BTreeSet::from([static_id(PermissionId::new("observe"))]),
             preconditions: Vec::new(),
-            confirmation_class: ConfirmationClassId::new("none").expect("static ID is valid"),
+            confirmation_class: static_id(ConfirmationClassId::new("none")),
             availability: Availability::available(),
             expected_cost: ExpectedCost {
-                class: CostClassId::new("immediate").expect("static ID is valid"),
+                class: static_id(CostClassId::new("immediate")),
                 max_items: Some(1),
                 max_response_bytes: Some(FAKE_MAX_RESULT_BYTES),
             },
@@ -206,7 +202,7 @@ impl ControlModule for FakeCounterModule {
         })?;
 
         registry.register_capability(CapabilityDescriptor {
-            id: CapabilityId::new(COUNTER_SET).expect("static ID is valid"),
+            id: static_id(CapabilityId::new(COUNTER_SET)),
             version: 1,
             title: "Set reference counter".to_owned(),
             description: "Replace the counter after an optimistic revision check.".to_owned(),
@@ -228,7 +224,7 @@ impl ControlModule for FakeCounterModule {
                 input: json!({"value": 5}),
                 output: json!({"previous": 0, "current": 5, "actor_kind": "agent"}),
             }],
-            effect: EffectId::new("fake.mutate").expect("static ID is valid"),
+            effect: static_id(EffectId::new("fake.mutate")),
             risk_flags: BTreeSet::from([state_loss]),
             read_only: false,
             idempotency: IdempotencyPolicy::Required,
@@ -241,13 +237,13 @@ impl ControlModule for FakeCounterModule {
             risk_reducing: false,
             required_permissions: BTreeSet::from([fake_write]),
             preconditions: vec![PreconditionDescriptor {
-                id: PreconditionId::new("fake.revision_matches").expect("static ID is valid"),
+                id: static_id(PreconditionId::new("fake.revision_matches")),
                 description: "The expected fake-module revision is current.".to_owned(),
             }],
-            confirmation_class: ConfirmationClassId::new("session").expect("static ID is valid"),
+            confirmation_class: static_id(ConfirmationClassId::new("session")),
             availability: Availability::available(),
             expected_cost: ExpectedCost {
-                class: CostClassId::new("immediate").expect("static ID is valid"),
+                class: static_id(CostClassId::new("immediate")),
                 max_items: Some(1),
                 max_response_bytes: Some(FAKE_MAX_RESULT_BYTES),
             },
@@ -260,14 +256,14 @@ pub struct FakeEchoModule;
 
 impl ControlModule for FakeEchoModule {
     fn register(&self, registry: &mut ControlRegistry) -> Result<(), RegistryError> {
-        let module = ModuleId::new("extension").expect("static ID is valid");
+        let module = static_id(ModuleId::new("extension"));
         registry.register_module(ModuleDescriptor {
             id: module.clone(),
             title: "Second fake module".to_owned(),
             description: "Proves a second module can dock through the public port.".to_owned(),
         })?;
         registry.register_capability(CapabilityDescriptor {
-            id: CapabilityId::new(ECHO).expect("static ID is valid"),
+            id: static_id(CapabilityId::new(ECHO)),
             version: 1,
             title: "Echo text".to_owned(),
             description: "Return the bounded text supplied by the caller.".to_owned(),
@@ -291,7 +287,7 @@ impl ControlModule for FakeEchoModule {
                 input: json!({"text": "hello"}),
                 output: json!({"echo": "hello"}),
             }],
-            effect: EffectId::new("observe").expect("static ID is valid"),
+            effect: static_id(EffectId::new("observe")),
             risk_flags: BTreeSet::new(),
             read_only: true,
             idempotency: IdempotencyPolicy::Forbidden,
@@ -302,14 +298,12 @@ impl ControlModule for FakeEchoModule {
             reversible: false,
             destructive: false,
             risk_reducing: false,
-            required_permissions: BTreeSet::from([
-                PermissionId::new("observe").expect("static ID is valid")
-            ]),
+            required_permissions: BTreeSet::from([static_id(PermissionId::new("observe"))]),
             preconditions: Vec::new(),
-            confirmation_class: ConfirmationClassId::new("none").expect("static ID is valid"),
+            confirmation_class: static_id(ConfirmationClassId::new("none")),
             availability: Availability::available(),
             expected_cost: ExpectedCost {
-                class: CostClassId::new("immediate").expect("static ID is valid"),
+                class: static_id(CostClassId::new("immediate")),
                 max_items: Some(1),
                 max_response_bytes: Some(FAKE_MAX_RESULT_BYTES),
             },
@@ -379,8 +373,10 @@ impl<T: EnvelopeTransport> FakeClient<T> {
     }
 
     pub fn invoke(&mut self, invocation: FakeInvocation) -> ResponseEnvelope {
-        let request_id = RequestId::new(format!("fake-request-{}", self.next_request))
-            .expect("generated request ID is valid");
+        let request_id = static_id(RequestId::new(format!(
+            "fake-request-{}",
+            self.next_request
+        )));
         self.next_request += 1;
         self.transport.exchange(RequestEnvelope {
             protocol_version: PROTOCOL_VERSION,
@@ -784,7 +780,7 @@ impl FakeHost {
         if expected != Some(self.fake_revision) {
             let mut error = ControlError::revision_conflict(self.module_revisions());
             error.context.violated_precondition =
-                Some(PreconditionId::new("fake.revision_matches").expect("static ID is valid"));
+                Some(static_id(PreconditionId::new("fake.revision_matches")));
             return Err(error);
         }
         let value = request.envelope.payload["value"]
@@ -816,7 +812,7 @@ impl FakeHost {
 
     fn module_revisions(&self) -> Vec<ModuleRevision> {
         vec![ModuleRevision {
-            module_id: ModuleId::new("fake").expect("static ID is valid"),
+            module_id: static_id(ModuleId::new("fake")),
             revision: WireU64::new(self.fake_revision),
         }]
     }

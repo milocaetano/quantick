@@ -65,7 +65,32 @@
         },
         {
           "additionalProperties": false,
-          "description": "Let the price gutter's drag flip the chart, or make it a plain zoom.",
+          "description": "Set the pane switch `id` (a registered per-pane on/off setting, such\nas `flip_on_drag`); an id no switch registers changes nothing.",
+          "properties": {
+            "set_pane_switch": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "on": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "on"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "set_pane_switch"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The `flip_on_drag` switch under the choice it was published as; the\nwire keeps accepting it, the menu offers [`Self::SetPaneSwitch`].",
           "properties": {
             "set_flip_on_drag": {
               "type": "boolean"

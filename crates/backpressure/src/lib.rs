@@ -1,3 +1,7 @@
+#![cfg_attr(
+    not(any(test, feature = "test-support")),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 //! Backpressure between an owner and the worker it feeds: bounded command
 //! admission, parking and folding when the channel is full, and the
 //! owner-local progress diagnostics that show it holding.

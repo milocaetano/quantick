@@ -20,6 +20,7 @@
 //! table feeds, so the order of the checks is written once and cannot drift
 //! between hosts.
 
+use quantick_control::id::static_id;
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_control::{
@@ -38,11 +39,7 @@ pub type CompiledCapabilitySchemas = BTreeMap<CapabilityId, BTreeMap<u32, Compil
 /// host surface answers with the same shape, so a client never has to guess
 /// which one refused it.
 pub fn known_error(code: &str, message: impl AsRef<str>, retryable: bool) -> ControlError {
-    ControlError::new(
-        ErrorCode::new(code).expect("static error code is valid"),
-        message.as_ref(),
-        retryable,
-    )
+    ControlError::new(static_id(ErrorCode::new(code)), message.as_ref(), retryable)
 }
 
 /// Register one capability, its handler and its compiled schemas together, so
@@ -142,8 +139,7 @@ pub fn admit_capability<'a>(
             crate::authority::retired_capability(envelope.capability_id.as_str()).unwrap_or_else(
                 || {
                     ControlError::new(
-                        ErrorCode::new(codes::CAPABILITY_UNKNOWN)
-                            .expect("static error code is valid"),
+                        static_id(ErrorCode::new(codes::CAPABILITY_UNKNOWN)),
                         "capability ID or version is not registered",
                         false,
                     )

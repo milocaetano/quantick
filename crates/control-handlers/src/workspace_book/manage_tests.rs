@@ -466,10 +466,10 @@ fn new_commits_the_visible_custom_colour_and_every_panes_choices_together() {
         WorkspaceCommand::SubmitDialog,
     );
     let recipe = host.book.recipe("Workspace 9").unwrap();
-    assert_eq!(recipe.context_panes.len(), 3);
+    assert_eq!(recipe.context_panes().len(), 3);
     assert!(
         recipe
-            .context_panes
+            .context_panes()
             .iter()
             .all(|pane| pane.bars.as_deref() == Some("time:60000"))
     );

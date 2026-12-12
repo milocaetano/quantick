@@ -110,8 +110,8 @@ mod tests {
         );
         book.settle_tab(1, &opened);
         let mut edited = opened.clone();
-        edited.flow_bars = Some("time:300000".to_owned());
-        edited.layers.insert("candles".to_owned(), false);
+        edited.panes[0].bars = Some("time:300000".to_owned());
+        edited.panes[0].layers.insert("candles".to_owned(), false);
         book.observe(1, &edited).unwrap();
         assert!(book.tab_state(1).unwrap().modified);
         assert!(book.unsaved_edits(1).is_some());

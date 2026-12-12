@@ -1,0 +1,35 @@
+# A recipe as saves wrote it before `panes`: the flow pane's settings at the
+# top, the context panes under `context_panes`.
+layout = "time+time+flow"
+split_fraction = 0.5
+footprint_style = "bid_ask"
+flow_bars = "tick:2000"
+flow_flip_on_drag = true
+
+[[flow_indicators]]
+hidden = false
+
+[flow_indicators.kind.native]
+id = "native.ema"
+
+[[flow_indicators.inputs]]
+type = "int"
+value = 21
+
+[[context_panes]]
+bars = "time:300000"
+
+[[context_panes.indicators]]
+hidden = true
+
+[context_panes.indicators.kind.script]
+name = "zigzag.pine"
+
+[context_panes.layers]
+volume = false
+
+[[context_panes]]
+flip_on_drag = false
+
+[layers]
+footprint = true

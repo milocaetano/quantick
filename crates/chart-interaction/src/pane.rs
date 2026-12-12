@@ -50,7 +50,14 @@ pub enum MenuIntent {
         visible: bool,
     },
     SetPriceInverted(bool),
-    /// Let the price gutter's drag flip the chart, or make it a plain zoom.
+    /// Set the pane switch `id` (a registered per-pane on/off setting, such
+    /// as `flip_on_drag`); an id no switch registers changes nothing.
+    SetPaneSwitch {
+        id: String,
+        on: bool,
+    },
+    /// The `flip_on_drag` switch under the choice it was published as; the
+    /// wire keeps accepting it, the menu offers [`Self::SetPaneSwitch`].
     SetFlipOnDrag(bool),
     /// Switch the forming bar's progress on the market's last-price tag.
     SetBarProgress(bool),

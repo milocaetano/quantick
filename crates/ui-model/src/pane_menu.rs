@@ -10,13 +10,13 @@
 
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_series::PaneSeriesRead;
+use quantick_chart::pane_switch::{self, PANE_SWITCHES};
 use quantick_chart::price_view::PriceView;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{DrawingFact, Model};
 use quantick_chart_interaction::pane_menu::{
     ChipFact, DrawingMenuFact, Entry, Facts, IndicatorFact, Kind, ObjectFact, PlaceFact,
-    StrategyFact, TapeFact, Trace, bar_progress_entry, flip_on_drag_entry, inverted_entry,
-    layer_entry,
+    StrategyFact, TapeFact, Trace, bar_progress_entry, inverted_entry, layer_entry,
 };
 use quantick_drawings::alert_geometry::{region_can_fire, region_pause};
 use quantick_drawings::gesture::{BandLabel, label_for};
@@ -170,8 +170,9 @@ pub fn drawing_fact(drawing: &Drawing<DrawingTool>) -> DrawingFact {
 }
 
 /// The price axis menu, top to bottom: the forming bar's progress on the
-/// price tag, the flip and whether the drag may flip, the day lock's section
-/// while one stands, then the switch of the pointer's price mark below a rule.
+/// price tag, the flip, the pane switches (whether the drag may flip), the
+/// day lock's section while one stands, then the switch of the pointer's
+/// price mark below a rule.
 pub fn price_axis_entries<F: FlowLayers>(
     layers: &PaneLayerRead<'_, F>,
     capabilities: FeedCapabilities,
@@ -183,8 +184,8 @@ pub fn price_axis_entries<F: FlowLayers>(
     let mut entries = vec![
         bar_progress_entry(bar_progress),
         inverted_entry(price_view.is_inverted()),
-        flip_on_drag_entry(price_view.flips_on_drag()),
     ];
+    entries.extend(pane_switch::entries(price_view, PANE_SWITCHES));
     entries.extend(lock_mark);
     entries.push(Entry {
         label: String::new(),

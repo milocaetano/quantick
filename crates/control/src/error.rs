@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    id::{ErrorCode, PreconditionId},
+    id::{ErrorCode, PreconditionId, static_id},
     wire::ModuleRevision,
 };
 
@@ -93,11 +93,7 @@ impl ControlError {
     }
 
     pub(crate) fn known(code: &'static str, message: impl Into<String>, retryable: bool) -> Self {
-        Self::new(
-            ErrorCode::new(code).expect("library error codes are valid registry IDs"),
-            message,
-            retryable,
-        )
+        Self::new(static_id(ErrorCode::new(code)), message, retryable)
     }
 
     pub fn invalid_request(message: impl Into<String>) -> Self {

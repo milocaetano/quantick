@@ -887,14 +887,11 @@ impl LiquidityHistory {
         let active = std::mem::take(&mut self.active);
         for (_, mut run) in active {
             run.end_ms = Some(timestamp_ms);
-            self.archive_run(run);
+            self.archive_run(run, timestamp_ms);
         }
     }
 
-    fn archive_run(&mut self, run: LiquidityRun) {
-        let end_ms = run
-            .end_ms
-            .expect("only finalized liquidity runs are archived");
+    fn archive_run(&mut self, run: LiquidityRun, end_ms: i64) {
         debug_assert!(
             self.archived
                 .back()
@@ -937,10 +934,12 @@ impl LiquidityHistory {
                 .get(&key)
                 .is_none_or(|quantity| quantity_diverged(self.active[&key].quantity, *quantity));
             if changed {
-                let mut run = self.active.remove(&key).expect("key came from active");
+                let Some(mut run) = self.active.remove(&key) else {
+                    continue;
+                };
                 run.end_ms = Some(timestamp_ms);
                 run.left_view = !next.contains_key(&key) && view.is_past(key);
-                self.archive_run(run);
+                self.archive_run(run, timestamp_ms);
             }
         }
 

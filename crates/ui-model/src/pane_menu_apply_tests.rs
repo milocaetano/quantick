@@ -413,18 +413,26 @@ fn price_inverted_intent_flips_the_price_view() {
     assert!(!pane.price_view.is_inverted());
 }
 
+/// A switch choice lands on the pane's view by id, the published flip
+/// choice as its alias; an id no switch registers is missed and moves nothing.
 #[test]
-fn flip_on_drag_intent_switches_the_drag_and_keeps_the_orientation() {
+fn pane_switch_intents_land_by_id_and_an_unknown_id_is_missed() {
     let mut pane = Pane::on("time:5m", None);
     let mut window = Window::new();
-    apply(&mut pane, &mut window, [MenuIntent::SetFlipOnDrag(false)]);
-    assert!(!pane.price_view.flips_on_drag());
+    let switch = |id: &str, on| MenuIntent::SetPaneSwitch { id: id.into(), on };
+    let off = apply(&mut pane, &mut window, [switch("flip_on_drag", false)]);
+    assert!(!off.missed && !pane.price_view.flips_on_drag());
     assert!(
         !pane.price_view.is_inverted(),
         "switching the drag flips nothing"
     );
     apply(&mut pane, &mut window, [MenuIntent::SetFlipOnDrag(true)]);
-    assert!(pane.price_view.flips_on_drag());
+    assert!(pane.price_view.flips_on_drag(), "the alias");
+    let unknown = apply(&mut pane, &mut window, [switch("no_such_switch", false)]);
+    assert!(
+        unknown.missed && pane.price_view.flips_on_drag(),
+        "a named call refuses it"
+    );
 }
 
 #[test]

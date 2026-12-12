@@ -2,6 +2,7 @@
 //! reads, the bar rules it puts and what a new tab inherits.
 
 use super::*;
+use quantick_chart::pane_switch::FLIP_ON_DRAG;
 use quantick_drawings::{DrawingTool, Drawings};
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::LayerState;
@@ -194,10 +195,11 @@ fn the_shown_recipe_is_the_saved_row_with_each_panes_layers() {
     let layouts = LayoutBook::default();
     let recipe = shown_recipe(&tab, &style, &window, &layouts);
     let layers = |pane: &Pane| recipe_layers(pane.layer_read().states(&style));
-    let context = tab.context.iter().map(layers).collect();
+    let context: Vec<_> = tab.context.iter().map(layers).collect();
+    let all = [vec![layers(&tab.flow)], context].concat();
     let footprint = Some(window.style.id().to_owned());
     let saved = saved_tab_of(&tab);
-    let expected = capture_recipe(&saved, &layouts, (layers(&tab.flow), context), footprint);
+    let expected = capture_recipe(&saved, &layouts, &all, footprint);
     assert_eq!(recipe, expected, "every pane on its default drag flip");
 }
 
@@ -209,7 +211,8 @@ fn the_shown_recipe_keeps_each_panes_drag_flip() {
     tab.context[0].price_view.set_flip_on_drag(false);
     let (style, window) = (ChartStyle::default(), FootprintConfig::default());
     let recipe = shown_recipe(&tab, &style, &window, &LayoutBook::default());
-    let flips: Vec<bool> = (0..3).map(|index| recipe.flip_on_drag(index)).collect();
+    let flip = |index| recipe.switch(index, FLIP_ON_DRAG.id, (FLIP_ON_DRAG.default)(index));
+    let flips: Vec<bool> = (0..3).map(flip).collect();
     assert_eq!(flips, [true, false, true]);
 }
 
@@ -244,13 +247,19 @@ fn the_recipe_signal_moves_with_what_the_recipe_reads() {
 #[test]
 fn a_recipe_puts_only_the_rules_that_parse_and_differ() {
     let current = saved_tab_of(&tab());
-    let unparsed = quantick_workspace::workspace_recipe::ContextPaneRecipe {
+    let unparsed = quantick_workspace::workspace_recipe::PaneRecipe {
         bars: Some("no-such-rule".to_owned()),
         ..Default::default()
     };
     let recipe = WorkspaceRecipe {
-        flow_bars: Some("volume:100".to_owned()),
-        context_panes: vec![Default::default(), unparsed],
+        panes: vec![
+            quantick_workspace::workspace_recipe::PaneRecipe {
+                bars: Some("volume:100".to_owned()),
+                ..Default::default()
+            },
+            Default::default(),
+            unparsed,
+        ],
         ..Default::default()
     };
     let mut put = Vec::new();

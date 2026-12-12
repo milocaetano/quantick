@@ -935,10 +935,8 @@ fn the_new_call_makes_an_empty_recipe_and_a_repeat_is_refused() {
         json!({ "tab_id": "1", "workspace": "Blank", "dropped_edits": false })
     );
     assert!(
-        host.book
-            .recipe("Blank")
-            .unwrap()
-            .flow_indicators
+        host.book.recipe("Blank").unwrap().panes[0]
+            .indicators
             .is_empty()
     );
     assert_eq!(host.writes, 1);
@@ -978,10 +976,10 @@ fn new_validates_the_initial_canvas_before_writing_or_redrawing() {
         on_book::<WorkspaceNewInput, _, _>(&mut host, &mut access, &actor, &options).unwrap();
     assert_eq!(made["workspace"], "Workspace 2");
     let recipe = host.book.recipe("Workspace 2").unwrap();
-    assert_eq!(recipe.context_panes.len(), 8);
+    assert_eq!(recipe.context_panes().len(), 8);
     assert!(
         recipe
-            .context_panes
+            .context_panes()
             .iter()
             .all(|pane| pane.bars.as_deref() == Some("time:120000"))
     );
@@ -1502,7 +1500,7 @@ fn a_failed_explicit_timeframe_capture_retries_without_saving_other_legacy_tabs(
     for (tab, name) in [(1, "Fast"), (2, "Slow")] {
         host.book.save_as(tab, name).unwrap();
         let mut live = host.book.tab_copy(tab).unwrap().clone();
-        live.flow_bars = Some("time:60000".to_owned());
+        live.panes[0].bars = Some("time:60000".to_owned());
         host.book.settle_tab(tab, &live);
     }
     assert!(host.book.autosave_winners(&[1, 2], 2).is_empty());
@@ -1519,10 +1517,10 @@ fn a_failed_explicit_timeframe_capture_retries_without_saving_other_legacy_tabs(
     assert!(host.book.failed_writes().is_empty());
     assert!(!host.book.tab_state(1).unwrap().modified);
     assert_eq!(
-        host.book.recipe("Fast").unwrap().flow_bars.as_deref(),
+        host.book.recipe("Fast").unwrap().panes[0].bars.as_deref(),
         Some("time:60000")
     );
-    assert_eq!(host.book.recipe("Slow").unwrap().flow_bars, None);
+    assert_eq!(host.book.recipe("Slow").unwrap().panes[0].bars, None);
 }
 
 /// Turning autosave on where one save fails: the setting stays on, the save

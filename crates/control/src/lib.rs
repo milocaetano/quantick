@@ -1,3 +1,7 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 //! Transport-neutral contracts for observing and controlling Quantick.
 //!
 //! This crate deliberately has no dependency on the application or trading

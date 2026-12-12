@@ -6,22 +6,24 @@
 //! write; this module answers the saved row ([`saved_tab_of`]), the recipe a
 //! tab shows ([`shown_recipe`]), the cheap signal that moves with it
 //! ([`recipe_signal`]), the bar rules a recipe puts on the panes
-//! ([`put_bar_rules`]), the "Open a market" listing ([`market_snapshot`]) and
-//! the plan a new tab opens on ([`TabInheritance`]).
+//! ([`put_bar_rules`]) and the rest it puts on each pane through the pane's
+//! own write door ([`put_pane_recipe`]), the "Open a market" listing
+//! ([`market_snapshot`]) and the plan a new tab opens on ([`TabInheritance`]).
 
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use quantick_chart::pane_switch::{self, PANE_SWITCHES};
 use quantick_chart::price_view::PriceView;
 use quantick_chart::state::BarConfiguration;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_engine::civil::TzOffset;
-use quantick_layers::{ChartLayer, recipe_layers};
+use quantick_layers::{ChartLayer, apply_states, recipe_layers, recipe_states};
 use quantick_session::HistorySettings;
 use quantick_session::series::PaneSeries;
 use quantick_stores::config::AppConfig;
-use quantick_stores::footprint_config::FootprintConfig;
+use quantick_stores::footprint_config::{FootprintConfig, FootprintStyle};
 use quantick_stores::symbols_file::AddedSymbols;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::arrangement::{Arrangement, TabRuntime};
@@ -38,6 +40,7 @@ use quantick_workspace::workspace_book::{WorkspaceBook, capture_recipe};
 use quantick_workspace::workspace_recipe::WorkspaceRecipe;
 
 use crate::pane_layers::{FlowLayers, PaneLayerRead};
+use crate::pane_menu_apply::PaneMenuWrite;
 
 /// One chart pane, as the record reads it.
 pub trait PaneRecordRead {
@@ -221,7 +224,7 @@ impl<T: TabRecordRead> ArrangementRead<'_, T> {
 }
 
 /// What `tab` shows as a recipe, before its canvas is laid on: the saved row,
-/// each pane's layer switches and drag flip, and the flow pane's footprint
+/// each pane's layer switches and pane switches, and the flow pane's footprint
 /// style.
 pub fn shown_recipe<T: TabRecordRead>(
     tab: &T,
@@ -229,9 +232,9 @@ pub fn shown_recipe<T: TabRecordRead>(
     window: &FootprintConfig,
     layouts: &LayoutBook,
 ) -> WorkspaceRecipe {
-    let pane_layers = |pane: &T::Pane| recipe_layers(pane.layer_read().states(style));
-    let context = tab.context_panes().iter().map(pane_layers).collect();
-    let layers = (pane_layers(tab.flow_pane()), context);
+    let layers: Vec<_> = (panes(tab))
+        .map(|pane| recipe_layers(pane.layer_read().states(style)))
+        .collect();
     let footprint = tab
         .flow_pane()
         .layer_read()
@@ -242,11 +245,11 @@ pub fn shown_recipe<T: TabRecordRead>(
     let mut recipe = capture_recipe(
         &saved,
         layouts,
-        layers,
+        &layers,
         Some(footprint.style.id().to_owned()),
     );
     for (index, pane) in panes(tab).enumerate() {
-        recipe.set_flip_on_drag(index, pane.price_view().flips_on_drag());
+        pane_switch::capture(&mut recipe, index, pane.price_view(), PANE_SWITCHES);
     }
     recipe
 }
@@ -276,8 +279,8 @@ pub fn recipe_signal<T: TabRecordRead>(
             read.style.revision().hash(&mut hash);
             let spec = pane.series().state.spec();
             let footprint = read.footprint.config.resolve(window).style;
-            let flips = pane.price_view().flips_on_drag();
-            (pane.layout_id(), read.mask(style), flips).hash(&mut hash);
+            pane_switch::hash_into(pane.price_view(), PANE_SWITCHES, &mut hash);
+            (pane.layout_id(), read.mask(style)).hash(&mut hash);
             (footprint.id(), spec.id(), spec.parameter(), spec.choice()).hash(&mut hash);
         }
     }
@@ -300,6 +303,31 @@ pub fn put_bar_rules(
             tracing::warn!(target: "quantick::workspace", address, rule, %error, "WORKSPACE_BAR_RULE_REFUSED: the pane keeps its own rule");
         }
     }
+}
+
+/// Put the rest of `recipe`'s keeping for the pane at `index` on it: its
+/// layer switches over `registered` (the footprint's own setup dropped first
+/// when the recipe resets presentation), the footprint style the recipe
+/// names over the window's `window` setup, and its pane switches.
+pub fn put_pane_recipe<F: FlowLayers>(
+    pane: PaneMenuWrite<'_, F>,
+    recipe: &WorkspaceRecipe,
+    index: usize,
+    registered: &[ChartLayer],
+    window: &FootprintConfig,
+) {
+    let (mut layer, reset) = (pane.layer, recipe.reset_presentation);
+    if reset {
+        layer.presentation.footprint.config.set_own(None);
+    }
+    apply_states(
+        &mut layer,
+        &recipe_states(registered, recipe.for_pane(index).1, reset),
+    );
+    if let Some(style) = (recipe.footprint_style.as_deref()).and_then(FootprintStyle::from_id) {
+        layer.presentation.footprint.config.pin_style(style, window);
+    }
+    pane_switch::apply(recipe, index, pane.price_view, PANE_SWITCHES);
 }
 
 /// The symbols of `tabs` that are still open, in the order asked.

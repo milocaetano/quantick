@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use quantick_control::error::{ControlError, codes};
-use quantick_control::id::{ErrorCode, IdempotencyKey, InstanceId};
+use quantick_control::id::{ErrorCode, IdempotencyKey, InstanceId, static_id};
 use quantick_control::limits::CONTROL_IDEMPOTENCY_KEY_MAX_BYTES;
 use quantick_control::wire::ResponseOutcome;
 use serde_json::{Map, Value, json};
@@ -853,7 +853,7 @@ fn lookup(
     let Some(capability) = row else {
         // The gateway's own refusal for an unregistered ID or version.
         let mut error = ControlError::new(
-            ErrorCode::new(codes::CAPABILITY_UNKNOWN).expect("static error code is valid"),
+            static_id(ErrorCode::new(codes::CAPABILITY_UNKNOWN)),
             "capability ID or version is not registered",
             false,
         );
@@ -988,6 +988,10 @@ fn internal(error: serde_json::Error) -> RpcError {
     )
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "the documents are committed and a test parses every one"
+)]
 fn parse_schema(document: &str) -> Value {
     serde_json::from_str(document).expect("committed contract documents are valid JSON")
 }

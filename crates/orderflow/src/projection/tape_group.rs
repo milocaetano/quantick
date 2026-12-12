@@ -44,9 +44,18 @@ struct Placement {
     radius: Option<(Decimal, f32)>,
 }
 
+/// The value of an `Option` a [`Group`] holds by construction.
+#[allow(
+    clippy::expect_used,
+    reason = "a Group is only built by `Group::of` from a non-empty source map and by `Group::merge` from at least one member, so its first and last fact, its combined mark and a merge's first member exist, and a merge plan names each slot once"
+)]
+fn populated<T>(found: Option<T>) -> T {
+    found.expect("a group projection invariant holds: every group has a fact and merges once")
+}
+
 impl Group {
     pub(super) fn of(sources: BTreeMap<NativeKey, AggressionPrimitive>) -> Self {
-        let mark = combine_tape_facts(sources.values()).expect("a group has native facts");
+        let mark = populated(combine_tape_facts(sources.values()));
         let price_quantity = sources
             .values()
             .map(|mark| mark.price * mark.quantity)
@@ -158,19 +167,11 @@ impl Group {
     }
 
     fn first_key(&self) -> NativeKey {
-        *self
-            .sources
-            .keys()
-            .next()
-            .expect("a group has native facts")
+        populated(self.sources.keys().next().copied())
     }
 
     fn last_key(&self) -> NativeKey {
-        *self
-            .sources
-            .keys()
-            .next_back()
-            .expect("a group has native facts")
+        populated(self.sources.keys().next_back().copied())
     }
 
     /// [`Group::of`] over every member's facts: members in key order continue
@@ -179,11 +180,11 @@ impl Group {
         members.sort_by_key(Self::first_key);
         if in_key_order(&members) {
             let mut members = members.into_iter();
-            let first = members.next().expect("a merge has members");
+            let first = populated(members.next());
             return first.followed_by(members);
         }
         let mut members = members.into_iter();
-        let mut sources = members.next().expect("a merge has members").sources;
+        let mut sources = populated(members.next()).sources;
         for member in members {
             sources.extend(member.sources);
         }
@@ -195,7 +196,7 @@ impl Group {
         let mut members = members.to_vec();
         members.sort_by_key(|group| group.first_key());
         if in_key_order(&members) {
-            let (first, later) = members.split_first().expect("a merge has members");
+            let (first, later) = populated(members.split_first());
             let mut moment = TapeMoment::resumed(first.mark.clone(), first.price_quantity);
             for fact in later.iter().flat_map(|group| group.sources.values()) {
                 moment.absorb_fact(fact);
@@ -212,8 +213,7 @@ impl Group {
             .iter()
             .map(|(_, mark)| mark.price * mark.quantity)
             .sum();
-        let mark =
-            combine_tape_facts(facts.into_iter().map(|(_, fact)| fact)).expect("a merge has facts");
+        let mark = populated(combine_tape_facts(facts.into_iter().map(|(_, fact)| fact)));
         (mark, price_quantity)
     }
 
@@ -392,32 +392,28 @@ fn merge_plan(
     let low_time = groups
         .iter()
         .map(|group| group.mark.first_timestamp_ms)
-        .min()
-        .unwrap()
+        .min()?
         .saturating_sub(1);
-    let high_time = preview_now
-        .unwrap_or_else(|| {
-            groups
-                .iter()
-                .map(|group| group.mark.last_timestamp_ms)
-                .max()
-                .unwrap()
-                .saturating_add(1)
-        })
-        .max(low_time.saturating_add(1));
+    let latest = match preview_now {
+        Some(now) => now,
+        None => groups
+            .iter()
+            .map(|group| group.mark.last_timestamp_ms)
+            .max()?
+            .saturating_add(1),
+    };
+    let high_time = latest.max(low_time.saturating_add(1));
     let low_price = groups
         .iter()
         .map(|group| group.mark.price)
-        .min()
-        .unwrap()
+        .min()?
         .min(view.prices.low);
     let high_price = groups
         .iter()
         .map(|group| group.mark.price)
-        .max()
-        .unwrap()
+        .max()?
         .max(view.prices.high);
-    let prices = PriceWindow::new(low_price, high_price).expect("the view price span is positive");
+    let prices = PriceWindow::new(low_price, high_price)?;
     let time_span = Decimal::from(high_time) - Decimal::from(low_time);
     let geometry = TapeDotGeometry {
         left_x: 0.0,
@@ -533,7 +529,7 @@ pub(super) fn merge_groups(
             Some(group)
         })
         .collect();
-    let mut take = |index: usize| slots[index].take().expect("a group merges once");
+    let mut take = |index: usize| populated(slots[index].take());
     plan.into_iter()
         .map(|members| match members {
             Members::One(only) => take(only),

@@ -8,6 +8,7 @@
 //! Nothing here reaches application state: both the insert and the read run
 //! on the response workers, which is why the store is shared rather than owned.
 
+use quantick_control::id::static_id;
 use std::{
     collections::{BTreeSet, VecDeque},
     sync::{Arc, Mutex},
@@ -337,8 +338,7 @@ impl EvidenceStore {
             return Err(error);
         }
 
-        let scope_id = SnapshotScopeId::new(EVIDENCE_RESOURCE_SCOPE_ID)
-            .expect("static resource scope ID is valid");
+        let scope_id = static_id(SnapshotScopeId::new(EVIDENCE_RESOURCE_SCOPE_ID));
         let query = json!({ "evidence_id": evidence_id.as_str() });
         let context = PageContext {
             instance_id,
@@ -436,7 +436,7 @@ impl StoreState {
 ///
 /// Capture adapters use this for related binary artifacts, such as screenshots.
 pub fn raw_sha256(bytes: &[u8]) -> Sha256Digest {
-    Sha256Digest::new(raw_digest(bytes)).expect("a raw digest is always well formed")
+    static_id(Sha256Digest::new(raw_digest(bytes)))
 }
 
 fn wire_usize(value: usize) -> WireU64 {

@@ -88,6 +88,7 @@
 //!
 //! [`IdempotencyPolicy::Optional`]: quantick_control::registry::IdempotencyPolicy::Optional
 
+use quantick_control::id::static_id;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, MutexGuard},
@@ -275,8 +276,7 @@ impl IdempotencyStore {
                 Vec::new(),
                 ResponseOutcome::Failure {
                     error: ControlError::new(
-                        ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)
-                            .expect("static error code is valid"),
+                        static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)),
                         "this instance cannot account for idempotency keys",
                         false,
                     ),
@@ -390,7 +390,7 @@ impl IdempotencyStore {
         now_unix_ms: i64,
     ) {
         let mut error = ControlError::new(
-            ErrorCode::new(codes::TIMEOUT).expect("static error code is valid"),
+            static_id(ErrorCode::new(codes::TIMEOUT)),
             "the outcome of this call under this idempotency key is unknown",
             false,
         );
