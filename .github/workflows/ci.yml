@@ -214,11 +214,13 @@ jobs:
         # their committed files with what the generator emits today. The app's
         # own generated files (capability inventory, retry matrix, hook
         # registry) are compared byte for byte by its tests in the full jobs;
-        # the guard tests above see their drift first. The matrix test lives in
-        # `control-wire`, the wire shapes the handlers re-export as `wire`.
+        # the guard tests above see their drift first. The wire shapes' own
+        # tests run in `control-wire`; the matrix test runs where the matrix is
+        # joined, the handlers' `ui_behaviour_matrix`.
         run: |
           cargo test -p quantick-control -p quantick-operability
           cargo test -p quantick-control-wire --lib
+          cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::
       - name: Workflow policy
         # Who runs when, evaluated from this file's own expressions.
         run: python3 tools/ci/test_workflow_policy.py

@@ -142,6 +142,7 @@ class WorkflowPolicy(unittest.TestCase):
                      "cargo test -p quantick-guards",
                      "cargo test -p quantick-control -p quantick-operability\n",
                      "cargo test -p quantick-control-wire --lib",
+                     "cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::",
                      "sh .claude/hooks/guardrails_test.sh",
                      "python3 tools/ci/test_workflow_policy.py",
                      "python3 tools/ci/test_prose_only.py"):
