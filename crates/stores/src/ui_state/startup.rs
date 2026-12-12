@@ -38,6 +38,10 @@ pub fn plan_opening(
         config.default_symbol = symbol.to_owned();
     }
     let feed = config.default_feed.clone();
+    #[allow(
+        clippy::expect_used,
+        reason = "config validation guarantees default_feed names a configured feed"
+    )]
     let provider = config
         .provider_of(&feed)
         .expect("default_feed validated to exist");
@@ -77,6 +81,10 @@ fn reconcile_startup(mut workspace: Workspace, config: &AppConfig, explicit: boo
         .position(|tab| tab.feed == config.default_feed && tab.symbol == config.default_symbol);
     let tab = selected.map_or_else(
         || {
+            #[allow(
+                clippy::expect_used,
+                reason = "config validation guarantees default_feed names a configured feed"
+            )]
             let feed = config
                 .feed(&config.default_feed)
                 .expect("validated startup feed");
