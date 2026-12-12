@@ -204,7 +204,7 @@ fn switch<O: SourceOwners>(
     owners.reset_panes();
     owners.parts().core.commit_switch(config);
     // Time survives a symbol switch and price does not: a BTC level must not
-    // paint at full strength over an index chart (§D7b).
+    // paint at full strength over an index chart.
     owners.mark_drawings_market_changed();
     owners.await_opening_fill();
     // The position cannot follow the tab onto another market. The journal

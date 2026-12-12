@@ -1,8 +1,8 @@
 # Control plane architecture contract
 
 The rules the Quantick control plane must satisfy, and the decisions behind
-them. The development plan describes the intended outcome; the files here
-fix the details that outcome has to honour.
+them. The registry says what exists; the files here fix the details it has
+to honour.
 
 ## Documents
 
@@ -73,9 +73,7 @@ disagrees with the contract is a bug in the code. A breaking change is a
 reviewed contract change with a capability version bump and a schema snapshot
 diff, in that order — never a code change the documents catch up with later.
 
-**Scope** belongs to the [development
-plan](../mcp-control-plane-development-plan.md), which states intent, not
-delivery. For delivery, ask the registry.
+**Scope and delivery** belong to the registry: ask it what exists.
 
 ## Change policy
 

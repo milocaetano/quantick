@@ -75,7 +75,7 @@ pub struct FeedTabSnapshot {
     ///
     /// `#[serde(default)]` keeps it out of the schema's `required` list, which
     /// is what makes adding it here a *compatible* change to a v1 payload: the
-    /// control-plane contract (§5.6 of the development plan) counts a new
+    /// control-plane contract counts a new
     /// required field as breaking, and a v1 payload recorded by an earlier
     /// build must keep deserializing. Absent reads as "no run", which is what
     /// a build with no reach campaigns was in fact reporting.

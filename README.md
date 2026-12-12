@@ -230,7 +230,7 @@ Grant the **annotator** profile and the agent can also annotate the chart, notif
 <summary><b>What keeps it safe</b>: local only, a permission ladder you set, <code>trader</code> denied by default</summary>
 
 - **Local only.** An authenticated loopback socket, discovered through a private per-user descriptor. Nothing listens on the network.
-- **You choose the ceiling.** A ladder of profiles, each containing the one below: `observer` reads, `analyst` adds private reads, `annotator` also answers on the chart, `cockpit` also rearranges the canvas. The top profile, `trader`, covers order placement; it is denied by default and the MCP adapter never asks for it.
+- **You choose the ceiling.** A ladder of profiles, each containing the one below: `observer` reads, `analyst` adds private reads, `annotator` also answers on the chart, `cockpit` also rearranges the canvas. The top profile, `trader`, covers order placement; nothing grants it today, and the MCP adapter never asks for it.
 - **Refused at the gate.** A capability you did not grant fails with `control.permission_denied`, whichever tool asked for it.
 - **Attributed.** Anything an agent draws is marked as the agent's, and it can never remove something you drew by hand.
 - **Written down.** The [capability catalog](schemas/control/observer-capability-catalog-v1.json) and wire schemas are generated from the Rust contracts and checked by a snapshot test. The trust boundary has a [threat model](docs/control-plane/observer-threat-model.md).
@@ -243,7 +243,7 @@ Full reference: [`crates/mcp/README.md`](crates/mcp/README.md) and [`docs/contro
 
 Most of this repository is written by AI agents (Claude Code and Codex) working for one human maintainer, who decides what gets built and uses every build. Every change is reviewed and tested before it lands, and GitHub auto-merges it to `main` once CI passes ([rule](CLAUDE.md#workflow)). More than 550 pull requests have merged since July 2026.
 
-- **Rules the build enforces.** [`crates/guards`](crates/guards) fails the build on a reverse crate dependency, a module cycle, UI or wall-clock code below the app, or a file over the 1,500-production-line cap (signed exceptions in [`size-baseline.txt`](crates/guards/size-baseline.txt) only tighten).
+- **Rules the build enforces.** [`crates/guards`](crates/guards) fails the build on a reverse crate dependency, a module cycle, UI or wall-clock code below the app, or a file over 1,500 production lines, counted without top-level `#[cfg(test)]` items (signed exceptions in [`size-baseline.txt`](crates/guards/size-baseline.txt) only tighten).
 - **Determinism proven by tests.** Engine work is test-first: fixture trades and expected bars come before the code.
 - **Workflows are versioned skills** under [`.claude/skills/`](.claude/skills/), shared with Codex through [`.agents/skills/`](.agents/skills/).
 - **The author never grades its own work.** A separate agent reviews each diff, and the maintainer proves user-facing changes by using the build.
@@ -262,7 +262,7 @@ quantick is the open alternative: **the bars you read live are the bars you back
 
 ## Paper by default, local only
 
-Orders fill against a paper account unless you enable `[broker.metatrader]` in your configuration (`enabled = false` by default). Then a real or demo MetaTrader 5 account can be armed from the Trading panel: a real account only by holding its row for about a second, and every route disarms back to the simulator on restart or a lost link. Agents cannot place broker orders unless `allow_agent_orders` is set (default `false`) and can never arm a route. Separately, agents can never place orders unless you grant them the `trader` profile, which is denied by default and which the MCP adapter never asks for.
+Orders fill against a paper account unless you enable `[broker.metatrader]` in your configuration (`enabled = false` by default). Then a real or demo MetaTrader 5 account can be armed from the Trading panel: a real account only by holding its row for about a second, and every route disarms back to the simulator on restart, a lost link, a terminal logged into another account, or a chart whose source cannot route orders. Agents cannot place orders today: order placement over the control plane needs the `trader` profile, which nothing grants (the access panel does not offer it and the MCP adapter never asks for it). Should a connection ever hold it, broker orders still need `allow_agent_orders` (default `false`), and an agent can never arm a route.
 
 quantick is a **desktop, local** platform. It runs on your machine, talks to venues directly and keeps your data in local files. It will not have a web app, a mobile app, a cloud account or cloud sync.
 
@@ -311,7 +311,7 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 
 ## Documentation
 
-[docs/README.md](docs/README.md) indexes the documentation: the control-plane contract, the Pine dialect, the liquidity map, market replay and the design records. [AGENTS.md](AGENTS.md) is the entry point for an AI agent.
+[docs/README.md](docs/README.md) indexes the documentation: the control-plane contract, the Pine dialect, the liquidity map, market replay and the performance contracts. Finished plans and audits live in git history. [AGENTS.md](AGENTS.md) is the entry point for an AI agent.
 
 - New contributor? [docs/START_HERE.md](docs/START_HERE.md) is the short path.
 - Building or changing the code? [docs/development.md](docs/development.md) covers build, tests, the crate map and the glossary.

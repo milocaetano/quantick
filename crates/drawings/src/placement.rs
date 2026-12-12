@@ -157,7 +157,7 @@ impl<T: ToolCatalog> Drawings<T> {
 
     /// Re-express every anchor against a series that was cut again (timeframe
     /// or bar-kind switch, replay seek, reconnect, symbol change) through the
-    /// market instant it captured at placement (§D7).
+    /// market instant it captured at placement.
     ///
     /// `slot_of` answers where an instant sits on the new series, or `None`
     /// when the series does not reach it: that anchor parks on slot 0 and the

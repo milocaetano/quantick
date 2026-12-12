@@ -35,7 +35,8 @@
 //!   memory. A bridge that restarted has no memory, so nothing is resent to
 //!   it: the request is reported as of unknown outcome
 //!   ([`VenueNotice::OutcomeUnknown`]) and the next state shows the truth.
-//! - **Trade a hedging account.** Refused at connect, with the reason.
+//! - **Trade a hedging account.** Said once with the reason when the bridge
+//!   reports the account, and every order on it is refused at write.
 //!
 //! [`VenueEvent`]: quantick_trading::VenueEvent
 //! [`VenueNotice::ResetLeftOpen`]: quantick_trading::VenueNotice::ResetLeftOpen

@@ -190,7 +190,7 @@ pub(super) const TEST_WINDOW: egui::Vec2 = egui::vec2(1400.0, 900.0);
 
 /// The smallest window whose *layout* is still promised: the chrome
 /// collapses down to here and clips below it (the drawing rail's Minimal
-/// stage, docs/drawing-toolbar-ux.md §2.8). The window itself has no
+/// stage). The window itself has no
 /// minimum any more — see [`A_DEGENERATE_WINDOW`] — but this is still
 /// where the pane band is under real pressure while everything is
 /// expected to read, so the layout tests stay aimed at it.

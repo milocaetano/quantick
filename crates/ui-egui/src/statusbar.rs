@@ -1,5 +1,5 @@
-//! Wrapping 28 px status rows: provenance, data honesty and frame performance
-//! (`docs/ux/ui-design-model.md` §8). Readings over their thresholds use `warn`.
+//! Wrapping 28 px status rows: provenance, data honesty and frame performance.
+//! Readings over their thresholds use `warn`.
 //! The feed word opens the recovery popup; a desync pause offers Reconnect
 //! beside the tape cell. See [`quantick_chart::connection_state`] and
 //! [`crate::feed_notice`]. Values arrive in a precomputed [`StatusModel`].

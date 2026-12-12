@@ -62,7 +62,7 @@ impl View {
     }
 }
 
-/// The inspector placement rule (`docs/ux/drawing-tools-2026-08.md` §D3),
+/// The inspector placement rule,
 /// owned by [`quantick_chart_interaction::panel_placement::place_beside`]: beside the object, clear of its neighbourhood.
 /// A dragged panel never comes here: a hand's position wins from then on
 /// (see [`model::State::place_by_hand`]).

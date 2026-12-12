@@ -332,7 +332,7 @@ impl Tab {
     /// feed *opens* showing, and never touches a layout the user has since
     /// chosen — the callers are tab creation, nothing else. A feed with no
     /// `default_layout` changes nothing, so the factory default stays the
-    /// flow pane (the decision on record in the UX audit §3).
+    /// flow pane.
     pub fn apply_feed_declared_layout(&mut self, config: &AppConfig) {
         let Some(declared) = config
             .feed(&self.core.feed_id)

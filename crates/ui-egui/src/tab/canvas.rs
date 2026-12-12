@@ -850,8 +850,7 @@ impl Tab {
     /// Cross-pane drawings: each pane paints the shared marks of the other,
     /// and those lent by layouts no pane of the tab holds. Scope stops here,
     /// at the tab: the panes below hold one symbol on one feed, which is what
-    /// makes a price level mean the same thing on both
-    /// (`docs/ux/drawing-tools-2026-08.md` §D7).
+    /// makes a price level mean the same thing on both.
     fn paint_shared_drawings(&self, painter: &egui::Painter) {
         for viewer in 0..self.pane_count() {
             let Some(pane) = self.shared_viewer(viewer) else {

@@ -120,7 +120,7 @@ pub trait MarkTool: Sync {
         None
     }
     /// The stroke width a fresh object is born with, for a tool that paints a
-    /// derived series rather than a hairline annotation (§D2).
+    /// derived series rather than a hairline annotation.
     fn default_width_px(&self) -> Option<f32> {
         None
     }
@@ -140,7 +140,7 @@ pub trait MarkTool: Sync {
         false
     }
     /// Whether this tool's anchors carry a meaningful *value*. A time-only
-    /// tool is placed as [`DrawingBand::AllBands`], through every band (§D10).
+    /// tool is placed as [`DrawingBand::AllBands`], through every band.
     fn value_axis(&self) -> bool {
         true
     }

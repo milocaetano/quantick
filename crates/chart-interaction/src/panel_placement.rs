@@ -1,5 +1,5 @@
 //! Where a floating settings panel opens beside the object it configures
-//! (`docs/ux/drawing-tools-2026-08.md` §D3).
+//! without covering it.
 //!
 //! Pure screen geometry, so the rule is decided and tested without a UI. The
 //! panel opens **beside** the object, so the eye that just clicked it finds

@@ -5,8 +5,7 @@ use quantick_chart::style::PremultipliedRgba;
 
 pub const DEFAULT_DRAWING_COLOR: PremultipliedRgba = PremultipliedRgba::from_rgb(138, 180, 248);
 
-/// A hairline, thinner than the candle bodies it sits over
-/// (`docs/ux/drawing-tools-2026-08.md` §D2); the default, not the ceiling.
+/// A hairline, thinner than the candle bodies it sits over; the default, not the ceiling.
 pub const DEFAULT_DRAWING_WIDTH_PX: f32 = 1.0;
 
 pub const DEFAULT_DRAWING_FILL_ALPHA: u8 = 14;
@@ -56,8 +55,7 @@ impl Default for DrawingStyle {
 /// Shared honesty fade for marks whose location this series does not prove.
 pub const CLAMPED_OPACITY: f32 = 0.45;
 
-/// Handles are hollow rings: the core is the chart's own backdrop
-/// (`docs/ux/drawing-tools-2026-08.md` §D2).
+/// Handles are hollow rings: the core is the chart's own backdrop.
 pub const SELECTED_ANCHOR_FILL: PremultipliedRgba = crate::palette::CANVAS;
 
 /// Selection keeps the object's colour and paints this soft halo underneath:

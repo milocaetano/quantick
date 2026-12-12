@@ -125,8 +125,7 @@ Reading the table:
   is the bar vector's own doubling at 65,536 bars (7.5 MiB, about 2 ms), and
   the tape reserves at most one chunk it does not use (223.9 MB at the
   envelope's edge, where the `Vec` reserved 234.9 MB built live and 443.5 MB
-  loaded at once). Re-run of this harness and the rest:
-  [the chunked trade tape](chunked-tape.md).
+  loaded at once).
 
 ### The product decision this leaves open
 
