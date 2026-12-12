@@ -434,4 +434,28 @@ perf_readings = false
         assert_eq!(chrome.inspector_position, None);
         assert_eq!(chrome.record_deals, None);
     }
+
+    /// An old L2 dock tab opens no panel from a hidden dock or a hidden flow pane.
+    #[test]
+    fn an_old_dock_tab_that_was_not_showing_opens_no_panel() {
+        let tab = SavedTab::new("binance", "BTCUSDT", DeclaredLayout::Flow, "tick:50");
+        let mut chrome = SavedChrome {
+            dock_tab: Some(SavedDockTab::L2),
+            dock_visible: false,
+            ..SavedChrome::new(0, false, true, SavedRailDock::Left, false)
+        };
+        assert!(
+            !tab.restored_panel(Some(&chrome), true).is_open(),
+            "hidden dock"
+        );
+        chrome.dock_visible = true;
+        assert!(
+            !tab.restored_panel(Some(&chrome), false).is_open(),
+            "no flow pane"
+        );
+        assert!(
+            tab.restored_panel(Some(&chrome), true).is_open(),
+            "on screen"
+        );
+    }
 }
