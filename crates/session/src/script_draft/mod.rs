@@ -110,6 +110,10 @@ pub fn read_history(
     let begin = end.saturating_sub(limit).max(first_slot.min(end));
     (begin..end)
         .map(|slot| {
+            #[allow(
+                clippy::expect_used,
+                reason = "slots below the seam index the history prefix, which owns them"
+            )]
             let (bar, poc) = if slot < seam {
                 (series.closed_bar(slot).expect("prefix slot").clone(), None)
             } else {

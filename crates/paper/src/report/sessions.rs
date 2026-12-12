@@ -652,12 +652,12 @@ pub fn group_by_day_and_session<'a>(
         group.count += 1;
         group.net = group.net.saturating_add(trade.net_points());
         pnl.add_to(&mut group.pnl, trade);
-        let session = match group
+        let at = match group
             .sessions
             .iter()
             .position(|session| session.key.as_ref() == key)
         {
-            Some(position) => &mut group.sessions[position],
+            Some(position) => position,
             None => {
                 group.sessions.push(SessionGroup {
                     key: key.cloned(),
@@ -669,9 +669,10 @@ pub fn group_by_day_and_session<'a>(
                     items: Vec::new(),
                     row: SessionRow::Bare,
                 });
-                group.sessions.last_mut().expect("pushed above")
+                group.sessions.len() - 1
             }
         };
+        let session = &mut group.sessions[at];
         session.count += 1;
         session.net = session.net.saturating_add(trade.net_points());
         pnl.add_to(&mut session.pnl, trade);

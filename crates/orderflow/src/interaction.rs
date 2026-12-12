@@ -263,19 +263,15 @@ pub fn cluster_aggressions<'a>(
     let mut clusters = Vec::new();
     let mut current: Option<ClusterBuilder> = None;
     for (trade, key) in trades {
-        let joins = current.as_ref().is_some_and(|cluster| {
-            cluster_ms > 0
-                && cluster.key == key
-                && trade
-                    .timestamp_ms
-                    .saturating_sub(cluster.first_timestamp_ms)
-                    <= cluster_ms
-        });
-        if joins {
-            current
-                .as_mut()
-                .expect("join decision requires a current cluster")
-                .push(trade);
+        if let Some(cluster) = current.as_mut()
+            && cluster_ms > 0
+            && cluster.key == key
+            && trade
+                .timestamp_ms
+                .saturating_sub(cluster.first_timestamp_ms)
+                <= cluster_ms
+        {
+            cluster.push(trade);
             continue;
         }
         if let Some(cluster) = current.take() {

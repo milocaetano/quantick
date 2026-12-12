@@ -1,0 +1,62 @@
+version = 3
+save_on_exit = true
+auto_save = false
+active_tab = 0
+favorite_tools = [
+    "fixed-range-profile",
+    "measure",
+    "horizontal-line",
+]
+recent_workspaces = []
+
+[[tabs]]
+feed = "binance"
+symbol = "WINQ26"
+layout = "time+flow"
+context_collapsed = false
+flow_collapsed = false
+context_heights = []
+context_panes_collapsed = []
+focus_slot = 0
+flow_bars = "imbalance:5000"
+context_bars = []
+context_layouts = []
+flow_legend_collapsed = false
+time_legend_collapsed = false
+
+[chrome]
+timezone_minutes = -180
+dock_visible = false
+rail_visible = true
+rail_dock = "left"
+perf_readings = true
+progressive_history = true
+venue_lead_in = false
+
+[[saved]]
+name = "scalp"
+active_tab = 0
+
+[[saved.tabs]]
+feed = "binance"
+symbol = "WINQ26"
+layout = "flow"
+context_collapsed = false
+flow_collapsed = false
+context_heights = []
+context_panes_collapsed = []
+focus_slot = 0
+flow_bars = "tick:50"
+context_bars = []
+context_layouts = []
+flow_legend_collapsed = false
+time_legend_collapsed = false
+
+[saved.chrome]
+timezone_minutes = -180
+dock_visible = true
+rail_visible = true
+rail_dock = "left"
+perf_readings = false
+progressive_history = true
+venue_lead_in = false

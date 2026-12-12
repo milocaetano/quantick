@@ -144,6 +144,8 @@ fn migrate(from: u32, raw: &mut toml::Table) -> Result<(), String> {
             lift_starred_tools(raw);
             Ok(())
         }
+        // v2 -> v3: a recipe reads either pane shape, so the text stays.
+        2 => Ok(()),
         _ => versioned_store::no_step(from, raw),
     }
 }
@@ -462,7 +464,7 @@ mod tests {
             chrome: None,
         });
         let literal = concat!(
-            "version = 2\n",
+            "version = 3\n",
             "save_on_exit = false\n",
             "auto_save = false\n",
             "window = [\n    1200.0,\n    800.0,\n]\n",

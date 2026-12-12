@@ -1,0 +1,4 @@
+# push_row keeps its justified expect: failing to add a row would look like a
+# success to the caller, which breaks data honesty; the case is unreachable.
+crates/paper/src/order_strategies.rs +1
+!budget +1

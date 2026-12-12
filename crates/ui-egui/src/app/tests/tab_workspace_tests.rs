@@ -129,7 +129,7 @@ fn a_first_run_on_a_two_context_desk_seeds_after_every_pane_stands() {
     let state = store.book().tab_state(tab).expect("seeded");
     assert!(!state.modified, "a seeded tab reads as clean");
     let recipe = store.book().recipe(state.workspace).expect("its recipe");
-    assert_eq!(recipe.context_panes.len(), 2, "both context panes");
+    assert_eq!(recipe.context_panes().len(), 2, "both context panes");
     assert_eq!(Some(recipe), live_recipe(&app.runtime, tab).as_ref());
 }
 
@@ -372,13 +372,11 @@ fn a_switch_to_a_two_pane_recipe_reaches_both_context_panes() {
     frames(&mut app, 4);
     let (layer, on) = some_layer(&app, first, 2);
     let mut two = live_recipe(&app.runtime, first).expect("an open tab");
-    assert_eq!(two.context_panes.len(), 2);
-    two.flow_indicators = Vec::new();
-    two.context_panes[0].indicators = Vec::new();
-    two.context_panes[1].indicators = vec![ema()];
-    two.context_panes[1]
-        .layers
-        .insert(layer.id().to_owned(), !on);
+    assert_eq!(two.context_panes().len(), 2);
+    two.panes[0].indicators = Vec::new();
+    two.panes[1].indicators = Vec::new();
+    two.panes[2].indicators = vec![ema()];
+    two.panes[2].layers.insert(layer.id().to_owned(), !on);
     let own = app.runtime.book().tab_row(first).0;
     let book = app.book_mut();
     book.observe(first, &two).expect("held");
@@ -396,14 +394,18 @@ fn a_switch_to_a_two_pane_recipe_reaches_both_context_panes() {
     let built = tab.pane(PaneSide::Time(1)).indicators.all().len();
     assert_eq!(built, 1, "the pane built a frame later shows its indicator");
     let live = live_recipe(&app.runtime, second).expect("an open tab");
-    assert_eq!(live.context_panes.len(), 2);
-    assert_eq!(live.context_panes[1].indicators, [ema()], "the second pane");
+    assert_eq!(live.context_panes().len(), 2);
     assert_eq!(
-        live.flow_indicators,
+        live.context_panes()[1].indicators,
+        [ema()],
+        "the second pane"
+    );
+    assert_eq!(
+        live.panes[0].indicators,
         [ema()],
         "one set for the strip layout"
     );
-    assert_eq!(live.context_panes[1].layers.get(layer.id()), Some(&!on));
+    assert_eq!(live.context_panes()[1].layers.get(layer.id()), Some(&!on));
     assert_eq!(
         app.runtime.book().tab_row(second),
         ("Two".to_owned(), false),
@@ -461,8 +463,8 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
     frames(&mut app, 3);
     let followed = live_recipe(&app.runtime, other).expect("an open tab");
     assert_eq!(followed.footprint_style.as_deref(), Some(style.id()));
-    assert_eq!(followed.flow_indicators, [ema()]);
-    assert_eq!(followed.layers.get(layer.id()), Some(&!on));
+    assert_eq!(followed.panes[0].indicators, [ema()]);
+    assert_eq!(followed.panes[0].layers.get(layer.id()), Some(&!on));
     assert!(!app.runtime.book().tab_row(other).1);
 }
 
@@ -598,7 +600,7 @@ fn a_new_tab_on_the_factory_default_keeps_its_charts_and_its_indicators() {
     assert!(!tab.time_panes.is_empty());
     let live = live_recipe(&app.runtime, third).expect("an open tab");
     assert_eq!(
-        live.flow_indicators.len(),
+        live.panes[0].indicators.len(),
         1,
         "the strip layout's set, never the other tab's edits"
     );
@@ -625,7 +627,7 @@ fn switching_to_the_factory_default_is_never_a_bare_canvas() {
         "the arrangement it landed on is no edit"
     );
     let live = live_recipe(&app.runtime, first).expect("an open tab");
-    assert_eq!(live.flow_indicators, strip);
+    assert_eq!(live.panes[0].indicators, strip);
 }
 
 /// A layer switched on a context pane belongs to that pane's role in the recipe.
@@ -638,7 +640,7 @@ fn a_context_pane_layer_edit_lands_on_that_pane_in_the_copy() {
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     let live = live_recipe(&app.runtime, first).expect("an open tab");
-    let (layer, was) = live.context_panes[0]
+    let (layer, was) = live.context_panes()[0]
         .layers
         .iter()
         .next()
@@ -659,10 +661,10 @@ fn a_context_pane_layer_edit_lands_on_that_pane_in_the_copy() {
     let store = app.runtime.book();
     assert!(store.tab_row(first).1, "the edit marks the tab");
     let copy = store.book().tab_copy(first).expect("held");
-    assert_eq!(copy.context_panes[0].layers.get(&layer), Some(&!was));
+    assert_eq!(copy.context_panes()[0].layers.get(&layer), Some(&!was));
     assert_eq!(
-        copy.layers.get(&layer),
-        live.layers.get(&layer),
+        copy.panes[0].layers.get(&layer),
+        live.panes[0].layers.get(&layer),
         "the flow pane did not move, so its switch reads as it did"
     );
 }
@@ -792,14 +794,14 @@ fn a_recipe_of_three_sets_lands_one_and_an_edit_reaches_every_pane_of_the_tab() 
     tab.set_layout(CanvasLayout::TimeTimeAndFlow);
     frames(&mut app, 4);
     let mut three = live_recipe(&app.runtime, b).expect("an open tab");
-    assert_eq!(three.context_panes.len(), 2);
-    three.flow_indicators = vec![ema()];
-    three.context_panes[0].indicators = Vec::new();
+    assert_eq!(three.context_panes().len(), 2);
+    three.panes[0].indicators = vec![ema()];
+    three.panes[1].indicators = Vec::new();
     let cvd = quantick_workspace::indicator_document::SavedIndicator {
         kind: quantick_workspace::indicator_document::SavedKind::native("native.cvd"),
         ..ema()
     };
-    three.context_panes[1].indicators = vec![ema(), cvd.clone()];
+    three.panes[2].indicators = vec![ema(), cvd.clone()];
     let own = app.runtime.book().tab_row(b).0;
     let book = app.book_mut();
     book.observe(b, &three).expect("held");
@@ -935,9 +937,9 @@ fn a_heal_on_one_tab_never_reaches_another_through_autosave() {
     book.save_as(a, "W").expect("a free name");
     book.set_autosave(true);
     let w = book.recipe("W").cloned().expect("saved");
-    assert_eq!(w.flow_indicators.len(), 2);
+    assert_eq!(w.panes[0].indicators.len(), 2);
     assert!(
-        w.context_panes[0].indicators.is_empty(),
+        w.context_panes()[0].indicators.is_empty(),
         "Levels holds none"
     );
 
@@ -1135,10 +1137,10 @@ fn a_new_workspace_reads_clean_after_real_frames() {
     let store = app.runtime.book();
     assert_eq!(store.tab_row(first), ("Blank".to_owned(), false));
     let recipe = store.book().recipe("Blank").expect("stored");
-    assert!(recipe.flow_indicators.is_empty());
+    assert!(recipe.panes[0].indicators.is_empty());
     assert!(
         recipe
-            .context_panes
+            .context_panes()
             .iter()
             .all(|pane| pane.indicators.is_empty())
     );
@@ -1165,11 +1167,14 @@ fn a_new_workspace_reads_clean_after_real_frames() {
     save_tab_to(&mut app.workspace_calls(), first).unwrap();
     let styled = live_recipe(&app.runtime, first).unwrap();
     assert_ne!(styled.footprint_style, before.footprint_style);
-    assert_ne!(styled.layers.get(layer.id()), before.layers.get(layer.id()));
+    assert_ne!(
+        styled.panes[0].layers.get(layer.id()),
+        before.panes[0].layers.get(layer.id())
+    );
     set_tab_workspace(&mut app.workspace_calls(), first, "Blank").unwrap();
     frames(&mut app, 3);
     let returned = live_recipe(&app.runtime, first).unwrap();
-    assert_eq!(returned.layers, before.layers);
+    assert_eq!(returned.panes[0].layers, before.panes[0].layers);
     assert_eq!(returned.footprint_style, before.footprint_style);
 }
 
@@ -2424,7 +2429,7 @@ fn a_save_from_the_second_tab_keeps_the_first_tabs_add() {
     let saved = save_tab_to(&mut app.workspace_calls(), b).expect("saved");
     assert!(saved.changed);
     let recipe = app.book().recipe("Pair").cloned();
-    let kinds: Vec<_> = (recipe.expect("saved").flow_indicators.iter())
+    let kinds: Vec<_> = (recipe.expect("saved").panes[0].indicators.iter())
         .map(|entry| entry.kind.stable_name().to_owned())
         .collect();
     assert_eq!(kinds, scope_kinds(&app, a)[0], "what both tabs show");
@@ -3043,7 +3048,7 @@ fn a_switch_lands_every_chart_s_rule_and_layers_and_reads_clean() {
     // Read back as a save writes it: a stacked canvas whose slots a landing
     // numbers its own way, unlike the slots the pick above gave this tab.
     let mut two = live_recipe(&app.runtime, first).expect("an open tab");
-    let lower = &mut two.context_panes[1];
+    let lower = &mut two.panes[2];
     lower.bars = Some("renko:20".to_owned());
     let footprint = lower.layers.get("footprint").copied().expect("read");
     lower.layers.insert("footprint".to_owned(), !footprint);

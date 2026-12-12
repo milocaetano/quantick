@@ -229,9 +229,9 @@ pub fn shown_recipe<T: TabRecordRead>(
     window: &FootprintConfig,
     layouts: &LayoutBook,
 ) -> WorkspaceRecipe {
-    let pane_layers = |pane: &T::Pane| recipe_layers(pane.layer_read().states(style));
-    let context = tab.context_panes().iter().map(pane_layers).collect();
-    let layers = (pane_layers(tab.flow_pane()), context);
+    let layers: Vec<_> = (panes(tab))
+        .map(|pane| recipe_layers(pane.layer_read().states(style)))
+        .collect();
     let footprint = tab
         .flow_pane()
         .layer_read()
@@ -242,7 +242,7 @@ pub fn shown_recipe<T: TabRecordRead>(
     let mut recipe = capture_recipe(
         &saved,
         layouts,
-        layers,
+        &layers,
         Some(footprint.style.id().to_owned()),
     );
     for (index, pane) in panes(tab).enumerate() {

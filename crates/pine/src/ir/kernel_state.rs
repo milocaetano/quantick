@@ -9,7 +9,7 @@ fn key(key: (u32, u32)) -> u64 {
     u64::from(key.0) << 32 | u64::from(key.1)
 }
 fn index(word: u64) -> usize {
-    usize::try_from(word).expect("kernel arena offset")
+    crate::invariant::narrow::<_, usize>(word)
 }
 
 impl Arena {
