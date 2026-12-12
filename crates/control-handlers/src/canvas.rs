@@ -464,8 +464,9 @@ pub(crate) fn refused(refusal: CanvasRefusal) -> ControlError {
     }
     error.context.details = Some(serde_json::json!({ "refusal": refusal.code() }));
     if refusal == CanvasRefusal::ColumnHeights {
-        error.context.next_steps =
-            vec!["Move the boundary between stacked charts with layout.pane.resize_pair.".to_owned()];
+        error.context.next_steps = vec![
+            "Move the boundary between stacked charts with layout.pane.resize_pair.".to_owned(),
+        ];
     }
     error
 }
@@ -485,7 +486,6 @@ const fn axis_of(dimension: CanvasDimension) -> SplitAxis {
         CanvasDimension::Height => SplitAxis::Column,
     }
 }
-
 
 /// The capability that does what `item` does.
 #[must_use]
@@ -515,7 +515,10 @@ pub const fn target_capability(target: DropTarget) -> &'static str {
 #[must_use]
 pub fn add_act(widget: &WidgetSpec) -> (&'static str, CanvasCommand) {
     let widget_id = widget.id.to_owned();
-    (ADD_WIDGET_CAPABILITY_ID, CanvasCommand::AddWidget { widget_id })
+    (
+        ADD_WIDGET_CAPABILITY_ID,
+        CanvasCommand::AddWidget { widget_id },
+    )
 }
 
 /// The capability a dialog answer runs; Cancel runs none.
@@ -681,4 +684,3 @@ pub fn hook_acts(value: &str) -> Vec<CanvasCommand> {
     };
     value.split(';').filter_map(one).collect()
 }
-

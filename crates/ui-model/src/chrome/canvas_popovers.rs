@@ -87,9 +87,9 @@ impl crate::Model for Model {
 /// The layouts a pass's `effects` picked, as the toolbar's one layout action.
 pub fn picked(effects: Vec<crate::HostEffect>) -> Vec<crate::chrome_toolbar::Action> {
     let layout = |effect| match effect {
-        crate::HostEffect::CanvasPopovers(Effects(Some(CanvasCommand::PickLayout { preset_id }))) => {
-            preset(&preset_id)
-        }
+        crate::HostEffect::CanvasPopovers(Effects(Some(CanvasCommand::PickLayout {
+            preset_id,
+        }))) => preset(&preset_id),
         _ => None,
     };
     let picks = effects.into_iter().filter_map(layout);
