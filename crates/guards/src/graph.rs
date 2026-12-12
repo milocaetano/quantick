@@ -309,9 +309,9 @@ fn in_scope(relative: &str) -> bool {
 }
 
 /// One crate's manifest: the directory name and the text.
-struct Manifest {
+pub(crate) struct Manifest {
     /// The directory under `crates/`, which is how every rule names a crate.
-    name: String,
+    pub(crate) name: String,
     /// The manifest as written.
     text: String,
 }
@@ -324,7 +324,7 @@ struct Manifest {
 /// nothing claims a crate is clean that nobody opened. The tree this walks is
 /// a dozen small files in the repository being checked; a read failure over
 /// it is a broken checkout, not a rule violation.
-fn crate_manifests(root: &Path) -> Vec<Manifest> {
+pub(crate) fn crate_manifests(root: &Path) -> Vec<Manifest> {
     let mut manifests = Vec::new();
     let Ok(entries) = fs::read_dir(root.join("crates")) else {
         return manifests;
@@ -594,9 +594,10 @@ fn the_architecture_list_names_every_crate(root: &Path, manifests: &[Manifest]) 
             REMEDY_COVERAGE,
         )];
     };
+    let names: Vec<&str> = doc.split('`').skip(1).step_by(2).collect();
     manifests
         .iter()
-        .filter(|manifest| !doc.contains(&format!("`{}`", manifest.name)))
+        .filter(|manifest| !names.iter().any(|name| covers(name, &manifest.name)))
         .map(|manifest| {
             Finding::new(
                 format!(
@@ -607,6 +608,17 @@ fn the_architecture_list_names_every_crate(root: &Path, manifests: &[Manifest]) 
             )
         })
         .collect()
+}
+
+/// Whether a name `CLAUDE.md` writes in backticks covers `krate`: the crate's
+/// own name, or a family glob such as `control-*` naming every crate that
+/// starts with its prefix. A glob's prefix ends in `-`, so no stray `*` span
+/// can cover the whole workspace.
+pub(crate) fn covers(name: &str, krate: &str) -> bool {
+    name == krate
+        || name
+            .strip_suffix('*')
+            .is_some_and(|prefix| prefix.ends_with('-') && krate.starts_with(prefix))
 }
 
 /// The keys by which a dependency pins its own source, rather than inheriting
@@ -1036,6 +1048,20 @@ mod tests {
             "the finding names the crate and the rule: {}",
             findings[0].line
         );
+    }
+
+    #[test]
+    fn a_family_glob_covers_only_the_crates_its_prefix_names() {
+        for (name, krate, covered) in [
+            ("control-*", "control-wire", true),
+            ("control-*", "control", false),
+            ("control-*", "controls", false),
+            ("control", "control", true),
+            ("*", "engine", false),
+            ("feed*", "feed-mt5", false),
+        ] {
+            assert_eq!(covers(name, krate), covered, "`{name}` covering `{krate}`");
+        }
     }
 
     #[test]
