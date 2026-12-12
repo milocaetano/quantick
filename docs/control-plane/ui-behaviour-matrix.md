@@ -16,9 +16,9 @@ cargo run -p quantick-ui-egui -- --dump-ui-behaviour-matrix \
 ```
 
 The rows live one file per family under
-`crates/control-handlers/src/wire/ui_behaviours/`, or in the `ui` entry
+`crates/control-wire/src/ui_behaviours/`, or in the `ui` entry
 of a declared control call, joined by `FAMILIES` in
-`crates/control-handlers/src/wire/ui_behaviours.rs`; the guard that compares
+`crates/control-wire/src/ui_behaviours.rs`; the guard that compares
 them against the interface and against the capability registry runs as
 `cargo test -p quantick-ui-egui operability`.
 
