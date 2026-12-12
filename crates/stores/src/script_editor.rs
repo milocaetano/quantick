@@ -1,4 +1,5 @@
 //! Editor decisions are deterministic; its adapter supplies elapsed milliseconds.
+use crate::StoreError;
 use crate::script_library::{
     MAX_SOURCE_BYTES, ScriptDocument, ScriptEditorAction, ScriptLibraryPort,
 };
@@ -23,30 +24,39 @@ impl ScriptEditor {
         &mut self,
         library: &mut dyn ScriptLibraryPort,
         action: ScriptEditorAction,
-    ) -> Result<Option<ScriptDocument>, String> {
+    ) -> Result<Option<ScriptDocument>, StoreError> {
         match action {
             ScriptEditorAction::Inspect => (),
             ScriptEditorAction::Open { id } => {
                 if self.dirty || (self.pending && self.pending_edit) {
-                    return Err("save the current source before opening another script".into());
+                    return Err(StoreError::invalid(
+                        "save the current source before opening another script",
+                    ));
                 }
                 let document = library.read(&id)?;
                 self.reset(Some(document));
             }
             ScriptEditorAction::Copy { id, new_id } => {
                 if self.dirty || (self.pending && self.pending_edit) {
-                    return Err("save the current source before creating a copy".into());
+                    return Err(StoreError::invalid(
+                        "save the current source before creating a copy",
+                    ));
                 }
                 let document = library.copy(&id, &new_id)?;
                 self.reset(Some(document));
             }
             ScriptEditorAction::ReplaceSource { source } => {
                 if source.len() > MAX_SOURCE_BYTES {
-                    return Err("source exceeds 256 KiB".into());
+                    return Err(StoreError::invalid("source exceeds 256 KiB"));
                 }
-                let document = self.document.as_mut().ok_or("open a script first")?;
+                let document = self
+                    .document
+                    .as_mut()
+                    .ok_or_else(|| StoreError::invalid("open a script first"))?;
                 if document.read_only {
-                    return Err("built-in scripts are read-only; create an editable copy".into());
+                    return Err(StoreError::invalid(
+                        "built-in scripts are read-only; create an editable copy",
+                    ));
                 }
                 if document.source != source {
                     document.source = source;
@@ -60,9 +70,14 @@ impl ScriptEditor {
                 }
             }
             ScriptEditorAction::Save => {
-                let document = self.document.as_ref().ok_or("open a script first")?;
+                let document = self
+                    .document
+                    .as_ref()
+                    .ok_or_else(|| StoreError::invalid("open a script first"))?;
                 if document.read_only {
-                    return Err("built-in scripts are read-only; create an editable copy".into());
+                    return Err(StoreError::invalid(
+                        "built-in scripts are read-only; create an editable copy",
+                    ));
                 }
                 if self.dirty {
                     library.save(document)?;
@@ -73,10 +88,14 @@ impl ScriptEditor {
             }
             ScriptEditorAction::Close => {
                 if self.pending && self.pending_edit {
-                    return Err("wait for source validation before closing".into());
+                    return Err(StoreError::invalid(
+                        "wait for source validation before closing",
+                    ));
                 }
                 if self.dirty {
-                    return Err("save the current source before closing".into());
+                    return Err(StoreError::invalid(
+                        "save the current source before closing",
+                    ));
                 }
                 self.reset(None);
             }
@@ -199,16 +218,16 @@ mod tests {
         fn list(&self) -> &[crate::script_library::ScriptEntry] {
             &[]
         }
-        fn read(&self, _: &str) -> Result<ScriptDocument, String> {
+        fn read(&self, _: &str) -> Result<ScriptDocument, StoreError> {
             Ok(document())
         }
-        fn copy(&mut self, _: &str, _: &str) -> Result<ScriptDocument, String> {
-            Err("not used".into())
+        fn copy(&mut self, _: &str, _: &str) -> Result<ScriptDocument, StoreError> {
+            Err(StoreError::invalid("not used"))
         }
-        fn save(&mut self, _: &ScriptDocument) -> Result<(), String> {
+        fn save(&mut self, _: &ScriptDocument) -> Result<(), StoreError> {
             self.saves += 1;
             if self.fail {
-                Err("disk full".into())
+                Err(StoreError::invalid("disk full"))
             } else {
                 Ok(())
             }
@@ -234,7 +253,7 @@ mod tests {
         let (revision, document) = state.due(350).unwrap();
         let error = library.save(&document).unwrap_err();
         // The adapter restores dirty after reporting its failed idle write.
-        state.complete(revision, Some(error), Vec::new());
+        state.complete(revision, Some(error.to_string()), Vec::new());
         state.dirty = true;
         assert!(!state.source_edit_pending());
         library.fail = false;

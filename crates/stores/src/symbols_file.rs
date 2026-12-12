@@ -6,6 +6,7 @@
 //! an unknown version or an unreadable file is set aside
 //! ([`crate::versioned_store`]) and starts empty.
 
+use crate::StoreError;
 use std::collections::BTreeMap;
 
 use quantick_workspace::write_refusal::{WritesRefused, guard_write};
@@ -86,7 +87,7 @@ impl AddedSymbols {
 }
 
 /// The bundle section gate: why `text` is not an added-symbols file.
-pub fn validate(text: &str) -> Result<(), String> {
+pub fn validate(text: &str) -> Result<(), StoreError> {
     versioned_store::validate::<AddedSymbols>(text, &FORMAT, "added-symbols")
 }
 
@@ -143,10 +144,10 @@ pub fn save(path: &std::path::Path, added: &AddedSymbols) -> Result<(), SaveErro
 /// # Errors
 ///
 /// What went wrong, for the caller to surface with the path.
-pub(crate) fn clear(path: &std::path::Path) -> Result<(), String> {
-    crate::versioned_store::guard(path).map_err(|error| error.to_string())?;
+pub(crate) fn clear(path: &std::path::Path) -> Result<(), StoreError> {
+    crate::versioned_store::guard(path)?;
     match std::fs::remove_file(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(()),
     }
 }

@@ -67,7 +67,9 @@ pub fn apply(
 ) -> Result<Option<ScriptDocument>, String> {
     for effect in host.update(Intent::Action(action)) {
         if let Effect::Dispatch { mut editor, action } = effect {
-            let result = editor.dispatch(host.library(), action);
+            let result = editor
+                .dispatch(host.library(), action)
+                .map_err(|error| error.to_string());
             for effect in host.update(Intent::ActionSettled { editor, result }) {
                 match effect {
                     Effect::ObserveSaved(document) => host.observe_saved(&document),
@@ -89,7 +91,10 @@ pub fn settle(host: &mut impl EditorHost, intent: Intent) {
     for effect in host.update(intent) {
         let next = match effect {
             Effect::Save { revision, document } => {
-                let result = host.library().save(&document);
+                let result = host
+                    .library()
+                    .save(&document)
+                    .map_err(|error| error.to_string());
                 Some(Intent::Saved {
                     revision,
                     document,

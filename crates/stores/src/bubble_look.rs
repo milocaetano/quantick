@@ -6,6 +6,7 @@
 //! screen. The caller supplies the presets writer and reader; only spending an
 //! old fold rewrites the file it was read from.
 
+use crate::StoreError;
 use std::path::PathBuf;
 
 use quantick_orderflow::{HeatmapConfig, LaneFold, LaneView, LaneWindow};
@@ -387,7 +388,7 @@ impl BubbleLook {
     pub fn save_preset(
         &mut self,
         config: &HeatmapConfig,
-        writer: impl FnOnce(&BubblePresetFile) -> Result<PathBuf, String>,
+        writer: impl FnOnce(&BubblePresetFile) -> Result<PathBuf, StoreError>,
     ) {
         self.save_preset_with(
             config,
@@ -399,7 +400,7 @@ impl BubbleLook {
         &mut self,
         config: &HeatmapConfig,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
-        writer: impl FnOnce(&BubblePresetFile) -> Result<PathBuf, String>,
+        writer: impl FnOnce(&BubblePresetFile) -> Result<PathBuf, StoreError>,
     ) {
         let name = self.name_draft.trim().to_owned();
         if name.is_empty() {
@@ -419,7 +420,7 @@ impl BubbleLook {
     /// Remove the name field's preset through `writer`, unless an asset opens on it.
     pub fn delete_preset(
         &mut self,
-        writer: impl FnOnce(&BubblePresetFile) -> Result<PathBuf, String>,
+        writer: impl FnOnce(&BubblePresetFile) -> Result<PathBuf, StoreError>,
     ) {
         let name = self.name_draft.trim().to_owned();
         if self.refused_preset_name(&name) {
@@ -510,7 +511,7 @@ impl BubbleLook {
     fn persist(
         &mut self,
         success: String,
-        writer: impl FnOnce(&BubblePresetFile) -> Result<PathBuf, String>,
+        writer: impl FnOnce(&BubblePresetFile) -> Result<PathBuf, StoreError>,
     ) {
         // `active` stays the file's, never the asset on screen's choice.
         match writer(&self.presets) {
@@ -523,7 +524,7 @@ impl BubbleLook {
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "BUBBLE_PRESETS_NOT_SAVED",
-                    error = message.as_str(),
+                    error = %message,
                     action = "keep_settings_in_memory_only",
                     "bubble presets could not be written; the current look is in memory only"
                 );

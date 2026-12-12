@@ -1,6 +1,7 @@
 //! What the widget panes need about an asset that only the config knows
 //! (`symbol_widgets`): its tick, notional unit and Big Trades thresholds.
 
+use crate::StoreError;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
@@ -96,36 +97,36 @@ impl FeedConfig {
         declared(&self.symbol_widgets, symbol).and_then(|(_, setup)| setup.tick())
     }
 
-    pub(super) fn validate_widgets(&self) -> Result<(), String> {
+    pub(super) fn validate_widgets(&self) -> Result<(), StoreError> {
         for (symbol, setup) in &self.symbol_widgets {
             if !self
                 .symbols
                 .iter()
                 .any(|offered| super::key_matches(symbol, offered))
             {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' sets widgets up for symbol '{symbol}', which matches none of \
                      the symbols it offers",
                     self.id
-                ));
+                )));
             }
             if setup.tick.is_some() && setup.tick().is_none() {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' names a widget tick for '{symbol}' that is not a positive decimal",
                     self.id
-                ));
+                )));
             }
             if setup.big_trade_presets.is_empty() || setup.big_trade_presets.contains(&0) {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' offers no positive Big Trades preset for '{symbol}'",
                     self.id
-                ));
+                )));
             }
             if !setup.big_trade_presets.contains(&setup.big_trade_min()) {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' sets a Big Trades minimum for '{symbol}' that is none of its presets",
                     self.id
-                ));
+                )));
             }
         }
         Ok(())
@@ -198,7 +199,7 @@ mod tests {
             ),
         ] {
             let error = feed(widgets).validate_widgets().unwrap_err();
-            assert!(error.contains(refusal), "{widgets}: {error}");
+            assert!(error.to_string().contains(refusal), "{widgets}: {error}");
         }
     }
 }

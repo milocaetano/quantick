@@ -1,6 +1,7 @@
 //! Each asset's tab icon (`symbol_icons`): a glyph and a disc colour. An asset
 //! the config does not name wears its first letter on a neutral disc.
 
+use crate::StoreError;
 use serde::Deserialize;
 
 use super::{FeedConfig, declared};
@@ -40,7 +41,7 @@ impl FeedConfig {
         Some((icon.glyph.as_str(), icon.rgb()?))
     }
 
-    pub(super) fn validate_icons(&self) -> Result<(), String> {
+    pub(super) fn validate_icons(&self) -> Result<(), StoreError> {
         for (symbol, icon) in &self.symbol_icons {
             let id = &self.id;
             if !self
@@ -48,23 +49,23 @@ impl FeedConfig {
                 .iter()
                 .any(|offered| super::key_matches(symbol, offered))
             {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{id}' sets an icon for symbol '{symbol}', which matches none of \
                      the symbols it offers"
-                ));
+                )));
             }
             let chars = icon.glyph.chars().count();
             if !(1..=ICON_GLYPH_MAX_CHARS).contains(&chars) {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{id}' gives '{symbol}' an icon glyph of {chars} characters; a glyph \
                      is 1 to {ICON_GLYPH_MAX_CHARS}"
-                ));
+                )));
             }
             if icon.rgb().is_none() {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{id}' gives '{symbol}' the icon colour '{}', which is not #RRGGBB",
                     icon.colour
-                ));
+                )));
             }
         }
         Ok(())
@@ -120,7 +121,7 @@ mod tests {
             ),
         ] {
             let error = feed(icons).validate_icons().unwrap_err();
-            assert!(error.contains(refusal), "{icons}: {error}");
+            assert!(error.to_string().contains(refusal), "{icons}: {error}");
         }
     }
 

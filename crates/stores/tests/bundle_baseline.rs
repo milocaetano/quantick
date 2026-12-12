@@ -10,6 +10,7 @@ mod scratch {
     quantick_test_support::scratch!();
 }
 
+use quantick_stores::StoreError;
 use quantick_stores::bundle::*;
 use quantick_stores::home::CockpitStore;
 use std::cell::RefCell;
@@ -20,22 +21,25 @@ use std::sync::{Arc, Mutex};
 fn path(_: &str) -> PathBuf {
     panic!("fixture resolves its own paths")
 }
-fn validate(text: &str) -> Result<(), String> {
+fn validate(text: &str) -> Result<(), StoreError> {
     if text.contains("reject") {
-        Err("literal refusal".into())
+        Err(StoreError::invalid("literal refusal"))
     } else {
         Ok(())
     }
 }
 /// The order oracle's validator; no other test may reach its log line.
-fn validate_logged(text: &str) -> Result<(), String> {
+fn validate_logged(text: &str) -> Result<(), StoreError> {
     tracing::info!("validator reached");
     validate(text)
 }
 fn store(key: &'static str) -> CockpitStore {
     validated_store(key, validate)
 }
-fn validated_store(key: &'static str, validate: fn(&str) -> Result<(), String>) -> CockpitStore {
+fn validated_store(
+    key: &'static str,
+    validate: fn(&str) -> Result<(), StoreError>,
+) -> CockpitStore {
     CockpitStore {
         key,
         file: key,
@@ -80,13 +84,19 @@ fn baseline_unknown_notices_precede_validation_error_but_not_version_error() {
         .unwrap_err();
         let log = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
         if version == 1 {
-            assert_eq!(error, "section \"known\" is not valid: literal refusal");
+            assert_eq!(
+                error.to_string(),
+                "section \"known\" is not valid: literal refusal"
+            );
             let a = log.find("section=a_future").unwrap();
             let z = log.find("section=z_future").unwrap();
             let validation = log.find("validator reached").unwrap();
             assert!(a < z && z < validation, "{log}");
         } else {
-            assert_eq!(error, "workspace file version 99 (this build reads 1)");
+            assert_eq!(
+                error.to_string(),
+                "workspace file version 99 (this build reads 1)"
+            );
             assert!(log.is_empty(), "{log}");
         }
     }
@@ -104,7 +114,11 @@ fn baseline_capture_stops_before_later_paths_and_never_validates_export() {
         dir.join(store.file)
     })
     .unwrap_err();
-    assert!(error.starts_with(&format!("{} is not readable:", dir.join("first").display())));
+    assert!(
+        error
+            .to_string()
+            .starts_with(&format!("{} is not readable:", dir.join("first").display()))
+    );
     assert_eq!(*calls.borrow(), ["first"]);
     std::fs::remove_file(dir.join("first")).unwrap();
     std::fs::write(dir.join("later"), "reject = true\nmachine = \"local\"\n").unwrap();

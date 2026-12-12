@@ -248,7 +248,7 @@ fn a_mode_names_an_offered_symbol_a_unit_and_a_usable_key() {
             },
         );
         let error = config.validate().unwrap_err();
-        assert!(error.contains(refusal), "{key}: {error}");
+        assert!(error.to_string().contains(refusal), "{key}: {error}");
     }
     let typo = crate::config::EMBEDDED_DEFAULT.replace(
         "symbol_asset_modes = { \"BTCUSDT\" = {",
@@ -461,7 +461,9 @@ fn futures_is_selectable_without_changing_spot_startup_and_refuses_bad_aliases()
         futures.symbol_asset_modes.clear();
         let error = invalid_config.validate().unwrap_err();
         assert!(
-            error.contains("requires canonical USD-M symbols"),
+            error
+                .to_string()
+                .contains("requires canonical USD-M symbols"),
             "{error}"
         );
     }

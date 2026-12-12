@@ -53,7 +53,7 @@ pub(super) fn add_to_chart(
 ) -> Result<(), IndicatorRefusal> {
     let runtime = &*wiring.runtime;
     ScriptLibraryPort::read(&runtime.indicators.script_library, id)
-        .map_err(IndicatorRefusal::Rejected)?;
+        .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
     let index = (runtime.indicators.script_library)
         .index_of(id)
         .ok_or(IndicatorRefusal::UnknownLibraryScript)?;

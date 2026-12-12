@@ -24,6 +24,6 @@ pub fn load() -> (BubblePresetFile, PresetSource, Option<String>) {
 ///
 /// Returns a human-readable message when the file cannot be serialized or
 /// written.
-pub fn save(file: &BubblePresetFile) -> Result<PathBuf, String> {
+pub fn save(file: &BubblePresetFile) -> Result<PathBuf, quantick_stores::StoreError> {
     save_to(presets_path(), file)
 }

@@ -97,7 +97,9 @@ pub trait WorkspaceOwner: TabDirectory {
     /// Write the recipes; `Err` is why nothing reached the disk.
     fn persist_workspace_book(&mut self) -> Result<(), PersistError> {
         (self.workspace_store_ref()).map_or(Err(PersistError::WorkspacesUnavailable), |store| {
-            store.persist().map_err(PersistError::failed)
+            store
+                .persist()
+                .map_err(|error| PersistError::failed(error.to_string()))
         })
     }
     /// Put a recipe on a tab's charts.

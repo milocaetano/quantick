@@ -147,7 +147,9 @@ pub fn page(
                 .to_owned(),
         );
     }
-    let names = look.preset_page(offset, input.limit)?;
+    let names = look
+        .preset_page(offset, input.limit)
+        .map_err(|error| error.to_string())?;
     let total = look.presets().presets.len();
     let next = offset + names.len();
     Ok(ListResult {

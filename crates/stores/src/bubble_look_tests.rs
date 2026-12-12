@@ -135,7 +135,7 @@ fn a_failed_save_keeps_the_view_and_says_so() {
     let (mut screen, win) = Screen::edited_win();
     screen.look.save_preset(&screen.config, |document| {
         assert_eq!(document.active, embedded().active);
-        Err("test writer refused the save".to_owned())
+        Err(StoreError::invalid("test writer refused the save"))
     });
     assert_eq!(screen.appearance(), win);
     assert!(screen.look.status().unwrap().starts_with("not saved"));

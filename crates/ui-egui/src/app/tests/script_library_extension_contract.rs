@@ -40,22 +40,26 @@ impl ScriptLibraryPort for FakeLibrary {
     fn list(&self) -> &[ScriptEntry] {
         &self.entries
     }
-    fn read(&self, id: &str) -> Result<ScriptDocument, String> {
+    fn read(&self, id: &str) -> Result<ScriptDocument, quantick_stores::StoreError> {
         self.documents
             .get(id)
             .cloned()
-            .ok_or_else(|| "unknown script".into())
+            .ok_or_else(|| quantick_stores::StoreError::not_found("unknown script"))
     }
-    fn copy(&mut self, id: &str, new_id: &str) -> Result<ScriptDocument, String> {
+    fn copy(
+        &mut self,
+        id: &str,
+        new_id: &str,
+    ) -> Result<ScriptDocument, quantick_stores::StoreError> {
         let mut doc = self.read(id)?;
         doc.id = new_id.into();
         doc.read_only = false;
         self.documents.insert(doc.id.clone(), doc.clone());
         Ok(doc)
     }
-    fn save(&mut self, doc: &ScriptDocument) -> Result<(), String> {
+    fn save(&mut self, doc: &ScriptDocument) -> Result<(), quantick_stores::StoreError> {
         if doc.read_only {
-            return Err("read-only script".into());
+            return Err(quantick_stores::StoreError::invalid("read-only script"));
         }
         self.documents.insert(doc.id.clone(), doc.clone());
         Ok(())
@@ -96,7 +100,9 @@ impl ScriptEditorPort for FakeEditor {
         else {
             panic!("dispatch")
         };
-        let result = editor.dispatch(&mut self.library, action);
+        let result = editor
+            .dispatch(&mut self.library, action)
+            .map_err(|error| error.to_string());
         let effects = Model::update(&mut self.state, Intent::ActionSettled { editor, result });
         let Effect::ActionResult(result) = effects.into_iter().last().unwrap() else {
             panic!("result")
@@ -264,7 +270,9 @@ fn script_library_extension_contract_preserves_existing_behavior() {
     let Effect::Dispatch { mut editor, action } = effects.pop().unwrap() else {
         panic!("dispatch")
     };
-    let result = editor.dispatch(&mut library, action);
+    let result = editor
+        .dispatch(&mut library, action)
+        .map_err(|error| error.to_string());
     surfaces
         .script_editor
         .update(Intent::ActionSettled { editor, result });

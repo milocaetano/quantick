@@ -11,7 +11,7 @@ impl ScriptLibraryPort for Library {
     fn list(&self) -> &[ScriptEntry] {
         &[]
     }
-    fn read(&self, id: &str) -> Result<ScriptDocument, String> {
+    fn read(&self, id: &str) -> Result<ScriptDocument, quantick_stores::StoreError> {
         Ok(ScriptDocument {
             id: id.into(),
             title: id.into(),
@@ -19,12 +19,12 @@ impl ScriptLibraryPort for Library {
             read_only: id == "builtin",
         })
     }
-    fn copy(&mut self, _: &str, id: &str) -> Result<ScriptDocument, String> {
+    fn copy(&mut self, _: &str, id: &str) -> Result<ScriptDocument, quantick_stores::StoreError> {
         self.read(id)
     }
-    fn save(&mut self, document: &ScriptDocument) -> Result<(), String> {
+    fn save(&mut self, document: &ScriptDocument) -> Result<(), quantick_stores::StoreError> {
         if self.fail {
-            return Err("save refused".into());
+            return Err(quantick_stores::StoreError::invalid("save refused"));
         }
         self.saved.push(document.clone());
         Ok(())
@@ -36,7 +36,7 @@ fn action(state: &mut State, library: &mut Library, action: ScriptEditorAction) 
     let Effect::Dispatch { mut editor, action } = effects.pop().unwrap() else {
         panic!("dispatch")
     };
-    let result = editor.dispatch(library, action);
+    let result = editor.dispatch(library, action).map_err(|error| error.to_string());
     let effects = Model::update(state, Intent::ActionSettled { editor, result });
     assert!(
         state.editor.is_some(),

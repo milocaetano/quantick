@@ -127,6 +127,7 @@ impl Chart for Focused<'_> {
         quantick_stores::script_library::ScriptLibrary::open(folder)
             .create_source(id, source)
             .map(drop)
+            .map_err(|error| error.to_string())
     }
     fn strategies(&mut self, context: &Context) -> &mut TabStrategies<DrawingId> {
         &mut pinned_tab_mut(self.tabs, context).core.market.strategies

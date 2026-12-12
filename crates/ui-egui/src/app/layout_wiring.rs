@@ -146,6 +146,7 @@ impl LayoutAdapter<'_> {
             key.ok_or_else(|| "the drawing scope is not available for this pane".to_owned())?;
         self.book
             .drawing_autosave(self.store, &key, on, Instant::now())
+            .map_err(|error| error.to_string())
     }
     /// See [`layout_ops::resolve_alert_target`]; the OS lends the entropy.
     pub(crate) fn resolve_alert_target(
