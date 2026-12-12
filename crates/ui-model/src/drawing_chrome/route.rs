@@ -76,6 +76,7 @@ pub trait DrawingHost {
     /// Every pane hears where the inline editor's caret now is.
     fn sync_inline(&mut self);
     /// The harness's text note, placed where only the window knows.
+    #[cfg(any(feature = "drawing-harness", test))]
     fn place_text_note(&mut self) {}
     /// Deliver the effects: journal, workspace file, toasts, rail.
     fn settle(&mut self, effects: DrawingEffects);
@@ -83,12 +84,17 @@ pub trait DrawingHost {
 
 /// Run `ask` through its owners, in the order the module contract names.
 pub fn resolve<H: DrawingHost + ?Sized>(host: &mut H, mut ask: DrawingChromeAsk, now: Instant) {
-    if let Some(selector) = ask.readbacks.as_mut().and_then(|back| back.alert_target.take()) {
+    if let Some(selector) = ask
+        .readbacks
+        .as_mut()
+        .and_then(|back| back.alert_target.take())
+    {
         host.open_alert_target(selector);
     }
     run_registered(host, &mut ask, now);
     let mut effects = DrawingEffects::default();
     seed_pending(host, &mut ask, &mut effects, now);
+    #[cfg(any(feature = "drawing-harness", test))]
     let place_text_note = ask.place_text_note;
     let outcome = {
         let parts = host.parts();
@@ -98,6 +104,7 @@ pub fn resolve<H: DrawingHost + ?Sized>(host: &mut H, mut ask: DrawingChromeAsk,
     if outcome.sync_inline {
         host.sync_inline();
     }
+    #[cfg(any(feature = "drawing-harness", test))]
     if place_text_note {
         host.place_text_note();
     }
@@ -122,13 +129,21 @@ fn run_registered<H: DrawingHost + ?Sized>(host: &mut H, ask: &mut DrawingChrome
     let side = quantick_control_handlers::annotate::annotated_side(request.side);
     let Some(input) = quantick_control_handlers::annotate::quick_range_input(operation, side)
     else {
-        host.parts().state.quick_range.finish_conversion(request.conversion, PlacementOutcome::InputInvalid);
+        host.parts()
+            .state
+            .quick_range
+            .finish_conversion(request.conversion, PlacementOutcome::InputInvalid);
         tracing::warn!(target:"quantick::control",event_code="QUICK_RANGE_INPUT_INVALID","the quick-range drawing coordinates could not be serialized");
         return;
     };
     let result = host.control_action(action.capability_id(), action.capability_version(), input);
     let outcome = PlacementOutcome::of(result.is_ok());
-    let explain = host.parts().state.quick_range.finish_conversion(request.conversion, outcome).explain_refusal;
+    let explain = host
+        .parts()
+        .state
+        .quick_range
+        .finish_conversion(request.conversion, outcome)
+        .explain_refusal;
     if let Err(error) = result {
         tracing::warn!(target:"quantick::control",event_code="QUICK_RANGE_ACTION_REFUSED",action=action.control_id(),code=%error.code,error=%error.message,"the quick-range drawing could not be placed");
         if explain {
@@ -167,7 +182,10 @@ fn seed_pending<H: DrawingHost + ?Sized>(
         let opening = presets.new_drawing(*tool);
         desk.seed_draft(tab, side, *tool, &operation.band, &points, opening)
     });
-    let readback = parts.state.quick_range.finish_conversion(request.conversion, PlacementOutcome::of(seeded.is_some()));
+    let readback = parts
+        .state
+        .quick_range
+        .finish_conversion(request.conversion, PlacementOutcome::of(seeded.is_some()));
     effects.arm = seeded.or(effects.arm);
     if readback.explain_refusal {
         effects.note(QUICK_RANGE_REFUSED, now);

@@ -31,5 +31,8 @@ fn a_ninth_notice_in_one_frame_is_kept_in_order() {
         effects.note(format!("notice {index}"), now);
     }
     assert_eq!(effects.notices.len(), 9);
-    assert_eq!(effects.notices.last().map(|n| n.0.as_str()), Some("notice 8"));
+    assert_eq!(
+        effects.notices.last().map(|n| n.0.as_str()),
+        Some("notice 8")
+    );
 }

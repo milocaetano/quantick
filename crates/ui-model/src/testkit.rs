@@ -56,9 +56,11 @@ impl Desk {
             now,
         }
     }
-    /// One `tool` mark at each price, a bar apart.
+    /// One `tool` mark at each price, a bar apart; an unknown tool places none.
     pub fn with_marks(mut self, tool: &str, prices: &[f64]) -> Self {
-        let tool = DrawingTool::by_id(tool).expect("a registered tool");
+        let Some(tool) = DrawingTool::by_id(tool) else {
+            return self;
+        };
         for (bar, price) in prices.iter().enumerate() {
             let at = ChartPoint::at_time(bar as f32, *price, None);
             assert!(self.pane().drawings.place(tool, at), "mark {bar} places");

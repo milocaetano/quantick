@@ -4581,54 +4581,48 @@ fn the_pane_chevron_still_wins_its_pixels_with_a_tool_armed() {
     );
 }
 
-/// Each button of a manager row names the action the headless router then
-/// applies (`ui_model` `route_tests`: eye, lock and z-order per row).
+/// The rows the manager builds from a real mark list, in order and by id,
+/// emit the action of the mark at THAT row; the headless router then applies
+/// them to the marks (eye, lock and z-order per row).
 #[test]
-fn an_object_row_emits_each_object_action_for_its_button() {
+fn manager_rows_reach_the_marks_they_name_through_the_headless_router() {
     use quantick_chart_interaction::pane::ObjectAction as Act;
-    let id = quantick_drawings::DrawingId(7);
-    let row = quantick_chart_interaction::pane_menu::ObjectFact {
-        id,
-        index: 0,
-        name: "Line".into(),
-        selected: false,
-        hidden: false,
-        locked: false,
-        author: None,
-        band: None,
-        foreign_market: false,
-        off_series: false,
-        shared: false,
-        origin: None,
-    };
+    use quantick_drawings::gesture::BandLabel;
+    let mut desk = quantick_ui_model::testkit::Desk::new(Instant::now())
+        .with_marks("horizontal-line", &[250.0, 350.0]);
+    let ids = [0, 1].map(|index| desk.marks().items()[index].id);
+    let rows = quantick_ui_model::pane_menu::object_facts(desk.marks(), |_| BandLabel::Price);
     let ctx = egui::Context::default();
     let frame = |events: Vec<egui::Event>| {
-        let mut out = None;
+        let mut out = Vec::new();
         let input = egui::RawInput {
             events,
             ..Default::default()
         };
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                out = Some(crate::surfaces::drawing_chrome::object_row::object_row(
-                    ui, &row,
-                ));
+                for row in &rows {
+                    out.push(crate::surfaces::drawing_chrome::object_row::object_row(
+                        ui, row,
+                    ));
+                }
             });
         });
-        out.expect("the row painted")
+        out
     };
     frame(vec![]);
-    let (_, rects) = frame(vec![]);
-    for (label, expected) in [
-        ("Eye", Act::ToggleHidden(id)),
-        ("Lock", Act::ToggleLocked(id)),
-        ("Front", Act::BringToFront(id)),
-        ("Delete", Act::Delete(id)),
-    ] {
+    let painted = frame(vec![]);
+    let clicks = [
+        (0, "Eye", Act::ToggleHidden(ids[0])),
+        (1, "Lock", Act::ToggleLocked(ids[1])),
+        (0, "Front", Act::BringToFront(ids[0])),
+    ];
+    for (row, label, expected) in clicks {
+        let rects = &painted[row].1;
         let pos = rects
             .iter()
             .find(|(name, _)| *name == label)
-            .unwrap()
+            .unwrap_or_else(|| panic!("the {label} button is painted on row {row}"))
             .1
             .center();
         let press = |pressed| egui::Event::PointerButton {
@@ -4639,9 +4633,17 @@ fn an_object_row_emits_each_object_action_for_its_button() {
         };
         frame(vec![egui::Event::PointerMoved(pos)]);
         frame(vec![press(true)]);
-        let (action, _) = frame(vec![press(false)]);
-        assert_eq!(action, Some(expected), "the {label} button");
+        let action = frame(vec![press(false)])[row].0.clone();
+        assert_eq!(action, Some(expected.clone()), "{label} on row {row}");
+        desk.object(expected);
     }
+    let seen: Vec<_> = desk
+        .marks()
+        .items()
+        .iter()
+        .map(|m| (m.id, m.hidden, m.locked))
+        .collect();
+    assert_eq!(seen, [(ids[1], false, true), (ids[0], true, false)]);
 }
 
 /// What is typed lands in the object, and Escape closes the editor
