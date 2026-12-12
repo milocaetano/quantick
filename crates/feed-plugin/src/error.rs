@@ -11,27 +11,17 @@ use std::path::PathBuf;
 pub enum PluginError {
     /// The operating system's random source failed.
     SecretGeneration(String),
-    /// The secret directory could not be created.
-    SecretDir {
+    /// A secret directory or file operation failed; `op` names it.
+    SecretFile {
+        op: &'static str,
         path: PathBuf,
         source: std::io::Error,
     },
-    /// The secret file could not be created.
-    SecretCreate {
-        path: PathBuf,
+    /// A plugin socket operation failed; `op` is `read`, `write` or `flush`.
+    Socket {
+        op: &'static str,
         source: std::io::Error,
     },
-    /// The secret file could not be written.
-    SecretWrite {
-        path: PathBuf,
-        source: std::io::Error,
-    },
-    /// Reading from the plugin socket failed.
-    SocketRead(std::io::Error),
-    /// Writing to the plugin socket failed.
-    SocketWrite(std::io::Error),
-    /// Flushing the plugin socket failed.
-    SocketFlush(std::io::Error),
     /// A frame is longer than the accepted limit.
     FrameTooLarge { limit: usize },
     /// A frame is not valid UTF-8.
@@ -93,28 +83,10 @@ impl fmt::Display for PluginError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::SecretGeneration(e) => write!(f, "failed to generate plugin secret: {e}"),
-            Self::SecretDir { path, source } => write!(
-                f,
-                "could not create secret directory '{}': {source}",
-                path.display()
-            ),
-            Self::SecretCreate { path, source } => {
-                write!(
-                    f,
-                    "could not create secret file '{}': {source}",
-                    path.display()
-                )
+            Self::SecretFile { op, path, source } => {
+                write!(f, "could not {op} '{}': {source}", path.display())
             }
-            Self::SecretWrite { path, source } => {
-                write!(
-                    f,
-                    "could not write secret file '{}': {source}",
-                    path.display()
-                )
-            }
-            Self::SocketRead(e) => write!(f, "plugin socket read failed: {e}"),
-            Self::SocketWrite(e) => write!(f, "plugin socket write failed: {e}"),
-            Self::SocketFlush(e) => write!(f, "plugin socket flush failed: {e}"),
+            Self::Socket { op, source } => write!(f, "plugin socket {op} failed: {source}"),
             Self::FrameTooLarge { limit } => {
                 write!(f, "plugin frame exceeded {limit} byte limit")
             }
@@ -195,16 +167,12 @@ impl fmt::Display for PluginError {
 impl std::error::Error for PluginError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::SecretDir { source, .. }
-            | Self::SecretCreate { source, .. }
-            | Self::SecretWrite { source, .. }
+            Self::SecretFile { source, .. }
+            | Self::Socket { source, .. }
             | Self::Bind { source, .. }
             | Self::LocalAddr { source, .. }
             | Self::Launch { source, .. }
-            | Self::Accept { source, .. }
-            | Self::SocketRead(source)
-            | Self::SocketWrite(source)
-            | Self::SocketFlush(source) => Some(source),
+            | Self::Accept { source, .. } => Some(source),
             Self::FrameNotUtf8(e) => Some(e),
             Self::InvalidMessage(e) | Self::Encode(e) => Some(e),
             _ => None,

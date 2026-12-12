@@ -85,10 +85,7 @@ fn field_diffs(e: &Bar, g: &Bar) -> Vec<String> {
 }
 
 /// A golden check failed: this module exists to fail the test that called it.
-#[allow(
-    clippy::panic,
-    reason = "golden assertions report a failed fixture or a bar diff by panicking, as `assert!` does"
-)]
+#[allow(clippy::panic, reason = "golden assertions panic like `assert!`")]
 fn fail(message: &str) -> ! {
     panic!("{message}")
 }

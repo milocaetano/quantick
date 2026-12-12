@@ -8,10 +8,7 @@ use std::fmt::Debug;
 
 /// Narrow an integer the compiler or arena has already bounded.
 #[track_caller]
-#[allow(
-    clippy::expect_used,
-    reason = "arena offsets, node ids and slot counts come from a script bounded far below u32::MAX; failure is a compiler bug, not script input"
-)]
+#[allow(clippy::expect_used, reason = "script size is far below u32::MAX")]
 pub(crate) fn narrow<T, U: TryFrom<T>>(value: T) -> U
 where
     U::Error: Debug,
@@ -21,10 +18,7 @@ where
 
 /// A value an earlier step of the same pass has just put in place.
 #[track_caller]
-#[allow(
-    clippy::expect_used,
-    reason = "callers name a value the same pass pushed or recorded a moment earlier; absence is a compiler bug, not script input"
-)]
+#[allow(clippy::expect_used, reason = "the same pass just recorded the value")]
 pub(crate) fn present<T>(value: Option<T>, what: &'static str) -> T {
     value.expect(what)
 }

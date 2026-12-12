@@ -326,10 +326,7 @@ impl TickBubbleStyle {
     #[must_use]
     pub fn reference(self) -> Decimal {
         usable_reference(self.reference_quantity).unwrap_or_else(|| {
-            #[allow(
-                clippy::expect_used,
-                reason = "FALLBACK_REFERENCE_QUANTITY is the positive finite constant 40.0, which `usable_reference` always accepts"
-            )]
+            #[allow(clippy::expect_used, reason = "the constant 40.0 is always usable")]
             let fallback = usable_reference(FALLBACK_REFERENCE_QUANTITY)
                 .expect("the fallback reference is a positive decimal");
             fallback

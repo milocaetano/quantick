@@ -45,10 +45,7 @@ struct Placement {
 }
 
 /// The value of an `Option` a [`Group`] holds by construction.
-#[allow(
-    clippy::expect_used,
-    reason = "a Group is only built by `Group::of` from a non-empty source map and by `Group::merge` from at least one member, so its first and last fact, its combined mark and a merge's first member exist, and a merge plan names each slot once"
-)]
+#[allow(clippy::expect_used, reason = "a Group always holds a member")]
 fn populated<T>(found: Option<T>) -> T {
     found.expect("a group projection invariant holds: every group has a fact and merges once")
 }
