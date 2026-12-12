@@ -123,7 +123,7 @@ pub fn open<H: MarketPaletteHost + ?Sized>(
             Some(asked.workspace.clone()),
             asked.background,
         )
-        .map_err(MarketError::owner)?;
+        .map_err(|error| MarketError::owner(error.to_string()))?;
     let (feed, symbol) = (choice.feed_id.as_str(), choice.symbol.as_str());
     if let Some(tab) = focus_target(&snapshot.open, feed, symbol, &choice.bar, &choice.workspace) {
         if let Some(mut palette) = app.market_palette() {
@@ -249,7 +249,7 @@ pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
         PaletteIntent::Add(choice) => {
             named_bar(&choice)?;
             (app.listed_markets().check_workspace(&choice.workspace))
-                .map_err(MarketError::owner)?;
+                .map_err(|error| MarketError::owner(error.to_string()))?;
             add(app, &choice.feed_id, &choice.symbol)?;
             choice
         }
@@ -317,7 +317,7 @@ fn open_call<H: MarketPaletteHost + ?Sized, A>(
     let (bar, workspace) = (request.bar.clone(), request.workspace.clone());
     let asked = (app.listed_markets())
         .choice(market, bar, workspace, request.background)
-        .map_err(ControlError::invalid_request)?;
+        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
     let Opened {
         choice,
         tab,

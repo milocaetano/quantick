@@ -45,8 +45,8 @@ pub use drop::{
     PARK_MARGIN_PX, drop_guides, drop_target, drop_zones, kept_inside, park_rect,
 };
 pub use menu::{
-    AddRow, PANE_MENU_BUTTON_PX, PaneMenuItem, RemoveAnswer, RemovePrompt, SURFACE_UNSERVED,
-    add_menu, menu_hook, pane_menu, remove_prompt, strip_label,
+    AddMenuRefusal, AddRow, PANE_MENU_BUTTON_PX, PaneMenuItem, RemoveAnswer, RemovePrompt,
+    SURFACE_UNSERVED, add_menu, menu_hook, pane_menu, remove_prompt, strip_label,
 };
 pub use metrics::{
     CANVAS_DIVIDER_PX, COLLAPSE_AT_PX, COLLAPSED_HIT_PX, COLLAPSED_PANE_WIDTH_PX, MIN_PANE_WIDTH_PX,

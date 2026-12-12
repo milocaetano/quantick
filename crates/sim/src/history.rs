@@ -68,6 +68,8 @@ use rust_decimal::Decimal;
 
 use quantick_trading::{ClosedTrade, ExitReason, TradeMode, TradeOrigin};
 
+pub use crate::history_error::{FieldKind, MAX_TAG_CHARS, MAX_TAGS_PER_TRADE, RowError, TagError};
+
 /// Magic token on the first line, naming the format.
 pub const FORMAT_NAME: &str = "quantick-trades";
 /// Version written. Version 1 is still read; anything newer than
@@ -88,10 +90,6 @@ const HEADER_V1: &str =
 /// Longest session name kept, in characters; longer text is cut, never
 /// refused, because a name is a note and not an identifier.
 pub const MAX_SESSION_NAME_CHARS: usize = 80;
-/// Longest tag, in characters, without its `#`.
-pub const MAX_TAG_CHARS: usize = 32;
-/// Most tags one trade carries.
-pub const MAX_TAGS_PER_TRADE: usize = 16;
 
 /// Which trade of one session file a `# tags=` line speaks for: its opening
 /// and closing venue times — the pair the ledger shows for every row — and
@@ -315,8 +313,10 @@ pub fn write_origin(origin: &TradeOrigin) -> String {
 }
 
 /// The inverse of [`write_origin`]; an empty cell is unrecorded.
-fn parse_origin(cell: &str) -> Result<Option<TradeOrigin>, String> {
-    let refused = || format!("origin must be `trader`, `agent:<client>` or empty, found `{cell}`");
+fn parse_origin(cell: &str) -> Result<Option<TradeOrigin>, RowError> {
+    let refused = || RowError::Origin {
+        found: cell.to_owned(),
+    };
     if cell.is_empty() {
         return Ok(None);
     }
@@ -403,29 +403,24 @@ pub fn normalize_tag(raw: &str) -> Option<String> {
 /// # Errors
 ///
 /// A token [`normalize_tag`] refuses, or too many tags.
-pub fn normalize_tags<'a>(raw: impl IntoIterator<Item = &'a str>) -> Result<Vec<String>, String> {
+pub fn normalize_tags<'a>(raw: impl IntoIterator<Item = &'a str>) -> Result<Vec<String>, TagError> {
     let mut tags: Vec<String> = Vec::new();
     for token in raw {
-        let tag = normalize_tag(token).ok_or_else(|| {
-            format!(
-                "`{token}` is not a tag - one word of at most {MAX_TAG_CHARS} characters, no spaces, `#` or commas"
-            )
+        let tag = normalize_tag(token).ok_or_else(|| TagError::NotATag {
+            token: token.to_owned(),
         })?;
         if !tags.contains(&tag) {
             tags.push(tag);
         }
     }
     if tags.len() > MAX_TAGS_PER_TRADE {
-        return Err(format!(
-            "{} tags - a trade carries at most {MAX_TAGS_PER_TRADE}",
-            tags.len()
-        ));
+        return Err(TagError::TooMany { count: tags.len() });
     }
     Ok(tags)
 }
 
 /// `<opened_ms>:<closed_ms>[:<nth>] #a #b` — the body of a `# tags=` line.
-fn parse_tags_line(body: &str) -> Result<(TradeRef, Vec<String>), String> {
+fn parse_tags_line(body: &str) -> Result<(TradeRef, Vec<String>), RowError> {
     let mut tokens = body.split_whitespace();
     let times = tokens.next().unwrap_or_default();
     let mut fields = times.split(':');
@@ -439,8 +434,8 @@ fn parse_tags_line(body: &str) -> Result<(TradeRef, Vec<String>), String> {
             nth,
         })
     })()
-    .ok_or_else(|| {
-        format!("tags line must start `<opened_ms>:<closed_ms>[:<nth>]`, found `{times}`")
+    .ok_or_else(|| RowError::TagsLine {
+        found: times.to_owned(),
     })?;
     Ok((trade, normalize_tags(tokens)?))
 }
@@ -543,9 +538,9 @@ pub fn parse(text: &str) -> Result<TradeHistory, HistoryError> {
                     }
                     // A torn or hand-edited tags line costs that line, said
                     // out loud; the trades and every other line still load.
-                    Err(message) => problems.push(HistoryProblem {
+                    Err(error) => problems.push(HistoryProblem {
                         line: line_number,
-                        message,
+                        message: error.to_string(),
                     }),
                 }
             }
@@ -569,9 +564,9 @@ pub fn parse(text: &str) -> Result<TradeHistory, HistoryError> {
                 sources.push(row_account.map(SessionSource::Broker).or(source));
                 trades.push(trade);
             }
-            Err(message) => problems.push(HistoryProblem {
+            Err(error) => problems.push(HistoryProblem {
                 line: line_number,
-                message,
+                message: error.to_string(),
             }),
         }
     }
@@ -600,7 +595,7 @@ fn parse_magic(line: &str) -> Option<u32> {
     (1..=FORMAT_VERSION).contains(&version).then_some(version)
 }
 
-fn parse_row(row: &str, version: u32) -> Result<ClosedTrade, String> {
+fn parse_row(row: &str, version: u32) -> Result<ClosedTrade, RowError> {
     let fields: Vec<&str> = row.split(',').collect();
     // A journal takes rows of a later version appended after an upgrade: a
     // row's width says which it is. Within its own version a file was always
@@ -617,24 +612,29 @@ fn parse_row(row: &str, version: u32) -> Result<ClosedTrade, String> {
             .map(usize::to_string)
             .collect::<Vec<_>>()
             .join(" or ");
-        return Err(format!(
-            "expected {expected} fields, found {}",
-            fields.len()
-        ));
+        return Err(RowError::FieldCount {
+            expected,
+            found: fields.len(),
+        });
     }
     let opened_ms = parse_i64(fields[0], "opened_ms")?;
     let closed_ms = parse_i64(fields[1], "closed_ms")?;
     let side = match fields[2] {
         "long" => Side::Buy,
         "short" => Side::Sell,
-        other => return Err(format!("side must be `long` or `short`, found `{other}`")),
+        other => {
+            return Err(RowError::Side {
+                found: other.to_owned(),
+            });
+        }
     };
     let quantity = parse_decimal(fields[3], "quantity")?;
     let entry_price = parse_decimal(fields[4], "entry_price")?;
     let exit_price = parse_decimal(fields[5], "exit_price")?;
     let pnl_points = parse_decimal(fields[6], "pnl_points")?;
-    let exit_reason = ExitReason::parse(fields[7])
-        .ok_or_else(|| format!("unknown exit_reason `{}`", fields[7]))?;
+    let exit_reason = ExitReason::parse(fields[7]).ok_or_else(|| RowError::ExitReason {
+        found: fields[7].to_owned(),
+    })?;
     let (entry_agg_id, exit_agg_id, mae_points, mfe_points) = if version == 1 {
         (None, None, None, None)
     } else {
@@ -650,9 +650,7 @@ fn parse_row(row: &str, version: u32) -> Result<ClosedTrade, String> {
         None => Decimal::ZERO,
     };
     if fees_points < Decimal::ZERO {
-        return Err(format!(
-            "fees_points must not be negative, found `{fees_points}`"
-        ));
+        return Err(RowError::NegativeFees { found: fees_points });
     }
     let origin = match fields.get(13) {
         Some(field) => parse_origin(field)?,
@@ -676,38 +674,46 @@ fn parse_row(row: &str, version: u32) -> Result<ClosedTrade, String> {
     })
 }
 
-fn parse_i64(field: &str, name: &str) -> Result<i64, String> {
-    field
-        .parse()
-        .map_err(|_| format!("{name} must be an integer millisecond timestamp, found `{field}`"))
+fn field_error(name: &'static str, kind: FieldKind, field: &str) -> RowError {
+    RowError::Field {
+        name,
+        kind,
+        found: field.to_owned(),
+    }
 }
 
-fn parse_decimal(field: &str, name: &str) -> Result<Decimal, String> {
+fn parse_i64(field: &str, name: &'static str) -> Result<i64, RowError> {
     field
         .parse()
-        .map_err(|_| format!("{name} must be a decimal number, found `{field}`"))
+        .map_err(|_| field_error(name, FieldKind::Timestamp, field))
+}
+
+fn parse_decimal(field: &str, name: &'static str) -> Result<Decimal, RowError> {
+    field
+        .parse()
+        .map_err(|_| field_error(name, FieldKind::Decimal, field))
 }
 
 /// An empty field means "not recorded" (a version-1 row passing through),
 /// never zero.
-fn parse_opt_u64(field: &str, name: &str) -> Result<Option<u64>, String> {
+fn parse_opt_u64(field: &str, name: &'static str) -> Result<Option<u64>, RowError> {
     if field.is_empty() {
         return Ok(None);
     }
     field
         .parse()
         .map(Some)
-        .map_err(|_| format!("{name} must be an integer id or empty, found `{field}`"))
+        .map_err(|_| field_error(name, FieldKind::OptionalId, field))
 }
 
-fn parse_opt_decimal(field: &str, name: &str) -> Result<Option<Decimal>, String> {
+fn parse_opt_decimal(field: &str, name: &'static str) -> Result<Option<Decimal>, RowError> {
     if field.is_empty() {
         return Ok(None);
     }
     field
         .parse()
         .map(Some)
-        .map_err(|_| format!("{name} must be a decimal number or empty, found `{field}`"))
+        .map_err(|_| field_error(name, FieldKind::OptionalDecimal, field))
 }
 
 #[cfg(test)]

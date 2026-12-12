@@ -4,7 +4,7 @@
 //! nothing itself.
 
 use super::presets::PaneKind;
-use super::state::{CanvasState, PaneMode};
+use super::state::{CanvasRefusal, CanvasState, PaneMode};
 use super::tree::{CanvasRect, Edge, PaneSlot};
 use super::widgets::{WIDGETS, WidgetSpec};
 
@@ -234,7 +234,27 @@ pub const SURFACE_UNSERVED: &str = "this feed does not serve it";
 
 /// One add menu row: the widget, and whether it can be added now or, in
 /// the canvas's own words, why not.
-pub type AddRow = (&'static WidgetSpec, Result<(), String>);
+pub type AddRow = (&'static WidgetSpec, Result<(), AddMenuRefusal>);
+
+/// Why the add menu greys a row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AddMenuRefusal {
+    /// The canvas refuses the pane.
+    Canvas(CanvasRefusal),
+    /// The widget's surface is not served by the active feed.
+    SurfaceUnserved,
+}
+
+impl std::fmt::Display for AddMenuRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Canvas(refusal) => refusal.fmt(f),
+            Self::SurfaceUnserved => f.write_str(SURFACE_UNSERVED),
+        }
+    }
+}
+
+impl std::error::Error for AddMenuRefusal {}
 
 /// The add menu's rows, in registry order, each with whether it can be
 /// added now or, in the canvas's own words, why not: a chart while the
@@ -247,9 +267,9 @@ pub fn add_menu(state: &CanvasState, surface_ready: impl Fn(&WidgetSpec) -> bool
             let ready = match widget.kind {
                 Some(kind) => state
                     .add_refusal(kind)
-                    .map_or(Ok(()), |no| Err(no.to_string())),
+                    .map_or(Ok(()), |no| Err(AddMenuRefusal::Canvas(no))),
                 None if surface_ready(widget) => Ok(()),
-                None => Err(SURFACE_UNSERVED.to_owned()),
+                None => Err(AddMenuRefusal::SurfaceUnserved),
             };
             (widget, ready)
         })

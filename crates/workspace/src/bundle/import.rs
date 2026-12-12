@@ -235,7 +235,7 @@ impl<'bundle, 'stores, S: BundleStore> PrepareStore<'bundle, 'stores, S> {
                 .transaction
                 .fail_before_install(ImportFailure::RenderSection {
                     store_index: self.index,
-                    error: SectionError::Malformed(message),
+                    error: SectionError::Malformed(message.to_string()),
                 }),
         }
     }
