@@ -12,6 +12,7 @@
 //!
 //! Rate class: a human or an agent rehearsing a session. Never per trade.
 
+use crate::ids::Invariant as _;
 use std::path::{Path, PathBuf};
 
 use quantick_control::{
@@ -214,7 +215,7 @@ fn echo(control: ReplayControl, asked: TransportAction) -> TransportAction {
 }
 
 fn decimal(value: f32) -> CanonicalDecimal {
-    canonical_f32(value, RATIO_DECIMAL_PLACES).expect("a transport number is finite")
+    canonical_f32(value, RATIO_DECIMAL_PLACES).invariant("a transport number is finite")
 }
 
 fn in_range(field: &str, text: &CanonicalDecimal, min: f32, max: f32) -> Result<f32, ControlError> {
@@ -243,7 +244,7 @@ fn not_active(tab_id: u64) -> ControlError {
 fn busy(tab_id: u64) -> ControlError {
     let mut refusal = ControlError::new(
         ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)
-            .expect("the control error code is registered"),
+            .invariant("the control error code is registered"),
         format!("tab {tab_id}'s replay queue is full; nothing was sent, retry in a moment"),
         true,
     );

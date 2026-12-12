@@ -4,9 +4,14 @@
 //! Contract: the host keeps the last poll instant and tells the time (`now`);
 //! the registry records each changed file as seen before its read, so an
 //! unreadable or oversized file is reported once, not every poll. The host
-//! sends the returned sources to the owning panes' workers.
+//! sends the returned sources to the owning panes' workers through
+//! [`send_reload`], over the panes it lends as [`IndicatorPanes`].
+use crate::indicator_layout::{IndicatorPanes, saved_inputs};
+use crate::indicator_manager::IndicatorManager;
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
+use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource};
 use quantick_stores::script_library::ScriptLibrary;
+use quantick_workspace::layout_store::LayoutStore;
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -70,4 +75,41 @@ pub fn log_reload(owner: TabSlot, name: &str) {
     tracing::info!(target: "quantick::app", schema_version = 1_u8,
         event_code = "INDICATOR_SCRIPT_RELOAD", script = %name, tab = owner.tab,
         pane = ?owner.side, action = "recompile_and_replay", "indicator script changed on disk");
+}
+
+/// Send `owner`'s pane worker `source` with the slot's saved inputs; whether
+/// the pane is still there.
+pub fn send_reload(
+    panes: &mut impl IndicatorPanes,
+    registry: &IndicatorRegistry,
+    store: &LayoutStore,
+    owner: TabSlot,
+    source: IndicatorSource,
+) -> bool {
+    let saved = saved_inputs(&*panes, registry, store, owner);
+    let at = (owner.tab, owner.side);
+    let here = owner.workspace == panes.workspace()
+        && panes.pane(at).is_some_and(|pane| pane.id == owner.pane);
+    if here {
+        panes.send(at, IndicatorCommand::reload(owner.slot, source, saved));
+    }
+    here
+}
+
+/// Reload every slot whose script file changed on disk since the last poll.
+pub fn reload_changed(
+    manager: &mut IndicatorManager,
+    panes: &mut impl IndicatorPanes,
+    store: &LayoutStore,
+    now: Instant,
+) {
+    for (owner, name, text) in manager.poll_script_files(now) {
+        let source = IndicatorSource::Script {
+            name: name.clone(),
+            text,
+        };
+        if send_reload(panes, &manager.registry, store, owner, source) {
+            log_reload(owner, &name);
+        }
+    }
 }

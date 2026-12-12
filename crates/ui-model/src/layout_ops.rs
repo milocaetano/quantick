@@ -13,6 +13,15 @@
 //! It also promotes a selected drawing to a durable alert target
 //! ([`resolve_alert_target`]): the refusals, the identity proposal and the
 //! order the pane, its marks and the workspace book commit in.
+//!
+//! **A layout per pane.** The workspace holds one book of layouts, and each
+//! pane shows one of them (its `PaneLayout`). Two panes side by side
+//! may show two — a CVD on the flow chart, a lone average on the context
+//! chart — or the same one, in which case they are two readings of one set
+//! and are kept equal. The strip and the number keys switch the *focused*
+//! pane; a pane that opens takes the focused pane's layout. The book's
+//! `active` is the trader's last pick, and the default for a pane that has
+//! none.
 
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control_handlers::wire::alerts::{DrawingSelector, TargetResolveError};
@@ -25,6 +34,7 @@ use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::market_settings::DrawingKey;
 use quantick_workspace::pane_layout::PaneLayout;
 use quantick_workspace::session::{LayoutEffect, PaneFacts, Selection};
+use quantick_workspace::workspace_recipe::WorkspaceRecipe;
 use std::time::Instant;
 
 #[cfg(test)]
@@ -405,6 +415,22 @@ impl<P: LayoutPanes> LayoutOps<'_, P> {
         }
     }
 
+    /// Tab `tab`'s panes show `recipe`'s sets, landed on the workspace's
+    /// own copies.
+    pub fn show_recipe(&mut self, tab: u64, recipe: &WorkspaceRecipe) {
+        self.own_copies();
+        let panes = &*self.panes;
+        let sets: Vec<_> = (panes.layout_targets().filter(|at| at.0 == tab))
+            .filter_map(|at| Some((panes.layout_pane(at)?.id, recipe.for_pane(at.1.index()).0)))
+            .collect();
+        let shown = self
+            .panes
+            .layout_store_mut()
+            .session_mut()
+            .landing_sets(sets);
+        self.show_sets(shown);
+    }
+
     /// Each pane named shows its set, in whichever tab it stands.
     pub fn show_sets(&mut self, sets: Vec<(u64, Vec<SavedIndicator>)>) {
         for (pane, set) in sets {
@@ -483,5 +509,39 @@ impl<P: LayoutPanes> LayoutOps<'_, P> {
             self.panes.bring_out_drawings(at, self.now);
             self.refresh_label(at);
         }
+    }
+
+    /// Everything a frame owes the layouts: seed panes that just appeared,
+    /// follow tabs that changed market, notice drawings that changed, and
+    /// write the file once the last change has settled.
+    pub fn maintain(&mut self, book: &WorkspaceBookStore) {
+        // First, so a twin brought to a claimed or left set has no edit to lose.
+        self.panes.persist_changed_drawings(self.now);
+        self.seed_new();
+        self.panes.follow_market_changes(self.now);
+        self.panes.persist_changed_drawings(self.now);
+        book.persist_drawings(self.panes.layout_store_mut(), self.now, false);
+    }
+
+    /// Write the file now, whatever the debounce says: the way out on exit,
+    /// and the moment before a bundle export reads it.
+    pub fn flush(&mut self, book: &WorkspaceBookStore) {
+        self.panes.persist_changed_drawings(self.now);
+        book.persist_drawings(self.panes.layout_store_mut(), self.now, true);
+    }
+
+    /// The drawing key of pane `pane` on tab `tab`, the scope its autosave
+    /// is read or set on; `settle` first carries the drawings in flight, as a
+    /// change of that autosave must.
+    pub fn autosave_key(&mut self, (tab, pane): (u64, u64), settle: bool) -> Option<DrawingKey> {
+        if settle {
+            self.panes.follow_market_changes(self.now);
+            self.panes.persist_changed_drawings(self.now);
+        }
+        let panes = &*self.panes;
+        let mut targets = panes.layout_targets();
+        let at = targets
+            .find(|&at| at.0 == tab && panes.layout_pane(at).is_some_and(|read| read.id == pane))?;
+        panes.drawing_key(at)
     }
 }

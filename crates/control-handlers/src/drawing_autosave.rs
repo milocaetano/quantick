@@ -1,5 +1,6 @@
 //! Save drawing uses the same addressed owner as the chart's native checkbox.
 use crate::call::{answer, parse};
+use crate::ids::Invariant as _;
 use crate::wire::{
     chart::MODULE_ID,
     drawing_autosave::{self as wire, Input, Output},
@@ -16,7 +17,7 @@ pub fn unavailable(reason: String) -> ControlError {
     let code = quantick_control::id::ErrorCode::new(
         quantick_control::error::codes::CAPABILITY_UNAVAILABLE,
     )
-    .expect("static error code");
+    .invariant("static error code");
     let mut error = ControlError::new(code, reason, true);
     error.context.details = Some(json!({ "reason": "drawing_autosave_not_written" }));
     error

@@ -110,13 +110,15 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
             }
             Op::Script(name) => add_script(desk, name),
             Op::Dock(name) => owners.surfaces.dock.open_tab(name),
-            Op::Report => tab.paper.account_mut().autostart_report(),
+            Op::Report => report_op(tab, |report, env| report.autostart_report(env)),
             Op::ReportScroll(value) => tab.paper.account_mut().report.arm_scroll_probe(&value),
-            Op::Calendar(selection) => tab.paper.account_mut().autostart_calendar(selection),
-            Op::LedgerScope(scope) => tab.paper.account_mut().set_ledger_scope(scope),
-            Op::LedgerPages(pages) => tab.paper.account_mut().autostart_ledger_pages(pages),
-            Op::FoldLedger => tab.paper.account_mut().autostart_folded_days(tz),
-            Op::ReportList(open) => tab.paper.account_mut().set_report_list_open(open),
+            Op::Calendar(days) => {
+                report_op(tab, |report, env| report.autostart_calendar(days, env))
+            }
+            Op::LedgerScope(scope) => tab.paper.account_mut().report.set_ledger_scope(scope),
+            Op::LedgerPages(pages) => tab.paper.account_mut().report.autostart_ledger_pages(pages),
+            Op::FoldLedger => report_op(tab, |report, env| report.autostart_folded_days(tz, env)),
+            Op::ReportList(open) => tab.paper.account_mut().report.set_report_list_open(open),
             Op::Layout(layout) => tab.set_layout(layout),
             Op::FoldContext(upper) => tab.canvas.fold_context_pane(upper),
             Op::PaneMenu(intent) => {
@@ -137,6 +139,15 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
         }
     }
 }
+/// Run `op` on the active tab's report with the account's environment.
+fn report_op(
+    tab: &mut crate::tab::Tab,
+    op: impl FnOnce(&mut crate::paper_report::ReportState, &crate::paper_report::ReportEnv<'_>),
+) {
+    let (report, env) = tab.paper.account_mut().report_parts();
+    op(report, &env);
+}
+
 fn add_script(desk: &mut impl GatewayPort, name: String) {
     let runtime = desk.workspace_calls().bound().runtime;
     let tab = runtime.tabs.active_id();

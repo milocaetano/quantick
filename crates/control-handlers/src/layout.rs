@@ -17,6 +17,7 @@
 //! whose every act is the one the window's own gesture makes.
 
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::ids::Invariant as _;
 use crate::lend::lent_host;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot};
 use crate::wire::{chart, workspace};
@@ -792,7 +793,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for IntervalInput {
         let app = &mut *host.layout();
         let asked = quantick_engine::bar_registry::BUILTIN_BARS
             .find("time")
-            .expect("registered time definition")
+            .invariant("registered time definition")
             .configure(input.interval_ms.into(), None)
             .map_err(|_| {
                 ControlError::invalid_request(format!(

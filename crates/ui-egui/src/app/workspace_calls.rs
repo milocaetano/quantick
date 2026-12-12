@@ -2,6 +2,7 @@
 //! owners over the window fields they span, built by `workspace_calls!` and
 //! lent to the control plane through `WorkspaceLender` and each family's blanket host.
 
+use quantick_ui_model::layout_ops::LayoutPanes as _;
 use std::time::Instant;
 
 use eframe::egui;
@@ -282,10 +283,10 @@ impl WorkspaceOwner for WorkspaceCalls<'_> {
     }
     fn show_tab_recipe(&mut self, tab: u64, recipe: &quantick_stores::workspaces::WorkspaceRecipe) {
         book_upkeep::show_recipe(self, tab, recipe);
-        self.layout().follow_market_changes();
+        self.layout().follow_market_changes(Instant::now());
     }
     fn follow_workspace_owner(&mut self, _tab: u64) {
-        self.layout().follow_market_changes();
+        self.layout().follow_market_changes(Instant::now());
     }
     fn persist_workspace_autosave(&mut self, on: bool) -> Result<(), String> {
         (self.commit_desk(DeskWrite::AutoSave(on)))
@@ -334,7 +335,7 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
             .apply_spec_changes();
     }
     fn follow_market(&mut self) {
-        self.layout().follow_market_changes();
+        self.layout().follow_market_changes(Instant::now());
     }
     fn open_tabs(&self) -> usize {
         self.runtime.tabs.len()

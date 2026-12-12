@@ -36,7 +36,7 @@ struct InteractionRevision {
 pub fn register<H: ?Sized + 'static, L: InteractionLens<H>>(
     registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), ProjectionRegistryError> {
-    let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
+    let module_id = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -49,7 +49,7 @@ pub fn register<H: ?Sized + 'static, L: InteractionLens<H>>(
         },
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(CURSOR_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(CURSOR_SCOPE_ID))?,
         module_id.clone(),
         SCHEMA_VERSION,
         "Semantic cursor",
@@ -65,7 +65,7 @@ pub fn register<H: ?Sized + 'static, L: InteractionLens<H>>(
         |host: &H, _context: CaptureContext| L::cursor(host),
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(SELECTION_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(SELECTION_SCOPE_ID))?,
         module_id,
         SCHEMA_VERSION,
         "Current selection",

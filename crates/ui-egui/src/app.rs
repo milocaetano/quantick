@@ -158,7 +158,6 @@ mod indicator_wiring;
 pub(crate) mod launch_hooks;
 mod layout_wiring;
 mod script_editor_wiring;
-mod script_reload;
 mod strategy_describe_wiring;
 pub(crate) use layout_wiring::set_indicator_mouse_vertical_line;
 mod home_wiring;

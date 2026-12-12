@@ -27,4 +27,6 @@ macro_rules! schema_module {
     };
 }
 
+pub(crate) mod held;
+
 crate::control_families!(schema_modules);

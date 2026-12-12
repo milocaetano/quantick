@@ -85,14 +85,12 @@ impl ScriptEditorPort for IndicatorWiring<'_> {
             .map_err(IndicatorRefusal::Rejected)
     }
     fn script_library_state(&self, offset: usize, limit: usize) -> EditorResult {
-        script_editor_wiring::inspect(
-            self.surfaces,
-            &self.runtime.indicators,
-            &self.runtime.tabs,
-            self.runtime.workspace.files.layouts(),
-            offset,
-            limit,
-        )
+        let editor = self.surfaces.script_editor.model_state.editor();
+        let (focused, library) = (
+            script_editor_wiring::focused(self.runtime),
+            &self.runtime.indicators.script_library,
+        );
+        focused.inspect(editor, library.entries(), offset, limit)
     }
 }
 

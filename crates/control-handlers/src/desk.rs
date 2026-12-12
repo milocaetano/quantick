@@ -197,7 +197,7 @@ fn event(kind: &'static str, actor: &ActorContext, payload: Value) -> NewEvent {
 /// a connection's own authority, which `control.access.open` is excluded for.
 fn agent_access_refused() -> ControlError {
     let mut refusal = ControlError::new(
-        ErrorCode::new(codes::PERMISSION_DENIED).expect("static error code is valid"),
+        crate::ids::static_id(ErrorCode::new(codes::PERMISSION_DENIED)),
         "the Agent access section is the trader's: a connection cannot open it",
         false,
     );

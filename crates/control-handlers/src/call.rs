@@ -11,6 +11,7 @@
 //! The impls live in this crate, beside the family's other handlers, so an
 //! owner gains no dependency on the control plane.
 
+use crate::ids::Invariant as _;
 use quantick_control::{
     error::{ControlError, codes},
     id::ErrorCode,
@@ -150,7 +151,7 @@ pub fn journal_answer<A: JournalAccess, R: Serialize>(
 pub(crate) fn write_failed(code: &str, message: String) -> ControlError {
     let unavailable = ErrorCode::new(codes::CAPABILITY_UNAVAILABLE);
     let mut error = ControlError::new(
-        unavailable.expect("static error code is valid"),
+        unavailable.invariant("static error code is valid"),
         message,
         true,
     );

@@ -3,14 +3,13 @@
 //! edit, a saved set or a recipe does to every pane showing a layout. Here
 //! only what reaches app-owned state: the tabs, the worker threads, the clock.
 
-use super::TabSlot;
 use super::{LayoutAdapter, PaneByAddress as _};
 use crate::app::arrangement_host::ArrangementHost;
 use crate::indicator_worker::{IndicatorCommand, SlotId};
 use crate::indicators::IndicatorViews;
 use crate::pane::ChartPane;
 use quantick_ui_model::indicator_layout::{
-    self, IndicatorEdit, IndicatorLayout, IndicatorPanes, PaneAt, PaneRead, PaneReads,
+    IndicatorEdit, IndicatorLayout, IndicatorPanes, PaneAt, PaneRead, PaneReads,
 };
 use quantick_workspace::lifetime::WorkspaceId;
 use std::ops::{Deref, DerefMut};
@@ -50,16 +49,6 @@ impl<H: DerefMut<Target = ArrangementHost>> IndicatorPanes for Tabs<H> {
             pane.indicator_worker.send(command);
         }
     }
-}
-
-/// Read the same durable values materialization uses, never a live preview.
-pub(in crate::app) fn saved_inputs(
-    tabs: &ArrangementHost,
-    indicators: &super::super::indicator_manager::IndicatorState,
-    store: &crate::workspace_store::LayoutStore,
-    target: TabSlot,
-) -> Option<Vec<quantick_indicators::InputValue>> {
-    indicator_layout::saved_inputs(&Tabs(tabs), &indicators.registry, store, target)
 }
 
 /// Set the guide through the path shared by the pane menu and control action.
