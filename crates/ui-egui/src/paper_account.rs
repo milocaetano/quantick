@@ -31,7 +31,6 @@ use std::path::PathBuf;
 use quantick_paper::PaperAccount as Core;
 
 mod export;
-mod report;
 
 pub(crate) use quantick_paper::account::{Leg, elide_path, side_word};
 
@@ -185,6 +184,46 @@ impl PaperAccount {
     pub(crate) fn selected_trade_index(&self) -> Option<usize> {
         self.core
             .ledger_chart_selection(self.report.selected_trade())
+    }
+}
+
+impl PaperAccount {
+    /// The report state *and* the environment the account hands it
+    /// (`quantick_paper::PaperAccount::report_env`), together.
+    ///
+    /// Together deliberately. Every method on the state that reads the
+    /// session takes the env, so a caller needs both at once - and asking
+    /// for them one at a time would borrow the whole host twice.
+    /// Destructuring is what makes the two borrows visibly disjoint: the
+    /// env borrows the account, the state is the window's own.
+    pub(crate) fn report_parts(
+        &mut self,
+    ) -> (
+        &mut crate::paper_report::ReportState,
+        crate::paper_report::ReportEnv<'_>,
+    ) {
+        let Self { report, core, .. } = self;
+        (report, core.report_env())
+    }
+}
+
+#[cfg(test)]
+impl PaperAccount {
+    /// Test-only: the report state this host holds.
+    ///
+    /// The report's own tests moved out with the report, and a handful of
+    /// them still need a host that journals to a real folder, because they
+    /// are about the journal rather than the arithmetic. Reading, not
+    /// reaching: the state's fields stay private to its own module, so a
+    /// test in `paper_report` gets at them exactly the way that module
+    /// does.
+    pub(crate) fn report_state(&self) -> &crate::paper_report::ReportState {
+        &self.report
+    }
+
+    /// Test-only: the report state, mutably.
+    pub(crate) fn report_state_mut(&mut self) -> &mut crate::paper_report::ReportState {
+        &mut self.report
     }
 }
 

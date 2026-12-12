@@ -143,10 +143,12 @@ fn poll_external_reload(app: &mut QuantickApp) {
             .observe_script(owner, std::time::SystemTime::UNIX_EPOCH);
     }
     app.runtime.indicators.last_script_poll = Instant::now() - Duration::from_secs(2);
-    crate::app::script_reload::reload_changed_scripts(
-        &mut app.runtime.indicators,
-        &mut app.runtime.tabs,
-        app.runtime.workspace.files.layouts(),
+    let runtime = &mut app.runtime;
+    quantick_ui_model::script_reload::reload_changed(
+        &mut runtime.indicators,
+        &mut crate::app::layout_wiring::Tabs(&mut runtime.tabs),
+        runtime.workspace.files.layouts(),
+        Instant::now(),
     );
     settle_indicators(app);
 }

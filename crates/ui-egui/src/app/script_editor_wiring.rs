@@ -1,26 +1,31 @@
 //! Bind editor requests and its bounded validation worker to existing chart slots.
 use super::indicator_wiring::IndicatorWiring;
+use super::layout_wiring::Tabs;
+use super::workspace_runtime::WorkspaceRuntime;
 use super::{arrangement_host::ArrangementHost, indicator_manager::IndicatorState};
-use crate::{indicator_worker::IndicatorSource, surfaces::Surfaces};
-use quantick_control_handlers::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
-use quantick_control_handlers::wire::script_editor::{
-    NumericValue, capture_numeric_inputs, update_numeric_input,
-};
+use crate::surfaces::Surfaces;
+use crate::workspace_store::LayoutStore;
+use quantick_control_handlers::indicator_host::IndicatorRefusal;
+use quantick_control_handlers::wire::script_editor::NumericValue;
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction, ScriptLibraryPort};
 use quantick_ui_model::script_editor::{Effect, Intent};
-use quantick_ui_model::script_editor_host::{self as host, EditorHost};
+use quantick_ui_model::script_editor_host::{self as host, EditorHost, FocusedPane};
 use std::time::Instant;
 
-/// The slot script `id` holds on the active tab's focused pane.
-fn attached_target(
-    indicators: &IndicatorState,
-    tabs: &ArrangementHost,
-    id: &str,
-) -> Option<super::TabSlot> {
-    let pane = tabs[tabs.active_index()].focused_pane().id;
-    let (workspace, tab) = (tabs.owner(), tabs.active_id());
-    let mut owners = indicators.registry.script_slots(id);
-    owners.find(|owner| owner.workspace == workspace && owner.tab == tab && owner.pane == pane)
+/// The active tab's focused pane, as the editor reads it.
+pub(super) fn focused(runtime: &WorkspaceRuntime) -> FocusedPane<'_, Tabs<&ArrangementHost>> {
+    let tabs = &runtime.tabs;
+    let at = (tabs.active_id(), tabs[tabs.active_index()].focused_side());
+    let (registry, store) = (
+        &runtime.indicators.registry,
+        runtime.workspace.files.layouts(),
+    );
+    FocusedPane {
+        panes: Tabs(tabs),
+        registry,
+        store,
+        at,
+    }
 }
 
 pub(super) fn set_numeric_input(
@@ -29,36 +34,11 @@ pub(super) fn set_numeric_input(
     name: &str,
     value: NumericValue,
 ) -> Result<(), IndicatorRefusal> {
-    let editor = wiring.surfaces.script_editor.model_state.editor();
-    let target = attached_target(&wiring.runtime.indicators, &wiring.runtime.tabs, id);
-    let pane = wiring.runtime.active_tab().focused_pane();
-    let view = target.map_or(ScriptView::NotAttached, |target| {
-        let mut views = pane.indicators.all().iter();
-        match views.find(|view| view.slot == target.slot) {
-            None => ScriptView::NotLoaded,
-            Some(view) => ScriptView::Loaded {
-                stale: view.stale.is_some(),
-                inputs_ready: editor.inputs_ready(&view.descriptor.inputs),
-                view: (target, view),
-            },
-        }
-    });
-    let (target, view) = NumericInputGate {
-        script_open: (editor.document.as_ref()).is_some_and(|document| document.id == id),
-        settings_open: (wiring.surfaces.indicator_settings.model_state.dialog()).is_some(),
-        diagnostics: editor.diagnostics.is_some(),
-        view,
-    }
-    .admit()?;
-    let saved = super::layout_wiring::saved_inputs(
-        &wiring.runtime.tabs,
-        &wiring.runtime.indicators,
-        wiring.runtime.workspace.files.layouts(),
-        target,
-    )
-    .ok_or(IndicatorRefusal::InputsUnavailable)?;
-    let values = update_numeric_input(&view.descriptor.inputs, &saved, name, &value)
-        .map_err(IndicatorRefusal::Rejected)?;
+    let surfaces = &*wiring.surfaces;
+    let editor = surfaces.script_editor.model_state.editor();
+    let settings_open = (surfaces.indicator_settings.model_state.dialog()).is_some();
+    let focused = focused(wiring.runtime);
+    let (target, values) = focused.numeric_input(editor, settings_open, id, name, &value)?;
     wiring.apply_indicator_settings_change(quantick_ui_model::indicator_settings::Change::Inputs {
         target,
         values,
@@ -77,45 +57,10 @@ pub(super) fn add_to_chart(
     let index = (runtime.indicators.script_library)
         .index_of(id)
         .ok_or(IndicatorRefusal::UnknownLibraryScript)?;
-    if attached_target(&wiring.runtime.indicators, &wiring.runtime.tabs, id).is_none() {
+    if focused(runtime).attached(id).is_none() {
         wiring.add_library_script_at(index);
     }
     Ok(())
-}
-
-pub(super) fn inspect(
-    surfaces: &Surfaces,
-    indicators: &IndicatorState,
-    tabs: &ArrangementHost,
-    store: &crate::workspace_store::LayoutStore,
-    offset: usize,
-    limit: usize,
-) -> quantick_control_handlers::wire::script_editor::EditorResult {
-    let mut result = quantick_control_handlers::wire::script_editor::capture(
-        surfaces.script_editor.model_state.editor(),
-        indicators.script_library.entries(),
-        offset,
-        limit,
-    );
-    if let Some(document) = &result.document {
-        let pane = tabs[tabs.active_index()].focused_pane();
-        if let Some(owner) = attached_target(indicators, tabs, &document.id)
-            && let Some(view) = pane
-                .indicators
-                .all()
-                .iter()
-                .find(|view| view.slot == owner.slot)
-            && surfaces
-                .script_editor
-                .model_state
-                .editor()
-                .inputs_ready(&view.descriptor.inputs)
-            && let Some(saved) = super::layout_wiring::saved_inputs(tabs, indicators, store, owner)
-        {
-            result.numeric_inputs = capture_numeric_inputs(&view.descriptor.inputs, &saved);
-        }
-    }
-    result
 }
 
 impl IndicatorWiring<'_> {
@@ -135,7 +80,7 @@ pub(super) struct EditorWiring<'a> {
     pub(super) surfaces: &'a mut Surfaces,
     pub(super) indicators: &'a mut IndicatorState,
     pub(super) tabs: &'a mut ArrangementHost,
-    pub(super) store: &'a crate::workspace_store::LayoutStore,
+    pub(super) store: &'a LayoutStore,
 }
 
 impl EditorHost for EditorWiring<'_> {
@@ -163,19 +108,8 @@ impl EditorHost for EditorWiring<'_> {
         );
     }
     fn publish(&mut self, document: &ScriptDocument) {
-        for owner in self.indicators.registry.script_slots(&document.id) {
-            let source = IndicatorSource::Script {
-                name: document.id.clone(),
-                text: document.source.clone(),
-            };
-            super::script_reload::send_reload(
-                &*self.indicators,
-                self.tabs,
-                self.store,
-                owner,
-                source,
-            );
-        }
+        let registry = &self.indicators.registry;
+        host::publish(&mut Tabs(&mut *self.tabs), registry, self.store, document);
     }
     fn validate(&mut self, revision: u64, document: ScriptDocument) -> Result<(), String> {
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
@@ -194,7 +128,7 @@ pub(super) fn frame(
     surfaces: &mut Surfaces,
     indicators: &mut IndicatorState,
     tabs: &mut ArrangementHost,
-    store: &crate::workspace_store::LayoutStore,
+    store: &LayoutStore,
     actions: Vec<ScriptEditorAction>,
     now: Instant,
 ) {
@@ -214,9 +148,5 @@ pub(super) fn frame(
         host::settle(&mut host, intent);
     }
     let epoch = host.surfaces.script_editor.view.epoch;
-    let elapsed = now.saturating_duration_since(epoch).as_millis();
-    host::settle(
-        &mut host,
-        Intent::Tick(u64::try_from(elapsed).unwrap_or(u64::MAX)),
-    );
+    host::tick(&mut host, epoch, now);
 }
