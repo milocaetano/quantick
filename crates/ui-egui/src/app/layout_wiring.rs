@@ -140,13 +140,15 @@ impl LayoutAdapter<'_> {
         tab: u64,
         pane: u64,
         on: Option<bool>,
-    ) -> Result<(bool, bool), String> {
+    ) -> Result<(bool, bool), quantick_stores::StoreError> {
         let key = self.ops().autosave_key((tab, pane), on.is_some());
-        let key =
-            key.ok_or_else(|| "the drawing scope is not available for this pane".to_owned())?;
+        let key = key.ok_or_else(|| {
+            quantick_stores::StoreError::Refused(
+                "the drawing scope is not available for this pane".to_owned(),
+            )
+        })?;
         self.book
             .drawing_autosave(self.store, &key, on, Instant::now())
-            .map_err(|error| error.to_string())
     }
     /// See [`layout_ops::resolve_alert_target`]; the OS lends the entropy.
     pub(crate) fn resolve_alert_target(

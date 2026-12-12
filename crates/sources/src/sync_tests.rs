@@ -76,6 +76,9 @@ fn a_limit_under_a_millisecond_is_refused_at_load() {
         max_tape_age_ms: 0,
         ..SyncLimits::default()
     };
-    let refused = zero.validate("mt5").expect_err("zero pauses everything");
+    let refused = zero
+        .validate("mt5")
+        .expect_err("zero pauses everything")
+        .to_string();
     assert!(refused.contains("sync.max_tape_age_ms"), "{refused}");
 }

@@ -54,6 +54,12 @@ impl StoreError {
     }
 }
 
+impl From<quantick_sources::error::SourceError> for StoreError {
+    fn from(error: quantick_sources::error::SourceError) -> Self {
+        Self::Invalid(error.to_string())
+    }
+}
+
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

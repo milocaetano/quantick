@@ -7,6 +7,8 @@
 
 use serde::Deserialize;
 
+use crate::error::SourceError;
+
 /// Arrival latency, in milliseconds, at which new entries pause by default.
 pub const DEFAULT_MAX_LATENCY_MS: i64 = 500;
 /// Tape age, in milliseconds, at which new entries pause by default.
@@ -42,23 +44,23 @@ impl SyncLimits {
     /// # Errors
     ///
     /// The offending key, in the config's own words.
-    pub fn validate(&self, feed_id: &str) -> Result<(), String> {
+    pub fn validate(&self, feed_id: &str) -> Result<(), SourceError> {
         for (key, value) in [
             ("max_latency_ms", self.max_latency_ms),
             ("max_tape_age_ms", self.max_tape_age_ms),
         ] {
             if value < 1 {
-                return Err(format!(
+                return Err(SourceError::invalid(format!(
                     "feed '{feed_id}' sets sync.{key} to {value} - a limit under 1 ms \
                      would pause every entry"
-                ));
+                )));
             }
         }
         if self.max_connecting_ms < 0 {
-            return Err(format!(
+            return Err(SourceError::invalid(format!(
                 "feed '{feed_id}' sets sync.max_connecting_ms to {} - a wait cannot be negative",
                 self.max_connecting_ms
-            ));
+            )));
         }
         Ok(())
     }
