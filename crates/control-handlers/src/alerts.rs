@@ -377,11 +377,12 @@ fn read_spec(mut value: Value) -> Result<AlertSpec, ControlError> {
 }
 fn wire_spec(spec: &AlertSpec) -> Value {
     let mut value = json!(spec);
-    if let Some(wires) = value["conditions"].as_array_mut() {
-        for (condition, wire) in spec.conditions.iter().zip(wires) {
-            if let quantick_alerts::TargetRef::Value(price) = condition.target {
-                wire["target"]["Value"] = json!(wire_price(price));
-            }
+    let wires = value["conditions"]
+        .as_array_mut()
+        .invariant("alert conditions serialize as an array");
+    for (condition, wire) in spec.conditions.iter().zip(wires) {
+        if let quantick_alerts::TargetRef::Value(price) = condition.target {
+            wire["target"]["Value"] = json!(wire_price(price));
         }
     }
     value
