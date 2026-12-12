@@ -1,0 +1,6 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/stores/src/bundle.rs -4
+crates/stores/src/config.rs -1
+crates/stores/src/script_alarms.rs -2
+crates/stores/src/script_library.rs -1
+!budget -8

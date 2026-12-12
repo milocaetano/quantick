@@ -296,8 +296,8 @@ impl PaperAccount {
             let (Some(level), Some(oco)) = (leg.price, leg.oco) else {
                 continue;
             };
-            let part = match parts.iter_mut().find(|(id, _)| *id == oco) {
-                Some((_, part)) => part,
+            let at = match parts.iter().position(|(id, _)| *id == oco) {
+                Some(at) => at,
                 None => {
                     parts.push((
                         oco,
@@ -307,9 +307,10 @@ impl PaperAccount {
                             take_profit: None,
                         },
                     ));
-                    &mut parts.last_mut().expect("just pushed").1
+                    parts.len() - 1
                 }
             };
+            let part = &mut parts[at].1;
             match leg.role {
                 OrderRole::StopLoss => part.stop_loss = Some(level),
                 OrderRole::TakeProfit => part.take_profit = Some(level),

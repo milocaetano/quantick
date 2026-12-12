@@ -140,7 +140,7 @@ impl Compiler {
                     ));
                     return;
                 }
-                let index = u32::try_from(self.functions.len()).expect("few functions");
+                let index = crate::invariant::narrow::<_, u32>(self.functions.len());
                 self.function_names.push(name.clone());
                 // Two-phase: register the name first so *later* statements
                 // can call it, but walk the body with recursion detection.
@@ -153,12 +153,12 @@ impl Compiler {
                 scope
                     .names
                     .push((name.clone(), Resolution::Function(index)));
-                let mut frame = Frame {
-                    next_slot: u32::try_from(params.len()).expect("few params"),
+                let frame = Frame {
+                    next_slot: crate::invariant::narrow::<_, u32>(params.len()),
                 };
                 let mark = scope.names.len();
                 for (i, param) in params.iter().enumerate() {
-                    let slot = u32::try_from(i).expect("few params");
+                    let slot = crate::invariant::narrow::<_, u32>(i);
                     scope.names.push((param.clone(), Resolution::Local(slot)));
                 }
                 let mut inner = WalkCtx {
@@ -172,7 +172,7 @@ impl Compiler {
                     },
                 };
                 self.walk_expr(body, scope, &mut inner);
-                frame = inner.frame.expect("frame survives the walk");
+                let frame = crate::invariant::present(inner.frame, "frame survives the walk");
                 self.functions[index as usize].local_slots = frame.next_slot as usize;
                 scope.names.truncate(mark);
                 self.resolutions[id.index()] = Resolution::Function(index);
@@ -289,7 +289,7 @@ impl Compiler {
         for &statement in statements {
             self.walk_statement(statement, scope, ctx);
         }
-        let mark = scope.block_marks.pop().expect("pushed above");
+        let mark = crate::invariant::present(scope.block_marks.pop(), "block mark pushed above");
         scope.names.truncate(mark);
     }
 
@@ -315,7 +315,7 @@ impl Compiler {
         };
         self.resolutions[id.index()] = resolution;
         self.walk_loop_body(body, scope, ctx);
-        let mark = scope.block_marks.pop().expect("pushed above");
+        let mark = crate::invariant::present(scope.block_marks.pop(), "block mark pushed above");
         scope.names.truncate(mark);
     }
 
