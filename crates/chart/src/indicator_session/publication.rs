@@ -21,6 +21,10 @@ pub(crate) fn publish_deltas(
         let Some(plots) = host.plots(host_id) else {
             continue;
         };
+        #[allow(
+            clippy::expect_used,
+            reason = "the host registers a descriptor with every instance, and `plots` just returned Some for this host id"
+        )]
         let descriptor = host
             .descriptor(host_id)
             .expect("instance with plots has a descriptor");

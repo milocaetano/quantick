@@ -7,7 +7,6 @@
 //! ```
 //! The header is optional; `side` is the aggressor ([`Side`]). [`write_trades`] inverts [`parse_trades`].
 
-use std::fmt::Write as _;
 use std::str::FromStr as _;
 
 use rust_decimal::Decimal;
@@ -102,16 +101,14 @@ pub fn write_trades(trades: &[Trade]) -> String {
     out.push_str(HEADER);
     out.push('\n');
     for t in trades {
-        writeln!(
-            out,
-            "{},{},{},{},{}",
+        out.push_str(&format!(
+            "{},{},{},{},{}\n",
             t.agg_id,
             t.timestamp_ms,
             t.price,
             t.quantity,
             t.side.as_str()
-        )
-        .expect("writing to a String is infallible");
+        ));
     }
     out
 }
@@ -174,9 +171,8 @@ pub fn write_bars(bars: &[Bar]) -> String {
     out.push_str(BAR_HEADER);
     out.push('\n');
     for b in bars {
-        writeln!(
-            out,
-            "{},{},{},{},{},{},{},{},{}",
+        out.push_str(&format!(
+            "{},{},{},{},{},{},{},{},{}\n",
             b.open_time,
             b.close_time,
             b.open,
@@ -186,8 +182,7 @@ pub fn write_bars(bars: &[Bar]) -> String {
             b.buy_volume,
             b.sell_volume,
             b.trade_count
-        )
-        .expect("writing to a String is infallible");
+        ));
     }
     out
 }

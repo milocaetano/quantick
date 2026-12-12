@@ -125,8 +125,12 @@ impl RenkoBarBuilder {
     #[must_use]
     pub fn with_step(ticks: u64, step: Decimal) -> Self {
         let mut builder = Self::new(ticks);
-        builder.measure =
-            Some(Measure::of(ticks, step).expect("a positive step a brick height can hold"));
+        #[allow(
+            clippy::expect_used,
+            reason = "documented precondition of `with_step`: a positive step whose brick height fits, stated in its Panics section"
+        )]
+        let measure = Measure::of(ticks, step).expect("a positive step a brick height can hold");
+        builder.measure = Some(measure);
         builder
     }
 
