@@ -147,7 +147,7 @@ pub fn apply_with_rename<'stores>(
 /// The path `Prepare` recorded for a store; every later step of that store follows it.
 #[allow(
     clippy::expect_used,
-    reason = "the import state machine yields Prepare before Stage, Install and Cleanup of the same store"
+    reason = "Prepare precedes Stage, Install and Cleanup"
 )]
 fn resolved_path(paths: &[Option<PathBuf>], index: usize) -> &PathBuf {
     paths[index]
