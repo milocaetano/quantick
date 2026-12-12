@@ -45,7 +45,7 @@ pub struct SchemaDocument {
 /// handler module when that owns the wire types, since the wire shapes never
 /// reach a handler module.
 macro_rules! family_documents {
-    ($args:tt $($family:ident { wire: $wire:tt, handlers: $handlers:tt, actions: $actions:tt })*) => {{
+    ($args:tt $($family:ident { wire: $wire:tt, handlers: $handlers:tt, actions: $actions:tt $(, ui: BEHAVIOURS)? })*) => {{
         let mut documents: Vec<(&'static str, Value)> = Vec::new();
         $(family_documents!(@family documents $family $wire);)*
         documents
