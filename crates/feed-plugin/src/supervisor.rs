@@ -79,7 +79,8 @@ struct SecretFileGuard {
 
 impl SecretFileGuard {
     fn create(dir: &Path, plugin_id: &str, secret_hex: &str) -> Result<Self, PluginError> {
-        fs::create_dir_all(dir).map_err(|source| PluginError::SecretDir {
+        fs::create_dir_all(dir).map_err(|source| PluginError::SecretFile {
+            op: "create secret directory",
             path: dir.to_path_buf(),
             source,
         })?;
@@ -97,7 +98,8 @@ impl SecretFileGuard {
 
         let mut file = options
             .open(&path)
-            .map_err(|source| PluginError::SecretCreate {
+            .map_err(|source| PluginError::SecretFile {
+                op: "create secret file",
                 path: path.clone(),
                 source,
             })?;
@@ -105,7 +107,8 @@ impl SecretFileGuard {
             .and_then(|()| file.sync_all())
             .map_err(|source| {
                 let _ = fs::remove_file(&path);
-                PluginError::SecretWrite {
+                PluginError::SecretFile {
+                    op: "write secret file",
                     path: path.clone(),
                     source,
                 }
@@ -148,7 +151,7 @@ impl SessionReader {
                 .take(limit)
                 .read_until(b'\n', &mut self.line_buf)
                 .await
-                .map_err(PluginError::SocketRead)?;
+                .map_err(|source| PluginError::Socket { op: "read", source })?;
             if n == 0 {
                 return Ok(None);
             }
@@ -185,11 +188,17 @@ impl SessionWriter {
         self.writer
             .write_all(line.as_bytes())
             .await
-            .map_err(PluginError::SocketWrite)?;
+            .map_err(|source| PluginError::Socket {
+                op: "write",
+                source,
+            })?;
         self.writer
             .flush()
             .await
-            .map_err(PluginError::SocketFlush)?;
+            .map_err(|source| PluginError::Socket {
+                op: "flush",
+                source,
+            })?;
         Ok(())
     }
 }

@@ -218,10 +218,7 @@ impl FlowTapeSource {
             match self.cells.entry(key) {
                 std::collections::btree_map::Entry::Occupied(mut held) => {
                     let cell = held.get_mut();
-                    #[allow(
-                        clippy::expect_used,
-                        reason = "`combine_tape_facts` returns None only for an empty iterator, and this call passes two facts"
-                    )]
+                    #[allow(clippy::expect_used, reason = "two facts are never an empty iterator")]
                     let combined =
                         combine_tape_facts([&cell.mark, &mark]).expect("two native facts");
                     cell.mark = combined;
