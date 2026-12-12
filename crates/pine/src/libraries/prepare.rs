@@ -90,8 +90,7 @@ pub(crate) fn prepare(ast: &mut Ast, two_state_bool: bool) -> Result<(), Vec<Pin
             }
         }
     }
-    for index in 0..ast.len() {
-        let id = ast.id_at(index).expect("AST node");
+    for id in ast.node_ids().collect::<Vec<_>>() {
         let NodeKind::Call { callee, mut args } = ast.node(id).kind.clone() else {
             continue;
         };

@@ -364,6 +364,10 @@ impl<'a> Eval<'a> {
         }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let back = offset_value as usize;
+        #[allow(
+            clippy::expect_used,
+            reason = "resolve assigns a history series to every history node it accepts"
+        )]
         let series = self.script.history_series[id.index()].expect("history node has a series");
         let key = (series, self.path);
         Ok(self.state.arena.history(
@@ -410,10 +414,7 @@ impl<'a> Eval<'a> {
         }
         // Enter the callee: fresh frame on the reused stack, child path
         // interned from (caller path, this call node).
-        let call_key = (
-            self.path,
-            u32::try_from(id.index()).expect("arena fits u32"),
-        );
+        let call_key = (self.path, crate::invariant::narrow::<_, u32>(id.index()));
         let path = self.state.arena.path(call_key.0, call_key.1);
         let saved_base = self.frame_base;
         let saved_path = self.path;

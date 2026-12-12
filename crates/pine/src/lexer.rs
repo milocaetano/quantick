@@ -282,18 +282,23 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// The innermost open indentation; the bottom entry, column 0, is never popped.
+    fn base_indent(&self) -> usize {
+        crate::invariant::present(self.indents.last().copied(), "indent stack keeps column 0")
+    }
+
     fn apply_indentation(&mut self, column: usize, span: Span) {
-        let current = *self.indents.last().expect("indent stack is never empty");
+        let current = self.base_indent();
         if column > current {
             self.indents.push(column);
             self.push(Tok::Indent, span);
             return;
         }
-        while column < *self.indents.last().expect("indent stack is never empty") {
+        while column < self.base_indent() {
             self.indents.pop();
             self.push(Tok::Dedent, span);
         }
-        if column != *self.indents.last().expect("indent stack is never empty") {
+        if column != self.base_indent() {
             self.errors.push(PineError::new(
                 ErrorCode::PineIndent,
                 span,
@@ -449,10 +454,15 @@ impl<'a> Lexer<'a> {
                         // slicing: `&str` indexing inside a character panics,
                         // and the one function whose job is to turn bad input
                         // into an honest error must never do that.
-                        let ch = self.source[start..]
-                            .chars()
-                            .next()
-                            .expect("start is a char boundary and in bounds");
+                        let Some(ch) = self.source[start..].chars().next() else {
+                            self.pos = self.source.len();
+                            self.errors.push(PineError::new(
+                                ErrorCode::PineLex,
+                                Span::new(start, self.pos),
+                                "unexpected end of input",
+                            ));
+                            return;
+                        };
                         self.pos = start + ch.len_utf8();
                         self.errors.push(PineError::new(
                             ErrorCode::PineLex,
@@ -569,10 +579,10 @@ impl<'a> Lexer<'a> {
                 }
                 Some(_) => {
                     // Multi-byte UTF-8 advances by the full scalar.
-                    let ch = self.source[self.pos..]
-                        .chars()
-                        .next()
-                        .expect("in-bounds char");
+                    let ch = crate::invariant::present(
+                        self.source[self.pos..].chars().next(),
+                        "string scanner stays on a character boundary",
+                    );
                     value.push(ch);
                     self.pos += ch.len_utf8();
                 }

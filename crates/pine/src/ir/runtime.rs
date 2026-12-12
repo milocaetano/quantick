@@ -181,7 +181,7 @@ impl Eval<'_> {
                     return Err(self.err(*id, ErrorCode::PineType, "tuple arity mismatch"));
                 }
                 for (offset, item) in items.iter().enumerate() {
-                    let offset = u32::try_from(offset).expect("bounded tuple");
+                    let offset = crate::invariant::narrow::<_, u32>(offset);
                     let slot = match target {
                         Resolution::Global(first) => Resolution::Global(first + offset),
                         Resolution::Local(first) => Resolution::Local(first + offset),
