@@ -1,0 +1,3 @@
+# metatrader.rs became metatrader/mod.rs: the same two runtime-startup expects moved, none added.
+crates/feed/src/metatrader/mod.rs +2
+crates/feed/src/metatrader.rs -2
