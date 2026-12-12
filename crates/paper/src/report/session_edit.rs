@@ -400,8 +400,12 @@ fn free_name(bin: &Path, file: &str) -> PathBuf {
         return plain;
     }
     let stem = file.strip_suffix(".csv").unwrap_or(file);
-    (1..)
-        .map(|copy| bin.join(format!("{stem}.copy-{copy}.csv")))
-        .find(|candidate| !candidate.exists())
-        .expect("an unbounded range finds a free name")
+    let mut copy: u64 = 1;
+    loop {
+        let candidate = bin.join(format!("{stem}.copy-{copy}.csv"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        copy += 1;
+    }
 }
