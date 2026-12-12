@@ -16,6 +16,7 @@ pub(crate) fn registry_id<T>(
     clippy::expect_used,
     reason = "constant identifiers are pinned valid by tests"
 )]
+#[track_caller]
 pub(crate) fn static_id<T>(id: Result<T, IdValidationError>) -> T {
     id.expect("constant identifier is valid")
 }
@@ -31,6 +32,7 @@ impl<T, E: std::fmt::Debug> Invariant<T> for Result<T, E> {
         clippy::expect_used,
         reason = "the one place a held invariant is asserted"
     )]
+    #[track_caller]
     fn invariant(self, what: &str) -> T {
         self.expect(what)
     }
@@ -41,6 +43,7 @@ impl<T> Invariant<T> for Option<T> {
         clippy::expect_used,
         reason = "the one place a held invariant is asserted"
     )]
+    #[track_caller]
     fn invariant(self, what: &str) -> T {
         self.expect(what)
     }
