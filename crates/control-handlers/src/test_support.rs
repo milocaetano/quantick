@@ -1,8 +1,10 @@
 //! A fake window and a fake access: every port a family names, over plain
 //! fields a test sets and reads back. The second implementation of each port,
 //! after the application's own adapter.
-//! Test-only even when inspected independently of the parent module.
-#![cfg(test)]
+//! Test-only: built for this crate's tests, and for another crate's through the
+//! `test-support` feature, enabled from a dev-dependency only.
+
+#![cfg_attr(not(test), allow(dead_code, clippy::expect_used))]
 
 use quantick_engine::{Side, Trade};
 use quantick_sources::history_reach::{HistoryReach, ReachProgress};
@@ -15,16 +17,23 @@ mod chart;
 mod desk;
 mod indicators;
 mod pane;
+#[cfg(test)]
 mod paper;
 mod tab;
 mod window;
 
+#[cfg(test)]
 pub(crate) use access::FakeAccess;
 pub(crate) use indicators::FakeIndicators;
-pub(crate) use pane::{FakeBubbles, FakeDoor, FakePane, FakeTape, FlowPane, lane_starts};
+pub use pane::FakePane;
+#[cfg(test)]
+pub(crate) use pane::{FakeBubbles, FakeDoor, FakeTape, FlowPane, lane_starts};
+#[cfg(test)]
 pub(crate) use paper::{DeskWindow, NoDesk, PaperDesk};
-pub(crate) use tab::FakeTab;
-pub(crate) use window::{FakeWindow, TabsWindow};
+pub use tab::FakeTab;
+pub use window::FakeWindow;
+#[cfg(test)]
+pub(crate) use window::TabsWindow;
 
 /// The main-click default a fake window opens with.
 pub(crate) const FAKE_DEFAULT_REACH: HistoryReach = HistoryReach::Sessions(9);

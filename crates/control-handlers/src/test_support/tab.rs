@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use super::{FakePane, loading};
 use crate::analysis::{AnalysisPaneEntry, AnalysisTab};
 use crate::attention::MarkTab;
@@ -20,7 +18,7 @@ use quantick_stores::config::AppConfig;
 
 /// One fake tab: its market, what its feed and history do when asked, and
 /// its panes, the first on the flow side.
-pub(crate) struct FakeTab {
+pub struct FakeTab {
     pub id: u64,
     pub symbol: String,
     pub feed_id: String,
