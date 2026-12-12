@@ -130,7 +130,7 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         quantick_ui_model::launch_scenario::HOOKS,
     ),
     (
-        "crates/feed/src/metatrader.rs",
+        "crates/feed/src/metatrader/mod.rs",
         quantick_feed::metatrader::HOOKS,
     ),
     ("crates/feed/src/lib.rs", quantick_feed::HOOKS),
