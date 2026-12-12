@@ -386,7 +386,7 @@ fn a_source_reset_restarts_the_history_wait() {
     assert_eq!(
         app.active_tab().flow_pane.drawings.items().len(),
         1,
-        "a rewind rebuilds the bars, not the trader's marks (§D7b)"
+        "a rewind rebuilds the bars, not the trader's marks"
     );
 }
 

@@ -204,8 +204,7 @@ Folds per frame, from the harness:
 > of 2^22 is now under 0.12 ms, every consumer's output byte-identical, and
 > `building_the_tape_live_never_copies_more_than_one_chunk` asserts that
 > building a ten-minute session live never copies more than one chunk.
-> [The chunked trade tape](chunked-tape.md) has the design, the identity
-> proof and the measurements. The section below is the record of what Q4
+> The section below is the record of what Q4
 > found.
 
 Q3 measured a ~21 ms UI stall when the tape's `Vec<Trade>` doubles at

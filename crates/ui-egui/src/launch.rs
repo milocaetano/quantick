@@ -66,8 +66,7 @@ impl LaunchConfig {
         eframe::NativeOptions {
             // No `with_min_inner_size`: the window has no floor. Below roughly
             // 900x560 the chrome stops collapsing and starts clipping — the
-            // drawing rail falls past its Minimal stage
-            // (docs/drawing-toolbar-ux.md §2.8) — but that is a layout that
+            // drawing rail falls past its Minimal stage — but that is a layout that
             // reads badly, not one that breaks, and a trader parking the chart
             // in a sliver beside another window is a real thing to want. The
             // one place a floor is still kept is what the app *reopens* at;

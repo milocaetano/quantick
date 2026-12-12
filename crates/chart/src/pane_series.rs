@@ -244,7 +244,7 @@ impl<'a> PaneSeriesRead<'a> {
     }
 
     /// The market time behind a fractional bar slot, for anchors that may have
-    /// to be re-expressed on another pane (§D7 of the drawing-tools design).
+    /// to be re-expressed on another pane.
     /// Exact or nothing: past the newest bar of a tick, volume or renko chart
     /// there is no clock and this answers `None` ([`Self::stamp`] projects one).
     pub fn anchor_time(&self, bar: f32) -> Option<i64> {

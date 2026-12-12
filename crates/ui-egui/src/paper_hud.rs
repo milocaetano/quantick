@@ -1,4 +1,4 @@
-//! The persistent position HUD (`docs/ux/ux-audit-2026-08.md` §2): the
+//! The persistent position HUD: the
 //! chart's own answer to "am I in a trade, and which one?".
 //!
 //! Pinned to the top-left of the pane that owns order entry, visible exactly

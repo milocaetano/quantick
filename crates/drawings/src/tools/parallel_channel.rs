@@ -1,5 +1,5 @@
 //! The rising / falling channel: three anchors, the trend line then the width, with an
-//! optional middle line (`docs/ux/drawing-tools-2026-08.md` §D4) and rails that can be
+//! optional middle line and rails that can be
 //! projected past the swing that defined them.
 
 use crate::{MarkScene, MarkShape, Px, PxRect, Stroke};

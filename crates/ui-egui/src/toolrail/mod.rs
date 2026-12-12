@@ -2,8 +2,7 @@
 //!
 //! The rail owns only chrome state. Drawing definitions and metadata live in
 //! [`crate::drawings`], so registering a new drawing does not require another
-//! matching list in this module. Geometry, states and docking behaviour
-//! follow `docs/drawing-toolbar-ux.md`.
+//! matching list in this module.
 
 use eframe::egui;
 use egui_phosphor::regular as icons;

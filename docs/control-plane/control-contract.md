@@ -580,7 +580,7 @@ permission_denied
 An unavailable capability includes a stable reason code and a human-readable
 next step. Calling it returns the same reason instead of a generic failure.
 
-Errors use the shape defined in the development plan and stable dotted codes:
+Errors use this shape and stable dotted codes:
 
 ```text
 code
@@ -880,7 +880,6 @@ fixed by PR 0:
 
 ## References
 
-- [Development plan](../mcp-control-plane-development-plan.md)
 - [Capability inventory](capability-inventory.md)
 - [ADR 0001](adr-0001-local-transport-and-instance-discovery.md)
 - [Observer threat model](observer-threat-model.md)

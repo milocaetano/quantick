@@ -1,6 +1,5 @@
 //! The measurement readout the Measure family shares: ruler, price range and date range
-//! word a move once here, with different axes suppressed
-//! (`docs/ux/drawing-tools-2026-08.md` §D5).
+//! word a move once here, with different axes suppressed.
 //!
 //! No ticks: a tick count needs a tick size several feeds never declare. Points and percent
 //! are computable from the anchors alone.

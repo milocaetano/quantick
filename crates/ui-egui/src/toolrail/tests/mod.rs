@@ -266,7 +266,7 @@ fn click_at(
 
 /// The magnet is a state, not a command: it reads off the rail and it
 /// starts off, because a magnet nobody asked for moves marks the trader
-/// placed deliberately (`docs/ux/drawing-tools-2026-08.md` §D6).
+/// placed deliberately.
 #[test]
 fn the_magnet_is_a_rail_toggle_that_starts_off() {
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 900.0));

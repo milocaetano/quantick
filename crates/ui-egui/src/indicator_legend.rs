@@ -1,5 +1,4 @@
-//! The on-chart indicator legend (audit S1; spec'd in
-//! `docs/ux/ui-design-model.md` §9 and never built): one row per indicator
+//! The on-chart indicator legend: one row per indicator
 //! on the pane, pinned to the chart's top-left — colour dot, name, last
 //! value, and the eye / gear / remove controls beside it. Double-clicking
 //! the row — all of it, not only the name — opens settings, the TradingView

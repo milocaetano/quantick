@@ -1,6 +1,6 @@
 //! Marks shared between the panes of one tab. Two panes cut the same trades
 //! into different bars, so the only shared coordinate is each anchor's market
-//! timestamp (`docs/ux/drawing-tools-2026-08.md` §D7): everything here speaks
+//! timestamp: everything here speaks
 //! market time and price. The read side runs on the last frame's geometry; the
 //! write side is [`SharedMarksMut`], which lands an edit on the owning pane.
 
@@ -120,7 +120,7 @@ pub struct SharedPointer {
     pub position: Option<Px>,
     /// The band drawings live in on this pane, this frame. A press must land
     /// inside it; a running drag is clamped into it instead, since the canvas
-    /// narrows by the inspector on the frame a press opens it (§D8).
+    /// narrows by the inspector on the frame a press opens it.
     pub area: PxRect,
     /// Whether floating chrome is under the pointer. Read at press time only:
     /// a drag that started on the canvas keeps running across a panel.
@@ -170,7 +170,7 @@ impl DrawingProjection<'_> {
     /// What a pointer at `pos` grabs among `source`'s shared marks in `band`:
     /// a handle anywhere first, then the topmost body, as on own objects. Only
     /// marks this pane, showing layout `viewer`, shows ([`Marks::lent_to`]).
-    /// Runs on the last frame's cached projection (§D8).
+    /// Runs on the last frame's cached projection.
     #[must_use]
     pub fn shared_pick_in(
         &self,
@@ -236,7 +236,7 @@ impl DrawingProjection<'_> {
     }
 
     /// The scenes of the shared drawings that live on `source`, re-expressed
-    /// on this pane through its own `slot_at_time` (§D7), each handed to
+    /// on this pane through its own `slot_at_time`, each handed to
     /// `paint` with the band rect it clips to: the ones this pane, showing
     /// layout `viewer`, shows ([`Marks::lent_to`]). Costs nothing until a
     /// drawing is actually shared.
@@ -506,7 +506,7 @@ impl PaneGestures {
                 .filter(|position| pointer.area.contains(*position))
                 .zip(shared_pick)
         {
-            // Selecting is not moving (§D9).
+            // Selecting is not moving.
             outcome.shared.owner = Some(pick.owner);
             outcome.shared.edit = Some(SharedEdit::Select(pick.index));
             // A locked mark is selected, never held: its drag pans the chart.

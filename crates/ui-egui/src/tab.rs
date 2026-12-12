@@ -1,7 +1,7 @@
 //! One open market, owned wholesale.
 //!
-//! §11 of `docs/ux/ui-design-model.md` draws the line: a tab owns its feed
-//! connection and channels, its panes and their drawings and indicator slots,
+//! A tab owns its feed connection
+//! and channels, its panes and their drawings and indicator slots,
 //! its replay link, its notices and its loading state. Nothing market-scoped
 //! lives outside one. What stays in the window around it is chrome that is
 //! single-instance by nature — one menu bar, one toolbox, one dock, one

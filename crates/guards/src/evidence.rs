@@ -47,10 +47,9 @@ const DOSSIER_SUFFIX: &str = "-evidence.md";
 
 /// Documents that carry the dossier suffix and stay, each for a reason.
 ///
-/// The Windows authority record describes maintained tests rather than one
-/// run. A new entry needs the same kind of reason; a record of one run is
-/// never one.
-const ALLOWED: &[&str] = &["docs/control-plane/windows-authority-evidence.md"];
+/// A new entry needs a reason such as describing maintained tests rather
+/// than one run; a record of one run is never one.
+const ALLOWED: &[&str] = &[];
 
 /// What the guard asks for.
 pub const REMEDY: &str = "Execution evidence and goal files do not belong in Git. Remove the \
@@ -169,7 +168,6 @@ mod tests {
         for path in [
             ".claude/skills/implement/SKILL.md",
             ".claude/skills/GOAL-notes/SKILL.md",
-            "docs/control-plane/windows-authority-evidence.md",
             "docs/quality/session-length.md",
             "crates/control/src/evidence.rs",
             "tools/edit_loop/evidence.py",

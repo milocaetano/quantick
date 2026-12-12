@@ -4,7 +4,7 @@
 //!
 //! All of it is a pull operation — nothing here runs on the frame loop. It
 //! reads the projection `draw_chart` cached (`last_projection`) rather than
-//! re-measuring a world a gesture may have moved (§D8). [`PaneHitTest`] is
+//! re-measuring a world a gesture may have moved. [`PaneHitTest`] is
 //! that cached geometry lent out for one question: the frame the draw
 //! published, the price view it was scaled by, the drawings and the tape it
 //! painted, and the projection every pixel is read back through. It never
@@ -90,7 +90,7 @@ impl PaneHitTest<'_> {
     }
 
     /// Paint the shared drawings that live on `source`, re-expressed on this
-    /// pane (`docs/ux/drawing-tools-2026-08.md` §D7), each clipped to its band.
+    /// pane, each clipped to its band.
     pub(crate) fn paint_shared_from(&self, painter: &egui::Painter, source: SharedSource<'_>) {
         if !source.drawings.items().iter().any(Drawing::shared) {
             return;
@@ -231,7 +231,7 @@ impl PaneHitTest<'_> {
     /// Which overlay indicator's plotted geometry a pointer at `pos` is sitting
     /// on, if any — the fourth place a double click opens settings from:
     /// `IndicatorViews::overlay_plot_at` asked through the projection the
-    /// *last* frame drew (§D8: no gesture re-measures a world it moved).
+    /// *last* frame drew (no gesture re-measures a world it moved).
     /// Runs on a double click only.
     pub(super) fn overlay_plot_at(&self, pos: egui::Pos2) -> Option<SlotId> {
         let (chart, right, total, scale) = self.last_projection()?;

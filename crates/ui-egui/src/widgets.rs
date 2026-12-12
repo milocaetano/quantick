@@ -1,5 +1,4 @@
-//! Shared chrome widgets, starting with the four-state icon button of
-//! `docs/ux/ui-design-model.md` §4.
+//! Shared chrome widgets, starting with the four-state icon button.
 //!
 //! One widget owns the icon-state grammar — idle, hover, active (tinted in
 //! the layer's accent), disabled (40% opacity that explains itself on hover)

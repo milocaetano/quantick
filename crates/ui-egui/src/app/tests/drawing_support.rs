@@ -124,7 +124,7 @@ pub(super) fn split_with_a_shared_line(
     run_frame(&mut app, ctx);
     // One-second bars, so this fixture's 20 seconds of tape is 20 bars on
     // the time pane against 200 on the flow pane. That difference is what
-    // §D7 is about — the two panes agree on market time and on nothing
+    // shared drawings are about — the two panes agree on market time and on nothing
     // else — and without it the time pane holds a single bar, most of its
     // chart is empty space no instant can be named in, and every gesture
     // below silently does nothing.

@@ -5,7 +5,7 @@
 //! `written: false` must not find an event claiming otherwise.
 //!
 //! A desk is the open market tabs in order, plus panels, rail, timezone and
-//! window (`docs/ux/window-menu-and-workspace-tabs.md`). Export and import take
+//! window. Export and import take
 //! no path: the trader's own file dialog is what names it, so the observer
 //! threat model's refusal of an arbitrary path still holds.
 //!
