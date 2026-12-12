@@ -1,5 +1,5 @@
 //! Decimal geometry uses the control plane's canonical string representation.
-use crate::ids::Invariant as _;
+use crate::wire::held::Invariant as _;
 use quantick_control::wire::CanonicalDecimal;
 use quantick_stores::chart_style::StyleFile;
 use serde_json::Value;
@@ -33,9 +33,10 @@ pub fn encode(style: &StyleFile) -> Value {
             } else {
                 number.to_string()
             };
-            value[section][field] =
-                serde_json::to_value(CanonicalDecimal::new(text).invariant("bounded style decimal"))
-                    .invariant("decimal serialization");
+            value[section][field] = serde_json::to_value(
+                CanonicalDecimal::new(text).invariant("bounded style decimal"),
+            )
+            .invariant("decimal serialization");
         }
     }
     value

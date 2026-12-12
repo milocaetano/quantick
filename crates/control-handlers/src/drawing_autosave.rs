@@ -1,6 +1,6 @@
 //! Save drawing uses the same addressed owner as the chart's native checkbox.
-use crate::ids::Invariant as _;
 use crate::call::{answer, parse};
+use crate::ids::Invariant as _;
 use crate::wire::{
     chart::MODULE_ID,
     drawing_autosave::{self as wire, Input, Output},

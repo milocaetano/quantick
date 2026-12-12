@@ -1,8 +1,8 @@
 //! Wire-to-canvas adapter for the addressed vertical splitter operation.
 
-use crate::ids::Invariant as _;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec};
+use crate::ids::Invariant as _;
 use crate::wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES;
 use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_host::wire::canonical_f32;

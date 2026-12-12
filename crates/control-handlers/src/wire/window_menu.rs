@@ -5,7 +5,7 @@
 //! names the behaviour it reaches, so a row without a named command cannot be
 //! written and a menu cannot quietly become mouse-only.
 
-use crate::ids::Invariant as _;
+use crate::wire::held::Invariant as _;
 use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
 
 /// One command row of the window menu.

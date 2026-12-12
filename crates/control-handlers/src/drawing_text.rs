@@ -1,8 +1,8 @@
 //! Validated note editing and style-only repetition through the drawing store.
-use crate::ids::Invariant as _;
 use crate::JournalAccess;
 use crate::annotate::{AnnotateHost, AnnotateOwner, AnnotatedPane, annotation_author};
 use crate::call::{journal_answer, parse};
+use crate::ids::Invariant as _;
 pub use crate::wire::drawing_text::*;
 use quantick_control::{
     annotation::{ANNOTATE_MODULE_ID, parse_price},

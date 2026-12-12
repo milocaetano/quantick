@@ -4,3 +4,7 @@
 crates/control-handlers/src/ids.rs +3
 !budget +3
 
+# The wire shapes may not reach crate::ids, so they hold the same three
+# helpers in wire/held.rs until the wire crate split gives them one home.
+crates/control-handlers/src/wire/held.rs +3
+!budget +3

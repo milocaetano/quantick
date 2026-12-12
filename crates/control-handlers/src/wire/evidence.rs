@@ -591,8 +591,9 @@ impl EvidenceCapture {
         // deserialized straight out of the value the capture already built.
         let scene = match snapshot
             .scopes
-            .get(&crate::ids::static_id(SnapshotScopeId::new(SCENE_CONTROLS_SCOPE_ID)))
-        {
+            .get(&crate::wire::held::static_id(SnapshotScopeId::new(
+                SCENE_CONTROLS_SCOPE_ID,
+            ))) {
             None => {
                 gaps.push(region_gap("scene_scope_not_captured"));
                 None
@@ -1100,7 +1101,7 @@ pub fn source_scopes<'a>(
 }
 
 pub fn permission(id: &'static str) -> PermissionId {
-    crate::ids::static_id(PermissionId::new(id))
+    crate::wire::held::static_id(PermissionId::new(id))
 }
 
 #[cfg(test)]

@@ -231,8 +231,9 @@ const STEP: auth::Posture = auth::Posture {
 
 fn unavailable(desc: &mut CapabilityDescriptor) {
     desc.availability.status = AvailabilityStatus::Unavailable;
-    desc.availability.reason_code =
-        Some(crate::ids::static_id(AvailabilityReasonId::new(UNAVAILABLE_REASON)));
+    desc.availability.reason_code = Some(crate::ids::static_id(AvailabilityReasonId::new(
+        UNAVAILABLE_REASON,
+    )));
     desc.availability.next_step = Some(UNAVAILABLE_NEXT_STEP.into());
 }
 

@@ -1,8 +1,8 @@
 //! `alerts.script.history` and the `alerts.script.fired` journal event: the
 //! alarms indicator scripts raised, read from the alert runtime that keeps
 //! them and journaled as the window delivers them.
-use crate::ids::Invariant as _;
 use crate::call::{answer, parse};
+use crate::ids::Invariant as _;
 use crate::wire::alerts::MODULE_ID;
 use crate::wire::script_alarms::{self as wire, FIRED_EVENT_KIND, History, Input, ScriptAlarm};
 use quantick_control::error::ControlError;
@@ -62,8 +62,8 @@ pub fn journal<A: JournalAccess>(
 ) -> std::iter::Empty<String> {
     if let Some((access, actor)) = journal {
         for entry in delivered {
-            let payload =
-                serde_json::to_value(ScriptAlarm::from(entry)).invariant("a script alarm serializes");
+            let payload = serde_json::to_value(ScriptAlarm::from(entry))
+                .invariant("a script alarm serializes");
             access.record_event(NewEvent::by(MODULE_ID, FIRED_EVENT_KIND, actor, payload));
         }
     }

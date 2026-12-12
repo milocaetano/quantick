@@ -1,9 +1,9 @@
 //! Bubble magnification over the pane owner's narrow port. One rule says
 //! which bubbles a pane may size; the pane's size sliders and
 //! `orderflow.bubbles.size.set` both ask it, so they cannot disagree.
-use crate::ids::Invariant as _;
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::parse;
+use crate::ids::Invariant as _;
 use crate::wire::bubble_scale::{
     BUBBLE_SCALE, BubbleScaleInput, BubbleScaleResult, BubbleScaleTarget,
     DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
@@ -113,7 +113,8 @@ pub(crate) fn refused_precondition(
 ) -> ControlError {
     let mut error = ControlError::invalid_request(message);
     error.context.violated_precondition = Some(
-        PreconditionId::new(precondition).invariant("bubble precondition IDs are valid registry IDs"),
+        PreconditionId::new(precondition)
+            .invariant("bubble precondition IDs are valid registry IDs"),
     );
     error.context.next_steps = vec![next_step.to_owned()];
     error

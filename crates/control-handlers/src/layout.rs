@@ -16,8 +16,8 @@
 //! layout book through [`LayoutHost`]'s [`LayoutOwner`] and each tab through [`LayoutTab`],
 //! whose every act is the one the window's own gesture makes.
 
-use crate::ids::Invariant as _;
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::ids::Invariant as _;
 use crate::lend::lent_host;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot};
 use crate::wire::{chart, workspace};

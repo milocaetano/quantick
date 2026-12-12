@@ -19,9 +19,9 @@
 //! Rate class: a human or an agent placing a mark. Never per trade, never
 //! per frame.
 
-use crate::ids::Invariant as _;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::ids::Invariant as _;
 use crate::lend::lent_host;
 use quantick_chart_interaction::{
     annotation::{self as resolver, InputAnchor, Refusal, Series, horizontal_level_anchors},

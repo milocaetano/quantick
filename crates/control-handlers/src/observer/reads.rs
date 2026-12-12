@@ -399,7 +399,9 @@ pub(super) fn prepare_diagnostics(
     let _: EmptyInput = crate::call::parse(payload)?;
     Ok(PreparedCapability {
         dispatch: PreparedDispatch::Ui(Box::new(SnapshotInvocation {
-            scopes: vec![crate::ids::static_id(SnapshotScopeId::new("health.summary"))],
+            scopes: vec![crate::ids::static_id(SnapshotScopeId::new(
+                "health.summary",
+            ))],
             window_id: None,
         })),
         dynamic_permissions: BTreeSet::new(),
@@ -416,9 +418,9 @@ pub(super) fn prepare_scene(
     Ok(PreparedCapability {
         dispatch: PreparedDispatch::Ui(Box::new(SnapshotInvocation {
             window_id: input.window_id,
-            scopes: vec![
-                crate::ids::static_id(SnapshotScopeId::new(SCENE_CONTROLS_SCOPE_ID)),
-            ],
+            scopes: vec![crate::ids::static_id(SnapshotScopeId::new(
+                SCENE_CONTROLS_SCOPE_ID,
+            ))],
         })),
         dynamic_permissions: BTreeSet::new(),
     })

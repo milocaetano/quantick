@@ -1,6 +1,6 @@
 //! Chart summary and append-only paginated bar-window projections.
 
-use crate::ids::Invariant as _;
+use crate::wire::held::Invariant as _;
 use quantick_control_host::wire::{
     BarSpecDto, DecimalRange, PaneSideDto, canonical_decimal, wire_usize,
 };
@@ -407,7 +407,7 @@ impl<'a> ChartWindowSelection<'a> {
         visible_slots: Option<(usize, usize)>,
     ) -> Result<Self, ControlError> {
         query.validate_page_size()?;
-        let scope_id = crate::ids::static_id(SnapshotScopeId::new(WINDOW_SCOPE_ID));
+        let scope_id = crate::wire::held::static_id(SnapshotScopeId::new(WINDOW_SCOPE_ID));
         let (position, high_water) = if let Some(cursor) = cursor {
             let high_water = cursor.high_water_position.ok_or_else(|| {
                 ControlError::invalid_request("append-only chart cursor has no high-water position")

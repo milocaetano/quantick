@@ -11,8 +11,8 @@
 //! Rate class: a human or an agent asking about, or flipping, the recorder.
 //! Never per trade.
 
-use crate::ids::Invariant as _;
 use crate::call::parse;
+use crate::ids::Invariant as _;
 use crate::wire::deal_recording::{
     DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
 };

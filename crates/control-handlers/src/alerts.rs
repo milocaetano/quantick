@@ -1,6 +1,6 @@
 //! Admitted alert operations over one persistent owner; no delivery on mutation.
-use crate::ids::Invariant as _;
 use crate::call::parse;
+use crate::ids::Invariant as _;
 use crate::lend::lent_host;
 use crate::wire::alerts as schema;
 use quantick_alerts::{AlertCommand, AlertError, AlertSpec, AlertView, CommandResult};
