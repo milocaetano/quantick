@@ -33,11 +33,11 @@ Past ~50 build or repair tool calls since the last commit or handoff, commit a g
 4. **Checks:** test each decision once, in its owner crate; cases differing only in data are rows of one table test whose messages name the row, on the module's setup helper, never a copy; distinct decisions or action sequences stay separate tests; other crates add a test only for wiring nothing else covers (port facts, egui input, frame order, surfaces agreeing), one per path, never the owner's result.
    Reproduce an app-seen bug at the layer that decided wrong; a fix tests only what it changed; a behavior-free move adds no tests and keeps those it carries.
    An app test the change edits that asserts an owner's result moves to its owner; one goes only once the PR names owner tests on real types covering each case; preserve behavior coverage, not assertion counts.
-   Tests build owner types through the owner's fixture, never a full struct literal or copied setup. Tests go in a sibling `<module>_tests.rs` declared `#[cfg(test)] mod <module>_tests;`, never an inline `mod tests { }`.
+   Tests build owner types through the owner's fixture, never a full struct literal or copied setup. Tests: a sibling `<module>_tests.rs`, never inline `mod tests {}`.
    Test refusals, failures and boundaries; merging tests keeps every such case; golden fixtures stay files; every test is deterministic.
    Apply the [delivery contract](../../../../docs/workflow/delivery.md#validation-follows-changed-inputs); run required checks on a stable tree.
    Measure only hot touched paths against one baseline.
-   Reuse a passing result only while its inputs, toolchain and environment hold.
+   Reuse a passing result only while its inputs, toolchain and environment hold; a new agent never reruns one merely to own it.
    No production actions or live trades.
 5. **Independent review:** commit the scoped work, then get a review from someone other than the implementer through the host's code-review interface (Codex: native review or direct inspection), the level as first argument where accepted, scoped to `git diff origin/<target>...HEAD -- . ':!schemas'`.
    The reviewer checks acceptance, check evidence and Size, naming any in-process mirror, type restating another's fields, copied test setup, cases one table could hold, test or type added to moved code, re-tested owner result, glue or name-restating comment to delete and any check, error path or contract doc cut for Size, running missing or doubtful checks.
@@ -53,6 +53,6 @@ Past ~50 build or repair tool calls since the last commit or handoff, commit a g
 6. **PR and delivery:** before the first PR or handoff, read sibling `pr-context.md` once.
    Push and open one non-draft PR with `--base <target>`, or update the existing one.
    Never merge by hand or force-push; into `main`, enable head-pinned auto-merge after handoff.
-   Verify all required CI on the current remote HEAD and provider merge revision where applicable.
+   Verify all required CI on the current remote HEAD and provider merge revision where applicable; only a passed check is green.
    Finish only with acceptance, independent review, test-agent evidence when applicable, no unresolved blockers and green CI.
    Report the full PR URL, SHA, review level/reason and test/CI/performance evidence; else a concrete `BLOCKED` cause.
