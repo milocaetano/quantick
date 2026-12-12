@@ -9,8 +9,45 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use tracing_subscriber::prelude::*;
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct RecordedEvents(Arc<Mutex<Vec<BTreeMap<String, String>>>>);
+
+impl Default for RecordedEvents {
+    /// A recorder no parallel test can blind. `tracing` caches each callsite's
+    /// interest for the whole process, and while one dispatcher is registered
+    /// it asks only the default of the thread that hits the callsite first: a
+    /// test with no subscriber caches `never`, and this recorder misses the
+    /// event. A registered global fallback keeps two dispatchers alive while
+    /// a recorder lives, so the interest is always taken over both.
+    fn default() -> Self {
+        static FALLBACK: std::sync::Once = std::sync::Once::new();
+        FALLBACK.call_once(|| {
+            let fallback = tracing::subscriber::NoSubscriber::default();
+            _ = tracing::subscriber::set_global_default(fallback);
+        });
+        Self(Arc::default())
+    }
+}
+
+/// A thread with no subscriber that hits a callsite first, as a parallel
+/// test does, leaves the recorder still hearing it.
+#[test]
+fn a_recorder_hears_a_callsite_a_bare_thread_hit_first() {
+    fn probe() {
+        tracing::info!(target: "probe", event_code = "PROBE", "probe");
+    }
+    let recorded = RecordedEvents::default();
+    let subscriber = tracing_subscriber::registry().with(recorded.clone());
+    tracing::subscriber::with_default(subscriber, || {
+        std::thread::spawn(probe).join().unwrap();
+        probe();
+    });
+    assert_eq!(
+        recorded.named("PROBE").len(),
+        1,
+        "the recorder saw its own event"
+    );
+}
 
 #[derive(Default)]
 struct Fields(BTreeMap<String, String>);
