@@ -7,6 +7,7 @@ use crate::pane::PaneSide;
 use crate::tab::Tab;
 pub(crate) use quantick_control_handlers::layout::*;
 
+use eframe::egui::lerp;
 use quantick_chart::state::{BarConfiguration, SpecSelector};
 use quantick_control::wire::ActorKind;
 use quantick_control_handlers::owner_fault::OwnerFault;
@@ -88,7 +89,7 @@ impl LayoutTab for Tab {
         let request = crate::tab::context_resize::ResizeContextPair {
             upper_pane_id,
             lower_pane_id,
-            wanted_y: eframe::egui::lerp(column.y_range(), fraction),
+            wanted_y: lerp(column.y_range(), fraction),
         };
         let result = self
             .canvas
