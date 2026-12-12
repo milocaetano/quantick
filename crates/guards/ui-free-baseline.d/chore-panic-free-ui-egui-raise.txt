@@ -1,5 +1,6 @@
-# Same growth as the app-lines raise: error plumbing and reasoned `#[allow]`
-# attributes in items that never name egui. Moving them below ui-egui would
-# split each fix from its call site; follow-up work can move the owners.
-crates/ui-egui +232
-!budget +232
+# Typed-error plumbing and the held/irst expect helpers in items that never
+# name egui (restore, strategy describe wiring, control types). They sit beside
+# their call sites; the owners can move later.
+crates/ui-egui +69
+!budget +69
+

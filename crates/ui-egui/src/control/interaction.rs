@@ -1,6 +1,7 @@
 //! Pointer meaning and current UI selection projections.
 
 use crate::app::TabsPort;
+use eframe::egui::{Pos2, pos2};
 use quantick_control::wire::WireU64;
 use quantick_control_handlers::interaction::InteractionLens;
 
@@ -86,7 +87,7 @@ fn pointer_snapshot(
     let axis_value = hit
         .axis_value
         .and_then(|value| canonical_f64(value, AXIS_DECIMAL_PLACES));
-    let pointer_position = eframe::egui::pos2(hit.screen_x_px, hit.screen_y_px);
+    let pointer_position = pos2(hit.screen_x_px, hit.screen_y_px);
     let drawing = hit
         .drawing
         .map(|drawing| drawing_hit_snapshot(pane, side, false, drawing))
@@ -207,7 +208,7 @@ fn shared_drawing_hit(
     tab: &Tab,
     pane: &ChartPane,
     side: PaneSide,
-    position: eframe::egui::Pos2,
+    position: Pos2,
 ) -> Option<DrawingHitSnapshot> {
     // Every other pane of the tab may own the mark under the pointer — with a
     // context stack there is more than one other, and the first hit wins in

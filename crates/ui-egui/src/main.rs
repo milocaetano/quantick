@@ -6,10 +6,8 @@
 //! forming bars in real time. The feed and symbol can be switched live from the
 //! chart. Frame time and feed lag are surfaced on screen and in structured logs.
 
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+#![cfg_attr(not(test), deny(clippy::panic))]
 
 #[cfg(test)]
 #[path = "../../engine/tests/support/seventh_bar.rs"]
@@ -17,8 +15,7 @@ mod bar_extension_fixture;
 
 mod add_widget;
 mod app;
-// The headless chart model, under its old module names so every path in
-// this crate keeps its address.
+// The headless chart model, under its old module names.
 use quantick_chart::geometry as chart;
 #[cfg(test)]
 use quantick_chart::work_meter;
@@ -58,7 +55,7 @@ mod orderflow_panel;
 mod orderflow_view;
 mod orderflow_worker;
 mod pane;
-use surfaces::pane_header;
+use surfaces::{pane_header, toolrail};
 mod pane_menu;
 mod panel_chrome;
 mod paper_account;
@@ -93,7 +90,6 @@ mod theme;
 mod time_header;
 mod timezone;
 mod toolbar;
-use surfaces::toolrail;
 mod ui_state;
 mod widget_surfaces;
 mod widgets;
@@ -102,8 +98,7 @@ mod workspace_bundle;
 mod workspace_picker;
 mod workspace_store;
 
-/// One line, so the crate root stays the module list it is: everything the
-/// process does before a window exists lives in [`launch::boot`].
+/// Everything before a window exists lives in [`launch::boot`].
 fn main() -> eframe::Result {
     launch::boot::run()
 }
