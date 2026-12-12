@@ -10,9 +10,6 @@ pub(crate) const BUILD: BuildIdentity = BuildIdentity {
     git_commit: crate::launch::GIT_COMMIT,
 };
 
-/// The marker the system scope reads [`BUILD`] through.
-pub(crate) struct ThisBuild;
-
-impl BuiltBy for ThisBuild {
+impl BuiltBy for super::registry::Lens {
     const BUILD: BuildIdentity = BUILD;
 }

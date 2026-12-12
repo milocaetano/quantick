@@ -276,7 +276,9 @@ impl ScriptLibraryPort for ScriptLibrary {
         Ok(ScriptDocument {
             id: entry.name.clone(),
             title: script_title(&entry.name).to_owned(),
-            source: self.read(index).expect("the entry exists")?,
+            source: self
+                .read(index)
+                .ok_or_else(|| format!("unknown script: {id}"))??,
             read_only: matches!(entry.origin, ScriptOrigin::Embedded(_)),
         })
     }
