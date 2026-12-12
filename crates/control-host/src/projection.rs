@@ -296,10 +296,11 @@ impl<H: ?Sized + 'static> ProjectionRegistry<H> {
 
         let mut module_revisions = Vec::with_capacity(modules.len());
         for module_id in modules {
-            let module = self
-                .modules
-                .get(module_id)
-                .expect("registered scopes always retain their owner module");
+            let module = self.modules.get(module_id).ok_or_else(|| {
+                ControlError::invalid_request(format!(
+                    "snapshot module `{module_id}` is not registered"
+                ))
+            })?;
             let key = (module.revision)(app);
             let revision = match self.observed_revisions.get_mut(module_id) {
                 Some(observed) if observed.key.equals(key.as_ref()) => observed.revision,
@@ -322,10 +323,11 @@ impl<H: ?Sized + 'static> ProjectionRegistry<H> {
 
         let mut scopes = BTreeMap::new();
         for scope_id in unique_scopes {
-            let descriptor = self
-                .scopes
-                .get(scope_id)
-                .expect("requested scopes were validated above");
+            let descriptor = self.scopes.get(scope_id).ok_or_else(|| {
+                ControlError::invalid_request(format!(
+                    "snapshot scope `{scope_id}` is not registered"
+                ))
+            })?;
             scopes.insert(
                 scope_id.clone(),
                 OwnedScope {

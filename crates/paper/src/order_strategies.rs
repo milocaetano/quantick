@@ -206,6 +206,10 @@ impl OrderStrategy {
         let share = if assigned < Decimal::ONE_HUNDRED {
             Decimal::ONE_HUNDRED - assigned
         } else {
+            #[allow(
+                clippy::expect_used,
+                reason = "shares of 100% or more imply a row exists; a strategy with shares has one"
+            )]
             let last = self
                 .rows
                 .last_mut()

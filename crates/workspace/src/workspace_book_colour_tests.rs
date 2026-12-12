@@ -192,7 +192,7 @@ fn the_stored_form_is_an_index_or_a_hex_string_and_round_trips() {
     assert!(text.contains("Default = 4"), "{text}");
     assert!(text.contains("Scalp = \"#3A7BD5\""), "{text}");
     assert!(text.contains(&format!("version = {FORMAT_VERSION}")));
-    assert_eq!(FORMAT_VERSION, 2);
+    assert_eq!(FORMAT_VERSION, 3);
     assert_eq!(colours(&parse_book(&text).unwrap()), colours(&book));
 }
 

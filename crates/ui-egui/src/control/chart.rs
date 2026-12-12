@@ -143,6 +143,7 @@ pub(crate) fn viewport_snapshot(pane: &ChartPane) -> ViewportSnapshot {
         follows_live: pane.shown_viewport().follows_live(),
         price_auto_fit: pane.price_view.is_auto(),
         price_axis_inverted: pane.price_view.is_inverted(),
+        price_axis_flip_on_drag: Some(pane.price_view.flips_on_drag()),
         price_range: price_range.and_then(|(low, high)| {
             Some(DecimalRange {
                 low: canonical_f64(low, PRICE_DECIMAL_PLACES)?,

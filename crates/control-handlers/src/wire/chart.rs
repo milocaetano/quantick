@@ -128,6 +128,11 @@ pub struct ViewportSnapshot {
     pub follows_live: bool,
     pub price_auto_fit: bool,
     pub price_axis_inverted: bool,
+    /// Whether an expanding drag on the price axis flips the chart once the
+    /// bars flatten (`chart.price_axis.flip_on_drag.set`); off, it only zooms.
+    /// Optional on the wire, as `price_tag_progress` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_axis_flip_on_drag: Option<bool>,
     pub price_range: Option<DecimalRange>,
     #[schemars(extend("x-unit" = "pixels"))]
     pub chart_width_px: Option<CanonicalDecimal>,

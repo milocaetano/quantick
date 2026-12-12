@@ -5,7 +5,9 @@ use crate::{
         NumberEditor, NumberKind, ParameterDescriptor, TIME_INTERVAL_DRAG_SPEED, TIME_PRESETS,
     },
 };
-use rust_decimal::{Decimal, prelude::ToPrimitive};
+use rust_decimal::Decimal;
+
+use crate::bar_registry::interval_of;
 pub static TIME: BarDefinition = BarDefinition {
     id: "time",
     parameter: ParameterDescriptor {
@@ -32,9 +34,5 @@ pub static TIME: BarDefinition = BarDefinition {
     fixed_time_interval: true,
     quick_alias: None,
     path_dependent: false,
-    factory: |value, _| {
-        Box::new(TimeBarBuilder::new(
-            value.to_i64().expect("interval representation"),
-        ))
-    },
+    factory: |value, _| Box::new(TimeBarBuilder::new(interval_of(value))),
 };

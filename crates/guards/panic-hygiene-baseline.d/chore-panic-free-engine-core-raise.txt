@@ -1,0 +1,8 @@
+# bar_registry keeps two tiny helpers, `builtin` and the imbalance-unit lookup,
+# each with one justified expect: they replace dozens of scattered expects in
+# the bar definitions, which now call the helper.
+crates/engine/src/bar_registry.rs +1
+# history_publication keeps one `recut` helper with a justified expect for the
+# state-machine steps that read the active recut after checking it.
+crates/chart/src/history_publication.rs +1
+!budget +2

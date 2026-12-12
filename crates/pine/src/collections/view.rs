@@ -113,6 +113,6 @@ pub(super) fn slice(
     arena.words[target + 5] = (to - from) as u64;
     Ok(Value::Collection(
         false,
-        u32::try_from(target).expect("collection offset"),
+        crate::invariant::narrow::<_, u32>(target),
     ))
 }

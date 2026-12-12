@@ -3,6 +3,7 @@
 use quantick_appearance::{
     PremultipliedRgba, ResolvedTheme, Token, contrast::contrast_ratio, tab_strip,
 };
+use quantick_chart::pane_switch;
 use quantick_workspace::book_upkeep::UpkeepSave;
 use quantick_workspace::write_refusal::guard_write;
 use std::cell::Cell;
@@ -22,7 +23,7 @@ pub use quantick_workspace::workspace_colour::{
 };
 
 pub mod palette;
-pub use quantick_workspace::workspace_recipe::{ContextPaneRecipe, WorkspaceRecipe};
+pub use quantick_workspace::workspace_recipe::{PaneRecipe, WorkspaceRecipe};
 pub use quantick_workspace::workspace_sync::{TabAdoption, TabRecipeSync};
 
 /// A toolbar workspace button's fill on `theme`: its control fill tinted
@@ -92,7 +93,13 @@ pub fn validate(text: &str) -> Result<(), String> {
 #[must_use]
 pub fn load(path: &Path) -> (WorkspaceBook, bool) {
     let parse = |text: &str| {
-        parse_book(text).map_err(|error| match error {
+        let settled = parse_book(text).map(|mut book| {
+            book.drop_default_switches(|id, index, on| {
+                pane_switch::holds_default(id, index, on, pane_switch::PANE_SWITCHES)
+            });
+            book
+        });
+        settled.map_err(|error| match error {
             BookParseError::Version(found) => versioned_store::Unusable::of_version(
                 found,
                 quantick_workspace::workspace_book::FORMAT_VERSION,

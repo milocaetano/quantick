@@ -1,10 +1,11 @@
 //! What a workspace keeps: one saved way of reading a market.
 //!
 //! A recipe holds the canvas, the indicators on each pane by role, the layer
-//! toggles, the footprint style and each pane's bar rule (the flow bar and the
-//! context charts' intervals), so a workspace reopens on the timeframes it
-//! saved. It never holds drawings, anchored studies or the paper position:
-//! those belong to the market the tab shows. `Default` names no bar rule: its
+//! toggles, the footprint style, each pane's bar rule (the flow bar and the
+//! context charts' intervals) and each pane's on/off switches, so a workspace
+//! reopens on the timeframes it saved. It never
+//! holds drawings, anchored studies or the paper position: those belong to
+//! the market the tab shows. `Default` names no bar rule: its
 //! tabs, and every new tab, follow what their market remembers, so one
 //! market's flow bar never reaches another through it. A recipe that names
 //! no rule leaves the tab's own, which is no edit. A recipe written before
@@ -115,19 +116,38 @@ impl DeclaredLayout {
     }
 }
 
-/// What a recipe keeps for one context pane; its role is its place, top to
-/// bottom.
+/// What a recipe keeps for one pane; its role is its place in
+/// [`WorkspaceRecipe::panes`]. A per-pane setting is a field here and nowhere
+/// else; an on/off one is a row of [`Self::switches`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ContextPaneRecipe {
+pub struct PaneRecipe {
+    /// This pane's indicators, in display order.
     #[serde(default)]
     pub indicators: Vec<SavedIndicator>,
-    /// This pane's layer switches, as [`WorkspaceRecipe::layers`] for the flow pane.
+    /// This pane's layer switches by stable layer id; an absent layer keeps
+    /// what the app decided, as in the chart-layers file.
     #[serde(default)]
     pub layers: BTreeMap<String, bool>,
-    /// This pane's bar rule, e.g. `time:300000`; absent keeps the tab's.
+    /// This pane's bar rule, e.g. `tick:2000`; absent keeps the tab's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bars: Option<String>,
+    /// This pane's on/off switches by stable switch id, only those off the
+    /// default their descriptor gives this pane's place; an absent switch is
+    /// that default. The descriptors live with the pane model they switch.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub switches: BTreeMap<String, bool>,
+    /// The drag flip as a save kept it before switches, read and never
+    /// written: a recipe read folds it into [`Self::switches`].
+    #[serde(default, rename = "flip_on_drag", skip_serializing)]
+    pub legacy_flip_on_drag: Option<bool>,
 }
+
+/// The key a save kept the drag flip under before [`PaneRecipe::switches`];
+/// it is also that switch's id, so a read folds it in unchanged.
+const LEGACY_FLIP_ON_DRAG: &str = "flip_on_drag";
+
+/// The flow pane's place in [`WorkspaceRecipe::panes`].
+pub const FLOW_PANE: usize = 0;
 
 /// One saved way of reading a market.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -150,16 +170,9 @@ pub struct WorkspaceRecipe {
     /// Folded context panes, top to bottom.
     #[serde(default)]
     pub context_panes_collapsed: Vec<bool>,
-    /// The flow pane's indicators, in display order.
-    #[serde(default)]
-    pub flow_indicators: Vec<SavedIndicator>,
-    /// Each context pane's indicators and layers, top to bottom.
-    #[serde(default)]
-    pub context_panes: Vec<ContextPaneRecipe>,
-    /// The flow pane's layer switches by stable layer id; an absent layer keeps
-    /// what the app decided, as in the chart-layers file.
-    #[serde(default)]
-    pub layers: BTreeMap<String, bool>,
+    /// Each pane's keeping: [`FLOW_PANE`] first, then the context panes top
+    /// to bottom. Never empty: a read puts a bare flow pane in.
+    pub panes: Vec<PaneRecipe>,
     /// The footprint style's id; absent keeps the window's footprint style.
     #[serde(default)]
     pub footprint_style: Option<String>,
@@ -169,9 +182,6 @@ pub struct WorkspaceRecipe {
     /// Authored pane appearances. Legacy recipes leave the desk's appearance in place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candle_styles: Option<Vec<SavedPaneStyle>>,
-    /// The flow pane's bar rule, e.g. `tick:2000`; absent keeps the tab's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub flow_bars: Option<String>,
     /// The context intervals a recipe written before 13f24fa3 kept apart from
     /// its panes, read and never written: [`Self::adopt_legacy_bars`] moves
     /// them onto the panes.
@@ -188,7 +198,10 @@ pub struct WorkspaceRecipe {
 /// rails, beside a column fold flag that outlived a maximize, a float or an
 /// add, carries that fold as its rail where it can ([`CanvasState::with_folds`]),
 /// and the flags then say what the canvas folds, so the tab it opens and the
-/// save read alike.
+/// save read alike. A save written before `panes` kept the flow pane's
+/// settings at the top (`flow_indicators`, `layers`, `flow_bars`,
+/// `flow_flip_on_drag`) and the rest under `context_panes`; they read as
+/// `panes`, and no save writes them again.
 #[derive(Deserialize)]
 struct StoredRecipe {
     layout: DeclaredLayout,
@@ -203,9 +216,11 @@ struct StoredRecipe {
     #[serde(default)]
     context_panes_collapsed: Vec<bool>,
     #[serde(default)]
+    panes: Vec<PaneRecipe>,
+    #[serde(default)]
     flow_indicators: Vec<SavedIndicator>,
     #[serde(default)]
-    context_panes: Vec<ContextPaneRecipe>,
+    context_panes: Vec<PaneRecipe>,
     #[serde(default)]
     layers: BTreeMap<String, bool>,
     #[serde(default)]
@@ -216,6 +231,8 @@ struct StoredRecipe {
     candle_styles: Option<Vec<SavedPaneStyle>>,
     #[serde(default)]
     flow_bars: Option<String>,
+    #[serde(default)]
+    flow_flip_on_drag: Option<bool>,
     #[serde(default, rename = "context_bars")]
     legacy_context_bars: Vec<String>,
     #[serde(default)]
@@ -231,6 +248,7 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             flow_collapsed,
             context_heights,
             context_panes_collapsed,
+            mut panes,
             flow_indicators,
             context_panes,
             layers,
@@ -238,9 +256,27 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             reset_presentation,
             candle_styles,
             flow_bars,
+            flow_flip_on_drag,
             legacy_context_bars,
             canvas,
         } = stored;
+        if panes.is_empty() {
+            let flow = PaneRecipe {
+                indicators: flow_indicators,
+                layers,
+                bars: flow_bars,
+                legacy_flip_on_drag: flow_flip_on_drag,
+                ..PaneRecipe::default()
+            };
+            panes = std::iter::once(flow).chain(context_panes).collect();
+        }
+        for pane in &mut panes {
+            if let Some(on) = pane.legacy_flip_on_drag.take() {
+                pane.switches
+                    .entry(LEGACY_FLIP_ON_DRAG.to_owned())
+                    .or_insert(on);
+            }
+        }
         let canvas = canvas.map(|canvas| canvas.with_folds(context_collapsed, flow_collapsed));
         // With a canvas the flags are its readback, as a live tab writes them:
         // a fold it could not place (its flow pane floated or minimized) is no
@@ -256,13 +292,10 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             flow_collapsed,
             context_heights,
             context_panes_collapsed,
-            flow_indicators,
-            context_panes,
-            layers,
+            panes,
             footprint_style,
             reset_presentation,
             candle_styles,
-            flow_bars,
             legacy_context_bars,
             canvas,
         }
@@ -280,13 +313,10 @@ impl Default for WorkspaceRecipe {
             flow_collapsed: false,
             context_heights: Vec::new(),
             context_panes_collapsed: Vec::new(),
-            flow_indicators: Vec::new(),
-            context_panes: Vec::new(),
-            layers: BTreeMap::new(),
+            panes: vec![PaneRecipe::default()],
             footprint_style: None,
             reset_presentation: false,
             candle_styles: None,
-            flow_bars: None,
             legacy_context_bars: Vec::new(),
             canvas: None,
         }
@@ -315,26 +345,31 @@ impl WorkspaceRecipe {
         })
     }
 
-    /// A tab's reading cut to what its canvas shows: the context panes of
-    /// the built charts `state` seats by `seats`, in [`shown_seats`] order. A
-    /// tab keeps the charts an earlier layout built, or a removal took off
-    /// screen; their panes are no part of it, so a tab switched onto a
-    /// workspace showing fewer charts reads as that workspace.
+    /// A tab's reading cut to what its canvas shows: the flow pane, then the
+    /// context panes of the built charts `state` seats by `seats`, in
+    /// [`shown_seats`] order. A tab keeps the charts an earlier layout built,
+    /// or a removal took off screen; their panes are no part of it, so a tab
+    /// switched onto a workspace showing fewer charts reads as that workspace.
     #[must_use]
     pub fn cut_to_canvas(mut self, state: &CanvasState, seats: &Seats) -> Self {
-        let panes = std::mem::take(&mut self.context_panes);
+        let context = self.panes.split_off(self.panes.len().min(FLOW_PANE + 1));
         let shown = shown_seats(state, seats).into_iter();
-        self.context_panes = shown.filter_map(|seat| panes.get(seat).cloned()).collect();
+        (self.panes).extend(shown.filter_map(|seat| context.get(seat).cloned()));
         self
     }
 
-    /// How many time charts this recipe's canvas shows.
-    fn shown_charts(&self) -> usize {
+    /// The context panes, top to bottom: every pane past the flow pane.
+    #[must_use]
+    pub fn context_panes(&self) -> &[PaneRecipe] {
+        self.panes.get(FLOW_PANE + 1..).unwrap_or_default()
+    }
+
+    /// How many panes this recipe's canvas shows: the flow pane and its time
+    /// charts.
+    fn shown_panes(&self) -> usize {
         let panes = self.canvas_state().panes();
-        panes
-            .iter()
-            .filter(|(_, kind, _)| *kind == PaneKind::Time)
-            .count()
+        let charts = panes.iter().filter(|(_, kind, _)| *kind == PaneKind::Time);
+        FLOW_PANE + 1 + charts.count()
     }
 
     /// A reading, cut to its canvas, with the panes `stored` keeps for
@@ -348,24 +383,59 @@ impl WorkspaceRecipe {
         if self.candle_styles.is_none() && stored.candle_styles.is_some() {
             self.candle_styles = Some(Vec::new());
         }
-        let held = self.context_panes.len();
-        if held == self.shown_charts() {
-            (self.context_panes).extend(stored.context_panes.iter().skip(held).cloned());
+        let held = self.panes.len();
+        if held == self.shown_panes() {
+            (self.panes).extend(stored.panes.iter().skip(held).cloned());
         }
         self
     }
 
-    /// What the pane at `index` keeps, by its place: 0 is the flow pane, then
-    /// the context panes top to bottom. A pane past the recipe keeps nothing.
+    /// What the pane at `index` keeps, by its place in [`Self::panes`]. A
+    /// pane past the recipe keeps nothing.
     #[must_use]
     pub fn for_pane(&self, index: usize) -> (&[SavedIndicator], &BTreeMap<String, bool>) {
         static NOTHING: BTreeMap<String, bool> = BTreeMap::new();
-        match index.checked_sub(1) {
-            None => (&self.flow_indicators, &self.layers),
-            Some(slot) => self
-                .context_panes
-                .get(slot)
-                .map_or((&[], &NOTHING), |pane| (&pane.indicators, &pane.layers)),
+        self.panes
+            .get(index)
+            .map_or((&[], &NOTHING), |pane| (&pane.indicators, &pane.layers))
+    }
+
+    /// The pane at `index`'s switch `id`: what the recipe keeps, else
+    /// `default`, the switch's default for that pane.
+    #[must_use]
+    pub fn switch(&self, index: usize, id: &str, default: bool) -> bool {
+        self.switches_of(index).get(id).copied().unwrap_or(default)
+    }
+
+    /// The switches the pane at `index` keeps off their defaults.
+    fn switches_of(&self, index: usize) -> &BTreeMap<String, bool> {
+        static NONE: BTreeMap<String, bool> = BTreeMap::new();
+        self.panes.get(index).map_or(&NONE, |pane| &pane.switches)
+    }
+
+    /// Keep the pane at `index`'s switch `id`, as [`Self::switch`] reads it.
+    /// The default is kept as absent, so a recipe that never moved it reads,
+    /// compares and writes as one from before the switch existed.
+    pub fn set_switch(&mut self, index: usize, id: &str, default: bool, on: bool) {
+        if index >= self.panes.len() {
+            if on == default {
+                return;
+            }
+            self.panes.resize_with(index + 1, Default::default);
+        }
+        let switches = &mut self.panes[index].switches;
+        if on == default {
+            switches.remove(id);
+        } else {
+            switches.insert(id.to_owned(), on);
+        }
+    }
+
+    /// Drop each switch `is_default` says holds its pane's default, so the
+    /// sparse map keeps non-defaults only, as a hand-written file may not.
+    pub fn drop_default_switches(&mut self, is_default: impl Fn(&str, usize, bool) -> bool) {
+        for (index, pane) in self.panes.iter_mut().enumerate() {
+            pane.switches.retain(|id, on| !is_default(id, index, *on));
         }
     }
 
@@ -375,13 +445,12 @@ impl WorkspaceRecipe {
     /// so the tab on it reads clean once its panes stand again.
     #[must_use]
     pub fn emptied(&self) -> Self {
-        let bare = |pane: &ContextPaneRecipe| ContextPaneRecipe {
+        let bare = |pane: &PaneRecipe| PaneRecipe {
             indicators: Vec::new(),
             ..pane.clone()
         };
         Self {
-            flow_indicators: Vec::new(),
-            context_panes: self.context_panes.iter().map(bare).collect(),
+            panes: self.panes.iter().map(bare).collect(),
             ..self.clone()
         }
     }
@@ -406,8 +475,8 @@ impl WorkspaceRecipe {
         let count = |kind| kinds.iter().filter(|held| **held == kind).count();
         let mut parts = vec![CONTEXT_PANE_LABEL; count(PaneKind::Time)];
         parts.extend((count(PaneKind::Flow) > 0).then_some("Flow"));
-        let panes = self.context_panes.iter().map(|pane| pane.indicators.len());
-        let indicators = format!("{} ind", self.flow_indicators.len() + panes.sum::<usize>());
+        let held = self.panes.iter().map(|pane| pane.indicators.len());
+        let indicators = format!("{} ind", held.sum::<usize>());
         parts.push(&indicators);
         parts.join(SUMMARY_SEPARATOR)
     }
@@ -416,14 +485,13 @@ impl WorkspaceRecipe {
     /// `layout` and whose strip layout holds `indicators`.
     #[must_use]
     pub fn new_tab_arrangement(layout: DeclaredLayout, indicators: &[SavedIndicator]) -> Self {
-        let pane = ContextPaneRecipe {
+        let pane = PaneRecipe {
             indicators: indicators.to_vec(),
-            ..ContextPaneRecipe::default()
+            ..PaneRecipe::default()
         };
         Self {
             layout,
-            flow_indicators: indicators.to_vec(),
-            context_panes: vec![pane; layout.context_panes()],
+            panes: vec![pane; FLOW_PANE + 1 + layout.context_panes()],
             ..Self::default()
         }
     }
@@ -434,27 +502,23 @@ impl WorkspaceRecipe {
     /// the default interval.
     #[must_use]
     pub fn context_bars_over(&self, tab: &[String]) -> Vec<String> {
-        let named = self
-            .context_panes
-            .iter()
+        let panes = self.context_panes();
+        let named = (panes.iter())
             .rposition(|pane| pane.bars.is_some())
             .map_or(0, |last| last + 1);
         (0..tab.len().max(named))
             .map(|slot| {
-                let saved = self
-                    .context_panes
-                    .get(slot)
-                    .and_then(|pane| pane.bars.as_ref());
+                let saved = panes.get(slot).and_then(|pane| pane.bars.as_ref());
                 saved.or(tab.get(slot)).cloned().unwrap_or_default()
             })
             .collect()
     }
 
-    /// Move the intervals an old recipe kept apart onto its panes, each
-    /// pane that names no rule of its own taking its place's.
+    /// Move the intervals an old recipe kept apart onto its context panes,
+    /// each pane that names no rule of its own taking its place's.
     pub fn adopt_legacy_bars(&mut self) {
         let legacy = std::mem::take(&mut self.legacy_context_bars);
-        for (pane, rule) in self.context_panes.iter_mut().zip(legacy) {
+        for (pane, rule) in self.panes.iter_mut().skip(FLOW_PANE + 1).zip(legacy) {
             pane.bars.get_or_insert(rule);
         }
     }
@@ -463,36 +527,29 @@ impl WorkspaceRecipe {
     #[must_use]
     pub fn without_bars(&self) -> Self {
         let mut bare = self.clone();
-        bare.flow_bars = None;
-        for pane in &mut bare.context_panes {
+        for pane in &mut bare.panes {
             pane.bars = None;
         }
         bare
     }
 
+    /// Whether the pane at `index` names no bar rule here.
+    fn names_no_bars(&self, index: usize) -> bool {
+        self.panes.get(index).is_none_or(|pane| pane.bars.is_none())
+    }
+
     pub(crate) fn inherits_bars_from(&self, shown: &Self) -> bool {
-        (self.flow_bars.is_none() && shown.flow_bars.is_some())
-            || shown.context_panes.iter().enumerate().any(|(slot, pane)| {
-                pane.bars.is_some()
-                    && self
-                        .context_panes
-                        .get(slot)
-                        .is_none_or(|saved| saved.bars.is_none())
-            })
+        (shown.panes.iter().enumerate())
+            .any(|(index, pane)| pane.bars.is_some() && self.names_no_bars(index))
     }
 
     pub(crate) fn take_inherited_bars(&mut self, live: &Self) {
-        if self.flow_bars.is_none() {
-            self.flow_bars.clone_from(&live.flow_bars);
-        }
-        for (slot, pane) in live.context_panes.iter().enumerate() {
+        for (index, pane) in live.panes.iter().enumerate() {
             if let Some(rule) = &pane.bars {
-                if self.context_panes.len() <= slot {
-                    self.context_panes.resize_with(slot + 1, Default::default);
+                if self.panes.len() <= index {
+                    self.panes.resize_with(index + 1, Default::default);
                 }
-                self.context_panes[slot]
-                    .bars
-                    .get_or_insert_with(|| rule.clone());
+                self.panes[index].bars.get_or_insert_with(|| rule.clone());
             }
         }
     }
@@ -514,27 +571,16 @@ impl WorkspaceRecipe {
             &self.context_panes_collapsed,
             |folded| !*folded,
         );
-        if self.flow_bars.is_none() {
-            read.flow_bars = None;
-        }
-        for (slot, pane) in read.context_panes.iter_mut().enumerate() {
-            if self
-                .context_panes
-                .get(slot)
-                .is_none_or(|mine| mine.bars.is_none())
-            {
+        for (index, pane) in read.panes.iter_mut().enumerate() {
+            if self.names_no_bars(index) {
                 pane.bars = None;
             }
         }
         // A legacy recipe may omit a slot whose only value is an inherited interval.
-        if copy
-            .context_panes
-            .iter()
-            .skip(self.context_panes.len())
-            .any(|pane| pane.bars.is_some())
-        {
-            fit_open(&mut read.context_panes, &self.context_panes, |pane| {
-                *pane == ContextPaneRecipe::default()
+        let past = copy.panes.iter().skip(self.panes.len());
+        if past.clone().any(|pane| pane.bars.is_some()) {
+            fit_open(&mut read.panes, &self.panes, |pane| {
+                *pane == PaneRecipe::default()
             });
         }
         read
@@ -548,14 +594,12 @@ impl WorkspaceRecipe {
     }
 
     /// The bar rules the recipe names that differ from the tab's, by pane
-    /// address: 0 is the flow pane, then the context panes top to bottom.
+    /// address in [`Self::panes`].
     #[must_use]
     pub fn rules_over<'a>(&'a self, flow: &str, context: &[String]) -> Vec<(usize, &'a str)> {
-        let panes = self.context_panes.iter().map(|pane| pane.bars.as_deref());
         let tab = std::iter::once(Some(flow))
             .chain((0..).map(|slot| context.get(slot).map(String::as_str)));
-        std::iter::once(self.flow_bars.as_deref())
-            .chain(panes)
+        (self.panes.iter().map(|pane| pane.bars.as_deref()))
             .zip(tab)
             .enumerate()
             .filter_map(|(address, (rule, shown))| {
@@ -567,37 +611,24 @@ impl WorkspaceRecipe {
 
     /// What differs from `base`, in the words the close prompt lists: each
     /// indicator added, removed or changed by name, then `panes`, `layers`,
-    /// `footprint style` and `timeframe` once each. Empty when nothing differs.
+    /// `footprint style` and `timeframe` once each, then each moved switch by
+    /// its id read as words (`flip_on_drag` is `flip on drag`). Empty when
+    /// nothing differs.
     #[must_use]
     pub fn changes_from(&self, base: &Self) -> Vec<String> {
         let mut words: Vec<String> = Vec::new();
-        let mut note = |word: String| {
-            if !words.contains(&word) {
-                words.push(word);
+        let mut note = |word: &str| {
+            if !words.iter().any(|held| held == word) {
+                words.push(word.to_owned());
             }
         };
-        let sets = |recipe: &Self| -> Vec<Vec<SavedIndicator>> {
-            std::iter::once(recipe.flow_indicators.clone())
-                .chain(
-                    recipe
-                        .context_panes
-                        .iter()
-                        .map(|pane| pane.indicators.clone()),
-                )
-                .collect()
-        };
-        let (mine, theirs) = (sets(self), sets(base));
-        for slot in 0..mine.len().max(theirs.len()) {
-            let (held, was) = (mine.get(slot), theirs.get(slot));
-            let (held, was) = (
-                held.map_or(&[][..], Vec::as_slice),
-                was.map_or(&[][..], Vec::as_slice),
-            );
+        for index in 0..self.panes.len().max(base.panes.len()) {
+            let (held, was) = (self.for_pane(index).0, base.for_pane(index).0);
             for indicator in held.iter().filter(|one| !was.contains(one)) {
-                note(indicator.kind.display_name());
+                note(&indicator.kind.display_name());
             }
             for indicator in was.iter().filter(|one| !held.contains(one)) {
-                note(indicator.kind.display_name());
+                note(&indicator.kind.display_name());
             }
         }
         let canvas = |recipe: &Self| {
@@ -612,34 +643,33 @@ impl WorkspaceRecipe {
                     .map(|h| h.to_bits())
                     .collect::<Vec<_>>(),
                 recipe.context_panes_collapsed.clone(),
-                recipe.context_panes.len(),
+                recipe.panes.len(),
                 recipe.canvas.clone(),
             )
         };
         if canvas(self) != canvas(base) {
-            note("panes".to_owned());
+            note("panes");
         }
-        let layers = |recipe: &Self| {
-            std::iter::once(recipe.layers.clone())
-                .chain(recipe.context_panes.iter().map(|pane| pane.layers.clone()))
-                .collect::<Vec<_>>()
-        };
-        if layers(self) != layers(base) {
-            note("layers".to_owned());
+        let (mine, theirs) = (self.panes.iter(), base.panes.iter());
+        if (mine.clone().map(|pane| &pane.layers)).ne(theirs.clone().map(|pane| &pane.layers)) {
+            note("layers");
         }
         if self.candle_styles != base.candle_styles {
-            note("candle style".to_owned());
+            note("candle style");
         }
         if self.footprint_style != base.footprint_style {
-            note("footprint style".to_owned());
+            note("footprint style");
         }
-        let bars = |recipe: &Self| {
-            std::iter::once(recipe.flow_bars.clone())
-                .chain(recipe.context_panes.iter().map(|pane| pane.bars.clone()))
-                .collect::<Vec<_>>()
-        };
-        if bars(self) != bars(base) {
-            note("timeframe".to_owned());
+        if (mine.map(|pane| &pane.bars)).ne(theirs.map(|pane| &pane.bars)) {
+            note("timeframe");
+        }
+        for index in 0..self.panes.len().max(base.panes.len()) {
+            let (mine, theirs) = (self.switches_of(index), base.switches_of(index));
+            for id in mine.keys().chain(theirs.keys()) {
+                if mine.get(id) != theirs.get(id) {
+                    note(&id.replace('_', " "));
+                }
+            }
         }
         words
     }
@@ -656,3 +686,7 @@ fn fit_open<T: Clone>(read: &mut Vec<T>, mine: &[T], open: impl Fn(&T) -> bool) 
         read.extend_from_slice(&mine[held..]);
     }
 }
+
+#[cfg(test)]
+#[path = "workspace_recipe_tests.rs"]
+mod tests;

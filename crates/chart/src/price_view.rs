@@ -4,16 +4,18 @@
 //! or a gutter drag (zoom) switches it to an explicit `(lo, hi)` range that
 //! holds as new bars arrive until reset. The view also owns which way up the
 //! chart is: an expanding drag past [`FLIP_SPAN_FACTOR`] or the axis menu's
-//! "Inverted chart" toggle flips it.
+//! "Inverted chart" toggle flips it. Whether the drag may flip at all is the
+//! pane's "Flip on drag" choice ([`PriceView::flips_on_drag`]).
 
 pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR};
 use crate::geometry::PriceScale;
 use quantick_chart_interaction::pane_axis::ScaleAction;
 use quantick_engine::Bar;
+use quantick_workspace::workspace_recipe::FLOW_PANE;
 use rust_decimal::prelude::ToPrimitive as _;
 
 /// The vertical price view: auto-fit or a manual price range, either way up.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct PriceView {
     /// `Some((lo, hi))` when the user has taken manual control; `None` auto-fits.
     manual: Option<(f64, f64)>,
@@ -23,12 +25,42 @@ pub struct PriceView {
     /// further expanding drags do nothing until a real contraction re-arms
     /// the flip ([`FLIP_REARM_FRACTION`]).
     flip_parked: bool,
+    /// An expanding gutter drag past the threshold flips the chart; off, the
+    /// drag is a plain zoom ([`Self::drag_flip_span`]).
+    flip_on_drag: bool,
+}
+
+impl Default for PriceView {
+    fn default() -> Self {
+        Self {
+            manual: None,
+            inverted: false,
+            flip_parked: false,
+            flip_on_drag: true,
+        }
+    }
 }
 
 impl PriceView {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A pane's view as it opens: the flow pane, or a context pane, with
+    /// each pane switch at its default there ([`crate::pane_switch`]).
+    #[must_use]
+    pub fn for_pane(flow: bool) -> Self {
+        let index = FLOW_PANE + usize::from(!flow);
+        let mut view = Self::default();
+        let nothing_kept = quantick_workspace::workspace_recipe::WorkspaceRecipe::default();
+        crate::pane_switch::apply(
+            &nothing_kept,
+            index,
+            &mut view,
+            crate::pane_switch::PANE_SWITCHES,
+        );
+        view
     }
 
     #[must_use]
@@ -85,6 +117,31 @@ impl PriceView {
         self.inverted = inverted;
     }
 
+    /// Whether an expanding gutter drag past the threshold flips the chart.
+    #[must_use]
+    pub fn flips_on_drag(&self) -> bool {
+        self.flip_on_drag
+    }
+
+    /// The axis menu's "Flip on drag" row: let the gutter drag flip the
+    /// chart, or make it a plain zoom. Orientation is left as it stands.
+    /// Answers whether the choice moved.
+    pub fn set_flip_on_drag(&mut self, on: bool) -> bool {
+        let moved = self.flip_on_drag != on;
+        self.flip_on_drag = on;
+        moved
+    }
+
+    /// The flip span the price gutter hands its drag: the frame's `fitted`
+    /// span, else `auto`'s, while this view flips on drag and a fit exists;
+    /// otherwise `None`, which makes the drag a plain zoom with no flip and
+    /// no ceiling.
+    #[must_use]
+    pub fn drag_flip_span(&self, auto: Option<(f64, f64)>, fitted: Option<f64>) -> Option<f64> {
+        let auto = auto.filter(|_| self.flip_on_drag);
+        auto.map(|(lo, hi)| fitted.unwrap_or(hi - lo))
+    }
+
     /// The `(lo, hi)` range to display: the manual range if set, else `auto`.
     #[must_use]
     pub fn resolve(&self, auto: (f64, f64)) -> (f64, f64) {
@@ -105,6 +162,15 @@ impl PriceView {
     /// chart over would make the panic gesture mean two things at once.
     pub fn reset(&mut self) {
         self.manual = None;
+    }
+
+    /// Forget everything measured against the bars on screen (the manual
+    /// range and a parked flip) for a series that starts over. Orientation
+    /// and "Flip on drag" are the trader's standing choices about the view,
+    /// not about these bars, so they stay.
+    pub fn forget_framing(&mut self) {
+        self.manual = None;
+        self.flip_parked = false;
     }
 
     /// Execute one axis or pane-body scale gesture resolved by `pane_axis`.
@@ -493,5 +559,64 @@ mod tests {
             "lo maps to the top when inverted"
         );
         assert!((scale.y(110.0) - 100.0).abs() < f32::EPSILON);
+    }
+
+    /// The flow pane opens with the gutter drag as a plain zoom; every other
+    /// pane, and a view built without a pane, flips.
+    #[test]
+    fn only_the_flow_pane_opens_without_flip_on_drag() {
+        let rows = [
+            ("new", PriceView::new(), true),
+            ("flow pane", PriceView::for_pane(true), false),
+            ("time pane", PriceView::for_pane(false), true),
+        ];
+        for (name, view, flips) in rows {
+            assert_eq!(view.flips_on_drag(), flips, "{name}");
+            assert_eq!(
+                view.drag_flip_span(Some((0.0, 10.0)), None).is_some(),
+                flips,
+                "{name}"
+            );
+            assert!(
+                view.is_auto() && !view.is_inverted(),
+                "{name}: framing as new"
+            );
+        }
+    }
+
+    /// Off, the gutter hands its drag no flip span: however far it expands,
+    /// the chart only squeezes, with no ceiling at the threshold.
+    #[test]
+    fn without_flip_on_drag_an_expanding_drag_never_flips() {
+        let mut v = PriceView::new();
+        assert!(v.set_flip_on_drag(false), "the choice moved");
+        assert!(!v.set_flip_on_drag(false), "asked again, nothing moves");
+        for _ in 0..4 {
+            v.apply_scale(ScaleAction::Zoom {
+                factor: 1000.0,
+                auto: AUTO,
+                flip_span: v.drag_flip_span(Some(AUTO), Some(10.0)),
+            });
+            assert!(!v.is_inverted(), "a plain zoom never flips");
+        }
+        let (lo, hi) = v.resolve(AUTO);
+        assert!(
+            hi - lo > 10.0 * FLIP_SPAN_FACTOR * 1000.0,
+            "no ceiling at the flip threshold: {lo}..{hi}"
+        );
+        v.set_inverted(true);
+        assert!(v.set_flip_on_drag(true));
+        assert!(v.is_inverted(), "switching it back leaves the orientation");
+    }
+
+    #[test]
+    fn forgetting_the_framing_keeps_the_standing_choices() {
+        let mut v = PriceView::for_pane(true);
+        v.set_inverted(true);
+        v.pan(5.0, AUTO);
+        v.forget_framing();
+        assert!(v.is_auto(), "the manual range is gone");
+        assert!(v.is_inverted(), "orientation stands");
+        assert!(!v.flips_on_drag(), "flip on drag stands");
     }
 }

@@ -288,7 +288,7 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 1. **One engine, three consumers.** Chart, backtest and bot share the bar aggregator; paper trading and backtests share the `sim` order and fill core. Divergence between them is designed out, not tested out.
 2. **Deterministic.** Same trades in, same bars out. Always.
 3. **Data honesty.** Inferred or incomplete data is labelled, never silently patched: a depth reduction is an "unattributed L2 reduction", never a cancellation.
-4. **Desktop and local today, a portable core always.** No web app, mobile app or cloud ships yet, and a real-broker venue stays off until enabled in configuration. The headless core never assumes the desktop shell, so a port to mobile or web is a new thin shell over the same core, not a rewrite. The Linux kernel is the model: a small, sound core that later runs everywhere.
+4. **Desktop and local today, a portable core always.** No web app, mobile app or cloud ships yet, and a real-broker venue stays off until enabled in configuration. The headless core never assumes the desktop shell, so a port to mobile or web is a new thin shell over the same core, not a rewrite. The Linux kernel is the model: a small, sound core that later runs everywhere. CI checks the headless core for `wasm32-unknown-unknown`, and runs `quantick-cli`, a second shell with no UI, feed or network, on a committed trade fixture; it must print the golden bars.
 5. **Operable without a hand.** Every capability has a named call, a readable result and a registry entry. That is what makes the MCP control plane possible.
 
 ## Roadmap
@@ -312,6 +312,7 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 [docs/README.md](docs/README.md) indexes the documentation: the control-plane contract, the Pine dialect, the liquidity map, market replay and the design records. [AGENTS.md](AGENTS.md) is the entry point for an AI agent.
 
 - New contributor? [docs/START_HERE.md](docs/START_HERE.md) is the short path.
+- Building or changing the code? [docs/development.md](docs/development.md) covers build, tests, the crate map and the glossary.
 - What the crate sizes mean, and where the weak spots are: [docs/architecture/sizes.md](docs/architecture/sizes.md).
 
 ## Contributing

@@ -154,10 +154,11 @@ impl PastTapeMemory {
             shown.extend(groups);
         }
         while self.blocks.len() > MAX_PAST_BLOCKS {
-            let (oldest, newest) = (
-                *self.blocks.keys().next().expect("non-empty"),
-                *self.blocks.keys().next_back().expect("non-empty"),
-            );
+            let (Some(&oldest), Some(&newest)) =
+                (self.blocks.keys().next(), self.blocks.keys().next_back())
+            else {
+                break;
+            };
             let far = if first - oldest >= newest - last {
                 oldest
             } else {

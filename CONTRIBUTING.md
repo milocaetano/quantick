@@ -7,6 +7,8 @@ Thanks for your interest! The whole point of this project is to open up tooling 
 
 ## Getting started
 
+A plain-English walkthrough of build, tests, crate map and glossary is in [docs/development.md](docs/development.md).
+
 You need [rustup](https://rustup.rs/). You do not need to pick a Rust version:
 `rust-toolchain.toml` at the repository root pins the exact one, and rustup
 installs and selects it — with the `clippy` and `rustfmt` components — the

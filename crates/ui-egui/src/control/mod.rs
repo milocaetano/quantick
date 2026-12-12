@@ -32,9 +32,6 @@ pub(crate) use interaction::flow_cell_snapshot;
 mod registry;
 pub(crate) mod retry_matrix;
 mod scene;
-#[cfg(test)]
-#[path = "schema_catalog_tests.rs"]
-pub(crate) mod schema_catalog;
 mod system;
 mod trace;
 mod types;
@@ -97,7 +94,7 @@ pub(crate) fn invoke_action(
     id: &str,
     input: serde_json::Value,
 ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-    let actions = actions::standard_actions().expect("built-in action registry must be valid");
+    let actions = actions::standard_actions(false).expect("built-in action registry must be valid");
     let action = actions
         .lookup(id, quantick_control_host::authority::CAPABILITY_VERSION)
         .expect("the action is registered");
@@ -107,29 +104,17 @@ pub(crate) fn invoke_action(
 /// Every registered action as its id and version.
 #[cfg(test)]
 pub(crate) fn registered_action_versions() -> Vec<(String, u32)> {
-    actions::standard_actions()
+    actions::standard_actions(false)
         .expect("built-in action registry must be valid")
         .descriptors()
         .map(|descriptor| (descriptor.id.as_str().to_owned(), descriptor.version))
         .collect()
 }
 
-/// Build the initial owner-module registry. Adding a later snapshot module is
-/// one registration call here; scope IDs remain open strings in the contract.
+/// The standard snapshot modules over this window, read through its lens and
+/// stamped by the process clock.
 pub(crate) fn standard_registry() -> Result<ProjectionRegistry, ProjectionRegistryError> {
-    let mut registry = ProjectionRegistry::new(std::sync::Arc::new(registry::SystemClock));
-    quantick_control_host::system::register::<_, system::ThisBuild>(&mut registry)?;
-    quantick_control_handlers::appearance::register(&mut registry)?;
-    quantick_control_handlers::workspace::register(&mut registry)?;
-    quantick_control_handlers::market_windows::register_scope(&mut registry)?;
-    feed::register(&mut registry)?;
-    quantick_control_handlers::chart::register(&mut registry)?;
-    quantick_control_handlers::health::register(&mut registry)?;
-    quantick_control_handlers::analysis::register(&mut registry)?;
-    interaction::register(&mut registry)?;
-    quantick_control_handlers::orderflow::register(&mut registry)?;
-    quantick_control_handlers::session::register(&mut registry)?;
-    quantick_control_handlers::scene::register::<_, scene::Lens>(&mut registry)?;
-    quantick_control_handlers::layers::register_scope(&mut registry)?;
-    Ok(registry)
+    quantick_control_handlers::standard::standard_projections::<_, registry::Lens>(
+        std::sync::Arc::new(registry::SystemClock),
+    )
 }

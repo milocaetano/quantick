@@ -17,6 +17,7 @@ use std::time::Instant;
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_header::HeaderIntent;
 use quantick_chart::pane_series::PaneSeriesRead;
+use quantick_chart::pane_switch::{self, FLIP_ON_DRAG, PANE_SWITCHES};
 use quantick_chart::price_view::PriceView;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{Effect, Intent, MenuIntent, Model, ObjectAction, update};
@@ -92,6 +93,27 @@ pub struct MenuWindow<'a, A> {
     pub now: Instant,
 }
 
+impl<'a, A> MenuWindow<'a, A> {
+    /// The window as a named call lends it, its hosts in one call.
+    pub fn new(
+        (market, layer_actions): (&'a mut MarketSettingsStore, &'a mut LayerActions),
+        (strategies, paper): (&'a mut TabStrategies<DrawingId>, &'a mut TabPaper<A>),
+        presets: &'a dyn PresetHost,
+        repeat: bool,
+        now: Instant,
+    ) -> Self {
+        Self {
+            layer_actions,
+            market,
+            strategies,
+            paper,
+            presets,
+            repeat,
+            now,
+        }
+    }
+}
+
 /// What a choice asks of hosts only the app holds.
 #[derive(Debug, Default)]
 pub struct MenuOutcome {
@@ -101,6 +123,9 @@ pub struct MenuOutcome {
     pub begin_text_edit: bool,
     /// The objects list's ask, for the drawing chrome of this pane.
     pub objects: Option<DrawingChromeAsk>,
+    /// The pane has no owner for the choice (a tape row on a pane without
+    /// one), so nothing changed: a named call refuses it.
+    pub missed: bool,
 }
 
 /// Apply one menu choice: the model admits it, then each admitted effect
@@ -143,6 +168,10 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
             set_visible(&mut pane.layer, layer, visible, window.layer_actions);
         }
         MenuIntent::SetPriceInverted(inverted) => pane.price_view.set_inverted(inverted),
+        MenuIntent::SetPaneSwitch { id, on } => {
+            outcome.missed = pane_switch::set(pane.price_view, &id, on, PANE_SWITCHES).is_none();
+        }
+        MenuIntent::SetFlipOnDrag(on) => drop((FLIP_ON_DRAG.write)(pane.price_view, on)),
         MenuIntent::SetBarProgress(on) => window.layer_actions.bar_progress = Some(on),
         MenuIntent::LockMark(pick) => window.paper.pick_lock_mark(pick),
         MenuIntent::SetDrawingAutosave(on) => {
@@ -150,21 +179,19 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
                 window.market.set_drawing_autosave(key, on, window.now);
             }
         }
-        MenuIntent::SetIgnoreFlowOpening(ignore) => {
-            if let Some(flow) = flow {
-                flow.set_ignore_flow_opening(ignore);
-            }
-        }
+        MenuIntent::SetIgnoreFlowOpening(ignore) => match flow {
+            Some(flow) => _ = flow.set_ignore_flow_opening(ignore),
+            None => outcome.missed = true,
+        },
         // The pane model recorded these as asks of the window.
         MenuIntent::OpenFootprintSettings
         | MenuIntent::OpenDiscipline
         | MenuIntent::OpenLayerSettings(_)
         | MenuIntent::ToggleIndicatorHidden(_) => {}
-        MenuIntent::SetLaneWindow(lane) => {
-            if let Some(flow) = flow {
-                flow.set_live_lane_window(lane);
-            }
-        }
+        MenuIntent::SetLaneWindow(lane) => match flow {
+            Some(flow) => flow.set_live_lane_window(lane),
+            None => outcome.missed = true,
+        },
         MenuIntent::Place { tool, point } => {
             let Some(tool) = DRAWING_TOOLS.into_iter().find(|entry| entry.id() == tool) else {
                 return;

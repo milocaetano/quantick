@@ -163,6 +163,22 @@ pub fn inverted_entry(inverted: bool) -> Entry {
         checked: inverted, choice: MenuIntent::SetPriceInverted(!inverted), shortcut: None,
     }).hint("flip the chart upside down \u{2014} low prices at the top. Also reached by dragging the axis down until the bars flatten and turn over")
 }
+/// A pane switch's row: checked while `on`; a click sets the other value.
+pub fn pane_switch_entry(id: &str, label: &str, hint: &str, on: bool) -> Entry {
+    let choice = MenuIntent::SetPaneSwitch {
+        id: id.to_owned(),
+        on: !on,
+    };
+    Entry::new(
+        label,
+        Kind::Check {
+            checked: on,
+            choice,
+            shortcut: None,
+        },
+    )
+    .hint(hint)
+}
 /// The axis menu's first row: the forming bar's progress on the last-price
 /// tag, a setting of the market the pane shows.
 pub fn bar_progress_entry(on: bool) -> Entry {

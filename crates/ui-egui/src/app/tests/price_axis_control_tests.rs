@@ -492,6 +492,25 @@ fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
     }
     let market = app.runtime.workspace.files.layouts().market();
     assert!(!market.bar_progress_on(&venue, &symbol), "kept nothing");
+    // The generic menu door reaches the same rows on the addressed pane only.
+    for (choice, read) in [
+        (json!({"set_bar_progress": true}), "/price_tag_progress"),
+        (
+            json!({"set_price_inverted": true}),
+            "/viewport/price_axis_inverted",
+        ),
+    ] {
+        let input = json!({"tab_id": tab, "pane_id": time, "choice": choice});
+        let (answer, _) = unkeyed_call(&mut app, &mut client, "chart.pane_menu.invoke", input);
+        assert_eq!(success_result(&answer)["choice"], choice);
+        let panes = summary_panes(&mut app, &mut client);
+        let pane = panes.iter().find(|pane| pane["pane_id"] == time).unwrap();
+        assert_eq!(pane.pointer(read), Some(&json!(true)), "{choice}");
+    }
+    // A tape row on a pane without a tape is refused, not answered as applied.
+    let lane = json!({"tab_id": tab, "pane_id": time, "choice": {"set_lane_window": "90s"}});
+    let (refused, _) = unkeyed_call(&mut app, &mut client, "chart.pane_menu.invoke", lane);
+    assert_eq!(error_code(&refused), Some(codes::INVALID_REQUEST));
     disable_test_gateway(&mut app, &ctx);
 }
 
@@ -543,7 +562,7 @@ fn every_drain_of_the_layer_actions_writes_the_progress_switch() {
         .layers_mut()
         .actions
         .bar_progress = Some(false);
-    app.layers().apply_actions();
+    app.layers().apply_actions(None);
     let market = app.runtime.workspace.files.layouts().market();
     assert!(!market.bar_progress_on(&venue, &symbol));
     assert_eq!(

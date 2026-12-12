@@ -27,6 +27,10 @@ pub trait WorkerThreads {
     /// # Panics
     ///
     /// When the host cannot start a thread.
+    #[allow(
+        clippy::panic,
+        reason = "documented contract: callers that cannot recover use start; fallible callers use try_start"
+    )]
     fn start(name: &'static str, body: Box<dyn FnOnce() + Send>) -> Box<dyn WorkerLife> {
         Self::try_start(name, body).unwrap_or_else(|error| panic!("spawn {name}: {error}"))
     }

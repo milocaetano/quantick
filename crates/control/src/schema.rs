@@ -11,6 +11,10 @@ use serde_json::Value;
 
 const DRAFT_2020_12_SCHEMA_URI: &str = "https://json-schema.org/draft/2020-12/schema";
 
+#[allow(
+    clippy::expect_used,
+    reason = "a derived JSON Schema is plain data and always serializes"
+)]
 pub fn generated_schema<T: JsonSchema>() -> Value {
     serde_json::to_value(schemars::schema_for!(T)).expect("generated JSON Schema is serializable")
 }
@@ -178,12 +182,11 @@ pub fn require_compatible_version(
     validate_schema(previous_schema)?;
     validate_schema(next_schema)?;
     let compatibility = compare_schemas(previous_schema, next_schema);
-    if next_version == previous_version && compatibility.is_breaking() {
+    if next_version == previous_version
+        && let Compatibility::Breaking(reasons) = &compatibility
+    {
         return Err(SchemaError::BreakingChangeWithoutVersionBump(
-            match &compatibility {
-                Compatibility::Breaking(reasons) => reasons.clone(),
-                Compatibility::Additive => unreachable!(),
-            },
+            reasons.clone(),
         ));
     }
     Ok(compatibility)

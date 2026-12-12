@@ -3,19 +3,20 @@
 //! The first two tests are the guard: the committed document is what the
 //! generator emits, and the rows agree with the registry. The last two hold
 //! the proof column and the rendered columns to it. The guard's own fixtures
-//! — [`drift`] handed a table with one thing wrong — are its owner's, in
-//! `quantick_control_handlers::retry_matrix`, against a contract written there.
+//! — [`drift`] handed a table with one thing wrong — are in
+//! `retry_matrix/drift_tests.rs`.
 
-use super::*;
+use super::{contract, retry_matrix_markdown};
+use crate::retry_matrix::{READBACKS, drift};
 
 /// Where the transport tests that prove the rows live, relative to
-/// `crates/ui-egui`. A row's proving test must be a function under it or under
-/// [`HANDLER_PROOFS`].
-const PROOF_SOURCES: &str = "src/app/tests";
+/// `crates/control-handlers`. A row's proving test must be a function under it
+/// or under [`HANDLER_PROOFS`].
+const PROOF_SOURCES: &str = "../ui-egui/src/app/tests";
 
-/// The handler crate, relative to `crates/ui-egui`: a row may name a fake-host
-/// test anywhere under it, for a call whose result is decided there.
-const HANDLER_PROOFS: &str = "../control-handlers/src";
+/// This crate's sources: a row may name a fake-host test anywhere under them,
+/// for a call whose result is decided here.
+const HANDLER_PROOFS: &str = "src";
 
 /// The text of every `.rs` file under `directory`.
 fn sources_under(directory: &std::path::Path) -> String {
@@ -35,10 +36,6 @@ fn sources_under(directory: &std::path::Path) -> String {
     text
 }
 
-fn contract() -> ObserverContract {
-    standard_contract().expect("the registry builds")
-}
-
 /// The authoritative check, as the capability inventory has: the committed
 /// file is what the generator emits today, byte for byte.
 #[test]
@@ -46,13 +43,13 @@ fn the_committed_retry_matrix_is_what_the_generator_emits() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(std::path::Path::parent)
-        .expect("crates/ui-egui sits two levels below the workspace root")
+        .expect("crates/control-handlers sits two levels below the workspace root")
         .join("docs/control-plane/retry-matrix.md");
     let committed = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
     assert_eq!(
         committed,
-        retry_matrix_markdown().expect("the rows agree with the registry"),
+        retry_matrix_markdown(&contract()).expect("the rows agree with the registry"),
         "the committed retry matrix is stale. Regenerate it:\n  \
          cargo run -p quantick-ui-egui -- --dump-retry-matrix > docs/control-plane/retry-matrix.md"
     );
@@ -115,13 +112,12 @@ fn every_proving_test_is_a_function_in_the_proof_sources() {
 /// renderer that dropped a column, because it compares against itself.
 #[test]
 fn every_row_carries_policy_enforcement_reach_readback_and_proof() {
-    let markdown = retry_matrix_markdown().expect("the rows agree with the registry");
+    let markdown = retry_matrix_markdown(&contract()).expect("the rows agree with the registry");
     let rows: Vec<&str> = markdown
         .lines()
         .filter(|line| line.starts_with("| `"))
         .collect();
-    let inventory =
-        super::super::inventory::capability_inventory_markdown().expect("the registry builds");
+    let inventory = super::capability_inventory_markdown(&contract());
     let mutable_in_inventory: std::collections::BTreeSet<&str> = inventory
         .lines()
         .filter(|line| line.starts_with("| `") && line.contains(" | no | "))

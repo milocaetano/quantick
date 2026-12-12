@@ -1,0 +1,5 @@
+# chart.pane_menu.invoke lends the addressed pane and the window's hosts
+# (tab fields, drawing presets: app-only state) to the headless apply_menu,
+# replacing the per-toggle price-tag and flip adapters with one generic door.
+crates/ui-egui +13
+!budget +13

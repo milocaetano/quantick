@@ -16,36 +16,25 @@
 //!
 //! - `quantick-app --dump-capability-inventory` writes it, so regenerating is
 //!   a named command rather than a manual edit.
-//! - A test in `crates/ui-egui` compares the committed file against this function,
-//!   which is the authoritative check: it holds the real registry.
+//! - A test in `crates/control-handlers` compares the committed file against
+//!   the same rendering of the standard registry, which is the authoritative
+//!   check: the registration it renders is the one this window serves.
 //! - `crates/guards/src/generated.rs` compares the committed file against the
 //!   `*_CAPABILITY_ID` constants textually, which is the *fast* check: no
 //!   dependencies, no build of this crate, and it runs in the same second as
 //!   the rest of the guards.
 //!
-//! The fast check exists because the authoritative one lives behind the
-//! slowest crate in the repository. An agent that adds a capability and
+//! The fast check exists because the authoritative one still needs a
+//! compiled registry. An agent that adds a capability and
 //! forgets to regenerate learns it from `cargo test -p quantick-guards`
 //! seconds later, not from CI twenty minutes later.
 
-use quantick_control::registry::CapabilityDescriptor;
-
-use super::contract::ObserverContract;
-
-use quantick_control_host::inventory::render;
+use super::{contract::ObserverContract, registry};
 
 /// Render the committed contents of
 /// `docs/control-plane/capability-inventory.md`.
-///
-/// Deterministic by construction: the registry stores capabilities in a
-/// `BTreeMap` keyed by `(id, version)`, so the row order is the identifier
-/// order and two runs of this function on the same tree cannot disagree. That
-/// is what lets the committed copy be compared byte for byte instead of
-/// parsed.
 pub(crate) fn capability_inventory_markdown() -> Result<String, String> {
-    let contract = standard_contract()?;
-    let capabilities: Vec<&CapabilityDescriptor> = contract.registry().capabilities().collect();
-    Ok(render(&capabilities))
+    Ok(quantick_control_handlers::standard::capability_inventory_markdown(&standard_contract()?))
 }
 
 /// The contract the gateway serves, built offline for a generator.
@@ -54,18 +43,7 @@ pub(crate) fn capability_inventory_markdown() -> Result<String, String> {
 /// different angle; two generators each assembling their own contract would be
 /// two answers to "which registry is this document about?".
 pub(crate) fn standard_contract() -> Result<ObserverContract, String> {
-    let projections =
-        super::standard_registry().map_err(|error| format!("projection registry: {error}"))?;
-    let actions =
-        super::actions::standard_actions().map_err(|error| format!("action registry: {error}"))?;
-    ObserverContract::new(
-        &projections,
-        std::sync::Arc::new(actions),
-        super::evidence::EvidenceStore::new(),
-        crate::control::system::BUILD,
+    quantick_control_handlers::standard::standard_contract::<_, _, registry::Lens>(
+        std::sync::Arc::new(registry::SystemClock),
     )
-    .map_err(|error| format!("observer contract: {error}"))
 }
-
-#[cfg(test)]
-mod tests;

@@ -191,13 +191,17 @@ impl TradeTape {
     fn bounds(&self, range: &impl RangeBounds<usize>) -> (usize, usize) {
         let start = match range.start_bound() {
             Bound::Included(&start) => start,
-            Bound::Excluded(&start) => start
-                .checked_add(1)
-                .expect("tape range start overflows usize"),
+            Bound::Excluded(&start) => {
+                assert!(start != usize::MAX, "tape range start overflows usize");
+                start.saturating_add(1)
+            }
             Bound::Unbounded => 0,
         };
         let end = match range.end_bound() {
-            Bound::Included(&end) => end.checked_add(1).expect("tape range end overflows usize"),
+            Bound::Included(&end) => {
+                assert!(end != usize::MAX, "tape range end overflows usize");
+                end.saturating_add(1)
+            }
             Bound::Excluded(&end) => end,
             Bound::Unbounded => self.len(),
         };
@@ -263,6 +267,10 @@ impl Index<usize> for TradeTape {
     type Output = Trade;
 
     #[inline]
+    #[allow(
+        clippy::panic,
+        reason = "`Index` has no error channel; like `Vec`, an out-of-range position is the caller's bug and panics with the position and length"
+    )]
     fn index(&self, index: usize) -> &Trade {
         self.get(index).unwrap_or_else(|| {
             panic!(

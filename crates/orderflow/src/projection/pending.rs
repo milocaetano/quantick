@@ -82,10 +82,9 @@ impl PendingTape {
                 .front()
                 .is_some_and(|record| record.2 < cutoff)
         {
-            let (id, time, _) = self
-                .retained
-                .pop_front()
-                .expect("the retained prefix exists");
+            let Some((id, time, _)) = self.retained.pop_front() else {
+                break;
+            };
             self.evicted_through_ms =
                 Some(self.evicted_through_ms.map_or(time, |old| old.max(time)));
             self.acknowledge(id);

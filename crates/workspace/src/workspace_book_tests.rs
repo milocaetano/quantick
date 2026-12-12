@@ -184,7 +184,7 @@ fn with_autosave_on_an_edit_never_reads_as_held() {
 fn with_autosave_off_the_close_prompt_names_what_would_be_lost() {
     let mut book = two_tabs_on_scalp();
     let mut held = recipe(DeclaredLayout::Time);
-    held.flow_indicators = vec![ema()];
+    held.panes[0].indicators = vec![ema()];
     book.observe(1, &held).unwrap();
     assert_eq!(state(&book, 1), ("Scalp".to_owned(), true));
     assert_eq!(
@@ -218,7 +218,7 @@ fn held_drawings_mark_the_tab_and_the_prompt_counts_them() {
         })
     );
     let mut held = recipe(DeclaredLayout::Time);
-    held.flow_indicators = vec![ema()];
+    held.panes[0].indicators = vec![ema()];
     book.observe(1, &held).unwrap();
     book.note_drawings(1, vec![flow_key()], 1);
     let changes = book.unsaved_edits(1).unwrap().changes;
@@ -378,20 +378,20 @@ fn a_seed_from_an_old_desk_tab_copies_the_indicators_and_holds_no_layout_id() {
     let mut layouts = LayoutBook::starter(vec![ema()]);
     let second = layouts.create(Some("Empty")).unwrap();
     assert_eq!(second.0, 2);
-    let live = capture_recipe(&tab, &layouts, (BTreeMap::new(), Vec::new()), None);
+    let live = capture_recipe(&tab, &layouts, &[], None);
     assert_eq!(live.layout, DeclaredLayout::TimeAndFlow);
     assert_eq!(
-        live.context_panes.len(),
+        live.context_panes().len(),
         1,
         "one context pane, from time_bars"
     );
     assert_eq!(live.split_fraction, Some(0.25));
     assert_eq!(
-        live.flow_indicators,
+        live.panes[0].indicators,
         [ema()],
         "an unknown id reads the active"
     );
-    assert_eq!(live.context_panes[0].indicators, [ema()]);
+    assert_eq!(live.context_panes()[0].indicators, [ema()]);
 
     let mut book = held_book();
     book.seed_first_run(vec![SeedTab {
@@ -404,7 +404,7 @@ fn a_seed_from_an_old_desk_tab_copies_the_indicators_and_holds_no_layout_id() {
 
     layouts.get_mut(LayoutId(1)).unwrap().indicators.clear();
     assert_eq!(
-        book.recipe("WINV26").unwrap().flow_indicators,
+        book.recipe("WINV26").unwrap().panes[0].indicators,
         [ema()],
         "an edit on the shared layout does not reach the recipe"
     );
@@ -495,20 +495,23 @@ fn a_full_recipe_round_trips_through_the_file_exactly() {
         split_fraction: Some(0.1 + 0.2),
         context_heights: vec![0.3, 0.7],
         context_panes_collapsed: vec![false, true],
-        flow_indicators: vec![ema()],
-        context_panes: vec![
-            ContextPaneRecipe {
+        panes: vec![
+            PaneRecipe {
+                indicators: vec![ema()],
+                layers: BTreeMap::from([("grid".to_owned(), false)]),
+                ..PaneRecipe::default()
+            },
+            PaneRecipe {
                 indicators: vec![ema()],
                 layers: BTreeMap::from([("grid".to_owned(), true)]),
-                bars: None,
+                ..PaneRecipe::default()
             },
-            ContextPaneRecipe {
+            PaneRecipe {
                 indicators: Vec::new(),
                 layers: BTreeMap::new(),
-                bars: None,
+                ..PaneRecipe::default()
             },
         ],
-        layers: BTreeMap::from([("grid".to_owned(), false)]),
         footprint_style: Some("ladder".to_owned()),
         ..WorkspaceRecipe::default()
     };
@@ -529,9 +532,9 @@ fn the_factory_default_amounts_to_what_a_new_tab_opens_with_and_no_saved_recipe_
     assert!(book.recipe(DEFAULT_WORKSPACE).unwrap().is_factory());
     let opened = WorkspaceRecipe::new_tab_arrangement(DeclaredLayout::TimeTimeAndFlow, &[ema()]);
     assert_eq!(opened.layout, DeclaredLayout::TimeTimeAndFlow);
-    assert_eq!(opened.flow_indicators, [ema()]);
-    assert_eq!(opened.context_panes.len(), 2);
-    assert_eq!(opened.context_panes[1].indicators, [ema()]);
+    assert_eq!(opened.panes[0].indicators, [ema()]);
+    assert_eq!(opened.context_panes().len(), 2);
+    assert_eq!(opened.context_panes()[1].indicators, [ema()]);
     assert!(!opened.is_factory());
 }
 
@@ -552,13 +555,13 @@ context_bars = [\"time:1m\", \"time:1h\"]
     let recipe = capture_recipe(
         &tab,
         &LayoutBook::starter(vec![ema()]),
-        (flow.clone(), vec![top.clone()]),
+        &[flow.clone(), top.clone()],
         None,
     );
-    assert_eq!(recipe.layers, flow);
-    assert_eq!(recipe.context_panes[0].layers, top);
+    assert_eq!(recipe.panes[0].layers, flow);
+    assert_eq!(recipe.context_panes()[0].layers, top);
     assert!(
-        recipe.context_panes[1].layers.is_empty(),
+        recipe.context_panes()[1].layers.is_empty(),
         "a pane the window did not read leaves its layers open"
     );
 }
@@ -568,15 +571,16 @@ fn each_listed_workspace_says_its_panes_interval_and_indicator_count() {
     let mut book = two_tabs_on_scalp();
     book.open_tab(3);
     let mut held = recipe(DeclaredLayout::TimeTimeAndFlow);
-    held.flow_indicators = vec![ema(), ema()];
-    held.context_panes = vec![
-        ContextPaneRecipe {
+    held.panes[0].indicators = vec![ema(), ema()];
+    held.panes.truncate(1);
+    held.panes.extend(vec![
+        PaneRecipe {
             indicators: vec![ema()],
             layers: BTreeMap::new(),
-            bars: None,
+            ..PaneRecipe::default()
         };
         2
-    ];
+    ]);
     book.observe(3, &held).unwrap();
     book.save_as(3, "Swing").unwrap();
     let rows: Vec<_> = book
@@ -601,9 +605,9 @@ fn each_listed_workspace_says_its_panes_interval_and_indicator_count() {
 fn create_puts_the_tab_on_an_empty_recipe_and_no_other_tab_moves() {
     let mut book = two_tabs_on_scalp();
     let mut held = recipe(DeclaredLayout::TimeAndFlow);
-    held.flow_indicators = vec![ema()];
+    held.panes[0].indicators = vec![ema()];
     held.split_fraction = Some(0.3);
-    held.layers.insert("bubbles".to_owned(), true);
+    held.panes[0].layers.insert("bubbles".to_owned(), true);
     book.observe(1, &held).unwrap();
     let made = book.create(1, " Blank ").unwrap();
     assert_eq!(
@@ -616,9 +620,9 @@ fn create_puts_the_tab_on_an_empty_recipe_and_no_other_tab_moves() {
     assert_eq!(state(&book, 1), ("Blank".to_owned(), false));
     assert_eq!(state(&book, 2), ("Scalp".to_owned(), false));
     let empty = book.recipe("Blank").unwrap();
-    assert!(empty.flow_indicators.is_empty());
+    assert!(empty.panes[0].indicators.is_empty());
     assert_eq!(empty.split_fraction, None);
-    assert!(empty.layers.is_empty());
+    assert!(empty.panes[0].layers.is_empty());
     assert_eq!(book.tab_copy(1), Some(empty));
     let shown = empty.clone();
     assert!(
@@ -655,7 +659,7 @@ fn an_outvoted_tab_reads_modified_with_autosave_on() {
     let mut book = two_tabs_on_scalp();
     book.set_autosave(true);
     let mut one = recipe(DeclaredLayout::Time);
-    one.flow_indicators = vec![ema()];
+    one.panes[0].indicators = vec![ema()];
     book.observe(1, &one).unwrap();
     book.observe(2, &recipe(DeclaredLayout::Flow)).unwrap();
     let mut lowest = book.clone();
@@ -809,12 +813,7 @@ fn on_bars(flow: &str, time: &str) -> WorkspaceRecipe {
          flow_bars = \"{flow}\"\ncontext_bars = [\"{time}\"]\n"
     ))
     .unwrap();
-    capture_recipe(
-        &tab,
-        &LayoutBook::starter(Vec::new()),
-        (BTreeMap::new(), Vec::new()),
-        None,
-    )
+    capture_recipe(&tab, &LayoutBook::starter(Vec::new()), &[], None)
 }
 
 /// Golden: a workspace remembers its timeframes. A saved on 5m and Tick 2000,
@@ -839,12 +838,12 @@ fn a_workspace_reopens_on_the_timeframes_it_saved() {
     book.save_as(1, "B").unwrap();
     book.set(1, "A").unwrap();
     let a = book.tab_copy(1).unwrap();
-    assert_eq!(a.flow_bars.as_deref(), Some("tick:2000"));
-    assert_eq!(a.context_panes[0].bars.as_deref(), Some("time:300000"));
+    assert_eq!(a.panes[0].bars.as_deref(), Some("tick:2000"));
+    assert_eq!(a.context_panes()[0].bars.as_deref(), Some("time:300000"));
     book.set(1, "B").unwrap();
     let b = book.tab_copy(1).unwrap();
-    assert_eq!(b.flow_bars.as_deref(), Some("tick:500"));
-    assert_eq!(b.context_panes[0].bars.as_deref(), Some("time:60000"));
+    assert_eq!(b.panes[0].bars.as_deref(), Some("tick:500"));
+    assert_eq!(b.context_panes()[0].bars.as_deref(), Some("time:60000"));
 }
 
 /// The recipe's rule wins on each pane that has one; a pane it says nothing
@@ -852,11 +851,12 @@ fn a_workspace_reopens_on_the_timeframes_it_saved() {
 #[test]
 fn a_recipe_s_context_bars_lay_over_the_tab_s() {
     let recipe = WorkspaceRecipe {
-        context_panes: vec![
-            ContextPaneRecipe::default(),
-            ContextPaneRecipe {
+        panes: vec![
+            PaneRecipe::default(),
+            PaneRecipe::default(),
+            PaneRecipe {
                 bars: Some("time:300000".to_owned()),
-                ..ContextPaneRecipe::default()
+                ..PaneRecipe::default()
             },
         ],
         ..WorkspaceRecipe::default()
@@ -869,10 +869,8 @@ fn a_recipe_s_context_bars_lay_over_the_tab_s() {
         WorkspaceRecipe::default().context_bars_over(&["time:60000".to_owned()]),
         ["time:60000"]
     );
-    let with_flow = WorkspaceRecipe {
-        flow_bars: Some("tick:2000".to_owned()),
-        ..recipe.clone()
-    };
+    let mut with_flow = recipe.clone();
+    with_flow.panes[0].bars = Some("tick:2000".to_owned());
     assert_eq!(
         with_flow.rules_over(
             "tick:500",
@@ -892,8 +890,8 @@ fn a_recipe_s_context_bars_lay_over_the_tab_s() {
 fn an_old_recipe_reads_with_no_bars() {
     let old: WorkspaceRecipe =
         toml::from_str("layout = \"time+flow\"\n[[context_panes]]\n").unwrap();
-    assert_eq!(old.flow_bars, None);
-    assert_eq!(old.context_panes[0].bars, None);
+    assert_eq!(old.panes[0].bars, None);
+    assert_eq!(old.context_panes()[0].bars, None);
 }
 
 /// `Default` follows the market: it never keeps a bar rule, so one market's
@@ -954,10 +952,10 @@ fn an_old_book_s_context_bars_land_on_the_panes() {
     ))
     .unwrap();
     let scalp = book.recipe("Scalp").unwrap();
-    assert_eq!(scalp.context_panes[0].bars.as_deref(), Some("time:5m"));
+    assert_eq!(scalp.context_panes()[0].bars.as_deref(), Some("time:5m"));
     assert!(scalp.legacy_context_bars.is_empty());
     assert_eq!(
-        book.recipe("Default copy 1").unwrap().context_panes[0]
+        book.recipe("Default copy 1").unwrap().context_panes()[0]
             .bars
             .as_deref(),
         Some("time:1m")
@@ -1016,7 +1014,7 @@ bars = \"renko:20\"
 ";
     let mut book = parse_book(stored).unwrap();
     let pair = book.recipe("Pair").unwrap().clone();
-    assert_eq!(pair.context_panes.len(), 2, "read as stored");
+    assert_eq!(pair.context_panes().len(), 2, "read as stored");
     let written = toml::to_string_pretty(&book).unwrap();
     let reread = parse_book(&written).unwrap();
     assert_eq!(reread.recipe("Pair"), Some(&pair), "written back unchanged");
@@ -1026,7 +1024,7 @@ bars = \"renko:20\"
     book.set(1, "Pair").unwrap();
     // The tab reads the one chart its canvas shows.
     let mut live = pair.clone();
-    live.context_panes.truncate(1);
+    live.panes.truncate(2);
     book.observe(1, &live).unwrap();
     assert_eq!(state(&book, 1), ("Pair".to_owned(), false), "clean");
     live.split_fraction = Some(0.3);
@@ -1034,7 +1032,7 @@ bars = \"renko:20\"
     assert!(book.tab_state(1).unwrap().modified);
     book.save_to(1).unwrap();
     let saved = book.recipe("Pair").unwrap();
-    assert_eq!(saved.context_panes, pair.context_panes, "as stored");
+    assert_eq!(saved.context_panes(), pair.context_panes(), "as stored");
     assert_eq!(saved.split_fraction, Some(0.3));
 
     book.set(1, DEFAULT_WORKSPACE).unwrap();
@@ -1082,7 +1080,7 @@ fn a_switch_drops_a_tabs_own_edit_beside_another_tabs() {
 #[test]
 fn a_switch_drops_its_own_edit_beside_a_shared_indicator_edit() {
     let dropped = switch_away(|tab, copy| {
-        copy.flow_indicators = vec![ema()];
+        copy.panes[0].indicators = vec![ema()];
         if tab == 1 {
             copy.footprint_style = Some("mine".to_owned());
         }
@@ -1094,7 +1092,7 @@ fn a_switch_drops_its_own_edit_beside_a_shared_indicator_edit() {
 /// nothing of it is dropped, and nothing is said.
 #[test]
 fn a_switch_keeps_quiet_over_an_indicator_edit_another_tab_holds() {
-    let dropped = switch_away(|_, copy| copy.flow_indicators = vec![ema()]);
+    let dropped = switch_away(|_, copy| copy.panes[0].indicators = vec![ema()]);
     assert!(!dropped.dropped_edits);
 }
 
@@ -1103,11 +1101,11 @@ fn a_switch_keeps_quiet_over_an_indicator_edit_another_tab_holds() {
 #[test]
 fn a_summary_names_the_panes_of_the_canvas_it_shows() {
     let preset = crate::canvas::preset("time").expect("a preset");
-    let saved = WorkspaceRecipe {
+    let mut saved = WorkspaceRecipe {
         canvas: Some(crate::canvas::CanvasState::from_preset(preset)),
-        flow_indicators: vec![ema()],
         ..recipe(DeclaredLayout::Flow)
     };
+    saved.panes[0].indicators = vec![ema()];
     assert_eq!(saved.summary(), "Time · 1 ind");
     let tree = crate::canvas::preset("time+flow").expect("a preset").tree;
     assert_eq!(saved.summary_of(tree), "Time · Flow · 1 ind");
@@ -1123,7 +1121,7 @@ fn a_timeframe_moved_on_a_workspace_naming_none_is_an_edit_the_save_keeps() {
     book.observe(1, &on_bars("tick:500", "time:60000").without_bars())
         .unwrap();
     book.save_as(1, "Legacy").unwrap();
-    assert_eq!(book.recipe("Legacy").unwrap().flow_bars, None);
+    assert_eq!(book.recipe("Legacy").unwrap().panes[0].bars, None);
     book.settle_tab(1, &on_bars("tick:500", "time:60000"));
     assert!(!book.differs(1), "the tab's own timeframe is no edit");
     book.observe(1, &on_bars("tick:2000", "time:60000"))
@@ -1140,8 +1138,11 @@ fn a_timeframe_moved_on_a_workspace_naming_none_is_an_edit_the_save_keeps() {
     assert!(book.save_to(1).unwrap().changed);
     let reopened = parse_book(&toml::to_string(&book).unwrap()).expect("reloads");
     let saved = reopened.recipe("Legacy").unwrap();
-    assert_eq!(saved.flow_bars.as_deref(), Some("tick:2000"));
-    assert_eq!(saved.context_panes[0].bars.as_deref(), Some("time:300000"));
+    assert_eq!(saved.panes[0].bars.as_deref(), Some("tick:2000"));
+    assert_eq!(
+        saved.context_panes()[0].bars.as_deref(),
+        Some("time:300000")
+    );
 }
 
 /// Golden: everything a pane shows comes back from the file: indicators,
@@ -1151,8 +1152,8 @@ fn a_saved_workspace_reloads_each_pane_s_indicators_timeframe_and_style() {
     let mut book = held_book();
     book.open_tab(1);
     let mut shown = on_bars("tick:2000", "time:120000");
-    shown.flow_indicators = vec![ema()];
-    shown.context_panes[0].indicators = vec![ema(), ema()];
+    shown.panes[0].indicators = vec![ema()];
+    shown.panes[1].indicators = vec![ema(), ema()];
     shown.footprint_style = Some("candle".to_owned());
     shown.split_fraction = Some(0.35);
     book.observe(1, &shown).unwrap();

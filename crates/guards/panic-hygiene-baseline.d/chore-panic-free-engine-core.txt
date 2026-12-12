@@ -1,0 +1,22 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/chart/src/history_publication.rs -4
+crates/engine/src/bar_registry/definitions/imbalance.rs -3
+crates/engine/src/bar_registry/definitions/renko.rs -1
+crates/engine/src/bar_registry/definitions/tick.rs -1
+crates/engine/src/bar_registry/definitions/time.rs -1
+crates/engine/src/bar_registry/definitions/trades.rs -1
+crates/engine/src/bar_selection.rs -2
+crates/engine/src/fixture.rs -2
+crates/engine/src/footprint.rs -1
+crates/engine/src/golden.rs -2
+crates/engine/src/spec.rs -15
+crates/engine/src/trade_tape.rs -2
+crates/orderflow/src/history.rs -2
+crates/orderflow/src/interaction.rs -1
+crates/orderflow/src/projection/fold.rs -1
+crates/orderflow/src/projection/pending.rs -1
+crates/orderflow/src/projection/tape.rs -1
+crates/orderflow/src/projection/tape_group.rs -12
+crates/orderflow/src/projection/tape_past_memory.rs -2
+crates/orderflow/src/projection/tape_past_stable.rs -2
+!budget -57
