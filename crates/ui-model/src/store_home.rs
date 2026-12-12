@@ -99,7 +99,7 @@ pub const fn cockpit_stores(path: fn(&str) -> PathBuf) -> [CockpitStore; 16] {
             file: quantick_drawings::presets::PRESETS_FILE,
             validate: |text| {
                 quantick_drawings::presets::validate(text)
-                    .map_err(quantick_stores::StoreError::Invalid)
+                    .map_err(|error| quantick_stores::StoreError::Invalid(error.to_string()))
             },
             path,
             in_bundle: true,

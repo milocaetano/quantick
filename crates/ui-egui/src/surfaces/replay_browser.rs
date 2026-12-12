@@ -120,7 +120,11 @@ impl View {
             dispatch(session, &mut self.io, event);
         }
         if let Some(result) = self.io.loader.poll() {
-            dispatch(session, &mut self.io, Intent::LoadCompleted(result.map_err(ModelError::host)));
+            dispatch(
+                session,
+                &mut self.io,
+                Intent::LoadCompleted(result.map_err(|error| ModelError::host(error.to_string()))),
+            );
         }
     }
 }

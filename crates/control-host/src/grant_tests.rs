@@ -21,7 +21,7 @@ impl HostClock for NoClock {
 }
 
 /// `scopes` granted out of every permission the authority table registers.
-fn grant(scopes: &str) -> Result<BTreeSet<PermissionId>, String> {
+fn grant(scopes: &str) -> Result<BTreeSet<PermissionId>, GrantError> {
     let registered: Vec<PermissionId> = (crate::authority::permissions().into_iter())
         .map(|descriptor| descriptor.id)
         .collect();

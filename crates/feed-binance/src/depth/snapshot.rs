@@ -153,7 +153,7 @@ impl DepthSnapshotSource for BinanceDepthHttp {
         }
         super::metadata::price_step(&body, &wire_symbol)
             .map(Some)
-            .map_err(DepthSnapshotError::Metadata)
+            .map_err(|error| DepthSnapshotError::Metadata(error.to_string()))
     }
 
     async fn fetch_depth(

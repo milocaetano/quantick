@@ -139,7 +139,7 @@ pub(super) trait FrameCalls: GatewayPort {
                 &request.form,
                 request.label,
             );
-            let outcome = outcome.map_err(ModelError::host);
+            let outcome = outcome.map_err(ModelError::from);
             calls.surfaces.strategy_popup.update(SettleArm(outcome));
         }
         if let Some(request) = late.market {

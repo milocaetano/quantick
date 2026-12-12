@@ -398,7 +398,7 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
             preset_label,
             || {
                 quantick_drawings::alert_geometry::check_arm(&pane.drawings, drawing, closed)
-                    .map_err(SessionError::region)
+                    .map_err(|error| SessionError::region(error.to_string()))
             },
             |depth| pane.series_read().warmup_bars(depth),
         )

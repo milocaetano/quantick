@@ -266,8 +266,8 @@ impl AccessSeat {
                 "scopes change only while access is off",
             ));
         }
-        self.configured_scopes =
-            grant::parse_grant(scopes, selectable).map_err(GatewayError::invalid)?;
+        self.configured_scopes = grant::parse_grant(scopes, selectable)
+            .map_err(|error| GatewayError::invalid(error.to_string()))?;
         Ok(())
     }
 
