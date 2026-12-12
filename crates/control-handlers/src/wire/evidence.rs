@@ -1099,7 +1099,7 @@ pub fn source_scopes<'a>(
     scopes
 }
 
-pub fn permission(id: &str) -> PermissionId {
+pub fn permission(id: &'static str) -> PermissionId {
     crate::ids::static_id(PermissionId::new(id))
 }
 
