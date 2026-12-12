@@ -189,3 +189,21 @@ impl LockRules {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::RULE_FIELDS;
+
+    #[test]
+    fn every_max_names_a_row_of_the_table() {
+        for field in &RULE_FIELDS {
+            if let Some(max) = field.max {
+                assert!(
+                    RULE_FIELDS.iter().any(|bound| bound.key == max),
+                    "{}: its max {max} is no row, so its bound would never be checked",
+                    field.key
+                );
+            }
+        }
+    }
+}
