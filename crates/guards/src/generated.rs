@@ -28,7 +28,7 @@
 //! One naming rule, enforced here: every capability identifier reaches the
 //! registry through a `const <NAME>_CAPABILITY_ID: &str = "…";` in
 //! `crates/ui-egui/src/control/`, `crates/control-host/src/`,
-//! `crates/control-handlers/src/` or the shared annotation contract. Twelve `layout.*`
+//! `crates/control-handlers/src/`, `crates/control-wire/src/` or the shared annotation contract. Twelve `layout.*`
 //! and `feed.*` capabilities used a bare `_ID` suffix — and making it exactly
 //! true was cheaper than teaching this guard a denylist of the six other
 //! suffixes (`_SCOPE_ID`, `_PERMISSION_ID`, `_EVENT_KIND`, `_CONTROL_ID`,
@@ -59,12 +59,11 @@ pub const INVENTORY_PATH: &str = "docs/control-plane/capability-inventory.md";
 /// Where the capability identifiers are declared.
 const CONTROL_DIR: &str = "crates/ui-egui/src/control";
 /// The host and handler halves of the control plane declare capabilities
-/// too, the handlers' wire shapes under `wire/`; they are scanned like the
+/// too, and the wire shapes the handlers speak; they are scanned like the
 /// application, and moving one there creates no exemption.
 const CONTROL_HOST_DIR: &str = "crates/control-host/src";
 const CONTROL_HANDLERS_DIR: &str = "crates/control-handlers/src";
-#[cfg(test)]
-const CONTROL_WIRE_DIR: &str = "crates/control-handlers/src/wire";
+const CONTROL_WIRE_DIR: &str = "crates/control-wire/src";
 /// The extracted contract remains scanned; moving ownership creates no exemption.
 const ANNOTATION_CONTRACT: &str = "crates/control/src/annotation.rs";
 
@@ -136,7 +135,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
 
 /// The cheap half of the retry matrix's guard.
 ///
-/// `crates/control-handlers/src/wire/retry_matrix.rs` holds the authoritative one: it
+/// `crates/control-wire/src/retry_matrix.rs` holds the authoritative one: it
 /// builds the registry and refuses to render a row whose policy, read, scope
 /// or field disagrees with it. What this can do in a second, from the two
 /// generated documents alone, is the comparison that goes stale when a
@@ -185,7 +184,7 @@ fn check_retry_matrix(root: &Path, findings: &mut Vec<Finding>) {
                 ),
                 "A read was renamed or withdrawn while the row kept the old identifier, or the \
                  inventory is stale. Regenerate both, then fix the row in the \
-                 family module that declares it, under crates/control-handlers/src/wire/.",
+                 family module that declares it, under crates/control-wire/src/.",
             ));
         }
         if !mutable.contains(&id) {
@@ -206,7 +205,7 @@ fn check_retry_matrix(root: &Path, findings: &mut Vec<Finding>) {
                  reconciles a call to it"
             ),
             "Add its readback to the READBACKS table in the family module that declares \
-             the capability, under crates/control-handlers/src/wire/, then regenerate: `cargo \
+             the capability, under crates/control-wire/src/, then regenerate: `cargo \
              run -p quantick-ui-egui -- --dump-retry-matrix > docs/control-plane/retry-matrix.md`.",
         ));
     }
@@ -272,7 +271,7 @@ fn check_matrix(root: &Path, findings: &mut Vec<Finding>) {
                 ),
                 "Either the capability was renamed or withdrawn while the matrix row kept the \
                  old identifier, or the inventory is stale. Regenerate both, then fix the row \
-                 in crates/control-handlers/src/wire/ui_behaviours/.",
+                 in crates/control-wire/src/ui_behaviours/.",
             ));
         }
     }
@@ -316,6 +315,7 @@ pub fn check_file(path: &Path, _contents: &str) -> Vec<Finding> {
         || relative.contains(CONTROL_DIR)
         || relative.contains(CONTROL_HOST_DIR)
         || relative.contains(CONTROL_HANDLERS_DIR)
+        || relative.contains(CONTROL_WIRE_DIR)
         || relative.ends_with(ANNOTATION_CONTRACT)
         || relative.ends_with(PROSE_PATH)
         || relative.ends_with(REGISTRY_PATH)
@@ -352,7 +352,7 @@ fn check_inventory(root: &Path, findings: &mut Vec<Finding>) {
                 format!(
                     "{INVENTORY_PATH}:{line}: `{id}` is documented but no \
                      `*_CAPABILITY_ID` constant under {CONTROL_DIR}, {CONTROL_HOST_DIR}, \
-                     {CONTROL_HANDLERS_DIR} or {ANNOTATION_CONTRACT} \
+                     {CONTROL_HANDLERS_DIR}, {CONTROL_WIRE_DIR} or {ANNOTATION_CONTRACT} \
                      declares it"
                 ),
                 REMEDY_REGENERATE,
@@ -699,6 +699,7 @@ fn declared_capabilities(root: &Path) -> BTreeMap<String, String> {
     collect_rust_files(&root.join(CONTROL_DIR), &mut files);
     collect_rust_files(&root.join(CONTROL_HOST_DIR), &mut files);
     collect_rust_files(&root.join(CONTROL_HANDLERS_DIR), &mut files);
+    collect_rust_files(&root.join(CONTROL_WIRE_DIR), &mut files);
     files.push(root.join(ANNOTATION_CONTRACT));
     files.sort();
     for file in files {

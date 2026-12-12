@@ -1,6 +1,6 @@
 use super::*;
 use quantick_alerts::TargetKind;
-use quantick_control_handlers::wire::alerts::TargetResolveError;
+use quantick_control_wire::alerts::TargetResolveError;
 
 fn key(asset: &str) -> DrawingKey {
     DrawingKey::of_pane("fixture", asset.to_owned(), None)

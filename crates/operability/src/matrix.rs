@@ -24,7 +24,7 @@ pub const GENERATED_MARKER: &str =
 /// The committed contents of `docs/control-plane/ui-behaviour-matrix.md`.
 ///
 /// Deterministic by construction: `behaviours` is the joined `const` table
-/// (`quantick_control_handlers::wire::ui_behaviours::UI_BEHAVIOURS`) rendered in its
+/// (`quantick_control_handlers::ui_behaviour_matrix::UI_BEHAVIOURS`) rendered in its
 /// own order, so two runs on the same tree cannot disagree and the committed
 /// copy can be compared byte for byte instead of parsed.
 pub fn ui_behaviour_matrix_markdown(behaviours: &[UiBehaviour]) -> String {
@@ -55,9 +55,9 @@ fn preamble() -> String {
         "```\n",
         "\n",
         "The rows live one file per family under\n",
-        "`crates/control-handlers/src/wire/ui_behaviours/`, or in the `ui` entry\n",
+        "`crates/control-wire/src/ui_behaviours/`, or in the `ui` entry\n",
         "of a declared control call, joined by `FAMILIES` in\n",
-        "`crates/control-handlers/src/wire/ui_behaviours.rs`; the guard that compares\n",
+        "`crates/control-wire/src/ui_behaviours.rs`; the guard that compares\n",
         "them against the interface and against the capability registry runs as\n",
         "`cargo test -p quantick-ui-egui operability`.\n",
         "\n",
