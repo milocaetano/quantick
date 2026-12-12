@@ -62,10 +62,11 @@ impl ArrangementAdapter<'_> {
         spec: Option<BarConfiguration>,
         opening: Option<quantick_workspace::arrangement::Transition>,
     ) {
-        if let Some(plan) = &opening {
-            self.tabs
-                .validate_transition(plan)
-                .expect("current opening effect before I/O");
+        if let Some(plan) = &opening
+            && let Err(error) = self.tabs.validate_transition(plan)
+        {
+            tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "TAB_OPEN_STALE_PLAN", ?error, action = "refuse_open", "the opening plan is no longer current");
+            return;
         }
 
         let Some(provider) = self.config.provider_of(&feed_id) else {
@@ -114,11 +115,13 @@ impl ArrangementAdapter<'_> {
         spec: Option<BarConfiguration>,
         opening: quantick_workspace::arrangement::Transition,
     ) {
-        self.tabs
-            .validate_transition(&opening)
-            .expect("current runtime construction");
+        if let Err(error) = self.tabs.validate_transition(&opening) {
+            tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "TAB_OPEN_STALE_PLAN", ?error, action = "refuse_open", "the opening plan is no longer current");
+            return;
+        }
         let quantick_workspace::arrangement::Effect::Append { id } = opening.effect() else {
-            unreachable!("opening plan")
+            tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "TAB_OPEN_NOT_AN_APPEND", action = "refuse_open", "the opening plan does not append a tab");
+            return;
         };
         let id = id.0;
         tracing::info!(
@@ -194,7 +197,13 @@ impl ArrangementAdapter<'_> {
     /// thread and workers as their channels disconnect; no joins.
     pub(super) fn close_tab(&mut self, index: usize) -> Option<Tab> {
         let plan = self.tabs.plan_close(index).ok()?;
-        Some(self.close_planned(plan).expect("fresh closing plan"))
+        match self.close_planned(plan) {
+            Ok(tab) => Some(tab),
+            Err(error) => {
+                tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "TAB_CLOSE_STALE_PLAN", ?error, action = "refuse_close", "the closing plan was no longer current");
+                None
+            }
+        }
     }
     /// Land a closing plan; owners beside the host forget the tab before it drops.
     pub(super) fn close_planned(

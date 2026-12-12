@@ -87,12 +87,8 @@ pub fn draw(
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = TAB_GAP_PX;
                 for layout in model.layouts {
-                    let renaming = model
-                        .rename
-                        .as_ref()
-                        .is_some_and(|(id, _)| *id == layout.id);
-                    if renaming {
-                        let (_, draft) = model.rename.as_mut().expect("rename checked above");
+                    let renaming = model.rename.as_mut().filter(|(id, _)| *id == layout.id);
+                    if let Some((_, draft)) = renaming {
                         draw_rename_box(ui, draft, session);
                     } else {
                         draw_tab(

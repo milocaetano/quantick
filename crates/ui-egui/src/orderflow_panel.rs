@@ -48,11 +48,10 @@ pub(crate) fn draw(
     let id = pane.core.id;
     let tick_chart = pane.core.series.state.tick_membership().is_some();
     let painted = &mut pane.frame.header_controls;
-    let view = pane
-        .core
-        .orderflow
-        .as_mut()
-        .expect("the flow pane keeps a tape");
+    // The flow pane keeps a tape; without one there is no panel to seat.
+    let Some(view) = pane.core.orderflow.as_mut() else {
+        return chart;
+    };
     if !view.settings_panel.is_open() {
         return chart;
     }

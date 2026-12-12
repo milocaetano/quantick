@@ -244,8 +244,7 @@ impl ControlAccess {
     /// shows exactly what a connected assistant would have produced.
     #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
     pub(crate) fn hook_agent_actor(&mut self) -> Option<ActorContext> {
-        self.seat.identity()?;
-        let mut actor = self.local_actor(ActorKind::Agent, Some("launch hook".to_owned()));
+        let mut actor = self.local_actor(ActorKind::Agent, Some("launch hook".to_owned()))?;
         actor.client_name = HOOK_ACTOR_CLIENT_NAME.to_owned();
         Some(actor)
     }
@@ -253,22 +252,22 @@ impl ControlAccess {
     /// The trader's own hand as the journal names it, for a gesture that
     /// lands without an action call; `None` without a process identity.
     pub(crate) fn hand_actor(&mut self) -> Option<ActorContext> {
-        self.seat.identity()?;
-        Some(self.local_actor(ActorKind::HumanUi, None))
+        self.local_actor(ActorKind::HumanUi, None)
     }
 
     /// The trusted actor context for an action taken in this window by the
     /// human (`HumanUi`) or replayed from a control trace (`Automation`).
-    fn local_actor(&mut self, actor_kind: ActorKind, reason: Option<String>) -> ActorContext {
-        let identity = self
-            .seat
-            .identity()
-            .expect("local actions need the process identity");
-        identity.ui_actor.mint(
+    fn local_actor(
+        &mut self,
+        actor_kind: ActorKind,
+        reason: Option<String>,
+    ) -> Option<ActorContext> {
+        let identity = self.seat.identity()?;
+        Some(identity.ui_actor.mint(
             &mut self.next_ui_request,
             actor_kind,
             reason,
             metrics::wall_clock_ms(),
-        )
+        ))
     }
 }

@@ -1,0 +1,10 @@
+# Tiny helpers, each with one justified expect, replace scattered ones:
+# `WindowPresentation::first` (a fresh workspace always binds its first view),
+# `finite_f32` (values finite by construction), `held` (the restore core yields
+# each effect only with what it names; losing it would leave a half-built
+# workspace) and `finish_conversion` (a conversion completion always reads back).
+crates/ui-egui/src/app/workspace_runtime.rs +1
+crates/ui-egui/src/control/types.rs +1
+crates/ui-egui/src/app/workspace_restore.rs +1
+crates/ui-egui/src/surfaces/drawing_chrome/quick_range.rs +1
+!budget +4

@@ -1,6 +1,7 @@
 //! Pointer meaning and current UI selection projections.
 
 use crate::app::TabsPort;
+use eframe::egui::{Pos2, pos2};
 use quantick_control::wire::WireU64;
 use quantick_control_handlers::interaction::InteractionLens;
 
@@ -18,7 +19,7 @@ use super::{
     chart::{self, BarStateDto},
     scene,
     types::{
-        SCREEN_DECIMAL_PLACES, available, canonical_f32, canonical_f64, unavailable, visible_panes,
+        SCREEN_DECIMAL_PLACES, available, canonical_f64, finite_f32, unavailable, visible_panes,
         wire_usize,
     },
 };
@@ -86,7 +87,7 @@ fn pointer_snapshot(
     let axis_value = hit
         .axis_value
         .and_then(|value| canonical_f64(value, AXIS_DECIMAL_PLACES));
-    let pointer_position = eframe::egui::pos2(hit.screen_x_px, hit.screen_y_px);
+    let pointer_position = pos2(hit.screen_x_px, hit.screen_y_px);
     let drawing = hit
         .drawing
         .map(|drawing| drawing_hit_snapshot(pane, side, false, drawing))
@@ -98,10 +99,8 @@ fn pointer_snapshot(
         pane_focused: tab.focused_side() == side,
         feed_id: tab.core.feed_id.clone(),
         symbol: tab.core.symbol.clone(),
-        screen_x_px: canonical_f32(hit.screen_x_px, SCREEN_DECIMAL_PLACES)
-            .expect("egui pointer coordinates are finite"),
-        screen_y_px: canonical_f32(hit.screen_y_px, SCREEN_DECIMAL_PLACES)
-            .expect("egui pointer coordinates are finite"),
+        screen_x_px: finite_f32(hit.screen_x_px, SCREEN_DECIMAL_PLACES),
+        screen_y_px: finite_f32(hit.screen_y_px, SCREEN_DECIMAL_PLACES),
         band: hit.band,
         price: (hit.axis_unit == "price")
             .then(|| axis_value.clone())
@@ -209,7 +208,7 @@ fn shared_drawing_hit(
     tab: &Tab,
     pane: &ChartPane,
     side: PaneSide,
-    position: eframe::egui::Pos2,
+    position: Pos2,
 ) -> Option<DrawingHitSnapshot> {
     // Every other pane of the tab may own the mark under the pointer — with a
     // context stack there is more than one other, and the first hit wins in

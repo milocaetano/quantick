@@ -1,0 +1,6 @@
+# Typed-error plumbing and the held/irst expect helpers in items that never
+# name egui (restore, strategy describe wiring, control types). They sit beside
+# their call sites; the owners can move later.
+crates/ui-egui +69
+!budget +69
+

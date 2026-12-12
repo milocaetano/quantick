@@ -496,7 +496,9 @@ impl Tab {
             quantick_ui_model::pane_header::Intent::Refresh(snapshot),
         );
         let (model, _) = surfaces.pane_header.scoped(pane.core.id);
-        let header = model.header.as_ref().expect("refreshed header");
+        let Some(header) = model.header.as_ref() else {
+            return;
+        };
         let spec = &mut pane.core.spec;
         pane.frame.header_controls.clear();
         let indicators = crate::time_header::draw(ui, strip, pane.core.id, reserve_px, |ui| {
@@ -700,11 +702,10 @@ impl Tab {
             chrome.paper_hud_here = side == focused;
             chrome.shared_pick = picks.get(side).copied().flatten();
             chrome.shared = SharedInteraction::default();
-            chrome.style = &pane_styles
-                .iter()
-                .find(|(id, _)| *id == pane.id)
-                .expect("visible pane style")
-                .1;
+            let Some((_, style)) = pane_styles.iter().find(|(id, _)| *id == pane.id) else {
+                continue;
+            };
+            chrome.style = style;
             let asked = pane.model.asks.len();
             pane.handle_navigation(ui, rect, &mut chrome);
             pane.draw_chart(ui.painter(), rect, &mut chrome);
