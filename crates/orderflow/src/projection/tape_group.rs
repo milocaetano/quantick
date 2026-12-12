@@ -47,10 +47,10 @@ struct Placement {
 /// The value of an `Option` a [`Group`] holds by construction.
 #[allow(
     clippy::expect_used,
-    reason = "a Group is only built by `Group::of` from a non-empty source map and by `Group::merge` from at least one member, so its first and last fact, its combined mark and a merge's first member exist"
+    reason = "a Group is only built by `Group::of` from a non-empty source map and by `Group::merge` from at least one member, so its first and last fact, its combined mark and a merge's first member exist, and a merge plan names each slot once"
 )]
 fn populated<T>(found: Option<T>) -> T {
-    found.expect("a group holds at least one native fact")
+    found.expect("a group projection invariant holds: every group has a fact and merges once")
 }
 
 impl Group {
@@ -529,13 +529,11 @@ pub(super) fn merge_groups(
             Some(group)
         })
         .collect();
-    let mut take = |index: usize| slots[index].take();
+    let mut take = |index: usize| populated(slots[index].take());
     plan.into_iter()
-        .filter_map(|members| match members {
+        .map(|members| match members {
             Members::One(only) => take(only),
-            Members::Many(members) => Some(Group::merge(
-                members.into_iter().filter_map(&mut take).collect(),
-            )),
+            Members::Many(members) => Group::merge(members.into_iter().map(&mut take).collect()),
         })
         .collect()
 }

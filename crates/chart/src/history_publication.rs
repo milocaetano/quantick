@@ -142,9 +142,7 @@ impl<R: HistoryRunner> HistoryPublication<R> {
                         .is_some_and(|trade| sample.time_ms <= trade.timestamp_ms)
                 });
         if active.series_revision != displayed.series_revision() || readings_changed {
-            let Some(active) = self.active.take() else {
-                return self.queued.is_empty();
-            };
+            let active = recut(self.active.take());
             active.cancelled.store(true, Ordering::Relaxed);
             if let Some(result) = active.result {
                 self.runner.retire(result);
@@ -161,9 +159,7 @@ impl<R: HistoryRunner> HistoryPublication<R> {
                 Ok(Some(result)) => active.result = Some(result),
                 Ok(None) => return false,
                 Err(HistoryRunnerStopped) => {
-                    let Some(active) = self.active.take() else {
-                        return false;
-                    };
+                    let active = recut(self.active.take());
                     let mut pages = active.pages;
                     pages.append(&mut self.queued);
                     self.queued = pages;
@@ -174,9 +170,7 @@ impl<R: HistoryRunner> HistoryPublication<R> {
             }
         }
         if !self.queued.is_empty() {
-            let Some(active) = self.active.take() else {
-                return false;
-            };
+            let active = recut(self.active.take());
             if let Some(result) = active.result {
                 self.runner.retire(result);
             }
@@ -186,9 +180,7 @@ impl<R: HistoryRunner> HistoryPublication<R> {
             self.start(displayed);
             return false;
         }
-        let Some(candidate) = active.result.as_mut() else {
-            return false;
-        };
+        let candidate = recut(active.result.as_mut());
         // Samples may arrive while the worker runs. Readings are ingested
         // before their tail, as on the ordinary chart path.
         candidate.observe_deals_batch(&displayed.deal_samples()[active.samples..]);
@@ -240,6 +232,15 @@ impl<R: HistoryRunner> HistoryPublication<R> {
         self.failures = 0;
         true
     }
+}
+
+/// The recut state a step of the publication has just checked is present.
+#[allow(
+    clippy::expect_used,
+    reason = "every step reads `active` or its result only after the check above it found them; absence is a state-machine bug, not data"
+)]
+fn recut<T>(found: Option<T>) -> T {
+    found.expect("the recut is active and completed at this step")
 }
 
 #[cfg(test)]

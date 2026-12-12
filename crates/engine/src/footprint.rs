@@ -203,7 +203,7 @@ impl BarFootprint {
         }
         // The remainders every share rounded away, all of them on the close's
         // row: totals conserve exactly, whichever way the spread was applied.
-        let close_level = ladder.levels.entry(spread.close).or_default();
+        let close_level = ladder.levels.get_mut(&spread.close)?;
         close_level.buy = close_level.buy.saturating_add(spread.buy_extra);
         close_level.sell = close_level.sell.saturating_add(spread.sell_extra);
         close_level.trade_count += spread.count_extra;
