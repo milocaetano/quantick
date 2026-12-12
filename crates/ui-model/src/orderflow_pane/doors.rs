@@ -9,6 +9,7 @@ use quantick_control_handlers::bubble_pane::{AssetSave, BubbleLook};
 use quantick_control_handlers::orderflow::{
     BubblesStateSnapshot, FlowExecutionSnapshot, OrderflowEngine,
 };
+use quantick_control_handlers::owner_fault::OwnerFault;
 use quantick_control_handlers::wire::bubble_preset::{ListInput, ListResult, page};
 use quantick_control_handlers::wire::tape_view::TapeViewSnapshot;
 use quantick_engine::Trade;
@@ -85,17 +86,23 @@ impl<T: WorkerThreads> PaneFlow for OrderflowPane<T> {
 }
 
 impl<T: WorkerThreads> BubbleLook<Theme> for OrderflowPane<T> {
-    fn wear_preset(&mut self, name: &str, spheres: bool, theme: &Theme) -> Result<bool, String> {
-        self.apply_named_preset_with(name, spheres, theme)
+    fn wear_preset(
+        &mut self,
+        name: &str,
+        spheres: bool,
+        theme: &Theme,
+    ) -> Result<bool, OwnerFault> {
+        (self.apply_named_preset_with(name, spheres, theme)).map_err(OwnerFault::new)
     }
     fn restore_factory_look(&mut self) -> bool {
         self.reset_bubble_look()
     }
-    fn presets_page(&self, input: &ListInput) -> Result<ListResult, String> {
-        page(input, &self.look)
+    fn presets_page(&self, input: &ListInput) -> Result<ListResult, OwnerFault> {
+        page(input, &self.look).map_err(OwnerFault::new)
     }
-    fn wear_tick(&mut self, preset: Option<&str>, tuning: TickTuning) -> Result<bool, String> {
+    fn wear_tick(&mut self, preset: Option<&str>, tuning: TickTuning) -> Result<bool, OwnerFault> {
         self.apply_tick_preset(preset, tuning)
+            .map_err(OwnerFault::new)
     }
     fn look_snapshot(&self) -> BubblesStateSnapshot {
         self.bubbles_snapshot()

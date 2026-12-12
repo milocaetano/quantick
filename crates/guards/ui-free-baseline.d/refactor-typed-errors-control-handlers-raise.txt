@@ -1,0 +1,5 @@
+# ui-egui adapters now name the typed owner errors (OwnerFault, MarketError,
+# WidgetError, PersistError) at the port boundary: import lines and wrapped signatures.
+crates/ui-egui +11
+!budget +11
+

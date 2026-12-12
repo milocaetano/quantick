@@ -3,9 +3,9 @@
 //! `feed.source.set` and `tab.market.set` take, or rolls it through the act
 //! `feed.contract.roll` runs. The trader's hand journals nothing, as the
 //! window's other source changes do.
-use crate::contract_roll;
+use crate::contract_roll::{self, MarketError};
 use crate::feed_source::{check_source, set_source};
-use crate::market_palette::{MarketPaletteHost, UNAVAILABLE};
+use crate::market_palette::MarketPaletteHost;
 use crate::market_tab::{MarketTabHost, market};
 use crate::workspace_book::switch::ask_unjournaled;
 use crate::workspace_book::{WorkspaceBookHost, WorkspaceOwner, set_tab_workspace, unavailable};
@@ -21,21 +21,18 @@ use quantick_stores::market_list::{
 pub trait SwitchHost: MarketTabHost + MarketPaletteHost + WorkspaceBookHost {}
 impl<H: MarketTabHost + MarketPaletteHost + WorkspaceBookHost + ?Sized> SwitchHost for H {}
 
-const TAB_GONE: &str = "The tab being switched has closed";
-
 /// The active tab as the switch palette opens on it, with the roll its feed
 /// config names.
 ///
 /// # Errors
 /// The active tab is a recording, which has no market to switch.
-pub fn target<H: SwitchHost + ?Sized>(app: &mut H) -> Result<SwitchTarget, String> {
+pub fn target<H: SwitchHost + ?Sized>(app: &mut H) -> Result<SwitchTarget, MarketError> {
     let roll = contract_roll::offer(app).map(|(target, refusal)| RollOffer {
         target,
         refusal: refusal.map(str::to_owned),
     });
     let tab = app.tab_id_at(app.active_tab_index());
-    SwitchTarget::of(&app.listed_markets(), tab, roll)
-        .ok_or_else(|| "A recorded session has no market to switch".to_owned())
+    SwitchTarget::of(&app.listed_markets(), tab, roll).ok_or(MarketError::RecordedSession)
 }
 
 /// What a flow pane can cut bars from the moment its tab lands on another
@@ -56,19 +53,19 @@ const ON_ARRIVAL: BarInputAvailability = BarInputAvailability::PRINTS;
 pub fn switch<H: SwitchHost + ?Sized>(
     app: &mut H,
     choice: &SwitchChoice,
-) -> Result<String, String> {
+) -> Result<String, MarketError> {
     let bar = choice.bar.as_deref().map(arrival_bar).transpose()?;
     if let Some(name) = &choice.workspace {
-        app.listed_markets().check_workspace(name)?;
-        let mut book = app.workspaces().ok_or_else(|| unavailable().message)?;
+        (app.listed_markets().check_workspace(name)).map_err(MarketError::owner)?;
+        let mut book = (app.workspaces()).ok_or_else(|| MarketError::control(unavailable()))?;
         keeps_edits(&mut *book, choice.tab_id, name)?;
     }
     let tab = WireU64::new(choice.tab_id);
     let listed = (!choice.add).then_some(choice.symbol.as_str());
-    check_source(&*app, tab, &choice.feed_id, listed).map_err(|error| error.message)?;
+    check_source(&*app, tab, &choice.feed_id, listed).map_err(MarketError::control)?;
     // Whether the sidecar stood before the add: a take-back leaves the same.
     let added = if choice.add {
-        let mut palette = app.market_palette().ok_or(UNAVAILABLE)?;
+        let mut palette = app.market_palette().ok_or(MarketError::Unavailable)?;
         let mut catalog = palette.market_catalog();
         let sidecar_existed = catalog.sidecar_exists();
         catalog.add(&choice.feed_id, &choice.symbol)?;
@@ -77,15 +74,18 @@ pub fn switch<H: SwitchHost + ?Sized>(
         None
     };
     let landed = (set_source(app, tab, &choice.feed_id, &choice.symbol))
-        .map_err(|error| error.message)
+        .map_err(MarketError::control)
         .and_then(|switched| match switched.refusal {
-            Some(refusal) => Err(contract_roll::refused_switch_toast(&choice.symbol, refusal)),
+            Some(refusal) => Err(MarketError::SwitchRefused {
+                to: choice.symbol.clone(),
+                refusal,
+            }),
             None => Ok(()),
         });
-    if let Err(toast) = landed {
+    if let Err(refusal) = landed {
         return Err(match added {
-            Some(sidecar_existed) => take_back(app, choice, sidecar_existed, toast),
-            None => toast,
+            Some(sidecar_existed) => take_back(app, choice, sidecar_existed, refusal),
+            None => refusal,
         });
     }
     // The door lent the book before anything moved: none of this can refuse
@@ -93,11 +93,11 @@ pub fn switch<H: SwitchHost + ?Sized>(
     if let Some(name) = &choice.workspace
         && let Some(mut book) = app.workspaces()
     {
-        set_tab_workspace(&mut *book, choice.tab_id, name).map_err(|error| error.message)?;
+        set_tab_workspace(&mut *book, choice.tab_id, name).map_err(MarketError::control)?;
     }
     if let Some(bar) = bar {
         (app.market_palette())
-            .ok_or(UNAVAILABLE)?
+            .ok_or(MarketError::Unavailable)?
             .market_tabs()
             .set_flow_bar(choice.tab_id, bar)?;
     }
@@ -113,26 +113,34 @@ fn take_back<H: SwitchHost + ?Sized>(
     app: &mut H,
     choice: &SwitchChoice,
     sidecar_existed: bool,
-    toast: String,
-) -> String {
+    cause: MarketError,
+) -> MarketError {
     match crate::market_palette::remove(app, &choice.feed_id, &choice.symbol) {
         Ok(()) => {
             if !sidecar_existed && let Some(mut palette) = app.market_palette() {
                 palette.market_catalog().restore_absent_sidecar();
             }
-            toast
+            cause
         }
-        Err(refusal) => format!("{toast}; {} stays listed: {refusal}", choice.symbol),
+        Err(refusal) => MarketError::StaysListed {
+            cause: Box::new(cause),
+            symbol: choice.symbol.clone(),
+            refusal: refusal.to_string(),
+        },
     }
 }
 
 /// `text` as a bar the pane takes on arrival.
-fn arrival_bar(text: &str) -> Result<BarConfiguration, String> {
+fn arrival_bar(text: &str) -> Result<BarConfiguration, MarketError> {
+    let bad_bar = |reason: String| MarketError::BadBar {
+        bar: text.to_owned(),
+        reason,
+    };
     let bar = BUILTIN_BARS
         .parse(text)
-        .map_err(|error| format!("Bars {text}: {error}"))?;
+        .map_err(|error| bad_bar(error.to_string()))?;
     match ON_ARRIVAL.refusal(bar.requirements()) {
-        Some(unavailable) => Err(format!("Bars {text}: {}", unavailable.reason())),
+        Some(unavailable) => Err(bad_bar(unavailable.reason().to_string())),
         None => Ok(bar),
     }
 }
@@ -146,16 +154,18 @@ pub fn roll<H: SwitchHost + ?Sized>(
     app: &mut H,
     tab_id: u64,
     from_symbol: &str,
-) -> Result<String, String> {
+) -> Result<String, MarketError> {
     let index =
-        crate::tabs::tab_index(app, Some(WireU64::new(tab_id))).map_err(|error| error.message)?;
-    let current = market(&*app, index).ok_or(TAB_GONE)?;
+        crate::tabs::tab_index(app, Some(WireU64::new(tab_id))).map_err(MarketError::control)?;
+    let current = market(&*app, index).ok_or(MarketError::TabGone)?;
     if current.symbol != from_symbol {
-        return Err(format!("The tab no longer shows {from_symbol}"));
+        return Err(MarketError::TabMoved {
+            from_symbol: from_symbol.to_owned(),
+        });
     }
     let next = (contract_roll::target(&*app, index))
-        .ok_or(TAB_GONE)?
-        .map_err(|refusal| refusal.reason().to_owned())?;
+        .ok_or(MarketError::TabGone)?
+        .map_err(MarketError::Roll)?;
     contract_roll::apply(app, index, &next)?;
     Ok(roll_toast(&next))
 }
@@ -164,13 +174,16 @@ pub fn roll<H: SwitchHost + ?Sized>(
 /// asked (a pending autosave write goes through first); the palette putting
 /// no question, a switch that would still drop them is refused before
 /// anything moves, as `tab.workspace.set` refuses one without `edits`.
-fn keeps_edits(host: &mut dyn WorkspaceOwner, tab: u64, name: &str) -> Result<(), String> {
+fn keeps_edits(host: &mut dyn WorkspaceOwner, tab: u64, name: &str) -> Result<(), MarketError> {
     if !(host.workspace_book()).is_some_and(|book| book.tab_state(tab).is_some()) {
         return Ok(());
     }
-    let asked = ask_unjournaled(host, tab, name).map_err(|error| error.message)?;
+    let asked = ask_unjournaled(host, tab, name).map_err(MarketError::control)?;
     asked.map_or(Ok(()), |asked| {
         let text = crate::wire::window_menu::switch_keeps_edits;
-        Err(text(&asked.workspace, &asked.target))
+        Err(MarketError::KeepsEdits(text(
+            &asked.workspace,
+            &asked.target,
+        )))
     })
 }

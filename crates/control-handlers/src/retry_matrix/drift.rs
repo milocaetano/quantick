@@ -195,7 +195,7 @@ pub fn drift<P>(rows: &[Readback], contract: &CapabilityContract<P>) -> Vec<Drif
         if let Err(reason) = sample_fits(row, versions) {
             findings.push(Drift::SampleRefused {
                 capability: row.capability.to_owned(),
-                reason,
+                reason: reason.to_string(),
             });
         }
     }
@@ -204,17 +204,37 @@ pub fn drift<P>(rows: &[Readback], contract: &CapabilityContract<P>) -> Vec<Drif
 
 /// Whether `row`'s replay sample, its placeholders filled with
 /// [`probe_facts`], is an input the descriptor at its version validates.
-fn sample_fits(row: &Readback, versions: &[&CapabilityDescriptor]) -> Result<(), String> {
+fn sample_fits(row: &Readback, versions: &[&CapabilityDescriptor]) -> Result<(), SampleRefusal> {
     let Some(Replay::Sample { version, input, .. }) = row.replay else {
         return Ok(());
     };
     let descriptor = versions
         .iter()
         .find(|descriptor| descriptor.version == version)
-        .ok_or_else(|| format!("no version {version} is registered"))?;
-    let payload = probe_facts().fill(input)?;
+        .ok_or(SampleRefusal::NoVersion(version))?;
+    let payload = probe_facts().fill(input).map_err(SampleRefusal::Unfilled)?;
     quantick_control::schema::validate_instance(&descriptor.input_schema, &payload)
-        .map_err(|error| error.to_string())
+        .map_err(|error| SampleRefusal::Invalid(error.to_string()))
+}
+
+/// Why a row's replay sample is not an input its capability takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SampleRefusal {
+    /// The capability registers no descriptor at the sample's version.
+    NoVersion(u32),
+    /// A placeholder in the sample names no fact to fill it with.
+    Unfilled(String),
+    /// The filled sample fails the descriptor's input schema.
+    Invalid(String),
+}
+
+impl fmt::Display for SampleRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoVersion(version) => write!(f, "no version {version} is registered"),
+            Self::Unfilled(reason) | Self::Invalid(reason) => f.write_str(reason),
+        }
+    }
 }
 
 /// Facts of the shape the transport suite fills a sample with, for checking

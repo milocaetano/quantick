@@ -49,8 +49,12 @@ fn emit(rendered: Result<String, String>) {
 /// touching a config file or a display.
 fn run_dump_subcommand(argument: &str) -> bool {
     let rendered = match argument {
-        "--dump-capability-inventory" => crate::control::inventory::capability_inventory_markdown(),
-        "--dump-retry-matrix" => crate::control::retry_matrix::retry_matrix_markdown(),
+        "--dump-capability-inventory" => {
+            crate::control::inventory::capability_inventory_markdown().map_err(|e| e.to_string())
+        }
+        "--dump-retry-matrix" => {
+            crate::control::retry_matrix::retry_matrix_markdown().map_err(|e| e.to_string())
+        }
         "--dump-hook-registry" => crate::hooks::hook_registry_markdown(),
         "--dump-ui-behaviour-matrix" => {
             Ok(quantick_control_handlers::wire::ui_behaviours::ui_behaviour_matrix_markdown())

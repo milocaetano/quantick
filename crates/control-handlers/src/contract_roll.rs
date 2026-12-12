@@ -24,6 +24,9 @@ use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use serde_json::{Value, json};
 
+mod error;
+pub use error::MarketError;
+pub(crate) use error::UNAVAILABLE;
 mod unlisted;
 pub use unlisted::{
     AUTOMATIC_TRIGGER, AutoRoll, CAPABILITY_TRIGGER, PRESSED_TRIGGER, RollOffer, Settled,
@@ -152,19 +155,24 @@ fn resolve<H: MarketTabHost + ?Sized>(
 /// copy adds nothing, so a retry duplicates no drawing.
 ///
 /// # Errors
-/// The toast for a switch that did not land: [`refused_switch_toast`] with
-/// the source owner's reason, or [`switch_failed_toast`] when the tab is gone.
+/// [`MarketError::SwitchRefused`] with the source owner's reason, or
+/// [`MarketError::SwitchFailed`] when the tab is gone.
 pub fn apply<H: MarketTabHost + ?Sized>(
     host: &mut H,
     index: usize,
     next: &str,
-) -> Result<usize, String> {
-    let failed = || switch_failed_toast(next);
+) -> Result<usize, MarketError> {
+    let failed = || MarketError::SwitchFailed {
+        to: next.to_owned(),
+    };
     let current = market(host, index).ok_or_else(failed)?;
     let carried = host.carry_market_drawings(&current.feed_id, &current.symbol, next);
     let outcome = switch_market(host, index, &current.feed_id, next).ok_or_else(failed)?;
     match SourceSwitchRefusal::of(outcome) {
-        Some(refusal) => Err(refused_switch_toast(next, refusal)),
+        Some(refusal) => Err(MarketError::SwitchRefused {
+            to: next.to_owned(),
+            refusal,
+        }),
         None => Ok(carried),
     }
 }
@@ -249,12 +257,12 @@ fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
         == Some(current.symbol.as_str())
     {
         let payload = unlisted::roll_off(host, index, &current.symbol, &next, CAPABILITY_TRIGGER)
-            .map_err(ControlError::invalid_request)?;
+            .map_err(crate::invalid)?;
         let result = payload["contract_roll"].clone();
         journal(access, actor, payload);
         return Ok(result);
     }
-    let carried = apply(host, index, &next).map_err(ControlError::invalid_request)?;
+    let carried = apply(host, index, &next).map_err(crate::invalid)?;
     let selected = market(host, index).ok_or_else(tab_closed)?;
     let result = crate::call::answer(&ContractRollResult {
         tab_id: input.tab_id,

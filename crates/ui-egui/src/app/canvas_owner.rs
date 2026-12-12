@@ -2,6 +2,7 @@
 use quantick_control::error::ControlError;
 use quantick_control_handlers::canvas::LayoutPickerResult;
 use quantick_control_handlers::canvas::{self, CanvasAct, Drawn, owner::CanvasOwner};
+use quantick_control_handlers::widgets::WidgetError;
 use quantick_workspace::canvas::{CanvasRect, CanvasState, LayoutPreset};
 use quantick_workspace::canvas_layout::recipe_canvas;
 
@@ -39,7 +40,7 @@ impl CanvasOwner for WorkspaceCalls<'_> {
     fn pick_layout(&mut self, preset: &'static LayoutPreset) {
         crate::tab::layout::pick(self.runtime.active_tab_mut(), preset);
     }
-    fn show_widget(&mut self, id: &'static str) -> Result<(), String> {
+    fn show_widget(&mut self, id: &'static str) -> Result<(), WidgetError> {
         use quantick_control_handlers::widgets::WidgetOwner;
         self.runtime
             .widget_desk(&mut self.surfaces.widgets, self.config)

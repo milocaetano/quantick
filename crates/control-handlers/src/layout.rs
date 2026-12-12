@@ -19,6 +19,7 @@
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
 use crate::ids::Invariant as _;
 use crate::lend::lent_host;
+use crate::owner_fault::OwnerFault;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot};
 use crate::wire::{chart, workspace};
 use crate::{JournalAccess, TabDirectory, tabs::tab_closed};
@@ -286,7 +287,11 @@ pub trait LayoutTab {
     /// The bar selection of the chart at `pane`.
     fn bars_mut(&mut self, pane: usize) -> Option<&mut SpecSelector>;
     /// The toolbar's and the REC popover's one bar-spec path.
-    fn set_pane_bar_spec(&mut self, pane: usize, spec: BarConfiguration) -> Result<bool, String>;
+    fn set_pane_bar_spec(
+        &mut self,
+        pane: usize,
+        spec: BarConfiguration,
+    ) -> Result<bool, OwnerFault>;
     /// Drag the seam between two stacked context panes to `fraction` of the
     /// column; `None` while the stack is not drawn.
     fn resize_context_pair(
@@ -295,7 +300,7 @@ pub trait LayoutTab {
         pair: (u64, u64),
         fraction: f32,
         actor: ActorKind,
-    ) -> Option<Result<(f32, bool), String>>;
+    ) -> Option<Result<(f32, bool), OwnerFault>>;
 }
 
 /// What the window lends the layout calls: the book and the tabs, reached
@@ -849,9 +854,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for BarSpecInput {
         if !tab.has_pane(pane) {
             return Err(no_pane(pane));
         }
-        let changed = tab
-            .set_pane_bar_spec(pane, spec)
-            .map_err(ControlError::invalid_request)?;
+        let changed = tab.set_pane_bar_spec(pane, spec).map_err(crate::invalid)?;
         result(app, index, changed)
     }
 }
