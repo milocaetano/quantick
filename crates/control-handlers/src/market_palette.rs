@@ -4,8 +4,10 @@
 //! here, over the headless market list, so the two doors cannot decide
 //! differently. The host lends primitives only.
 use crate::call::{answer, parse, write_failed};
+use crate::contract_roll::MarketError;
 use crate::lend::lent_host;
 use crate::notify::NotifyAccess;
+use crate::owner_fault::OwnerFault;
 use crate::wire::market_palette::PALETTE_OPENED_EVENT_KIND;
 use crate::wire::market_palette::{
     CATALOG_ADD, CATALOG_REMOVE, CATALOG_WRITE_FAILED_CODE, CATALOG_WRITES_REFUSED_CODE,
@@ -29,10 +31,10 @@ use quantick_stores::market_list::{
 use quantick_stores::symbol_catalog::{CatalogRefusal, SymbolCatalog};
 use serde_json::Value;
 
-pub(super) const UNAVAILABLE: &str = "markets cannot be opened here";
+pub(super) use crate::contract_roll::UNAVAILABLE;
 
 /// The new tab's id, or why it did not open.
-pub type TabOpening = Result<u64, String>;
+pub type TabOpening = Result<u64, OwnerFault>;
 
 /// The palette on screen, or why it is not.
 pub type PaletteShowing = Result<(), ControlError>;
@@ -72,7 +74,7 @@ pub trait MarketTabs {
     /// and answer its id; a background choice keeps the tab on screen.
     fn open_tab(&mut self, choice: &OpenChoice, bar: Option<BarConfiguration>) -> TabOpening;
     /// Put tab `tab`'s flow pane on `bar`, as its bars menu does.
-    fn set_flow_bar(&mut self, tab: u64, bar: BarConfiguration) -> Result<(), String>;
+    fn set_flow_bar(&mut self, tab: u64, bar: BarConfiguration) -> Result<(), OwnerFault>;
 }
 
 /// Show the palette on `query`; with `switch`, in switch mode on the active
@@ -86,7 +88,7 @@ pub fn show<H: crate::market_switch::SwitchHost + ?Sized>(
     switch: bool,
 ) -> Result<(), ControlError> {
     let target = switch.then(|| crate::market_switch::target(app));
-    let target = target.transpose().map_err(ControlError::invalid_request)?;
+    let target = target.transpose().map_err(crate::invalid)?;
     let mut palette =
         (app.market_palette()).ok_or_else(|| ControlError::invalid_request(UNAVAILABLE))?;
     palette.show_market_palette(query, target);
@@ -111,15 +113,17 @@ pub struct Opened {
 pub fn open<H: MarketPaletteHost + ?Sized>(
     app: &mut H,
     asked: &OpenChoice,
-) -> Result<Opened, String> {
+) -> Result<Opened, MarketError> {
     let named = named_bar(asked)?;
     let snapshot = app.listed_markets();
-    let choice = snapshot.choice(
-        (asked.feed_id.as_str(), asked.symbol.as_str()),
-        named.map(|spec| spec.to_config_string()),
-        Some(asked.workspace.clone()),
-        asked.background,
-    )?;
+    let choice = snapshot
+        .choice(
+            (asked.feed_id.as_str(), asked.symbol.as_str()),
+            named.map(|spec| spec.to_config_string()),
+            Some(asked.workspace.clone()),
+            asked.background,
+        )
+        .map_err(MarketError::owner)?;
     let (feed, symbol) = (choice.feed_id.as_str(), choice.symbol.as_str());
     if let Some(tab) = focus_target(&snapshot.open, feed, symbol, &choice.bar, &choice.workspace) {
         if let Some(mut palette) = app.market_palette() {
@@ -134,7 +138,7 @@ pub fn open<H: MarketPaletteHost + ?Sized>(
     }
     let bar = named_bar(&choice)?;
     let tab = (app.market_palette())
-        .ok_or(UNAVAILABLE)?
+        .ok_or(MarketError::Unavailable)?
         .market_tabs()
         .open_tab(&choice, bar)?;
     Ok(Opened {
@@ -146,13 +150,15 @@ pub fn open<H: MarketPaletteHost + ?Sized>(
 
 /// The bar `asked` names, parsed; `None` when it leaves the bar to the new
 /// tab ([`OpenChoice::inherit_bar`]).
-fn named_bar(asked: &OpenChoice) -> Result<Option<BarConfiguration>, String> {
+fn named_bar(asked: &OpenChoice) -> Result<Option<BarConfiguration>, MarketError> {
     if asked.inherit_bar {
         return Ok(None);
     }
     let spec = BUILTIN_BARS.parse(&asked.bar);
-    spec.map(Some)
-        .map_err(|error| format!("Bars {}: {error}", asked.bar))
+    spec.map(Some).map_err(|error| MarketError::BadBar {
+        bar: asked.bar.clone(),
+        reason: error.to_string(),
+    })
 }
 
 /// Bring tab `tab_id` forward, wherever it sits on the strip now.
@@ -160,11 +166,13 @@ fn focus<H: MarketPaletteHost + ?Sized>(
     app: &mut H,
     tab_id: u64,
     symbol: &str,
-) -> Result<String, String> {
+) -> Result<String, MarketError> {
     let snapshot = app.listed_markets();
     let tab = (snapshot.open.iter())
         .find(|tab| tab.tab_id == tab_id)
-        .ok_or_else(|| format!("The tab showing {symbol} has closed"))?;
+        .ok_or_else(|| MarketError::TabShowingClosed {
+            symbol: symbol.to_owned(),
+        })?;
     if let Some(mut palette) = app.market_palette() {
         palette.market_tabs().focus_tab(tab.position - 1);
     }
@@ -233,20 +241,21 @@ fn catalog_refusal(refusal: CatalogRefusal) -> ControlError {
 pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
     app: &mut H,
     intent: PaletteIntent,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, MarketError> {
     let choice = match intent {
         PaletteIntent::Open(choice) => choice,
         // Everything the open could refuse, before the catalog changes: a
         // refused add adds nothing.
         PaletteIntent::Add(choice) => {
             named_bar(&choice)?;
-            app.listed_markets().check_workspace(&choice.workspace)?;
+            (app.listed_markets().check_workspace(&choice.workspace))
+                .map_err(MarketError::owner)?;
             add(app, &choice.feed_id, &choice.symbol)?;
             choice
         }
         PaletteIntent::Focus { tab_id, symbol } => return focus(app, tab_id, &symbol).map(Some),
         PaletteIntent::Remove { feed_id, symbol } => {
-            return (remove(app, &feed_id, &symbol).map(|()| None)).map_err(String::from);
+            return (remove(app, &feed_id, &symbol).map(|()| None)).map_err(MarketError::from);
         }
         PaletteIntent::Switch(choice) => {
             return crate::market_switch::switch(app, &choice).map(Some);
@@ -313,7 +322,7 @@ fn open_call<H: MarketPaletteHost + ?Sized, A>(
         choice,
         tab,
         focused,
-    } = open(app, &asked).map_err(ControlError::invalid_request)?;
+    } = open(app, &asked).map_err(crate::invalid)?;
     answer(&MarketOpenResult {
         tab_id: WireU64::new(tab),
         focused: focused.is_some(),

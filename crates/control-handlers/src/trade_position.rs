@@ -41,10 +41,10 @@ pub const CANCEL_ALL_CAPABILITY_ID: &str = "trade.order.cancel_all";
 
 /// Run the command `state` reads off the active desk's account, refusing
 /// what the tab refused, and answer what the desk shows after it.
-fn run(
+fn run<E: ToString>(
     paper: &mut dyn PaperOwner,
     actor: &ActorContext,
-    state: impl FnOnce(&PaperAccount) -> Result<TradeCommand, String>,
+    state: impl FnOnce(&PaperAccount) -> Result<TradeCommand, E>,
 ) -> Result<TradeResult, ControlError> {
     // A broker order from anyone but the trader's hand is the config's to
     // allow, an exit included: the route's rule, not this family's.
@@ -52,7 +52,7 @@ fn run(
         return Err(crate::trade_account::refusal_error(refusal));
     }
     let desk = paper.active_desk_mut().ok_or_else(no_chart_open)?;
-    let command = state(desk.account()).map_err(ControlError::invalid_request)?;
+    let command = state(desk.account()).map_err(crate::invalid)?;
     let outcome = desk.execute_as(command, crate::trade_account::origin_of(actor));
     if let Some(refusal) = outcome.refusal {
         return Err(match refusal {

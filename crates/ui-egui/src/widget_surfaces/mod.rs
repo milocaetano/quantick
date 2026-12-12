@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{self, RichText};
 use quantick_appearance::Token;
-use quantick_control_handlers::widgets::{self as handlers, WidgetDeck, WidgetFeed, WidgetSpec};
+use quantick_control_handlers::widgets::{
+    self as handlers, WidgetDeck, WidgetError, WidgetFeed, WidgetSpec,
+};
 use quantick_control_handlers::wire::widget::WidgetRead;
 use quantick_engine::civil::TzOffset;
 
@@ -168,7 +170,7 @@ pub(crate) struct WidgetDesk<'a> {
 }
 
 impl quantick_control_handlers::widgets::WidgetOwner for WidgetDesk<'_> {
-    fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, String> {
+    fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, WidgetError> {
         let spec = handlers::find(&WIDGET_SURFACES, id)?;
         let surfaces = &mut *self.surfaces;
         if let Some(open) = open {

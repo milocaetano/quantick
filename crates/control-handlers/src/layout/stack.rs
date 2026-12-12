@@ -46,7 +46,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for ResizePairInput {
                     "the current context stack must be visible and drawn before resizing",
                 )
             })?
-            .map_err(ControlError::invalid_request)?;
+            .map_err(crate::invalid)?;
         Ok(ResizePairResult {
             tab_id: WireU64::new(tab_id),
             upper_pane_id: input.upper_pane_id,

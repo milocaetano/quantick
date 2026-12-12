@@ -274,7 +274,8 @@ pub(super) trait FrameCalls: GatewayPort {
         }
     }
     fn apply_palette_intent(&mut self, intent: PaletteIntent) {
-        let outcome = quantick_control_handlers::market_palette::settle(self.as_window(), intent);
+        let outcome = quantick_control_handlers::market_palette::settle(self.as_window(), intent)
+            .map_err(|refusal| refusal.to_string());
         let owners = self.workspace_calls();
         let (palette, toast) = (
             &mut owners.surfaces.market_palette,

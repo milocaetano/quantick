@@ -7,6 +7,7 @@
 //! catalog, schemas, inventory and retry matrix are checked here, headless,
 //! against the same registration the running application serves.
 
+use std::fmt;
 use std::sync::Arc;
 
 use quantick_control::registry::{CapabilityDescriptor, RegistryError};
@@ -195,39 +196,67 @@ pub fn capability_inventory_markdown<H: ?Sized + 'static, A>(
 /// the rows and the registry disagree.
 pub fn retry_matrix_markdown<H: ?Sized + 'static, A>(
     contract: &ObserverContract<H, A>,
-) -> Result<String, String> {
+) -> Result<String, ContractError> {
     let findings =
         crate::retry_matrix::drift(crate::retry_matrix::READBACKS, contract.capabilities());
     if !findings.is_empty() {
-        let lines: Vec<String> = findings.iter().map(ToString::to_string).collect();
-        return Err(format!(
-            "the retry matrix disagrees with the registry:\n  {}",
-            lines.join("\n  ")
+        return Err(ContractError::RetryMatrixDrift(
+            findings.iter().map(ToString::to_string).collect(),
         ));
     }
     Ok(crate::retry_matrix::render(contract.capabilities()))
 }
 
+/// Why the standard contract could not be built or rendered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContractError {
+    /// The retry matrix's rows and the registry disagree, one line each.
+    RetryMatrixDrift(Vec<String>),
+    /// The projection registry refused a scope.
+    Projections(String),
+    /// The action registry refused a capability.
+    Actions(String),
+    /// The observer contract refused the registries.
+    Observer(String),
+}
+
+impl fmt::Display for ContractError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RetryMatrixDrift(lines) => write!(
+                f,
+                "the retry matrix disagrees with the registry:\n  {}",
+                lines.join("\n  ")
+            ),
+            Self::Projections(error) => write!(f, "projection registry: {error}"),
+            Self::Actions(error) => write!(f, "action registry: {error}"),
+            Self::Observer(error) => write!(f, "observer contract: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ContractError {}
+
 /// The contract an instance serves, built offline for a generator or a check.
 pub fn standard_contract<H, A, L>(
     clock: Arc<dyn HostClock>,
-) -> Result<ObserverContract<H, A>, String>
+) -> Result<ObserverContract<H, A>, ContractError>
 where
     H: StandardHost + ?Sized,
     A: StandardAccess,
     L: WindowLens<H>,
 {
     let projections = standard_projections::<H, L>(clock)
-        .map_err(|error| format!("projection registry: {error}"))?;
-    let actions =
-        standard_actions::<H, A>(false).map_err(|error| format!("action registry: {error}"))?;
+        .map_err(|error| ContractError::Projections(error.to_string()))?;
+    let actions = standard_actions::<H, A>(false)
+        .map_err(|error| ContractError::Actions(error.to_string()))?;
     ObserverContract::new(
         &projections,
         Arc::new(actions),
         EvidenceStore::new(),
         L::BUILD,
     )
-    .map_err(|error| format!("observer contract: {error}"))
+    .map_err(|error| ContractError::Observer(error.to_string()))
 }
 
 #[cfg(test)]

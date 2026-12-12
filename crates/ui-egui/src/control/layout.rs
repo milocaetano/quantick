@@ -9,6 +9,7 @@ pub(crate) use quantick_control_handlers::layout::*;
 
 use quantick_chart::state::{BarConfiguration, SpecSelector};
 use quantick_control::wire::ActorKind;
+use quantick_control_handlers::owner_fault::OwnerFault;
 use quantick_workspace::canvas_layout::LayoutPreset;
 
 /// The strip as `observe.workspace` reports it: the focused pane's layout lit.
@@ -69,8 +70,12 @@ impl LayoutTab for Tab {
     fn bars_mut(&mut self, pane: usize) -> Option<&mut SpecSelector> {
         self.pane_at_mut(pane).map(|chart| &mut chart.spec)
     }
-    fn set_pane_bar_spec(&mut self, pane: usize, spec: BarConfiguration) -> Result<bool, String> {
-        Tab::set_pane_bar_spec(self, pane, spec).map_err(|error| error.to_string())
+    fn set_pane_bar_spec(
+        &mut self,
+        pane: usize,
+        spec: BarConfiguration,
+    ) -> Result<bool, OwnerFault> {
+        Tab::set_pane_bar_spec(self, pane, spec).map_err(|error| OwnerFault::new(error.to_string()))
     }
     fn resize_context_pair(
         &mut self,
@@ -78,7 +83,7 @@ impl LayoutTab for Tab {
         (upper_pane_id, lower_pane_id): (u64, u64),
         fraction: f32,
         actor: ActorKind,
-    ) -> Option<Result<(f32, bool), String>> {
+    ) -> Option<Result<(f32, bool), OwnerFault>> {
         let (column, _) = self.canvas.context_stack_geometry(&self.time_panes)?;
         let request = crate::tab::context_resize::ResizeContextPair {
             upper_pane_id,
@@ -91,7 +96,7 @@ impl LayoutTab for Tab {
         Some(
             result
                 .map(|done| (done.fraction, done.changed))
-                .map_err(|error| error.to_string()),
+                .map_err(|error| OwnerFault::new(error.to_string())),
         )
     }
 }

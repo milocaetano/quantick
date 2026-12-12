@@ -1,0 +1,6 @@
+# The control-handlers ports now answer typed errors (OwnerFault, WidgetError,
+# PersistError, ContractError) where they answered String. The window's adapters
+# gain their import lines and the type names that no longer fit one line;
+# nothing else in crates/ui-egui grew.
+crates/ui-egui +4
+!budget +4

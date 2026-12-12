@@ -46,9 +46,9 @@ impl WorkspaceOwner for FakeHost {
     fn workspace_book_ref(&self) -> Option<&WorkspaceBook> {
         Some(&self.book)
     }
-    fn persist_workspace_book(&mut self) -> Result<(), String> {
+    fn persist_workspace_book(&mut self) -> Result<(), PersistError> {
         if self.write_fails || self.book_writes_left == Some(0) {
-            return Err("saving is off".to_owned());
+            return Err(PersistError::failed("saving is off"));
         }
         if let Some(left) = self.book_writes_left.as_mut() {
             *left -= 1;
@@ -66,9 +66,9 @@ impl WorkspaceOwner for FakeHost {
     fn tab_symbols(&self, tabs: &[u64]) -> Vec<String> {
         tabs.iter().map(|tab| format!("SYM{tab}")).collect()
     }
-    fn persist_workspace_autosave(&mut self, on: bool) -> Result<(), String> {
+    fn persist_workspace_autosave(&mut self, on: bool) -> Result<(), PersistError> {
         if self.write_fails {
-            return Err("saving is off".to_owned());
+            return Err(PersistError::failed("saving is off"));
         }
         self.desk_writes.push(on);
         Ok(())
@@ -81,9 +81,9 @@ impl WorkspaceOwner for FakeHost {
         self.closed.push(tab);
         true
     }
-    fn persist_workspace_layouts(&mut self) -> Result<bool, String> {
+    fn persist_workspace_layouts(&mut self) -> Result<bool, PersistError> {
         if self.layout_fails {
-            return Err("the disk is full".to_owned());
+            return Err(PersistError::failed("the disk is full"));
         }
         self.layout_writes += 1;
         Ok(false)
