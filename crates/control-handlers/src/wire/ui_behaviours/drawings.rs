@@ -407,16 +407,6 @@ pub const OBJECTS: &[UiBehaviour] = &[
         mapping: capability!("annotate.short_position.create"),
     },
     UiBehaviour {
-        id: "drawing.rename",
-        title: "Rename a drawing",
-        reach: "the canvas right-click menu, drawing section",
-        keys: &[(
-            Source::Authored,
-            "the rename box inside the canvas right-click menu",
-        )],
-        mapping: capability!("annotate.drawing.set"),
-    },
-    UiBehaviour {
         id: "drawing.select_and_move",
         title: "Select a drawing and drag it, or one of its handles",
         reach: "primary click and drag on the canvas",
@@ -449,61 +439,6 @@ pub const OBJECTS: &[UiBehaviour] = &[
              registry entries",
         )],
         mapping: capability!("annotate.drawing_scope.set"),
-    },
-    UiBehaviour {
-        id: "drawing.hide",
-        title: "Hide or show one drawing without deleting it",
-        reach: "the object context bar, Alt+H, the canvas right-click menu (drawing section and \
-                objects submenu), the object manager",
-        keys: &[(
-            Source::Authored,
-            "Alt+H is read per frame by `app/drawing_controller/input.rs`; the Hide and Show \
-             buttons on the menu and manager rows are widgets, not hotkey registry entries",
-        )],
-        mapping: capability!("annotate.drawing.set"),
-    },
-    UiBehaviour {
-        id: "drawing.lock",
-        title: "Lock or unlock one drawing so a drag cannot move it",
-        reach: "the object context bar's Lock button, Alt+L, the canvas right-click menu \
-                (drawing section and objects submenu), the object manager",
-        keys: &[(
-            Source::Authored,
-            "Alt+L (`KeyAct::ToggleLock`) is read per frame by `app/drawing_controller/input.rs`; \
-             the Lock buttons on the bar, menu and manager rows are widgets, not hotkey registry \
-             entries",
-        )],
-        mapping: capability!("annotate.drawing.set"),
-    },
-    UiBehaviour {
-        id: "drawing.bring_to_front",
-        title: "Bring one drawing in front of the others",
-        reach: "the canvas right-click menu's Front entry, the object manager",
-        keys: &[(
-            Source::Authored,
-            "the Front entry and the manager's row button are widgets, not registry entries",
-        )],
-        mapping: capability!("annotate.drawing.set"),
-    },
-    UiBehaviour {
-        id: "drawing.show_all",
-        title: "Show every drawing on a chart again after hiding them all",
-        reach: "the object manager's Show all; the tool rail's Show all drawings",
-        keys: &[(
-            Source::Authored,
-            "a manager button and a rail button that lift the same hide-all",
-        )],
-        mapping: capability!("annotate.drawings.set_all"),
-    },
-    UiBehaviour {
-        id: "drawing.unlock_all",
-        title: "Unlock every drawing a chart owns",
-        reach: "the object manager's Unlock all; the tool rail's Unlock all drawings",
-        keys: &[(
-            Source::Authored,
-            "a manager button and a rail button that clear the same locks",
-        )],
-        mapping: capability!("annotate.drawings.set_all"),
     },
     UiBehaviour {
         id: "drawing.clear_all",
