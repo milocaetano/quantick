@@ -51,6 +51,10 @@ impl Eval<'_> {
         match op {
             ObjectOp::Get(field) => Ok(self.state.arena.get(offset, field as usize)),
             ObjectOp::Set(field) => {
+                #[allow(
+                    clippy::expect_used,
+                    reason = "the type checker guarantees a field assignment carries one value"
+                )]
                 let value = values.into_iter().next().expect("checked field assignment");
                 self.state.arena.set(offset, field as usize, value.clone());
                 Ok(value)
@@ -87,8 +91,8 @@ impl Eval<'_> {
         for (index, value) in fields.iter().enumerate() {
             self.state.arena.set(offset, index, value.clone());
         }
-        Ok(Value::UserObject(
-            u32::try_from(offset).expect("bounded arena"),
-        ))
+        Ok(Value::UserObject(crate::invariant::narrow::<_, u32>(
+            offset,
+        )))
     }
 }

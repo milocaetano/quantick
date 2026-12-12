@@ -414,7 +414,11 @@ impl Parser<'_> {
                     self.pos = saved;
                     return None;
                 };
-                params.push(words.pop().expect("parameter name"));
+                let Some(name) = words.pop() else {
+                    self.pos = saved;
+                    return None;
+                };
+                params.push(name);
                 annotations.push(words);
                 if !self.eat(&Tok::Comma) {
                     break;

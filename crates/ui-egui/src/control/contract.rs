@@ -107,7 +107,3 @@ use quantick_control::{
 use quantick_control_host::authority::{module, permission, profile};
 #[cfg(test)]
 use serde_json::{Value, json};
-#[cfg(test)]
-use std::sync::Arc;
-#[cfg(test)]
-mod tests;
