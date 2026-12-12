@@ -30,7 +30,6 @@ use super::*;
 use crate::drawings::{self, ChartPoint, DrawingBand};
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::split_time_strip;
-use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 
 mod menu_intent_tests;
 mod native_split_tests;

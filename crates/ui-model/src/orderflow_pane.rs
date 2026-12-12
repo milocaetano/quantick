@@ -22,7 +22,8 @@ use quantick_orderflow::pane_tape::PaneTape;
 use quantick_orderflow::projection::flow_tape::{FlowSession, FlowThread};
 use quantick_orderflow::projection::{RebuildThread, TapeRebuilds};
 use quantick_orderflow::{
-    BubbleScaleTarget, HeatmapConfig, LaneWindow, LiveLaneStyle, lane_window_pick, reserved_span_ms,
+    BubbleScaleTarget, HeatmapConfig, LaneView, LaneWindow, LiveLaneStyle, lane_window_pick,
+    reserved_span_ms,
 };
 use quantick_stores::bubble_asset_store::{AssetBinding, SaveSwitch};
 use quantick_stores::bubble_assets::AssetBubbles;
@@ -30,14 +31,12 @@ use quantick_stores::bubble_look::{BubbleLook, LoadedPresets};
 use quantick_stores::bubble_presets::BubblePresetFile;
 use rust_decimal::Decimal;
 
-use crate::pane_menu_apply::PaneMenuFlow as _;
-
 mod doors;
 mod frame;
 mod panel;
 pub use panel::PanelEdit;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Borrowed chart timeline for one order-flow projection request; the boundary revision sits beside
 /// the exact bar slice so a new timeline never pairs with an old cache identity.
@@ -464,6 +463,53 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         if let Some(window) = lane_window_pick(shown, self.lane_window_setting(), window) {
             self.set_live_lane_window(window);
         }
+    }
+
+    /// How much market time the tape shows, and in which language it was
+    /// asked for.
+    #[must_use]
+    pub fn live_lane_window(&self) -> LaneWindow {
+        self.config.live_lane.window
+    }
+
+    /// The tape's window as the asset files it.
+    #[must_use]
+    pub fn lane_window_setting(&self) -> LaneWindow {
+        self.look.lane_window_setting()
+    }
+
+    /// Choose how the tape's window is decided: a preset, a custom duration,
+    /// or back to following the bars. A setting of the asset on screen, even
+    /// when the wheel already shows that window.
+    pub fn set_live_lane_window(&mut self, window: LaneWindow) {
+        self.navigate_live_lane_window(window);
+        self.look.note_lane_set(&self.config);
+    }
+
+    /// Show `view`, from any view, through the one write the header's
+    /// switches and their keys share. Answers whether it changed.
+    pub fn set_lane_view(&mut self, view: LaneView) -> bool {
+        self.edit_lane(|lane| lane.set_view(view))
+    }
+
+    /// FLOW's execution is running, so its opening-scale preference applies.
+    #[must_use]
+    pub fn flow_execution_active(&self) -> bool {
+        FlowSession::<FlowThread<T>>::active(&self.config)
+    }
+
+    #[must_use]
+    pub fn ignore_flow_opening(&self) -> bool {
+        self.flow_execution.ignore_opening()
+    }
+
+    /// Answers whether it changed; a change marks the asset edited.
+    pub fn set_ignore_flow_opening(&mut self, ignore: bool) -> bool {
+        let changed = self.flow_execution.set_ignore_opening(ignore);
+        if changed {
+            self.look.note_edit();
+        }
+        changed
     }
 
     /// Move the tape's window as the wheel does: the view, not the asset.

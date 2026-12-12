@@ -33,7 +33,7 @@ use super::menus::{PaneMenuHosts, PaneMenuIntent};
 use super::*;
 use quantick_ui_model::pane_menu::PaneMenuRead;
 use quantick_ui_model::pane_menu_apply::{
-    MenuPane, MenuWindow, PaneMenuFlow as _, PaneMenuWrite, apply_header, apply_menu, menu_read,
+    MenuPane, MenuWindow, PaneMenuWrite, apply_header, apply_menu, menu_read,
 };
 
 #[cfg(test)]

@@ -51,7 +51,6 @@ use quantick_feed_binance::depth::DepthEvent;
 use quantick_layers::ChartLayer;
 use quantick_session::tab_core::book::BOOK_GENERATION_STRIDE;
 use quantick_ui_model::harness::ContextMenuPane;
-use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 use rust_decimal::Decimal;
 use settled_frame::{frame_instant, pin_frame_clock, settle_workers, settled_frame};
 use tokio::sync::mpsc;
