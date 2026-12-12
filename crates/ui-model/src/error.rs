@@ -57,6 +57,12 @@ impl From<quantick_stores::StoreError> for ModelError {
     }
 }
 
+impl From<quantick_session::error::SessionError> for ModelError {
+    fn from(error: quantick_session::error::SessionError) -> Self {
+        Self::Host(error.to_string())
+    }
+}
+
 #[cfg(test)]
 impl From<&str> for ModelError {
     fn from(reason: &str) -> Self {

@@ -374,6 +374,6 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
         self.tabs
             .runtime_mut(active)
             .arm_strategy_instance(alerts, side, copy, spec, label)
-            .map_err(quantick_ui_model::error::ModelError::host)
+            .map_err(quantick_ui_model::error::ModelError::from)
     }
 }

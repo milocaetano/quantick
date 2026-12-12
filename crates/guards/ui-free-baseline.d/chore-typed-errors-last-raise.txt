@@ -1,0 +1,4 @@
+# RegistryError and its Display in hooks.rs, plus the adapter lines that name the typed errors.
+crates/ui-egui +24
+!budget +24
+

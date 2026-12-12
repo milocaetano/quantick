@@ -285,6 +285,34 @@ pub(crate) fn unknown_hooks<'a>(
 /// The authored half, relative to the workspace root.
 pub(crate) const PROSE_PATH: &str = "docs/ui-harness/hook-prose.md";
 
+/// Why the hook registry cannot be rendered.
+#[derive(Debug)]
+pub(crate) enum RegistryError {
+    /// The build compiles only part of the registry.
+    PartialBuild,
+    /// The crate is not two levels below the workspace root.
+    NoWorkspaceRoot,
+    /// The authored half could not be read; carries the system's reason.
+    Prose(String),
+}
+
+impl std::fmt::Display for RegistryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PartialBuild => f.write_str(
+                "this build compiles only part of the hook registry; run \
+                 `cargo run -p quantick-ui-egui --features harness -- --dump-hook-registry`",
+            ),
+            Self::NoWorkspaceRoot => {
+                f.write_str("crates/ui-egui sits two levels below the workspace root")
+            }
+            Self::Prose(reason) => write!(f, "{PROSE_PATH}: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for RegistryError {}
+
 /// Render `.claude/skills/ui-harness/references/hook-registry.md`.
 ///
 /// Declarations supply names and owner paths; only a build with every harness
@@ -292,18 +320,16 @@ pub(crate) const PROSE_PATH: &str = "docs/ui-harness/hook-prose.md";
 /// partial registry over the committed one. The authored `Reaches` cells
 /// supply behavior and feature requirements; they are copied unchanged,
 /// without reflow, truncation or summarizing.
-pub(crate) fn hook_registry_markdown() -> Result<String, String> {
+pub(crate) fn hook_registry_markdown() -> Result<String, RegistryError> {
     if !ALL_FAMILIES && !cfg!(test) {
-        return Err("this build compiles only part of the hook registry; run \
-             `cargo run -p quantick-ui-egui --features harness -- --dump-hook-registry`"
-            .to_owned());
+        return Err(RegistryError::PartialBuild);
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(std::path::Path::parent)
-        .ok_or("crates/ui-egui sits two levels below the workspace root")?;
+        .ok_or(RegistryError::NoWorkspaceRoot)?;
     let prose = std::fs::read_to_string(root.join(PROSE_PATH))
-        .map_err(|error| format!("{PROSE_PATH}: {error}"))?;
+        .map_err(|error| RegistryError::Prose(error.to_string()))?;
     Ok(quantick_feed::hooks::registry::render_registry(
         &all(),
         &prose,
