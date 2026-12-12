@@ -261,11 +261,14 @@ fn draw_channel_tab(ui: &mut egui::Ui, drawing: &mut Drawing) -> bool {
 
 /// The Rectangle tab: the two extensions.
 fn draw_rectangle_tab(ui: &mut egui::Ui, drawing: &mut Drawing) -> bool {
-    let payload = drawing
+    // A rectangle carries a rectangle payload; any other has no extensions to edit.
+    let Some(payload) = drawing
         .payload
         .as_any_mut()
         .downcast_mut::<RectanglePayload>()
-        .expect("a rectangle always carries a rectangle payload");
+    else {
+        return false;
+    };
     let left = ui
         .checkbox(&mut payload.extend_left, "extend left")
         .on_hover_text(

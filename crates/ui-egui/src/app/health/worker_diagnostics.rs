@@ -41,7 +41,8 @@ pub(super) fn pane_workers(
 fn record(tab: u64, pane: u64, side: usize, kind: &str, progress: ProgressSnapshot) {
     // Serialization happens only every two seconds, after releasing the ledger.
     // An internal JSON payload preserves typed unavailable/invalid age readings.
-    let observation = serde_json::to_string(&progress).expect("worker observation is JSON data");
+    let observation = serde_json::to_string(&progress)
+        .unwrap_or_else(|error| format!("unserializable worker observation: {error}"));
     tracing::info!(target: "quantick::app", schema_version = 1_u8,
         event_code = "APP_WORKER_PROGRESS", tab, pane, side, kind,
         instance = progress.instance, clock_unit = "ns",

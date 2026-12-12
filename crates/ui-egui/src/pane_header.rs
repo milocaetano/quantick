@@ -173,7 +173,9 @@ pub fn draw_marked(
         loading::draw_slot(ui, chip_right - chip_px, strip, slot, Some(ink));
     }
     let mut intent = None;
-    if row.flow.is_some() {
+    if row.flow.is_some()
+        && let Some(segments) = model.segments
+    {
         let band = clipped_child(ui, inner, strip, ("pane_header_band", salt));
         let words = fit.side_words.then_some(word_widths);
         let room = inner.with_min_x(left);
@@ -181,7 +183,7 @@ pub fn draw_marked(
             &band,
             room,
             salt,
-            model.segments.expect("flow segments"),
+            segments,
             words,
             painted,
             &mut intent,

@@ -73,6 +73,18 @@ pub(super) fn apply_tab_action(app: &mut QuantickApp, action: Option<crate::tabs
 }
 
 pub(super) fn present(app: &mut QuantickApp, window: WindowId) {
+    let previous = app.presentation.native.current;
+    if let Err(error) = app.presentation.rebind(&app.runtime, viewport(window)) {
+        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_REBIND_REFUSED", window = window.0, ?error, action = "keep_previous_presentation", "a native window could not rebind its workspace view");
+        return;
+    }
+    if let Err(error) = app.runtime.tabs.present_window(window) {
+        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_PRESENT_REFUSED", window = window.0, ?error, action = "rebind_previous", "a native window could not be presented");
+        if let Err(error) = app.presentation.rebind(&app.runtime, viewport(previous)) {
+            tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_REBIND_REFUSED", window = previous.0, ?error, action = "keep_current_binding", "the previous native view could not be restored");
+        }
+        return;
+    }
     let native = &mut app.presentation.native;
     if native.current != window {
         native
@@ -81,13 +93,6 @@ pub(super) fn present(app: &mut QuantickApp, window: WindowId) {
         app.chrome.title_bar = native.titles.remove(&window).unwrap_or_default();
         native.current = window;
     }
-    app.runtime
-        .tabs
-        .present_window(window)
-        .expect("live native presentation");
-    app.presentation
-        .rebind(&app.runtime, viewport(window))
-        .expect("retained workspace binding");
 }
 
 pub(super) fn draw(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
@@ -203,12 +208,15 @@ pub(super) fn paint(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId
             }
             return;
         }
-        match app
-            .runtime
-            .tabs
-            .close_window(window)
-            .expect("live closing window")
-        {
+        let closed = match app.runtime.tabs.close_window(window) {
+            Ok(closed) => closed,
+            Err(error) => {
+                tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_CLOSE_REFUSED", window = window.0, ?error, action = "cancel_close", "a native window could not be closed");
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                return;
+            }
+        };
+        match closed {
             Some(_) => {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 if window == WindowId::ROOT {
@@ -256,11 +264,10 @@ pub(super) fn paint(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId
     // Observe Escape before rail/dialog keyboard consumers remove its event.
     app.presentation.native.escape |= ctx.input(|input| input.key_pressed(egui::Key::Escape));
     app.chrome.title_bar.strip.reveal = app.presentation.native.gesture.reveal(window);
-    if ctx.input(|input| input.viewport().focused.unwrap_or(false)) {
-        app.runtime
-            .tabs
-            .focus_window(window)
-            .expect("live focused window");
+    if ctx.input(|input| input.viewport().focused.unwrap_or(false))
+        && let Err(error) = app.runtime.tabs.focus_window(window)
+    {
+        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_FOCUS_REFUSED", window = window.0, ?error, action = "ignore_focus", "a native window could not take focus");
     }
     capture_frame(app, ctx, true);
     super::frame::paint(app, ctx, now);

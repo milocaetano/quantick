@@ -32,22 +32,24 @@ impl ArrangementAdapter<'_> {
         chrome: Option<&ui_state::SavedChrome>,
         startup: Option<&ui_state::Workspace>,
     ) {
-        self.tabs
-            .begin_restore(
-                mode,
-                documents.len(),
-                documents
-                    .first()
-                    .map(|saved| (saved.feed.as_str(), saved.symbol.as_str())),
-                active,
-            )
-            .expect("caller checked nonempty named arrangement");
+        if let Err(error) = self.tabs.begin_restore(
+            mode,
+            documents.len(),
+            documents
+                .first()
+                .map(|saved| (saved.feed.as_str(), saved.symbol.as_str())),
+            active,
+        ) {
+            tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "WORKSPACE_RESTORE_REFUSED", ?error, action = "skip_restore", "the saved workspace could not start restoring");
+            return;
+        }
         loop {
             let step = self.tabs.restore_step();
             let effect = step.effect();
             match effect {
                 RestoreEffect::AdoptSettings => {
-                    self.adopt_workspace_settings(startup.expect("startup settings effect"))
+                    let startup = held(startup, "settings effect without startup settings");
+                    self.adopt_workspace_settings(startup)
                 }
                 RestoreEffect::RestoreChrome => {
                     if let Some(chrome) = chrome {
@@ -59,17 +61,14 @@ impl ArrangementAdapter<'_> {
                     let flow = ui_state::flow_spec(saved);
                     if let Some(id) = adopt {
                         if let Some(spec) = flow {
-                            self.tabs
-                                .by_id_mut(id.0)
-                                .expect("adopted runtime exists")
-                                .flow_pane
-                                .set_spec(spec);
+                            let tab = held(self.tabs.by_id_mut(id.0), "adopted runtime is missing");
+                            tab.flow_pane.set_spec(spec);
                         }
                     } else {
-                        let opening = self
-                            .tabs
-                            .plan_restore(&step)
-                            .expect("open effect plans insertion");
+                        let opening = held(
+                            self.tabs.plan_restore(&step),
+                            "open effect has no insertion plan",
+                        );
                         self.open_with_plan(
                             saved.feed.clone(),
                             saved.symbol.clone(),
@@ -82,10 +81,7 @@ impl ArrangementAdapter<'_> {
                     let saved = &documents[index];
                     let intervals =
                         saved_context_intervals(&saved.context_bars, saved.time_bars.as_deref());
-                    let tab = self
-                        .tabs
-                        .by_id_mut(target.0)
-                        .expect("core selected an existing runtime");
+                    let tab = held(self.tabs.by_id_mut(target.0), "arranged runtime is missing");
                     tab.restore_canvas(
                         CanvasLayout::from(saved.layout),
                         saved.split_fraction,
@@ -111,12 +107,17 @@ impl ArrangementAdapter<'_> {
                 }
                 RestoreEffect::CloseStale { .. } => {
                     if let Some(plan) = self.tabs.plan_restore(&step) {
-                        self.close_planned(plan)
-                            .expect("exclusive restore keeps close current");
+                        held(
+                            self.close_planned(plan).ok(),
+                            "exclusive restore keeps close current",
+                        );
                     }
                 }
                 RestoreEffect::SelectSaved { .. } => {
-                    let plan = self.tabs.plan_restore(&step).expect("selection effect");
+                    let plan = held(
+                        self.tabs.plan_restore(&step),
+                        "selection effect has no plan",
+                    );
                     self.tabs.commit_selection(plan);
                 }
                 RestoreEffect::RefreshLabel => {
@@ -167,4 +168,14 @@ impl ArrangementAdapter<'_> {
             }
         }
     }
+}
+
+/// A value the restore protocol guarantees at this step. A restore that
+/// loses it would leave a half-built workspace, so it stays loud.
+#[allow(
+    clippy::expect_used,
+    reason = "the restore core yields each effect only with the runtime, plan or settings it names; a restore that loses one cannot be finished or undone"
+)]
+fn held<T>(found: Option<T>, what: &'static str) -> T {
+    found.expect(what)
 }

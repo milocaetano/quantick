@@ -387,8 +387,11 @@ impl QuantickApp {
             .show(ctx, |ui| {
                 let area = ui.available_rect_before_wrap();
                 let active = self.runtime.tabs.active_index();
-                let (tab, panel_folds) =
-                    self.runtime.tabs.with_panel_folds(active).expect("active");
+                // The active index always resolves; if it ever did not, this
+                // frame leaves the canvas unpainted rather than crash.
+                let Some((tab, panel_folds)) = self.runtime.tabs.with_panel_folds(active) else {
+                    return;
+                };
                 let mut chrome = CanvasChrome {
                     surfaces: &mut self.surfaces,
                     presets: &self.drawings.presets,

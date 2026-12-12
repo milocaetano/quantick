@@ -117,26 +117,31 @@ pub(crate) struct ControlAccess {
 impl ControlAccess {
     #[cfg(test)]
     pub fn new() -> Self {
-        Self::with_strategy_describe(false)
+        Self::with_strategy_describe(false).expect("built-in control registries are valid")
     }
 
-    pub fn with_strategy_describe(available: bool) -> Self {
-        let projections = super::standard_registry()
-            .expect("built-in semantic projection registry must be valid");
-        let actions = Arc::new(
-            super::actions::standard_actions(available)
-                .expect("built-in action registry must be valid"),
-        );
+    /// The control plane for a launch, or none when a built-in registry is
+    /// invalid: the app then runs without it, and the log says why.
+    pub fn launch(available: bool) -> Option<Self> {
+        Self::with_strategy_describe(available)
+            .map_err(|error| {
+                tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "CONTROL_PLANE_UNAVAILABLE", %error, action = "run_without_control_plane", "a built-in control registry is invalid");
+            })
+            .ok()
+    }
+
+    /// The control plane's registries; an error means a built-in registry is
+    /// invalid, and the caller runs the app without the control plane.
+    pub fn with_strategy_describe(available: bool) -> Result<Self, Box<dyn std::error::Error>> {
+        let projections = super::standard_registry()?;
+        let actions = Arc::new(super::actions::standard_actions(available)?);
         let evidence = EvidenceStore::new();
-        let contract = Arc::new(
-            ObserverContract::new(
-                &projections,
-                Arc::clone(&actions),
-                evidence.clone(),
-                crate::control::system::BUILD,
-            )
-            .expect("built-in observer capability registry must be valid"),
-        );
+        let contract = Arc::new(ObserverContract::new(
+            &projections,
+            Arc::clone(&actions),
+            evidence.clone(),
+            crate::control::system::BUILD,
+        )?);
         let (journal, journal_ticks) = EventJournal::new();
         let seat = AccessSeat::new(
             contract.default_grant(),
@@ -144,7 +149,7 @@ impl ControlAccess {
             journal.signal(),
             journal_ticks,
         );
-        Self {
+        Ok(Self {
             seat,
             projections,
             contract,
@@ -159,7 +164,7 @@ impl ControlAccess {
             trace_reinjection: TraceWalks::default(),
             evidence,
             captures: screenshot::CaptureService::default(),
-        }
+        })
     }
 
     /// Whom an object this call produces belongs to, when the call is a
@@ -210,6 +215,13 @@ impl ControlAccess {
             return Ok(Box::new(DeferredActionResult(result)) as UiReadExecution);
         }
 
+        let Some(identity) = self.seat.identity() else {
+            return Err(known_error(
+                codes::CAPABILITY_UNAVAILABLE,
+                "an admitted request ran without this instance's identity",
+                false,
+            ));
+        };
         let previous = if let Some(window) = request.window_id {
             let previous = app.present_capture_window(window)?;
             let scene = self
@@ -229,11 +241,7 @@ impl ControlAccess {
         } else {
             None
         };
-        let session = self
-            .seat
-            .identity()
-            .expect("an admitted request ran under this instance's identity")
-            .session();
+        let session = identity.session();
         let result = request.prepared.dispatch.execute_ui(&mut UiReadContext {
             projections: &mut self.projections,
             journal: &self.journal,
