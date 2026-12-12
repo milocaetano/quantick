@@ -14,7 +14,7 @@ Past ~50 build or repair tool calls since the last commit or handoff, commit a g
    Else update by `sh tools/merge_main.sh`.
    Preserve unrelated changes.
    Run tools with its explicit working directory.
-   Note `cargo run -q -p quantick-guards -- --report` crate.lines.ui-egui and .total at base.
+   Note `cargo run -q -p quantick-guards -- --report` crate.lines.ui-egui and .total at base; Size also reports the `git diff --shortstat <base>` net, tests included.
    Declare the tier there: `echo "$(git branch --show-current) implement" > "$(git rev-parse --absolute-git-dir)/mission-tier"`.
 2. **Build:** first find the owning module, its types, contracts and tests; reuse what the dependency graph lets you import, never mirror it, and delete what the change replaces.
    The owner's command and result types are the wire types; a DTO only where the wire must differ.
@@ -54,5 +54,4 @@ Past ~50 build or repair tool calls since the last commit or handoff, commit a g
    Push and open one non-draft PR with `--base <target>`, or update the existing one.
    Never merge by hand or force-push; into `main`, enable head-pinned auto-merge after handoff.
    Verify all required CI on the current remote HEAD and provider merge revision where applicable; only a passed check is green.
-   Finish only with acceptance, independent review, test-agent evidence when applicable, no unresolved blockers and green CI.
    Report the full PR URL, SHA, review level/reason and test/CI/performance evidence; else a concrete `BLOCKED` cause.
