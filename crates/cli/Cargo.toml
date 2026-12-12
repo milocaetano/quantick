@@ -1,16 +1,25 @@
 [package]
 name = "quantick-cli"
-description = "Headless command line: a trade fixture in, the engine's bars out as CSV. The running proof that the core needs no shell"
+description = "Headless command line: the second shell over the core. Engine bars, a replayed session and a control-plane read, with no window"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# A second shell over the same core: it links the engine and nothing else, so
-# no UI, feed, network or async runtime can reach it.
+# A second shell over the same core the window uses: it links the engine,
+# session, replay and control crates and nothing above them, so no UI, feed,
+# network or async runtime can reach it (`cargo tree -p quantick-cli`).
 [dependencies]
+quantick-chart = { path = "../chart" }
+quantick-control = { path = "../control" }
+quantick-control-handlers = { path = "../control-handlers" }
+quantick-control-host = { path = "../control-host" }
 quantick-engine = { path = "../engine" }
+quantick-replay = { path = "../replay" }
+quantick-session = { path = "../session" }
+quantick-stores = { path = "../stores" }
 rust_decimal = { workspace = true }
+serde_json = { workspace = true }
 
 [[bin]]
 name = "quantick-cli"
