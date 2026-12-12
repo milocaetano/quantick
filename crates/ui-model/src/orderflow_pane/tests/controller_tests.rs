@@ -1192,3 +1192,32 @@ fn staged_grouping_change_survives_until_accept_and_rolls_back_on_reject() {
     assert_eq!(view.health().active_levels, 0);
     assert_eq!(view.health().status, "connecting");
 }
+
+/// A new market starts with no hold and no stand-down from the last one.
+#[test]
+fn a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down() {
+    use quantick_chart::connection_state::{ConnectionState, ConnectionTracker, Link};
+    use quantick_orderflow::LaneFold;
+
+    let mut view = pane_on("BTCUSDT");
+    let quiet = ConnectionState {
+        link: Link::Quiet,
+        ..ConnectionTracker::new().state()
+    };
+    view.observe_market(quiet);
+    assert!(view.cached_config().live_lane.market_held());
+    view.reset_for_symbol("NEXT");
+    let hold = view.cached_config().live_lane.market_hold;
+    assert!(!hold.held && !hold.closed_spell, "no hold carried");
+
+    view.observe_market(quiet);
+    assert!(view.set_lane_fold(LaneFold::Open));
+    assert!(view.cached_config().live_lane.market_hold.stood_down);
+    view.reset_for_symbol("AFTER");
+    assert!(!view.cached_config().live_lane.market_hold.stood_down);
+    view.observe_market(quiet);
+    assert!(
+        view.cached_config().live_lane.market_held(),
+        "the new market's own closed spell folds"
+    );
+}

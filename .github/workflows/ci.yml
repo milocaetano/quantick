@@ -186,7 +186,7 @@ jobs:
         name: Format control families
         shell: bash
         # Macro-generated module declarations require explicit rustfmt inputs.
-        run: find crates/control-handlers/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
+        run: find crates/control-handlers/src crates/control-wire/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
       - name: Drop ratchet checkouts a cache restored
         shell: bash
         run: rm -rf target/ratchet-delta && git worktree prune
@@ -214,12 +214,13 @@ jobs:
         # their committed files with what the generator emits today. The app's
         # own generated files (capability inventory, retry matrix, hook
         # registry) are compared byte for byte by its tests in the full jobs;
-        # the guard tests above see their drift first. The matrix test lives in
-        # the handlers' `wire` module; `wire::` is a substring filter that runs
-        # that module's tests, and any other test path containing it.
+        # the guard tests above see their drift first. The wire shapes' own
+        # tests run in `control-wire`; the matrix test runs where the matrix is
+        # joined, the handlers' `ui_behaviour_matrix`.
         run: |
           cargo test -p quantick-control -p quantick-operability
-          cargo test -p quantick-control-handlers --lib -- wire::
+          cargo test -p quantick-control-wire --lib
+          cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::
       - name: Workflow policy
         # Who runs when, evaluated from this file's own expressions.
         run: python3 tools/ci/test_workflow_policy.py
@@ -559,6 +560,7 @@ jobs:
             -p quantick-control \
             -p quantick-control-host \
             -p quantick-control-handlers \
+            -p quantick-control-wire \
             -p quantick-ui-model \
             -p quantick-sources \
             -p quantick-stores \

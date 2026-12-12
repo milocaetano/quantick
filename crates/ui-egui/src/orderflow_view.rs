@@ -9,12 +9,10 @@
 
 use eframe::egui;
 pub(crate) use quantick_orderflow::FlowCellHit;
+use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::book_worker::BookWorker;
-use quantick_orderflow::{BubbleScaleTarget, HeatmapConfig, LaneView, LaneWindow};
 use quantick_ui_model::orderflow_pane::OrderflowPane;
 pub(crate) use quantick_ui_model::orderflow_pane::{LiveLane, VisibleBarTimeline};
-#[cfg(test)]
-use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 use rust_decimal::Decimal;
 
 use crate::bubble_presets;
@@ -28,6 +26,7 @@ use {
     quantick_chart::state::ChartState,
     quantick_engine::{Bar, Trade},
     quantick_feed::DepthEvent,
+    quantick_orderflow::LaneWindow,
     quantick_stores::bubble_look::{BubbleLook, LoadedPresets},
 };
 
@@ -129,36 +128,6 @@ impl quantick_orderflow::ConfigDoor for OrderflowView {
     }
     fn edit_config(&mut self, edit: &mut dyn FnMut(&mut HeatmapConfig)) -> bool {
         quantick_orderflow::ConfigDoor::edit_config(&mut self.0, edit)
-    }
-}
-
-impl quantick_ui_model::pane_menu_apply::PaneMenuFlow for OrderflowView {
-    fn flow_execution_active(&self) -> bool {
-        self.0.flow_execution_active()
-    }
-    fn ignore_flow_opening(&self) -> bool {
-        self.0.ignore_flow_opening()
-    }
-    fn set_ignore_flow_opening(&mut self, ignore: bool) -> bool {
-        self.0.set_ignore_flow_opening(ignore)
-    }
-    fn live_lane_window(&self) -> LaneWindow {
-        self.0.live_lane_window()
-    }
-    fn lane_window_setting(&self) -> LaneWindow {
-        self.0.lane_window_setting()
-    }
-    fn set_live_lane_window(&mut self, window: LaneWindow) {
-        self.0.set_live_lane_window(window);
-    }
-    fn set_lane_view(&mut self, view: LaneView) -> bool {
-        self.0.set_lane_view(view)
-    }
-    fn set_bubble_display_scale(&mut self, target: BubbleScaleTarget, value: f32) -> bool {
-        self.0.set_bubble_display_scale(target, value)
-    }
-    fn settings_panel_mut(&mut self) -> &mut quantick_workspace::orderflow_panel::OrderFlowPanel {
-        self.0.settings_panel_mut()
     }
 }
 

@@ -64,6 +64,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("gateway", 7),
     ("ui-model", 7),
     ("control-handlers", 6),
+    ("control-wire", 5),
     ("backtest", 5),
     ("session", 5),
     ("drawings", 4),

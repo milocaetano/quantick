@@ -13,7 +13,7 @@
 //! "what can the mouse do that a script cannot?" had to read the interface.
 //!
 //! This module is that enumeration.
-//! `quantick_control_handlers::wire::ui_behaviours::UI_BEHAVIOURS` holds one row
+//! `quantick_control_handlers::ui_behaviour_matrix::UI_BEHAVIOURS` holds one row
 //! per behaviour: what the trader does, where it is reachable, and either the
 //! capability identifiers that perform it or a classified exclusion with its
 //! reason. `docs/control-plane/ui-behaviour-matrix.md` is that table rendered,
@@ -352,7 +352,7 @@ impl Drift {
             Self::Unclaimed { source, key } => format!(
                 "`{}` registers `{key}`, and no row in `UI_BEHAVIOURS` claims it. Add a row \
                  mapping it to a capability, or to a recorded exclusion, in its \
-                 family file under crates/control-handlers/src/wire/ui_behaviours/",
+                 family file under crates/control-wire/src/ui_behaviours/",
                 source.as_str()
             ),
             Self::Orphan {

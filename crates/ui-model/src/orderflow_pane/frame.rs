@@ -6,7 +6,7 @@ use std::sync::Arc;
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::live_strip::{HistogramRow, forming_rows};
 use quantick_chart::state::ChartState;
-use quantick_control_handlers::wire::tape_view::TapeViewSnapshot;
+use quantick_control_wire::tape_view::TapeViewSnapshot;
 use quantick_engine::BarFootprint;
 use quantick_orderflow::book_worker::BookCommand;
 use quantick_orderflow::engine::{PENDING_LANE_REFERENCE_MS, ProjectionRequest, VisibleOrderflow};
@@ -16,7 +16,6 @@ use quantick_orderflow::tape_view::TapeEnd;
 use quantick_orderflow::{HeatmapProjection, LiveEdge};
 
 use super::{OrderflowPane, VisibleBarTimeline};
-use crate::pane_menu_apply::PaneMenuFlow as _;
 
 impl<T: WorkerThreads> OrderflowPane<T> {
     /// Request projection of the visible bar slice and return the newest

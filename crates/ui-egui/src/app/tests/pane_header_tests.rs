@@ -1022,33 +1022,31 @@ fn a_tape_closed_unlights_its_switch_and_the_switch_brings_it_back() {
     );
 }
 
-/// Another market on a reused view starts fresh both ways: no hold from the last
-/// one, and no hand's stand-down either, so its own closed spell folds.
+/// A rewound or switched source resets the tape through the tab; what the reset
+/// forgets is `quantick_ui_model`'s `a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down`.
 #[test]
-fn a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down() {
+fn a_tab_market_reset_reaches_the_tapes_hold() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = flow_fixture(&ctx);
-    run_frame(&mut app, &ctx);
     let quiet = quantick_chart::connection_state::ConnectionState {
         link: quantick_chart::connection_state::Link::Quiet,
         ..app.active_tab().core.connection.state()
     };
-    let tape = app.active_tab_mut().tape_mut();
-    tape.observe_market(quiet);
-    assert!(tape.cached_config().live_lane.market_held());
-    tape.reset_for_symbol("NEXT");
-    let hold = tape.cached_config().live_lane.market_hold;
-    assert!(!hold.held && !hold.closed_spell, "no hold carried over");
-
-    tape.observe_market(quiet);
-    assert!(tape.set_lane_fold(LaneFold::Open));
-    assert!(tape.cached_config().live_lane.market_hold.stood_down);
-    tape.reset_for_symbol("AFTER");
-    assert!(!tape.cached_config().live_lane.market_hold.stood_down);
-    tape.observe_market(quiet);
+    app.active_tab_mut().tape_mut().observe_market(quiet);
     assert!(
-        tape.cached_config().live_lane.market_held(),
-        "the new market's own closed spell folds"
+        app.active_tab()
+            .tape()
+            .cached_config()
+            .live_lane
+            .market_held()
+    );
+    app.active_tab_mut().reset_market_state(false);
+    assert!(
+        !app.active_tab()
+            .tape()
+            .cached_config()
+            .live_lane
+            .market_held()
     );
 }
 
@@ -1791,24 +1789,25 @@ fn the_settings_scope_reads_the_panel_without_a_paint() {
     assert_eq!(read(&app), (false, true, false), "nothing of it painted");
 }
 
-/// An old file's L2 tab behind a hidden dock was not on screen, and a tab whose flow
-/// pane is folded has nothing to attach a panel to: neither opens it.
+/// A tab whose flow pane is folded has nothing to attach an old file's L2 dock tab
+/// to, and the restore asks the tab whether it shows flow. The hidden-dock rule is
+/// `quantick_workspace`'s `an_old_dock_tab_that_was_not_showing_opens_no_panel`.
 #[test]
-fn an_old_dock_tab_that_was_not_showing_opens_no_panel() {
+fn a_folded_flow_pane_restores_no_panel_from_an_old_dock_tab() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = flow_fixture(&ctx);
     let (mut tabs, mut chrome) = app.workspace_state().capture_arrangement();
     chrome.dock_tab = Some(ui_state::SavedDockTab::L2);
-    chrome.dock_visible = false;
+    chrome.dock_visible = true;
     tabs[0].orderflow_panel = Default::default();
     let restore =
         |app: &mut QuantickApp, tabs: &[ui_state::SavedTab], chrome: &ui_state::SavedChrome| {
             let file = ui_state::Workspace::new(true, None, 0, tabs.to_vec(), Some(chrome.clone()));
             app.arrangement_adapter().restore_workspace(file);
         };
+    chrome.dock_visible = false;
     restore(&mut app, &tabs, &chrome);
     assert!(!panel_open(&app), "a hidden dock showed no tab");
-
     chrome.dock_visible = true;
     tabs[0].flow_collapsed = true;
     restore(&mut app, &tabs, &chrome);

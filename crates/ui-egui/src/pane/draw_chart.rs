@@ -43,7 +43,6 @@ use quantick_chart::price_tag::TimeChip;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::{LaneView, reserved_span_ms};
-use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 
 use super::draw_frame::{AxisChips, DrawFrame};
 use super::frame_layout::{
@@ -73,7 +72,7 @@ impl ChartPane {
         let flow_execution = self
             .orderflow
             .as_ref()
-            .is_some_and(OrderflowView::flow_execution_active)
+            .is_some_and(|view| view.flow_execution_active())
             && self.core.series.state.tick_membership().is_some();
         if flow_execution {
             start.candle_aggression = false;

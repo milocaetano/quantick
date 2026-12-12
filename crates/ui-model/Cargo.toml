@@ -33,6 +33,8 @@ toml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 quantick-control-handlers = { path = "../control-handlers" }
+# The wire shapes, for the surfaces that speak only them.
+quantick-control-wire = { path = "../control-wire" }
 quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-stores = { path = "../stores" }
 quantick-session = { path = "../session" }
