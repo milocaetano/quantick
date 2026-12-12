@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use crate::indicator_host::{
     AttachedScript, IndicatorGuidePort, IndicatorPickerPort, IndicatorRefusal, NativePort,
     ScriptEditorPort, ScriptsPort,
@@ -13,7 +11,7 @@ use quantick_stores::indicator_state::SavedIndicator;
 /// A fake indicator owner: what each indicator and script call reached it
 /// with, and the refusal it answers when a test sets one.
 #[derive(Default)]
-pub(crate) struct FakeIndicators {
+pub struct FakeIndicators {
     /// Every script attached: name, source, attached by an operator.
     pub attached: Vec<(String, String, bool)>,
     /// Every guide set: tab, pane, slot, on.

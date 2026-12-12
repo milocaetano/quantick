@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use super::pane::fake_viewport;
 use super::{FakePane, FakeTab, FakeWindow};
 use crate::addressed_pane::AddressedPanePort;

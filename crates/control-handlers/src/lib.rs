@@ -62,5 +62,5 @@ mod canvas_tests;
 mod scratch {
     quantick_test_support::scratch!();
 }
-#[cfg(test)]
-mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;

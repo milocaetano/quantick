@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use super::{FakeTab, FakeWindow};
 use crate::deal_recorder::{DealRecorder, DealRecordingPort};
 use crate::settings::{SettingsAct, SettingsOwner, SettingsReadings, SettleError};
