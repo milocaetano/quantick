@@ -1,0 +1,3 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/ui-egui/src/app/drawing_controller/mod.rs -1
+!budget -1

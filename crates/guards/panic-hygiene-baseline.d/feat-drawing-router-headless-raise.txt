@@ -1,0 +1,3 @@
+# The Desk testkit names a registered tool by id; a test door, so a missing tool is the test's bug.
+crates/ui-model/src/testkit.rs +1
+!budget +1

@@ -243,18 +243,10 @@ pub(super) fn after_dock(
 }
 
 /// The context bar's Create alert: open the editor on the resolved drawing.
-/// The wiring is borrowed only when the ask carries a target.
-pub(super) fn open_drawing_target<'a>(
-    ask: &mut crate::surfaces::drawing_chrome::DrawingChromeAsk,
-    wiring: impl FnOnce() -> super::indicator_wiring::IndicatorWiring<'a>,
+pub(super) fn open_drawing_target(
+    selector: DrawingSelector,
+    wiring: super::indicator_wiring::IndicatorWiring<'_>,
 ) {
-    let Some(selector) = ask
-        .readbacks
-        .as_mut()
-        .and_then(|back| back.alert_target.take())
-    else {
-        return;
-    };
-    let (mut host, model) = request_adapter(wiring());
+    let (mut host, model) = request_adapter(wiring);
     requests::open_drawing(model, &mut host, selector);
 }
