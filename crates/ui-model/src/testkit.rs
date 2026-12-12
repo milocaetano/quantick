@@ -38,6 +38,7 @@ pub struct Desk {
     chrome: drawing_chrome::State,
     presets: PresetStore,
     calls: Vec<(String, Value)>,
+    refusal: Option<ControlError>,
     alerts: Silent,
     now: Instant,
 }
@@ -52,6 +53,7 @@ impl Desk {
             chrome: drawing_chrome::State::default(),
             presets: PresetStore::load_from(std::path::PathBuf::new()),
             calls: Vec::new(),
+            refusal: None,
             alerts: Silent,
             now,
         }
@@ -66,6 +68,15 @@ impl Desk {
             assert!(self.pane().drawings.place(tool, at), "mark {bar} places");
         }
         self
+    }
+    /// Every capability call is refused with `error` (still recorded).
+    pub fn refusing(mut self, error: ControlError) -> Self {
+        self.refusal = Some(error);
+        self
+    }
+    /// The temporary range the chrome holds, for a test to stage and read.
+    pub fn quick_range(&mut self) -> &mut quick_range::State {
+        &mut self.chrome.quick_range
     }
     pub fn rail(&mut self, intent: tool_rail::Intent) -> Vec<tool_rail::Effect> {
         tool_rail::Model::update(&mut self.rail, intent)
@@ -117,7 +128,7 @@ impl DrawingHost for Desk {
         input: Value,
     ) -> Result<(), ControlError> {
         self.calls.push((capability.to_owned(), input));
-        Ok(())
+        self.refusal.clone().map_or(Ok(()), Err)
     }
     fn open_alert_target(&mut self, _selector: quantick_control_wire::alerts::DrawingSelector) {}
     fn dismiss_quick_range(&mut self) {
