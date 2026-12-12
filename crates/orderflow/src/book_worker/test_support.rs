@@ -5,10 +5,7 @@
 use super::{BookCommand, BookPublished, BookWorker, WorkerProgress};
 
 /// A flush the worker never acknowledged: the failure of the test that called it.
-#[allow(
-    clippy::panic,
-    reason = "test-side barrier: the unacknowledged flush is the test's failure and the message names it"
-)]
+#[allow(clippy::panic, reason = "test barrier: an unacknowledged flush fails")]
 fn fail(message: &str) -> ! {
     panic!("{message}")
 }

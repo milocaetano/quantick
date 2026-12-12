@@ -52,10 +52,7 @@ pub fn public_contract_documents() -> Vec<PublicContractDocument> {
             is_json_schema: true,
         })
         .collect::<Vec<_>>();
-    #[allow(
-        clippy::expect_used,
-        reason = "the reference registry is a compiled-in fixture checked by tests"
-    )]
+    #[allow(clippy::expect_used, reason = "a compiled-in fixture checked by tests")]
     let registry =
         crate::fake::reference_registry().expect("reference capability registry must be valid");
     documents.push(PublicContractDocument {

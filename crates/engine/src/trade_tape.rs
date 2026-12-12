@@ -267,10 +267,7 @@ impl Index<usize> for TradeTape {
     type Output = Trade;
 
     #[inline]
-    #[allow(
-        clippy::panic,
-        reason = "`Index` has no error channel; like `Vec`, an out-of-range position is the caller's bug and panics with the position and length"
-    )]
+    #[allow(clippy::panic, reason = "`Index` has no error channel, like `Vec`")]
     fn index(&self, index: usize) -> &Trade {
         self.get(index).unwrap_or_else(|| {
             panic!(
