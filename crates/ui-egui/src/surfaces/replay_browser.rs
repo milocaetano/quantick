@@ -193,7 +193,6 @@ pub(crate) trait ReplayBrowserExt {
     fn new_browser(stored: Option<&str>, day_before: Option<bool>) -> Self;
     fn dispatch(&mut self, intent: Intent) -> Effects;
     fn open_browser(&mut self);
-    fn open_format_help(&mut self);
     fn day_before(&self) -> bool;
     fn is_loading(&self) -> bool;
     fn download_provider(&self) -> crate::config::ProviderKind;
@@ -244,9 +243,6 @@ impl ReplayBrowserExt for ReplayBrowser {
     }
     fn open_browser(&mut self) {
         self.dispatch(Intent::OpenBrowser);
-    }
-    fn open_format_help(&mut self) {
-        self.dispatch(Intent::OpenFormatHelp);
     }
     fn day_before(&self) -> bool {
         self.model_state.day_before

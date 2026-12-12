@@ -1026,7 +1026,7 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     apply_menu_command_on(
         &mut app,
         &ctx,
-        MenuCommand::window(WindowAct::OpenReplayBrowser),
+        MenuCommand::window(WindowAct::Open("replay_browser")),
     );
     assert!(on_home(&app));
     app.apply_tab_action(TabAction::Activate(0));
