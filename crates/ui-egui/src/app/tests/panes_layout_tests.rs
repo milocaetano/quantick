@@ -1160,39 +1160,19 @@ fn a_batch_of_prints_publishes_one_forming_bar_per_pane() {
     }
 }
 
-/// Seeding a pane opened mid-session must not relabel live prints as
-/// history: the backfill divider is a data-honesty mark, not a decoration.
+/// The split seeds a late pane with the flow pane's backfill count; the boundary
+/// itself is `quantick_session`'s `a_pane_opened_late_keeps_the_backfill_boundary_honest`.
 #[test]
-fn a_pane_opened_late_keeps_the_backfill_boundary_honest() {
+fn a_pane_opened_late_is_seeded_with_the_flow_panes_backfill_count() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(100);
-    // Everything so far is backfill; now three prints arrive live.
-    for id in 101..=103 {
-        let trade = trade(id);
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
+    let live = trade(101);
+    (app.active_tab_mut()).ingest_live_trade_at(&live, live.timestamp_ms);
     run_frame(&mut app, &ctx);
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    // The seed runs on the frame after the click; see
-    // `enabling_the_split_paints_before_it_seeds`.
     run_frame(&mut app, &ctx);
-
     let time = app.active_tab().time_pane().expect("time pane");
-    assert_eq!(
-        time.series.state.trades().len(),
-        103,
-        "the new pane opens showing the market, not an empty chart"
-    );
-    assert_eq!(
-        time.series.state.backfill_trade_count(),
-        app.active_tab()
-            .flow_pane
-            .series
-            .state
-            .backfill_trade_count(),
-        "the live prints must not become history in the second view"
-    );
+    assert_eq!(time.series.state.backfill_trade_count(), 100);
 }
 
 /// (c) The time pane's header governs the time pane and nothing else; the
