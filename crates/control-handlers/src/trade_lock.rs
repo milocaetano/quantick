@@ -39,6 +39,7 @@ use serde_json::{Value, json};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::invalid;
 use crate::trade::{PaperHost, TRADE, TradeDesk, no_chart_open};
 use crate::wire::readback::{
     EVERY_OPTIONAL_TEST, Expect, Readback, TRADE_UNREACHABLE_TEST, journal,
@@ -177,7 +178,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockSetInput {
             }
         };
         lock.set_rules_by(rules, crate::trade_account::actor_of(cx.actor))
-            .map_err(ControlError::invalid_request)?;
+            .map_err(invalid)?;
         Ok(lock.edit_report())
     }
 
@@ -223,7 +224,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockRestoreInput {
     ) -> Result<LockReport, ControlError> {
         let lock = active_lock(host)?;
         lock.restore_last_good(crate::trade_account::actor_of(cx.actor))
-            .map_err(ControlError::invalid_request)?;
+            .map_err(invalid)?;
         Ok(lock.edit_report())
     }
 

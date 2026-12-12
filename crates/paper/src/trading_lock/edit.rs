@@ -20,6 +20,7 @@
 //! that loosens today's rules ([`LockRules::loosens`]) waits for the next
 //! session date even on a quiet day ([`super::TradingLock::set_rules_by`]).
 
+use crate::error::PaperError;
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -198,7 +199,7 @@ impl LockRules {
     /// # Errors
     ///
     /// The first number out of its range, named.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), PaperError> {
         let loss = &self.daily_loss;
         let positive = [
             ("max size", self.max_size.contracts, "contracts"),
@@ -209,25 +210,25 @@ impl LockRules {
         ];
         for (what, value, unit) in positive {
             if value <= Decimal::ZERO {
-                return Err(format!(
+                return Err(PaperError::invalid(format!(
                     "the {what} must be above 0 {unit}, not {}",
                     fmt(value)
-                ));
+                )));
             }
         }
         if loss.final_contract_points > loss.contract_margin_points {
-            return Err(format!(
+            return Err(PaperError::invalid(format!(
                 "the last contract margin must be at most the contract margin of {} pts, not {}",
                 fmt(loss.contract_margin_points),
                 fmt(loss.final_contract_points),
-            ));
+            )));
         }
         let overshoot = self.auto_flatten.overshoot_points;
         if overshoot < Decimal::ZERO {
-            return Err(format!(
+            return Err(PaperError::invalid(format!(
                 "the auto-flatten overshoot must be 0 pts or more, not {}",
                 fmt(overshoot)
-            ));
+            )));
         }
         let counts = [
             ("losses before a pause", self.pause.after_losses),
@@ -235,7 +236,9 @@ impl LockRules {
         ];
         for (what, value) in counts {
             if value == 0 {
-                return Err(format!("the {what} must be at least 1"));
+                return Err(PaperError::invalid(format!(
+                    "the {what} must be at least 1"
+                )));
             }
         }
         Ok(())

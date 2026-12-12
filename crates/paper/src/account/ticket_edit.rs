@@ -7,6 +7,7 @@
 //! ([`RiskEdit::loosening`]), nor shrink the risk an entry measures
 //! ([`MoneyEdit::loosening`]); the trader's own edit is never judged.
 
+use crate::error::PaperError;
 use quantick_trading::{Currency, InstrumentMoney};
 use rust_decimal::Decimal;
 
@@ -45,15 +46,16 @@ pub struct RiskEditText<'a> {
     pub lock: Option<bool>,
 }
 
-fn decimal(field: &str, text: Option<&str>) -> Result<Option<Decimal>, String> {
+fn decimal(field: &str, text: Option<&str>) -> Result<Option<Decimal>, PaperError> {
     text.map(|text| {
-        Decimal::from_str_exact(text.trim()).map_err(|_| format!("{field} must be a decimal"))
+        Decimal::from_str_exact(text.trim())
+            .map_err(|_| PaperError::invalid(format!("{field} must be a decimal")))
     })
     .transpose()
 }
 
-fn currency(code: &str) -> Result<Currency, String> {
-    Currency::new(code).ok_or_else(|| "currency must not be blank".to_owned())
+fn currency(code: &str) -> Result<Currency, PaperError> {
+    Currency::new(code).ok_or_else(|| PaperError::invalid("currency must not be blank"))
 }
 
 impl RiskEdit {
@@ -64,9 +66,9 @@ impl RiskEdit {
     /// The sentence a caller reads: an unknown basis, a field that is not a
     /// decimal, a risk at or below zero, or a capital without its currency
     /// (or a currency without its capital).
-    pub fn parse(text: RiskEditText<'_>) -> Result<Self, String> {
+    pub fn parse(text: RiskEditText<'_>) -> Result<Self, PaperError> {
         let basis = RiskBasis::from_token(text.basis)
-            .ok_or_else(|| "basis must be `off`, `amount` or `percent`".to_owned())?;
+            .ok_or_else(|| PaperError::invalid("basis must be `off`, `amount` or `percent`"))?;
         let amount = decimal("amount", text.amount)?;
         let percent = decimal("percent", text.percent)?;
         let capital = decimal("capital", text.capital)?;
@@ -74,7 +76,7 @@ impl RiskEdit {
         // persist, fan to every tab and survive a restart.
         for (field, value) in [("amount", amount), ("percent", percent)] {
             if value.is_some_and(|value| value <= Decimal::ZERO) {
-                return Err(format!("{field} must be above zero"));
+                return Err(PaperError::invalid(format!("{field} must be above zero")));
             }
         }
         // A capital with no currency has nothing to be keyed by, and a
@@ -86,9 +88,11 @@ impl RiskEdit {
             }
             (None, None) => (None, None),
             _ => {
-                return Err("capital and currency go together - nothing here converts \
-                            between currencies"
-                    .to_owned());
+                return Err(PaperError::invalid(
+                    "capital and currency go together - nothing here converts \
+                            between currencies",
+                )
+                .to_owned());
             }
         };
         Ok(Self {
@@ -175,7 +179,7 @@ impl PaperAccount {
     ///
     /// An agent's edit that loosens the risk ([`RiskEdit::loosening`]);
     /// nothing changed.
-    pub fn apply_risk_edit(&mut self, edit: RiskEdit, actor: Actor) -> Result<(), String> {
+    pub fn apply_risk_edit(&mut self, edit: RiskEdit, actor: Actor) -> Result<(), PaperError> {
         // Read before the mutation so it describes the instrument the caller
         // was looking at.
         let instrument_currency = self.symbol_money().map(|money| money.currency.clone());
@@ -186,7 +190,7 @@ impl PaperAccount {
                 instrument_currency.as_ref(),
             )
         {
-            return Err(refusal);
+            return Err(PaperError::refused(refusal));
         }
         let mut risk = self.risk_settings().clone();
         risk.basis = edit.basis;
@@ -229,13 +233,15 @@ impl PaperAccount {
         point_value: Option<&str>,
         size_step: Option<&str>,
         currency_code: Option<&str>,
-    ) -> Result<MoneyEdit, String> {
+    ) -> Result<MoneyEdit, PaperError> {
         let symbol = match symbol.map(str::trim) {
             Some(symbol) if !symbol.is_empty() => symbol.to_owned(),
             _ => self.symbol().to_owned(),
         };
         if symbol.is_empty() {
-            return Err("no chart symbol to declare money for - name one".to_owned());
+            return Err(PaperError::invalid(
+                "no chart symbol to declare money for - name one",
+            ));
         }
         let (Some(point_value), Some(size_step), Some(code)) =
             (point_value, size_step, currency_code)
@@ -246,12 +252,15 @@ impl PaperAccount {
             });
         };
         let parse = |field: &str, text: &str| {
-            Decimal::from_str_exact(text.trim()).map_err(|_| format!("{field} must be a decimal"))
+            Decimal::from_str_exact(text.trim())
+                .map_err(|_| PaperError::invalid(format!("{field} must be a decimal")))
         };
         let point_value = parse("point_value", point_value)?;
         let size_step = parse("size_step", size_step)?;
         if point_value <= Decimal::ZERO || size_step <= Decimal::ZERO {
-            return Err("point_value and size_step must both be above zero".to_owned());
+            return Err(PaperError::invalid(
+                "point_value and size_step must both be above zero",
+            ));
         }
         let currency = currency(code)?;
         // A declaration reaches every feed's tab, so it keeps the strictest
@@ -270,7 +279,7 @@ impl PaperAccount {
             (currency.code(), point_value, size_step),
             strictest.as_ref(),
         )
-        .ok_or_else(|| "currency must not be blank".to_owned())?;
+        .ok_or_else(|| PaperError::invalid("currency must not be blank"))?;
         Ok(MoneyEdit {
             symbol,
             money: Some(money),
@@ -284,11 +293,11 @@ impl PaperAccount {
     /// An agent's declaration that shrinks the risk an entry measures or
     /// relaxes its size limits on any feed ([`MoneyEdit::loosening`]);
     /// nothing changed.
-    pub fn apply_money_edit(&mut self, edit: MoneyEdit, actor: Actor) -> Result<(), String> {
+    pub fn apply_money_edit(&mut self, edit: MoneyEdit, actor: Actor) -> Result<(), PaperError> {
         if actor == Actor::Agent
             && let Some(refusal) = edit.loosening(&self.pnl_book())
         {
-            return Err(refusal);
+            return Err(PaperError::refused(refusal));
         }
         let mut book = self.instrument_money().clone();
         match edit.money {

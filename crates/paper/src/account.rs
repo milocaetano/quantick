@@ -5,6 +5,7 @@
 //! The host hands it an [`AccountEnv`] and it answers with an [`AccountResponse`];
 //! session files are named from venue time, never from a clock.
 
+use crate::error::PaperError;
 use std::path::{Path, PathBuf};
 
 use quantick_engine::{Side, Trade};
@@ -56,7 +57,7 @@ pub struct AccountEnv {
 pub struct TicketForm {
     /// The quantity box: the number, or the complaint the ticket would make
     /// about what is in it.
-    pub quantity: Result<Decimal, String>,
+    pub quantity: Result<Decimal, PaperError>,
     /// The two protective offsets, or `None` when **either** box holds text
     /// that is not a positive number.
     /// All-or-nothing: otherwise a ticket whose stop says `abc` would project a
@@ -67,7 +68,9 @@ pub struct TicketForm {
 impl Default for TicketForm {
     fn default() -> Self {
         Self {
-            quantity: Err("quantity must be a positive number - got ``".to_owned()),
+            quantity: Err(PaperError::invalid(
+                "quantity must be a positive number - got ``",
+            )),
             offsets: Some((None, None)),
         }
     }

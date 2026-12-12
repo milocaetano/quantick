@@ -34,7 +34,7 @@ fn drive(desk: &mut Desk, account: &mut PaperAccount, frame: &ChartFrame) -> boo
     if let Some(command) = outcome.command
         && let Err(message) = desk.carry_out(account, command)
     {
-        account.set_toast(message);
+        account.set_toast(message.to_string());
     }
     outcome.owned
 }

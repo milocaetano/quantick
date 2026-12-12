@@ -5,6 +5,7 @@
 //! offsets, stepper, button words) is decided here, so every reader of the
 //! ticket reads it one way.
 
+use crate::error::PaperError;
 use quantick_engine::Side;
 use quantick_trading::{Bracket, EntryKind, Position, RejectReason};
 use rust_decimal::Decimal;
@@ -70,10 +71,10 @@ impl Ticket {
     pub fn form(&self) -> TicketForm {
         TicketForm {
             quantity: self.quantity_preview().ok_or_else(|| {
-                format!(
+                PaperError::invalid(format!(
                     "quantity must be a positive number - got `{}`",
                     self.qty_text.trim(),
-                )
+                ))
             }),
             // Both boxes or neither: one that does not parse fails the pair.
             offsets: match (
@@ -92,12 +93,18 @@ impl Ticket {
     /// # Errors
     ///
     /// The sentence naming the offset that is not a positive number.
-    pub fn parse_bracket(&self, side: Side, reference: Decimal) -> Result<Bracket, String> {
+    pub fn parse_bracket(&self, side: Side, reference: Decimal) -> Result<Bracket, PaperError> {
         let stop_offset = parse_offset(&self.stop_offset_text).map_err(|got| {
-            format!("the stop offset must be a positive number of points - got `{got}`")
+            PaperError::invalid(format!(
+                "the stop offset must be a positive number of points - got `{}`",
+                got.message()
+            ))
         })?;
         let profit_offset = parse_offset(&self.profit_offset_text).map_err(|got| {
-            format!("the profit offset must be a positive number of points - got `{got}`")
+            PaperError::invalid(format!(
+                "the profit offset must be a positive number of points - got `{}`",
+                got.message()
+            ))
         })?;
         let form = TicketForm {
             quantity: Ok(Decimal::ONE),
@@ -292,14 +299,14 @@ pub fn context_entries(
 /// # Errors
 ///
 /// The trimmed text, when it is neither empty nor a positive number.
-pub fn parse_offset(text: &str) -> Result<Option<Decimal>, String> {
+pub fn parse_offset(text: &str) -> Result<Option<Decimal>, PaperError> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return Ok(None);
     }
     match trimmed.parse::<Decimal>() {
         Ok(value) if value > Decimal::ZERO => Ok(Some(value)),
-        _ => Err(trimmed.to_owned()),
+        _ => Err(PaperError::invalid(trimmed)),
     }
 }
 
