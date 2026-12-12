@@ -73,12 +73,16 @@ pub(super) fn apply_tab_action(app: &mut QuantickApp, action: Option<crate::tabs
 }
 
 pub(super) fn present(app: &mut QuantickApp, window: WindowId) {
-    if let Err(error) = app.runtime.tabs.present_window(window) {
-        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_PRESENT_REFUSED", window = window.0, ?error, action = "keep_previous_presentation", "a native window could not be presented");
+    let previous = app.presentation.native.current;
+    if let Err(error) = app.presentation.rebind(&app.runtime, viewport(window)) {
+        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_REBIND_REFUSED", window = window.0, ?error, action = "keep_previous_presentation", "a native window could not rebind its workspace view");
         return;
     }
-    if let Err(error) = app.presentation.rebind(&app.runtime, viewport(window)) {
-        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_REBIND_REFUSED", window = window.0, ?error, action = "skip_native_switch", "a native window could not rebind its workspace view");
+    if let Err(error) = app.runtime.tabs.present_window(window) {
+        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_PRESENT_REFUSED", window = window.0, ?error, action = "rebind_previous", "a native window could not be presented");
+        if let Err(error) = app.presentation.rebind(&app.runtime, viewport(previous)) {
+            tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_REBIND_REFUSED", window = previous.0, ?error, action = "keep_current_binding", "the previous native view could not be restored");
+        }
         return;
     }
     let native = &mut app.presentation.native;

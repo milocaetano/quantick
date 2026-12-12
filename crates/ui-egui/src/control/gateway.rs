@@ -215,6 +215,13 @@ impl ControlAccess {
             return Ok(Box::new(DeferredActionResult(result)) as UiReadExecution);
         }
 
+        let Some(identity) = self.seat.identity() else {
+            return Err(known_error(
+                codes::CAPABILITY_UNAVAILABLE,
+                "an admitted request ran without this instance's identity",
+                false,
+            ));
+        };
         let previous = if let Some(window) = request.window_id {
             let previous = app.present_capture_window(window)?;
             let scene = self
@@ -233,13 +240,6 @@ impl ControlAccess {
             Some(previous)
         } else {
             None
-        };
-        let Some(identity) = self.seat.identity() else {
-            return Err(known_error(
-                codes::CAPABILITY_UNAVAILABLE,
-                "an admitted request ran without this instance's identity",
-                false,
-            ));
         };
         let session = identity.session();
         let result = request.prepared.dispatch.execute_ui(&mut UiReadContext {
