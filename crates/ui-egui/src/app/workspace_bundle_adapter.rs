@@ -39,42 +39,20 @@ impl WorkspaceBundleAdapter<'_> {
             self.indicator_settings
         )
     }
-    fn maintain_chart_layers(&mut self) {
-        let (tabs, active) = (&self.arrangement.tabs, self.arrangement.tabs.active_index());
-        let read = tabs[active].flow_pane.layer_read();
-        read.maintain(
-            &mut self.arrangement.workspace.files,
-            tabs.id_at(active),
-            self.arrangement.style,
-        );
-    }
-    fn restore_chart_layers(&mut self) {
-        let active = self.arrangement.tabs.active_index();
-        crate::chart_layers::restore(
-            self.arrangement.workspace,
-            self.arrangement.tabs,
-            active,
-            self.arrangement.style,
-        );
-    }
     /// Route the file dialog's answer: a chosen path runs the intent the
     /// dialog was opened for, a lost dialog is reported once.
     pub(crate) fn poll_picker(&mut self) {
+        use crate::workspace_picker::WorkspacePick;
         use quantick_platform::dialog::DialogAnswer;
         match self.arrangement.workspace.picker_mut().poll() {
             None | Some((_, DialogAnswer::Cancelled)) => {}
             Some((_, DialogAnswer::Lost)) => report_picker_lost(self.arrangement.toast),
-            Some((intent, DialogAnswer::Chosen(path))) => self.dispatch(intent, &path),
-        }
-    }
-    pub(super) fn dispatch(
-        &mut self,
-        intent: crate::workspace_picker::WorkspacePick,
-        path: &std::path::Path,
-    ) {
-        match intent {
-            crate::workspace_picker::WorkspacePick::Export => self.export_workspace_to(path),
-            crate::workspace_picker::WorkspacePick::Import => self.import_workspace_from(path),
+            Some((WorkspacePick::Export, DialogAnswer::Chosen(path))) => {
+                self.export_workspace_to(&path)
+            }
+            Some((WorkspacePick::Import, DialogAnswer::Chosen(path))) => {
+                self.import_workspace_from(&path)
+            }
         }
     }
     /// Export the whole cockpit to one file; [`bundle_desk::export`] owns
@@ -114,17 +92,17 @@ impl WorkspaceBundleAdapter<'_> {
 impl CockpitDesk for WorkspaceBundleAdapter<'_> {
     fn save_workspace(&mut self, reason: &'static str) {
         let save = quantick_workspace::workspace_commit::DeskWrite::Save(reason);
-        let _ = self
-            .arrangement
-            .reborrow()
-            .commit_desk(self.replay_view, save);
+        let _ = self.arrangement.commit_desk(self.replay_view, save);
     }
     fn flush_layouts(&mut self) {
         self.layout_adapter().flush_layouts();
     }
     fn flush_stores(&mut self) -> String {
         let _ = self.alerts.flush();
-        self.maintain_chart_layers();
+        let (tabs, active) = (&self.arrangement.tabs, self.arrangement.tabs.active_index());
+        let read = tabs[active].flow_pane.layer_read();
+        let files = &mut self.arrangement.workspace.files;
+        read.maintain(files, tabs.id_at(active), self.arrangement.style);
         let tabs = self.arrangement.tabs.iter_mut();
         tabs.for_each(crate::tab::Tab::sync_asset_bubbles);
         let assets = self.arrangement.workspace.files.bubble_assets();
@@ -160,7 +138,12 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
                     .restore(&(*self.arrangement.config).clone());
                 self.arrangement.restore_workspace(workspace);
             }
-            ReloadStep::ChartLayers => self.restore_chart_layers(),
+            ReloadStep::ChartLayers => {
+                let active = self.arrangement.tabs.active_index();
+                let arrangement = &mut self.arrangement;
+                let (workspace, tabs) = (&mut *arrangement.workspace, &mut *arrangement.tabs);
+                crate::chart_layers::restore(workspace, tabs, active, arrangement.style);
+            }
             // Every open tab wears the imported settings of its asset, so its
             // next edit files over them rather than over what it showed before.
             ReloadStep::BubbleAssets => {
@@ -179,31 +162,5 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
     }
     fn note(&mut self, message: String) {
         crate::surfaces::toast::note(self.arrangement.toast, message, std::time::Instant::now());
-    }
-}
-
-impl super::arrangement_adapter::ArrangementAdapter<'_> {
-    /// The same ports for a shorter borrow, so an owner that holds the
-    /// adapter can hand one out without listing its fields again.
-    pub(super) fn reborrow(&mut self) -> super::arrangement_adapter::ArrangementAdapter<'_> {
-        super::arrangement_adapter::ArrangementAdapter {
-            tabs: self.tabs,
-            config: self.config,
-            style: self.style,
-            pane_ids: self.pane_ids,
-            workspace: self.workspace,
-            indicators: self.indicators,
-            #[cfg(any(feature = "scenario-harness", test))]
-            harness: self.harness,
-            toolrail: self.toolrail,
-            tz: self.tz,
-            dock: self.dock,
-            show_perf: self.show_perf,
-            record_deals: self.record_deals,
-            history: self.history,
-            drawing_chrome: self.drawing_chrome,
-            toast: self.toast,
-            surface: self.surface,
-        }
     }
 }
