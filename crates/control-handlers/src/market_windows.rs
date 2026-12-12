@@ -88,8 +88,8 @@ pub fn register_scope<H: NativeWindowHost + ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), quantick_control_host::projection::ProjectionRegistryError> {
     registry.register_scope(
-        quantick_control::id::SnapshotScopeId::new(WINDOWS_SCOPE_ID).expect("static window scope"),
-        quantick_control::id::ModuleId::new(crate::wire::workspace::MODULE_ID).expect("static workspace module"),
+        crate::ids::registry_id(quantick_control::id::SnapshotScopeId::new(WINDOWS_SCOPE_ID))?,
+        crate::ids::registry_id(quantick_control::id::ModuleId::new(crate::wire::workspace::MODULE_ID))?,
         1, "Market windows",
         "Bounded windows, stable IDs, ordered tabs, independent selections, staged gesture state and observed native geometry. Join tab IDs with workspace.summary, chart.summary, health.summary and session.replay for runtime and processing continuity. Observations are independent of accepted requests.",
         &["observe", "observe.workspace"], project,

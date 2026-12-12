@@ -21,6 +21,7 @@
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::ids::Invariant as _;
 use crate::lend::lent_host;
 use quantick_chart_interaction::{
     annotation::{self as resolver, InputAnchor, Refusal, Series, horizontal_level_anchors},
@@ -977,7 +978,7 @@ fn chart_result(
         .map(|(slot, point)| {
             let time = (point.time_ms, point.time_projected);
             chart_resolved_anchor(*slot, time, point.bar, point.price)
-                .expect("a validated anchor is finite and a market one has time")
+                .invariant("a validated anchor is finite and a market one has time")
         })
         .collect();
     ChartAnnotationResult {

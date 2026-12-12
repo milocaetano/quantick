@@ -64,7 +64,7 @@ pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), Projectio
 where
     H: OpenTabs<Tab: SessionTab> + ?Sized + 'static,
 {
-    let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
+    let module_id = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -74,7 +74,7 @@ where
         revision::<H>,
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(REPLAY_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(REPLAY_SCOPE_ID))?,
         module_id.clone(),
         SCHEMA_VERSION,
         "Replay state",
@@ -83,7 +83,7 @@ where
         project_replay::<H>,
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(PAPER_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(PAPER_SCOPE_ID))?,
         module_id,
         SCHEMA_VERSION,
         "Paper trading",

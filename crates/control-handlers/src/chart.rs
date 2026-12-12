@@ -220,7 +220,7 @@ pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), Projectio
 where
     H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized + 'static,
 {
-    let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
+    let module_id = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -230,7 +230,7 @@ where
         revision::<H>,
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(SCOPE_ID))?,
         module_id,
         SCHEMA_VERSION,
         "Chart summary",
@@ -455,7 +455,7 @@ fn window_page(
         in_progress_bar,
         omitted_modules: OMITTED_WINDOW_MODULE_IDS
             .into_iter()
-            .map(|id| ModuleId::new(id).expect("static omitted module ID is valid"))
+            .map(|id| crate::ids::static_id(ModuleId::new(id)))
             .collect(),
     })
 }

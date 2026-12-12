@@ -204,7 +204,7 @@ pub trait SceneLens<H: ?Sized> {
 pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
     registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), ProjectionRegistryError> {
-    let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
+    let module_id = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -214,7 +214,7 @@ pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
         L::scene,
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(CONTROLS_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(CONTROLS_SCOPE_ID))?,
         module_id,
         SCHEMA_VERSION,
         "Visible controls",

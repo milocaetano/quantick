@@ -49,7 +49,7 @@ pub fn register_actions<H: AppearanceHost + ?Sized, A>(
 pub fn register<H: OpenTabs<Workspace: AppearanceRead> + ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), ProjectionRegistryError> {
-    let module = ModuleId::new(MODULE_ID).expect("static module");
+    let module = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
         ModuleDescriptor {
             id: module.clone(),
@@ -58,7 +58,7 @@ pub fn register<H: OpenTabs<Workspace: AppearanceRead> + ?Sized + 'static>(
         },
         revision::<H>,
     )?;
-    registry.register_scope(SnapshotScopeId::new(SCOPE_ID).expect("static scope"), module, 1,
+    registry.register_scope(crate::ids::registry_id(SnapshotScopeId::new(SCOPE_ID))?, module, 1,
         "Appearance state", "Bounded active TOML, paint revision, source and last-known persistence status; no filesystem paths.",
         &["observe", "observe.workspace"], project::<H>)
 }
