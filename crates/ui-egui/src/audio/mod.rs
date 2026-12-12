@@ -72,7 +72,7 @@ impl Speaker {
             match ClipPlayer::open() {
                 Ok(player) => {
                     self.refused_at = None;
-                    self.clips = Some(player);
+                    return Ok(self.clips.insert(player));
                 }
                 Err(reason) => {
                     self.refused_at = Some(Instant::now());
@@ -80,10 +80,9 @@ impl Speaker {
                 }
             }
         }
-        Ok(self
-            .clips
+        self.clips
             .as_mut()
-            .expect("the device was opened a moment ago"))
+            .ok_or("no audio output device could be opened")
     }
 }
 

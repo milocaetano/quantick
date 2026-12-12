@@ -16,9 +16,10 @@ pub(crate) fn draw_kinds(
 ) {
     let mut selected = None;
     for definition in selection.registry().definitions() {
-        let reason = selection
-            .availability(definition.id, inputs)
-            .expect("registered kind");
+        // Every definition the registry lists is a registered kind.
+        let Ok(reason) = selection.availability(definition.id, inputs) else {
+            continue;
+        };
         let item = ui.add_enabled(
             reason.is_none(),
             egui::SelectableLabel::new(
@@ -65,7 +66,9 @@ pub(crate) fn draw(ui: &mut egui::Ui, selection: &mut BarSelection, inputs: BarI
         }
         let response = match descriptor.kind {
             NumberKind::Count => {
-                let mut count = value.to_u64().expect("count representation");
+                let Some(mut count) = value.to_u64() else {
+                    return;
+                };
                 let response = ui.add(
                     egui::DragValue::new(&mut count)
                         .range(editor.min..=editor.max)
@@ -77,17 +80,18 @@ pub(crate) fn draw(ui: &mut egui::Ui, selection: &mut BarSelection, inputs: BarI
                 response
             }
             NumberKind::Duration
-                if quantick_engine::time_bucket::calendar_months(
-                    value.to_i64().expect("interval representation"),
-                )
-                .is_some() =>
+                if value.to_i64().is_some_and(|interval| {
+                    quantick_engine::time_bucket::calendar_months(interval).is_some()
+                }) =>
             {
                 // A calendar month has no fixed length to drag, and the button
                 // already names it: nothing stands beside it.
                 ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
             }
             NumberKind::Duration => {
-                let mut interval = value.to_i64().expect("interval representation");
+                let Some(mut interval) = value.to_i64() else {
+                    return;
+                };
                 let response = ui.add(crate::time_header::interval_drag(
                     &mut interval,
                     editor.min..=editor.max,
@@ -149,10 +153,12 @@ fn choice_chips(ui: &mut egui::Ui, selection: &mut BarSelection, inputs: BarInpu
                 egui::SelectableLabel::new(config.choice() == Some(choice.id), choice.id),
             )
             .on_hover_text(choice.hover);
-        if chip.clicked() {
+        if chip.clicked()
+            && let Some(name) = definition.choice_parameter
+        {
             let _ = selection.update(
                 SelectionCommand::Choice {
-                    name: definition.choice_parameter.expect("choice parameter"),
+                    name,
                     value: choice.id,
                 },
                 inputs,

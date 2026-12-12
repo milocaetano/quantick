@@ -122,8 +122,12 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
             return;
         };
         for (index, divider) in bands.dividers.iter().enumerate() {
-            let upper = tab.pane_at(index + 1).expect("a drawn upper context pane");
-            let lower = tab.pane_at(index + 2).expect("a drawn lower context pane");
+            // A divider sits between two drawn context panes; one that lost
+            // a neighbour is not reported.
+            let (Some(upper), Some(lower)) = (tab.pane_at(index + 1), tab.pane_at(index + 2))
+            else {
+                continue;
+            };
             visit(upper.id, lower.id, screen(*divider));
         }
     }

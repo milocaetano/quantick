@@ -575,10 +575,8 @@ impl quantick_control_handlers::notify::Attention for Alerts<'_> {
 
 impl TabsPort for QuantickApp {
     fn tab_reads(&self) -> TabReads<'_> {
-        self.runtime
-            .resolve(&self.presentation.binding)
-            .expect("bound workspace");
-        TabReads::new(&self.runtime.tabs, &self.config)
+        let runtime = self.runtime.bound(&self.presentation.binding);
+        TabReads::new(&runtime.tabs, &self.config)
     }
 }
 

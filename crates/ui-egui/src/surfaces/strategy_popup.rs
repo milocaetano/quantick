@@ -29,8 +29,14 @@ impl Default for View {
         }
     }
 }
+/// The open dialog; only painted while it is open (`paint_updated` returns
+/// early otherwise), and a paint pass cannot close it.
+#[allow(clippy::expect_used, reason = "the dialog is painted only while open, and a paint pass cannot close it")]
+fn popup<'a>(session: &'a Session<'_>) -> &'a quantick_ui_model::strategy_popup::Popup {
+    session.state().popup().expect("painted open dialog")
+}
 fn form<'a>(session: &'a Session<'_>) -> &'a presets::StoredPreset {
-    &session.state().popup().expect("painted open dialog").form
+    &popup(session).form
 }
 pub(crate) fn effects(effects: Effects) -> SurfaceResponse {
     SurfaceResponse::effect_if(
@@ -105,10 +111,7 @@ fn paint_popup(session: &mut Session<'_>, ctx: &egui::Context) {
 fn preset_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
     ui.horizontal(|ui| {
         ui.label("preset");
-        let current = session
-            .state()
-            .popup()
-            .unwrap()
+        let current = popup(session)
             .preset_choice
             .as_deref()
             .unwrap_or("custom");
@@ -118,7 +121,7 @@ fn preset_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
                 for index in 0..session.state().rows().len() {
                     let name = &session.state().rows()[index].0;
                     let picked =
-                        session.state().popup().unwrap().preset_choice.as_ref() == Some(name);
+                        popup(session).preset_choice.as_ref() == Some(name);
                     if ui.selectable_label(picked, name).clicked() {
                         session.update(Intent::SelectPreset(name.clone()));
                     }
@@ -128,7 +131,7 @@ fn preset_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
 }
 fn bank_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
     ui.horizontal(|ui| {
-        let mut name = session.state().popup().unwrap().save_name.clone();
+        let mut name = popup(session).save_name.clone();
         if ui
             .add(
                 egui::TextEdit::singleline(&mut name)
@@ -139,14 +142,14 @@ fn bank_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
         {
             session.update(Intent::SaveName(name));
         }
-        let can_save = !session.state().popup().unwrap().save_name.trim().is_empty();
+        let can_save = !popup(session).save_name.trim().is_empty();
         if ui
             .add_enabled(can_save, egui::Button::new("Save preset"))
             .clicked()
         {
             session.update(Intent::SavePreset);
         }
-        if session.state().popup().unwrap().preset_choice.is_some()
+        if popup(session).preset_choice.is_some()
             && ui
                 .button("Delete preset")
                 .on_hover_text("remove it from the bank; the form keeps its values")
@@ -157,7 +160,7 @@ fn bank_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
     });
 }
 fn footer(ui: &mut egui::Ui, session: &mut Session<'_>) {
-    if let Some(error) = &session.state().popup().unwrap().error {
+    if let Some(error) = &popup(session).error {
         ui.colored_label(theme::get(ui.ctx()).sell(), error);
     }
     ui.separator();

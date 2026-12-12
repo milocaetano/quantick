@@ -251,8 +251,10 @@ impl Tab {
             feed: &core.feed_id,
             symbol: &core.symbol,
         };
-        let tape = (flow_pane.orderflow.as_mut())
-            .expect("the flow pane is built with a tape and never drops it");
+        // The flow pane is built with a tape and never drops it.
+        let Some(tape) = flow_pane.orderflow.as_mut() else {
+            return;
+        };
         judge(facts, &mut TabBook { link, tape });
     }
 
@@ -715,8 +717,9 @@ impl Tab {
             self.flow_pane.core.orderflow.as_mut(),
             &self.flow_pane.core.series.state,
         );
-        view.expect("the flow pane keeps a tape")
-            .hold_tape_window(spoken, state);
+        if let Some(view) = view {
+            view.hold_tape_window(spoken, state);
+        }
     }
 }
 

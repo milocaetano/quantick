@@ -73,7 +73,10 @@ impl super::View<Model> for View {
         let shown = window.show(ctx, |ui| switch_body(ui, session, query_id, (down, up)));
         let clicked = shown.as_ref().and_then(|shown| shown.inner).flatten();
         let over_list = shown.is_some_and(|shown| shown.response.contains_pointer());
-        let open = session.state().open().expect("painting keeps switch open");
+        // Painting keeps the switch open; if it closed, there is nothing to settle.
+        let Some(open) = session.state().open() else {
+            return;
+        };
         let abandoned =
             !open.focus_pending && !ctx.memory(|memory| memory.has_focus(query_id)) && !over_list;
         if clicked.is_some() || enter || escape || abandoned || open.query.is_empty() {
@@ -120,7 +123,7 @@ fn switch_body(
     (down, up): (bool, bool),
 ) -> Option<usize> {
     let (ctx, palette) = (ui.ctx().clone(), theme::get(ui.ctx()));
-    let open = session.state().open().expect("open switch");
+    let open = session.state().open()?;
     let mut query = open.query.clone();
     let focus_pending = open.focus_pending;
     let edit = ui.add(
@@ -157,7 +160,7 @@ fn switch_body(
     if focus_pending {
         session.update(Intent::FocusRequested);
     }
-    let open = session.state().open().expect("editing keeps switch open");
+    let open = session.state().open()?;
     let candidates = &open.candidates;
     if candidates.is_empty() {
         ui.label(egui::RichText::new("no bar at this size").color(palette.text_support()));

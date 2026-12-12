@@ -346,7 +346,7 @@ impl QuantickApp {
         let mut runtime =
             workspace_runtime::WorkspaceRuntime::new(tab, trades_dir, reach_span_minutes, &config);
         let added_symbols = symbols_file::load(runtime.workspace.files.symbols_path());
-        let presentation = workspace_runtime::WindowPresentation::new(&mut runtime);
+        let presentation = workspace_runtime::WindowPresentation::first(&mut runtime);
         let mut app = Self {
             runtime,
             presentation,
@@ -355,9 +355,7 @@ impl QuantickApp {
             added_symbols,
             config,
             control: control_host::ControlState {
-                control_access: Some(ControlAccess::with_strategy_describe(
-                    launch.describe.available(),
-                )),
+                control_access: ControlAccess::launch(launch.describe.available()),
                 #[cfg(any(feature = "control-harness", test))]
                 scenarios: Default::default(),
             },

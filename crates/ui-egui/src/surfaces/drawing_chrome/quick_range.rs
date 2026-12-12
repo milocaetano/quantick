@@ -179,6 +179,10 @@ impl QuickRange<'_> {
         self.emit(Intent::Convert(action)).place_quick_range
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "a conversion completion is a host operation, so its readback is always produced"
+    )]
     pub fn finish_conversion(
         &mut self,
         conversion: PendingConversion,
@@ -290,19 +294,23 @@ impl Read<'_> {
         let view = self.state.view()?;
         if view.context.owner.tab != tab
             || view.phase == Phase::Dragging
-            || self.view.action_rects.iter().any(Option::is_none)
         {
             return None;
         }
-        Some(Action::ALL.map(|action| {
-            let unavailable_reason = self.state.unavailable_reason(action.tool_id());
-            Control {
-                action,
-                rect: self.view.action_rects[action.index()].expect("checked rectangles"),
-                enabled: unavailable_reason.is_none(),
-                unavailable_reason,
-            }
-        }))
+        let controls = Action::ALL
+            .into_iter()
+            .map(|action| {
+                let rect = self.view.action_rects[action.index()]?;
+                let unavailable_reason = self.state.unavailable_reason(action.tool_id());
+                Some(Control {
+                    action,
+                    rect,
+                    enabled: unavailable_reason.is_none(),
+                    unavailable_reason,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        controls.try_into().ok()
     }
 
     #[cfg(test)]
