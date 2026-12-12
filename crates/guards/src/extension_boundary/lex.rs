@@ -1,5 +1,7 @@
 //! A lexical token stream with source lines; no macro expansion or type resolution.
 
+use crate::error::GuardError;
+
 #[derive(Debug)]
 pub(super) struct Token {
     pub text: String,
@@ -8,7 +10,7 @@ pub(super) struct Token {
     pub pair: Option<usize>,
 }
 
-pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
+pub(super) fn lex(source: &str) -> Result<Vec<Token>, GuardError> {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
     let mut stack: Vec<(u8, usize)> = Vec::new();
@@ -44,9 +46,9 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
                 }
             }
             if depth != 0 {
-                return Err(format!(
-                    "line {}: unterminated block comment",
-                    start_line + 1
+                return Err(GuardError::at_line(
+                    start_line + 1,
+                    "unterminated block comment",
                 ));
             }
             continue;
@@ -69,7 +71,10 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
             at = quote + 1;
             loop {
                 if at >= bytes.len() {
-                    return Err(format!("line {}: unterminated raw string", start_line + 1));
+                    return Err(GuardError::at_line(
+                        start_line + 1,
+                        "unterminated raw string",
+                    ));
                 }
                 if bytes[at] == b'"'
                     && bytes.get(at + 1..at + 1 + hashes) == Some(vec![b'#'; hashes].as_slice())
@@ -112,7 +117,7 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
                 at = quote + 1;
                 loop {
                     if at >= bytes.len() {
-                        return Err(format!("line {}: unterminated literal", start_line + 1));
+                        return Err(GuardError::at_line(start_line + 1, "unterminated literal"));
                     }
                     if bytes[at] == delimiter {
                         at += 1;
@@ -121,7 +126,7 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
                     if bytes[at] == b'\\' {
                         at += 1;
                         if at >= bytes.len() {
-                            return Err(format!("line {}: unterminated escape", start_line + 1));
+                            return Err(GuardError::at_line(start_line + 1, "unterminated escape"));
                         }
                     }
                     line += usize::from(bytes[at] == b'\n');
@@ -139,9 +144,9 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
                 }
             }
         }
-        let text = source
-            .get(start..at)
-            .ok_or_else(|| format!("line {}: unsupported non-ASCII punctuation", start_line + 1))?;
+        let text = source.get(start..at).ok_or_else(|| {
+            GuardError::at_line(start_line + 1, "unsupported non-ASCII punctuation")
+        })?;
         let index = tokens.len();
         tokens.push(Token {
             text: text.into(),
@@ -153,22 +158,22 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
             stack.push((bytes[start], index));
         } else if matches!(text, ")" | "]" | "}") {
             let Some((open, other)) = stack.pop() else {
-                return Err(format!("line {}: unmatched {text}", line + 1));
+                return Err(GuardError::at_line(line + 1, format!("unmatched {text}")));
             };
             if !matches!(
                 (open, bytes[start]),
                 (b'(', b')') | (b'[', b']') | (b'{', b'}')
             ) {
-                return Err(format!("line {}: mismatched {text}", line + 1));
+                return Err(GuardError::at_line(line + 1, format!("mismatched {text}")));
             }
             tokens[index].pair = Some(other);
             tokens[other].pair = Some(index);
         }
     }
     if let Some((_, index)) = stack.first() {
-        return Err(format!(
-            "line {}: unclosed delimiter",
-            tokens[*index].line + 1
+        return Err(GuardError::at_line(
+            tokens[*index].line + 1,
+            "unclosed delimiter",
         ));
     }
     Ok(tokens)

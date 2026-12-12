@@ -64,6 +64,7 @@ pub mod delta;
 pub mod direct_paint;
 pub mod durable_write;
 pub mod encoding;
+pub mod error;
 pub mod evidence;
 pub mod exemption;
 pub mod extension_boundary;
@@ -171,7 +172,7 @@ pub fn remedies(findings: &[Finding]) -> Vec<&'static str> {
 pub struct Ratchet {
     /// Lower every entry whose measurement has fallen, and the budget with
     /// them. One line per entry rewritten.
-    pub tighten: fn(&Path) -> Result<Vec<String>, String>,
+    pub tighten: fn(&Path) -> Result<Vec<String>, crate::error::GuardError>,
     /// The numbers and wordings this ratchet runs on — the baseline it
     /// rewrites, the gap below budget it tolerates, and everything else the
     /// guard rations by.

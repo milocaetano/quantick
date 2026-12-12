@@ -66,6 +66,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::GuardError;
 use crate::ratchet::{self, Policy};
 use crate::size::production_source;
 
@@ -720,7 +721,7 @@ fn crate_of(relative: &str) -> Option<String> {
 
 /// Lower any entry whose crate now has fewer cycles than it is signed for.
 /// Down only, like every other ratchet here.
-pub fn tighten(root: &Path) -> Result<Vec<String>, String> {
+pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
     let found = measure(root);
     POLICY.tighten(root, &found.counts, UNRECORDED)
 }

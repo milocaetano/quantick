@@ -10,6 +10,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::GuardError;
 
 /// One signed exemption.
 pub struct Exemption {
@@ -30,9 +31,9 @@ pub fn read(
     file: &str,
     remedy: &'static str,
     invalid: &dyn Fn(&str) -> Option<String>,
-) -> Result<(Vec<Exemption>, Vec<Finding>), String> {
-    let text =
-        fs::read_to_string(root.join(file)).map_err(|e| format!("  {file} is unreadable: {e}"))?;
+) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
+    let text = fs::read_to_string(root.join(file))
+        .map_err(|e| GuardError::unreadable(format!("  {file}"), e))?;
     let mut found: Vec<Exemption> = Vec::new();
     let mut findings = Vec::new();
     for (index, raw) in text.lines().enumerate() {

@@ -31,6 +31,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::GuardError;
 use crate::impl_spread::lex;
 use crate::ratchet::{Policy, Unmeasured};
 use crate::size;
@@ -312,8 +313,9 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 }
 
 /// Lower the ceiling to the reach, and the budget with it, when it fell.
-pub fn tighten(root: &Path) -> Result<Vec<String>, String> {
-    let reach = measured(root).map_err(|unmeasured| format!("window-reach: {unmeasured}"))?;
+pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
+    let reach =
+        measured(root).map_err(|unmeasured| GuardError::unmeasured("window-reach", unmeasured))?;
     POLICY.tighten(root, &[(LABEL.to_owned(), reach)], 0)
 }
 

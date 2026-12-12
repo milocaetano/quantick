@@ -30,6 +30,7 @@
 
 use std::path::Path;
 
+use crate::error::GuardError;
 use crate::exemption::{self, Exemption};
 use crate::{Finding, graph};
 
@@ -55,7 +56,7 @@ pub const EXEMPTION_REMEDY: &str = "Every line in crates/guards/single-consumer-
 /// Read the exemptions. A malformed line is a finding and no exemption, so a
 /// typo can never widen the list. Any key is accepted here; one that names no
 /// single-consumer crate is reported stale by [`check`].
-fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), String> {
+fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
     exemption::read(root, EXEMPTIONS_FILE, EXEMPTION_REMEDY, &|_| None)
 }
 
@@ -78,7 +79,7 @@ pub fn single_consumers(root: &Path) -> Vec<(String, String)> {
 pub fn check(root: &Path) -> Vec<Finding> {
     let (exempt, mut findings) = match exemptions(root) {
         Ok(read) => read,
-        Err(problem) => return vec![Finding::new(problem, EXEMPTION_REMEDY)],
+        Err(problem) => return vec![Finding::new(problem.to_string(), EXEMPTION_REMEDY)],
     };
     let consumers = graph::consumers(root);
     for (krate, by) in &consumers {

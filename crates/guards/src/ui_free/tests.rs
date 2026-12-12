@@ -424,7 +424,7 @@ fn a_total_within_the_slack_needs_no_tightening() {
 #[test]
 fn tighten_never_raises_the_ceiling() {
     let root = tree(&[("free.rs", ui_free(10))], 5, "");
-    assert_eq!(tighten(&root), Ok(Vec::new()));
+    assert_eq!(tighten(&root).expect("tightens"), Vec::<String>::new());
     let text = fs::read_to_string(root.join(BASELINE_FILE)).expect("baseline readable");
     assert!(text.contains("crates/ui-egui 5"), "{text}");
 }
