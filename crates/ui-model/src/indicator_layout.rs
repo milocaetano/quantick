@@ -10,6 +10,19 @@
 //! decided here over `quantick_workspace::indicator_mirror`'s plans. The host
 //! owns the panes, their workers and the clock; it tells the time (`now`),
 //! which stamps the layout store's change.
+//!
+//! **Indicators: the layout is edited, then mirrored to its panes.** An edit
+//! on one pane — add, remove, hide, retune, restyle — is written into that
+//! pane's layout entry *from the edit itself* (the kind added, the index
+//! removed, the values the trader committed) and then applied to every other
+//! pane showing the same layout, in every tab, by *layout index*: the n-th
+//! indicator of a pane is the n-th of every pane on that layout. Nothing here
+//! reads a view back to learn what the layout holds: a view is the worker's
+//! answer, which lands later and may be a preview the trader will discard.
+//!
+//! Operator-attached scripts (the annotate tier) stay on the pane they were
+//! attached to and out of every layout: they are an agent's overlay, removed
+//! by the agent, and were never part of what a trader keeps.
 
 use quantick_chart::indicator_registry::{IndicatorHost, IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotId};

@@ -1,37 +1,11 @@
 //! How the app keeps every pane equal to *its* layout ([`crate::layouts`]):
-//! the indicator fan-out, the drawings a market keeps, and the layout
-//! operations the strip, the menu, the keyboard and the control plane all
-//! call.
-//!
-//! The adapter borrows only layout-related ports. The headless session owns
-//! document and membership policy; this shell executes its ordered effects.
-//!
-//! **A layout per pane.** The workspace holds one book of layouts, and each
-//! pane shows one of them ([`ChartPane::layout_id`]). Two panes side by side
-//! may show two — a CVD on the flow chart, a lone average on the context
-//! chart — or the same one, in which case they are two readings of one set
-//! and are kept equal. The strip and the number keys switch the *focused*
-//! pane; a pane that opens takes the focused pane's layout. The book's
-//! `active` is the trader's last pick, and the default for a pane that has
-//! none.
-//!
-//! **Indicators: the layout is edited, then mirrored to its panes.** An edit
-//! on one pane — add, remove, hide, retune, restyle — is written into that
-//! pane's layout entry *from the edit itself* (the kind added, the index
-//! removed, the values the trader committed) and then applied to every other
-//! pane showing the same layout, in every tab, by *layout index*: the n-th
-//! indicator of a pane is the n-th of every pane on that layout. Nothing here
-//! reads a view back to learn what the layout holds: a view is the worker's
-//! answer, which lands later and may be a preview the trader will discard.
-//!
-//! Operator-attached scripts (the annotate tier) stay on the pane they were
-//! attached to and out of every layout: they are an agent's overlay, removed
-//! by the agent, and were never part of what a trader keeps.
-//!
-//! **Drawings: put away and brought out.** Each pane holds what one
-//! [`DrawingKey`] shows at its bars (`market_settings::pane_marks`);
-//! `quantick_drawings::desk` keeps every pane level with the market store, and
-//! [`desk`] lends it the panes.
+//! the layout operations the strip, the menu, the keyboard and the control
+//! plane all call. Which pane shows which layout is
+//! `quantick_ui_model::layout_ops`'s; how an indicator edit reaches every
+//! pane on a layout is `quantick_ui_model::indicator_layout`'s; the drawings
+//! a market keeps are `quantick_drawings::desk`'s, over the panes [`desk`]
+//! lends. This shell borrows only layout-related ports and executes their
+//! ordered effects.
 
 use crate::state::BarConfiguration;
 use quantick_drawings::{DrawingTool as Tool, PaneMarks, retarget_layout};
@@ -45,7 +19,7 @@ use crate::layouts::{DrawingKey, LayoutBook, LayoutError, LayoutId};
 use crate::pane::{ChartPane, PaneSide};
 use quantick_stores::indicator_state::SavedIndicator;
 
-use super::{TabSlot, workspace_calls::WorkspaceCalls};
+use super::workspace_calls::WorkspaceCalls;
 use crate::control::layout::{LayoutOwner, LayoutTab};
 use crate::workspace_store::LayoutStore;
 use quantick_stores::market_settings;
@@ -53,8 +27,7 @@ use quantick_stores::market_settings;
 mod bar_progress;
 mod desk;
 mod indicators;
-use indicators::Tabs;
-pub(super) use indicators::saved_inputs;
+pub(super) use indicators::Tabs;
 pub(crate) use indicators::set_indicator_mouse_vertical_line;
 mod strip;
 
@@ -168,16 +141,9 @@ impl LayoutAdapter<'_> {
         pane: u64,
         on: Option<bool>,
     ) -> Result<(bool, bool), String> {
-        if on.is_some() {
-            self.follow_market_changes();
-            self.persist_changed_drawings();
-        }
-        let key = self
-            .tabs
-            .by_id(tab)
-            .and_then(|tab| tab.panes().find(|(held, _)| held.id == pane))
-            .and_then(|(_, side)| self.drawing_key((tab, side)))
-            .ok_or_else(|| "the drawing scope is not available for this pane".to_owned())?;
+        let key = self.ops().autosave_key((tab, pane), on.is_some());
+        let key =
+            key.ok_or_else(|| "the drawing scope is not available for this pane".to_owned())?;
         self.book
             .drawing_autosave(self.store, &key, on, Instant::now())
     }
@@ -195,33 +161,17 @@ impl LayoutAdapter<'_> {
         crate::surfaces::toast::note(self.toast, message, Instant::now());
     }
 
-    // ------------------------------------------------------------------
-    // Boot and file
-    // ------------------------------------------------------------------
-
-    /// Everything the frame owes the layouts: seed panes that just appeared,
-    /// follow tabs that changed market, notice drawings that changed, and
-    /// write the file once the last change has settled.
+    /// See [`LayoutOps::maintain`].
     pub(super) fn maintain_layouts(&mut self) {
-        // First, so a twin brought to a claimed or left set has no edit to lose.
-        self.persist_changed_drawings();
-        self.ops().seed_new();
-        self.follow_market_changes();
-        self.persist_changed_drawings();
-        self.book
-            .persist_drawings(self.store, Instant::now(), false);
+        let book = self.book;
+        self.ops().maintain(book);
     }
 
-    /// Write the file now, whatever the debounce says — the way out on exit,
-    /// and the moment before a bundle export reads it.
+    /// See [`LayoutOps::flush`].
     pub(super) fn flush_layouts(&mut self) {
-        self.persist_changed_drawings();
-        self.book.persist_drawings(self.store, Instant::now(), true);
+        let book = self.book;
+        self.ops().flush(book);
     }
-
-    // ------------------------------------------------------------------
-    // Which pane shows which layout
-    // ------------------------------------------------------------------
 
     /// The panes lent to [`quantick_ui_model::layout_ops`] at this instant.
     pub(super) fn ops(&mut self) -> LayoutOps<'_, Self> {
@@ -272,10 +222,6 @@ impl LayoutAdapter<'_> {
         self.tabs.pane_at((tab, side)).is_some()
     }
 
-    // ------------------------------------------------------------------
-    // Drawings: `quantick_drawings::desk` decides, over the panes [`desk`] lends
-    // ------------------------------------------------------------------
-
     /// The market a tab's panes are showing: see `market_settings::shown_market`.
     fn market_of(tab: &crate::tab::Tab) -> (&str, &str) {
         let recording = tab.link.replay.as_ref().map(|_| tab.core.symbol.as_str());
@@ -299,17 +245,6 @@ impl LayoutAdapter<'_> {
     pub(crate) fn carry_market_drawings(&mut self, feed: &str, from: &str, to: &str) -> usize {
         let (mut panes, store) = self.desk();
         quantick_drawings::desk::carry_roll(&mut panes, store, feed, from, to, Instant::now())
-    }
-
-    /// See `quantick_drawings::desk::follow_market_changes`.
-    pub(super) fn follow_market_changes(&mut self) {
-        let (mut panes, store) = self.desk();
-        quantick_drawings::desk::follow_market_changes(&mut panes, store, Instant::now());
-    }
-
-    /// See `quantick_drawings::desk::persist_changed`.
-    pub(super) fn persist_changed_drawings(&mut self) {
-        LayoutPanes::persist_changed_drawings(self, Instant::now());
     }
 }
 
