@@ -131,12 +131,16 @@ where
     H: ReplayHost + TabDirectory + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<TransportSetInput, H, A>(registry)?;
-    dock_call::<LibraryListInput, H, A>(registry)
+    dock_call::<SetTransport, H, A>(registry)?;
+    dock_call::<ListLibrary, H, A>(registry)
 }
 
-impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for TransportSetInput {
-    type Input = Self;
+/// Set the replay transport, over [`TransportSetInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct SetTransport;
+
+impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for SetTransport {
+    type Input = TransportSetInput;
     type Answer = TransportSetResult;
 
     /// Outside every replay's trace: the trace re-running a seek would fight
@@ -144,7 +148,7 @@ impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for TransportSetInput {
     const SPEC: CallSpec = CallSpec::untraced(TRANSPORT_SET);
 
     fn run<A: JournalAccess>(
-        input: Self,
+        input: TransportSetInput,
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<TransportSetResult, ControlError> {
@@ -167,14 +171,18 @@ impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for TransportSetInput {
     }
 }
 
-impl<H: ReplayHost + ?Sized> Call<H> for LibraryListInput {
-    type Input = Self;
+/// List the replay library, over [`LibraryListInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct ListLibrary;
+
+impl<H: ReplayHost + ?Sized> Call<H> for ListLibrary {
+    type Input = LibraryListInput;
     type Answer = LibraryListResult;
 
     const SPEC: CallSpec = CallSpec::untraced(LIBRARY_LIST);
 
     fn run<A: JournalAccess>(
-        _input: Self,
+        _input: LibraryListInput,
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<LibraryListResult, ControlError> {
