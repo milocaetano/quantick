@@ -2,6 +2,7 @@
 //! hands the panel's controls the config, the look and the capture bucket,
 //! and commits whatever they changed as one setting. The look's whole-pane
 //! calls (factory reset, tick spheres) are here too.
+use crate::error::ModelError;
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_orderflow::book_worker::commit::CaptureGrouping;
 use quantick_orderflow::engine::BookPublished;
@@ -90,9 +91,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         &mut self,
         name: Option<&str>,
         tuning: TickTuning,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, ModelError> {
         let worn = self.config.volume_dots.tick_bubbles;
-        let style = self.look.tick_style_tuned(name, tuning, worn)?;
+        let style = self
+            .look
+            .tick_style_tuned(name, tuning, worn)
+            .map_err(ModelError::from)?;
         Ok(self.edit_config(|config| config.volume_dots.tick_bubbles = style))
     }
 }
@@ -118,7 +122,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         &mut self,
         writer: impl FnOnce(
             &quantick_stores::bubble_presets::BubblePresetFile,
-        ) -> Result<std::path::PathBuf, String>,
+        ) -> Result<std::path::PathBuf, quantick_stores::StoreError>,
     ) {
         self.look.save_preset(&self.config, writer);
     }
@@ -128,7 +132,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         &mut self,
         writer: impl FnOnce(
             &quantick_stores::bubble_presets::BubblePresetFile,
-        ) -> Result<std::path::PathBuf, String>,
+        ) -> Result<std::path::PathBuf, quantick_stores::StoreError>,
     ) {
         self.look.delete_preset(writer);
     }

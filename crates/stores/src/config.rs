@@ -6,6 +6,7 @@
 //! working directory, then the embedded default. A present but malformed external
 //! file is a hard error, never silently ignored.
 
+use crate::StoreError;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -334,15 +335,14 @@ pub struct PaperSettings {
 }
 
 impl PaperSettings {
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), StoreError> {
         if let Some(dir) = &self.trades_dir
             && dir.trim().is_empty()
         {
-            return Err(
+            return Err(StoreError::invalid(
                 "paper.trades_dir must not be empty - drop the key to use the \
-                 documents-folder default"
-                    .to_string(),
-            );
+                 documents-folder default",
+            ));
         }
         Ok(())
     }
@@ -386,30 +386,28 @@ impl HistorySettings {
         }
     }
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), StoreError> {
         if self.reach_span_minutes == 0 {
-            return Err(
+            return Err(StoreError::invalid(
                 "history.reach_span_minutes must be at least 1 - a span of zero \
-                 would make the 'by time' reach a press that asks for nothing"
-                    .to_string(),
-            );
+                 would make the 'by time' reach a press that asks for nothing",
+            ));
         }
         // No hours target reaches past the span cap; refused rather than silently clamped.
         let ceiling = history_reach::MAX_CAMPAIGN_SPAN_MS / 60_000;
         if i64::from(self.reach_span_minutes) > ceiling {
-            return Err(format!(
+            return Err(StoreError::invalid(format!(
                 "history.reach_span_minutes is {} but one run can reach at most \
                  {ceiling} minutes back - a larger span is a press that can never \
                  report having arrived",
                 self.reach_span_minutes
-            ));
+            )));
         }
         if self.session_gap_minutes == 0 {
-            return Err(
+            return Err(StoreError::invalid(
                 "history.session_gap_minutes must be at least 1 - a gap of zero \
-                 would read every print as a new session"
-                    .to_string(),
-            );
+                 would read every print as a new session",
+            ));
         }
         Ok(())
     }
@@ -794,23 +792,23 @@ impl AppConfig {
     /// Refuse a MetaTrader port map that would misbehave silently: a key no MetaTrader
     /// feed offers (it would fall back to the shared port), or a symbol two MetaTrader
     /// feeds both offer (both would share one listener).
-    fn validate_ports_against_catalog(&self) -> Result<(), String> {
+    fn validate_ports_against_catalog(&self) -> Result<(), StoreError> {
         for symbol in self.metatrader.ports.keys() {
             match self.metatrader_feeds_offering(symbol).as_slice() {
                 [] => {
-                    return Err(format!(
+                    return Err(StoreError::invalid(format!(
                         "[metatrader.ports] maps '{symbol}', which no metatrader feed offers; \
                          it would silently fall back to the shared listen_addr port"
-                    ));
+                    )));
                 }
                 [_] => {}
                 [first, rest @ ..] => {
-                    return Err(format!(
+                    return Err(StoreError::invalid(format!(
                         "[metatrader.ports] maps '{symbol}', which is offered by {} metatrader \
                          feeds ('{first}' and '{}'); one port cannot carry both",
                         rest.len() + 1,
                         rest.join("', '")
-                    ));
+                    )));
                 }
             }
         }
@@ -823,63 +821,77 @@ impl AppConfig {
     /// # Errors
     ///
     /// Returns a human-readable message describing the first problem found.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), StoreError> {
         self.metatrader.validate()?;
         self.broker.validate(&self.metatrader)?;
         self.paper.validate()?;
         self.history.validate()?;
         if self.feeds.is_empty() {
-            return Err("no feeds configured; add at least one [[feeds]] entry".to_string());
+            return Err(StoreError::invalid(
+                "no feeds configured; add at least one [[feeds]] entry",
+            ));
         }
         for (i, feed) in self.feeds.iter().enumerate() {
             if feed.id.trim().is_empty() {
-                return Err(format!("feed #{i} has an empty id"));
+                return Err(StoreError::invalid(format!("feed #{i} has an empty id")));
             }
             match (feed.provider, feed.plugin_id.as_deref()) {
                 (ProviderKind::Plugin, Some(plugin_id)) => {
                     quantick_sources::plugin::validate_plugin_id(plugin_id).map_err(|reason| {
-                        format!("feed '{}' has invalid plugin_id: {reason}", feed.id)
+                        StoreError::invalid(format!(
+                            "feed '{}' has invalid plugin_id: {reason}",
+                            feed.id
+                        ))
                     })?;
                 }
                 (ProviderKind::Plugin, None) => {
-                    return Err(format!(
+                    return Err(StoreError::invalid(format!(
                         "feed '{}' uses provider = \"plugin\" and must set plugin_id",
                         feed.id
-                    ));
+                    )));
                 }
                 (_, Some(_)) => {
-                    return Err(format!(
+                    return Err(StoreError::invalid(format!(
                         "feed '{}' sets plugin_id, which is only valid when provider = \"plugin\"",
                         feed.id
-                    ));
+                    )));
                 }
                 (_, None) => {}
             }
             if feed.symbols.is_empty() {
-                return Err(format!("feed '{}' lists no symbols", feed.id));
+                return Err(StoreError::invalid(format!(
+                    "feed '{}' lists no symbols",
+                    feed.id
+                )));
             }
             // Symbols match the venue's names exactly, so padding is a silent mismatch.
             for symbol in &feed.symbols {
                 if !feed.provider.canonical_symbol(symbol) {
-                    return Err(format!(
+                    return Err(StoreError::invalid(format!(
                         "feed '{}' requires {}",
                         feed.id,
                         feed.provider.symbol_grammar()
-                    ));
+                    )));
                 }
                 if symbol.trim().is_empty() {
-                    return Err(format!("feed '{}' lists an empty symbol", feed.id));
+                    return Err(StoreError::invalid(format!(
+                        "feed '{}' lists an empty symbol",
+                        feed.id
+                    )));
                 }
                 if symbol.trim() != symbol {
-                    return Err(format!(
+                    return Err(StoreError::invalid(format!(
                         "feed '{}' lists symbol '{symbol}' with surrounding whitespace; \
                          a venue matches its instrument names exactly",
                         feed.id
-                    ));
+                    )));
                 }
             }
             if self.feeds.iter().filter(|f| f.id == feed.id).count() > 1 {
-                return Err(format!("duplicate feed id '{}'", feed.id));
+                return Err(StoreError::invalid(format!(
+                    "duplicate feed id '{}'",
+                    feed.id
+                )));
             }
             // Whether the name resolves is the presets file's business.
             if feed
@@ -887,7 +899,10 @@ impl AppConfig {
                 .as_ref()
                 .is_some_and(|name| name.trim().is_empty())
             {
-                return Err(format!("feed '{}' names an empty bubble_preset", feed.id));
+                return Err(StoreError::invalid(format!(
+                    "feed '{}' names an empty bubble_preset",
+                    feed.id
+                )));
             }
             feed.validate_asset_modes()?;
             feed.validate_asset_aliases()?;
@@ -898,12 +913,12 @@ impl AppConfig {
             feed.sync.validate(&feed.id)?;
             let idle_range = 1..=quantick_sources::reconnect::MAX_IDLE_TIMEOUT_SECS;
             if !idle_range.contains(&feed.idle_timeout_secs) {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' sets idle_timeout_secs to {} - it must be 1 to {}",
                     feed.id,
                     feed.idle_timeout_secs,
                     idle_range.end()
-                ));
+                )));
             }
             for (symbol, preset) in &feed.symbol_bubble_presets {
                 if !feed
@@ -911,17 +926,17 @@ impl AppConfig {
                     .iter()
                     .any(|offered| key_matches(symbol, offered))
                 {
-                    return Err(format!(
+                    return Err(StoreError::invalid(format!(
                         "feed '{}' maps a bubble preset for symbol '{symbol}', which matches \
                          none of the symbols it offers",
                         feed.id
-                    ));
+                    )));
                 }
                 if preset.trim().is_empty() {
-                    return Err(format!(
+                    return Err(StoreError::invalid(format!(
                         "feed '{}' names an empty bubble preset for symbol '{symbol}'",
                         feed.id
-                    ));
+                    )));
                 }
             }
             // An opening spec must be one the live controls could produce.
@@ -929,38 +944,41 @@ impl AppConfig {
                 let spec = quantick_engine::bar_registry::BUILTIN_BARS
                     .parse(bars)
                     .map_err(|message| {
-                        format!("feed '{}' has an invalid default_bars: {message}", feed.id)
+                        StoreError::invalid(format!(
+                            "feed '{}' has an invalid default_bars: {message}",
+                            feed.id
+                        ))
                     })?;
                 // A deal bar needs a deal counter only some providers carry.
                 if spec.kind().needs_deal_counter() && !feed.provider.may_count_deals() {
-                    return Err(format!(
+                    return Err(StoreError::invalid(format!(
                         "feed '{}' opens on '{bars}', but trades bars need a deal counter and \
                          only MetaTrader feeds carry one",
                         feed.id
-                    ));
+                    )));
                 }
             }
             if feed.record_deals && !feed.provider.may_count_deals() {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' sets record_deals, but only MetaTrader feeds carry a deal \
                      counter to record",
                     feed.id
-                ));
+                )));
             }
         }
         // Needs the catalog validated first.
         self.validate_ports_against_catalog()?;
         let Some(default) = self.feed(&self.default_feed) else {
-            return Err(format!(
+            return Err(StoreError::invalid(format!(
                 "default_feed '{}' is not among the configured feeds",
                 self.default_feed
-            ));
+            )));
         };
         if !default.symbols.contains(&self.default_symbol) {
-            return Err(format!(
+            return Err(StoreError::invalid(format!(
                 "default_symbol '{}' is not offered by feed '{}'",
                 self.default_symbol, self.default_feed
-            ));
+            )));
         }
         Ok(())
     }
@@ -1109,7 +1127,7 @@ fn parse(text: &str, source: ConfigSource, added: &AddedSymbols) -> Result<AppCo
     config.merge_added_symbols(added);
     config.validate().map_err(|message| ConfigError::Invalid {
         source: source.clone(),
-        message,
+        message: message.to_string(),
     })?;
     Ok(config)
 }

@@ -13,7 +13,7 @@ fn day(text: &str) -> CivilDate {
     parse_iso_date(text).expect("test day")
 }
 
-fn rules(same: &[(&str, &str)], pairs: &[(&str, &str)]) -> Result<CurrencyRules, String> {
+fn rules(same: &[(&str, &str)], pairs: &[(&str, &str)]) -> Result<CurrencyRules, PaperError> {
     let currencies = CurrenciesRecord {
         same: same
             .iter()
@@ -106,7 +106,10 @@ fn a_rule_that_cannot_mean_one_thing_is_refused_by_name() {
         (&[(" ", "USD")][..], &[][..], "must not be blank"),
     ] {
         let error = rules(same, pairs).unwrap_err();
-        assert!(error.contains(named), "{same:?} {pairs:?}: {error}");
+        assert!(
+            error.to_string().contains(named),
+            "{same:?} {pairs:?}: {error}"
+        );
     }
 }
 

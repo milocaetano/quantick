@@ -306,7 +306,7 @@ fn an_unlisted_contract_offers_its_configured_roll_and_the_click_lands_there() {
     );
     assert_eq!(
         roll_from_notice(&mut window, 0, "AAAG27"),
-        Err("The feed no longer reports an unlisted contract".to_owned()),
+        Err(MarketError::NoUnlistedContract),
         "a second press on a stale popup rolls nothing further"
     );
     assert_eq!(window.tab.switches, 1);
@@ -384,7 +384,7 @@ fn a_refused_roll_names_its_reason_and_moves_nothing() {
     );
     assert_eq!(
         roll_from_notice(&mut window, 0, "AAAG27"),
-        Err(RollRefusal::PaperNotFlat.reason().to_owned())
+        Err(MarketError::Roll(RollRefusal::PaperNotFlat))
     );
     assert_eq!(window.tab.switches, 0);
     assert!(window.carries.is_empty());

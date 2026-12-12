@@ -7,6 +7,7 @@
 //! atomic one at a time, and a failure there is reported by name. Machine-local
 //! keys are stripped on capture and kept on apply ([`CockpitStore::local_keys`]).
 
+use crate::StoreError;
 use std::path::{Path, PathBuf};
 
 pub use quantick_workspace::bundle::Bundle;
@@ -39,7 +40,7 @@ pub fn capture(
     name: &str,
     stores: &[CockpitStore],
     path_of: StorePath<'_>,
-) -> Result<Bundle, String> {
+) -> Result<Bundle, StoreError> {
     let mut step = CaptureTransaction::begin(name, stores);
     let mut current_path = PathBuf::new();
     loop {
@@ -57,12 +58,14 @@ pub fn capture(
             }
             CaptureStep::Finished(result) => {
                 return result.map_err(|error| match error {
-                    CaptureFailure::Read { message, .. } => {
-                        format!("could not read {}: {message}", current_path.display())
-                    }
-                    CaptureFailure::Parse { message, .. } => {
-                        format!("{} is not readable: {message}", current_path.display())
-                    }
+                    CaptureFailure::Read { message, .. } => StoreError::Invalid(format!(
+                        "could not read {}: {message}",
+                        current_path.display()
+                    )),
+                    CaptureFailure::Parse { message, .. } => StoreError::Parse(format!(
+                        "{} is not readable: {message}",
+                        current_path.display()
+                    )),
                 });
             }
         };
@@ -75,11 +78,11 @@ pub fn apply<'stores>(
     bundle: &Bundle,
     stores: &'stores [CockpitStore],
     path_of: StorePath<'_>,
-) -> Result<InstalledStores<'stores>, String> {
+) -> Result<InstalledStores<'stores>, StoreError> {
     // A saves-off session opens no workspace file; checked before any store
     // path is resolved.
     quantick_workspace::write_refusal::guard_writes(&"workspace import")
-        .map_err(|reason| format!("nothing was opened: {reason}"))?;
+        .map_err(|reason| StoreError::Refused(format!("nothing was opened: {reason}")))?;
     apply_with_rename(bundle, stores, path_of, |temp, live| {
         std::fs::rename(temp, live)
     })
@@ -92,7 +95,7 @@ pub fn apply_with_rename<'stores>(
     stores: &'stores [CockpitStore],
     path_of: StorePath<'_>,
     mut rename: impl FnMut(&Path, &Path) -> std::io::Result<()>,
-) -> Result<InstalledStores<'stores>, String> {
+) -> Result<InstalledStores<'stores>, StoreError> {
     let mut step = ImportTransaction::begin(bundle, stores);
     // Resolved once per Prepare, never eagerly before validation or earlier stages.
     let mut paths: Vec<Option<PathBuf>> = vec![None; stores.len()];
@@ -152,47 +155,53 @@ fn resolved_path(paths: &[Option<PathBuf>], index: usize) -> &PathBuf {
         .expect("Prepare resolved this store's path")
 }
 
-fn version_refused(found: u32) -> String {
-    format!("workspace file version {found} (this build reads {FORMAT_VERSION})")
+fn version_refused(found: u32) -> StoreError {
+    StoreError::Invalid(format!(
+        "workspace file version {found} (this build reads {FORMAT_VERSION})"
+    ))
 }
 
 fn import_error(
     error: ImportFailure,
     stores: &[CockpitStore],
     paths: &[Option<PathBuf>],
-) -> String {
+) -> StoreError {
     match error {
         ImportFailure::Version(found) => version_refused(found),
-        ImportFailure::InvalidSection { store_index, error } => format!(
+        ImportFailure::InvalidSection { store_index, error } => StoreError::Invalid(format!(
             "section \"{}\" is not valid: {error}",
             stores[store_index].key
-        ),
-        ImportFailure::RenderSection { store_index, error } => format!(
+        )),
+        ImportFailure::RenderSection { store_index, error } => StoreError::Parse(format!(
             "section \"{}\" cannot be written: {error}",
             stores[store_index].key
-        ),
-        ImportFailure::Stage { store_index, error } => format!(
+        )),
+        ImportFailure::Stage { store_index, error } => StoreError::Invalid(format!(
             "could not stage {}: {error}. Nothing was changed.",
             resolved_path(paths, store_index).display()
-        ),
+        )),
         ImportFailure::Install {
             store_index,
             installed,
             total,
             error,
-        } => format!(
+        } => StoreError::Invalid(format!(
             "replaced {installed} of {total} settings groups, then {} failed: {error}. Open the file again to finish.",
             resolved_path(paths, store_index).display()
-        ),
+        )),
     }
 }
 
 /// Read a bundle from disk, refusing anything that is not one.
-pub fn read(path: &Path) -> Result<Bundle, String> {
+pub fn read(path: &Path) -> Result<Bundle, StoreError> {
     let text = std::fs::read_to_string(path)
-        .map_err(|error| format!("could not read {}: {error}", path.display()))?;
-    let bundle: Bundle = toml::from_str(&text)
-        .map_err(|error| format!("{} is not a quantick workspace: {error}", path.display()))?;
+        .map_err(|error| StoreError::io(format!("could not read {}", path.display()), error))?;
+    let bundle: Bundle = toml::from_str(&text).map_err(|error| {
+        StoreError::Parse(format!(
+            "{} is not a quantick workspace: {error}",
+            path.display()
+        ))
+    })?;
     // Only the version here; per-section checks belong to `apply`, so each
     // section is validated (and logged) once per import.
     if bundle.version != FORMAT_VERSION {
@@ -202,18 +211,19 @@ pub fn read(path: &Path) -> Result<Bundle, String> {
 }
 
 /// Write a bundle, creating its folder; a saves-off session is refused first.
-pub fn write(path: &Path, bundle: &Bundle) -> Result<(), String> {
+pub fn write(path: &Path, bundle: &Bundle) -> Result<(), StoreError> {
     quantick_workspace::write_refusal::guard_write(path)?;
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|error| {
+            StoreError::io(format!("could not create {}", parent.display()), error)
+        })?;
     }
     let text = toml::to_string_pretty(bundle)
-        .map_err(|error| format!("could not write the workspace: {error}"))?;
+        .map_err(|error| StoreError::Parse(format!("could not write the workspace: {error}")))?;
     crate::atomic_write::atomic_write(path, text)
-        .map_err(|error| format!("could not save the workspace: {error}"))
+        .map_err(|error| StoreError::io("could not save the workspace", error))
 }
 
 /// The recent entries whose file is still there, newest first. The stored

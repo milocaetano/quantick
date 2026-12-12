@@ -795,8 +795,14 @@ pub fn send<H: StrategyDeskHost + ?Sized>(
     let check = |pane_id: u64, drawing: DrawingId| {
         let held = pane(&panes, pane_id).ok_or("the chart closed while the call ran")?;
         let closed = held.series.closed_slots();
-        quantick_drawings::alert_geometry::check_arm(held.drawings, drawing, closed)
-            .map_err(|refusal| format!("drawing {}: {refusal}", drawing.0))
+        quantick_drawings::alert_geometry::check_arm(held.drawings, drawing, closed).map_err(
+            |refusal| {
+                quantick_session::error::SessionError::region(format!(
+                    "drawing {}: {refusal}",
+                    drawing.0
+                ))
+            },
+        )
     };
     let outcome = strategies
         .execute_desk(&tab, command, may_start_orders, check, warmup)

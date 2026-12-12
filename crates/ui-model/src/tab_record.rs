@@ -10,6 +10,7 @@
 //! own write door ([`put_pane_recipe`]), the "Open a market" listing
 //! ([`market_snapshot`]) and the plan a new tab opens on ([`TabInheritance`]).
 
+use crate::error::ModelError;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -294,11 +295,13 @@ pub fn recipe_signal<T: TabRecordRead>(
 pub fn put_bar_rules(
     current: &SavedTab,
     recipe: &WorkspaceRecipe,
-    mut set: impl FnMut(usize, BarConfiguration) -> Result<(), String>,
+    mut set: impl FnMut(usize, BarConfiguration) -> Result<(), ModelError>,
 ) {
     let rules = &quantick_engine::bar_registry::BUILTIN_BARS;
     for (address, rule) in recipe.rules_over(&current.flow_bars, &current.context_bars) {
-        let parsed = rules.parse(rule).map_err(|error| error.to_string());
+        let parsed = rules
+            .parse(rule)
+            .map_err(|error| ModelError::invalid(error.to_string()));
         if let Err(error) = parsed.and_then(|spec| set(address, spec)) {
             tracing::warn!(target: "quantick::workspace", address, rule, %error, "WORKSPACE_BAR_RULE_REFUSED: the pane keeps its own rule");
         }

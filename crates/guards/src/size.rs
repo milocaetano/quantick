@@ -88,6 +88,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::GuardError;
 use crate::ratchet::{self, Baseline, Policy};
 
 /// Production lines above which a file must carry a baseline entry. Files
@@ -202,7 +203,7 @@ pub const POLICY: Policy = Policy {
 /// The recorded ceilings and the budget, from the file [`BASELINE_FILE`]
 /// names. A thin name for [`Policy::baseline`], kept because the tests below
 /// read the parsed baseline directly.
-fn baseline(root: &Path) -> Result<Baseline, String> {
+fn baseline(root: &Path) -> Result<Baseline, GuardError> {
     POLICY.baseline(root)
 }
 
@@ -600,7 +601,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 /// it actually is. Growth is untouched — that is the decision a human signs.
 ///
 /// Returns one line per entry rewritten.
-pub fn tighten(root: &Path) -> Result<Vec<String>, String> {
+pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
     POLICY.tighten(root, &measure(root).counts, 0)
 }
 

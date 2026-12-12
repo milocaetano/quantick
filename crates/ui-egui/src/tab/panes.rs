@@ -398,7 +398,7 @@ impl Tab {
         drawing: crate::drawings::DrawingId,
         form: &quantick_strategy::presets::StoredPreset,
         preset_label: String,
-    ) -> Result<(), String> {
+    ) -> Result<(), quantick_session::error::SessionError> {
         let (core, stack) = self.stack_beside_core();
         let strategies = &mut core.market.strategies;
         let cue = stack.arm_strategy(side, strategies, drawing, form, preset_label)?;

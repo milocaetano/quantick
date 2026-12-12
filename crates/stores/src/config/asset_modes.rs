@@ -1,6 +1,7 @@
 //! Per-asset modes the config switches on (`symbol_asset_modes`), beside
 //! the bubble presets: no symbol, feed id or provider in code decides them.
 
+use crate::StoreError;
 use serde::Deserialize;
 
 use super::{AppConfig, BubbleAsset, FeedConfig, declared};
@@ -36,34 +37,34 @@ impl FeedConfig {
         })
     }
 
-    pub(super) fn validate_asset_modes(&self) -> Result<(), String> {
+    pub(super) fn validate_asset_modes(&self) -> Result<(), StoreError> {
         for (symbol, mode) in &self.symbol_asset_modes {
             if !self
                 .symbols
                 .iter()
                 .any(|offered| super::key_matches(symbol, offered))
             {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' switches an asset mode on for symbol '{symbol}', which matches \
                      none of the symbols it offers",
                     self.id
-                ));
+                )));
             }
             if mode.quantity_unit.trim().is_empty() {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' names an empty quantity_unit for symbol '{symbol}'",
                     self.id
-                ));
+                )));
             }
             if mode
                 .look_key
                 .as_ref()
                 .is_some_and(|key| key.trim().is_empty())
             {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' names an empty look_key for symbol '{symbol}'",
                     self.id
-                ));
+                )));
             }
         }
         Ok(())

@@ -818,6 +818,31 @@ impl GetDataPanel {
     }
 }
 
+/// Why a session load ended without a session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadError {
+    /// The file could not be read; the reason and what to change.
+    Unreadable {
+        /// What went wrong, naming the file.
+        message: String,
+        /// What the trader can do about it.
+        advice: String,
+    },
+    /// The worker went away before it answered.
+    LoaderStopped,
+}
+
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable { message, advice } => write!(f, "{message}\n{advice}"),
+            Self::LoaderStopped => f.write_str("the loader stopped before finishing"),
+        }
+    }
+}
+
+impl std::error::Error for LoadError {}
+
 /// One recorded session being read off disk, away from the frame.
 ///
 /// **Play session** starts it; the browser polls it every frame and takes the
@@ -864,7 +889,7 @@ impl SessionLoader {
     /// How the load in flight ended, once: `Ok` keeps the session for
     /// [`Self::take`], `Err` is the reason with its advice. `None` while it
     /// runs or when nothing was started.
-    pub fn poll(&mut self) -> Option<Result<(), String>> {
+    pub fn poll(&mut self) -> Option<Result<(), LoadError>> {
         let result = match self.pending.as_ref()?.try_recv() {
             Ok(Ok(session)) => {
                 if let Some(problem) = session.day_before_problem.as_ref() {
@@ -881,10 +906,11 @@ impl SessionLoader {
                 self.loaded = Some(session);
                 Ok(())
             }
-            Ok(Err(error)) => Err(format!("{error}\n{}", error.advice())),
-            Err(TryRecvError::Disconnected) => {
-                Err("the loader stopped before finishing".to_owned())
-            }
+            Ok(Err(error)) => Err(LoadError::Unreadable {
+                message: error.to_string(),
+                advice: error.advice().to_owned(),
+            }),
+            Err(TryRecvError::Disconnected) => Err(LoadError::LoaderStopped),
             Err(TryRecvError::Empty) => return None,
         };
         self.pending = None;
@@ -1837,7 +1863,7 @@ mod tests {
     }
 
     /// Poll until the load in flight has ended, within a bound.
-    fn settled(loader: &mut SessionLoader) -> Result<(), String> {
+    fn settled(loader: &mut SessionLoader) -> Result<(), LoadError> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
             if let Some(result) = loader.poll() {
@@ -1857,7 +1883,9 @@ mod tests {
         loader.start(PathBuf::from("no-such-folder/WINV26/20260827.csv"), true);
         assert!(loader.is_loading());
 
-        let error = settled(&mut loader).expect_err("a missing file never loads");
+        let error = settled(&mut loader)
+            .expect_err("a missing file never loads")
+            .to_string();
         assert!(error.contains("20260827.csv"), "the file is named: {error}");
         assert!(
             error.contains('\n'),
@@ -1877,10 +1905,7 @@ mod tests {
         assert!(loader.is_loading());
 
         drop(sender);
-        assert_eq!(
-            loader.poll(),
-            Some(Err("the loader stopped before finishing".to_owned()))
-        );
+        assert_eq!(loader.poll(), Some(Err(LoadError::LoaderStopped)));
         assert!(!loader.is_loading());
     }
 

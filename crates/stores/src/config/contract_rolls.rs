@@ -2,6 +2,7 @@
 //! venue's calendar, so no symbol or expiry rule lives in code.
 
 use super::FeedConfig;
+use crate::StoreError;
 
 impl FeedConfig {
     /// The contract this feed's config says follows `symbol`.
@@ -12,25 +13,25 @@ impl FeedConfig {
 
     /// Validates keys name an offered symbol. A target the feed does not offer is
     /// answered at the roll: the symbols sidecar can take one away at any time.
-    pub(super) fn validate_contract_rolls(&self) -> Result<(), String> {
+    pub(super) fn validate_contract_rolls(&self) -> Result<(), StoreError> {
         for (symbol, next) in &self.contract_rolls {
             if !self.symbols.contains(symbol) {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' rolls symbol '{symbol}', which it does not offer",
                     self.id
-                ));
+                )));
             }
             if next.trim().is_empty() {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' rolls symbol '{symbol}' to an empty contract",
                     self.id
-                ));
+                )));
             }
             if next == symbol {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' rolls symbol '{symbol}' to itself",
                     self.id
-                ));
+                )));
             }
         }
         Ok(())
@@ -39,9 +40,10 @@ impl FeedConfig {
 
 #[cfg(test)]
 mod tests {
+    use crate::StoreError;
     use crate::config::AppConfig;
 
-    fn config(rolls: &str) -> Result<AppConfig, String> {
+    fn config(rolls: &str) -> Result<AppConfig, StoreError> {
         let config: AppConfig = toml::from_str(&format!(
             r#"
 default_feed = "b3"
@@ -54,7 +56,7 @@ symbols = ["AAAZ26", "AAAG27"]
 {rolls}
 "#
         ))
-        .map_err(|error| error.to_string())?;
+        .map_err(StoreError::parse)?;
         config.validate()?;
         Ok(config)
     }
@@ -76,10 +78,10 @@ symbols = ["AAAZ26", "AAAG27"]
     #[test]
     fn a_typo_in_a_roll_is_refused_when_the_config_loads() {
         let empty = config(r#"contract_rolls = { "AAAZ26" = " " }"#).unwrap_err();
-        assert!(empty.contains("empty contract"), "{empty}");
+        assert!(empty.to_string().contains("empty contract"), "{empty}");
         let itself = config(r#"contract_rolls = { "AAAZ26" = "AAAZ26" }"#).unwrap_err();
-        assert!(itself.contains("to itself"), "{itself}");
+        assert!(itself.to_string().contains("to itself"), "{itself}");
         let unknown = config(r#"contract_rolls = { "AAAZ62" = "AAAG27" }"#).unwrap_err();
-        assert!(unknown.contains("does not offer"), "{unknown}");
+        assert!(unknown.to_string().contains("does not offer"), "{unknown}");
     }
 }

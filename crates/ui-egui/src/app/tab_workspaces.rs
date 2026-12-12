@@ -3,6 +3,7 @@
 //! `quantick_workspace::book_upkeep`'s; what a row does is
 //! `quantick_control_handlers::workspace_book`'s.
 use quantick_stores::workspaces::{TabRecipeSync, WorkspaceBook, WorkspaceRecipe};
+use quantick_ui_model::error::ModelError;
 use quantick_ui_model::tab_record::{self, saved_tab_of, shown_recipe};
 use quantick_workspace::book_upkeep::TabRecipeHost;
 use quantick_workspace::canvas_layout::lay_recipe_canvas;
@@ -139,7 +140,8 @@ fn apply_recipe_switches(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecip
     }
     tab_record::put_bar_rules(&saved, recipe, |address, spec| {
         let set = tab.set_pane_bar_spec(address, spec);
-        set.map(drop).map_err(|error| error.to_string())
+        set.map(drop)
+            .map_err(|error| ModelError::host(error.to_string()))
     });
     let registered = crate::pane::registered_layers();
     for (pane, side) in tab.panes_with_sides_mut() {

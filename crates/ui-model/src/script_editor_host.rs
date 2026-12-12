@@ -8,6 +8,7 @@
 //! here. The host owns the validation thread and the clock: it spawns
 //! [`validation`] off the frame and hands its receiver to [`completion`].
 //! What the editor reads off the focused pane is [`FocusedPane`]'s.
+use crate::error::ModelError;
 use crate::indicator_layout::{IndicatorPanes, PaneAt, PaneReads, saved_inputs};
 use crate::script_editor::{Effect, Intent};
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
@@ -48,7 +49,7 @@ pub trait EditorHost {
     /// # Errors
     ///
     /// Why no validation could start.
-    fn validate(&mut self, revision: u64, document: ScriptDocument) -> Result<(), String>;
+    fn validate(&mut self, revision: u64, document: ScriptDocument) -> Result<(), ModelError>;
 }
 
 /// Dispatch one editor action and settle it synchronously.
@@ -64,10 +65,12 @@ pub trait EditorHost {
 pub fn apply(
     host: &mut impl EditorHost,
     action: ScriptEditorAction,
-) -> Result<Option<ScriptDocument>, String> {
+) -> Result<Option<ScriptDocument>, ModelError> {
     for effect in host.update(Intent::Action(action)) {
         if let Effect::Dispatch { mut editor, action } = effect {
-            let result = editor.dispatch(host.library(), action);
+            let result = editor
+                .dispatch(host.library(), action)
+                .map_err(|error| ModelError::host(error.to_string()));
             for effect in host.update(Intent::ActionSettled { editor, result }) {
                 match effect {
                     Effect::ObserveSaved(document) => host.observe_saved(&document),
@@ -89,7 +92,10 @@ pub fn settle(host: &mut impl EditorHost, intent: Intent) {
     for effect in host.update(intent) {
         let next = match effect {
             Effect::Save { revision, document } => {
-                let result = host.library().save(&document);
+                let result = host
+                    .library()
+                    .save(&document)
+                    .map_err(|error| ModelError::host(error.to_string()));
                 Some(Intent::Saved {
                     revision,
                     document,
@@ -104,10 +110,14 @@ pub fn settle(host: &mut impl EditorHost, intent: Intent) {
                 host.publish(&document);
                 None
             }
-            Effect::Validate { revision, document } => host
-                .validate(revision, document)
-                .err()
-                .map(|error| Intent::Failed { revision, error }),
+            Effect::Validate { revision, document } => {
+                host.validate(revision, document)
+                    .err()
+                    .map(|error| Intent::Failed {
+                        revision,
+                        error: error.to_string(),
+                    })
+            }
             _ => unreachable!("validation effect route"),
         };
         if let Some(intent) = next {
@@ -134,7 +144,7 @@ pub fn validation(revision: u64, document: ScriptDocument) -> CompileResult {
         &document.title,
     ) {
         Ok(inputs) => (inputs, None),
-        Err(error) => (Vec::new(), Some(error)),
+        Err(error) => (Vec::new(), Some(error.to_string())),
     };
     (revision, document, error, inputs)
 }

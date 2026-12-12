@@ -2,6 +2,7 @@
 //! each press and frame does to it.
 
 use super::*;
+use crate::error::PaperError;
 
 #[test]
 fn arming_routes_the_active_chart_to_the_broker() {
@@ -698,13 +699,17 @@ fn a_broker_account_words_the_tickets_complaints_in_its_own_route() {
     desk.ticket.stop_offset_text = "abc".to_owned();
     assert_eq!(
         desk.place_resting(account, Side::Buy, limit, 90.0),
-        Err("DEMO: the stop offset must be a positive number of points - got `abc`".to_owned())
+        Err(PaperError::invalid(
+            "DEMO: the stop offset must be a positive number of points - got `abc`"
+        ))
     );
     desk.ticket.stop_offset_text.clear();
     desk.ticket.profit_offset_text = "x".to_owned();
     assert_eq!(
         desk.place_resting(account, Side::Buy, limit, 90.0),
-        Err("DEMO: the profit offset must be a positive number of points - got `x`".to_owned())
+        Err(PaperError::invalid(
+            "DEMO: the profit offset must be a positive number of points - got `x`"
+        ))
     );
     desk.ticket.profit_offset_text.clear();
 

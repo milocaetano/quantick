@@ -8,6 +8,7 @@
 //! through, so the default falls back to touch fills and the report says so;
 //! an explicit `--conservative-limits` without a tick is still refused.
 
+use crate::error::BacktestError;
 use quantick_trading::{Commission, CostsError, FillCosts};
 use rust_decimal::Decimal;
 
@@ -68,14 +69,13 @@ impl CostFlags {
     /// # Errors
     /// Two commissions, both limit rules, a negative commission, or slippage
     /// or `--conservative-limits` without `--tick-size`.
-    pub fn resolve(&self) -> Result<(FillCosts, LimitFills), String> {
+    pub fn resolve(&self) -> Result<(FillCosts, LimitFills), BacktestError> {
         let commission = match (self.commission_contract, self.commission_rate) {
             (Some(_), Some(_)) => {
-                return Err(
+                return Err(BacktestError::usage(
                     "--commission-contract and --commission-rate are two ways to charge one \
-                     commission; pass one"
-                        .to_owned(),
-                );
+                     commission; pass one",
+                ));
             }
             (Some(points), None) => Commission::PerContract(points),
             (None, Some(rate)) => Commission::PerNotional(rate),
@@ -83,10 +83,9 @@ impl CostFlags {
         };
         let fills = match (self.conservative_limits, self.touch_limits) {
             (true, true) => {
-                return Err(
-                    "--conservative-limits and --touch-limits are two limit-fill rules; pass one"
-                        .to_owned(),
-                );
+                return Err(BacktestError::usage(
+                    "--conservative-limits and --touch-limits are two limit-fill rules; pass one",
+                ));
             }
             (_, true) => LimitFills::Touch,
             (true, false) => LimitFills::Conservative,
@@ -100,10 +99,10 @@ impl CostFlags {
             fills == LimitFills::Conservative,
         )
         .map_err(|error| match error {
-            CostsError::MissingTick => {
-                "--slippage-ticks and --conservative-limits need --tick-size <price>".to_owned()
-            }
-            other => other.to_string(),
+            CostsError::MissingTick => BacktestError::usage(
+                "--slippage-ticks and --conservative-limits need --tick-size <price>",
+            ),
+            other => BacktestError::usage(other.to_string()),
         })?;
         Ok((costs, fills))
     }
@@ -216,7 +215,7 @@ mod tests {
         ];
         for (row, flags, expected) in rows {
             let error = flags.resolve().expect_err(row);
-            assert!(error.contains(expected), "{row}: {error}");
+            assert!(error.to_string().contains(expected), "{row}: {error}");
         }
     }
 }

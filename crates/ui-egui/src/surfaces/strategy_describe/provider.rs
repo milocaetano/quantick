@@ -1,4 +1,5 @@
 //! The credential and HTTP client live on one worker with bounded mailboxes.
+use quantick_ui_model::error::ModelError;
 use quantick_ui_model::strategy_describe::{
     Context, Reply, Request,
     conversation::{Completion, Provider},
@@ -61,7 +62,7 @@ impl Worker {
                     }
                     let exchange = async {
                         transport.request(&request)?;
-                        let body = protocol::body(&model, &request)?;
+                        let body = protocol::body(&model, &request).map_err(|error| error.to_string())?;
                         let mut response = client
                             .post(endpoint.clone())
                             .header(reqwest::header::AUTHORIZATION, authorization.clone())
@@ -93,7 +94,7 @@ impl Worker {
                             }
                             bytes.extend_from_slice(&chunk);
                         }
-                        let reply = protocol::parse(&bytes)?;
+                        let reply = protocol::parse(&bytes).map_err(|error| error.to_string())?;
                         match &reply {
                             Reply::Question(text) => transport.validate(text),
                             Reply::Candidate { source, summary } => transport
@@ -107,7 +108,7 @@ impl Worker {
                         tokio::select! {
                             biased;
                             _ = revision.changed() => None,
-                            result = exchange => Some(result),
+                            result = exchange => Some(result.map_err(ModelError::host)),
                         }
                     });
                     if let Some(result) = result
@@ -147,16 +148,16 @@ impl Provider for Worker {
             .credential
             .chart(context)
     }
-    fn submit(&mut self, request: Request) -> Result<(), String> {
+    fn submit(&mut self, request: Request) -> Result<(), ModelError> {
         let mailbox = self
             .mailbox
             .as_ref()
-            .ok_or("Strategy description is unavailable")?;
+            .ok_or_else(|| ModelError::host("Strategy description is unavailable"))?;
         mailbox.current.send_replace(Some(request.revision));
         mailbox
             .send
             .try_send(request)
-            .map_err(|_| "Strategy provider is busy or disconnected".into())
+            .map_err(|_| ModelError::host("Strategy provider is busy or disconnected"))
     }
     fn invalidate(&self) {
         if let Some(mailbox) = &self.mailbox {

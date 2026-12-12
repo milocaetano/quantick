@@ -59,7 +59,7 @@ use quantick_control_local::discovery::publish_descriptor_in;
 use super::{
     ACCEPT_POLL_MS, ConnectedClient, ConnectionStatus, DrainObservation, GATEWAY_COMMAND_CAPACITY,
     GATEWAY_CRITICAL_STATUS_SLOTS_PER_CONNECTION, GATEWAY_STATUS_CAPACITY, GatewayCommand,
-    GatewayOptions, GatewayPublicInfo, GatewayRuntime, GatewayStart, LifecycleEvent,
+    GatewayError, GatewayOptions, GatewayPublicInfo, GatewayRuntime, GatewayStart, LifecycleEvent,
     ProcessIdentity, RemoteActor, ServedContract, SocketEvent, TrackedSocket, UiRequest,
     WAITER_POLL_MS, wall_clock_ms,
 };
@@ -122,10 +122,10 @@ pub(crate) fn gateway_main(
     wake: impl Fn() + Send + Sync + 'static,
 ) {
     let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
-    if let Err(message) = gateway_run(start.clone(), contract, &lifecycle, wake) {
+    if let Err(error) = gateway_run(start.clone(), contract, &lifecycle, wake) {
         let _ = lifecycle.send(LifecycleEvent::Failed {
             generation: start.grant_generation,
-            message,
+            message: error.to_string(),
         });
     }
 }
@@ -135,19 +135,30 @@ fn gateway_run(
     contract: Arc<dyn ServedContract>,
     lifecycle: &Sender<LifecycleEvent>,
     wake: Arc<dyn Fn() + Send + Sync>,
-) -> Result<(), String> {
-    start.options.limits.validate().map_err(str::to_owned)?;
+) -> Result<(), GatewayError> {
+    start
+        .options
+        .limits
+        .validate()
+        .map_err(GatewayError::invalid)?;
     let token = BearerToken::from_bytes(random_bytes::<CONTROL_TOKEN_BYTES>()?);
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .map_err(|error| format!("Could not bind the private loopback gateway: {error}"))?;
-    listener
-        .set_nonblocking(true)
-        .map_err(|error| format!("Could not configure the loopback gateway: {error}"))?;
-    let address = listener
-        .local_addr()
-        .map_err(|error| format!("Could not read the loopback gateway address: {error}"))?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| {
+        GatewayError::unavailable(format!(
+            "Could not bind the private loopback gateway: {error}"
+        ))
+    })?;
+    listener.set_nonblocking(true).map_err(|error| {
+        GatewayError::unavailable(format!("Could not configure the loopback gateway: {error}"))
+    })?;
+    let address = listener.local_addr().map_err(|error| {
+        GatewayError::unavailable(format!(
+            "Could not read the loopback gateway address: {error}"
+        ))
+    })?;
     if address.ip() != Ipv4Addr::LOCALHOST || address.port() == 0 {
-        return Err("Gateway did not bind literal IPv4 loopback; access remains off.".to_owned());
+        return Err(GatewayError::unavailable(
+            "Gateway did not bind literal IPv4 loopback; access remains off.",
+        ));
     }
     let published_at_unix_ms = wall_clock_ms();
     let descriptor = InstanceDescriptor {
@@ -177,7 +188,9 @@ fn gateway_run(
     #[cfg(not(feature = "test-support"))]
     let published = publish_descriptor(&descriptor);
     let published = published.map_err(|error| {
-        format!("Could not publish private gateway discovery; access remains off: {error}")
+        GatewayError::unavailable(format!(
+            "Could not publish private gateway discovery; access remains off: {error}"
+        ))
     })?;
 
     let (request_tx, request_rx) = bounded(start.options.limits.request_queue_capacity);
@@ -230,9 +243,9 @@ fn gateway_run(
             // and port. Leaving it there would advertise a token for a port
             // the operating system is about to hand to somebody else.
             let _ = published.remove();
-            return Err(
-                "Could not start the gateway's waiter manager; access remains off.".to_owned(),
-            );
+            return Err(GatewayError::unavailable(
+                "Could not start the gateway's waiter manager; access remains off.",
+            ));
         }
     }
     let authority = Arc::new(ConnectionAuthority {
@@ -1342,9 +1355,9 @@ fn send_handshake_rejection(stream: &mut TcpStream, codec: &BoundedCodec, error:
     let _ = stream.shutdown(Shutdown::Both);
 }
 
-pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N], String> {
+pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N], GatewayError> {
     let mut bytes = [0u8; N];
-    getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
+    getrandom::fill(&mut bytes).map_err(|error| GatewayError::Entropy(error.to_string()))?;
     Ok(bytes)
 }
 

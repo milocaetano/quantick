@@ -32,6 +32,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::GuardError;
 use crate::impl_spread::lex;
 use crate::ratchet::{Policy, Unmeasured, complete_total};
 use crate::size;
@@ -252,8 +253,9 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 }
 
 /// Lower each ceiling to its file's count, and the budget with them.
-pub fn tighten(root: &Path) -> Result<Vec<String>, String> {
-    let counts = counts(root).map_err(|unmeasured| format!("panic-hygiene: {unmeasured}"))?;
+pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
+    let counts =
+        counts(root).map_err(|unmeasured| GuardError::unmeasured("panic-hygiene", unmeasured))?;
     POLICY.tighten(root, &counts, 0)
 }
 

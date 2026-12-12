@@ -61,13 +61,18 @@ fn a_missing_drawing_and_another_shape_are_refused_in_words() {
     let (drawings, id) = placed(RECTANGLE_TOOL_ID);
     let gone = DrawingId(id.0 + 1);
     assert_eq!(
-        check_arm(&drawings, gone, 1).err().as_deref(),
-        Some("the drawing is gone")
+        check_arm(&drawings, gone, 1)
+            .err()
+            .map(|error| error.to_string()),
+        Some("the drawing is gone".to_owned())
     );
+    assert_eq!(check_arm(&drawings, gone, 1), Err(ArmError::Gone));
     let (lines, line) = placed("trend-line");
     assert_eq!(
-        check_arm(&lines, line, 1).err().as_deref(),
-        Some("only price-band rectangles carry strategies")
+        check_arm(&lines, line, 1)
+            .err()
+            .map(|error| error.to_string()),
+        Some("only price-band rectangles carry strategies".to_owned())
     );
 }
 
@@ -75,11 +80,18 @@ fn a_missing_drawing_and_another_shape_are_refused_in_words() {
 fn a_hidden_or_ended_region_is_refused_with_the_fix() {
     let (mut drawings, id) = placed(RECTANGLE_TOOL_ID);
     let ended = check_arm(&drawings, id, 5).expect_err("the span ends at bar 1.5");
-    assert!(ended.starts_with("the region ends before the next bar"));
+    assert_eq!(ended, ArmError::NeverFires);
+    assert!(
+        ended
+            .to_string()
+            .starts_with("the region ends before the next bar")
+    );
     drawings.set_hidden_at(0, true);
     assert_eq!(
-        check_arm(&drawings, id, 1).err().as_deref(),
-        Some("unhide the drawing first \u{2014} an armed region stays visible")
+        check_arm(&drawings, id, 1)
+            .err()
+            .map(|error| error.to_string()),
+        Some("unhide the drawing first \u{2014} an armed region stays visible".to_owned())
     );
 }
 

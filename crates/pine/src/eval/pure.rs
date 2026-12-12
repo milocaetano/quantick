@@ -51,11 +51,11 @@ impl<'a> Eval<'a> {
             }
             Builtin::Calendar(field) => {
                 crate::calendar::validate_arguments(args)
-                    .map_err(|message| self.err(id, ErrorCode::PineType, message))?;
+                    .map_err(|error| self.err(id, ErrorCode::PineType, error.to_string()))?;
                 let timestamp = self.eval(args[0].value)?;
                 let zone = args.get(1).map(|arg| self.eval(arg.value)).transpose()?;
                 return crate::calendar::call(field, timestamp, zone, self.timezone)
-                    .map_err(|message| self.err(id, ErrorCode::PineType, message));
+                    .map_err(|error| self.err(id, ErrorCode::PineType, error.to_string()));
             }
             Builtin::NaCall => {
                 let v = match args.first() {

@@ -77,9 +77,9 @@ fn merge_local_keys(
     section: &toml::Value,
     current: CurrentText,
     keys: &[&str],
-) -> Result<String, String> {
+) -> Result<String, toml::ser::Error> {
     if keys.is_empty() {
-        return toml::to_string_pretty(section).map_err(|error| error.to_string());
+        return toml::to_string_pretty(section);
     }
     let mut merged = section.clone();
     if let (Some(table), CurrentText::Available(text)) = (merged.as_table_mut(), current)
@@ -92,5 +92,5 @@ fn merge_local_keys(
             }
         }
     }
-    toml::to_string_pretty(&merged).map_err(|error| error.to_string())
+    toml::to_string_pretty(&merged)
 }

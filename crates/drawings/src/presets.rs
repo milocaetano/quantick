@@ -128,17 +128,38 @@ struct StoreFile {
 
 /// Parse a drawing-presets file, reporting why it is not one: the gate a
 /// bundle section goes through.
-pub fn validate(text: &str) -> Result<(), String> {
-    let file: StoreFile = toml::from_str(text).map_err(|error| error.to_string())?;
+pub fn validate(text: &str) -> Result<(), PresetFileError> {
+    let file: StoreFile =
+        toml::from_str(text).map_err(|error| PresetFileError::Unparsable(error.to_string()))?;
     if file.version == STORE_FORMAT_VERSION {
         Ok(())
     } else {
-        Err(format!(
-            "drawing-presets format version {} (this build reads {STORE_FORMAT_VERSION})",
-            file.version
-        ))
+        Err(PresetFileError::Version(file.version))
     }
 }
+
+/// Why a text is not a drawing-presets file this build reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PresetFileError {
+    /// The text does not parse; carries the parser's reason.
+    Unparsable(String),
+    /// The file's format version is not the one this build reads.
+    Version(u32),
+}
+
+impl std::fmt::Display for PresetFileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unparsable(reason) => f.write_str(reason),
+            Self::Version(found) => write!(
+                f,
+                "drawing-presets format version {found} (this build reads {STORE_FORMAT_VERSION})"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PresetFileError {}
 
 /// The app-side [`PresetHost`]: an in-memory copy of the preset file that
 /// writes itself back after every mutation (never on the frame path).

@@ -32,6 +32,7 @@ use rust_decimal::Decimal;
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
+use crate::PluginError;
 use crate::supervisor::{
     PluginHello, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
 };
@@ -244,7 +245,7 @@ impl PluginSessionHub {
     pub async fn spawn_process(
         manifest: &PluginManifest,
         install_dir: &Path,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, PluginError> {
         let (hello, transport, process) =
             SupervisedProcess::spawn_and_connect(manifest, install_dir).await?;
         Ok(Self::from_transport(hello, transport, Some(process)))
@@ -315,7 +316,7 @@ impl PluginSessionHub {
         &self,
         symbol: impl Into<String>,
         backfill_count: Option<usize>,
-    ) -> Result<PluginSubscription, String> {
+    ) -> Result<PluginSubscription, PluginError> {
         let sub_id = NEXT_SUBSCRIBER_ID.fetch_add(1, Ordering::Relaxed);
         let (events_tx, events) = mpsc::channel(2048);
         let (book_tx, book_events) = mpsc::channel(256);
@@ -334,12 +335,12 @@ impl PluginSessionHub {
                 caps_tx,
             })
             .map_err(|err| match err {
-                mpsc::error::TrySendError::Full(_) => {
-                    format!("plugin session '{}' control queue is full", self.plugin_id)
-                }
-                mpsc::error::TrySendError::Closed(_) => {
-                    format!("plugin session '{}' is closed", self.plugin_id)
-                }
+                mpsc::error::TrySendError::Full(_) => PluginError::ControlQueueFull {
+                    plugin_id: self.plugin_id.clone(),
+                },
+                mpsc::error::TrySendError::Closed(_) => PluginError::SessionClosed {
+                    plugin_id: self.plugin_id.clone(),
+                },
             })?;
 
         let control_tx = self.control_tx.clone();
@@ -395,7 +396,7 @@ impl HubActor {
                         }
                         Err(err) => {
                             warn!(plugin_id = %self.plugin_id, error = %err, "plugin transport error");
-                            self.handle_disconnect(&err);
+                            self.handle_disconnect(&err.to_string());
                             break;
                         }
                     }

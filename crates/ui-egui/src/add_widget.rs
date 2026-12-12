@@ -9,7 +9,7 @@ use egui_phosphor::regular as icons;
 use quantick_appearance::chrome_widgets;
 use quantick_appearance::scene::{Ink, Stroke as SceneStroke};
 use quantick_control_handlers::canvas::add_act;
-use quantick_workspace::canvas::{AddRow, WidgetSpec};
+use quantick_workspace::canvas::{AddMenuRefusal, AddRow, WidgetSpec};
 
 use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
@@ -97,7 +97,7 @@ pub(crate) fn hang(
 fn row(
     ui: &mut egui::Ui,
     widget: &'static WidgetSpec,
-    why: Option<&String>,
+    why: Option<&AddMenuRefusal>,
     menu: &mut AddMenu,
 ) -> bool {
     let ready = why.is_none();
@@ -112,7 +112,7 @@ fn row(
     );
     let response = why
         .into_iter()
-        .fold(response, |row, why| row.on_hover_text(why));
+        .fold(response, |row, why| row.on_hover_text(why.to_string()));
     let prims = chrome_widgets::add_row(
         boxed(rect),
         icon(widget),

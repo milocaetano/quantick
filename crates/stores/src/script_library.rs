@@ -5,6 +5,7 @@
 //! nothing here reads the environment. The scan runs once at startup; the
 //! window reloads a loaded file-backed script when its mtime changes.
 
+use crate::StoreError;
 use std::path::{Path, PathBuf};
 
 mod catalog;
@@ -40,9 +41,9 @@ pub struct ScriptDocument {
 /// Calls may perform file I/O and belong to explicit library actions, never paint.
 pub trait ScriptLibraryPort {
     fn list(&self) -> &[ScriptEntry];
-    fn read(&self, id: &str) -> Result<ScriptDocument, String>;
-    fn copy(&mut self, id: &str, new_id: &str) -> Result<ScriptDocument, String>;
-    fn save(&mut self, document: &ScriptDocument) -> Result<(), String>;
+    fn read(&self, id: &str) -> Result<ScriptDocument, StoreError>;
+    fn copy(&mut self, id: &str, new_id: &str) -> Result<ScriptDocument, StoreError>;
+    fn save(&mut self, document: &ScriptDocument) -> Result<(), StoreError>;
 }
 
 /// Value requests from either the editor surface or an admitted control call.
@@ -196,7 +197,7 @@ impl ScriptLibrary {
     }
 
     /// A script's text; a failed file read is the slot's error.
-    pub fn read(&self, index: usize) -> Option<Result<String, String>> {
+    pub fn read(&self, index: usize) -> Option<Result<String, StoreError>> {
         let entry = self.entries.get(index)?;
         Some(match &entry.origin {
             ScriptOrigin::Embedded(source) => Ok((*source).to_owned()),
@@ -214,7 +215,7 @@ impl ScriptLibrary {
     ///
     /// A name that is not `letters-digits_.pine`, one already taken, or a
     /// write that failed.
-    pub fn save_as(&mut self, name: &str, source: &str) -> Result<ScriptDocument, String> {
+    pub fn save_as(&mut self, name: &str, source: &str) -> Result<ScriptDocument, StoreError> {
         self.create_document(name, source)
     }
 
@@ -230,7 +231,10 @@ impl ScriptLibrary {
     pub fn load_at(&self, index: usize) -> Option<LoadedScript> {
         Some(match self.read(index)? {
             Ok(text) => LoadedScript::Read { index, text },
-            Err(message) => LoadedScript::Unreadable { index, message },
+            Err(message) => LoadedScript::Unreadable {
+                index,
+                message: message.to_string(),
+            },
         })
     }
 }
@@ -268,26 +272,26 @@ impl ScriptLibraryPort for ScriptLibrary {
         self.entries()
     }
 
-    fn read(&self, id: &str) -> Result<ScriptDocument, String> {
+    fn read(&self, id: &str) -> Result<ScriptDocument, StoreError> {
         let index = self
             .index_of(id)
-            .ok_or_else(|| format!("unknown script: {id}"))?;
+            .ok_or_else(|| StoreError::not_found(format!("unknown script: {id}")))?;
         let entry = &self.entries[index];
         Ok(ScriptDocument {
             id: entry.name.clone(),
             title: script_title(&entry.name).to_owned(),
             source: self
                 .read(index)
-                .ok_or_else(|| format!("unknown script: {id}"))??,
+                .ok_or_else(|| StoreError::not_found(format!("unknown script: {id}")))??,
             read_only: matches!(entry.origin, ScriptOrigin::Embedded(_)),
         })
     }
 
-    fn copy(&mut self, id: &str, new_id: &str) -> Result<ScriptDocument, String> {
+    fn copy(&mut self, id: &str, new_id: &str) -> Result<ScriptDocument, StoreError> {
         self.copy_document(id, new_id)
     }
 
-    fn save(&mut self, document: &ScriptDocument) -> Result<(), String> {
+    fn save(&mut self, document: &ScriptDocument) -> Result<(), StoreError> {
         self.save_document(document)
     }
 }

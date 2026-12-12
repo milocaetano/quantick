@@ -1,0 +1,4 @@
+# The window's adapters for ui-model's typed errors gain an import line each
+# and the conversions at the host boundary; nothing else in crates/ui-egui grew.
+crates/ui-egui +14
+!budget +14

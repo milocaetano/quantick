@@ -26,7 +26,7 @@ fn declare(
     account: &mut PaperAccount,
     symbol: Option<&str>,
     money: MoneyText<'_>,
-) -> Result<(), String> {
+) -> Result<(), PaperError> {
     let [point_value, size_step, currency] = money;
     let edit = account.money_edit(symbol, point_value, size_step, currency)?;
     account.apply_money_edit(edit, crate::route::Actor::Trader)
@@ -41,7 +41,7 @@ fn text(basis: &str) -> RiskEditText<'_> {
 
 #[test]
 fn a_risk_edit_refuses_what_the_ticket_refuses() {
-    let refused = |text: RiskEditText<'_>| RiskEdit::parse(text).expect_err("refused");
+    let refused = |text: RiskEditText<'_>| RiskEdit::parse(text).expect_err("refused").to_string();
     assert_eq!(
         refused(text("sometimes")),
         "basis must be `off`, `amount` or `percent`"
@@ -140,7 +140,9 @@ fn a_declaration_lands_keeps_the_size_limits_and_clears_when_half_given() {
             Some("WINZ25"),
             [Some("0"), Some("1"), Some("BRL")]
         ),
-        Err("point_value and size_step must both be above zero".to_owned())
+        Err(PaperError::invalid(
+            "point_value and size_step must both be above zero"
+        ))
     );
     assert_eq!(
         account.instrument_money(),
@@ -157,7 +159,9 @@ fn a_declaration_needs_a_symbol() {
     let mut account = account("");
     assert_eq!(
         declare(&mut account, Some(" "), [None, None, None]),
-        Err("no chart symbol to declare money for - name one".to_owned())
+        Err(PaperError::invalid(
+            "no chart symbol to declare money for - name one"
+        ))
     );
 }
 
@@ -332,7 +336,7 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
             let answer = account.apply_risk_edit(edit, actor);
             assert_eq!(
                 answer,
-                refused.map_or(Ok(()), |sentence| Err(sentence.to_owned())),
+                refused.map_or(Ok(()), |sentence| Err(PaperError::refused(sentence))),
                 "{name} {actor:?}"
             );
             let after = (account.risk_settings().clone(), account.capital().clone());
@@ -357,10 +361,9 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
     .expect("valid edit");
     assert_eq!(
         account.apply_risk_edit(lower, Actor::Agent),
-        Err(
+        Err(PaperError::refused(
             "an agent may not move the risk per trade to another currency - only the trader can"
-                .to_owned()
-        )
+        ))
     );
 }
 /// `WINZ25` on `feed`, under a catalog pricing the WIN series at 0.2 BRL
@@ -509,7 +512,7 @@ fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measure
             let refused = refusal.filter(|_| actor == Actor::Agent);
             assert_eq!(
                 account.apply_money_edit(edit, actor),
-                refused.map_or(Ok(()), |sentence| Err(sentence.to_owned())),
+                refused.map_or(Ok(()), |sentence| Err(PaperError::refused(sentence))),
                 "{name} {actor:?}"
             );
             if refused.is_some() {
@@ -535,7 +538,9 @@ fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measure
     let clear = (capped_account.money_edit(None, None, None, None)).expect("a valid clear");
     assert_eq!(
         capped_account.apply_money_edit(clear, Actor::Agent),
-        Err("an agent may not relax WINZ25's size limits - only the trader can".to_owned())
+        Err(PaperError::refused(
+            "an agent may not relax WINZ25's size limits - only the trader can"
+        ))
     );
     // A first declaration gives the risk something to measure: it tightens.
     let mut account = account("WINZ25");

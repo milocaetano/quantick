@@ -14,7 +14,7 @@ use quantick_feed as feed;
 /// the exit code says so.
 // Intentional CLI entrypoint exit on --dump-* render/write failure.
 #[allow(clippy::exit)]
-fn emit(rendered: Result<String, String>) {
+fn emit(rendered: Result<String, impl std::fmt::Display>) {
     use std::io::Write as _;
 
     let markdown = match rendered {
@@ -48,16 +48,17 @@ fn emit(rendered: Result<String, String>) {
 /// Returns whether the argument named a dump, so `main` can exit before
 /// touching a config file or a display.
 fn run_dump_subcommand(argument: &str) -> bool {
-    let rendered = match argument {
-        "--dump-capability-inventory" => crate::control::inventory::capability_inventory_markdown(),
-        "--dump-retry-matrix" => crate::control::retry_matrix::retry_matrix_markdown(),
-        "--dump-hook-registry" => crate::hooks::hook_registry_markdown(),
-        "--dump-ui-behaviour-matrix" => {
-            Ok(quantick_control_handlers::wire::ui_behaviours::ui_behaviour_matrix_markdown())
+    match argument {
+        "--dump-capability-inventory" => {
+            emit(crate::control::inventory::capability_inventory_markdown());
         }
+        "--dump-retry-matrix" => emit(crate::control::retry_matrix::retry_matrix_markdown()),
+        "--dump-hook-registry" => emit(crate::hooks::hook_registry_markdown()),
+        "--dump-ui-behaviour-matrix" => emit(Ok::<_, std::convert::Infallible>(
+            quantick_control_handlers::wire::ui_behaviours::ui_behaviour_matrix_markdown(),
+        )),
         _ => return false,
-    };
-    emit(rendered);
+    }
     true
 }
 

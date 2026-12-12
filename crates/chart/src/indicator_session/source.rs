@@ -1,6 +1,29 @@
 use crate::indicator_session::{InputsRebound, SessionEffects};
 use quantick_indicators::{Indicator, InputValue, native::native};
 
+/// Why an indicator could not be built behind a slot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BuildError {
+    /// The catalog id names no native this build ships.
+    UnknownNative(String),
+    /// The script does not compile: the full human rendering, every problem
+    /// with its file:line:col and stable code.
+    Script(String),
+}
+
+impl std::fmt::Display for BuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownNative(id) => {
+                write!(f, "`{id}` is not a native indicator this build ships")
+            }
+            Self::Script(rendered) => f.write_str(rendered),
+        }
+    }
+}
+
+impl std::error::Error for BuildError {}
+
 /// What to instantiate behind a slot.
 #[derive(Debug, Clone)]
 pub enum IndicatorSource {
@@ -37,7 +60,7 @@ impl IndicatorSource {
     pub(crate) fn build(
         &self,
         effects: &mut impl SessionEffects,
-    ) -> Result<Box<dyn Indicator>, String> {
+    ) -> Result<Box<dyn Indicator>, BuildError> {
         self.build_with(None, effects)
     }
 
@@ -48,15 +71,14 @@ impl IndicatorSource {
         &self,
         values: Option<&[InputValue]>,
         effects: &mut impl SessionEffects,
-    ) -> Result<Box<dyn Indicator>, String> {
+    ) -> Result<Box<dyn Indicator>, BuildError> {
         match self {
             IndicatorSource::Native { id, values: saved } => {
                 // An id this build does not ship is an error slot saying so,
                 // never a substitute indicator: silently building a different
                 // native than the workspace named is how a trader ends up
                 // reading an EMA and believing it is something else.
-                let entry = native(id)
-                    .ok_or_else(|| format!("`{id}` is not a native indicator this build ships"))?;
+                let entry = native(id).ok_or_else(|| BuildError::UnknownNative(id.clone()))?;
                 // The panel is generated from `InputSpec` and binding the
                 // values back is generated too, via the trait, so a new
                 // native's settings cannot be silently ignored for want of a
@@ -121,7 +143,9 @@ impl IndicatorSource {
                     }
                     _ => quantick_pine::ScriptIndicator::new(compiled, text.clone()),
                 })),
-                Err(errors) => Err(quantick_pine::render_errors(&errors, name, text)),
+                Err(errors) => Err(BuildError::Script(quantick_pine::render_errors(
+                    &errors, name, text,
+                ))),
             },
         }
     }

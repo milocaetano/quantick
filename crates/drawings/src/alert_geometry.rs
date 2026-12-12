@@ -73,39 +73,66 @@ pub fn check_arm(
     drawings: &Drawings<DrawingTool>,
     id: DrawingId,
     closed_slots: usize,
-) -> Result<(), String> {
+) -> Result<(), ArmError> {
     let Some(index) = drawings.index_of(id) else {
-        return Err("the drawing is gone".to_owned());
+        return Err(ArmError::Gone);
     };
     let target = &drawings.items()[index];
     if target.tool.id() != RECTANGLE_TOOL_ID
         || target.band != DrawingBand::Price
         || target.points.len() != 2
     {
-        return Err("only price-band rectangles carry strategies".to_owned());
+        return Err(ArmError::NotPriceRectangle);
     }
     if target.foreign_market || target.off_series {
-        return Err(
-            "this drawing belongs to another market or lost its series — redraw the \
-             region here first"
-                .to_owned(),
-        );
+        return Err(ArmError::ForeignMarket);
     }
     if target.hidden || drawings.all_hidden() {
-        return Err("unhide the drawing first — an armed region stays visible".to_owned());
+        return Err(ArmError::Hidden);
     }
     // A span that cannot cover a future bar can never fire; the predicate is
     // shared with re-arm and the badge.
     if !region_can_fire(target, closed_slots) {
-        return Err(
-            "the region ends before the next bar, so nothing can ever fire — \
-             stretch it past the right edge, or turn on \"extend right\" in its \
-             Region settings"
-                .to_owned(),
-        );
+        return Err(ArmError::NeverFires);
     }
     Ok(())
 }
+
+/// Why a drawing cannot carry a strategy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArmError {
+    /// The drawing no longer exists.
+    Gone,
+    /// The drawing is not a two-point rectangle on the price band.
+    NotPriceRectangle,
+    /// The drawing belongs to another market or lost its series.
+    ForeignMarket,
+    /// The drawing, or every drawing, is hidden.
+    Hidden,
+    /// The region ends before the next bar.
+    NeverFires,
+}
+
+impl std::fmt::Display for ArmError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Gone => "the drawing is gone",
+            Self::NotPriceRectangle => "only price-band rectangles carry strategies",
+            Self::ForeignMarket => {
+                "this drawing belongs to another market or lost its series — redraw the \
+                 region here first"
+            }
+            Self::Hidden => "unhide the drawing first — an armed region stays visible",
+            Self::NeverFires => {
+                "the region ends before the next bar, so nothing can ever fire — \
+                 stretch it past the right edge, or turn on \"extend right\" in its \
+                 Region settings"
+            }
+        })
+    }
+}
+
+impl std::error::Error for ArmError {}
 
 #[cfg(test)]
 #[path = "alert_geometry_tests.rs"]

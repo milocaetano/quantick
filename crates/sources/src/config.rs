@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+use crate::error::SourceError;
+
 mod broker;
 
 pub use broker::{BrokerSettings, MAX_DEVIATION_POINTS, MetaTraderBrokerSettings};
@@ -600,53 +602,55 @@ impl MetaTraderSettings {
     /// # Errors
     ///
     /// The message names the offending key and why it could never work.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), SourceError> {
         let Some((_, default_port)) = split_host_port(&self.listen_addr) else {
-            return Err(format!(
+            return Err(SourceError::invalid(format!(
                 "metatrader listen_addr '{}' is not a host:port address",
                 self.listen_addr
-            ));
+            )));
         };
         // Same reasoning as a mapped port of 0: an ephemeral bind is an address
         // nobody can be configured against, and every unmapped symbol lands here.
         if default_port == 0 {
-            return Err(format!(
+            return Err(SourceError::invalid(format!(
                 "metatrader listen_addr '{}' asks for port 0; that binds whatever the OS \
                  hands out, and an EA has no way to dial it",
                 self.listen_addr
-            ));
+            )));
         }
         let mut taken: BTreeMap<u16, &str> = BTreeMap::new();
         for (symbol, &port) in &self.ports {
             if symbol.trim().is_empty() {
-                return Err("[metatrader.ports] has an entry with an empty symbol".to_string());
+                return Err(SourceError::invalid(
+                    "[metatrader.ports] has an entry with an empty symbol",
+                ));
             }
             // A padded key silently maps nothing: lookups come from a feed's
             // symbol list, which carries no such padding.
             if symbol != symbol.trim() {
-                return Err(format!(
+                return Err(SourceError::invalid(format!(
                     "[metatrader.ports] key '{symbol}' has leading or trailing whitespace; \
                      it would never match the symbol a feed offers"
-                ));
+                )));
             }
             if port == 0 {
-                return Err(format!(
+                return Err(SourceError::invalid(format!(
                     "[metatrader.ports] gives '{symbol}' port 0; that binds whatever the OS \
                      hands out, and an EA has no way to dial it"
-                ));
+                )));
             }
             if port == default_port {
-                return Err(format!(
+                return Err(SourceError::invalid(format!(
                     "[metatrader.ports] gives '{symbol}' port {port}, which is already the \
                      listen_addr default '{}' every unmapped symbol uses",
                     self.listen_addr
-                ));
+                )));
             }
             if let Some(other) = taken.insert(port, symbol) {
-                return Err(format!(
+                return Err(SourceError::invalid(format!(
                     "[metatrader.ports] gives port {port} to both '{other}' and '{symbol}'; \
                      one port carries one symbol"
-                ));
+                )));
             }
         }
         Ok(())

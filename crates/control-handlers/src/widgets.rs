@@ -10,9 +10,11 @@
 
 use crate::call::{answer, parse};
 use crate::lend::lent_host;
+use crate::owner_fault::OwnerFault;
 use quantick_control_host::authority::{WIDGET_MODULE_ID, spec_descriptor};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::fmt;
 
 use crate::wire::widget::{
     MAX_READ_TEXTS, WIDGET_CHANGED_EVENT_KIND, WIDGET_CLOSE, WIDGET_OPEN, WIDGET_READ, WidgetChip,
@@ -333,7 +335,38 @@ lent_host! {
 pub trait WidgetOwner {
     /// Open or close the pane `id` names when `open` says so, then what it
     /// paints for the active tab; or why not.
-    fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, String>;
+    fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, WidgetError>;
+}
+
+/// Why a widget pane call refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WidgetError {
+    /// The window lends no widget panes.
+    Unavailable,
+    /// No pane has the id; `known` lists the ids there are.
+    Unknown { id: String, known: Vec<String> },
+    /// The pane's owner refused, in its own words.
+    Owner(OwnerFault),
+}
+
+impl fmt::Display for WidgetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable => f.write_str(UNAVAILABLE),
+            Self::Unknown { id, known } => {
+                write!(f, "unknown widget '{id}'; known: {}", known.join(", "))
+            }
+            Self::Owner(fault) => fault.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for WidgetError {}
+
+impl From<OwnerFault> for WidgetError {
+    fn from(fault: OwnerFault) -> Self {
+        Self::Owner(fault)
+    }
 }
 
 /// [`WidgetOwner::widget`] on the panes the window lends.
@@ -344,19 +377,24 @@ pub fn widget<H: WidgetHost + ?Sized>(
     app: &mut H,
     id: &str,
     open: Option<bool>,
-) -> Result<WidgetRead, String> {
-    app.widgets().ok_or(UNAVAILABLE)?.widget(id, open)
+) -> Result<WidgetRead, WidgetError> {
+    app.widgets()
+        .ok_or(WidgetError::Unavailable)?
+        .widget(id, open)
 }
 
 /// `spec` in `registry` by id, or the ids there are.
 ///
 /// # Errors
 /// The unknown id and the known ones.
-pub fn find<'a>(registry: &'a [WidgetSpec], id: &str) -> Result<&'a WidgetSpec, String> {
-    registry.iter().find(|spec| spec.id == id).ok_or_else(|| {
-        let known: Vec<&str> = registry.iter().map(|spec| spec.id).collect();
-        format!("unknown widget '{id}'; known: {}", known.join(", "))
-    })
+pub fn find<'a>(registry: &'a [WidgetSpec], id: &str) -> Result<&'a WidgetSpec, WidgetError> {
+    registry
+        .iter()
+        .find(|spec| spec.id == id)
+        .ok_or_else(|| WidgetError::Unknown {
+            id: id.to_owned(),
+            known: registry.iter().map(|spec| spec.id.to_owned()).collect(),
+        })
 }
 
 /// Dock the three capabilities; open and close stay out of a replay's trace.
@@ -406,7 +444,7 @@ fn toggle<H: WidgetHost + ?Sized, A: NotifyAccess>(
 ) -> Result<Value, ControlError> {
     let input: WidgetInput = parse(input)?;
     let state = widget(app, &input.id, Some(open))
-        .map_err(ControlError::invalid_request)?
+        .map_err(crate::invalid)?
         .state;
     let payload = json!({"id": state.id, "open": state.open});
     access.record_event(NewEvent::by(
@@ -425,7 +463,7 @@ fn read_action<H: WidgetHost + ?Sized, A>(
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: WidgetInput = parse(input)?;
-    let read = widget(app, &input.id, None).map_err(ControlError::invalid_request)?;
+    let read = widget(app, &input.id, None).map_err(crate::invalid)?;
     answer(&read)
 }
 

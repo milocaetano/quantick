@@ -32,6 +32,7 @@ pub mod config;
 pub mod desk_commit;
 #[cfg(test)]
 mod desk_commit_tests;
+mod error;
 pub mod footprint_config;
 pub mod footprint_presentation;
 pub mod footprint_presets;
@@ -63,6 +64,7 @@ pub mod workspace_files;
 mod workspace_files_tests;
 pub mod workspaces;
 
+pub use error::StoreError;
 pub use quantick_workspace::market_list;
 
 pub mod indicator_picker;

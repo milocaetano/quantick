@@ -8,6 +8,7 @@
 //! one pane — the bars it judges are that pane's closes — and is evaluated
 //! with the pane's other strategies ([`TabStrategies::evaluate`]).
 
+use crate::error::SessionError;
 use quantick_engine::{Bar, Side};
 use quantick_strategy::runner::StrategyPort;
 pub use quantick_strategy::script::ScriptPlacement;
@@ -82,21 +83,21 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         &mut self,
         request: ScriptArm<'_, D>,
         warmup: impl FnOnce(usize) -> Vec<(Bar, Option<Decimal>)>,
-    ) -> Result<ScriptReading<D>, String> {
+    ) -> Result<ScriptReading<D>, SessionError> {
         let name = request.script;
         action_refusal(request.action)
-            .map_err(|refusal| format!("`{name}` cannot be armed: {refusal}"))?;
+            .map_err(|refusal| SessionError::arm(format!("`{name}` cannot be armed: {refusal}")))?;
         let script = Script::load(name, request.source)
-            .map_err(|refusal| format!("`{name}` cannot be armed: {refusal}"))?;
+            .map_err(|refusal| SessionError::arm(format!("`{name}` cannot be armed: {refusal}")))?;
         if !script.sides().iter().any(|(_, side)| *side == request.side) {
             let titles: Vec<_> = (script.sides().iter())
                 .map(|(title, _)| format!("`{title}`"))
                 .collect();
-            return Err(format!(
+            return Err(SessionError::arm(format!(
                 "`{name}` cannot be armed to {}: none of its alert titles ({}) names that side",
                 side_word(request.side),
                 titles.join(", ")
-            ));
+            )));
         }
         let warm = warmup(WARMUP_BARS);
         let instance = ScriptInstance::arm(

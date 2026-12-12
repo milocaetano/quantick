@@ -316,8 +316,8 @@ fn tag_file(
     trade: TradeRef,
     tags: &[&str],
 ) -> Result<Vec<String>, SessionEditError> {
-    let tags =
-        history::normalize_tags(tags.iter().copied()).map_err(SessionEditError::InvalidTag)?;
+    let tags = history::normalize_tags(tags.iter().copied())
+        .map_err(|error| SessionEditError::InvalidTag(error.to_string()))?;
     if !read_session(path, key)?.refs().contains(&trade) {
         return Err(SessionEditError::TradeNotFound(key.clone(), trade));
     }

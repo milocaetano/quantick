@@ -5,6 +5,7 @@ use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
 use crate::test_support::{FakeAccess, FakeWindow};
+use crate::workspace_book::PersistError;
 use quantick_control::error::codes;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::Recovery;
@@ -119,7 +120,7 @@ impl crate::workspace_book::WorkspaceOwner for LentBook<'_> {
     fn workspace_book(&mut self) -> Option<&mut WorkspaceBook> {
         Some(self.0)
     }
-    fn persist_workspace_book(&mut self) -> Result<(), String> {
+    fn persist_workspace_book(&mut self) -> Result<(), PersistError> {
         Ok(())
     }
 }
@@ -175,7 +176,7 @@ impl MarketTabs for &mut Host {
         self.arrivals.push((9, choice.arrival()));
         Ok(9)
     }
-    fn set_flow_bar(&mut self, tab: u64, bar: BarConfiguration) -> Result<(), String> {
+    fn set_flow_bar(&mut self, tab: u64, bar: BarConfiguration) -> Result<(), OwnerFault> {
         self.flow_bars.push((tab, bar.to_config_string()));
         Ok(())
     }
@@ -457,14 +458,16 @@ fn the_palette_settles_an_add_by_adding_then_opening_and_a_refusal_adds_nothing(
         background: false,
     };
     assert_eq!(
-        settle(&mut host, PaletteIntent::Add(choice("BTCUSDT"))),
+        settle(&mut host, PaletteIntent::Add(choice("BTCUSDT"))).map_err(|error| error.to_string()),
         Err("binance already offers BTCUSDT".to_owned())
     );
     assert!(host.added.for_feed("binance") == ["PEPEUSDT"] && host.opened.is_empty());
     let gate = refuse_test_writes();
     let unsaved = settle(&mut host, PaletteIntent::Add(choice("SOLUSDT")));
     drop(gate);
-    let unsaved = unsaved.expect_err("an add the sidecar cannot keep is refused");
+    let unsaved = unsaved
+        .expect_err("an add the sidecar cannot keep is refused")
+        .to_string();
     assert!(unsaved.contains("added-symbols file"), "{unsaved}");
     assert!(host.added.for_feed("binance") == ["PEPEUSDT"] && host.opened.is_empty());
     settle(&mut host, PaletteIntent::Add(choice("SOLUSDT"))).unwrap();
@@ -502,7 +505,7 @@ fn an_add_with_a_bad_bar_or_workspace_adds_nothing() {
         background: false,
     };
     let refused = settle(&mut host, PaletteIntent::Add(choice.clone()));
-    assert!(refused.unwrap_err().starts_with("Bars tick"));
+    assert!(refused.unwrap_err().to_string().starts_with("Bars tick"));
     let elsewhere = OpenChoice {
         bar: "tick:50".to_owned(),
         context_bars: Vec::new(),
@@ -510,7 +513,7 @@ fn an_add_with_a_bad_bar_or_workspace_adds_nothing() {
         ..choice
     };
     assert_eq!(
-        settle(&mut host, PaletteIntent::Add(elsewhere)),
+        settle(&mut host, PaletteIntent::Add(elsewhere)).map_err(|error| error.to_string()),
         Err("No workspace is named Nope".to_owned())
     );
     assert!(host.added.for_feed("binance") == ["PEPEUSDT"] && host.opened.is_empty());
@@ -633,7 +636,9 @@ fn a_switch_the_source_owner_does_not_apply_moves_no_bar_or_workspace() {
         workspace: Some("Swing".to_owned()),
         ..switch_to("PEPEUSDT")
     };
-    let reason = settle(&mut host, PaletteIntent::Switch(picked)).unwrap_err();
+    let reason = settle(&mut host, PaletteIntent::Switch(picked))
+        .unwrap_err()
+        .to_string();
     assert_eq!(
         reason,
         crate::contract_roll::refused_switch_toast("PEPEUSDT", SourceSwitchRefusal::SnappedBack)
@@ -659,7 +664,9 @@ fn a_workspace_pick_that_would_drop_edits_is_refused_before_the_switch() {
         workspace: Some("Swing".to_owned()),
         ..switch_to("PEPEUSDT")
     };
-    let reason = settle(&mut host, PaletteIntent::Switch(picked)).unwrap_err();
+    let reason = settle(&mut host, PaletteIntent::Switch(picked))
+        .unwrap_err()
+        .to_string();
     let expected = crate::wire::window_menu::switch_keeps_edits("Default", "Swing");
     assert_eq!(reason, expected);
     assert!(host.tab.switches.is_empty(), "the tab stays where it was");
@@ -678,7 +685,9 @@ fn a_workspace_pick_without_workspaces_is_refused_before_the_switch() {
         workspace: Some("Swing".to_owned()),
         ..switch_to("PEPEUSDT")
     };
-    let reason = settle(&mut host, PaletteIntent::Switch(picked)).unwrap_err();
+    let reason = settle(&mut host, PaletteIntent::Switch(picked))
+        .unwrap_err()
+        .to_string();
     assert_eq!(reason, crate::workspace_book::unavailable().message);
     assert!(host.tab.switches.is_empty(), "the tab stays where it was");
     assert!(host.added.for_feed("binance") == ["PEPEUSDT"]);
@@ -724,7 +733,9 @@ fn a_bar_the_new_market_refuses_is_refused_before_the_switch() {
         workspace: Some("Swing".to_owned()),
         ..switch_to("PEPEUSDT")
     };
-    let reason = settle(&mut host, PaletteIntent::Switch(refused)).unwrap_err();
+    let reason = settle(&mut host, PaletteIntent::Switch(refused))
+        .unwrap_err()
+        .to_string();
     assert!(reason.starts_with("Bars trades:2000: "), "{reason}");
     assert!(host.tab.switches.is_empty(), "the tab stays where it was");
     assert!(host.flow_bars.is_empty());
@@ -802,7 +813,9 @@ fn a_refused_switch_takes_its_addition_back() {
         add: true,
         ..switch_to("SOLUSDT")
     };
-    let reason = settle(&mut host, PaletteIntent::Switch(add)).unwrap_err();
+    let reason = settle(&mut host, PaletteIntent::Switch(add))
+        .unwrap_err()
+        .to_string();
     let refusal = SourceSwitchRefusal::RecordingOwnsSource;
     let toast = crate::contract_roll::refused_switch_toast("SOLUSDT", refusal);
     assert_eq!(reason, toast);
@@ -829,7 +842,9 @@ fn a_refused_take_back_is_said_and_the_market_stays_listed() {
         add: true,
         ..switch_to("SOLUSDT")
     };
-    let reason = settle(&mut host, PaletteIntent::Switch(add)).unwrap_err();
+    let reason = settle(&mut host, PaletteIntent::Switch(add))
+        .unwrap_err()
+        .to_string();
     let toast =
         crate::contract_roll::refused_switch_toast("SOLUSDT", SourceSwitchRefusal::SnappedBack);
     assert_eq!(
@@ -849,12 +864,12 @@ fn the_palette_rolls_through_the_roll_rule() {
         from_symbol: "BTCUSDT".to_owned(),
     };
     host.tab.paper_open = true;
-    let refused = settle(&mut host, roll()).unwrap_err();
+    let refused = settle(&mut host, roll()).unwrap_err().to_string();
     assert!(refused.contains("paper position"), "{refused}");
     assert!(host.tab.switches.is_empty());
     host.tab.paper_open = false;
     host.tab.answer = SourceOutcome::Refused(crate::market_tab::SourceRefusal::NoTransport);
-    let refused = settle(&mut host, roll()).unwrap_err();
+    let refused = settle(&mut host, roll()).unwrap_err().to_string();
     let refusal = SourceSwitchRefusal::NoTransport;
     let toast = crate::contract_roll::refused_switch_toast("PEPEUSDT", refusal);
     assert_eq!(refused, toast, "a refused switch names its reason");
@@ -863,7 +878,7 @@ fn the_palette_rolls_through_the_roll_rule() {
     let toast = settle(&mut host, roll()).unwrap();
     assert_eq!(toast.as_deref(), Some(roll_toast("PEPEUSDT").as_str()));
     assert_eq!(host.tab.market.1, "PEPEUSDT");
-    let stale = settle(&mut host, roll()).unwrap_err();
+    let stale = settle(&mut host, roll()).unwrap_err().to_string();
     assert!(stale.contains("no longer shows BTCUSDT"), "{stale}");
 }
 

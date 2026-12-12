@@ -32,7 +32,7 @@ pub mod parser;
 pub mod script;
 
 pub use alert_titles::{AlertTitle, alert_titles};
-pub use compile::{CompiledScript, compile, render_errors, validate};
+pub use compile::{CompiledScript, ValidationError, compile, render_errors, validate};
 pub use error::{ErrorCode, PineError, Span};
 pub use script::{RuntimeFault, ScriptIndicator};
 

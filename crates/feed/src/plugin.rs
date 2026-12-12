@@ -136,7 +136,7 @@ pub fn spawn(
                                 let _ = notices_tx
                                     .send(FeedNotice::attention(
                                         format!("Plugin '{}' failed to start", manifest_owned.name),
-                                        err,
+                                        err.to_string(),
                                     ))
                                     .await;
                                 return;
@@ -151,7 +151,7 @@ pub fn spawn(
                             let _ = notices_tx
                                 .send(FeedNotice::attention(
                                     format!("Plugin '{}' session closed", manifest_owned.name),
-                                    err,
+                                    err.to_string(),
                                 ))
                                 .await;
                             return;
@@ -203,7 +203,7 @@ pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
                 let _ = notices_tx
                     .send(FeedNotice::attention(
                         format!("Plugin '{}' session closed", hub.plugin_id()),
-                        err,
+                        err.to_string(),
                     ))
                     .await;
                 return;

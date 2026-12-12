@@ -1,5 +1,6 @@
 //! Theme persistence. A file is validated whole before replacing active state.
 
+use crate::StoreError;
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -63,10 +64,10 @@ fn load_selected(path: &Path, builtin_choice: bool) -> Result<Appearance, Appear
 }
 
 /// The bundle registry uses the same full validation gate as a live change.
-pub fn validate(source: &str) -> Result<(), String> {
+pub fn validate(source: &str) -> Result<(), StoreError> {
     ResolvedTheme::parse(source)
         .map(|_| ())
-        .map_err(|error| error.to_string())
+        .map_err(StoreError::parse)
 }
 
 /// Persist the validated candidate, then publish it. The host installs renderer

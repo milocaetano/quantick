@@ -60,6 +60,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::GuardError;
 use crate::ratchet::{self, Baseline, Policy};
 
 /// Bytes above which a context file must carry a baseline entry.
@@ -540,25 +541,25 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 /// afterwards read 67k over budget, with the remedy telling the author to
 /// delete prose nobody had added. `check` already refuses the same
 /// conditions; this is the surface that *writes*, so it refuses harder.
-pub fn tighten(root: &Path) -> Result<Vec<String>, String> {
+pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
     for directory in INSTRUCTION_DIRS {
         let path = root.join(directory);
         if !path.is_dir() {
-            return Err(format!(
+            return Err(GuardError::invalid(format!(
                 "{} is not a readable directory — refusing to tighten from a scan that measured \
                  nothing, which would write a budget missing agent instructions",
                 path.display()
-            ));
+            )));
         }
     }
     let found = measure(root);
     if !found.unreadable.is_empty() {
-        return Err(format!(
+        return Err(GuardError::invalid(format!(
             "refusing to tighten: the scan could not read {} path(s), whose bytes would go \
              missing from the total written down:\n{}",
             found.unreadable.len(),
             found.unreadable.join("\n")
-        ));
+        )));
     }
     let recorded = POLICY.baseline(root)?;
     // The check that actually catches a partial tree. A directory that lists
@@ -576,13 +577,13 @@ pub fn tighten(root: &Path) -> Result<Vec<String>, String> {
         .filter(|path| !found.seen(path))
         .collect();
     if !missing.is_empty() {
-        return Err(format!(
+        return Err(GuardError::invalid(format!(
             "refusing to tighten: {} recorded file(s) were not found by the scan, so this tree is \
              not the one the baseline describes and the total written would be short by every \
              file that is missing — {}",
             missing.len(),
             missing.join(", ")
-        ));
+        )));
     }
     let unrecorded = unrecorded(&recorded, &found);
     POLICY.tighten_where(root, &found.counts, unrecorded, &budgeted)
@@ -796,7 +797,10 @@ mod tests {
         fs::remove_dir_all(root.join(".claude/skills")).expect("scratch skills are removable");
 
         let problem = tighten(&root).expect_err("an unmeasurable tree is refused");
-        assert!(problem.contains("refusing to tighten"), "{problem}");
+        assert!(
+            problem.to_string().contains("refusing to tighten"),
+            "{problem}"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -814,8 +818,10 @@ mod tests {
 
         let problem = tighten(&root).expect_err("a partial tree is refused");
         assert!(
-            problem.contains("not the one the baseline describes")
-                && problem.contains("docs/workflow/two.md"),
+            problem
+                .to_string()
+                .contains("not the one the baseline describes")
+                && problem.to_string().contains("docs/workflow/two.md"),
             "{problem}"
         );
 

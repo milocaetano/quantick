@@ -6,6 +6,7 @@
 //! it differs from the declared look, so an updated preset still reaches every
 //! untuned asset. The in-memory store is [`crate::bubble_asset_store`].
 
+use crate::StoreError;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -172,13 +173,13 @@ impl AssetSource {
 /// # Errors
 ///
 /// Returns the parser's message when the text is not a store of this version.
-pub fn parse(text: &str) -> Result<AssetBubblesFile, String> {
-    let file: AssetBubblesFile = toml::from_str(text).map_err(|error| error.to_string())?;
+pub fn parse(text: &str) -> Result<AssetBubblesFile, StoreError> {
+    let file: AssetBubblesFile = toml::from_str(text).map_err(StoreError::parse)?;
     if file.version != FORMAT_VERSION {
-        return Err(format!(
+        return Err(StoreError::invalid(format!(
             "bubble assets file version {} is not {FORMAT_VERSION}",
             file.version
-        ));
+        )));
     }
     Ok(sanitized(file))
 }
@@ -195,7 +196,7 @@ fn sanitized(mut file: AssetBubblesFile) -> AssetBubblesFile {
 /// # Errors
 ///
 /// Returns why it is not.
-pub fn validate(text: &str) -> Result<(), String> {
+pub fn validate(text: &str) -> Result<(), StoreError> {
     parse(text).map(|_| ())
 }
 
@@ -204,8 +205,8 @@ pub fn validate(text: &str) -> Result<(), String> {
 /// # Errors
 ///
 /// Returns the serializer's message.
-pub fn render(file: &AssetBubblesFile) -> Result<String, String> {
-    let body = toml::to_string(file).map_err(|error| error.to_string())?;
+pub fn render(file: &AssetBubblesFile) -> Result<String, StoreError> {
+    let body = toml::to_string(file).map_err(StoreError::parse)?;
     Ok(format!("{FILE_HEADER}{body}"))
 }
 
@@ -229,16 +230,16 @@ pub fn load(path: &Path) -> (AssetBubblesFile, Option<String>) {
 /// # Errors
 ///
 /// Returns a human-readable message when it cannot be written.
-pub fn save_to(path: &Path, file: &AssetBubblesFile) -> Result<(), String> {
+pub fn save_to(path: &Path, file: &AssetBubblesFile) -> Result<(), StoreError> {
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
         std::fs::create_dir_all(parent)
-            .map_err(|error| format!("{}: {error}", parent.display()))?;
+            .map_err(|error| StoreError::io(parent.display().to_string(), error))?;
     }
     crate::atomic_write::atomic_write(path, render(file)?)
-        .map_err(|error| format!("{}: {error}", path.display()))
+        .map_err(|error| StoreError::io(path.display().to_string(), error))
 }
 
 const FILE_HEADER: &str = "\

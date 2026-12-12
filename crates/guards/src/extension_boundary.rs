@@ -12,6 +12,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::GuardError;
 use crate::ratchet::Policy;
 
 pub const SHAPES_FILE: &str = "crates/guards/extension-shapes-baseline.txt";
@@ -46,7 +47,7 @@ pub struct Inventory {
 }
 
 /// Measure the current source independently of baseline values.
-pub fn inventory(root: &Path) -> Result<Inventory, String> {
+pub fn inventory(root: &Path) -> Result<Inventory, GuardError> {
     let mut paths = Vec::new();
     for source in SOURCES {
         walk(root, source, &mut paths)?;
@@ -56,16 +57,18 @@ pub fn inventory(root: &Path) -> Result<Inventory, String> {
     let mut totals: BTreeMap<String, usize> =
         scan::ROOTS.iter().map(|name| ((*name).into(), 0)).collect();
     for relative in paths {
-        let source = fs::read_to_string(root.join(&relative))
-            .map_err(|error| format!("{relative}: unreadable source: {error}"))?;
-        let file = scan::scan(&source).map_err(|error| format!("{relative}: {error}"))?;
+        let source = fs::read_to_string(root.join(&relative)).map_err(|error| {
+            GuardError::located(&relative, format!("unreadable source: {error}"))
+        })?;
+        let file = scan::scan(&source).map_err(|error| GuardError::scoped(&relative, error))?;
         for (name, shape) in file.shapes {
             if let Some((first, _)) = result
                 .shapes
                 .insert(name.clone(), (relative.clone(), shape))
             {
-                return Err(format!(
-                    "{relative}: duplicate target {name}, first in {first}"
+                return Err(GuardError::located(
+                    &relative,
+                    format!("duplicate target {name}, first in {first}"),
                 ));
             }
         }
@@ -88,30 +91,35 @@ pub fn inventory(root: &Path) -> Result<Inventory, String> {
     }
     for name in scan::TARGETS {
         if !result.shapes.contains_key(name) {
-            return Err(format!("{}: missing target {name}", SOURCES.join(", ")));
+            return Err(GuardError::located(
+                SOURCES.join(", "),
+                format!("missing target {name}"),
+            ));
         }
     }
     result.counts = totals.into_iter().collect();
     Ok(result)
 }
 
-fn walk(root: &Path, relative: &str, paths: &mut Vec<String>) -> Result<(), String> {
-    let entries = fs::read_dir(root.join(relative))
-        .map_err(|error| format!("{relative}: unreadable source directory: {error}"))?;
+fn walk(root: &Path, relative: &str, paths: &mut Vec<String>) -> Result<(), GuardError> {
+    let entries = fs::read_dir(root.join(relative)).map_err(|error| {
+        GuardError::located(relative, format!("unreadable source directory: {error}"))
+    })?;
     for entry in entries {
-        let entry =
-            entry.map_err(|error| format!("{relative}: unreadable directory entry: {error}"))?;
+        let entry = entry.map_err(|error| {
+            GuardError::located(relative, format!("unreadable directory entry: {error}"))
+        })?;
         let name = entry
             .file_name()
             .to_str()
-            .ok_or_else(|| format!("{relative}: non-UTF-8 source path"))?
+            .ok_or_else(|| GuardError::located(relative, "non-UTF-8 source path"))?
             .to_owned();
         let path = format!("{relative}/{name}");
-        let kind = entry
-            .file_type()
-            .map_err(|error| format!("{path}: unreadable file type: {error}"))?;
+        let kind = entry.file_type().map_err(|error| {
+            GuardError::located(&path, format!("unreadable file type: {error}"))
+        })?;
         if kind.is_symlink() {
-            return Err(format!("{path}: unsupported source symlink"));
+            return Err(GuardError::located(&path, "unsupported source symlink"));
         }
         if kind.is_dir() && name != "tests" && name != "target" {
             walk(root, &path, paths)?;
@@ -122,18 +130,19 @@ fn walk(root: &Path, relative: &str, paths: &mut Vec<String>) -> Result<(), Stri
     Ok(())
 }
 
-fn shapes(root: &Path) -> Result<BTreeMap<String, String>, String> {
-    let text = fs::read_to_string(root.join(SHAPES_FILE))
-        .map_err(|error| format!("{SHAPES_FILE}: unreadable baseline: {error}"))?;
+fn shapes(root: &Path) -> Result<BTreeMap<String, String>, GuardError> {
+    let text = fs::read_to_string(root.join(SHAPES_FILE)).map_err(|error| {
+        GuardError::located(SHAPES_FILE, format!("unreadable baseline: {error}"))
+    })?;
     let mut result = BTreeMap::new();
     for (line, content) in text.lines().enumerate() {
         if content.is_empty() || content.starts_with('#') {
             continue;
         }
         let (name, shape) = content.split_once('\t').ok_or_else(|| {
-            format!(
-                "{SHAPES_FILE}:{}: expected target TAB normalized shape",
-                line + 1
+            GuardError::located(
+                format!("{SHAPES_FILE}:{}", line + 1),
+                "expected target TAB normalized shape",
             )
         })?;
         if !scan::TARGETS.contains(&name)
@@ -141,21 +150,24 @@ fn shapes(root: &Path) -> Result<BTreeMap<String, String>, String> {
             || shape.contains('\t')
             || result.insert(name.into(), shape.into()).is_some()
         {
-            return Err(format!(
-                "{SHAPES_FILE}:{}: corrupt/duplicate target {name}",
-                line + 1
+            return Err(GuardError::located(
+                format!("{SHAPES_FILE}:{}", line + 1),
+                format!("corrupt/duplicate target {name}"),
             ));
         }
     }
     for target in scan::TARGETS {
         if !result.contains_key(target) {
-            return Err(format!("{SHAPES_FILE}: missing target {target}"));
+            return Err(GuardError::located(
+                SHAPES_FILE,
+                format!("missing target {target}"),
+            ));
         }
     }
     Ok(result)
 }
 
-fn baseline(root: &Path) -> Result<crate::ratchet::Baseline, String> {
+fn baseline(root: &Path) -> Result<crate::ratchet::Baseline, GuardError> {
     let baseline = POLICY.baseline(root)?;
     if baseline.entries.len() != scan::ROOTS.len()
         || scan::ROOTS
@@ -163,8 +175,9 @@ fn baseline(root: &Path) -> Result<crate::ratchet::Baseline, String> {
             .any(|name| baseline.entry(name).is_none())
         || baseline.budget.is_none()
     {
-        return Err(format!(
-            "{BUDGET_FILE}: exactly two root entries and one budget are required"
+        return Err(GuardError::located(
+            BUDGET_FILE,
+            "exactly two root entries and one budget are required",
         ));
     }
     Ok(baseline)
@@ -177,7 +190,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
             return [actual.err(), expected.err(), baseline.err()]
                 .into_iter()
                 .flatten()
-                .map(|error| Finding::new(error, REMEDY))
+                .map(|error| Finding::new(error.to_string(), REMEDY))
                 .collect();
         }
     };
@@ -237,7 +250,7 @@ pub fn measured(root: &Path) -> Result<usize, crate::ratchet::Unmeasured> {
     }
 }
 
-pub fn tighten(root: &Path) -> Result<Vec<String>, String> {
+pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
     baseline(root)?;
     let inventory = inventory(root)?;
     POLICY.tighten(root, &inventory.counts, 0)

@@ -10,6 +10,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::config::FeedCapabilities;
+use crate::error::SourceError;
 
 /// Supported `plugin.toml` manifest schema version.
 pub const PLUGIN_MANIFEST_SCHEMA_V1: u32 = 1;
@@ -141,37 +142,37 @@ pub struct PluginManifest {
 /// # Errors
 ///
 /// Returns a human-readable error explaining why `id` is invalid.
-pub fn validate_plugin_id(id: &str) -> Result<(), String> {
+pub fn validate_plugin_id(id: &str) -> Result<(), SourceError> {
     if id.is_empty() {
-        return Err("plugin id must not be empty".to_string());
+        return Err(SourceError::invalid("plugin id must not be empty"));
     }
     let bytes = id.as_bytes();
     if !bytes[0].is_ascii_lowercase() && !bytes[0].is_ascii_digit() {
-        return Err(format!(
+        return Err(SourceError::invalid(format!(
             "plugin id '{id}' must start with a lowercase ASCII letter or digit"
-        ));
+        )));
     }
     let last = bytes[bytes.len() - 1];
     if !last.is_ascii_lowercase() && !last.is_ascii_digit() {
-        return Err(format!(
+        return Err(SourceError::invalid(format!(
             "plugin id '{id}' must end with a lowercase ASCII letter or digit"
-        ));
+        )));
     }
     let mut prev_hyphen = false;
     for &b in bytes {
         if b == b'-' {
             if prev_hyphen {
-                return Err(format!(
+                return Err(SourceError::invalid(format!(
                     "plugin id '{id}' must not contain consecutive hyphens"
-                ));
+                )));
             }
             prev_hyphen = true;
         } else if b.is_ascii_lowercase() || b.is_ascii_digit() {
             prev_hyphen = false;
         } else {
-            return Err(format!(
+            return Err(SourceError::invalid(format!(
                 "plugin id '{id}' must be lowercase kebab-case (a-z, 0-9, '-')"
-            ));
+            )));
         }
     }
     Ok(())
@@ -183,53 +184,62 @@ impl PluginManifest {
     /// # Errors
     ///
     /// Returns a human-readable message describing the first violation found.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), SourceError> {
         if self.schema != PLUGIN_MANIFEST_SCHEMA_V1 {
-            return Err(format!(
+            return Err(SourceError::invalid(format!(
                 "unsupported plugin manifest schema {} (expected {PLUGIN_MANIFEST_SCHEMA_V1})",
                 self.schema
-            ));
+            )));
         }
         validate_plugin_id(&self.id)?;
         if self.name.trim().is_empty() {
-            return Err(format!("plugin '{}' has an empty name", self.id));
+            return Err(SourceError::invalid(format!(
+                "plugin '{}' has an empty name",
+                self.id
+            )));
         }
         if self.short_name.trim().is_empty() {
-            return Err(format!("plugin '{}' has an empty short_name", self.id));
+            return Err(SourceError::invalid(format!(
+                "plugin '{}' has an empty short_name",
+                self.id
+            )));
         }
         if self.chip.is_whitespace() || self.chip.is_control() {
-            return Err(format!(
+            return Err(SourceError::invalid(format!(
                 "plugin '{}' has an invalid chip character",
                 self.id
-            ));
+            )));
         }
         if self.version.trim().is_empty() {
-            return Err(format!("plugin '{}' has an empty version", self.id));
+            return Err(SourceError::invalid(format!(
+                "plugin '{}' has an empty version",
+                self.id
+            )));
         }
         if self.capabilities.is_empty() {
-            return Err(format!(
+            return Err(SourceError::invalid(format!(
                 "plugin '{}' must declare at least one capability",
                 self.id
-            ));
+            )));
         }
         if self.command.is_empty() || self.command[0].trim().is_empty() {
-            return Err(format!(
+            return Err(SourceError::invalid(format!(
                 "plugin '{}' must declare a non-empty command",
                 self.id
-            ));
+            )));
         }
         for symbol in &self.default_symbols {
             if symbol.trim().is_empty() {
-                return Err(format!(
+                return Err(SourceError::invalid(format!(
                     "plugin '{}' lists an empty default symbol",
                     self.id
-                ));
+                )));
             }
             if symbol.trim() != symbol {
-                return Err(format!(
+                return Err(SourceError::invalid(format!(
                     "plugin '{}' lists default symbol '{symbol}' with surrounding whitespace",
                     self.id
-                ));
+                )));
             }
         }
         Ok(())

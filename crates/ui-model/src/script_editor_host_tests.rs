@@ -1,5 +1,6 @@
 use super::*;
 use crate::Model as _;
+use crate::error::ModelError;
 use crate::script_editor::{Model, State};
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
@@ -18,9 +19,9 @@ impl ScriptLibraryPort for Library {
     fn list(&self) -> &[ScriptEntry] {
         &[]
     }
-    fn read(&self, id: &str) -> Result<ScriptDocument, String> {
+    fn read(&self, id: &str) -> Result<ScriptDocument, quantick_stores::StoreError> {
         match id {
-            "missing" => Err("no such script".into()),
+            "missing" => Err(quantick_stores::StoreError::invalid("no such script")),
             _ => Ok(ScriptDocument {
                 id: id.into(),
                 title: id.into(),
@@ -29,12 +30,12 @@ impl ScriptLibraryPort for Library {
             }),
         }
     }
-    fn copy(&mut self, _: &str, id: &str) -> Result<ScriptDocument, String> {
+    fn copy(&mut self, _: &str, id: &str) -> Result<ScriptDocument, quantick_stores::StoreError> {
         self.read(id)
     }
-    fn save(&mut self, _: &ScriptDocument) -> Result<(), String> {
+    fn save(&mut self, _: &ScriptDocument) -> Result<(), quantick_stores::StoreError> {
         if self.refuse_save {
-            return Err("save refused".into());
+            return Err(quantick_stores::StoreError::invalid("save refused"));
         }
         self.saves += 1;
         Ok(())
@@ -62,7 +63,7 @@ impl EditorHost for Host {
     fn publish(&mut self, document: &ScriptDocument) {
         self.calls.push(format!("publish {}", document.source));
     }
-    fn validate(&mut self, revision: u64, _: ScriptDocument) -> Result<(), String> {
+    fn validate(&mut self, revision: u64, _: ScriptDocument) -> Result<(), ModelError> {
         if self.refuse_validation {
             return Err("cannot validate source: no thread".into());
         }

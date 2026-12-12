@@ -34,6 +34,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::GuardError;
 use crate::ratchet::{Policy, Unmeasured};
 use crate::size;
 
@@ -190,9 +191,9 @@ fn label(path: &str, name: &str) -> Option<String> {
 }
 
 /// Every struct of one file, labelled, or why the file could not be read.
-fn file_widths(root: &Path, path: &str) -> Result<Vec<(String, usize)>, String> {
+fn file_widths(root: &Path, path: &str) -> Result<Vec<(String, usize)>, GuardError> {
     let source = fs::read_to_string(root.join(path))
-        .map_err(|e| format!("  {path}: could not be read: {e}"))?;
+        .map_err(|e| GuardError::could_not_read(format!("  {path}"), e))?;
     Ok(widths(&size::production_source(&source))
         .into_iter()
         .filter_map(|(name, fields)| Some((label(path, &name)?, fields)))
@@ -209,7 +210,7 @@ pub fn counts(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     for (path, _) in size::measure_under(root, SOURCE)? {
         match file_widths(root, &path) {
             Ok(found) => all.extend(found),
-            Err(problem) => missed.push(problem),
+            Err(problem) => missed.push(problem.to_string()),
         }
     }
     if !missed.is_empty() {
@@ -274,8 +275,9 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 
 /// Lower every entry whose struct lost a field, and the budget with them.
 /// Refused when the tree could not be scanned whole.
-pub fn tighten(root: &Path) -> Result<Vec<String>, String> {
-    let counts = counts(root).map_err(|unmeasured| format!("struct-width: {unmeasured}"))?;
+pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
+    let counts =
+        counts(root).map_err(|unmeasured| GuardError::unmeasured("struct-width", unmeasured))?;
     POLICY.tighten(root, &counts, 0)
 }
 

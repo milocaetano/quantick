@@ -11,6 +11,7 @@
 //! other side. Protective legs, cancels and closes are not
 //! orders that open anything and never wait.
 
+use quantick_paper::PaperError;
 use std::borrow::BorrowMut;
 
 use quantick_engine::Side;
@@ -41,7 +42,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// # Errors
     ///
     /// The ticket's complaint when a placement's offsets do not parse.
-    pub fn carry_out(&mut self, command: ChartCommand) -> Result<(), String> {
+    pub fn carry_out(&mut self, command: ChartCommand) -> Result<(), PaperError> {
         let paused = match command {
             ChartCommand::PlaceResting { side, .. } => self.pauses_ticket_entry(side),
             ChartCommand::PlaceArmed { armed, .. } => self.pauses_ticket_entry(armed.side),

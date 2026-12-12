@@ -11,6 +11,7 @@
 
 pub mod account;
 pub mod desk;
+pub mod error;
 pub mod format;
 pub mod home;
 pub mod instruments;
@@ -27,6 +28,7 @@ pub mod trading_lock;
 pub mod fake_broker;
 
 pub use account::PaperAccount;
+pub use error::PaperError;
 
 #[cfg(test)]
 mod scratch {

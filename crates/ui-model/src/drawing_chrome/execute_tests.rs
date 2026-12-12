@@ -1,4 +1,5 @@
 //! The ask order [`execute`] keeps, over a real drawing store behind a fake desk.
+use crate::error::ModelError;
 use super::*;
 use quantick_drawings::{ChartPoint, ObjectEdit};
 
@@ -59,9 +60,9 @@ impl DrawingDesk for Desk {
         _spec: &StoredPreset,
         _label: String,
         _alerts: &mut dyn AlertSink,
-    ) -> Result<(), String> {
+    ) -> Result<(), ModelError> {
         self.arm_attempts += 1;
-        self.refusal.map_or(Ok(()), |reason| Err(reason.to_owned()))
+        self.refusal.map_or(Ok(()), |reason| Err(reason.into()))
     }
 }
 

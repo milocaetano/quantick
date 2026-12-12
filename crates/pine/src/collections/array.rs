@@ -1,5 +1,6 @@
 use super::view;
 // Array sequence operations and numeric reductions.
+use super::CollectionError;
 use super::{
     Op,
     runtime::{index, number, receiver},
@@ -13,7 +14,7 @@ pub(super) fn execute(
     args: &[Value],
     record: usize,
     size: usize,
-) -> Result<Value, String> {
+) -> Result<Value, CollectionError> {
     use Op::*;
     match op {
         BinarySearch | BinaryLeft | BinaryRight => super::search::execute(arena, op, args, record),
@@ -23,7 +24,7 @@ pub(super) fn execute(
                 First | Shift => index(&Value::Num(0.0), size, false, version)?,
                 Last | Pop => {
                     if size == 0 {
-                        return Err("cannot read/remove an empty array".into());
+                        return Err(CollectionError::EmptyArray);
                     }
                     size - 1
                 }
@@ -97,7 +98,7 @@ pub(super) fn execute(
             let from = args.get(2).map_or(Ok(0), number)?;
             let to = args.get(3).map_or(Ok(size), number)?;
             if from > to || to > size {
-                return Err("array.fill range out of bounds".into());
+                return Err(CollectionError::FillRange);
             }
             for i in from..to {
                 view::set(arena, record, i, args[1].clone());

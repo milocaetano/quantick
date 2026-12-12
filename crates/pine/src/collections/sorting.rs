@@ -1,5 +1,6 @@
 use super::view;
 // Stable scalar sorting; returned indices are an independent collection.
+use super::CollectionError;
 use super::{Op, runtime::create};
 use crate::{eval::arena::Arena, types::Value};
 use std::cmp::Ordering;
@@ -23,12 +24,12 @@ pub(super) fn execute(
     op: Op,
     args: &[Value],
     record: usize,
-) -> Result<Value, String> {
+) -> Result<Value, CollectionError> {
     let descending = match args.get(1) {
         None => false,
         Some(Value::Str(s)) if s.as_str() == "ascending" => false,
         Some(Value::Str(s)) if s.as_str() == "descending" => true,
-        _ => return Err("array sort order must be order.ascending or order.descending".into()),
+        _ => return Err(CollectionError::SortOrder),
     };
     let values = view::values(arena, record);
     let mut indices: Vec<_> = (0..values.len()).collect();

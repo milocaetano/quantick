@@ -105,14 +105,38 @@ pub const VALIDATION_ERROR_LIMIT: usize = 8;
 ///
 /// The first [`VALIDATION_ERROR_LIMIT`] compile errors, rendered by
 /// [`render_errors`].
-pub fn validate(source: &str, title: &str) -> Result<Vec<InputSpec>, String> {
-    let errors = match compile(source, title) {
+pub fn validate(source: &str, title: &str) -> Result<Vec<InputSpec>, ValidationError> {
+    let mut errors = match compile(source, title) {
         Ok(compiled) => return Ok(compiled.inputs),
         Err(errors) => errors,
     };
-    let shown = &errors[..errors.len().min(VALIDATION_ERROR_LIMIT)];
-    Err(render_errors(shown, title, source))
+    errors.truncate(VALIDATION_ERROR_LIMIT);
+    let rendered = render_errors(&errors, title, source);
+    Err(ValidationError { errors, rendered })
 }
+
+/// The compile errors [`validate`] found, kept typed and rendered once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidationError {
+    errors: Vec<PineError>,
+    rendered: String,
+}
+
+impl ValidationError {
+    /// The shown compile errors, at most [`VALIDATION_ERROR_LIMIT`].
+    #[must_use]
+    pub fn errors(&self) -> &[PineError] {
+        &self.errors
+    }
+}
+
+impl std::fmt::Display for ValidationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.rendered)
+    }
+}
+
+impl std::error::Error for ValidationError {}
 
 /// `errors` rendered against `file`, one after another on their own lines.
 pub fn render_errors(errors: &[PineError], file: &str, source: &str) -> String {

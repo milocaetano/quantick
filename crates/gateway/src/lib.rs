@@ -44,9 +44,11 @@ use quantick_control_host::journal::JournalSignal;
 use quantick_control_host::system::BuildIdentity;
 use serde_json::Value;
 
+mod error;
 mod seat;
 mod server;
 
+pub use error::GatewayError;
 pub use seat::{AccessSeat, AccessState, Door};
 use server::random_bytes;
 #[cfg(feature = "test-support")]
@@ -126,7 +128,7 @@ pub struct ProcessIdentity {
 }
 
 impl ProcessIdentity {
-    pub fn generate() -> Result<Self, String> {
+    pub fn generate() -> Result<Self, GatewayError> {
         let ui_actor = UiActor {
             principal_id: PrincipalId::from_bytes(random_bytes::<CONTROL_RUNTIME_ID_BYTES>()?),
             connection_id: ConnectionId::from_bytes(random_bytes::<CONTROL_RUNTIME_ID_BYTES>()?),

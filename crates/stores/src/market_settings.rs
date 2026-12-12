@@ -1,4 +1,5 @@
 //! Market settings persistence and the one-way move of drawings out of layouts.
+use crate::StoreError;
 use crate::layouts;
 use crate::versioned_store;
 pub use quantick_workspace::drawing_identity::TargetResolveError;
@@ -22,10 +23,8 @@ const LAYOUTS_BACKUP_EXTENSION: &str = "toml.pre-market-settings";
 ///
 /// # Errors
 /// The parser's reason when the document is invalid.
-pub fn validate(text: &str) -> Result<(), String> {
-    parse_settings(text)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+pub fn validate(text: &str) -> Result<(), StoreError> {
+    parse_settings(text).map(|_| ()).map_err(StoreError::parse)
 }
 
 /// What [`open`] left behind, for the two stores' commit policies.
@@ -68,10 +67,8 @@ pub fn save(path: &Path, settings: &MarketSettings) -> bool {
         return false;
     }
     let written = to_text(settings)
-        .map_err(|error| error.to_string())
-        .and_then(|text| {
-            crate::atomic_write::atomic_write(path, text).map_err(|error| error.to_string())
-        });
+        .map_err(StoreError::parse)
+        .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
     if let Err(error) = &written {
         tracing::warn!(
             target: "quantick::app",
@@ -210,7 +207,7 @@ fn write_layouts(store: &mut LayoutStore, decision: LayoutSave, now: Instant) {
 ///
 /// # Errors
 /// The identity catalogue could not be written; pending drawings stay owed.
-pub fn reserve_layout_identities(store: &mut LayoutStore, now: Instant) -> Result<(), String> {
+pub fn reserve_layout_identities(store: &mut LayoutStore, now: Instant) -> Result<(), StoreError> {
     if store.identities_reserved() {
         return Ok(());
     }
@@ -220,27 +217,30 @@ pub fn reserve_layout_identities(store: &mut LayoutStore, now: Instant) -> Resul
         return Ok(());
     }
     store.note_write_failed(now);
-    Err(format!(
+    Err(StoreError::invalid(format!(
         "{} identities could not be written",
         store.path().display()
-    ))
+    )))
 }
 
 /// Explicit workspace Save commits the layout configuration independently of drawings.
 ///
 /// # Errors
 /// The layout file is blocked or the write failed.
-pub fn commit_layouts(store: &mut LayoutStore) -> Result<bool, String> {
+pub fn commit_layouts(store: &mut LayoutStore) -> Result<bool, StoreError> {
     if store.is_blocked() {
-        return Err(format!(
+        return Err(StoreError::invalid(format!(
             "{} could not be read at launch and is left untouched",
             store.path().display()
-        ));
+        )));
     }
     let changed = store.configuration_changed();
     let document = store.commit_document();
     if !layouts::save(store.path(), &document) {
-        return Err(format!("{} could not be written", store.path().display()));
+        return Err(StoreError::invalid(format!(
+            "{} could not be written",
+            store.path().display()
+        )));
     }
     store.note_saved(document);
     Ok(changed)
@@ -255,7 +255,7 @@ pub fn drawing_autosave(
     key: &DrawingKey,
     on: Option<bool>,
     now: Instant,
-) -> Result<(bool, bool), String> {
+) -> Result<(bool, bool), StoreError> {
     if on.is_some() {
         reserve_layout_identities(store, now)?;
     }
@@ -308,9 +308,10 @@ pub fn commit_identity(
     now: Instant,
 ) -> Result<(), quantick_workspace::drawing_identity::TargetResolveError> {
     use quantick_workspace::drawing_identity::{self, TargetResolveError as Error};
-    reserve_layout_identities(store, now).map_err(Error::WriteFailed)?;
+    reserve_layout_identities(store, now).map_err(|error| Error::WriteFailed(error.to_string()))?;
     let market = store.market_mut();
-    commit(market, std::slice::from_ref(key)).map_err(Error::WriteFailed)?;
+    commit(market, std::slice::from_ref(key))
+        .map_err(|error| Error::WriteFailed(error.to_string()))?;
     let text = std::fs::read_to_string(market.path())
         .map_err(|error| Error::WriteFailed(error.to_string()))?;
     let document = parse_settings(&text).map_err(|error| Error::WriteFailed(error.to_string()))?;
@@ -375,7 +376,7 @@ pub fn migrate_workspace_scopes(
 ///
 /// # Errors
 /// The store is blocked or the write failed; nothing reads as saved.
-pub fn commit(market: &mut MarketSettingsStore, keys: &[DrawingKey]) -> Result<bool, String> {
+pub fn commit(market: &mut MarketSettingsStore, keys: &[DrawingKey]) -> Result<bool, StoreError> {
     let Some(document) = market.commit_document(keys) else {
         return Ok(false);
     };
@@ -386,7 +387,7 @@ pub fn commit(market: &mut MarketSettingsStore, keys: &[DrawingKey]) -> Result<b
 ///
 /// # Errors
 /// As [`commit`].
-pub fn commit_all(market: &mut MarketSettingsStore) -> Result<bool, String> {
+pub fn commit_all(market: &mut MarketSettingsStore) -> Result<bool, StoreError> {
     if !market.owes_write() {
         return Ok(false);
     }
@@ -397,16 +398,19 @@ pub fn commit_all(market: &mut MarketSettingsStore) -> Result<bool, String> {
 fn write_committed(
     market: &mut MarketSettingsStore,
     document: MarketSettings,
-) -> Result<bool, String> {
+) -> Result<bool, StoreError> {
     if market.is_blocked() {
         blocked(market);
-        return Err(format!(
+        return Err(StoreError::invalid(format!(
             "{} could not be read at launch and is left untouched",
             market.path().display()
-        ));
+        )));
     }
     if !save(market.path(), &document) {
-        return Err(format!("{} could not be written", market.path().display()));
+        return Err(StoreError::invalid(format!(
+            "{} could not be written",
+            market.path().display()
+        )));
     }
     market.note_saved(document);
     Ok(true)
@@ -808,6 +812,11 @@ mod tests {
     #[test]
     fn validation_is_the_parser_s() {
         assert!(validate("version = 1\n").is_ok());
-        assert!(validate("version = 99\n").unwrap_err().contains("99"));
+        assert!(
+            validate("version = 99\n")
+                .unwrap_err()
+                .to_string()
+                .contains("99")
+        );
     }
 }

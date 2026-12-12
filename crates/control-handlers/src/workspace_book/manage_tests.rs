@@ -15,7 +15,9 @@ use quantick_workspace::workspace_book::WorkspaceCreation;
 
 use crate::tabs::TabDirectory;
 use crate::test_support::{FakeAccess, FakeWindow};
-use crate::workspace_book::{WorkspaceOwner, apply_row_command, manage::initial_creation};
+use crate::workspace_book::{
+    PersistError, WorkspaceOwner, apply_row_command, manage::initial_creation,
+};
 
 struct Host {
     book: WorkspaceBook,
@@ -45,7 +47,7 @@ impl WorkspaceOwner for Host {
     fn workspace_book_ref(&self) -> Option<&WorkspaceBook> {
         Some(&self.book)
     }
-    fn persist_workspace_book(&mut self) -> Result<(), String> {
+    fn persist_workspace_book(&mut self) -> Result<(), PersistError> {
         self.writes += 1;
         Ok(())
     }

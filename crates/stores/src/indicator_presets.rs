@@ -6,6 +6,7 @@
 //! set aside and ignored. Values persist as [`SavedInput`]s in declaration order; "Default"
 //! is not stored, it is the script's declared defaults.
 
+use crate::StoreError;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -146,7 +147,7 @@ impl PresetStore {
 }
 
 /// The bundle section gate: why `text` is not an indicator-presets file.
-pub fn validate(text: &str) -> Result<(), String> {
+pub fn validate(text: &str) -> Result<(), StoreError> {
     versioned_store::validate::<PresetsFile>(text, &FORMAT, "indicator-presets")
 }
 

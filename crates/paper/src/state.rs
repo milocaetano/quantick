@@ -5,6 +5,7 @@
 //! A versioned TOML (override with `QUANTICK_PAPER_STATE`), read at startup and written
 //! by temp-file-and-rename; anything unreadable is ignored entirely.
 
+use crate::error::PaperError;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -112,15 +113,15 @@ pub struct PaperStateFile {
 ///
 /// This store shares the durable home with the cockpit but never travels in a
 /// workspace bundle: a simulated account is a result, not a screen arrangement.
-pub fn validate(text: &str) -> Result<(), String> {
-    let file: PaperStateFile = toml::from_str(text).map_err(|error| error.to_string())?;
+pub fn validate(text: &str) -> Result<(), PaperError> {
+    let file: PaperStateFile = toml::from_str(text).map_err(PaperError::unreadable)?;
     if file.version == FORMAT_VERSION {
         Ok(())
     } else {
-        Err(format!(
+        Err(PaperError::unreadable(format!(
             "paper-state format version {} (this build reads {FORMAT_VERSION})",
             file.version
-        ))
+        )))
     }
 }
 

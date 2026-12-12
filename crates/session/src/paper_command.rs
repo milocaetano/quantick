@@ -200,7 +200,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             TradeCommand::CancelAll => TradeOutcome::sent(self.core_mut().cancel_all_orders()),
             TradeCommand::Protect(input) => match TradeCommand::try_from((*input, self.core())) {
                 Ok(bracket) => self.execute(bracket),
-                Err(sentence) => self.refused_aloud(sentence),
+                Err(sentence) => self.refused_aloud(sentence.to_string()),
             },
             TradeCommand::SetBracket {
                 stop_loss,

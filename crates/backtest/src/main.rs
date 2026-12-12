@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+use quantick_backtest::BacktestError;
 use quantick_backtest::bars::{self, BarSpec};
 use quantick_backtest::diagnostics::Event;
 use quantick_backtest::fills::{CostFlags, LimitFills};
@@ -119,7 +120,7 @@ struct RegionSpec {
 }
 
 impl RegionSpec {
-    fn parse(text: &str) -> Result<Self, String> {
+    fn parse(text: &str) -> Result<Self, BacktestError> {
         let refuse = || {
             format!(
                 "--region `{text}` is not low:high:side (side is buy or sell), e.g. \
@@ -130,14 +131,14 @@ impl RegionSpec {
         let (Some(low), Some(high), Some(side), None) =
             (parts.next(), parts.next(), parts.next(), parts.next())
         else {
-            return Err(refuse());
+            return Err(refuse().into());
         };
         let low = positive_decimal("--region", low).map_err(|_| refuse())?;
         let high = positive_decimal("--region", high).map_err(|_| refuse())?;
         let side = match side {
             "buy" => Side::Buy,
             "sell" => Side::Sell,
-            _ => return Err(refuse()),
+            _ => return Err(refuse().into()),
         };
         Ok(Self { low, high, side })
     }
@@ -264,7 +265,7 @@ exit codes: 0 ran, 2 bad arguments, 3 ran but found nothing to run, 1 failed",
     )
 }
 
-fn parse_args() -> Result<Args, String> {
+fn parse_args() -> Result<Args, BacktestError> {
     let mut args = Args {
         dir: None,
         symbol: None,
@@ -326,7 +327,11 @@ fn parse_args() -> Result<Args, String> {
                 args.alerts = Some(match value()?.as_str() {
                     "buy" => Side::Buy,
                     "sell" => Side::Sell,
-                    other => return Err(format!("--alerts `{other}` is not buy or sell")),
+                    other => {
+                        return Err(BacktestError::usage(format!(
+                            "--alerts `{other}` is not buy or sell"
+                        )));
+                    }
                 });
             }
             "--plot" => {
@@ -360,8 +365,12 @@ fn parse_args() -> Result<Args, String> {
             "--conservative-limits" => cost_flags.conservative_limits = true,
             "--touch-limits" => cost_flags.touch_limits = true,
             "--write-trades" => args.write_trades = Some(PathBuf::from(value()?)),
-            "--help" | "-h" => return Err("help".to_string()),
-            other => return Err(format!("unexpected argument `{other}`")),
+            "--help" | "-h" => return Err(BacktestError::HelpRequested),
+            other => {
+                return Err(BacktestError::usage(format!(
+                    "unexpected argument `{other}`"
+                )));
+            }
         }
     }
 
@@ -376,27 +385,28 @@ fn parse_args() -> Result<Args, String> {
     )?);
 
     if args.strategy == Some(StrategyKind::EmaCross) && args.fast >= args.slow {
-        return Err(format!(
+        return Err(BacktestError::usage(format!(
             "--fast {} must be shorter than --slow {}: a cross of the longer over the \
              shorter is the same signal read backwards",
             args.fast, args.slow
-        ));
+        )));
     }
     if args.retest_limit && args.strategy != Some(StrategyKind::ForceRegion) {
-        return Err(
-            "--retest-limit belongs to the force-region strategy — pass --region <low:high:side>"
-                .to_owned(),
-        );
+        return Err(BacktestError::usage(
+            "--retest-limit belongs to the force-region strategy — pass --region <low:high:side>",
+        ));
     }
     if args.alerts.is_some() && args.strategy != Some(StrategyKind::Script) {
-        return Err(
-            "--alerts belongs to the script strategy — pass --script <file.pine>".to_owned(),
-        );
+        return Err(BacktestError::usage(
+            "--alerts belongs to the script strategy — pass --script <file.pine>",
+        ));
     }
     if let (Some(from), Some(to)) = (args.from, args.to)
         && from > to
     {
-        return Err("--from is after --to: the window is empty".to_string());
+        return Err(BacktestError::usage(
+            "--from is after --to: the window is empty",
+        ));
     }
     Ok(args)
 }
@@ -412,61 +422,64 @@ fn resolve_strategy(
     asked: Option<StrategyKind>,
     has_script: bool,
     has_region: bool,
-) -> Result<StrategyKind, String> {
+) -> Result<StrategyKind, BacktestError> {
     match (asked, has_script, has_region) {
         (None, false, false) => Ok(StrategyKind::EmaCross),
         (None, true, false) => Ok(StrategyKind::Script),
         (None, false, true) => Ok(StrategyKind::ForceRegion),
-        (None, true, true) => Err(
+        (None, true, true) => Err(BacktestError::usage(
             "--script and --region name different strategies; drop one so the run \
-             measures the rule you meant"
-                .to_string(),
-        ),
-        (Some(StrategyKind::Script), false, _) => {
-            Err("--strategy script needs --script <file.pine> to read a signal from".to_string())
-        }
-        (Some(StrategyKind::ForceRegion), _, false) => Err(
+             measures the rule you meant",
+        )),
+        (Some(StrategyKind::Script), false, _) => Err(BacktestError::usage(
+            "--strategy script needs --script <file.pine> to read a signal from",
+        )),
+        (Some(StrategyKind::ForceRegion), _, false) => Err(BacktestError::usage(
             "--strategy force-region needs --region <low:high:side>: the region is the \
-             human half of the setup and the harness never invents it"
-                .to_string(),
-        ),
-        (Some(StrategyKind::EmaCross), true, _) => Err(
+             human half of the setup and the harness never invents it",
+        )),
+        (Some(StrategyKind::EmaCross), true, _) => Err(BacktestError::usage(
             "--strategy ema-cross ignores --script; drop one of them so the run measures \
-             the rule you meant"
-                .to_string(),
-        ),
-        (Some(StrategyKind::EmaCross), _, true) | (Some(StrategyKind::Script), _, true) => Err(
-            "--region belongs to the force-region strategy; drop one of the flags so the \
-             run measures the rule you meant"
-                .to_string(),
-        ),
-        (Some(StrategyKind::ForceRegion), true, true) => Err(
+             the rule you meant",
+        )),
+        (Some(StrategyKind::EmaCross), _, true) | (Some(StrategyKind::Script), _, true) => {
+            Err(BacktestError::usage(
+                "--region belongs to the force-region strategy; drop one of the flags so the \
+             run measures the rule you meant",
+            ))
+        }
+        (Some(StrategyKind::ForceRegion), true, true) => Err(BacktestError::usage(
             "--strategy force-region ignores --script; drop one of them so the run \
-             measures the rule you meant"
-                .to_string(),
-        ),
+             measures the rule you meant",
+        )),
         (Some(kind), _, _) => Ok(kind),
     }
 }
 
-fn positive_count(flag: &str, text: &str) -> Result<usize, String> {
+fn positive_count(flag: &str, text: &str) -> Result<usize, BacktestError> {
     match text.parse::<usize>() {
         Ok(n) if n > 0 => Ok(n),
-        _ => Err(format!("{flag} `{text}` is not a positive whole number")),
+        _ => Err(BacktestError::usage(format!(
+            "{flag} `{text}` is not a positive whole number"
+        ))),
     }
 }
 
-fn non_negative_decimal(flag: &str, text: &str) -> Result<Decimal, String> {
+fn non_negative_decimal(flag: &str, text: &str) -> Result<Decimal, BacktestError> {
     match text.parse::<Decimal>() {
         Ok(d) if d >= Decimal::ZERO => Ok(d),
-        _ => Err(format!("{flag} `{text}` is not a number of zero or more")),
+        _ => Err(BacktestError::usage(format!(
+            "{flag} `{text}` is not a number of zero or more"
+        ))),
     }
 }
 
-fn positive_decimal(flag: &str, text: &str) -> Result<Decimal, String> {
+fn positive_decimal(flag: &str, text: &str) -> Result<Decimal, BacktestError> {
     match text.parse::<Decimal>() {
         Ok(d) if d > Decimal::ZERO => Ok(d),
-        _ => Err(format!("{flag} `{text}` is not a positive number")),
+        _ => Err(BacktestError::usage(format!(
+            "{flag} `{text}` is not a positive number"
+        ))),
     }
 }
 
@@ -474,12 +487,12 @@ fn main() -> ExitCode {
     let args = match parse_args() {
         Ok(args) => args,
         Err(message) => {
-            if message == "help" {
+            if message == BacktestError::HelpRequested {
                 eprintln!("{}", usage());
                 return ExitCode::SUCCESS;
             }
             Event::new("BACKTEST_BAD_ARGUMENTS")
-                .text("detail", &message)
+                .text("detail", &message.to_string())
                 .text("usage", &usage())
                 .emit();
             return ExitCode::from(EXIT_BAD_ARGUMENTS);
@@ -500,7 +513,7 @@ fn main() -> ExitCode {
         Ok(_) => ExitCode::SUCCESS,
         Err(message) => {
             Event::new("BACKTEST_FAILED")
-                .text("detail", &message)
+                .text("detail", &message.to_string())
                 .emit();
             ExitCode::FAILURE
         }
@@ -508,11 +521,11 @@ fn main() -> ExitCode {
 }
 
 /// Returns how many sessions actually ran.
-fn run(args: &Args) -> Result<usize, String> {
+fn run(args: &Args) -> Result<usize, BacktestError> {
     let Some(dir) = args.dir.as_deref() else {
-        return Err(format!(
+        return Err(BacktestError::run(format!(
             "no session folder: pass --dir <folder> or set {REPLAY_DIR_ENV}"
-        ));
+        )));
     };
 
     let mut strategy = build_strategy(args)?;
@@ -553,12 +566,12 @@ fn run(args: &Args) -> Result<usize, String> {
             ProblemKind::FolderMissing | ProblemKind::NotAFolder | ProblemKind::FolderUnreadable
         )
     }) {
-        return Err(format!(
+        return Err(BacktestError::run(format!(
             "{}: {} — {}",
             problem.kind.code(),
             problem.detail,
             problem.kind.advice()
-        ));
+        )));
     }
 
     let started = Instant::now();
@@ -654,7 +667,7 @@ fn rate(prints: u64, elapsed: std::time::Duration) -> i64 {
 
 /// Build the named strategy. One arm per row of [`STRATEGIES`] — this is the
 /// whole registration surface a new rule has to touch.
-fn build_strategy(args: &Args) -> Result<Box<dyn Strategy>, String> {
+fn build_strategy(args: &Args) -> Result<Box<dyn Strategy>, BacktestError> {
     match args.strategy.unwrap_or(StrategyKind::EmaCross) {
         StrategyKind::EmaCross => Ok(Box::new(EmaCross::new(
             args.fast,
@@ -665,15 +678,14 @@ fn build_strategy(args: &Args) -> Result<Box<dyn Strategy>, String> {
         ))),
         StrategyKind::Script => build_script_strategy(args),
         StrategyKind::ForceRegion => {
-            let region = args
-                .region
-                .ok_or("the force-region strategy needs --region <low:high:side>")?;
+            let region = args.region.ok_or_else(|| {
+                BacktestError::run("the force-region strategy needs --region <low:high:side>")
+            })?;
             if args.protection != Protection::default() {
-                return Err(
+                return Err(BacktestError::usage(
                     "force-region projects its bracket from the trigger bar's own range; \
-                     --stop/--target (fixed points) do not apply to it"
-                        .to_owned(),
-                );
+                     --stop/--target (fixed points) do not apply to it",
+                ));
             }
             Ok(Box::new(ForceRegion::new(
                 quantick_strategy::Region::new(region.low, region.high),
@@ -701,22 +713,27 @@ fn build_strategy(args: &Args) -> Result<Box<dyn Strategy>, String> {
     }
 }
 
-fn build_script_strategy(args: &Args) -> Result<Box<dyn Strategy>, String> {
+fn build_script_strategy(args: &Args) -> Result<Box<dyn Strategy>, BacktestError> {
     // `resolve_strategy` refuses `script` without a file, so this is
     // unreachable through the CLI; the message covers a future caller.
     let path = args
         .script
         .as_deref()
-        .ok_or("the script strategy needs --script <file.pine>")?;
+        .ok_or_else(|| BacktestError::run("the script strategy needs --script <file.pine>"))?;
     let source = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        .map_err(|e| BacktestError::run(format!("cannot read {}: {e}", path.display())))?;
     let name = path.file_stem().map_or_else(
         || path.display().to_string(),
         |s| s.to_string_lossy().into(),
     );
     if let Some(side) = args.alerts {
-        let script = quantick_strategy::script::Script::load(&name, &source)
-            .map_err(|refusal| format!("{} cannot trade its alerts: {refusal}", path.display()))?;
+        let script =
+            quantick_strategy::script::Script::load(&name, &source).map_err(|refusal| {
+                BacktestError::run(format!(
+                    "{} cannot trade its alerts: {refusal}",
+                    path.display()
+                ))
+            })?;
         let bracket = quantick_strategy::PriceBracket {
             stop: args.protection.stop_points.unwrap_or_default(),
             gain: args.protection.target_points.unwrap_or_default(),
@@ -735,10 +752,10 @@ fn build_script_strategy(args: &Args) -> Result<Box<dyn Strategy>, String> {
                     .text("detail", &error.render(&file, &source))
                     .emit();
             }
-            Err(format!(
+            Err(BacktestError::run(format!(
                 "{file} did not compile ({} error(s) reported above)",
                 errors.len()
-            ))
+            )))
         }
     }
 }
@@ -816,12 +833,12 @@ fn write_trades(
     folder: &Path,
     run: &SessionRun,
     written: &mut BTreeSet<PathBuf>,
-) -> Result<(), String> {
+) -> Result<(), BacktestError> {
     if run.trades.is_empty() {
         return Ok(());
     }
     std::fs::create_dir_all(folder)
-        .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
+        .map_err(|e| BacktestError::run(format!("cannot create {}: {e}", folder.display())))?;
     let stem = output_stem(&run.symbol, &run.path);
     let plain = folder.join(format!("{stem}.{}", history::FILE_EXTENSION));
     let path = reserve_path(folder, &stem, written);
@@ -845,7 +862,8 @@ fn write_trades(
     for trade in &run.trades {
         text.push_str(&history::write_trade(trade));
     }
-    std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    std::fs::write(&path, text)
+        .map_err(|e| BacktestError::run(format!("cannot write {}: {e}", path.display())))?;
     Event::new("BACKTEST_TRADES_WRITTEN")
         .text("file", &path.display().to_string())
         .count("trades", run.trades.len() as u64)

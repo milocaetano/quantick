@@ -6,6 +6,7 @@
 
 use quantick_control::id::static_id;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use quantick_control::id::{PermissionId, ProfileId};
 
@@ -14,6 +15,23 @@ use crate::authority::{
     COCKPIT_PROFILE_ID, OBSERVE_PERMISSION_ID, OBSERVER_PROFILE_ID, default_grant,
     is_annotate_permission, is_annotate_scope, is_cockpit_scope, is_private_read,
 };
+
+/// Why a grant of scopes is refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GrantError {
+    /// A token that is neither a shorthand nor a registered permission ID.
+    UnknownScope(String),
+}
+
+impl fmt::Display for GrantError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownScope(id) => write!(f, "`{id}` is not a registered scope"),
+        }
+    }
+}
+
+impl std::error::Error for GrantError {}
 
 /// The scopes `scopes` grants, out of the `selectable` permissions.
 ///
@@ -29,7 +47,7 @@ use crate::authority::{
 pub fn parse_grant<'a>(
     scopes: &str,
     selectable: impl IntoIterator<Item = &'a PermissionId>,
-) -> Result<BTreeSet<PermissionId>, String> {
+) -> Result<BTreeSet<PermissionId>, GrantError> {
     let known: BTreeMap<&str, &PermissionId> = selectable
         .into_iter()
         .map(|permission| (permission.as_str(), permission))
@@ -58,7 +76,7 @@ pub fn parse_grant<'a>(
                 Some(permission) => {
                     granted.insert((*permission).clone());
                 }
-                None => return Err(format!("`{id}` is not a registered scope")),
+                None => return Err(GrantError::UnknownScope(id.to_owned())),
             },
         }
     }

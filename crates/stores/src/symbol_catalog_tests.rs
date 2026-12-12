@@ -192,8 +192,9 @@ fn a_symbol_the_config_ships_is_refused_and_nothing_changes() {
     let config = fx.config.clone();
     let sidecar = std::fs::read_to_string(&fx.file).expect("the addition was written");
 
-    let refusal =
-        Err("US500 comes from the config file; only a market you added can be removed".to_owned());
+    let refusal = Err(StoreError::Refused(
+        "US500 comes from the config file; only a market you added can be removed".to_owned(),
+    ));
 
     assert_eq!(
         fx.catalog().check_remove("tickmill", "US500"),
@@ -202,7 +203,7 @@ fn a_symbol_the_config_ships_is_refused_and_nothing_changes() {
     );
     assert_eq!(
         fx.catalog().remove("tickmill", "US500"),
-        refusal.map_err(CatalogRefusal::Rule)
+        refusal.map_err(|error| CatalogRefusal::Rule(error.to_string()))
     );
     assert_eq!(fx.config, config, "the catalog is untouched");
     assert_eq!(
@@ -220,14 +221,14 @@ fn a_shipped_symbol_the_sidecar_also_records_is_refused_and_nothing_changes() {
     let mut fx = Fixture::loaded("shipped-and-added.toml", &[("binance", "ETHUSDT")]);
     let config = fx.config.clone();
     let sidecar = std::fs::read_to_string(&fx.file).expect("the sidecar was written");
-    let refusal = Err(
+    let refusal = Err(StoreError::Refused(
         "ETHUSDT comes from the config file; only a market you added can be removed".to_owned(),
-    );
+    ));
 
     assert_eq!(fx.catalog().check_remove("binance", "ETHUSDT"), refusal);
     assert_eq!(
         fx.catalog().remove("binance", "ETHUSDT"),
-        refusal.map_err(CatalogRefusal::Rule)
+        refusal.map_err(|error| CatalogRefusal::Rule(error.to_string()))
     );
     assert_eq!(fx.config, config, "the catalog is untouched");
     assert!(

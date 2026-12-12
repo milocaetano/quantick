@@ -182,7 +182,8 @@ pub fn prepare(
     match &mut request {
         ReportRequest::Session { session, .. } => *session = resolve(dir, session)?.0,
         ReportRequest::Tag { tag, .. } => {
-            let mut tags = normalize_tags([tag.as_str()]).map_err(SessionEditError::InvalidTag)?;
+            let mut tags = normalize_tags([tag.as_str()])
+                .map_err(|error| SessionEditError::InvalidTag(error.to_string()))?;
             *tag = tags.pop().unwrap_or_default();
         }
         ReportRequest::Day { .. } => {}

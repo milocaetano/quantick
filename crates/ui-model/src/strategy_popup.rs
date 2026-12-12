@@ -1,4 +1,5 @@
 //! Strategy arming presentation state; execution and preset IO stay with the host.
+use crate::error::ModelError;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
 use quantick_strategy::{
@@ -133,7 +134,7 @@ pub enum Intent {
     DeletePreset,
     Submit,
     Cancel,
-    SettleArm(Result<(), String>),
+    SettleArm(Result<(), ModelError>),
     StageSoundPicker,
     AlarmSection,
     TestSound {
@@ -210,7 +211,7 @@ impl crate::Model for Model {
             Intent::Cancel | Intent::SettleArm(Ok(())) => state.popup = None,
             Intent::SettleArm(Err(error)) => {
                 if let Some(popup) = state.popup.as_mut() {
-                    popup.error = Some(error);
+                    popup.error = Some(error.to_string());
                 }
             }
             intent => {

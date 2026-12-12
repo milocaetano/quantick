@@ -1,5 +1,6 @@
 //! Select the chart's sphere calibration without replacing the tape look.
 use super::BubbleLook;
+use crate::StoreError;
 use crate::config::AssetMode;
 use quantick_orderflow::{TickBubbleStyle, TickTuning};
 
@@ -30,17 +31,19 @@ impl BubbleLook {
 
     /// The spheres `preset` names. `None` (drop spheres) is always allowed; a
     /// named preset must be one this asset offers.
-    pub fn tick_style(&self, preset: Option<&str>) -> Result<Option<TickBubbleStyle>, String> {
+    pub fn tick_style(&self, preset: Option<&str>) -> Result<Option<TickBubbleStyle>, StoreError> {
         let Some(name) = preset else {
             return Ok(None);
         };
         if self.asset_mode().is_none() {
-            return Err(
-                "Tick sphere presets require an asset whose config asset mode is on".to_owned(),
-            );
+            return Err(StoreError::invalid(
+                "Tick sphere presets require an asset whose config asset mode is on",
+            ));
         }
         if !self.tick_presets().iter().any(|choice| choice == name) {
-            return Err(format!("Unknown tick sphere preset: {name}"));
+            return Err(StoreError::invalid(format!(
+                "Unknown tick sphere preset: {name}"
+            )));
         }
         Ok(self
             .presets()
@@ -56,7 +59,7 @@ impl BubbleLook {
         preset: Option<&str>,
         tuning: TickTuning,
         worn: Option<TickBubbleStyle>,
-    ) -> Result<Option<TickBubbleStyle>, String> {
+    ) -> Result<Option<TickBubbleStyle>, StoreError> {
         let same = preset.is_some() && self.tick_preset_worn(worn).as_deref() == preset;
         let tuning = tuning.or_worn(worn.filter(|_| same));
         Ok(self.tick_style(preset)?.map(|style| tuning.apply(style)))

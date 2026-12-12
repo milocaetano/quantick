@@ -2,6 +2,7 @@
 //! switch-mode palette switches, and the choices and toasts those leave.
 
 use super::copy::{COMMAND_PREFIX, ROLL_GROUP, ROLL_KEEPS};
+use super::error::OpenChoiceError;
 use super::rows::{MarketListing, MarketRow, MarketStatus, catalog_row, group};
 use super::search::{focus_target, row_matches};
 use super::world::{MarketSnapshot, MarketWorld, OpenMarket, VenueKind, find_market};
@@ -277,12 +278,15 @@ impl MarketSnapshot {
         bar: Option<String>,
         workspace: Option<String>,
         background: bool,
-    ) -> Result<OpenChoice, String> {
+    ) -> Result<OpenChoice, OpenChoiceError> {
         let (feed_id, symbol) = market;
         let world = self.world();
         let row = find_market(&world, feed_id, symbol)
             .and_then(|market| catalog_row(&world, market))
-            .ok_or_else(|| format!("{symbol} is not in the {feed_id} list"))?;
+            .ok_or_else(|| OpenChoiceError::NotListed {
+                symbol: symbol.to_owned(),
+                feed_id: feed_id.to_owned(),
+            })?;
         let workspace = workspace.unwrap_or_else(|| DEFAULT_WORKSPACE.to_owned());
         self.check_workspace(&workspace)?;
         let inherit_bar = bar.is_none() && row.bar.is_none();

@@ -10,6 +10,7 @@
 //! same event kind.
 pub use quantick_sources::recovery::{AutoRoll, RollOffer, rolled_sentence as unlisted_toast};
 
+use super::MarketError;
 use super::{RollRefusal, apply, resolve};
 use crate::JournalAccess;
 use crate::feed_source::SourceSwitchRefusal;
@@ -75,14 +76,18 @@ pub fn waiting_toast(from: &str, reason: &str) -> String {
 /// What the trader reads when the switch a roll ran did not land.
 #[must_use]
 pub fn switch_failed_toast(to: &str) -> String {
-    format!("Could not switch to {to}")
+    MarketError::SwitchFailed { to: to.to_owned() }.to_string()
 }
 
 /// What the trader reads when the tab's source owner refused the switch to
 /// `to`: [`switch_failed_toast`] and the owner's reason.
 #[must_use]
 pub fn refused_switch_toast(to: &str, refusal: SourceSwitchRefusal) -> String {
-    format!("{}: {}", switch_failed_toast(to), refusal.reason())
+    MarketError::SwitchRefused {
+        to: to.to_owned(),
+        refusal,
+    }
+    .to_string()
 }
 
 /// What one settle did: the words for the trader, and the rolls for the
@@ -130,13 +135,17 @@ pub fn roll_from_notice<H: MarketTabHost + ?Sized>(
     host: &mut H,
     index: usize,
     target: &str,
-) -> Result<(String, Value), String> {
+) -> Result<(String, Value), MarketError> {
     let missing = host.open_tab(index).and_then(|tab| tab.unlisted());
-    let missing = missing.ok_or("The feed no longer reports an unlisted contract")?;
+    let missing = missing.ok_or(MarketError::NoUnlistedContract)?;
     match unlisted_roll(host, index, &missing) {
         Some(Ok(next)) if next == target => {}
-        Some(Err(refusal)) => return Err(refusal.reason().to_owned()),
-        _ => return Err(format!("{target} is no longer the roll on offer")),
+        Some(Err(refusal)) => return Err(MarketError::Roll(refusal)),
+        _ => {
+            return Err(MarketError::RollNotOnOffer {
+                target: target.to_owned(),
+            });
+        }
     }
     let payload = roll_off(host, index, &missing, target, PRESSED_TRIGGER)?;
     Ok((unlisted_toast(&missing, target), payload))
@@ -177,7 +186,7 @@ fn settle_tab<H: MarketTabHost + ?Sized>(
                 settled.notes.push(note);
                 settled.rolls.push(payload);
             }
-            Err(refusal) => settled.notes.push(refusal),
+            Err(refusal) => settled.notes.push(refusal.to_string()),
         }
         return Some(());
     }
@@ -194,7 +203,7 @@ fn settle_tab<H: MarketTabHost + ?Sized>(
             // Said once: the licence ends, and the roll stays on offer.
             Err(toast) => {
                 roll_memory(host, index)?.disarm();
-                settled.notes.push(toast);
+                settled.notes.push(toast.to_string());
             }
         },
         Err(refusal) => {
@@ -221,8 +230,8 @@ pub(super) fn roll_off<H: MarketTabHost + ?Sized>(
     from: &str,
     to: &str,
     trigger: &str,
-) -> Result<Value, String> {
-    let gone = || switch_failed_toast(to);
+) -> Result<Value, MarketError> {
+    let gone = || MarketError::SwitchFailed { to: to.to_owned() };
     // The attach inside the switch reads the roll, so it is staged first and
     // put back when the switch does not land.
     let before = roll_memory(host, index).ok_or_else(gone)?.clone();

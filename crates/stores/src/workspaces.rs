@@ -1,5 +1,6 @@
 //! The workspaces file: validation and guarded disk persistence, beside the
 //! layouts file. The book itself is [`quantick_workspace::workspace_book`].
+use crate::StoreError;
 use quantick_appearance::{
     PremultipliedRgba, ResolvedTheme, Token, contrast::contrast_ratio, tab_strip,
 };
@@ -81,10 +82,8 @@ pub fn path_beside(layouts: &Path) -> PathBuf {
 ///
 /// # Errors
 /// The parser's reason when the document is invalid.
-pub fn validate(text: &str) -> Result<(), String> {
-    parse_book(text)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+pub fn validate(text: &str) -> Result<(), StoreError> {
+    parse_book(text).map(|_| ()).map_err(StoreError::parse)
 }
 
 /// Read the file; the flag says it must not be written back. A refused file is
@@ -118,13 +117,11 @@ pub fn load(path: &Path) -> (WorkspaceBook, bool) {
 ///
 /// # Errors
 /// This session writes no store, or the write failed; nothing reached disk.
-pub fn save(path: &Path, book: &WorkspaceBook) -> Result<(), String> {
+pub fn save(path: &Path, book: &WorkspaceBook) -> Result<(), StoreError> {
     guard_write(path)?;
     let written = toml::to_string_pretty(book)
-        .map_err(|error| error.to_string())
-        .and_then(|text| {
-            crate::atomic_write::atomic_write(path, text).map_err(|error| error.to_string())
-        });
+        .map_err(StoreError::parse)
+        .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
     if let Err(error) = &written {
         tracing::warn!(
             target: "quantick::app",
@@ -192,7 +189,7 @@ impl WorkspaceBookStore {
         }
     }
 
-    fn ensure_drawing_identities(&self, now: Instant) -> Result<bool, String> {
+    fn ensure_drawing_identities(&self, now: Instant) -> Result<bool, StoreError> {
         if self.drawing_reservation.get().0 >= self.book.workspace_id_highwater() {
             return Ok(false);
         }
@@ -210,7 +207,7 @@ impl WorkspaceBookStore {
         &self,
         layouts: &mut quantick_workspace::layout_store::LayoutStore,
         now: Instant,
-    ) -> Result<(), String> {
+    ) -> Result<(), StoreError> {
         self.sync_layout_policy(layouts, now);
         if self.ensure_drawing_identities(now)? {
             crate::market_settings::migrate_workspace_scopes(layouts, &self.book, now);
@@ -228,7 +225,7 @@ impl WorkspaceBookStore {
         key: &crate::market_settings::DrawingKey,
         on: Option<bool>,
         now: Instant,
-    ) -> Result<(bool, bool), String> {
+    ) -> Result<(bool, bool), StoreError> {
         if on.is_some() {
             self.reserve_drawing_identities(layouts, now)?;
         }
@@ -247,7 +244,9 @@ impl WorkspaceBookStore {
         now: Instant,
     ) -> Result<(), crate::market_settings::TargetResolveError> {
         self.reserve_drawing_identities(layouts, now)
-            .map_err(crate::market_settings::TargetResolveError::WriteFailed)?;
+            .map_err(|error| {
+                crate::market_settings::TargetResolveError::WriteFailed(error.to_string())
+            })?;
         crate::market_settings::commit_identity(layouts, key, identity, now)
     }
 
@@ -385,12 +384,12 @@ impl WorkspaceBookStore {
     /// # Errors
     /// As [`save`], or the file holds what this session could not read and
     /// must not be written over.
-    pub fn persist(&self) -> Result<(), String> {
+    pub fn persist(&self) -> Result<(), StoreError> {
         if self.blocked {
-            return Err(format!(
+            return Err(StoreError::invalid(format!(
                 "{} could not be read at launch and is left untouched",
                 self.path.display()
-            ));
+            )));
         }
         save(&self.path, &self.book)?;
         self.drawing_reservation
@@ -543,7 +542,13 @@ mod tests {
             sync: TabRecipeSync::default(),
             drawing_reservation: Cell::new((0, None)),
         };
-        assert!(store.persist().unwrap_err().contains("left untouched"));
+        assert!(
+            store
+                .persist()
+                .unwrap_err()
+                .to_string()
+                .contains("left untouched")
+        );
         assert!(!path.exists());
     }
 
@@ -567,7 +572,7 @@ mod tests {
         }));
         let refused = save(&path, &saved_book());
         refuse_writes_on_this_thread(None);
-        assert!(refused.unwrap_err().contains("saving is off"));
+        assert!(refused.unwrap_err().to_string().contains("saving is off"));
         assert!(!path.exists());
     }
 

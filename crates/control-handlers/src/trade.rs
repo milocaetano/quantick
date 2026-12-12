@@ -70,6 +70,7 @@ use std::ops::DerefMut;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::invalid;
 use crate::lend::lent_host;
 use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
 use crate::wire::session::PAPER_SCOPE_ID;
@@ -461,9 +462,9 @@ fn order<C, H: PaperHost + ?Sized>(
     actor: &ActorContext,
 ) -> Result<TradeResult, ControlError>
 where
-    TradeCommand: TryFrom<C, Error = String>,
+    TradeCommand: TryFrom<C, Error = quantick_session::error::SessionError>,
 {
-    let command = TradeCommand::try_from(call).map_err(ControlError::invalid_request)?;
+    let command = TradeCommand::try_from(call).map_err(invalid)?;
     run(&mut *host.paper(), actor, command)
 }
 
@@ -765,8 +766,9 @@ impl<H: PaperHost + ?Sized> Call<H> for SetRiskInput {
         let edit = crate::ticket_money::risk_edit(&input)?;
         let actor = crate::trade_account::actor_of(cx.actor);
         ticket(host, Some(SharedChange::RiskSettings), |desk| {
-            (desk.account_mut().apply_risk_edit(edit, actor))
-                .map_err(|refusal| known_error(codes::PERMISSION_DENIED, &refusal, false))
+            (desk.account_mut().apply_risk_edit(edit, actor)).map_err(|refusal| {
+                known_error(codes::PERMISSION_DENIED, refusal.to_string(), false)
+            })
         })
     }
 

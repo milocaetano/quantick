@@ -1,4 +1,5 @@
 //! Secret-free conversation and preview contracts.
+use crate::error::ModelError;
 use quantick_chart_interaction::drawing_model::DrawingId;
 pub use quantick_session::script_draft::{Diagnostic, HistoricalClose, Marker};
 use quantick_session::script_strategies::ScriptPlacement;
@@ -75,7 +76,7 @@ pub enum Intent {
     Opened(Arc<Context>),
     Replied {
         revision: u64,
-        reply: Result<Reply, String>,
+        reply: Result<Reply, ModelError>,
     },
     Previewed {
         revision: u64,
@@ -83,7 +84,7 @@ pub enum Intent {
     },
     Saved {
         revision: u64,
-        result: Result<String, String>,
+        result: Result<String, ModelError>,
     },
     /// The chart identity or conversation changed. New closes on the same chart retain its target.
     TargetChanged,

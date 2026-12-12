@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
+use crate::error::GuardError;
 use crate::ratchet::{Baseline, Policy};
 use crate::{
     Finding, Guard, app_lines, extension_boundary, impl_spread, struct_width, ui_free, window_reach,
@@ -27,11 +28,11 @@ pub fn selected(name: &str) -> bool {
     )
 }
 
-fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, String> {
+fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, GuardError> {
     let scalar = |label: &str, value: Result<usize, crate::ratchet::Unmeasured>| {
         value
             .map(|value| BTreeMap::from([(label.to_owned(), value)]))
-            .map_err(|error| error.to_string())
+            .map_err(|error| GuardError::invalid(error.to_string()))
     };
     match name {
         "app-lines" => scalar(app_lines::ENTRY, app_lines::measured(root)),
@@ -44,8 +45,8 @@ fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, String> {
             .collect()),
         "struct-width" => struct_width::counts(root)
             .map(|counts| counts.into_iter().collect())
-            .map_err(|error| error.to_string()),
-        _ => Err(format!("{name}: not an aggregate delta ratchet")),
+            .map_err(|error| GuardError::invalid(error.to_string())),
+        _ => Err(GuardError::located(name, "not an aggregate delta ratchet")),
     }
 }
 
@@ -62,7 +63,7 @@ pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
     let base = match renamed::view(base) {
         Ok(view) => view,
         Err(error) => {
-            findings.push(Finding::new(error, REMEDY));
+            findings.push(Finding::new(error.to_string(), REMEDY));
             return findings;
         }
     };
@@ -76,28 +77,30 @@ pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
         findings.retain(|finding| !finding.cleanup);
     }
     if let Err(error) = compared {
-        findings.push(Finding::new(error, REMEDY));
+        findings.push(Finding::new(error.to_string(), REMEDY));
     }
     findings
 }
 
-fn compare(root: &Path, base: &Path, guard: &Guard) -> Result<(), String> {
+fn compare(root: &Path, base: &Path, guard: &Guard) -> Result<(), GuardError> {
     if base.as_os_str().is_empty() {
-        return Err("base root must not be empty".to_owned());
+        return Err(GuardError::invalid("base root must not be empty"));
     }
     let head_path = root
         .canonicalize()
-        .map_err(|error| format!("head root: {error}"))?;
+        .map_err(|error| GuardError::io("head root", error))?;
     let base_path = base
         .canonicalize()
-        .map_err(|error| format!("base root: {error}"))?;
+        .map_err(|error| GuardError::io("base root", error))?;
     if head_path == base_path {
-        return Err("base root must be a separate checkout from the head".to_owned());
+        return Err(GuardError::invalid(
+            "base root must be a separate checkout from the head",
+        ));
     }
     let policy = guard
         .ratchet
         .as_ref()
-        .ok_or("delta guard has no ratchet")?
+        .ok_or_else(|| GuardError::invalid("delta guard has no ratchet"))?
         .policy;
     let before = policy.baseline(base)?;
     let after = policy.baseline(root)?;
@@ -109,9 +112,9 @@ fn compare(root: &Path, base: &Path, guard: &Guard) -> Result<(), String> {
             && !old_counts.contains_key(&entry.path)
             && !new_counts.contains_key(&entry.path)
         {
-            return Err(format!(
-                "{}: fragment names an unmeasured entry {}",
-                guard.name, entry.path
+            return Err(GuardError::located(
+                guard.name,
+                format!("fragment names an unmeasured entry {}", entry.path),
             ));
         }
     }
@@ -150,7 +153,7 @@ fn compare(root: &Path, base: &Path, guard: &Guard) -> Result<(), String> {
     if problems.is_empty() {
         Ok(())
     } else {
-        Err(problems.join("\n"))
+        Err(GuardError::invalid(problems.join("\n")))
     }
 }
 
@@ -158,8 +161,8 @@ fn ceiling(baseline: &Baseline, key: &str) -> i128 {
     baseline.entry(key).map_or(0, |entry| entry.ceiling as i128)
 }
 
-fn read(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
-    fs::read(root.join(relative)).map_err(|error| format!("{relative}: {error}"))
+fn read(root: &Path, relative: &str) -> Result<Vec<u8>, GuardError> {
+    fs::read(root.join(relative)).map_err(|error| GuardError::io(relative, error))
 }
 
 fn validate_fragments(
@@ -168,9 +171,17 @@ fn validate_fragments(
     policy: &Policy,
     before: &Baseline,
     after: &Baseline,
-) -> Result<bool, String> {
-    let old_budget = before.budget.as_ref().ok_or("base has no !budget")?.allowed;
-    let new_budget = after.budget.as_ref().ok_or("head has no !budget")?.allowed;
+) -> Result<bool, GuardError> {
+    let old_budget = before
+        .budget
+        .as_ref()
+        .ok_or_else(|| GuardError::invalid("base has no !budget"))?
+        .allowed;
+    let new_budget = after
+        .budget
+        .as_ref()
+        .ok_or_else(|| GuardError::invalid("head has no !budget"))?
+        .allowed;
     let baseline_changed = read(root, policy.baseline_file)? != read(base, policy.baseline_file)?;
     // A fold consumes all fragments into one baseline, preserving or lowering
     // every effective ceiling. It cannot authorize any growth.
@@ -192,14 +203,14 @@ fn validate_fragments(
         return Ok(true);
     }
     if baseline_changed {
-        return Err(format!(
-            "{}: baseline changed outside a downward fold",
-            policy.baseline_file
+        return Err(GuardError::located(
+            policy.baseline_file,
+            "baseline changed outside a downward fold",
         ));
     }
     for file in &before.raise_files {
         if read(root, file)? != read(base, file)? {
-            return Err(format!("{file}: existing fragment was changed"));
+            return Err(GuardError::located(file, "existing fragment was changed"));
         }
     }
     Ok(false)

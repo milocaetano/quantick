@@ -8,7 +8,7 @@
 //! call with an honest refusal, so a build without an audio backend (Linux
 //! CI carries no ALSA) still compiles and says why nothing was heard.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod player;
 
@@ -25,6 +25,73 @@ pub struct Clip {
     /// Where to cut it; `None` plays it to its end. A cap past the end
     /// changes nothing.
     pub cap: Option<Duration>,
+}
+
+/// How long the [`Speaker`] leaves a refused output device alone before
+/// asking for it again. Long enough that a machine with no output device
+/// does not re-enumerate its audio stack on every signal bar, short enough
+/// that a headset plugged in mid-session is found within a minute.
+pub const DEVICE_RETRY_AFTER: Duration = Duration::from_secs(30);
+
+/// The default output device, opened on demand and kept open.
+///
+/// Opened by [`Speaker::warm_up`] or by the first clip — never at start-up,
+/// so a chart that never arms an alarm never touches an audio device. A
+/// device that refused is asked again after [`DEVICE_RETRY_AFTER`]; one
+/// that failed after opening is dropped and reopened on the next clip, so a
+/// success is never claimed about a device that is no longer there.
+#[derive(Default)]
+pub struct Speaker {
+    clips: Option<ClipPlayer>,
+    /// When the device last refused to open, if it did.
+    refused_at: Option<Instant>,
+}
+
+impl Speaker {
+    /// The open device, opening or reopening it as needed.
+    fn device(&mut self) -> Result<&mut ClipPlayer, &'static str> {
+        if self.clips.as_ref().is_some_and(ClipPlayer::is_faulted) {
+            self.clips = None;
+        }
+        if self.clips.is_none() {
+            if let Some(refused_at) = self.refused_at
+                && refused_at.elapsed() < DEVICE_RETRY_AFTER
+            {
+                return Err("no audio output device could be opened");
+            }
+            match ClipPlayer::open() {
+                Ok(player) => {
+                    self.refused_at = None;
+                    return Ok(self.clips.insert(player));
+                }
+                Err(reason) => {
+                    self.refused_at = Some(Instant::now());
+                    return Err(reason);
+                }
+            }
+        }
+        self.clips
+            .as_mut()
+            .ok_or("no audio output device could be opened")
+    }
+
+    /// Play `clips` through the device, opening it if it is not open.
+    pub fn play(&mut self, clips: &[Clip]) -> Result<(), &'static str> {
+        self.device().and_then(|player| player.play(clips))
+    }
+
+    /// Cut whatever the device is still playing; a closed device stays closed.
+    pub fn stop(&mut self) {
+        if let Some(player) = self.clips.as_mut() {
+            player.stop();
+        }
+    }
+
+    /// Open the device ahead of the first clip. Silent by design: the clip
+    /// that needs the device reports its refusal.
+    pub fn warm_up(&mut self) {
+        let _ = self.device();
+    }
 }
 
 /// The `MB_*` styles `MessageBeep` reads as sound-scheme entries, so each
