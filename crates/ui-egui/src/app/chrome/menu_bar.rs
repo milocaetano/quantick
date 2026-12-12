@@ -156,6 +156,7 @@ fn settle<W: StrategyDescribeHost + AttentionHost + ?Sized>(
             return;
         }
         Action::Row(id) => return settle_row(id, commands),
+        Action::Window(id) => MenuCommand::window(WindowAct::Open(id)),
         Action::Workspace(command) => MenuCommand::Workspace(command),
         Action::SaveOnExit(on) => MenuCommand::Call(MenuCall::Desk(DeskAct::SetReopen(on))),
         Action::SwitchLayout(id) => MenuCommand::Call(MenuCall::Strip(StripAction::Switch(id))),
@@ -180,9 +181,7 @@ fn settle<W: StrategyDescribeHost + AttentionHost + ?Sized>(
     commands.push(command);
 }
 fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
-    use quantick_control_handlers::wire::{
-        settings_sections::SettingsSection, window_menu::HelpPage,
-    };
+    use quantick_control_handlers::wire::settings_sections::SettingsSection;
     if let Some(section) = menu::panel_section_of(id) {
         commands.push(MenuCommand::Call(MenuCall::OpenOrderFlowPanel(section)));
         return;
@@ -197,9 +196,6 @@ fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
         RowId::Settings => MenuCommand::OpenSettings(SettingsSection::Display),
         RowId::ExportDesk => MenuCommand::Call(MenuCall::Desk(DeskAct::PickExport)),
         RowId::ImportDesk => MenuCommand::Call(MenuCall::Desk(DeskAct::PickImport)),
-        RowId::KeyboardShortcuts => MenuCommand::OpenHelp(HelpPage::KeyboardShortcuts),
-        RowId::AboutWorkspaces => MenuCommand::OpenHelp(HelpPage::AboutWorkspaces),
-        RowId::AboutQuantick => MenuCommand::OpenHelp(HelpPage::AboutQuantick),
         _ => return,
     };
     commands.push(command);

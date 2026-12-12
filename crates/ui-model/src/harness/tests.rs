@@ -175,12 +175,12 @@ fn one_shot_hooks_are_taken_once() {
     );
     assert!(values.take_window_menu_toolbar());
     assert!(values.take_bars_menu());
-    assert_eq!(values.take_discipline().as_deref(), Some("card"));
+    assert!(values.take_discipline_card());
     assert!(values.take_deal_recording_menu());
     assert_eq!(values.take_layout_picker(), None);
     assert!(!values.take_window_menu_toolbar());
     assert!(!values.take_bars_menu());
-    assert_eq!(values.take_discipline(), None);
+    assert!(!values.take_discipline_card());
     assert!(!values.take_deal_recording_menu());
     for refused in ["0", ""] {
         let mut values = capture(&[("QUANTICK_LAYOUT_PICKER", refused)]);

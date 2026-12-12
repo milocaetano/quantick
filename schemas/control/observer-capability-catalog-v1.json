@@ -8552,6 +8552,44 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Opens one window by its id, as its window menu row does; the input schema lists the ids. An unknown id is refused and changes nothing.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 256
+      },
+      "id": "window.open",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "window-open-input-v1.schema.json"
+      },
+      "module": "window",
+      "output_schema": {
+        "$ref": "window-surface-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.layout"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "Opening a window twice is the same state.",
+      "title": "Open a window",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "On, every layout edit on a tab is written into its workspace a second after it stops, and the clean tabs on that workspace follow; a tab reads as modified only while its copy is not in its workspace: a write that failed (retried each quiet second until another tab saves that workspace), a second tab on that workspace holding edits (one copy is written: of every tab there holding edits, the active tab's, else the lowest id's), or a copy a restart brought back differing. Such a tab holds its edits as with autosave off: autosave never writes it, and closing it, switching it or exiting asks. Off, a tab holds its edits, marked, until workspace.save_to, and closing it asks. Turning it on saves every tab holding edits at once, one per workspace (never one marked as above), and answers each save; when one fails the setting stays on, the setting and the saves that landed are journaled, and the call refuses with workspace.write_failed whose details name auto_save and the workspaces saved. The desk keeps the choice; the workspace snapshot reads it as auto_save. This choice controls workspace configuration only; drawing writes are controlled independently by chart.drawings.autosave.set.",
       "destructive": false,
       "dry_run_supported": false,
@@ -9263,6 +9301,11 @@
       "description": "The widget panes, each in its floating window over the chart.",
       "id": "widget",
       "title": "Widget"
+    },
+    {
+      "description": "The windows a menu row opens, each by its id.",
+      "id": "window",
+      "title": "Window"
     },
     {
       "description": "Open tabs, pane layout, and current focus.",
