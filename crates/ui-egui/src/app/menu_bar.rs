@@ -13,6 +13,7 @@ use crate::surfaces::MarketPaletteSurface;
 use crate::surfaces::toast;
 use crate::{chart_layers::shortcuts, tabstrip::TabAction, timezone::TzOffset};
 use eframe::egui;
+use quantick_control_handlers::wire::windows::REPLAY_BROWSER;
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
@@ -300,11 +301,11 @@ pub(in crate::app) fn menu_shortcuts(
         RowId::SaveToWorkspace,
         RowId::SaveDesk,
         RowId::TogglePanels,
-        RowId::MarketReplay,
         RowId::Settings,
     ]
     .into_iter()
     .map(Shortcut::Row)
+    .chain([Shortcut::Window(REPLAY_BROWSER)])
     .chain(
         (0..LAYOUT_PRESET_KEYS.len())
             .flat_map(|index| [Shortcut::Layout(index), Shortcut::Preset(index)]),
@@ -323,9 +324,9 @@ pub(crate) fn menu_shortcut(
         Shortcut::Row(RowId::SaveToWorkspace) => SAVE_TO_WORKSPACE_SHORTCUT,
         Shortcut::Row(RowId::SaveDesk) => SAVE_WORKSPACE_SHORTCUT,
         Shortcut::Row(RowId::TogglePanels) => DOCK_SHORTCUT,
-        Shortcut::Row(RowId::MarketReplay) => REPLAY_SHORTCUT,
         Shortcut::Row(RowId::Settings) => SETTINGS_SHORTCUT,
-        Shortcut::Row(_) => return None,
+        Shortcut::Window(REPLAY_BROWSER) => REPLAY_SHORTCUT,
+        Shortcut::Row(_) | Shortcut::Window(_) => return None,
         Shortcut::Layout(index) => layout_tab_shortcut(index)?,
         Shortcut::Preset(index) => layout_preset_shortcut(index)?,
         Shortcut::Context => COLLAPSE_CONTEXT_SHORTCUT,
@@ -373,7 +374,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     }
     let viewport = ctx.viewport_id();
     // Settings and Help open on the window that asked.
-    if matches!(ask, MenuCommand::OpenSettings(_) | MenuCommand::OpenHelp(_)) {
+    if matches!(ask, MenuCommand::OpenSettings(_)) {
         app.chrome.window_menu.windows_viewport = Some(viewport);
     }
     match ask {
@@ -387,6 +388,5 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             _ = MenuCall::Desk(DeskAct::OpenSettings(section)).run(app as &mut ControlWindow);
         }
         MenuCommand::ToggleWindowMenu => app.chrome.window_menu.toggle(viewport, true),
-        MenuCommand::OpenHelp(page) => app.chrome.window_menu.help = Some(page),
     }
 }

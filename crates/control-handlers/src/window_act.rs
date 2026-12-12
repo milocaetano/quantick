@@ -1,12 +1,14 @@
 //! The window-surface acts the `⋮` menu and its shortcuts ask for: the panels
-//! dock, the toolbox, the replay browser, the context column, the indicator
-//! legend and the desk's files, and the pane asks that stand for one.
+//! dock, the toolbox, the windows of [`crate::wire::windows::WINDOWS`], the context
+//! column, the indicator legend and the desk's files, and the pane asks that
+//! stand for one.
 //!
 //! One owner executes them, lent by the window as `DeskHost` is. The menu
 //! reaches it through `MenuCall::Window`, so a click, a shortcut and a call
 //! land on the same method. Each act answers whether it changed anything.
 
 use crate::lend::lent_host;
+use crate::wire::windows::{self, Window};
 use crate::wire::window_menu::RowId;
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
@@ -24,10 +26,8 @@ pub enum WindowAct {
     SetToolboxDock(ToolboxDock),
     /// `toolrail.visible.toggle`: show or hide the toolbox.
     ToggleToolbox,
-    /// `replay.browser.open`.
-    OpenReplayBrowser,
-    /// `replay.format_help.open`.
-    OpenReplayFormatHelp,
+    /// `window.open`: open the window with this id of the windows table.
+    Open(&'static str),
     /// `replay.close`: back to the live tape on the active tab.
     CloseReplay,
     /// `indicator.settings.open`: open this slot's settings on the focused pane.
@@ -42,12 +42,15 @@ pub enum WindowAct {
     OpenRecentDesk(PathBuf),
     /// Show the trader where the cockpit is kept.
     RevealDesk,
-    /// `trade.lock.rules.edit`: the Discipline window, on the rules the next
-    /// session starts with, even while every rule is off.
-    OpenDiscipline,
 }
 
 impl WindowAct {
+    /// The act that opens the window `id` names, if `windows` holds one.
+    #[must_use]
+    pub fn open(id: &str, windows: &[Window]) -> Option<Self> {
+        windows::find(id, windows).map(|window| Self::Open(window.id))
+    }
+
     /// The act a `⋮` menu row stands for, if it is one of these.
     #[must_use]
     pub const fn of_row(row: RowId) -> Option<Self> {
@@ -61,12 +64,9 @@ impl WindowAct {
             RowId::ToolbarBottom => Self::SetToolboxDock(ToolboxDock::Bottom),
             RowId::ToolbarHidden => Self::ToggleToolbox,
             RowId::TogglePanels => Self::ToggleDock,
-            RowId::MarketReplay => Self::OpenReplayBrowser,
             RowId::CloseReplay => Self::CloseReplay,
             RowId::RevealDesk => Self::RevealDesk,
             RowId::ResetStartupDesk => Self::ResetStartupDesk,
-            RowId::ReplayFileFormat => Self::OpenReplayFormatHelp,
-            RowId::Discipline => Self::OpenDiscipline,
             _ => return None,
         })
     }
@@ -77,7 +77,7 @@ impl WindowAct {
     #[must_use]
     pub const fn of_pane_ask(ask: PaneAsk, focused: bool) -> Option<Self> {
         match ask {
-            PaneAsk::Discipline => Some(Self::OpenDiscipline),
+            PaneAsk::Discipline => Some(Self::Open(windows::DISCIPLINE)),
             PaneAsk::IndicatorSettings(slot) if focused => Some(Self::OpenIndicatorSettings(slot)),
             _ => None,
         }
@@ -119,7 +119,6 @@ mod tests {
             (RowId::TogglePanels, Some(WindowAct::ToggleDock)),
             (RowId::CloseReplay, Some(WindowAct::CloseReplay)),
             (RowId::ResetStartupDesk, Some(WindowAct::ResetStartupDesk)),
-            (RowId::Discipline, Some(WindowAct::OpenDiscipline)),
             (RowId::Settings, None),
             (RowId::SaveDesk, None),
         ];
@@ -131,8 +130,16 @@ mod tests {
     #[test]
     fn a_pane_ask_maps_to_its_act_only_where_the_act_means_that_pane() {
         let rows = [
-            (PaneAsk::Discipline, true, Some(WindowAct::OpenDiscipline)),
-            (PaneAsk::Discipline, false, Some(WindowAct::OpenDiscipline)),
+            (
+                PaneAsk::Discipline,
+                true,
+                Some(WindowAct::Open("discipline")),
+            ),
+            (
+                PaneAsk::Discipline,
+                false,
+                Some(WindowAct::Open("discipline")),
+            ),
             (
                 PaneAsk::IndicatorSettings(7),
                 true,

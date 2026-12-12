@@ -260,7 +260,7 @@ The three exclusion classes are closed:
 | `workspace.colour.popover` | Open the colour popover, pick a swatch, type a Custom colour and answer the swap question | the capsule's workspace menu, the header swatch | `workspace.colour.popover` | — |
 | `window.menu.open` | Open the window menu | the kebab button on the title strip, F10 | — | `ui_only_by_decision` — the menu holds rows, and every row names its own behaviour; an operator calls those directly, and a transient popup is not state worth driving |
 | `settings.open` | Open the Settings window on a section | window menu, Ctrl+Comma, the status-bar clock; the Agent on pill opens the section a call is refused | `settings.open` | — |
-| `window.help.open` | Read a help page: keyboard shortcuts, workspaces, the version | window menu, Help | — | `ui_only_by_decision` — reference text for a human; the shortcuts and the workspace rules are the contract an operator already reads |
+| `window.help.open` | Read a help page: keyboard shortcuts, workspaces, the version | window menu, Help | `window.open` | — |
 | `window.command_palette.open` | Open the command palette | window menu, disabled until the market palette ships | — | `ui_only_by_decision` — not built: the row is greyed out and says so, and nothing runs behind it |
 | `control.access.open` | Open the local agent access panel | Settings, Agent access, Manage clients… | — | `authority` — the panel is where the trader grants and revokes an operator's access. A capability that opened it would let a connection widen its own authority, which `docs/control-plane/observer-threat-model.md` exists to prevent |
 | `view.perf_readings.toggle` | Show fps, frame time and trade count on the status bar | Settings window | `settings.set` | — |

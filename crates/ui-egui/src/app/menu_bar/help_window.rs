@@ -1,7 +1,8 @@
 //! The Help pages the `⋮` menu opens, and which window Settings and Help are on.
 
 use eframe::egui;
-use quantick_control_handlers::wire::window_menu::{ABOUT_WORKSPACES, HelpPage};
+use quantick_control_handlers::wire::windows::{ABOUT_WORKSPACES, KEYBOARD_SHORTCUTS};
+use quantick_control_handlers::wire::window_menu as menu;
 
 use super::super::QuantickApp;
 use super::{
@@ -17,6 +18,10 @@ const WINDOW_WIDTH_PX: f32 = 420.0;
 /// nobody can see.
 pub(super) fn show(app: &mut QuantickApp, ctx: &egui::Context) {
     let menu = &mut app.chrome.window_menu;
+    // A page opens on the window whose frame takes its ask.
+    if let Some(page) = quantick_ui_model::chrome_menu_bar::asked_help(&mut app.chrome.windows) {
+        (menu.help, menu.windows_viewport) = (Some(page), Some(ctx.viewport_id()));
+    }
     let owner = menu.windows_viewport;
     let owner_live =
         owner.is_some_and(|id| ctx.input(|input| input.raw.viewports.contains_key(&id)));
@@ -36,22 +41,20 @@ fn show_help(menu: &mut WindowMenuState, ctx: &egui::Context) {
         return;
     };
     let mut open = true;
-    egui::Window::new(page.title())
+    egui::Window::new(page.label.trim_end_matches('\u{2026}'))
         .id(egui::Id::new("window_help"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .default_width(WINDOW_WIDTH_PX)
-        .show(ctx, |ui| match page {
-            HelpPage::KeyboardShortcuts => shortcuts_body(ui),
-            HelpPage::AboutWorkspaces => {
-                for paragraph in ABOUT_WORKSPACES {
+        .show(ctx, |ui| match page.id {
+            KEYBOARD_SHORTCUTS => shortcuts_body(ui),
+            ABOUT_WORKSPACES => {
+                for paragraph in menu::ABOUT_WORKSPACES {
                     ui.label(*paragraph);
                 }
             }
-            HelpPage::AboutQuantick => {
-                ui.label(format!("quantick {}", env!("CARGO_PKG_VERSION")));
-            }
+            _ => _ = ui.label(format!("quantick {}", env!("CARGO_PKG_VERSION"))),
         });
     if !open {
         menu.help = None;
