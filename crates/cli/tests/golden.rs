@@ -82,3 +82,41 @@ fn help_lists_every_subcommand() {
         assert!(text.contains(word), "help names {word}: {text}");
     }
 }
+
+/// The first line says how the sides were decided, so a delta over inferred
+/// sides is never read as the venue's.
+#[test]
+fn replay_labels_where_the_aggressor_sides_came_from() {
+    let rows = [
+        ("session.csv", "side_source=venue_flags"),
+        ("session_inferred.csv", "side_source=tick_rule"),
+    ];
+    for (file, label) in rows {
+        let out = cli(&["replay", &fixture(file), "tick:3"]);
+        let text = String::from_utf8_lossy(&out.stdout);
+        let first = text.lines().next().unwrap_or_default();
+        assert!(first.ends_with(label), "{file}: first line was {first}");
+    }
+}
+
+/// A file named like a subcommand is reached as `./replay`.
+#[test]
+fn a_file_named_like_a_subcommand_is_passed_with_a_path() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    std::fs::copy(fixture("trades.csv"), dir.join("replay")).expect("copy the fixture");
+    let out = Command::new(env!("CARGO_BIN_EXE_quantick-cli"))
+        .current_dir(&dir)
+        .args(["./replay", "tick:3"])
+        .output()
+        .expect("the binary runs");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        golden("tick3_golden.csv")
+    );
+    let bare = cli(&["replay", "tick:3"]);
+    assert_eq!(
+        bare.status.code(),
+        Some(2),
+        "the bare word is the subcommand"
+    );
+}

@@ -79,6 +79,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("feed-binance", 2),
     ("feed-hyperliquid", 2),
     ("feed-plugin", 2),
+    // The second shell over the core: it links session and control-handlers, so it sits above them.
     ("cli", 7),
     ("mcp", 2),
     ("pine", 2),

@@ -26,6 +26,7 @@ use quantick_control_handlers::chart::{
     ChartPaneSource, ChartPort, ChartTab, ChartTabPane, register,
 };
 use quantick_control_handlers::chart_layer::LayerRead;
+use quantick_control_handlers::feed_source::{SideOrigin, market_data_provenance};
 use quantick_control_handlers::wire::chart::{BarProvenanceContext, ViewportSnapshot};
 use quantick_control_handlers::wire::layers::LayerSnapshot;
 use quantick_control_host::clock::HostClock;
@@ -112,8 +113,9 @@ impl ChartTab for Host {
         visit(ChartTabPane {
             side: PaneSideDto::Flow,
             pane_index: 0,
-            drawn: true,
-            focused: true,
+            // No window: nothing is laid out or on screen.
+            drawn: false,
+            focused: false,
             pane: self,
         });
     }
@@ -155,11 +157,12 @@ impl ChartPaneSource for Host {
         false
     }
     fn provenance(&self) -> BarProvenanceContext {
-        let from_file = || "replay_file".to_owned();
+        let side = SideOrigin::of(&self.config, "replay", Some(&self.played.header));
+        let provenance = market_data_provenance(true, &side);
         BarProvenanceContext {
-            engine_price: from_file(),
-            engine_volume: from_file(),
-            engine_side: from_file(),
+            engine_price: provenance.price,
+            engine_volume: provenance.volume,
+            engine_side: provenance.aggressor_side,
             venue_aggressor_split: false,
         }
     }
@@ -192,6 +195,8 @@ pub fn run(args: &[String]) -> Result<String, CliError> {
         )));
     }
     let played = play(path, rule)?;
+    // `provider` is a required field; the recording header decides the side
+    // origin whatever it names, so the feed claims no live venue of its own.
     let config = serde_json::json!({
         "default_feed": "replay",
         "default_symbol": played.symbol,
@@ -208,7 +213,7 @@ pub fn run(args: &[String]) -> Result<String, CliError> {
     let instance = InstanceId::from_bytes([0; CONTROL_RUNTIME_ID_BYTES]);
     let capture = registry
         .capture(&host, &instance, std::slice::from_ref(&scope))
-        .map_err(|e| refuse(format!("{e:?}")))?
+        .map_err(|e| refuse(e.message))?
         .into_serialized()
         .map_err(|e| refuse(e.to_string()))?;
     let answer = capture

@@ -1,10 +1,13 @@
 //! `quantick-cli replay <session.csv> <rule>`: play a recorded session through
 //! the same series the chart holds and print its bars with volume and delta.
 //!
-//! The tape is a `quantick-replay` session file; the playhead is told a fixed
-//! step instead of the wall clock, so the output is a pure function of the
-//! file. Each closed bar and the forming one are rows of one CSV, the forming
-//! one labelled as such; volume and delta are the engine bar's own.
+//! The tape is a `quantick-replay` session file, ingested in file order, so
+//! the output is a pure function of the file. Only that day's prints are
+//! played: the sibling context candles and the previous day are deliberately
+//! not loaded. Each closed bar and the forming one are rows of one CSV, the
+//! forming one labelled as such; volume and delta are the engine bar's own.
+//! The first line carries the file's `side_source`, because a delta over
+//! inferred aggressor sides is a reading, not the venue's report.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -12,18 +15,14 @@ use std::path::Path;
 use crate::{CliError, refuse};
 use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_engine::{Bar, BarSpec};
-use quantick_replay::clock::{MAX_SPEED, PlaybackConfig, Playhead};
-use quantick_replay::format::ParseOptions;
+use quantick_replay::format::{FileHeader, ParseOptions};
 use quantick_replay::session::Session;
 use quantick_session::series::PaneSeries;
-
-/// Market time the playhead is told has passed per step; with the maximum
-/// speed it crosses an idle gap of any length in a few steps.
-const STEP_WALL_MS: f64 = 1_000.0;
 
 /// A session played to its end.
 pub struct Played {
     pub symbol: String,
+    pub header: FileHeader,
     pub prints: usize,
     pub series: PaneSeries,
     pub spec: SpecSelector,
@@ -35,20 +34,12 @@ pub fn play(path: &str, rule: &str) -> Result<Played, CliError> {
     let session = Session::load(Path::new(path), ParseOptions::default())
         .map_err(|e| refuse(e.to_string()))?;
     let mut series = PaneSeries::new(ChartState::new(spec));
-    let config = PlaybackConfig {
-        speed: MAX_SPEED,
-        ..PlaybackConfig::default()
-    };
-    let mut head = Playhead::new(&session.trades, config);
-    head.play();
-    while !head.is_finished() {
-        let batch = head.advance(&session.trades, STEP_WALL_MS);
-        for trade in &session.trades[batch.range()] {
-            series.ingest_live(trade);
-        }
+    for trade in &session.trades {
+        series.ingest_live(trade);
     }
     Ok(Played {
         symbol: session.symbol,
+        header: session.header,
         prints: session.trades.len(),
         series,
         spec: SpecSelector::new(spec),
@@ -79,10 +70,11 @@ pub fn run(args: &[String]) -> Result<String, CliError> {
     let played = play(path, rule)?;
     let state = &played.series.state;
     let mut out = format!(
-        "# symbol={} rule={} prints={}\nslot,state,open_time,close_time,open,high,low,close,volume,delta,trades\n",
+        "# symbol={} rule={} prints={} side_source={}\nslot,state,open_time,close_time,open,high,low,close,volume,delta,trades\n",
         played.symbol,
         state.spec().to_config_string(),
-        played.prints
+        played.prints,
+        played.header.side_source.as_deref().unwrap_or("unknown")
     );
     for (slot, bar) in state.bars().iter().enumerate() {
         row(&mut out, slot, "closed", bar);

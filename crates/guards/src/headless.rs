@@ -76,6 +76,7 @@ use crate::{Finding, size};
 pub const HEADLESS_CRATES: &[&str] = &[
     "ui-model",
     "alerts",
+    "cli",
     "appearance",
     "backpressure",
     "chart",

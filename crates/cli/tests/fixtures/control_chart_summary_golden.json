@@ -20,7 +20,7 @@
         "venue_prefix_present": false
       },
       "feed_id": "replay",
-      "focused": true,
+      "focused": false,
       "has_in_progress_bar": true,
       "held_prints": "0",
       "late_prints": "0",
@@ -48,7 +48,7 @@
         "visible_end_slot_exclusive": "0",
         "visible_start_slot": "0"
       },
-      "visible": true
+      "visible": false
     }
   ]
 }
