@@ -335,7 +335,9 @@ impl SupervisedProcess {
         manifest: &PluginManifest,
         install_dir: &Path,
     ) -> Result<(PluginHello, SessionTransport, Self), PluginError> {
-        manifest.validate().map_err(PluginError::Manifest)?;
+        manifest
+            .validate()
+            .map_err(|error| PluginError::Manifest(error.to_string()))?;
         let secret = generate_secret_hex()?;
         let secret_file = SecretFileGuard::create(install_dir, &manifest.id, &secret)?;
 

@@ -506,6 +506,39 @@ pub fn drift(
     findings
 }
 
+/// Why the capability inventory could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InventoryError {
+    /// The crate does not sit where the workspace root is found from.
+    Layout,
+    /// The inventory file cannot be read.
+    Unreadable {
+        /// The inventory path.
+        path: String,
+        /// The operating system's reason.
+        reason: String,
+    },
+    /// The file holds no capability row; the path.
+    Empty(String),
+}
+
+impl std::fmt::Display for InventoryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Layout => {
+                f.write_str("crates/operability sits two levels below the workspace root")
+            }
+            Self::Unreadable { path, reason } => write!(f, "cannot read {path}: {reason}"),
+            Self::Empty(path) => write!(
+                f,
+                "{path} carries no capability rows; the parse is broken, not the inventory"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for InventoryError {}
+
 /// The capability identifiers the application registers.
 ///
 /// Read out of `docs/control-plane/capability-inventory.md`, which is not a
@@ -516,14 +549,16 @@ pub fn drift(
 /// `control`'s private modules so this one can build a second
 /// `ObserverContract` — would buy nothing and cost the encapsulation the
 /// control plane keeps on purpose.
-pub fn registered_capability_ids() -> Result<BTreeSet<String>, String> {
+pub fn registered_capability_ids() -> Result<BTreeSet<String>, InventoryError> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(std::path::Path::parent)
-        .ok_or("crates/operability sits two levels below the workspace root")?
+        .ok_or(InventoryError::Layout)?
         .join("docs/control-plane/capability-inventory.md");
-    let inventory = std::fs::read_to_string(&path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let inventory = std::fs::read_to_string(&path).map_err(|error| InventoryError::Unreadable {
+        path: path.display().to_string(),
+        reason: error.to_string(),
+    })?;
     let ids: BTreeSet<String> = inventory
         .lines()
         .filter_map(|line| line.strip_prefix("| `"))
@@ -531,10 +566,7 @@ pub fn registered_capability_ids() -> Result<BTreeSet<String>, String> {
         .map(|(id, _)| id.to_owned())
         .collect();
     if ids.is_empty() {
-        return Err(format!(
-            "{} carries no capability rows; the parse is broken, not the inventory",
-            path.display()
-        ));
+        return Err(InventoryError::Empty(path.display().to_string()));
     }
     Ok(ids)
 }

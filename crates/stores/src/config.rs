@@ -822,10 +822,8 @@ impl AppConfig {
     ///
     /// Returns a human-readable message describing the first problem found.
     pub fn validate(&self) -> Result<(), StoreError> {
-        self.metatrader.validate().map_err(StoreError::Invalid)?;
-        self.broker
-            .validate(&self.metatrader)
-            .map_err(StoreError::Invalid)?;
+        self.metatrader.validate()?;
+        self.broker.validate(&self.metatrader)?;
         self.paper.validate()?;
         self.history.validate()?;
         if self.feeds.is_empty() {
@@ -912,7 +910,7 @@ impl AppConfig {
             feed.validate_widgets()?;
             feed.validate_costs()?;
             feed.validate_icons()?;
-            feed.sync.validate(&feed.id).map_err(StoreError::Invalid)?;
+            feed.sync.validate(&feed.id)?;
             let idle_range = 1..=quantick_sources::reconnect::MAX_IDLE_TIMEOUT_SECS;
             if !idle_range.contains(&feed.idle_timeout_secs) {
                 return Err(StoreError::invalid(format!(

@@ -193,7 +193,7 @@ impl PluginRegistry {
         plugin_id: &str,
         enabled: bool,
     ) -> Result<(), StoreError> {
-        validate_plugin_id(plugin_id).map_err(StoreError::Invalid)?;
+        validate_plugin_id(plugin_id)?;
         let manifest_path = plugins_root.join(plugin_id).join(PLUGIN_MANIFEST_FILE);
         if !manifest_path.is_file() {
             return Err(StoreError::invalid(format!(
@@ -215,7 +215,7 @@ impl PluginRegistry {
     /// Returns an error if `plugin_id` is invalid, the plugin is not installed,
     /// or removal / state persistence fails.
     pub fn uninstall(plugins_root: &Path, plugin_id: &str) -> Result<(), StoreError> {
-        validate_plugin_id(plugin_id).map_err(StoreError::Invalid)?;
+        validate_plugin_id(plugin_id)?;
         let plugin_dir = plugins_root.join(plugin_id);
         if !plugin_dir.exists() {
             return Err(StoreError::invalid(format!(
@@ -367,7 +367,7 @@ fn load_and_validate_manifest(manifest_path: &Path) -> Result<PluginManifest, St
             manifest_path.display()
         ))
     })?;
-    manifest.validate().map_err(StoreError::Invalid)?;
+    manifest.validate()?;
     Ok(manifest)
 }
 

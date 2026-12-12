@@ -36,6 +36,30 @@ pub struct RatePair {
     pub symbol: String,
 }
 
+/// Why a rates file did not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RatesError {
+    /// A line is not `day,from,to,rate` with real values.
+    BadLine {
+        /// One-based line number in the file.
+        number: usize,
+        /// The line as read, trimmed.
+        text: String,
+    },
+}
+
+impl std::fmt::Display for RatesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadLine { number, text } => {
+                write!(f, "line {number}: expected day,from,to,rate, got {text:?}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for RatesError {}
+
 /// Every stored rate, by pair and civil day.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RateStore {
@@ -49,18 +73,16 @@ impl RateStore {
     ///
     /// The first line that is not `day,from,to,rate` with a real
     /// `YYYY-MM-DD` day, two currency codes and a rate above zero, by number.
-    pub fn parse(text: &str) -> Result<Self, String> {
+    pub fn parse(text: &str) -> Result<Self, RatesError> {
         let mut store = Self::default();
         for (index, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            let bad = || {
-                format!(
-                    "line {}: expected day,from,to,rate, got {line:?}",
-                    index + 1
-                )
+            let bad = || RatesError::BadLine {
+                number: index + 1,
+                text: line.to_owned(),
             };
             let mut cells = line.split(',').map(str::trim);
             let (Some(day), Some(from), Some(to), Some(rate), None) = (
@@ -194,7 +216,7 @@ mod tests {
             "2026-11-20,USDT,BRL,five",
         ] {
             let error = RateStore::parse(&format!("{RATES_HEADER}\n\n{bad}\n")).unwrap_err();
-            assert!(error.starts_with("line 3:"), "{bad}: {error}");
+            assert!(error.to_string().starts_with("line 3:"), "{bad}: {error}");
         }
     }
 }

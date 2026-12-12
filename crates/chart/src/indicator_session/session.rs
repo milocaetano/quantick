@@ -108,6 +108,7 @@ impl IndicatorSession {
                 );
             }
             Err(message) => {
+                let message = message.to_string();
                 // The slot still exists UI-side, carrying its load
                 // error: a script that does not compile is shown,
                 // with lines and codes, never silently dropped.
@@ -173,6 +174,7 @@ impl IndicatorSession {
                     mirror.objects_revision = 0;
                 }
                 Err(message) => {
+                    let message = message.to_string();
                     effects.event(IndicatorEvent::Error {
                         slot,
                         error: EvalError {
@@ -222,6 +224,7 @@ impl IndicatorSession {
                     mirror.stale = None;
                 }
                 Err(message) => {
+                    let message = message.to_string();
                     mirror.stale = Some(message.clone());
                     effects.event(IndicatorEvent::ReloadFailed { slot, message });
                 }

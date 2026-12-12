@@ -1,0 +1,5 @@
+# Typed errors replace Result<_, String> at three ui-egui sites (store error on the
+# drawing autosave, io::Error on the export channel, generic Display on the dump
+# emitter); the wrapped lines are the whole growth.
+crates/ui-egui +2
+!budget +2

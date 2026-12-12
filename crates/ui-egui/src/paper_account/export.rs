@@ -94,8 +94,7 @@ impl PaperAccount {
         std::thread::spawn(move || {
             let result = std::fs::create_dir_all(&dir)
                 .and_then(|()| std::fs::write(&path, text))
-                .map(|()| (path, count))
-                .map_err(|error| error.to_string());
+                .map(|()| (path, count));
             let _ = sender.send(result);
         });
         self.export_rx = Some(receiver);

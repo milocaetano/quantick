@@ -135,7 +135,30 @@ enum Command {
     Help,
 }
 
-fn parse_args(args: &[String]) -> Result<Command, String> {
+/// Why the command line was refused; Display is the line printed before the usage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum UsageError {
+    /// A flag or value the command line cannot carry; the sentence names it.
+    Refused(String),
+}
+
+impl UsageError {
+    fn new(reason: impl Into<String>) -> Self {
+        Self::Refused(reason.into())
+    }
+}
+
+impl std::fmt::Display for UsageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(reason) => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for UsageError {}
+
+fn parse_args(args: &[String]) -> Result<Command, UsageError> {
     let mut rest = args.iter().map(String::as_str).peekable();
     let mode = match rest.peek().copied() {
         Some("setup") => {
@@ -157,10 +180,10 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
     let mut allow_alert_delete = false;
     let mut allow_indicators = false;
     while let Some(flag) = rest.next() {
-        let value = |rest: &mut std::iter::Peekable<_>| -> Result<String, String> {
+        let value = |rest: &mut std::iter::Peekable<_>| -> Result<String, UsageError> {
             rest.next()
                 .map(str::to_owned)
-                .ok_or_else(|| format!("{flag} needs a value"))
+                .ok_or_else(|| UsageError::new(format!("{flag} needs a value")))
         };
         match flag {
             "--profile" => profile = value(&mut rest)?,
@@ -169,54 +192,58 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             "--allow-indicators" => allow_indicators = true,
             "--instance" => {
                 let raw = value(&mut rest)?;
-                instance = Some(
-                    InstanceId::new(raw)
-                        .map_err(|_| "--instance is not a Quantick instance_id".to_owned())?,
-                );
+                instance =
+                    Some(InstanceId::new(raw).map_err(|_| {
+                        UsageError::new("--instance is not a Quantick instance_id")
+                    })?);
             }
             "--instances-dir" => instances_dir = Some(PathBuf::from(value(&mut rest)?)),
             "--client" => {
                 let raw = value(&mut rest)?;
-                client = Some(
-                    SetupClient::parse(&raw)
-                        .ok_or_else(|| format!("unknown client `{raw}`; use codex or claude"))?,
-                );
+                client = Some(SetupClient::parse(&raw).ok_or_else(|| {
+                    UsageError::new(format!("unknown client `{raw}`; use codex or claude"))
+                })?);
             }
             "--help" | "-h" => return Ok(Command::Help),
-            other => return Err(format!("unknown argument `{other}`")),
+            other => return Err(UsageError::new(format!("unknown argument `{other}`"))),
         }
     }
     // A flag of the other mode is a mistake worth naming, not ignoring.
     match mode {
         "setup" if instance.is_some() || instances_dir.is_some() => {
-            return Err(
-                "setup takes --client, --profile, --allow-recovery, --allow-alert-delete and --allow-indicators only"
-                    .to_owned(),
-            );
+            return Err(UsageError::new(
+                "setup takes --client, --profile, --allow-recovery, --allow-alert-delete and --allow-indicators only",
+            ));
         }
         "serve" if client.is_some() => {
-            return Err("--client belongs to `setup`".to_owned());
+            return Err(UsageError::new("--client belongs to `setup`"));
         }
         _ => {}
     }
     if !AVAILABLE_PROFILES.contains(&profile.as_str()) {
-        return Err(format!(
+        return Err(UsageError::new(format!(
             "profile `{profile}` is not available in this release; available: {}",
             AVAILABLE_PROFILES.join(", ")
-        ));
+        )));
     }
     if allow_recovery && profile != quantick_control_local::client::COCKPIT_PROFILE_ID {
-        return Err("--allow-recovery requires --profile cockpit".to_owned());
+        return Err(UsageError::new(
+            "--allow-recovery requires --profile cockpit",
+        ));
     }
     if allow_alert_delete && profile != quantick_control_local::client::COCKPIT_PROFILE_ID {
-        return Err("--allow-alert-delete requires --profile cockpit".to_owned());
+        return Err(UsageError::new(
+            "--allow-alert-delete requires --profile cockpit",
+        ));
     }
     if allow_indicators && profile != quantick_control_local::client::COCKPIT_PROFILE_ID {
-        return Err("--allow-indicators requires --profile cockpit".to_owned());
+        return Err(UsageError::new(
+            "--allow-indicators requires --profile cockpit",
+        ));
     }
     match mode {
         "setup" => Ok(Command::Setup {
-            client: client.ok_or_else(|| "setup needs --client codex|claude".to_owned())?,
+            client: client.ok_or_else(|| UsageError::new("setup needs --client codex|claude"))?,
             profile,
             allow_recovery,
             allow_alert_delete,
