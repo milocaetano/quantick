@@ -4,7 +4,7 @@ use super::*;
 use crate::app::tab_workspaces::live_recipe;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_handlers::workspace_book::{save_tab_to, set_tab_workspace};
-use quantick_stores::workspaces::{WorkspaceBook, WorkspaceBookStore};
+use quantick_stores::workspaces::{WorkspaceBook, WorkspaceBookStore, WorkspaceLook};
 
 /// The window's workspace book and its store, as the tests here read them.
 pub(super) trait Books {
@@ -511,17 +511,13 @@ fn two_workspaces_on_one_market_wear_two_colours() {
     assert_eq!(chips[0].workspace, "Scalp");
     assert_ne!(chips[1].workspace, "Scalp");
     let book = app.book();
-    let resolved = |tab| book.tab_colour(tab).map(|colour| colour.rgb(true));
-    assert_eq!(chips[0].symbol_ink, resolved(first));
-    assert!(chips[1].symbol_ink.is_some());
-    assert_ne!(chips[0].symbol_ink, chips[1].symbol_ink);
     let light = quantick_appearance::ResolvedTheme::parse(quantick_appearance::LIGHT).unwrap();
     let lit = crate::app::title_bar::chips_of(market(&app), &[0, 1], &light);
-    for (chips, dark) in [(&chips, true), (&lit, false)] {
-        let corner = |tab| book.tab_colour(tab).map(|colour| colour.rgb(dark));
-        assert_eq!(chips[0].corner, corner(first), "dark {dark}");
-        assert_eq!(chips[1].corner, corner(second), "dark {dark}");
-        assert!(chips[1].corner.is_some() && chips[0].corner != chips[1].corner);
+    for (chips, theme) in [(&chips, &dark), (&lit, &light)] {
+        let look = |tab| (book.tab_colour(tab)).map(|c| WorkspaceLook::of(c, theme));
+        assert_eq!(chips[0].look, look(first), "{}", theme.name);
+        assert_eq!(chips[1].look, look(second), "{}", theme.name);
+        assert!(chips[1].look.is_some() && chips[0].look != chips[1].look);
     }
     assert_eq!(
         chips[0].venue_code,

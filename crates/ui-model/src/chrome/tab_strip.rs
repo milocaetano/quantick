@@ -5,6 +5,7 @@
 use quantick_appearance::tab_strip::FeedMark;
 use quantick_session::tab_chip::{CloseTarget, FaceCache, FaceLayout, FaceSource, Squeeze};
 use quantick_session::tab_quote::{TabIcon, TabQuote};
+use quantick_stores::workspaces::WorkspaceLook;
 use quantick_workspace::arrangement::strip::{
     MarketShown, StripSurface, TabFeed, TabKeys, chip_parts,
 };
@@ -90,19 +91,16 @@ pub struct Chip {
     /// The workspace, for the hover, and the venue's code (`BIN`) for its tag.
     pub workspace: String,
     pub venue_code: String,
-    /// The open tab's symbol in its workspace's colour, shifted until it reads
-    /// on the tab (`quantick_stores::workspaces::symbol_ink`); `None`, before
-    /// the book has settled a colour, keeps the tab's normal ink.
-    pub symbol_ink: Option<[u8; 3]>,
     /// The venue tag filled in the route's colour while this tab's orders go
     /// to (or are open at) a broker account; `None` keeps the outline.
     pub tag_fill: Option<[u8; 3]>,
     /// The asset's icon, and the market's last price and day's change.
     pub icon: TabIcon,
     pub quote: TabQuote,
-    /// The workspace's colour for the theme, painted in every tab's top-left
-    /// corner, open or closed; `None` only before the book has settled one.
-    pub corner: Option<[u8; 3]>,
+    /// Its workspace's colour for the theme: the ink in every tab's top-left
+    /// corner, open or closed, and the open tab's symbol ink; `None` only
+    /// before the book has settled one, keeping the tab's normal ink.
+    pub look: Option<WorkspaceLook>,
 }
 
 impl Chip {
@@ -278,11 +276,10 @@ mod tests {
             feed: TabFeed::Live,
             workspace: "Default".into(),
             venue_code: "MT5".into(),
-            symbol_ink: None,
             tag_fill: None,
             icon: TabIcon::of("WINZ26", None),
             quote,
-            corner: None,
+            look: None,
         };
         chip.quote.price = Some("172455".into());
         chip.quote.change = Some(quantick_session::tab_quote::format_change(
@@ -304,14 +301,13 @@ mod tests {
             feed: TabFeed::Live,
             workspace: "Default".into(),
             venue_code: "BIN".into(),
-            symbol_ink: None,
             tag_fill: None,
             icon: TabIcon::of("BTCUSDT", None),
             quote: TabQuote {
                 price: Some("76200.00".into()),
                 change: None,
             },
-            corner: None,
+            look: None,
         };
         let chips = [chip(1), chip(2), chip(3)];
         let width = |text: &str, pt: f32| text.len() as f32 * pt;
@@ -361,14 +357,13 @@ mod tests {
                 feed: TabFeed::Live,
                 workspace: "Default".into(),
                 venue_code: code.into(),
-                symbol_ink: None,
                 tag_fill: None,
                 icon: TabIcon::of(symbol, None),
                 quote: TabQuote {
                     price: Some(price.into()),
                     change: Some(format_change(change.parse().unwrap())),
                 },
-                corner: None,
+                look: None,
             }
         };
         // The app's proportional face (egui's default), em advances.
@@ -458,11 +453,10 @@ mod tests {
                 feed: TabFeed::Live,
                 workspace: "Default".into(),
                 venue_code: "BIN".into(),
-                symbol_ink: None,
                 tag_fill: None,
                 icon: TabIcon::of("BTC", None),
                 quote: TabQuote::default(),
-                corner: Some([163, 179, 204]),
+                look: None,
             }],
             active: 0,
             surface: StripSurface::default(),
