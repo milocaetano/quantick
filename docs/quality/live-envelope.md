@@ -54,7 +54,7 @@ line describes. A replay played fast is `above` by design.
 | Parked commands (UI side) | bounded by the envelope, not by a number: a hard cap would drop prints | above | `worker_parked`, zero inside the envelope |
 | Indicator worker events back to the UI (`chart` `indicator_session/worker.rs`) | `INDICATOR_EVENT_QUEUE` = 4,096, `sync_channel`, drained whole every frame | the *worker* waits for the UI to drain (the UI never waits on it); nothing is dropped, and the command queue above parks behind the paused worker | `counts.output_blocked`; `APP_HEALTH_SUMMARY.worker_output_blocked`; `LIVE_QUEUE_DEFERRED` (`output_blocked_since_summary`) |
 | Book mailbox | one slot, replaced | — | `mailbox_replacements` |
-| Feed trade channel (`crates/feed/src/binance.rs`, `metatrader.rs`, `hyperliquid.rs`) | 4,096, tokio | the venue task awaits (backpressure to the socket) | `feed_arrival_ms` |
+| Feed trade channel (`crates/feed/src/binance.rs`, `metatrader/mod.rs`, `hyperliquid.rs`) | 4,096, tokio | the venue task awaits (backpressure to the socket) | `feed_arrival_ms` |
 | Feed depth channel | 8,192, tokio | as above | `book_queue_len` |
 | Depth drain per frame (`tab.rs`) | `BURST_DEPTH_UPDATES_PER_FRAME` = 2,048 | the rest waits for the next frame | `book_queue_len` |
 

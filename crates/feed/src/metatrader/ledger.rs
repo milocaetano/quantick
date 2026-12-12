@@ -6,7 +6,7 @@
 //! *load older* answered exactly once). Those rules are decisions over a
 //! handful of cursors, and they live here, where each transition is a method
 //! that takes the event's data and returns what to forward — no channel, no
-//! clock, no log. The driver in `metatrader.rs` does the sending and logging.
+//! clock, no log. The driver in `metatrader/mod.rs` does the sending and logging.
 //!
 //! [`Mt5Event`]: quantick_feed_mt5::Mt5Event
 
