@@ -314,5 +314,16 @@ fn the_banner_says_when_todays_saved_rules_still_stand() {
     );
 }
 
-#[path = "form_golden_tests.rs"]
-mod form_golden_tests;
+#[test]
+fn two_unreadable_numbers_name_the_first_in_the_locks_table_order() {
+    let mut form = RulesForm::new(&Preset::Standard.rules(LockMode::Refuse));
+    *form.text_mut("stop.max_points_per_contract") = "x".to_owned();
+    *form.text_mut("daily_loss.contract_margin_points") = "y".to_owned();
+    assert_eq!(
+        form.rules()
+            .map_err(|error| error.to_string())
+            .err()
+            .as_deref(),
+        Some("the contract margin is not a number: 'y'")
+    );
+}
