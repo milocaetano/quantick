@@ -10,6 +10,7 @@ use crate::error::ModelError;
 use quantick_paper::trading_lock::{
     LockHandle, LockMode, LockRule, LockRules, LossBasis, Preset, RULE_FIELDS,
 };
+use std::collections::BTreeMap;
 
 /// A piece of a rule's sentence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,8 +35,8 @@ pub struct RuleRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RulesForm {
     draft: LockRules,
-    /// Each of [`RULE_FIELDS`]' numbers as typed, in its order.
-    texts: [String; RULE_FIELDS.len()],
+    /// Each of [`RULE_FIELDS`]' numbers as typed, by key.
+    texts: BTreeMap<&'static str, String>,
     /// Why the last save was refused, until the next edit.
     pub error: Option<String>,
 }
@@ -57,7 +58,10 @@ impl RulesForm {
     #[must_use]
     pub fn new(wanted: &LockRules) -> Self {
         Self {
-            texts: RULE_FIELDS.map(|field| field.text(wanted)),
+            texts: RULE_FIELDS
+                .iter()
+                .map(|field| (field.key, field.text(wanted)))
+                .collect(),
             draft: wanted.clone(),
             error: None,
         }
@@ -155,14 +159,10 @@ impl RulesForm {
     }
 
     /// The text of the number keyed `key` in [`RULE_FIELDS`], for the
-    /// window to edit in place.
-    ///
-    /// # Panics
-    ///
-    /// No number is keyed so: a row names a key the table lacks.
-    pub fn text_mut(&mut self, key: &str) -> &mut String {
-        let at = RULE_FIELDS.iter().position(|field| field.key == key);
-        &mut self.texts[at.expect("a rule number's key")]
+    /// window to edit in place. A key the table lacks edits a text no save
+    /// reads.
+    pub fn text_mut(&mut self, key: &'static str) -> &mut String {
+        self.texts.entry(key).or_default()
     }
 
     #[must_use]
@@ -190,8 +190,11 @@ impl RulesForm {
     /// The first number that does not read, named.
     pub fn rules(&self) -> Result<LockRules, ModelError> {
         let mut rules = self.draft.clone();
-        for (field, typed) in RULE_FIELDS.iter().zip(&self.texts) {
-            field.read(&mut rules, typed).map_err(ModelError::invalid)?;
+        for field in &RULE_FIELDS {
+            let typed = self.texts.get(field.key).map_or("", String::as_str);
+            field
+                .read(&mut rules, typed)
+                .map_err(|error| ModelError::invalid(error.to_string()))?;
         }
         Ok(rules)
     }

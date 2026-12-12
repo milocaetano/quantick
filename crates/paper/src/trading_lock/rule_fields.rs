@@ -183,16 +183,17 @@ impl RuleField {
     /// # Errors
     ///
     /// It does not read as this number's kind, in the trader's words.
-    pub fn read(&self, rules: &mut LockRules, typed: &str) -> Result<(), String> {
+    pub fn read(&self, rules: &mut LockRules, typed: &str) -> Result<(), PaperError> {
         let (label, typed) = (self.label, typed.trim());
         match self.access {
             Access::Decimal(_, set) => Decimal::from_str(typed)
                 .map(|value| set(rules, value))
-                .map_err(|_| format!("the {label} is not a number: '{typed}'")),
-            Access::Count(_, set) => typed
-                .parse()
-                .map(|value| set(rules, value))
-                .map_err(|_| format!("the {label} must be a whole number: '{typed}'")),
+                .map_err(|_| {
+                    PaperError::invalid(format!("the {label} is not a number: '{typed}'"))
+                }),
+            Access::Count(_, set) => typed.parse().map(|value| set(rules, value)).map_err(|_| {
+                PaperError::invalid(format!("the {label} must be a whole number: '{typed}'"))
+            }),
         }
     }
 
