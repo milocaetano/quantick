@@ -23,7 +23,9 @@ pub use quantick_workspace::workspace_colour::{
     ColourOutcome, ColourTaken, Rgb, WorkspaceColour, hex, hsv_rgb, parse_typed_hex, rgb_hsv,
 };
 
+mod look;
 pub mod palette;
+pub use look::WorkspaceLook;
 pub use quantick_workspace::workspace_recipe::{PaneRecipe, WorkspaceRecipe};
 pub use quantick_workspace::workspace_sync::{TabAdoption, TabRecipeSync};
 
@@ -587,3 +589,5 @@ mod tests {
 
 #[cfg(test)]
 mod colour_ink_tests;
+#[cfg(test)]
+mod look_tests;
