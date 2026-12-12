@@ -2,12 +2,11 @@
 //! and the window's footprint setup, and its view's last published frame.
 use super::ChartPane;
 use crate::footprint_config::FootprintConfig;
-use crate::{control::pane_side_dto, orderflow_view::OrderflowView, tab::Tab};
+use crate::{control::pane_side_dto, tab::Tab};
 use quantick_control_handlers::orderflow::{
     OpeningScaleSnapshot, OrderflowEngine, OrderflowPane, OrderflowPaneEntry,
 };
 use quantick_control_host::wire::PaneSideDto;
-use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 
 /// One pane read with its tab and the window's footprint setup.
 struct OrderflowPaneRead<'a> {
@@ -33,7 +32,7 @@ impl OrderflowPane for OrderflowPaneRead<'_> {
         let view = self.pane.orderflow.as_ref();
         OpeningScaleSnapshot {
             tape: view.map(|v| v.cached_config().volume_dots.ignore_opening_burst_in_scale),
-            candle: view.is_some_and(OrderflowView::ignore_flow_opening),
+            candle: view.is_some_and(|view| view.ignore_flow_opening()),
         }
     }
     fn tape_age_at(&self, now_ms: i64) -> Option<i64> {
