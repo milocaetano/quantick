@@ -8,8 +8,8 @@
 //! land on the same method. Each act answers whether it changed anything.
 
 use crate::lend::lent_host;
-use crate::wire::windows::{self, Window};
 use crate::wire::window_menu::RowId;
+use crate::wire::windows::{self, Window};
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_workspace::dock::DockTab;

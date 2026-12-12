@@ -7,8 +7,8 @@
 //! window are [`crate::wire::windows::WINDOWS`]'s, listed where an
 //! [`Item::Windows`] stands.
 
-use crate::wire::windows::MenuSection;
 use crate::wire::held::Invariant as _;
+use crate::wire::windows::MenuSection;
 use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
 
 /// One command row of the window menu.

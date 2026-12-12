@@ -14,8 +14,8 @@
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::window_act::{WindowAct, WindowHost};
-use crate::wire::windows::{self, WINDOWS};
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
+use crate::wire::windows::{self, WINDOWS};
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control::{
     error::ControlError,
