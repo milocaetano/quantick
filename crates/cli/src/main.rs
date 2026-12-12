@@ -1,17 +1,22 @@
-//! `quantick-cli` — read a trade fixture, print the closed bars as CSV.
+//! `quantick-cli` — the core's second shell: the engine, session and control
+//! plane the window runs, with no window.
 //!
 //! ```text
-//! quantick-cli <trades.csv> tick:3
-//! quantick-cli <trades.csv> volume:5
-//! quantick-cli <trades.csv> time:1000
+//! quantick-cli <trades.csv> tick:3            engine bars from a trade fixture, CSV
+//! quantick-cli replay <session.csv> tick:3    a session played: bars with volume and delta, CSV
+//! quantick-cli control chart.summary <session.csv> tick:3
+//!                                             a control-plane read capability, JSON
 //! ```
 //!
-//! It runs the same builders the chart and the backtest run, through
-//! `quantick_engine::golden::replay`, and writes them with
-//! `quantick_engine::fixture::write_bars`. CI diffs the output against a
-//! committed golden, so a second shell executes on every change.
+//! The first form runs the builders through `quantick_engine::golden::replay`
+//! and writes them with `quantick_engine::fixture::write_bars`; `replay` and
+//! `control` live in their own files. CI diffs each output against a committed
+//! golden, so a second shell executes on every change.
 
 use std::process::ExitCode;
+
+mod control;
+mod replay;
 
 use quantick_engine::{
     BarBuilder, TickBarBuilder, TimeBarBuilder, VolumeBarBuilder, fixture, golden,
@@ -84,15 +89,27 @@ fn run(path: &str, rule: &str) -> Result<String, CliError> {
     )))
 }
 
+const USAGE: &str = "usage: quantick-cli <trades.csv> <tick:N|volume:N|time:MS>\n       quantick-cli replay <session.csv> <rule>\n       quantick-cli control <capability> <session.csv> <rule>";
+
+fn dispatch(args: &[String]) -> Result<String, CliError> {
+    match args.split_first() {
+        Some((first, _)) if matches!(first.as_str(), "--help" | "-h" | "help") => {
+            Ok(format!("{USAGE}\n"))
+        }
+        Some((first, rest)) if first == "replay" => replay::run(rest),
+        Some((first, rest)) if first == "control" => control::run(rest),
+        _ => match args {
+            [path, rule] => run(path, rule),
+            _ => Err(refuse(USAGE)),
+        },
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [path, rule] = args.as_slice() else {
-        eprintln!("usage: quantick-cli <trades.csv> <tick:N|volume:N|time:MS>");
-        return ExitCode::from(2);
-    };
-    match run(path, rule) {
-        Ok(csv) => {
-            print!("{csv}");
+    match dispatch(&args) {
+        Ok(text) => {
+            print!("{text}");
             ExitCode::SUCCESS
         }
         Err(message) => {

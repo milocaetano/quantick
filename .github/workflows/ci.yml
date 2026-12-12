@@ -572,6 +572,14 @@ jobs:
         run: |
           cargo run -q -p quantick-cli -- crates/cli/tests/fixtures/trades.csv tick:3 \
             | diff - crates/cli/tests/fixtures/tick3_golden.csv
+      - name: Headless CLI replay and control goldens
+        # The same second shell over the session and the control plane: a
+        # played session's bars and a control-plane read, each against its golden.
+        run: |
+          cargo run -q -p quantick-cli -- replay crates/cli/tests/fixtures/session.csv tick:3 \
+            | diff - crates/cli/tests/fixtures/replay_tick3_golden.csv
+          cargo run -q -p quantick-cli -- control chart.summary crates/cli/tests/fixtures/session.csv tick:3 \
+            | diff - crates/cli/tests/fixtures/control_chart_summary_golden.json
       - name: Fuzz targets check
         run: cargo check --manifest-path fuzz/Cargo.toml
 
