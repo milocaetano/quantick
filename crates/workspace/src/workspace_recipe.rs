@@ -2,8 +2,8 @@
 //!
 //! A recipe holds the canvas, the indicators on each pane by role, the layer
 //! toggles, the footprint style, each pane's bar rule (the flow bar and the
-//! context charts' intervals) and whether each pane's price-axis drag flips
-//! the chart, so a workspace reopens on the timeframes it saved. It never
+//! context charts' intervals) and each pane's on/off switches, so a workspace
+//! reopens on the timeframes it saved. It never
 //! holds drawings, anchored studies or the paper position: those belong to
 //! the market the tab shows. `Default` names no bar rule: its
 //! tabs, and every new tab, follow what their market remembers, so one
@@ -118,7 +118,7 @@ impl DeclaredLayout {
 
 /// What a recipe keeps for one pane; its role is its place in
 /// [`WorkspaceRecipe::panes`]. A per-pane setting is a field here and nowhere
-/// else.
+/// else; an on/off one is a row of [`Self::switches`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PaneRecipe {
     /// This pane's indicators, in display order.
@@ -131,19 +131,20 @@ pub struct PaneRecipe {
     /// This pane's bar rule, e.g. `tick:2000`; absent keeps the tab's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bars: Option<String>,
-    /// Whether this pane's price-axis drag flips the chart; absent is its
-    /// place's default ([`flips_by_default`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub flip_on_drag: Option<bool>,
+    /// This pane's on/off switches by stable switch id, only those off the
+    /// default their descriptor gives this pane's place; an absent switch is
+    /// that default. The descriptors live with the pane model they switch.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub switches: BTreeMap<String, bool>,
+    /// The drag flip as a save kept it before switches, read and never
+    /// written: a recipe read folds it into [`Self::switches`].
+    #[serde(default, rename = "flip_on_drag", skip_serializing)]
+    pub legacy_flip_on_drag: Option<bool>,
 }
 
-/// Whether the pane at `index` flips on a price-axis drag when its recipe
-/// keeps no choice: off for the flow pane (so it zooms far out to read
-/// resting liquidity), on for every context pane.
-#[must_use]
-pub const fn flips_by_default(index: usize) -> bool {
-    index != FLOW_PANE
-}
+/// The key a save kept the drag flip under before [`PaneRecipe::switches`];
+/// it is also that switch's id, so a read folds it in unchanged.
+const LEGACY_FLIP_ON_DRAG: &str = "flip_on_drag";
 
 /// The flow pane's place in [`WorkspaceRecipe::panes`].
 pub const FLOW_PANE: usize = 0;
@@ -264,9 +265,17 @@ impl From<StoredRecipe> for WorkspaceRecipe {
                 indicators: flow_indicators,
                 layers,
                 bars: flow_bars,
-                flip_on_drag: flow_flip_on_drag,
+                legacy_flip_on_drag: flow_flip_on_drag,
+                ..PaneRecipe::default()
             };
             panes = std::iter::once(flow).chain(context_panes).collect();
+        }
+        for pane in &mut panes {
+            if let Some(on) = pane.legacy_flip_on_drag.take() {
+                pane.switches
+                    .entry(LEGACY_FLIP_ON_DRAG.to_owned())
+                    .or_insert(on);
+            }
         }
         let canvas = canvas.map(|canvas| canvas.with_folds(context_collapsed, flow_collapsed));
         // With a canvas the flags are its readback, as a live tab writes them:
@@ -391,26 +400,35 @@ impl WorkspaceRecipe {
             .map_or((&[], &NOTHING), |pane| (&pane.indicators, &pane.layers))
     }
 
-    /// Whether the pane at `index` has its price-axis drag flip the chart:
-    /// what the recipe keeps, else [`flips_by_default`].
+    /// The pane at `index`'s switch `id`: what the recipe keeps, else
+    /// `default`, the switch's default for that pane.
     #[must_use]
-    pub fn flip_on_drag(&self, index: usize) -> bool {
-        let kept = self.panes.get(index).and_then(|pane| pane.flip_on_drag);
-        kept.unwrap_or(flips_by_default(index))
+    pub fn switch(&self, index: usize, id: &str, default: bool) -> bool {
+        self.switches_of(index).get(id).copied().unwrap_or(default)
     }
 
-    /// Keep the pane at `index`'s drag choice, as [`Self::flip_on_drag`]
-    /// reads it. The default is kept as absent, so a recipe that never moved
-    /// it reads, compares and writes as one from before the choice existed.
-    pub fn set_flip_on_drag(&mut self, index: usize, on: bool) {
-        let kept = (on != flips_by_default(index)).then_some(on);
+    /// The switches the pane at `index` keeps off their defaults.
+    fn switches_of(&self, index: usize) -> &BTreeMap<String, bool> {
+        static NONE: BTreeMap<String, bool> = BTreeMap::new();
+        self.panes.get(index).map_or(&NONE, |pane| &pane.switches)
+    }
+
+    /// Keep the pane at `index`'s switch `id`, as [`Self::switch`] reads it.
+    /// The default is kept as absent, so a recipe that never moved it reads,
+    /// compares and writes as one from before the switch existed.
+    pub fn set_switch(&mut self, index: usize, id: &str, default: bool, on: bool) {
         if index >= self.panes.len() {
-            if kept.is_none() {
+            if on == default {
                 return;
             }
             self.panes.resize_with(index + 1, Default::default);
         }
-        self.panes[index].flip_on_drag = kept;
+        let switches = &mut self.panes[index].switches;
+        if on == default {
+            switches.remove(id);
+        } else {
+            switches.insert(id.to_owned(), on);
+        }
     }
 
     /// What a new workspace starts from: this recipe with every pane bare of
@@ -585,7 +603,8 @@ impl WorkspaceRecipe {
 
     /// What differs from `base`, in the words the close prompt lists: each
     /// indicator added, removed or changed by name, then `panes`, `layers`,
-    /// `footprint style`, `timeframe` and `flip on drag` once each. Empty when
+    /// `footprint style` and `timeframe` once each, then each moved switch by
+    /// its id read as words (`flip_on_drag` is `flip on drag`). Empty when
     /// nothing differs.
     #[must_use]
     pub fn changes_from(&self, base: &Self) -> Vec<String> {
@@ -636,13 +655,13 @@ impl WorkspaceRecipe {
         if (mine.map(|pane| &pane.bars)).ne(theirs.map(|pane| &pane.bars)) {
             note("timeframe");
         }
-        let flips = |recipe: &Self| -> Vec<bool> {
-            (0..recipe.panes.len())
-                .map(|index| recipe.flip_on_drag(index))
-                .collect()
-        };
-        if flips(self) != flips(base) {
-            note("flip on drag");
+        for index in 0..self.panes.len().max(base.panes.len()) {
+            let (mine, theirs) = (self.switches_of(index), base.switches_of(index));
+            for id in mine.keys().chain(theirs.keys()) {
+                if mine.get(id) != theirs.get(id) {
+                    note(&id.replace('_', " "));
+                }
+            }
         }
         words
     }

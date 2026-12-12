@@ -1429,8 +1429,8 @@ fn indicators_of(layouts: &LayoutBook, id: Option<u64>) -> Vec<SavedIndicator> {
 /// The recipe a saved tab amounts to: the canvas it carries, and copies of the
 /// indicators its panes' layout ids point at. The caller adds what the window
 /// keeps elsewhere: each pane's layer switches, in [`WorkspaceRecipe::panes`]
-/// order, and the footprint style; each pane's drag flip it puts on the
-/// result ([`WorkspaceRecipe::set_flip_on_drag`]).
+/// order, and the footprint style; each pane's switches it puts on the
+/// result ([`WorkspaceRecipe::set_switch`]).
 #[must_use]
 pub fn capture_recipe(
     tab: &SavedTab,
@@ -1468,7 +1468,7 @@ pub fn capture_recipe(
                 indicators: indicators_of(layouts, layout),
                 layers: layers.get(index).cloned().unwrap_or_default(),
                 bars,
-                flip_on_drag: None,
+                ..PaneRecipe::default()
             })
             .collect(),
         footprint_style,

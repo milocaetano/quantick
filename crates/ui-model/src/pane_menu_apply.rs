@@ -17,6 +17,7 @@ use std::time::Instant;
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_header::HeaderIntent;
 use quantick_chart::pane_series::PaneSeriesRead;
+use quantick_chart::pane_switch::{self, FLIP_ON_DRAG, PANE_SWITCHES};
 use quantick_chart::price_view::PriceView;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{Effect, Intent, MenuIntent, Model, ObjectAction, update};
@@ -167,7 +168,10 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
             set_visible(&mut pane.layer, layer, visible, window.layer_actions);
         }
         MenuIntent::SetPriceInverted(inverted) => pane.price_view.set_inverted(inverted),
-        MenuIntent::SetFlipOnDrag(on) => drop(pane.price_view.set_flip_on_drag(on)),
+        MenuIntent::SetPaneSwitch { id, on } => {
+            outcome.missed = pane_switch::set(pane.price_view, &id, on, PANE_SWITCHES).is_none();
+        }
+        MenuIntent::SetFlipOnDrag(on) => drop((FLIP_ON_DRAG.write)(pane.price_view, on)),
         MenuIntent::SetBarProgress(on) => window.layer_actions.bar_progress = Some(on),
         MenuIntent::LockMark(pick) => window.paper.pick_lock_mark(pick),
         MenuIntent::SetDrawingAutosave(on) => {

@@ -171,21 +171,18 @@ fn descriptors_pin_empty_sections_utf8_and_captured_tape_order() {
             "flip the chart upside down \u{2014} low prices at the top. Also reached by dragging the axis down until the bars flatten and turn over"
         )
     );
-    // Checked, the row switches the flip off; unchecked, on.
+    // Checked, a switch row sets it off; unchecked, on.
     for on in [true, false] {
-        let flip = flip_on_drag_entry(on);
-        assert_eq!(flip.label, "Flip on drag");
-        assert!(
-            flip.hint
-                .as_deref()
-                .is_some_and(|hint| hint.contains("resting liquidity")),
-            "{on}: the hint says why to turn it off"
+        let row = pane_switch_entry("some_switch", "Some switch", "why", on);
+        assert_eq!(
+            (row.label.as_str(), row.hint.as_deref()),
+            ("Some switch", Some("why"))
         );
         assert!(
             matches!(
-                flip.kind,
-                Kind::Check { checked, choice: MenuIntent::SetFlipOnDrag(next), shortcut: None }
-                    if checked == on && next == !on
+                row.kind,
+                Kind::Check { checked, choice: MenuIntent::SetPaneSwitch { ref id, on: next }, shortcut: None }
+                    if checked == on && next == !on && id == "some_switch"
             ),
             "{on}"
         );
@@ -741,7 +738,7 @@ fn every_check_and_select_choice_round_trips_the_menu_wire() {
     entries.extend([
         bar_progress_entry(true),
         inverted_entry(false),
-        flip_on_drag_entry(true),
+        pane_switch_entry("flip_on_drag", "Flip on drag", "", true),
     ]);
     entries.extend(lock_mark_entries(&lock));
     let mut choices = Vec::new();
