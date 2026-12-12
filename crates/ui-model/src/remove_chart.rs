@@ -1,7 +1,6 @@
 //! Confirmation lifecycle and cached prompts; workspace owns removal policy.
-use quantick_control_handlers::canvas::{self, CanvasAct};
 use quantick_workspace::canvas::{
-    CanvasState, PaneMenuItem, RemoveAnswer, RemovePrompt, remove_prompt,
+    self, CanvasCommand, CanvasState, PaneMenuItem, RemoveAnswer, RemovePrompt, remove_prompt,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -83,7 +82,7 @@ pub enum Effects {
     #[default]
     None,
     /// An answered Cancel carries None and overrides any earlier menu action.
-    Act(Option<CanvasAct>),
+    Act(Option<CanvasCommand>),
 }
 pub struct Model;
 impl crate::Model for Model {

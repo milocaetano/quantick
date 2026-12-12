@@ -73,6 +73,13 @@ pub enum CanvasRefusal {
     /// The two charts beside the seam are narrower than the least each keeps
     /// together: the canvas has no room to move it.
     NoRoom,
+    /// A height resize on a column-painted tab: its stacked charts' heights
+    /// are the column painter's own, not the tree's.
+    ColumnHeights,
+    /// An unconfirmed removal of a chart the saved workspace holds.
+    ConfirmRequired(PaneSlot),
+    /// A widget that opens in a window of its own, not on the canvas.
+    SurfaceOnly(String),
 }
 
 impl CanvasRefusal {
@@ -92,6 +99,9 @@ impl CanvasRefusal {
             Self::SecondFlow => "canvas.second_flow",
             Self::NoSeam => "canvas.no_seam",
             Self::NoRoom => "canvas.no_room",
+            Self::ColumnHeights => "canvas.column_layout",
+            Self::ConfirmRequired(_) => "canvas.confirm_required",
+            Self::SurfaceOnly(_) => "canvas.surface_only",
         }
     }
 }
@@ -114,6 +124,17 @@ impl std::fmt::Display for CanvasRefusal {
             ),
             Self::NoRoom => f.write_str(
                 "no room to move that seam: the charts beside it are narrower than the least each keeps",
+            ),
+            Self::ColumnHeights => f.write_str(
+                "the column painter stacks these charts by its own heights: a tree height resize moves nothing on screen",
+            ),
+            Self::ConfirmRequired(slot) => write!(
+                f,
+                "the saved workspace holds chart {slot}: remove it with confirm true, as the trader's dialog asks first"
+            ),
+            Self::SurfaceOnly(id) => write!(
+                f,
+                "{id} opens in a window of its own, which this host does not draw"
             ),
         }
     }

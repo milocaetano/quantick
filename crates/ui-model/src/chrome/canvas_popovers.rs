@@ -1,6 +1,6 @@
 //! One application-wide owner for the toolbar popovers.
-use quantick_control_handlers::canvas::{CanvasAct, add_act};
-use quantick_workspace::canvas::{LayoutPreset, WidgetSpec, preset};
+use quantick_control_handlers::canvas::add_act;
+use quantick_workspace::canvas::{CanvasCommand, LayoutPreset, WidgetSpec, preset};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Projection {
@@ -42,7 +42,7 @@ pub enum Intent {
     ToolbarHidden,
 }
 #[derive(Debug, Default, PartialEq)]
-pub struct Effects(pub Option<CanvasAct>);
+pub struct Effects(pub Option<CanvasCommand>);
 pub struct Model;
 impl crate::Model for Model {
     type State = State;
@@ -87,7 +87,7 @@ impl crate::Model for Model {
 /// The layouts a pass's `effects` picked, as the toolbar's one layout action.
 pub fn picked(effects: Vec<crate::HostEffect>) -> Vec<crate::chrome_toolbar::Action> {
     let layout = |effect| match effect {
-        crate::HostEffect::CanvasPopovers(Effects(Some(CanvasAct::PickLayout { preset_id }))) => {
+        crate::HostEffect::CanvasPopovers(Effects(Some(CanvasCommand::PickLayout { preset_id }))) => {
             preset(&preset_id)
         }
         _ => None,
@@ -101,7 +101,7 @@ pub fn picked(effects: Vec<crate::HostEffect>) -> Vec<crate::chrome_toolbar::Act
 /// A picked layout, as the act `canvas.layout.pick` takes.
 fn pick_act(pick: Option<&'static LayoutPreset>) -> Effects {
     let preset_id = |preset: &LayoutPreset| preset.id.to_owned();
-    Effects(pick.map(|pick| CanvasAct::PickLayout {
+    Effects(pick.map(|pick| CanvasCommand::PickLayout {
         preset_id: preset_id(pick),
     }))
 }
@@ -235,7 +235,7 @@ mod tests {
         };
         assert_eq!(
             Model::update(&mut state, Intent::Layout(release)),
-            Effects(Some(CanvasAct::PickLayout {
+            Effects(Some(CanvasCommand::PickLayout {
                 preset_id: "charts-2".to_owned()
             }))
         );

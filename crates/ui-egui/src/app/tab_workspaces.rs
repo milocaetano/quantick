@@ -123,7 +123,7 @@ fn apply_recipe_canvas(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecipe)
         recipe,
     );
     let mut monitors = quantick_platform::monitors();
-    monitors.push(quantick_control_handlers::canvas::PRIMARY_MONITOR.to_owned());
+    monitors.push(quantick_workspace::canvas::PRIMARY_MONITOR.to_owned());
     let area = tab.canvas.area();
     tab.canvas.state.settle_monitors(&monitors, area);
     apply_recipe_switches(runtime, id, recipe);
