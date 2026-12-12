@@ -116,7 +116,7 @@ pub const RETAINED_BARS_PER_PANE: usize =
 /// `BURST_DEPTH_UPDATES_PER_FRAME`), one per print (`BURST_TRADES_PER_FRAME`)
 /// and one projection request: 2,561. Rounded up to the next power of two,
 /// 4,096 — also the trade channel every venue feed already sizes itself to
-/// (`crates/feed/src/binance.rs`, `metatrader.rs`), so the worker never holds
+/// (`crates/feed/src/binance.rs`, `metatrader/mod.rs`), so the worker never holds
 /// less than the feed can hand it.
 pub const BOOK_COMMAND_QUEUE: usize = 4_096;
 
