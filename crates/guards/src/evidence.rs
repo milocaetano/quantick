@@ -29,6 +29,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Finding;
+use crate::error::GuardError;
 
 /// Directories whose only purpose was holding execution evidence.
 const EVIDENCE_DIRS: &[&str] = &[
@@ -73,12 +74,12 @@ pub fn forbidden(relative: &str) -> bool {
 }
 
 /// Run `git` in `root` and return its standard output, or why it failed.
-fn git(root: &Path, args: &[&str]) -> Result<(i32, Vec<u8>), String> {
+fn git(root: &Path, args: &[&str]) -> Result<(i32, Vec<u8>), GuardError> {
     let output = Command::new("git")
         .current_dir(root)
         .args(args)
         .output()
-        .map_err(|e| format!("git could not be run: {e}"))?;
+        .map_err(|e| GuardError::unrunnable("git", e))?;
     Ok((output.status.code().unwrap_or(-1), output.stdout))
 }
 
@@ -111,7 +112,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
                 REMEDY,
             )];
         }
-        Err(reason) => return vec![Finding::new(reason, REMEDY)],
+        Err(reason) => return vec![Finding::new(reason.to_string(), REMEDY)],
     };
     let mut paths: Vec<String> = stdout
         .split(|byte| *byte == 0)

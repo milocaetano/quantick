@@ -70,6 +70,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::GuardError;
 use crate::exemption::{self, Exemption};
 use crate::ratchet::{Baseline, Policy, Unmeasured};
 use crate::{headless, size};
@@ -178,7 +179,7 @@ pub fn charged(production: &[&str]) -> usize {
 
 /// Read the exemptions. A malformed line is a finding and no exemption, so a
 /// typo can never widen the list.
-fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), String> {
+fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
     exemption::read(root, EXEMPTIONS_FILE, EXEMPTION_REMEDY, &|path| {
         (!path.starts_with(SOURCE) || !path.ends_with(".rs"))
             .then(|| format!("exempts {path}, which is not under {SOURCE}"))
@@ -227,7 +228,7 @@ fn total(files: &[(String, usize)], exempt: &[Exemption]) -> usize {
 pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
     let files = files(root)?;
     let (exempt, _) = exemptions(root).map_err(|problem| Unmeasured {
-        missed: vec![problem],
+        missed: vec![problem.to_string()],
     })?;
     Ok(total(&files, &exempt))
 }
@@ -240,7 +241,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
     };
     let (exempt, mut findings) = match exemptions(root) {
         Ok(read) => read,
-        Err(problem) => return vec![Finding::new(problem, EXEMPTION_REMEDY)],
+        Err(problem) => return vec![Finding::new(problem.to_string(), EXEMPTION_REMEDY)],
     };
     let files = match files(root) {
         Ok(files) => files,
@@ -283,8 +284,9 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 /// Lower the entry, and the budget with it, once the total has fallen more
 /// than [`SLACK`] below. Refused when the tree could not be measured whole:
 /// a partial walk would write a ceiling the real tree is already over.
-pub fn tighten(root: &Path) -> Result<Vec<String>, String> {
-    let total = measured(root).map_err(|unmeasured| format!("app-ui-free: {unmeasured}"))?;
+pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
+    let total =
+        measured(root).map_err(|unmeasured| GuardError::unmeasured("app-ui-free", unmeasured))?;
     POLICY.tighten(root, &[(ENTRY.to_owned(), total)], 0)
 }
 

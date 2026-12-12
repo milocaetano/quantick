@@ -1,0 +1,24 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/guards/src/app_lines.rs -1
+crates/guards/src/context.rs -1
+crates/guards/src/cycle.rs -1
+crates/guards/src/delta/renamed.rs -2
+crates/guards/src/delta.rs -4
+crates/guards/src/direct_paint.rs -1
+crates/guards/src/evidence.rs -1
+crates/guards/src/exemption.rs -1
+crates/guards/src/extension_boundary/lex.rs -1
+crates/guards/src/extension_boundary/scan.rs -6
+crates/guards/src/extension_boundary.rs -5
+crates/guards/src/fold.rs -2
+crates/guards/src/impl_spread.rs -1
+crates/guards/src/lib.rs -1
+crates/guards/src/main.rs -2
+crates/guards/src/panic_hygiene.rs -1
+crates/guards/src/ratchet.rs -4
+crates/guards/src/single_consumer.rs -1
+crates/guards/src/size.rs -2
+crates/guards/src/struct_width.rs -2
+crates/guards/src/ui_free.rs -2
+crates/guards/src/window_reach.rs -1
+!budget -43
