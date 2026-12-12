@@ -212,12 +212,8 @@ pub fn retry_matrix_markdown<H: ?Sized + 'static, A>(
 pub enum ContractError {
     /// The retry matrix's rows and the registry disagree, one line each.
     RetryMatrixDrift(Vec<String>),
-    /// The projection registry refused a scope.
-    Projections(String),
-    /// The action registry refused a capability.
-    Actions(String),
-    /// The observer contract refused the registries.
-    Observer(String),
+    /// A registry or the observer contract refused: its name, then its reason.
+    Registry(&'static str, String),
 }
 
 impl fmt::Display for ContractError {
@@ -228,9 +224,7 @@ impl fmt::Display for ContractError {
                 "the retry matrix disagrees with the registry:\n  {}",
                 lines.join("\n  ")
             ),
-            Self::Projections(error) => write!(f, "projection registry: {error}"),
-            Self::Actions(error) => write!(f, "action registry: {error}"),
-            Self::Observer(error) => write!(f, "observer contract: {error}"),
+            Self::Registry(which, error) => write!(f, "{which}: {error}"),
         }
     }
 }
@@ -247,16 +241,16 @@ where
     L: WindowLens<H>,
 {
     let projections = standard_projections::<H, L>(clock)
-        .map_err(|error| ContractError::Projections(error.to_string()))?;
+        .map_err(|error| ContractError::Registry("projection registry", error.to_string()))?;
     let actions = standard_actions::<H, A>(false)
-        .map_err(|error| ContractError::Actions(error.to_string()))?;
+        .map_err(|error| ContractError::Registry("action registry", error.to_string()))?;
     ObserverContract::new(
         &projections,
         Arc::new(actions),
         EvidenceStore::new(),
         L::BUILD,
     )
-    .map_err(|error| ContractError::Observer(error.to_string()))
+    .map_err(|error| ContractError::Registry("observer contract", error.to_string()))
 }
 
 #[cfg(test)]
