@@ -19,7 +19,7 @@ pub mod unreadable;
 #[cfg(test)]
 mod tests;
 
-pub use form::{Field, Part, RuleRow, RulesForm};
+pub use form::{Part, RuleRow, RulesForm};
 pub use unreadable::UnreadableBanner;
 
 /// The share of the day's loss limit from which the signal turns red.
