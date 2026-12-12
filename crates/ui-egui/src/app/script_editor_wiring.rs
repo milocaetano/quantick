@@ -8,6 +8,7 @@ use crate::workspace_store::LayoutStore;
 use quantick_control_handlers::indicator_host::IndicatorRefusal;
 use quantick_control_handlers::wire::script_editor::NumericValue;
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction, ScriptLibraryPort};
+use quantick_ui_model::error::ModelError;
 use quantick_ui_model::script_editor::{Effect, Intent};
 use quantick_ui_model::script_editor_host::{self as host, EditorHost, FocusedPane};
 use std::time::Instant;
@@ -111,14 +112,14 @@ impl EditorHost for EditorWiring<'_> {
         let registry = &self.indicators.registry;
         host::publish(&mut Tabs(&mut *self.tabs), registry, self.store, document);
     }
-    fn validate(&mut self, revision: u64, document: ScriptDocument) -> Result<(), String> {
+    fn validate(&mut self, revision: u64, document: ScriptDocument) -> Result<(), ModelError> {
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         std::thread::Builder::new()
             .name("quantick-script-validator".into())
             .spawn(move || {
                 let _ = sender.send(host::validation(revision, document));
             })
-            .map_err(|error| format!("cannot validate source: {error}"))?;
+            .map_err(|error| ModelError::host(format!("cannot validate source: {error}")))?;
         self.surfaces.script_editor.view.compilation = Some((revision, receiver));
         Ok(())
     }
@@ -140,7 +141,7 @@ pub(super) fn frame(
     };
     for action in actions {
         if let Err(error) = host::apply(&mut host, action) {
-            crate::surfaces::toast::note(&mut host.surfaces.toast, error, now);
+            crate::surfaces::toast::note(&mut host.surfaces.toast, error.to_string(), now);
         }
     }
     let view = &mut host.surfaces.script_editor.view;

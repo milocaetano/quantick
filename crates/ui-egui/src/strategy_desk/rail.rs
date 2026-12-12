@@ -3,6 +3,7 @@
 use eframe::egui;
 use egui::RichText;
 use egui_phosphor::regular as icons;
+use quantick_ui_model::error::ModelError;
 use quantick_ui_model::strategy_desk::{ActionDraft, EMPTY, Group, Header, Ink, Line, Page, Sent};
 use quantick_ui_model::strategy_desk::{StrategyWindow, Toggle, verb};
 
@@ -82,7 +83,8 @@ fn action_chip(ui: &mut egui::Ui, line: &Line, start: &ActionDraft) {
         }
         let sent = draft.sent();
         let apply = ui.add_enabled(sent.is_ok(), egui::Button::new("Apply"));
-        let apply = apply.on_disabled_hover_text(sent.as_ref().err().map_or("", String::as_str));
+        let apply =
+            apply.on_disabled_hover_text(sent.as_ref().err().map_or("", ModelError::message));
         sent.iter().for_each(|sent| send_on(&apply, sent));
         ui.data_mut(|data| data.insert_temp(id, draft));
         apply.clicked().then(|| ui.close_menu());

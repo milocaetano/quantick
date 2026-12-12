@@ -8,6 +8,7 @@
 //! reference environment variable names (`username_env`, `password_env`,
 //! `software_key_env`) and reject raw secret values.
 
+use crate::error::ModelError;
 use quantick_sources::plugin::PluginDataMode;
 use quantick_sources::plugin_catalog::PluginCatalogEntry;
 
@@ -394,17 +395,17 @@ impl PluginsState {
             (!software_key_env_trimmed.is_empty()).then(|| software_key_env_trimmed.to_string());
 
         if let Err(err) = validate_env_var_name("username_env", &username_env) {
-            self.set_error(err);
+            self.set_error(err.to_string());
             return Vec::new();
         }
         if let Err(err) = validate_env_var_name("password_env", &password_env) {
-            self.set_error(err);
+            self.set_error(err.to_string());
             return Vec::new();
         }
         if let Some(ref key_env) = software_key_env
             && let Err(err) = validate_env_var_name("software_key_env", key_env)
         {
-            self.set_error(err);
+            self.set_error(err.to_string());
             return Vec::new();
         }
 
@@ -470,7 +471,7 @@ fn parse_hosts(raw: &str) -> Vec<String> {
 
 /// Validate that a non-empty credential field names an environment variable
 /// (`[A-Za-z_][A-Za-z0-9_]*`) rather than a raw password or secret value.
-fn validate_env_var_name(field: &str, value: &str) -> Result<(), String> {
+fn validate_env_var_name(field: &str, value: &str) -> Result<(), ModelError> {
     if value.is_empty() {
         return Ok(());
     }
@@ -481,9 +482,9 @@ fn validate_env_var_name(field: &str, value: &str) -> Result<(), String> {
     if valid_first && valid_rest {
         Ok(())
     } else {
-        Err(format!(
+        Err(ModelError::invalid(format!(
             "{field} must be an environment variable name (A-Z, a-z, 0-9, _), not a raw secret."
-        ))
+        )))
     }
 }
 

@@ -8,6 +8,7 @@
 //! host keeps the clock, the toast, the rail and the inline editor's pane
 //! sync: notices come back unstamped, the picked tool and the sync as facts.
 //! A quick-range conversion and the harness's text note stay the host's.
+use crate::error::ModelError;
 use super::{DrawingChromeAsk, Intent, Model, State};
 use crate::Model as _;
 use quantick_alerts::delivery::AlertSink;
@@ -66,7 +67,7 @@ pub trait DrawingDesk {
         spec: &StoredPreset,
         label: String,
         alerts: &mut dyn AlertSink,
-    ) -> Result<(), String>;
+    ) -> Result<(), ModelError>;
 }
 
 /// A line owed to the trader, in the order it was earned.

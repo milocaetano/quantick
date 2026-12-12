@@ -5,6 +5,7 @@
 //! `quantick_control_handlers::strategy_desk::send`, which the
 //! `strategy.desk.*` calls share.
 
+use crate::error::ModelError;
 use std::collections::BTreeMap;
 
 use quantick_control::error::ControlError;
@@ -251,7 +252,7 @@ impl ActionDraft {
     /// # Errors
     /// The sentence `strategy.script.action.set` would answer: no quantity,
     /// or a quantity or distance that is not a number.
-    pub fn sent(&self) -> Result<Sent, String> {
+    pub fn sent(&self) -> Result<Sent, ModelError> {
         let action = if self.order {
             let quantity = if self.ticket {
                 Some(TICKET_QUANTITY)
@@ -264,7 +265,7 @@ impl ActionDraft {
                 typed(&self.stop),
                 typed(&self.gain),
             )
-            .map_err(|refused| refused.message)?
+            .map_err(|refused| ModelError::invalid(refused.message))?
         } else {
             SignalAction::Alarm
         };
@@ -362,7 +363,7 @@ pub struct StrategyWindow {
     asset: String,
     pub page: Page,
     pub save_name: String,
-    detail: Option<Result<StrategyDetail<DrawingId>, String>>,
+    detail: Option<Result<StrategyDetail<DrawingId>, ModelError>>,
 }
 
 impl StrategyWindow {
@@ -394,7 +395,7 @@ impl StrategyWindow {
         let mut rows = groups.iter().flat_map(|group| &group.rows);
         if self.stale(rows.find(|row| row.tab_id == self.tab_id && row.id == self.id)) {
             let detail = desk::instance_detail(host, self.tab_id, self.id);
-            self.detail = Some(detail.map_err(|error| error.message));
+            self.detail = Some(detail.map_err(|error| ModelError::host(error.message)));
         }
     }
 
@@ -413,7 +414,7 @@ impl StrategyWindow {
     /// The instance as last read, or why it could not be.
     #[must_use]
     pub fn detail(&self) -> Option<Result<&StrategyDetail<DrawingId>, &str>> {
-        (self.detail.as_ref()).map(|detail| detail.as_ref().map_err(String::as_str))
+        (self.detail.as_ref()).map(|detail| detail.as_ref().map_err(ModelError::message))
     }
 
     /// Whether the last read found the instance.

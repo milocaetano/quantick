@@ -14,6 +14,7 @@ use quantick_feed::replay_desk::SessionLoader;
 use quantick_feed::{ReplayLink, ReplayOptions, ReplayRequest};
 use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
 use quantick_replay::{clock::SPEEDS, format, library};
+use quantick_ui_model::error::ModelError;
 use quantick_ui_model::{
     UpdateSession,
     replay_browser::{BrowserTab, Effects, Intent, LocalEffect, Model},
@@ -119,7 +120,7 @@ impl View {
             dispatch(session, &mut self.io, event);
         }
         if let Some(result) = self.io.loader.poll() {
-            dispatch(session, &mut self.io, Intent::LoadCompleted(result));
+            dispatch(session, &mut self.io, Intent::LoadCompleted(result.map_err(ModelError::host)));
         }
     }
 }

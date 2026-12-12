@@ -9,6 +9,7 @@ use quantick_control_handlers::strategy_describe::{Command, DescribeOwner, Statu
 use quantick_session::{
     script_draft, script_strategies::ScriptPlacement, strategies::TabStrategies,
 };
+use quantick_ui_model::error::ModelError;
 use quantick_ui_model::pane_strategies::drawing_region;
 use quantick_ui_model::strategy_describe::{
     ChartFacts, Context, Effects, HistoricalClose, Intent, MAX_BARS, State, Status,
@@ -111,15 +112,15 @@ impl Chart for Focused<'_> {
     fn opened(&mut self) {
         self.opened = true;
     }
-    fn check_region(&self, context: &Context, drawing: DrawingId) -> Result<(), String> {
+    fn check_region(&self, context: &Context, drawing: DrawingId) -> Result<(), ModelError> {
         let pane = self.pinned(context);
         quantick_drawings::alert_geometry::check_arm(&pane.drawings, drawing, pane.closed_slots())
-            .map_err(|err| err.to_string())
+            .map_err(|err| ModelError::invalid(err.to_string()))
     }
     fn warm_history(&self, context: &Context) -> Vec<HistoricalClose> {
         history(self.pinned(context), context.placement, true)
     }
-    fn store(&mut self, id: &str, source: &str) -> Result<(), String> {
+    fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError> {
         let paths = crate::launch::operator_paths();
         let folder = self.library.unwrap_or_else(|| {
             std::path::Path::new(paths.strategies_dir.as_deref().unwrap_or("strategies"))
@@ -127,7 +128,7 @@ impl Chart for Focused<'_> {
         quantick_stores::script_library::ScriptLibrary::open(folder)
             .create_source(id, source)
             .map(drop)
-            .map_err(|error| error.to_string())
+            .map_err(ModelError::from)
     }
     fn strategies(&mut self, context: &Context) -> &mut TabStrategies<DrawingId> {
         &mut pinned_tab_mut(self.tabs, context).core.market.strategies

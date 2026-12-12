@@ -13,6 +13,7 @@ use quantick_stores::candle_presets::PresetError;
 use quantick_stores::{candle_settings::CandleSettings, footprint_presets::PresetStore};
 use quantick_ui_model::Model as _;
 use quantick_ui_model::chart_settings::{Intent, Model, Persistence, State};
+use quantick_ui_model::error::ModelError;
 
 fn pane_side(tab: &crate::tab::Tab, target: StyleTarget) -> Option<PaneSide> {
     tab.panes()
@@ -255,12 +256,12 @@ pub(crate) fn persist(state: &mut State, requests: Vec<Persistence>) {
                 let result = state
                     .candles
                     .as_mut()
-                    .ok_or_else(|| "Settings presets are not loaded".to_owned())
+                    .ok_or_else(|| ModelError::host("Settings presets are not loaded"))
                     .and_then(|candles| {
                         candles
                             .save(&name, style)
                             .map(|_| ())
-                            .map_err(|error| error.message())
+                            .map_err(|error| ModelError::host(error.message()))
                     });
                 Model::update(state, Intent::CandleSaved { name, result });
             }
@@ -268,12 +269,12 @@ pub(crate) fn persist(state: &mut State, requests: Vec<Persistence>) {
                 let result = state
                     .candles
                     .as_mut()
-                    .ok_or_else(|| "Settings presets are not loaded".to_owned())
+                    .ok_or_else(|| ModelError::host("Settings presets are not loaded"))
                     .and_then(|candles| {
                         candles
                             .delete(&name)
                             .map(|_| ())
-                            .map_err(|error| error.message())
+                            .map_err(|error| ModelError::host(error.message()))
                     });
                 Model::update(state, Intent::CandleDeleted(result));
             }

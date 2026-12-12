@@ -1,5 +1,6 @@
 use super::*;
 use crate::Model as _;
+use crate::error::ModelError;
 use crate::script_editor::{Model, State};
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
@@ -62,7 +63,7 @@ impl EditorHost for Host {
     fn publish(&mut self, document: &ScriptDocument) {
         self.calls.push(format!("publish {}", document.source));
     }
-    fn validate(&mut self, revision: u64, _: ScriptDocument) -> Result<(), String> {
+    fn validate(&mut self, revision: u64, _: ScriptDocument) -> Result<(), ModelError> {
         if self.refuse_validation {
             return Err("cannot validate source: no thread".into());
         }

@@ -1,5 +1,6 @@
 //! Chart settings presentation transitions. Stores and sessions retain domain authority;
 //! the host supplies loaded stores and executes persistence requests.
+use crate::error::ModelError;
 use crate::Model as _;
 use quantick_chart::{
     pane_style::StyleTarget,
@@ -115,9 +116,9 @@ pub enum Intent {
     DeleteCandle(String),
     CandleSaved {
         name: String,
-        result: Result<(), String>,
+        result: Result<(), ModelError>,
     },
-    CandleDeleted(Result<(), String>),
+    CandleDeleted(Result<(), ModelError>),
     SelectFootprint(String),
     EditFootprint(FootprintConfig),
     ResetFootprint,
@@ -253,14 +254,14 @@ impl crate::Model for Model {
             }
             Intent::DeleteCandle(name) => effects.persistence.push(Persistence::DeleteCandle(name)),
             Intent::CandleSaved { name, result } => {
-                state.candle_refusal = result.err();
+                state.candle_refusal = result.err().map(|error| error.to_string());
                 if state.candle_refusal.is_none() && state.candle_name == name {
                     state.candle_name.clear();
                 }
                 state.project();
             }
             Intent::CandleDeleted(result) => {
-                state.candle_refusal = result.err();
+                state.candle_refusal = result.err().map(|error| error.to_string());
                 state.project();
             }
             Intent::SelectFootprint(name) => {

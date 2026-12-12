@@ -102,12 +102,12 @@ impl ScriptEditorPort for FakeEditor {
         };
         let result = editor
             .dispatch(&mut self.library, action)
-            .map_err(|error| error.to_string());
+            .map_err(|error| quantick_ui_model::error::ModelError::host(error.to_string()));
         let effects = Model::update(&mut self.state, Intent::ActionSettled { editor, result });
         let Effect::ActionResult(result) = effects.into_iter().last().unwrap() else {
             panic!("result")
         };
-        result.map_err(IndicatorRefusal::Rejected)
+        result.map_err(|error| IndicatorRefusal::Rejected(error.to_string()))
     }
 }
 struct FakeView {
@@ -272,7 +272,7 @@ fn script_library_extension_contract_preserves_existing_behavior() {
     };
     let result = editor
         .dispatch(&mut library, action)
-        .map_err(|error| error.to_string());
+        .map_err(|error| quantick_ui_model::error::ModelError::host(error.to_string()));
     surfaces
         .script_editor
         .update(Intent::ActionSettled { editor, result });
