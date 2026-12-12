@@ -1,5 +1,6 @@
-use quantick_appearance::scene::{Mesh, ScenePrim, TextMeasure};
-use quantick_appearance::{FontRole, PremultipliedRgba};
+use quantick_appearance::PremultipliedRgba;
+use quantick_appearance::scene::testkit::FixedMeasure;
+use quantick_appearance::scene::{Mesh, ScenePrim};
 use quantick_chart_interaction::viewport::Viewport;
 use quantick_indicators::PlotStyle;
 
@@ -8,14 +9,6 @@ use super::*;
 use crate::flow_geometry::FlowRect;
 use crate::indicator_session::LaneSample;
 use crate::indicator_views::IndicatorView;
-
-struct FixedMeasure;
-
-impl TextMeasure for FixedMeasure {
-    fn measure(&self, text: &str, _font: FontRole, size: f32) -> [f32; 2] {
-        [text.chars().count() as f32 * size / 2.0, size]
-    }
-}
 
 fn lane_of(steps: &[(i64, usize)]) -> LaneFrame<'_> {
     let rect = FlowRect {

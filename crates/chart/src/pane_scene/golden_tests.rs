@@ -10,8 +10,8 @@ use super::{
 };
 use crate::day_turn::DayTurn;
 use crate::flow_geometry::FlowRect;
-use crate::scene_golden::assert_golden;
 use crate::viewport::Viewport;
+use quantick_appearance::scene::testkit::assert_golden;
 
 const RECT: FlowRect = FlowRect {
     left: 10.0,

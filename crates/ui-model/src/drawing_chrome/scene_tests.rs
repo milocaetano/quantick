@@ -3,10 +3,7 @@
 
 use super::*;
 use quantick_appearance::{PremultipliedRgba, ResolvedTheme};
-
-fn lines(prims: &[ScenePrim]) -> Vec<String> {
-    prims.iter().map(|prim| format!("{prim:?}")).collect()
-}
+use quantick_appearance::scene::testkit::lines;
 
 #[track_caller]
 fn golden(prims: &[ScenePrim], expected: &[&str]) {

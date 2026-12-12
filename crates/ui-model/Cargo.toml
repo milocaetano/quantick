@@ -52,6 +52,8 @@ quantick-sources = { path = "../sources" }
 quantick-workspace = { path = "../workspace" }
 
 [dev-dependencies]
+# The scene testkit: the fixed text measure and the prim dump.
+quantick-appearance = { path = "../appearance", features = ["test-support"] }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The book worker's flush the pane's test doors wait on.
@@ -59,8 +61,6 @@ quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 quantick-trading = { path = "../trading" }
 quantick-sim = { path = "../sim" }
 quantick-drawings = { path = "../drawings", features = ["test-support"] }
-# The scene goldens' fixed measure and prim describer.
-quantick-chart = { path = "../chart", features = ["test-support"] }
 # The pane stack a print folds across, on the test host's threads.
 quantick-session = { path = "../session", features = ["test-support"] }
 

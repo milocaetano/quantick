@@ -27,6 +27,8 @@ rust_decimal = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# The scene testkit: the fixed text measure and the prim dump.
+quantick-appearance = { path = "../appearance", features = ["test-support"] }
 # The gate clock, the barrier and the test threads the worker tests run on.
 quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
 # The book worker's barrier, driven beside the indicator worker by the
