@@ -79,7 +79,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("feed-binance", 2),
     ("feed-hyperliquid", 2),
     ("feed-plugin", 2),
-    ("cli", 2),
+    ("cli", 7),
     ("mcp", 2),
     ("pine", 2),
     ("sim", 2),

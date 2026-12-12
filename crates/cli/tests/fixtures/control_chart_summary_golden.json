@@ -1,0 +1,54 @@
+{
+  "panes": [
+    {
+      "backfill_boundary_slot": null,
+      "bar_progress": {
+        "done": "1",
+        "target": "3",
+        "unit": "ticks"
+      },
+      "bar_spec": {
+        "kind": "tick",
+        "parameter": "3",
+        "parameter_unit": "trades"
+      },
+      "closed_bar_count": "3",
+      "coverage": {
+        "newest_close_time_unix_ms": 1786525231000,
+        "older_history_paging_supported": false,
+        "oldest_open_time_unix_ms": 1786525200000,
+        "venue_prefix_present": false
+      },
+      "feed_id": "replay",
+      "focused": true,
+      "has_in_progress_bar": true,
+      "held_prints": "0",
+      "late_prints": "0",
+      "off_grid_prints": "0",
+      "pagination_revision": "0",
+      "pane_id": "1",
+      "pane_index": "0",
+      "price_tag_progress": false,
+      "side": "flow",
+      "symbol": "WINQ26",
+      "tab_id": "1",
+      "timeline_revision": "10",
+      "uncounted_prints": "0",
+      "venue_history_bar_count": "0",
+      "viewport": {
+        "chart_width_px": null,
+        "follows_live": false,
+        "geometry_available": false,
+        "pixels_per_bar": "0",
+        "price_auto_fit": false,
+        "price_axis_inverted": false,
+        "price_range": null,
+        "right_edge_bar": "0",
+        "tape": null,
+        "visible_end_slot_exclusive": "0",
+        "visible_start_slot": "0"
+      },
+      "visible": true
+    }
+  ]
+}
