@@ -884,7 +884,7 @@ pub trait FeedLens<H: ?Sized> {
 pub fn register_scope<H: ?Sized + 'static, L: FeedLens<H>>(
     registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), ProjectionRegistryError> {
-    let module_id = ModuleId::new(RECOVERY_MODULE_ID).expect("static module ID is valid");
+    let module_id = crate::ids::registry_id(ModuleId::new(RECOVERY_MODULE_ID))?;
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -894,7 +894,7 @@ pub fn register_scope<H: ?Sized + 'static, L: FeedLens<H>>(
         |host: &H| L::feed(host, None),
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(FEED_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(FEED_SCOPE_ID))?,
         module_id,
         SCHEMA_VERSION,
         "Feed status",

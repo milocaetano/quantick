@@ -8,6 +8,7 @@
 //! market windows, which workspace and colour a tab row joins, and how the
 //! history reach reads in both its frozen v1 vocabulary and its target.
 
+use crate::ids::Invariant as _;
 use crate::tabs::OpenTabs;
 use crate::wire::workspace::{
     CanvasView, LayoutTabSnapshot, MODULE_ID, SCHEMA_VERSION, SCOPE_ID,
@@ -97,7 +98,7 @@ pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), Projectio
 where
     H: WorkspaceScopePort + OpenTabs<Tab: WorkspaceScopeTab> + ?Sized + 'static,
 {
-    let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
+    let module_id = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -107,7 +108,7 @@ where
         snapshot::<H>,
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(SCOPE_ID))?,
         module_id,
         SCHEMA_VERSION,
         "Workspace summary",
@@ -217,7 +218,7 @@ fn tab_row<H: WorkspaceScopePort + OpenTabs<Tab: WorkspaceScopeTab> + ?Sized>(
         layout: tab.layout,
         focused_pane: tab.focused_side,
         split_fraction: canonical_f32(tab.split_fraction, SPLIT_FRACTION_DECIMAL_PLACES)
-            .expect("the pane split fraction is finite"),
+            .invariant("the pane split fraction is finite"),
         context_collapsed: tab.folds.0,
         flow_collapsed: tab.folds.1,
         panes,

@@ -24,6 +24,7 @@
 //! Rate class: per request. An action is a human gesture; opening the trace
 //! sidecar is rare and off the frame path.
 
+use crate::ids::Invariant as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -292,7 +293,7 @@ pub fn finish<H: ?Sized, A>(
             .map_err(|error| ControlError::invalid_request(error.to_string()))
     });
     entry.result_code = Some(match &outcome {
-        Ok(_) => ErrorCode::new("control.ok").expect("static result code is valid"),
+        Ok(_) => crate::ids::static_id(ErrorCode::new("control.ok")),
         Err(error) => error.code.clone(),
     });
     entry.result_digest = outcome.as_ref().ok().and_then(result_digest);
@@ -329,7 +330,7 @@ impl UiActor {
         now_unix_ms: i64,
     ) -> ActorContext {
         let request_id =
-            RequestId::new(format!("ui-{next}")).expect("generated request ID is valid");
+            RequestId::new(format!("ui-{next}")).invariant("generated request ID is valid");
         *next = next.saturating_add(1);
         ActorContext {
             actor_kind,
@@ -359,7 +360,7 @@ pub fn read_envelope(
     let envelope = RequestEnvelope {
         protocol_version: CURRENT_PROTOCOL_VERSION,
         request_id: RequestId::new(format!("ui-read-{next}"))
-            .expect("generated request ID is valid"),
+            .invariant("generated request ID is valid"),
         instance_id: instance_id.clone(),
         capability_id: CapabilityId::new(capability_id).map_err(|error| {
             ControlError::invalid_request(format!("invalid capability ID: {error}"))
