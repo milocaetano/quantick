@@ -1012,6 +1012,13 @@ impl WorkspaceBook {
         })
     }
 
+    /// [`WorkspaceRecipe::drop_default_switches`] on every saved recipe.
+    pub fn drop_default_switches(&mut self, is_default: impl Fn(&str, usize, bool) -> bool) {
+        for recipe in self.recipes.values_mut() {
+            recipe.drop_default_switches(&is_default);
+        }
+    }
+
     /// What the tab's copy changed since its workspace was saved, in the
     /// close prompt's words, its drawings aside: what a switch drops.
     #[must_use]

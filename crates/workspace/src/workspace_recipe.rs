@@ -431,6 +431,14 @@ impl WorkspaceRecipe {
         }
     }
 
+    /// Drop each switch `is_default` says holds its pane's default, so the
+    /// sparse map keeps non-defaults only, as a hand-written file may not.
+    pub fn drop_default_switches(&mut self, is_default: impl Fn(&str, usize, bool) -> bool) {
+        for (index, pane) in self.panes.iter_mut().enumerate() {
+            pane.switches.retain(|id, on| !is_default(id, index, *on));
+        }
+    }
+
     /// What a new workspace starts from: this recipe with every pane bare of
     /// indicators. The canvas, its sizes and folds, the
     /// layer switches and the footprint style stay as the tab reads them back,
