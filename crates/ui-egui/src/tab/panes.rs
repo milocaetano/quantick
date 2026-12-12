@@ -401,7 +401,9 @@ impl Tab {
     ) -> Result<(), String> {
         let (core, stack) = self.stack_beside_core();
         let strategies = &mut core.market.strategies;
-        let cue = stack.arm_strategy(side, strategies, drawing, form, preset_label)?;
+        let cue = stack
+            .arm_strategy(side, strategies, drawing, form, preset_label)
+            .map_err(|error| error.to_string())?;
         self.paper.account_mut().set_bot_listening(true);
         // Only now, past every gate: the sink opens its device at arm time
         // so the first signal does not pay for it on the tape's path, but a

@@ -16,6 +16,7 @@
 //! for its date only, so a restart that day adopts nothing; a file of its
 //! own, so a build that predates it still reads the day.
 
+use crate::error::PaperError;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -61,15 +62,15 @@ pub fn load_rules(path: &Path) -> LockRules {
 /// # Errors
 ///
 /// Why a file that is there does not read, on one line.
-pub fn read_rules(path: &Path) -> Result<Option<(LockRules, String)>, String> {
+pub fn read_rules(path: &Path) -> Result<Option<(LockRules, String)>, PaperError> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(PaperError::io(error)),
     };
     match toml::from_str(&text) {
         Ok(rules) => Ok(Some((rules, text))),
-        Err(error) => Err(one_line(&error.to_string())),
+        Err(error) => Err(PaperError::unreadable(one_line(&error.to_string()))),
     }
 }
 
@@ -159,14 +160,14 @@ impl HostedLock {
                 TradingLock::new(wanted.unwrap_or_default(), saved)
             }
             Err(reason) => {
-                warn_unreadable(&rules, &reason);
+                warn_unreadable(&rules, &reason.to_string());
                 let mut lock = TradingLock::new(LockRules::default(), saved);
                 let copy = read_rules(&last_good)
                     .ok()
                     .flatten()
                     .map(|(rules, _)| rules);
-                lock.unreadable(rules.display().to_string(), reason.clone(), copy);
-                unreadable = Some(reason);
+                lock.unreadable(rules.display().to_string(), reason.to_string(), copy);
+                unreadable = Some(reason.to_string());
                 lock
             }
         };
@@ -199,7 +200,7 @@ impl HostedLock {
         if let Some(why) = broken {
             let failed = match self.keep_unreadable_aside() {
                 Err(error) => {
-                    not_kept_aside(&self.rules, &error);
+                    not_kept_aside(&self.rules, &error.to_string());
                     Some(format!(
                         "it could not be kept aside to be replaced: {error}"
                     ))
@@ -222,11 +223,11 @@ impl HostedLock {
     /// Copy the rules file that did not read aside, stamped with the time
     /// the host told and never over a copy kept before; an error while it
     /// could not be, so it is not replaced.
-    fn keep_unreadable_aside(&self) -> Result<(), String> {
+    fn keep_unreadable_aside(&self) -> Result<(), PaperError> {
         let bytes = match std::fs::read(&self.rules) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(PaperError::io(error)),
         };
         let now_ms = self.handle.0.borrow().now_ms;
         let mut aside = beside(&self.rules, &format!("unreadable-{now_ms}"));
@@ -235,9 +236,8 @@ impl HostedLock {
             aside = beside(&self.rules, &format!("unreadable-{now_ms}-{again}"));
             again += 1;
         }
-        quantick_workspace::write_refusal::guard_write(&aside)
-            .map_err(|error| error.to_string())?;
-        quantick_workspace::durable_file::replace(&aside, bytes).map_err(|error| error.to_string())
+        quantick_workspace::write_refusal::guard_write(&aside).map_err(PaperError::io)?;
+        quantick_workspace::durable_file::replace(&aside, bytes).map_err(PaperError::io)
     }
 }
 

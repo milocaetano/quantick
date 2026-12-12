@@ -26,6 +26,7 @@
 //! [`ArmedStrategy::pause`]: quantick_strategy::ArmedStrategy::pause
 //! [`ArmedStrategy::desk_id`]: quantick_strategy::ArmedStrategy::desk_id
 
+use crate::error::SessionError;
 use std::collections::BTreeMap;
 
 use quantick_engine::{Bar, Side};
@@ -399,11 +400,11 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         tab: &DeskTab<'_>,
         command: StrategyDeskCommand<D>,
         may_start_orders: bool,
-        check: impl Fn(u64, D) -> Result<(), String>,
+        check: impl Fn(u64, D) -> Result<(), SessionError>,
         warmup: impl FnMut(u64, usize) -> Vec<(Bar, Option<Decimal>)>,
-    ) -> Result<DeskOutcome<D>, String> {
+    ) -> Result<DeskOutcome<D>, SessionError> {
         if !may_start_orders && self.starts_orders(&command) {
-            return Err(STARTS_ORDERS.to_owned());
+            return Err(STARTS_ORDERS.into());
         }
         match command {
             StrategyDeskCommand::Pause(id) => self.set_paused(id, true).map(DeskOutcome::Changed),
@@ -421,7 +422,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 .map(|()| DeskOutcome::Changed(1)),
             StrategyDeskCommand::SaveAs { instance, name } => {
                 let InstanceRef::Script(script) = instance else {
-                    return Err(NO_SCRIPT.to_owned());
+                    return Err(NO_SCRIPT.into());
                 };
                 self.locate(instance).ok_or(NO_SUCH)?;
                 let source = self.desk.scripts.get(&script).ok_or(NO_SUCH)?;
@@ -434,7 +435,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
             StrategyDeskCommand::SetAction { id, action } => {
                 action_refusal(action)?;
                 let Located::Script { pane_id, index } = self.locate(id).ok_or(NO_SUCH)? else {
-                    return Err(DRAWN_ACTION.to_owned());
+                    return Err(DRAWN_ACTION.into());
                 };
                 let script = &mut self.pane_at(pane_id).scripts[index];
                 let changed = script.action() != action;
@@ -469,12 +470,12 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     }
 
     /// Pause or resume one instance; how many changed.
-    fn set_paused(&mut self, id: InstanceRef<D>, paused: bool) -> Result<usize, String> {
+    fn set_paused(&mut self, id: InstanceRef<D>, paused: bool) -> Result<usize, SessionError> {
         match self.locate(id).ok_or(NO_SUCH)? {
             Located::Script { pane_id, index } => {
                 let script = &self.located_pane(pane_id).scripts[index];
                 if !script.watching() {
-                    return Err(ENDED.to_owned());
+                    return Err(ENDED.into());
                 }
                 let script = script.id;
                 let changed = if paused {
@@ -487,7 +488,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
             Located::Drawn { pane_id, index } => {
                 let instance = &mut self.pane_at(pane_id).anchors.instances[index];
                 if !instance.watching() {
-                    return Err(ENDED.to_owned());
+                    return Err(ENDED.into());
                 }
                 Ok(usize::from(pause_drawn(instance, paused)))
             }
@@ -532,7 +533,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         changed
     }
 
-    fn remove(&mut self, id: InstanceRef<D>) -> Result<(), String> {
+    fn remove(&mut self, id: InstanceRef<D>) -> Result<(), SessionError> {
         match self.locate(id).ok_or(NO_SUCH)? {
             Located::Script { pane_id, index } => {
                 let script = self.located_pane(pane_id).scripts[index].id;
@@ -550,8 +551,8 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     fn check_region(
         &self,
         located: &Located,
-        check: &impl Fn(u64, D) -> Result<(), String>,
-    ) -> Result<(), String> {
+        check: &impl Fn(u64, D) -> Result<(), SessionError>,
+    ) -> Result<(), SessionError> {
         let (pane_id, drawing) = match *located {
             Located::Script { pane_id, index } => {
                 let pane = self.located_pane(pane_id);
@@ -568,14 +569,14 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     fn arm_again(
         &mut self,
         id: InstanceRef<D>,
-        check: &impl Fn(u64, D) -> Result<(), String>,
+        check: &impl Fn(u64, D) -> Result<(), SessionError>,
         mut warmup: impl FnMut(u64, usize) -> Vec<(Bar, Option<Decimal>)>,
-    ) -> Result<(), String> {
+    ) -> Result<(), SessionError> {
         let located = self.locate(id).ok_or(NO_SUCH)?;
         if let Located::Script { pane_id, index } = located
             && self.located_pane(pane_id).scripts[index].watching()
         {
-            return Err(STILL_WATCHING.to_owned());
+            return Err(STILL_WATCHING.into());
         }
         self.check_region(&located, check)?;
         match located {
@@ -592,7 +593,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
             Located::Drawn { pane_id, index } => {
                 let instance = &mut self.pane_at(pane_id).anchors.instances[index];
                 if !instance.rearmable() {
-                    return Err(STILL_WATCHING.to_owned());
+                    return Err(STILL_WATCHING.into());
                 }
                 rearm_instance(instance, |depth| bars_of(warmup(pane_id, depth)));
             }
@@ -603,9 +604,9 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     fn duplicate(
         &mut self,
         id: InstanceRef<D>,
-        check: &impl Fn(u64, D) -> Result<(), String>,
+        check: &impl Fn(u64, D) -> Result<(), SessionError>,
         mut warmup: impl FnMut(u64, usize) -> Vec<(Bar, Option<Decimal>)>,
-    ) -> Result<InstanceRef<D>, String> {
+    ) -> Result<InstanceRef<D>, SessionError> {
         let located = self.locate(id).ok_or(NO_SUCH)?;
         self.check_region(&located, check)?;
         match located {
@@ -631,7 +632,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 pane.arm(drawing, &spec, preset, || Ok(()), warm)?;
                 let copy = pane.anchors.instances.last_mut().ok_or(NOT_ARMED)?;
                 pause_drawn(copy, true);
-                drawn_ref(pane_id, copy).ok_or_else(|| NOT_ARMED.to_string())
+                drawn_ref(pane_id, copy).ok_or(SessionError::Desk(NOT_ARMED))
             }
         }
     }

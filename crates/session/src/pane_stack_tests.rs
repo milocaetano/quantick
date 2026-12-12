@@ -377,7 +377,7 @@ fn arming_a_region_that_already_ended_is_refused() {
     ] {
         let refused = arm(&mut flow, drawing, row).expect_err(row);
         assert!(
-            refused.contains("extend right"),
+            refused.to_string().contains("extend right"),
             "{row}: the refusal hands over the fix: {refused}"
         );
     }

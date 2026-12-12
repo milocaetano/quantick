@@ -232,9 +232,10 @@ impl RulesForm {
     /// Save the draft through the lock's edit; `true` once it is kept, else
     /// [`Self::error`] says why.
     pub fn save(&mut self, lock: &LockHandle) -> bool {
-        let saved = self
-            .rules()
-            .and_then(|rules| lock.set_rules(rules).map_err(ModelError::invalid));
+        let saved = self.rules().and_then(|rules| {
+            lock.set_rules(rules)
+                .map_err(|error| ModelError::invalid(error.to_string()))
+        });
         self.error = saved.err().map(|error| error.to_string());
         self.error.is_none()
     }

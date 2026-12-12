@@ -163,7 +163,9 @@ fn restore_brings_back_the_last_rules_and_keeps_the_broken_file_aside() {
 
     assert_eq!(
         hosted.handle.restore_last_good(Actor::Trader),
-        Err("the rules file reads - there is nothing to restore".to_owned()),
+        Err(PaperError::refused(
+            "the rules file reads - there is nothing to restore"
+        )),
     );
 }
 
@@ -204,7 +206,9 @@ fn without_a_copy_restore_is_refused_and_a_save_still_keeps_the_broken_file() {
     hosted.handle.tell(at(2), today());
     assert_eq!(
         hosted.handle.restore_last_good(Actor::Trader),
-        Err("no copy of the last rules that read is kept".to_owned()),
+        Err(PaperError::refused(
+            "no copy of the last rules that read is kept"
+        )),
     );
     // Saving the very rules it fell back to still replaces the file.
     hosted
