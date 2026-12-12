@@ -1035,7 +1035,7 @@ mod palette_tests {
         );
         assert!(snapshot.choice(("b3", "NOPE"), None, None, false).is_err());
         let unknown = snapshot.choice(("b3", "WINZ26"), None, Some("Swing".to_owned()), false);
-        assert_eq!(unknown.unwrap_err(), "No workspace is named Swing");
+        assert_eq!(unknown.unwrap_err().to_string(), "No workspace is named Swing");
     }
 
     /// A market with no bar of its own shows the bar a new tab takes, the

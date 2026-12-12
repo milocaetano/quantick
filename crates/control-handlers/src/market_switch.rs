@@ -56,7 +56,8 @@ pub fn switch<H: SwitchHost + ?Sized>(
 ) -> Result<String, MarketError> {
     let bar = choice.bar.as_deref().map(arrival_bar).transpose()?;
     if let Some(name) = &choice.workspace {
-        (app.listed_markets().check_workspace(name)).map_err(MarketError::owner)?;
+        (app.listed_markets().check_workspace(name))
+            .map_err(|error| MarketError::owner(error.to_string()))?;
         let mut book = (app.workspaces()).ok_or_else(|| MarketError::control(unavailable()))?;
         keeps_edits(&mut *book, choice.tab_id, name)?;
     }
