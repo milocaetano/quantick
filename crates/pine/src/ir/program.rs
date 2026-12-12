@@ -65,9 +65,9 @@ pub(crate) struct Program {
 
 impl Program {
     pub fn lower(script: &CompiledScript) -> Self {
-        let may_repeat = (0..script.ast.len()).any(|index| {
+        let may_repeat = script.ast.node_ids().any(|id| {
             matches!(
-                script.ast.node(script.ast.id_at(index).expect("node")).kind,
+                script.ast.node(id).kind,
                 NodeKind::For { .. } | NodeKind::While { .. }
             )
         });
@@ -75,8 +75,7 @@ impl Program {
             may_repeat,
             ..Self::default()
         };
-        for index in 0..script.ast.len() {
-            let id = script.ast.id_at(index).expect("existing arena slot");
+        for id in script.ast.node_ids() {
             program.entries.push(program.instructions.len());
             program.spans.push(script.ast.node(id).span);
             program.lower_node(script, id);
@@ -103,7 +102,7 @@ impl Program {
                 };
                 program.instructions.push(instruction);
             }
-            let start = program.entries[index];
+            let start = program.entries[id.index()];
             if program.instructions.len() == start + 1
                 && let Instruction::Constant(node, literal) = &program.instructions[start]
             {
@@ -115,12 +114,14 @@ impl Program {
         program.flatten();
         program.kernel_reach = (0..script.types.coercions.len())
             .map(|context| {
-                (0..script.ast.len())
-                    .map(|index| {
+                script
+                    .ast
+                    .node_ids()
+                    .map(|id| {
                         super::kernel_reach::contains_kernel(
                             script,
-                            script.ast.id_at(index).expect("arena slot"),
-                            u32::try_from(context).expect("bounded type contexts"),
+                            id,
+                            crate::invariant::narrow::<_, u32>(context),
                         )
                     })
                     .collect()
@@ -187,7 +188,7 @@ impl Program {
             super::kernel_reach::contains_kernel(
                 script,
                 node,
-                u32::try_from(context).expect("type context"),
+                crate::invariant::narrow::<_, u32>(context),
             )
         }) {
             code.push(Instruction::Advance(node));
