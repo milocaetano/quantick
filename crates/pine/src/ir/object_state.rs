@@ -15,10 +15,7 @@ const REVISION: usize = 23;
 fn index(word: u64) -> usize {
     crate::invariant::narrow::<_, usize>(word)
 }
-#[allow(
-    clippy::expect_used,
-    reason = "the type checker fixes the field as numeric before the record is written"
-)]
+#[allow(clippy::expect_used, reason = "the checker fixes the field as numeric")]
 fn num(value: &Value) -> f64 {
     value.as_num().expect("object numeric field")
 }

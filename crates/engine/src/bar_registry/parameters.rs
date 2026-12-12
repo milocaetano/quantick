@@ -139,10 +139,7 @@ pub const TIME_PRESETS: [(&str, i64); 7] = [
 ];
 
 /// A validated count parameter as the `u64` a builder takes.
-#[allow(
-    clippy::expect_used,
-    reason = "a Count parameter is a whole number in u64 range once `validate` accepted it, and no builder is built from an unvalidated one"
-)]
+#[allow(clippy::expect_used, reason = "a validated Count fits u64")]
 pub(crate) fn count_of(value: Decimal) -> u64 {
     value.to_u64().expect("a validated count fits u64")
 }
