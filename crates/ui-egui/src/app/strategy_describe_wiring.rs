@@ -3,6 +3,7 @@
 use super::arrangement_host::ArrangementHost;
 use crate::drawings::DrawingId;
 use crate::surfaces::Surfaces;
+use crate::surfaces::strategy_describe::provider::Worker;
 use quantick_control::error::ControlError;
 use quantick_control_handlers::strategy_describe::{Command, DescribeOwner, Status as Wire};
 use quantick_session::{
@@ -10,7 +11,7 @@ use quantick_session::{
 };
 use quantick_ui_model::pane_strategies::drawing_region;
 use quantick_ui_model::strategy_describe::{
-    ChartFacts, Context, Effects, HistoricalClose, Intent, MAX_BARS, Status,
+    ChartFacts, Context, Effects, HistoricalClose, Intent, MAX_BARS, State, Status,
     conversation::{self, Chart, Provider as _},
 };
 
@@ -138,20 +139,9 @@ pub(super) fn dispatch(
     tabs: &mut ArrangementHost,
     intent: Intent,
 ) -> Result<Status, ControlError> {
-    let surface = &mut surfaces.strategy_describe;
-    let library = surface.view.library.as_deref();
-    let mut chart = Focused {
-        tabs,
-        library,
-        opened: false,
-    };
-    let worker = &mut surface.view.worker;
-    let status = conversation::dispatch(&mut surface.model_state, worker, &mut chart, intent);
-    if chart.opened {
-        let focused = chart.tabs.windows().focused();
-        surface.view.open(super::native_windows::viewport(focused));
-    }
-    status
+    on_focused(surfaces, tabs, |state, worker, chart| {
+        conversation::dispatch(state, worker, chart, intent)
+    })
 }
 
 pub(super) fn frame(surfaces: &mut Surfaces, tabs: &mut ArrangementHost, effect: Option<Effects>) {
@@ -160,21 +150,37 @@ pub(super) fn frame(surfaces: &mut Surfaces, tabs: &mut ArrangementHost, effect:
         return;
     }
     let command = surface.view.command.take();
+    let result = on_focused(surfaces, tabs, |state, worker, chart| {
+        conversation::frame(state, worker, chart, command, effect)
+    });
+    if let Err(error) = result {
+        let now = std::time::Instant::now();
+        crate::surfaces::toast::note(&mut surfaces.toast, error.message, now);
+    }
+}
+
+/// Run one conversation step on the focused chart, then open the window
+/// beside the focused market window if the step asked for it.
+fn on_focused<R>(
+    surfaces: &mut Surfaces,
+    tabs: &mut ArrangementHost,
+    step: impl FnOnce(&mut State, &mut Worker, &mut Focused<'_>) -> R,
+) -> R {
+    let surface = &mut surfaces.strategy_describe;
     let library = surface.view.library.as_deref();
     let mut chart = Focused {
         tabs,
         library,
         opened: false,
     };
-    let worker = &mut surface.view.worker;
-    let state = &mut surface.model_state;
-    let result = conversation::frame(state, worker, &mut chart, command, effect);
+    let result = step(
+        &mut surface.model_state,
+        &mut surface.view.worker,
+        &mut chart,
+    );
     if chart.opened {
         let focused = chart.tabs.windows().focused();
         surface.view.open(super::native_windows::viewport(focused));
     }
-    if let Err(error) = result {
-        let now = std::time::Instant::now();
-        crate::surfaces::toast::note(&mut surfaces.toast, error.message, now);
-    }
+    result
 }

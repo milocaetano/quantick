@@ -26,65 +26,17 @@
 
 mod library;
 
-use std::time::{Duration, Instant};
-
-use quantick_platform::sound::{self, BeepStyle, ClipPlayer};
+use quantick_platform::sound::{self, BeepStyle};
 
 pub use quantick_strategy::sound::{AlertSound, ClipId, Cue, PlayLength, SoundCategory};
 
 pub use quantick_alerts::delivery::AlertSink;
 
-/// How long the [`Speaker`] leaves a refused output device alone before
-/// asking for it again. Long enough that a machine with no output device
-/// does not re-enumerate its audio stack on every signal bar, short enough
-/// that a headset plugged in mid-session is found within a minute.
-pub const DEVICE_RETRY_AFTER: Duration = Duration::from_secs(30);
-
 /// The shipped sink: platform sounds through the operating system, library
-/// clips through the default output device.
-///
-/// The device is opened by [`AlertSink::warm_up`] when an alarm naming a
-/// clip is armed, or by the first clip if nothing warmed it — never at
-/// start-up, so a chart that never arms an alarm never touches an audio
-/// device — and kept open from then on. A device that refused is asked
-/// again after [`DEVICE_RETRY_AFTER`]; one that failed after opening is
-/// dropped and reopened on the next cue, so a success is never claimed
-/// about a device that is no longer there.
+/// clips through the default output device, whose opening and retry
+/// [`sound::Speaker`] owns.
 #[derive(Default)]
-pub struct Speaker {
-    clips: Option<ClipPlayer>,
-    /// When the device last refused to open, if it did.
-    refused_at: Option<Instant>,
-}
-
-impl Speaker {
-    /// The open device, opening or reopening it as needed.
-    fn device(&mut self) -> Result<&mut ClipPlayer, &'static str> {
-        if self.clips.as_ref().is_some_and(ClipPlayer::is_faulted) {
-            self.clips = None;
-        }
-        if self.clips.is_none() {
-            if let Some(refused_at) = self.refused_at
-                && refused_at.elapsed() < DEVICE_RETRY_AFTER
-            {
-                return Err("no audio output device could be opened");
-            }
-            match ClipPlayer::open() {
-                Ok(player) => {
-                    self.refused_at = None;
-                    return Ok(self.clips.insert(player));
-                }
-                Err(reason) => {
-                    self.refused_at = Some(Instant::now());
-                    return Err(reason);
-                }
-            }
-        }
-        self.clips
-            .as_mut()
-            .ok_or("no audio output device could be opened")
-    }
-}
+pub struct Speaker(sound::Speaker);
 
 impl AlertSink for Speaker {
     fn play(&mut self, cues: &[Cue]) -> Result<(), &'static str> {
@@ -109,10 +61,8 @@ impl AlertSink for Speaker {
         if clips.is_empty() {
             // The newest signal is a beep: a clip still running from an
             // older one would bury it, and its news is already old.
-            if let Some(player) = self.clips.as_mut() {
-                player.stop();
-            }
-        } else if let Err(reason) = self.device().and_then(|player| player.play(&clips)) {
+            self.0.stop();
+        } else if let Err(reason) = self.0.play(&clips) {
             first_failure.get_or_insert(reason);
         }
         first_failure.map_or(Ok(()), Err)
@@ -120,9 +70,7 @@ impl AlertSink for Speaker {
 
     fn warm_up(&mut self, cue: Cue) {
         if cue.sound.can_be_cut() {
-            // The refusal, if any, is reported by the cue that needs the
-            // device; warming up is silent by design.
-            let _ = self.device();
+            self.0.warm_up();
         }
     }
 }
