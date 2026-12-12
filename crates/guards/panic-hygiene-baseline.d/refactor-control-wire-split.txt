@@ -1,0 +1,14 @@
+# Moved, not grown: the wire module left `control-handlers` for
+# `quantick-control-wire` with the same sites; the budget is unchanged.
+crates/control-handlers/src/wire/bubble_preset.rs -1
+crates/control-wire/src/bubble_preset.rs +1
+crates/control-handlers/src/wire/held.rs -3
+crates/control-wire/src/held.rs +3
+crates/control-handlers/src/wire/indicator_picker.rs -1
+crates/control-wire/src/indicator_picker.rs +1
+crates/control-handlers/src/wire/native_indicator.rs -8
+crates/control-wire/src/native_indicator.rs +8
+crates/control-handlers/src/wire/readback.rs -1
+crates/control-wire/src/readback.rs +1
+crates/control-handlers/src/wire/script_editor.rs -2
+crates/control-wire/src/script_editor.rs +2

@@ -402,7 +402,6 @@ pub fn components(edges: &BTreeMap<String, BTreeSet<(String, String)>>) -> Vec<C
 /// the host crate.
 const FOLDED: &[(&str, &str)] = &[
     ("crates/chart", "indicator_session"),
-    ("crates/control-handlers", "wire"),
     ("crates/drawings", "anchored"),
 ];
 
