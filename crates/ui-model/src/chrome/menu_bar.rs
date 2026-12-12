@@ -351,14 +351,15 @@ pub fn window_rows(windows: &'static [Window], section: MenuSection) -> Vec<Node
     };
     windows::in_section(windows, section).map(row).collect()
 }
+/// The windows the help window shows, one page at a time.
+pub const HELP_PAGES: [&str; 3] = [
+    windows::KEYBOARD_SHORTCUTS,
+    windows::ABOUT_WORKSPACES,
+    windows::ABOUT_QUANTICK,
+];
 /// The help page last asked open, taking every page's ask.
 pub fn asked_help(asked: &mut std::collections::BTreeSet<&'static str>) -> Option<&'static Window> {
-    let pages = [
-        windows::KEYBOARD_SHORTCUTS,
-        windows::ABOUT_WORKSPACES,
-        windows::ABOUT_QUANTICK,
-    ];
-    let taken = pages.into_iter().filter(|page| asked.remove(page));
+    let taken = HELP_PAGES.into_iter().filter(|page| asked.remove(page));
     taken
         .last()
         .and_then(|page| windows::find(page, windows::WINDOWS))

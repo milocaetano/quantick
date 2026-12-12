@@ -1,8 +1,8 @@
 //! The Help pages the `⋮` menu opens, and which window Settings and Help are on.
 
 use eframe::egui;
-use quantick_control_handlers::wire::windows::{ABOUT_WORKSPACES, KEYBOARD_SHORTCUTS};
 use quantick_control_handlers::wire::window_menu as menu;
+use quantick_control_handlers::wire::windows::{ABOUT_WORKSPACES, KEYBOARD_SHORTCUTS};
 
 use super::super::QuantickApp;
 use super::{
@@ -18,8 +18,12 @@ const WINDOW_WIDTH_PX: f32 = 420.0;
 /// nobody can see.
 pub(super) fn show(app: &mut QuantickApp, ctx: &egui::Context) {
     let menu = &mut app.chrome.window_menu;
-    // A page opens on the window whose frame takes its ask.
-    if let Some(page) = quantick_ui_model::chrome_menu_bar::asked_help(&mut app.chrome.windows) {
+    // A page opens on the window that asked, else on the first frame to look.
+    if menu
+        .windows_viewport
+        .is_none_or(|owner| owner == ctx.viewport_id())
+        && let Some(page) = quantick_ui_model::chrome_menu_bar::asked_help(&mut app.chrome.windows)
+    {
         (menu.help, menu.windows_viewport) = (Some(page), Some(ctx.viewport_id()));
     }
     let owner = menu.windows_viewport;

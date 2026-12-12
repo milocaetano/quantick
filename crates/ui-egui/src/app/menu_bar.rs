@@ -374,7 +374,11 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     }
     let viewport = ctx.viewport_id();
     // Settings and Help open on the window that asked.
-    if matches!(ask, MenuCommand::OpenSettings(_)) {
+    use quantick_control_handlers::window_act::WindowAct::Open;
+    let help = |id: &&str| quantick_ui_model::chrome_menu_bar::HELP_PAGES.contains(id);
+    if matches!(&ask, MenuCommand::Call(MenuCall::Window(Open(id))) if help(id))
+        || matches!(ask, MenuCommand::OpenSettings(_))
+    {
         app.chrome.window_menu.windows_viewport = Some(viewport);
     }
     match ask {
