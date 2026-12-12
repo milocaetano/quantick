@@ -185,9 +185,10 @@ fn each_axis_menu_lists_its_entries_in_painted_order() {
         break_even_dashed: false,
     });
     let price = |lock: Vec<Entry>| {
-        price_axis_entries(&layers, capabilities(), &pane.style, true, false, lock)
+        let view = quantick_chart::price_view::PriceView::new();
+        price_axis_entries(&layers, capabilities(), &pane.style, true, &view, lock)
     };
-    let head = [BAR_PROGRESS_LABEL, "Inverted chart"].map(str::to_owned);
+    let head = [BAR_PROGRESS_LABEL, "Inverted chart", "Flip on drag"].map(str::to_owned);
     let tail = ["", ChartLayer::PointerPrice.label()].map(str::to_owned);
     let rows = [
         (

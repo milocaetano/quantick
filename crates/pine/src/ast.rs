@@ -283,7 +283,7 @@ impl Ast {
 
     /// Append a node, returning its id.
     pub fn push(&mut self, kind: NodeKind, span: Span) -> NodeId {
-        let id = NodeId(u32::try_from(self.nodes.len()).expect("scripts fit in u32 nodes"));
+        let id = NodeId(crate::invariant::narrow::<_, u32>(self.nodes.len()));
         self.nodes.push(Node { kind, span });
         id
     }
@@ -307,8 +307,13 @@ impl Ast {
         }
     }
 
+    /// Every node id, in arena order.
+    pub(crate) fn node_ids(&self) -> impl Iterator<Item = NodeId> + '_ {
+        (0..self.nodes.len()).map(|index| NodeId(crate::invariant::narrow::<_, u32>(index)))
+    }
+
     pub(crate) fn id_at(&self, index: usize) -> Option<NodeId> {
-        (index < self.nodes.len()).then(|| NodeId(u32::try_from(index).expect("bounded AST")))
+        (index < self.nodes.len()).then(|| NodeId(crate::invariant::narrow::<_, u32>(index)))
     }
 
     pub(crate) fn annotate(&mut self, id: NodeId, words: Vec<Vec<String>>) {

@@ -1,45 +1,13 @@
 //! Feed, market-data capability, status, and provenance snapshot.
 
 use crate::app::TabsPort;
-use quantick_control::{
-    id::{ModuleId, SnapshotScopeId},
-    registry::ModuleDescriptor,
-    wire::WireU64,
-};
+use quantick_control::wire::WireU64;
 use quantick_control_handlers::feed_source::*;
-use quantick_control_handlers::wire::recovery::{FEED_SCOPE_ID, RECOVERY_MODULE_ID};
 
-use super::registry::{
-    CaptureContext, ProjectionRegistry, ProjectionRegistryError, invalid_static_id,
-};
-
-pub(crate) fn register(registry: &mut ProjectionRegistry) -> Result<(), ProjectionRegistryError> {
-    let module_id = ModuleId::new(RECOVERY_MODULE_ID).map_err(invalid_static_id)?;
-    registry.register_module(
-        ModuleDescriptor {
-            id: module_id.clone(),
-            title: "Feed".to_owned(),
-            description: "Feed connection, capabilities, and market-data provenance.".to_owned(),
-        },
-        revision,
-    )?;
-    registry.register_scope(
-        SnapshotScopeId::new(FEED_SCOPE_ID).map_err(invalid_static_id)?,
-        module_id,
-        SCHEMA_VERSION,
-        "Feed status",
-        "Reports the selected and active markets, source health, capabilities, and provenance.",
-        &["observe", "observe.market"],
-        project,
-    )
-}
-
-fn revision<P: TabsPort + ?Sized>(app: &P) -> FeedSnapshot {
-    snapshot(app, None)
-}
-
-fn project<P: TabsPort + ?Sized>(app: &P, context: CaptureContext) -> FeedSnapshot {
-    snapshot(app, Some(context.captured_at_unix_ms))
+impl<P: TabsPort + ?Sized> FeedLens<P> for super::registry::Lens {
+    fn feed(host: &P, now_ms: Option<i64>) -> FeedSnapshot {
+        snapshot(host, now_ms)
+    }
 }
 
 /// Where a tab's prices, volumes and aggressor sides come from, in the one

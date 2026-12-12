@@ -235,6 +235,7 @@ fn apply(
         folded.arm_pointer |= outcome.arm_pointer;
         folded.begin_text_edit |= outcome.begin_text_edit;
         folded.objects = outcome.objects.or(folded.objects);
+        folded.missed |= outcome.missed;
     }
     folded
 }
@@ -413,6 +414,20 @@ fn price_inverted_intent_flips_the_price_view() {
 }
 
 #[test]
+fn flip_on_drag_intent_switches_the_drag_and_keeps_the_orientation() {
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    apply(&mut pane, &mut window, [MenuIntent::SetFlipOnDrag(false)]);
+    assert!(!pane.price_view.flips_on_drag());
+    assert!(
+        !pane.price_view.is_inverted(),
+        "switching the drag flips nothing"
+    );
+    apply(&mut pane, &mut window, [MenuIntent::SetFlipOnDrag(true)]);
+    assert!(pane.price_view.flips_on_drag());
+}
+
+#[test]
 fn bar_progress_intent_lands_on_layer_actions() {
     let mut pane = Pane::on("time:5m", None);
     let mut window = Window::new();
@@ -450,7 +465,7 @@ fn lane_window_and_flow_opening_land_on_the_flow_door() {
     let mut pane = Pane::on("tick:50", Some(Flow::default()));
     let mut window = Window::new();
     let lane = LaneWindow::Fixed { ms: 60_000 };
-    apply(
+    let landed = apply(
         &mut pane,
         &mut window,
         [
@@ -458,11 +473,12 @@ fn lane_window_and_flow_opening_land_on_the_flow_door() {
             MenuIntent::SetIgnoreFlowOpening(true),
         ],
     );
+    assert!(!landed.missed);
     let flow = pane.flow.as_ref().expect("still a flow pane");
     assert_eq!(flow.window, lane);
     assert!(flow.ignore_opening);
 
-    // A pane without a tape has no door: the choices land nowhere, quietly.
+    // A pane without a tape has no door: the choices land nowhere, and say so.
     let mut bare = Pane::on("time:5m", None);
     let outcome = apply(
         &mut bare,
@@ -474,6 +490,7 @@ fn lane_window_and_flow_opening_land_on_the_flow_door() {
     );
     assert!(bare.flow.is_none(), "no door is made up");
     assert!(!outcome.arm_pointer && !outcome.begin_text_edit && outcome.objects.is_none());
+    assert!(outcome.missed, "a named call refuses it");
     assert_eq!(window.actions.bar_progress, None);
 }
 

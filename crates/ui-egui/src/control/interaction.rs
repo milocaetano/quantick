@@ -1,11 +1,8 @@
 //! Pointer meaning and current UI selection projections.
 
 use crate::app::TabsPort;
-use quantick_control::{
-    id::{ModuleId, SnapshotScopeId},
-    registry::ModuleDescriptor,
-    wire::WireU64,
-};
+use quantick_control::wire::WireU64;
+use quantick_control_handlers::interaction::InteractionLens;
 
 pub(crate) use quantick_control_handlers::wire::interaction::{
     CursorSnapshot, DrawingHitSnapshot, PaperTradeSelectionSnapshot, PointerSnapshot,
@@ -19,7 +16,6 @@ use crate::{
 
 use super::{
     chart::{self, BarStateDto},
-    registry::{CaptureContext, ProjectionRegistry, ProjectionRegistryError, invalid_static_id},
     scene,
     types::{
         SCREEN_DECIMAL_PLACES, available, canonical_f64, finite_f32, unavailable, visible_panes,
@@ -27,78 +23,20 @@ use super::{
     },
 };
 
-pub(crate) const CURSOR_SCOPE_ID: &str = "interaction.cursor";
-pub(crate) const SELECTION_SCOPE_ID: &str = "interaction.selection";
-const MODULE_ID: &str = "interaction";
-const SCHEMA_VERSION: u32 = 1;
-const AXIS_DECIMAL_PLACES: u32 = 10;
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct InteractionRevision {
-    cursor: CursorSnapshot,
-    selection: SelectionSnapshot,
-}
-
-pub(crate) fn register(registry: &mut ProjectionRegistry) -> Result<(), ProjectionRegistryError> {
-    let module_id = ModuleId::new(MODULE_ID).map_err(invalid_static_id)?;
-    registry.register_module(
-        ModuleDescriptor {
-            id: module_id.clone(),
-            title: "Interaction".to_owned(),
-            description: "Semantic pointer resolution and current UI selections.".to_owned(),
-        },
-        revision,
-    )?;
-    registry.register_scope(
-        SnapshotScopeId::new(CURSOR_SCOPE_ID).map_err(invalid_static_id)?,
-        module_id.clone(),
-        SCHEMA_VERSION,
-        "Semantic cursor",
-        "Resolves the last painted pointer position to pane, axis, bar, flow cell, and drawing meaning.",
-        &[
-            "observe",
-            "observe.attention",
-            "observe.market",
-            "observe.chart",
-            "observe.drawings",
-            "observe.orderflow",
-        ],
-        project_cursor,
-    )?;
-    registry.register_scope(
-        SnapshotScopeId::new(SELECTION_SCOPE_ID).map_err(invalid_static_id)?,
-        module_id,
-        SCHEMA_VERSION,
-        "Current selection",
-        "Reports the selected drawing and paper-trade row, with unsupported selections stated explicitly.",
-        &[
-            "observe",
-            "observe.attention",
-            "observe.drawings",
-            "observe.paper",
-        ],
-        project_selection,
-    )
-}
-
-fn revision<P: TabsPort + ?Sized>(app: &P) -> InteractionRevision {
-    InteractionRevision {
-        cursor: active_cursor(app),
-        selection: selection_snapshot(app),
+impl<P: TabsPort + ?Sized> InteractionLens<P> for super::registry::Lens {
+    fn cursor(host: &P) -> CursorSnapshot {
+        active_cursor(host)
+    }
+    fn selection(host: &P) -> SelectionSnapshot {
+        selection_snapshot(host)
     }
 }
 
-fn project_cursor<P: TabsPort + ?Sized>(app: &P, _context: CaptureContext) -> CursorSnapshot {
-    active_cursor(app)
-}
+const AXIS_DECIMAL_PLACES: u32 = 10;
 
 fn active_cursor<P: TabsPort + ?Sized>(app: &P) -> CursorSnapshot {
     let reads = app.tab_reads();
     cursor_snapshot(active_tab(app), reads.tabs().active_id(), reads.config())
-}
-
-fn project_selection<P: TabsPort + ?Sized>(app: &P, _context: CaptureContext) -> SelectionSnapshot {
-    selection_snapshot(app)
 }
 
 /// What is under the pointer on `tab`, whose stable id is `tab_id`.

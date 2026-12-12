@@ -117,9 +117,7 @@ pub fn apply_with_rename<'stores>(
                 prepare.complete(current)
             }
             ImportStep::Stage(stage) => {
-                let path = paths[stage.store_index()]
-                    .as_ref()
-                    .expect("Prepare resolved path");
+                let path = resolved_path(&paths, stage.store_index());
                 let result = quantick_workspace::durable_file::write_synced(
                     &path.with_extension("importing"),
                     stage.text().as_bytes(),
@@ -127,16 +125,12 @@ pub fn apply_with_rename<'stores>(
                 stage.complete(result)
             }
             ImportStep::Install(install) => {
-                let path = paths[install.store_index()]
-                    .as_ref()
-                    .expect("stage retained path");
+                let path = resolved_path(&paths, install.store_index());
                 let result = rename(&path.with_extension("importing"), path);
                 install.complete(result)
             }
             ImportStep::Cleanup(cleanup) => {
-                let path = paths[cleanup.store_index()]
-                    .as_ref()
-                    .expect("attempt retained path");
+                let path = resolved_path(&paths, cleanup.store_index());
                 let _ = std::fs::remove_file(path.with_extension("importing"));
                 cleanup.complete()
             }
@@ -145,6 +139,17 @@ pub fn apply_with_rename<'stores>(
             }
         };
     }
+}
+
+/// The path `Prepare` recorded for a store; every later step of that store follows it.
+#[allow(
+    clippy::expect_used,
+    reason = "the import state machine yields Prepare before Stage, Install and Cleanup of the same store"
+)]
+fn resolved_path(paths: &[Option<PathBuf>], index: usize) -> &PathBuf {
+    paths[index]
+        .as_ref()
+        .expect("Prepare resolved this store's path")
 }
 
 fn version_refused(found: u32) -> String {
@@ -168,7 +173,7 @@ fn import_error(
         ),
         ImportFailure::Stage { store_index, error } => format!(
             "could not stage {}: {error}. Nothing was changed.",
-            paths[store_index].as_ref().expect("staging path").display()
+            resolved_path(paths, store_index).display()
         ),
         ImportFailure::Install {
             store_index,
@@ -177,10 +182,7 @@ fn import_error(
             error,
         } => format!(
             "replaced {installed} of {total} settings groups, then {} failed: {error}. Open the file again to finish.",
-            paths[store_index]
-                .as_ref()
-                .expect("installation path")
-                .display()
+            resolved_path(paths, store_index).display()
         ),
     }
 }

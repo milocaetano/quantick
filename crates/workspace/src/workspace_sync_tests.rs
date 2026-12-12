@@ -555,7 +555,7 @@ fn a_layer_moved_on_a_context_pane_is_an_edit_of_that_pane_only() {
     let pane = |on: bool| ContextPaneRecipe {
         indicators: Vec::new(),
         layers: BTreeMap::from([("bubbles".to_owned(), on)]),
-        bars: None,
+        ..ContextPaneRecipe::default()
     };
     let settled = WorkspaceRecipe {
         context_panes: vec![pane(true), pane(true)],
@@ -566,7 +566,7 @@ fn a_layer_moved_on_a_context_pane_is_an_edit_of_that_pane_only() {
             ContextPaneRecipe {
                 indicators: Vec::new(),
                 layers: BTreeMap::new(),
-                bars: None,
+                ..ContextPaneRecipe::default()
             };
             2
         ],

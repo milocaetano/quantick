@@ -83,11 +83,14 @@ impl AlarmLabels {
         });
         if let Some(at) = kept {
             // Panes tag print by print in turn; keep every live one recent.
-            if at + 1 != self.labels.len() {
-                let label = self.labels.remove(at).expect("a kept position");
+            if at + 1 != self.labels.len()
+                && let Some(label) = self.labels.remove(at)
+            {
                 self.labels.push_back(label);
             }
-            return self.labels.back().expect("just kept").tag;
+            if let Some(label) = self.labels.back() {
+                return label.tag;
+            }
         }
         self.last_tag += 1;
         if self.labels.len() == LABELS_KEPT {

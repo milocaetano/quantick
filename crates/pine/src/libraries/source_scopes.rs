@@ -21,14 +21,18 @@ pub(super) fn scopes(source: &str) -> Vec<(usize, usize, Vec<String>)> {
                 let declaration = field.split('=').next().unwrap_or(field);
                 if let Some(name) = declaration.split_whitespace().last() {
                     // Only protect the field label, not identifiers in its default.
-                    let start = field_offset + declaration.rfind(name).expect("field label");
+                    let label = crate::invariant::present(
+                        declaration.rfind(name),
+                        "the last word of a declaration occurs in it",
+                    );
+                    let start = field_offset + label;
                     result.push((start, start + name.len(), vec![name.to_owned()]));
                 }
                 field_offset += field.len();
             }
         } else if !line.starts_with(char::is_whitespace)
             && line.contains("=>")
-            && let Some((_, parameters)) = line.split_once('(')
+            && let Some((before, parameters)) = line.split_once('(')
             && let Some((parameters, _)) = parameters.split_once(')')
         {
             let locals = parameters
@@ -36,7 +40,7 @@ pub(super) fn scopes(source: &str) -> Vec<(usize, usize, Vec<String>)> {
                 .filter_map(|parameter| parameter.split_whitespace().last().map(str::to_owned))
                 .collect();
             // Header types and the function name remain global declarations.
-            let start = offset + line.find('(').expect("function parameters") + 1;
+            let start = offset + before.len() + 1;
             result.push((start, end, locals));
         }
         offset += line.len();

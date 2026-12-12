@@ -15,7 +15,7 @@ use quantick_gateway::{
 use crate::{app::ControlWindow, metrics};
 
 use super::{
-    actions::{ActionRegistry, actions_for_strategy_describe},
+    actions::ActionRegistry,
     contract::{
         DeferredActionResult, ObserverContract, PreparedDispatch, UiReadContext, UiReadExecution,
     },
@@ -124,7 +124,7 @@ impl ControlAccess {
     /// invalid, and the caller runs the app without the control plane.
     pub fn with_strategy_describe(available: bool) -> Result<Self, Box<dyn std::error::Error>> {
         let projections = super::standard_registry()?;
-        let actions = Arc::new(actions_for_strategy_describe(available)?);
+        let actions = Arc::new(super::actions::standard_actions(available)?);
         let evidence = EvidenceStore::new();
         let contract = Arc::new(
             ObserverContract::new(
