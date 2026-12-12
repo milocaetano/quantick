@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use quantick_chart::price_view::PriceView;
 use quantick_chart::state::BarConfiguration;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
@@ -49,8 +50,8 @@ pub trait PaneRecordRead {
     fn legend_collapsed(&self) -> bool;
     /// The layer answers, and the candle style and footprint they read.
     fn layer_read(&self) -> PaneLayerRead<'_, Self::Flow>;
-    /// Whether the price axis is drawn upside down.
-    fn price_inverted(&self) -> bool;
+    /// The price axis: which way up it is drawn, and whether its drag flips.
+    fn price_view(&self) -> &PriceView;
 }
 
 /// One market tab, as the record reads it: the market itself through
@@ -220,7 +221,8 @@ impl<T: TabRecordRead> ArrangementRead<'_, T> {
 }
 
 /// What `tab` shows as a recipe, before its canvas is laid on: the saved row,
-/// each pane's layer switches and the flow pane's footprint style.
+/// each pane's layer switches and drag flip, and the flow pane's footprint
+/// style.
 pub fn shown_recipe<T: TabRecordRead>(
     tab: &T,
     style: &ChartStyle,
@@ -237,12 +239,16 @@ pub fn shown_recipe<T: TabRecordRead>(
         .config
         .resolve(window);
     let saved = saved_tab_of(tab);
-    capture_recipe(
+    let mut recipe = capture_recipe(
         &saved,
         layouts,
         layers,
         Some(footprint.style.id().to_owned()),
-    )
+    );
+    for (index, pane) in panes(tab).enumerate() {
+        recipe.set_flip_on_drag(index, pane.price_view().flips_on_drag());
+    }
+    recipe
 }
 
 /// A cheap reading of everything [`shown_recipe`] reads, which moves whenever
@@ -270,7 +276,8 @@ pub fn recipe_signal<T: TabRecordRead>(
             read.style.revision().hash(&mut hash);
             let spec = pane.series().state.spec();
             let footprint = read.footprint.config.resolve(window).style;
-            (pane.layout_id(), read.mask(style)).hash(&mut hash);
+            let flips = pane.price_view().flips_on_drag();
+            (pane.layout_id(), read.mask(style), flips).hash(&mut hash);
             (footprint.id(), spec.id(), spec.parameter(), spec.choice()).hash(&mut hash);
         }
     }
@@ -394,14 +401,14 @@ impl TabInheritance {
         layouts: Option<&LayoutSession>,
     ) -> Self {
         let flow = active.flow_pane();
-        let flow_inverted = flow.price_inverted();
+        let flow_inverted = flow.price_view().is_inverted();
         let focused = pane_at(active, active.focused_side()).layout_id();
         let time = active.context_panes().first();
         Self {
             spec: (asked.or_else(declared)).unwrap_or_else(|| *flow.series().state.spec()),
             layers: flow.layer_read().states(style),
             flow_inverted,
-            time_inverted: time.map_or(flow_inverted, PaneRecordRead::price_inverted),
+            time_inverted: time.map_or(flow_inverted, |pane| pane.price_view().is_inverted()),
             layout: layouts.map(|session| session.resolve_layout(focused)),
         }
     }

@@ -39,7 +39,7 @@ fn stale_grid_menu_target_does_not_redirect_to_the_focused_chart() {
     let actions = &mut app.runtime.workspace.files.layers_mut().actions;
     actions.grid = Some(false);
     actions.grid_pane = Some(u64::MAX);
-    app.layers().apply_actions();
+    app.layers().apply_actions(None);
     assert!(
         app.active_tab()
             .flow_pane
@@ -47,7 +47,7 @@ fn stale_grid_menu_target_does_not_redirect_to_the_focused_chart() {
     );
     assert_eq!(app.runtime.style_revision, before);
     app.runtime.workspace.files.layers_mut().actions.grid = Some(false);
-    app.layers().apply_actions();
+    app.layers().apply_actions(None);
     assert!(
         !app.active_tab()
             .flow_pane

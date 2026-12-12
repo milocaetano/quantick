@@ -213,18 +213,17 @@ pub trait ChartStyleOwner {
     /// through [`crate::layers::chart_layer`] first, so an address that no
     /// longer resolves switches nothing.
     fn switch_chart_layer(&mut self, tab_id: u64, pane_id: u64, layer_id: &str, visible: bool);
-    /// Keep the forming bar's progress on the last-price tag `on` for the
-    /// market the pane `pane_id` on tab `tab_id` shows; answers whether it
-    /// changed.
+    /// Carry out `choice` on pane `pane_id` of tab `tab_id` the way a click
+    /// on its menu row does (`quantick_ui_model::pane_menu_apply::apply_menu`).
     ///
     /// # Errors
     /// An address that names nothing.
-    fn set_price_tag_progress(
+    fn invoke_pane_menu(
         &mut self,
         tab_id: u64,
         pane_id: u64,
-        on: bool,
-    ) -> Result<bool, ControlError>;
+        choice: quantick_chart_interaction::pane::MenuIntent,
+    ) -> Result<(), ControlError>;
 }
 
 lent_host! {

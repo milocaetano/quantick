@@ -160,6 +160,7 @@ fn apply_recipe_switches(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecip
         if let Some(style) = style {
             pane.presentation.footprint.config.pin_style(style, window);
         }
+        (pane.price_view).set_flip_on_drag(recipe.flip_on_drag(side.index()));
     }
 }
 

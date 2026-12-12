@@ -1,10 +1,11 @@
 //! What a workspace keeps: one saved way of reading a market.
 //!
 //! A recipe holds the canvas, the indicators on each pane by role, the layer
-//! toggles, the footprint style and each pane's bar rule (the flow bar and the
-//! context charts' intervals), so a workspace reopens on the timeframes it
-//! saved. It never holds drawings, anchored studies or the paper position:
-//! those belong to the market the tab shows. `Default` names no bar rule: its
+//! toggles, the footprint style, each pane's bar rule (the flow bar and the
+//! context charts' intervals) and whether each pane's price-axis drag flips
+//! the chart, so a workspace reopens on the timeframes it saved. It never
+//! holds drawings, anchored studies or the paper position: those belong to
+//! the market the tab shows. `Default` names no bar rule: its
 //! tabs, and every new tab, follow what their market remembers, so one
 //! market's flow bar never reaches another through it. A recipe that names
 //! no rule leaves the tab's own, which is no edit. A recipe written before
@@ -127,6 +128,10 @@ pub struct ContextPaneRecipe {
     /// This pane's bar rule, e.g. `time:300000`; absent keeps the tab's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bars: Option<String>,
+    /// Whether this pane's price-axis drag flips the chart; absent is the
+    /// default, on ([`WorkspaceRecipe::flip_on_drag`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_on_drag: Option<bool>,
 }
 
 /// One saved way of reading a market.
@@ -172,6 +177,10 @@ pub struct WorkspaceRecipe {
     /// The flow pane's bar rule, e.g. `tick:2000`; absent keeps the tab's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flow_bars: Option<String>,
+    /// Whether the flow pane's price-axis drag flips the chart; absent is the
+    /// default, off ([`WorkspaceRecipe::flip_on_drag`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_flip_on_drag: Option<bool>,
     /// The context intervals a recipe written before 13f24fa3 kept apart from
     /// its panes, read and never written: [`Self::adopt_legacy_bars`] moves
     /// them onto the panes.
@@ -216,6 +225,8 @@ struct StoredRecipe {
     candle_styles: Option<Vec<SavedPaneStyle>>,
     #[serde(default)]
     flow_bars: Option<String>,
+    #[serde(default)]
+    flow_flip_on_drag: Option<bool>,
     #[serde(default, rename = "context_bars")]
     legacy_context_bars: Vec<String>,
     #[serde(default)]
@@ -238,6 +249,7 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             reset_presentation,
             candle_styles,
             flow_bars,
+            flow_flip_on_drag,
             legacy_context_bars,
             canvas,
         } = stored;
@@ -263,6 +275,7 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             reset_presentation,
             candle_styles,
             flow_bars,
+            flow_flip_on_drag,
             legacy_context_bars,
             canvas,
         }
@@ -287,6 +300,7 @@ impl Default for WorkspaceRecipe {
             reset_presentation: false,
             candle_styles: None,
             flow_bars: None,
+            flow_flip_on_drag: None,
             legacy_context_bars: Vec::new(),
             canvas: None,
         }
@@ -366,6 +380,40 @@ impl WorkspaceRecipe {
                 .context_panes
                 .get(slot)
                 .map_or((&[], &NOTHING), |pane| (&pane.indicators, &pane.layers)),
+        }
+    }
+
+    /// Whether the pane at `index`, addressed as in [`Self::for_pane`], has
+    /// its price-axis drag flip the chart: what the recipe keeps, else the
+    /// default, off for the flow pane (so it zooms far out to read resting
+    /// liquidity) and on for every context pane.
+    #[must_use]
+    pub fn flip_on_drag(&self, index: usize) -> bool {
+        let kept = match index.checked_sub(1) {
+            None => self.flow_flip_on_drag,
+            Some(slot) => self
+                .context_panes
+                .get(slot)
+                .and_then(|pane| pane.flip_on_drag),
+        };
+        kept.unwrap_or(index != 0)
+    }
+
+    /// Keep the pane at `index`'s drag choice, as [`Self::flip_on_drag`]
+    /// reads it. The default is kept as absent, so a recipe that never moved
+    /// it reads, compares and writes as one from before the choice existed.
+    pub fn set_flip_on_drag(&mut self, index: usize, on: bool) {
+        let kept = (on != (index != 0)).then_some(on);
+        match index.checked_sub(1) {
+            None => self.flow_flip_on_drag = kept,
+            Some(slot) if slot < self.context_panes.len() => {
+                self.context_panes[slot].flip_on_drag = kept;
+            }
+            Some(slot) if kept.is_some() => {
+                self.context_panes.resize_with(slot + 1, Default::default);
+                self.context_panes[slot].flip_on_drag = kept;
+            }
+            Some(_) => {}
         }
     }
 
@@ -567,7 +615,8 @@ impl WorkspaceRecipe {
 
     /// What differs from `base`, in the words the close prompt lists: each
     /// indicator added, removed or changed by name, then `panes`, `layers`,
-    /// `footprint style` and `timeframe` once each. Empty when nothing differs.
+    /// `footprint style`, `timeframe` and `flip on drag` once each. Empty when
+    /// nothing differs.
     #[must_use]
     pub fn changes_from(&self, base: &Self) -> Vec<String> {
         let mut words: Vec<String> = Vec::new();
@@ -641,6 +690,14 @@ impl WorkspaceRecipe {
         if bars(self) != bars(base) {
             note("timeframe".to_owned());
         }
+        let flips = |recipe: &Self| {
+            (0..=recipe.context_panes.len())
+                .map(|index| recipe.flip_on_drag(index))
+                .collect::<Vec<_>>()
+        };
+        if flips(self) != flips(base) {
+            note("flip on drag".to_owned());
+        }
         words
     }
 }
@@ -656,3 +713,7 @@ fn fit_open<T: Clone>(read: &mut Vec<T>, mine: &[T], open: impl Fn(&T) -> bool) 
         read.extend_from_slice(&mine[held..]);
     }
 }
+
+#[cfg(test)]
+#[path = "workspace_recipe_tests.rs"]
+mod tests;

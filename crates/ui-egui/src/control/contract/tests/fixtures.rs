@@ -12,13 +12,7 @@ pub(super) const CASES: [&str; 7] = [
 ];
 
 pub(super) fn contract() -> ObserverContract {
-    ObserverContract::new(
-        &crate::control::standard_registry().unwrap(),
-        Arc::new(crate::control::actions::standard_actions().unwrap()),
-        EvidenceStore::new(),
-        crate::control::system::BUILD,
-    )
-    .unwrap()
+    crate::control::inventory::standard_contract().unwrap()
 }
 
 pub(super) fn request(capability: &str, payload: Value) -> RequestEnvelope {

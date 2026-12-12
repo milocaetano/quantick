@@ -26,6 +26,8 @@ macro_rules! handler_modules {
 }
 
 mod manifest;
+// A plain `mod` like `manifest`: its exported macro is then reachable by path.
+mod families;
 
 crate::control_families!(handler_modules);
 
