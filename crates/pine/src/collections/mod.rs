@@ -1,5 +1,7 @@
 //! Typed collections backed solely by the interpreter word arena.
 mod array;
+mod error;
+pub(crate) use error::CollectionError;
 mod image;
 pub(crate) use image::Image;
 mod runtime;

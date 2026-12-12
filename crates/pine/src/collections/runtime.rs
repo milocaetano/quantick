@@ -1,5 +1,6 @@
 use super::view;
 // Ordered scalar records stored in the one authoritative arena.
+use super::CollectionError;
 use super::{Element, Op};
 use crate::{eval::arena::Arena, types::Value, version::Version};
 const MAX_ELEMENTS: usize = 100_000;
@@ -8,14 +9,14 @@ pub(crate) fn create(arena: &mut Arena, map: bool, values: Vec<Value>) -> Value 
     arena.replace(record, values);
     Value::Collection(map, crate::invariant::narrow::<_, u32>(record))
 }
-pub(super) fn number(value: &Value) -> Result<usize, String> {
+pub(super) fn number(value: &Value) -> Result<usize, CollectionError> {
     match value {
         Value::Num(n)
             if n.is_finite() && *n >= 0.0 && n.fract() == 0.0 && *n <= MAX_ELEMENTS as f64 =>
         {
             Ok(*n as usize)
         }
-        _ => Err("collection size/index must be a nonnegative integer within 100000".into()),
+        _ => Err(CollectionError::SizeOutOfRange),
     }
 }
 pub(super) fn index(
@@ -23,9 +24,9 @@ pub(super) fn index(
     size: usize,
     end: bool,
     version: Version,
-) -> Result<usize, String> {
+) -> Result<usize, CollectionError> {
     let Value::Num(n) = value else {
-        return Err("array index must be an integer".into());
+        return Err(CollectionError::IndexNotInteger);
     };
     let n = if *n < 0.0 && version == Version::V6 {
         size as f64 + *n
@@ -36,7 +37,7 @@ pub(super) fn index(
     if slot < size || end && slot == size {
         Ok(slot)
     } else {
-        Err(format!("array index {n} out of bounds for size {size}"))
+        Err(CollectionError::IndexOutOfBounds { index: n, size })
     }
 }
 fn default_value(element: Element, version: Version) -> Value {
@@ -48,18 +49,18 @@ fn default_value(element: Element, version: Version) -> Value {
         _ => Value::Na,
     }
 }
-pub(super) fn receiver(value: &Value, map: bool) -> Result<usize, String> {
+pub(super) fn receiver(value: &Value, map: bool) -> Result<usize, CollectionError> {
     if let Value::Collection(kind, offset) = value
         && *kind == map
     {
         Ok(*offset as usize)
     } else {
-        Err("missing or wrong collection handle".into())
+        Err(CollectionError::BadHandle)
     }
 }
-pub(super) fn grow(size: usize, by: usize) -> Result<(), String> {
+pub(super) fn grow(size: usize, by: usize) -> Result<(), CollectionError> {
     if size.saturating_add(by) > MAX_ELEMENTS {
-        Err("collection exceeds 100000 elements (50000 key/value pairs)".into())
+        Err(CollectionError::TooManyElements)
     } else {
         Ok(())
     }
@@ -69,7 +70,7 @@ pub(crate) fn execute(
     version: Version,
     op: Op,
     args: &[Value],
-) -> Result<Value, String> {
+) -> Result<Value, CollectionError> {
     use Op::*;
     match op {
         NewArray(element) => {
@@ -144,7 +145,7 @@ pub(crate) fn execute(
             );
             if op == Put {
                 if args[1].is_na() {
-                    return Err("map key cannot be na".into());
+                    return Err(CollectionError::NaKey);
                 }
                 let slot = match found {
                     Some(i) => i,

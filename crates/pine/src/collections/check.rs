@@ -1,4 +1,5 @@
 //! Collection typing is separate from scalar overload policy.
+use crate::collections::CollectionError;
 use crate::{
     ast::{Arg, NodeId},
     collections::{Element, Op},
@@ -22,11 +23,11 @@ fn accepts(expected: &Base, actual: &Base) -> bool {
         || matches!(actual, Base::Na | Base::Unknown)
         || matches!((expected, actual), (Base::Float, Base::Int))
 }
-fn collection_arity(values: &[Type], min: usize, max: usize) -> Result<(), String> {
+fn collection_arity(values: &[Type], min: usize, max: usize) -> Result<(), CollectionError> {
     if (min..=max).contains(&values.len()) {
         Ok(())
     } else {
-        Err(format!("collection expects {min}..={max} arguments"))
+        Err(CollectionError::Arity { min, max })
     }
 }
 impl Checker<'_> {
@@ -155,8 +156,8 @@ impl Checker<'_> {
                 }
                 Type::new(base, Qualifier::Series)
             }
-            Err(message) => {
-                self.error(id, message);
+            Err(error) => {
+                self.error(id, error.to_string());
                 Type::unknown()
             }
         }
@@ -166,20 +167,20 @@ impl Checker<'_> {
         values: &[Type],
         index: usize,
         expected: &Base,
-    ) -> Result<(), String> {
+    ) -> Result<(), CollectionError> {
         if values.get(index).is_some_and(|v| {
             accepts(expected, &v.base)
                 && !(self.version.two_state_bool() && *expected == Base::Bool && v.base == Base::Na)
         }) {
             Ok(())
         } else {
-            Err(format!(
-                "collection argument {} requires {expected:?}",
-                index + 1
-            ))
+            Err(CollectionError::ArgumentType {
+                position: index + 1,
+                expected: expected.clone(),
+            })
         }
     }
-    fn collection_constructor(&self, op: Op, values: &[Type]) -> Result<Base, String> {
+    fn collection_constructor(&self, op: Op, values: &[Type]) -> Result<Base, CollectionError> {
         use Op::*;
         let arity = |min, max| collection_arity(values, min, max);
         let require = |index, expected: &Base| self.collection_argument(values, index, expected);
@@ -213,7 +214,7 @@ impl Checker<'_> {
                             && element == Base::Bool
                             && value.base == Base::Na
                     {
-                        return Err("array.from requires compatible element types".into());
+                        return Err(CollectionError::FromIncompatible);
                     }
                 }
                 if !matches!(
@@ -225,21 +226,21 @@ impl Checker<'_> {
                         | Base::Color
                         | Base::UserType(_)
                 ) {
-                    return Err("array.from requires a scalar or user-object element type".into());
+                    return Err(CollectionError::FromElementType);
                 }
                 Ok(Base::Array(Box::new(element)))
             }
             _ => unreachable!("only collection constructors are dispatched here"),
         }
     }
-    fn collection_type(&self, op: Op, values: &[Type]) -> Result<Base, String> {
+    fn collection_type(&self, op: Op, values: &[Type]) -> Result<Base, CollectionError> {
         use Op::*;
         let arity = |min, max| collection_arity(values, min, max);
         let require = |index, expected: &Base| self.collection_argument(values, index, expected);
         if matches!(op, NewArray(_) | NewMap(..) | From) {
             return self.collection_constructor(op, values);
         }
-        let first = values.first().ok_or("collection receiver is missing")?;
+        let first = values.first().ok_or(CollectionError::ReceiverMissing)?;
         let map = matches!(
             op,
             Size(true)
@@ -257,7 +258,7 @@ impl Checker<'_> {
             (Base::Array(element), false) => (Base::Int, element.as_ref().clone()),
             (Base::Map(key, element), true) => (key.as_ref().clone(), element.as_ref().clone()),
             (Base::Unknown, _) => return Ok(Base::Unknown),
-            _ => return Err("collection receiver has the wrong type".into()),
+            _ => return Err(CollectionError::ReceiverType),
         };
         let result = match op {
             Size(_) => {
@@ -308,7 +309,7 @@ impl Checker<'_> {
             BinarySearch | BinaryLeft | BinaryRight => {
                 arity(2, 2)?;
                 if !matches!(element, Base::Int | Base::Float) {
-                    return Err("binary search requires a numeric array".into());
+                    return Err(CollectionError::BinarySearchType);
                 }
                 require(1, &element)?;
                 Base::Int
@@ -333,7 +334,7 @@ impl Checker<'_> {
             Sum | Avg | Min | Max | Abs | Covariance | Median | Mode | PercentileLinear
             | PercentileNearest | PercentRank | Range | Standardize | Stdev | Variance => {
                 if !matches!(element, Base::Int | Base::Float) {
-                    return Err("numeric array required".into());
+                    return Err(CollectionError::NumericArray);
                 }
                 match op {
                     Min | Max => {
@@ -380,7 +381,7 @@ impl Checker<'_> {
             Sort | SortIndices => {
                 arity(1, 2)?;
                 if !matches!(element, Base::Int | Base::Float | Base::String) {
-                    return Err("sorting requires a numeric or string array".into());
+                    return Err(CollectionError::SortingType);
                 }
                 if values.len() == 2 {
                     require(1, &Base::Handle("enum"))?;
@@ -393,7 +394,7 @@ impl Checker<'_> {
             }
             Join => {
                 if !matches!(element, Base::Int | Base::Float | Base::String) {
-                    return Err("joining requires a numeric or string array".into());
+                    return Err(CollectionError::JoiningType);
                 }
                 arity(1, 2)?;
                 if values.len() == 2 {

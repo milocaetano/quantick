@@ -135,8 +135,8 @@ impl Checker<'_> {
                 Type::new(base, qualifier.unwrap_or(actual.qualifier))
             }
             Ok(None) => actual,
-            Err(message) => {
-                self.error(id, message);
+            Err(error) => {
+                self.error(id, error.to_string());
                 actual
             }
         }
@@ -306,8 +306,8 @@ impl Checker<'_> {
             }
             NodeKind::FunctionDef { params, .. } => {
                 for words in self.ast.annotations(id).to_vec() {
-                    if let Err(message) = self.annotation(&words) {
-                        self.error(id, message);
+                    if let Err(error) = self.annotation(&words) {
+                        self.error(id, error.to_string());
                     }
                 }
                 if let Resolution::Function(index) = self.resolutions[id.index()] {

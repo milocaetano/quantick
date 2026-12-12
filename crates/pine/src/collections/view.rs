@@ -1,4 +1,5 @@
 //! Collection views keep a parent handle and range in the authoritative image.
+use super::CollectionError;
 use crate::{eval::arena::Arena, types::Value};
 pub(super) fn parent(arena: &Arena, record: usize) -> usize {
     arena.words[record + 3] as usize
@@ -19,12 +20,12 @@ pub(super) fn len(arena: &Arena, mut record: usize) -> usize {
             size.saturating_sub(from).min(extent)
         })
 }
-pub(super) fn grow(arena: &Arena, mut record: usize, by: usize) -> Result<(), String> {
+pub(super) fn grow(arena: &Arena, mut record: usize, by: usize) -> Result<(), CollectionError> {
     loop {
         super::runtime::grow(len(arena, record), by)?;
         let next = parent(arena, record);
         if next != 0 && len(arena, next) < arena.words[record + 4] as usize {
-            return Err("cannot grow a slice whose starting index is outside its parent".into());
+            return Err(CollectionError::SliceOutsideParent);
         }
         record = next;
         if record == 0 {
@@ -103,9 +104,9 @@ pub(super) fn slice(
     source: usize,
     from: usize,
     to: usize,
-) -> Result<Value, String> {
+) -> Result<Value, CollectionError> {
     if from >= to || to > len(arena, source) {
-        return Err("array.slice requires 0 <= index_from < index_to <= size".into());
+        return Err(CollectionError::SliceRange);
     }
     let target = super::storage::allocate(arena);
     arena.words[target + 3] = source as u64;
