@@ -45,13 +45,6 @@ pub const FLIP_ON_DRAG: PaneSwitch = PaneSwitch {
 /// Every pane switch, in menu order.
 pub static PANE_SWITCHES: &[PaneSwitch] = &[FLIP_ON_DRAG];
 
-/// Put each switch's default for the pane at `index` on `view`.
-pub fn open(view: &mut PriceView, index: usize, switches: &[PaneSwitch]) {
-    for switch in switches {
-        (switch.write)(view, (switch.default)(index));
-    }
-}
-
 /// Keep `view`'s switches on the recipe's pane at `index`.
 pub fn capture(
     recipe: &mut WorkspaceRecipe,
@@ -73,10 +66,8 @@ pub fn apply(
     switches: &[PaneSwitch],
 ) {
     for switch in switches {
-        (switch.write)(
-            view,
-            recipe.switch(index, switch.id, (switch.default)(index)),
-        );
+        let on = recipe.switch(index, switch.id, (switch.default)(index));
+        (switch.write)(view, on);
     }
 }
 

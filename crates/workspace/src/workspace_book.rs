@@ -1468,7 +1468,7 @@ pub fn capture_recipe(
                 indicators: indicators_of(layouts, layout),
                 layers: layers.get(index).cloned().unwrap_or_default(),
                 bars,
-                switches: BTreeMap::new(),
+                ..PaneRecipe::default()
             })
             .collect(),
         footprint_style,

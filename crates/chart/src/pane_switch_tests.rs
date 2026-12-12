@@ -30,7 +30,7 @@ fn pair() -> WorkspaceRecipe {
 
 fn opened(index: usize) -> PriceView {
     let mut view = PriceView::default();
-    open(&mut view, index, REGISTRY);
+    apply(&WorkspaceRecipe::default(), index, &mut view, REGISTRY);
     view
 }
 

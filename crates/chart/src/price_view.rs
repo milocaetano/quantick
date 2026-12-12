@@ -53,7 +53,13 @@ impl PriceView {
     pub fn for_pane(flow: bool) -> Self {
         let index = FLOW_PANE + usize::from(!flow);
         let mut view = Self::default();
-        crate::pane_switch::open(&mut view, index, crate::pane_switch::PANE_SWITCHES);
+        let nothing_kept = quantick_workspace::workspace_recipe::WorkspaceRecipe::default();
+        crate::pane_switch::apply(
+            &nothing_kept,
+            index,
+            &mut view,
+            crate::pane_switch::PANE_SWITCHES,
+        );
         view
     }
 

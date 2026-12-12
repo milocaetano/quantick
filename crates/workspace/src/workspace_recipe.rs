@@ -120,7 +120,6 @@ impl DeclaredLayout {
 /// [`WorkspaceRecipe::panes`]. A per-pane setting is a field here and nowhere
 /// else; an on/off one is a row of [`Self::switches`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(from = "StoredPane")]
 pub struct PaneRecipe {
     /// This pane's indicators, in display order.
     #[serde(default)]
@@ -137,54 +136,15 @@ pub struct PaneRecipe {
     /// that default. The descriptors live with the pane model they switch.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub switches: BTreeMap<String, bool>,
+    /// The drag flip as a save kept it before switches, read and never
+    /// written: a recipe read folds it into [`Self::switches`].
+    #[serde(default, rename = "flip_on_drag", skip_serializing)]
+    pub legacy_flip_on_drag: Option<bool>,
 }
 
-/// The key a save wrote the drag-flip choice under before [`PaneRecipe::switches`]
-/// (on a pane, and `flow_flip_on_drag` at the top before `panes`); it is
-/// also that switch's id, so a read folds it in unchanged.
+/// The key a save kept the drag flip under before [`PaneRecipe::switches`];
+/// it is also that switch's id, so a read folds it in unchanged.
 const LEGACY_FLIP_ON_DRAG: &str = "flip_on_drag";
-
-/// A pane as a save holds it: a save written before switches kept the drag
-/// flip as its own key, read once into [`PaneRecipe::switches`].
-#[derive(Deserialize)]
-struct StoredPane {
-    #[serde(default)]
-    indicators: Vec<SavedIndicator>,
-    #[serde(default)]
-    layers: BTreeMap<String, bool>,
-    #[serde(default)]
-    bars: Option<String>,
-    #[serde(default)]
-    switches: BTreeMap<String, bool>,
-    #[serde(default)]
-    flip_on_drag: Option<bool>,
-}
-
-impl From<StoredPane> for PaneRecipe {
-    fn from(stored: StoredPane) -> Self {
-        let StoredPane {
-            indicators,
-            layers,
-            bars,
-            mut switches,
-            flip_on_drag,
-        } = stored;
-        fold_legacy_flip(&mut switches, flip_on_drag);
-        Self {
-            indicators,
-            layers,
-            bars,
-            switches,
-        }
-    }
-}
-
-/// Fold a pre-switches drag-flip choice in, unless the switches name it.
-fn fold_legacy_flip(switches: &mut BTreeMap<String, bool>, legacy: Option<bool>) {
-    if let Some(on) = legacy {
-        switches.entry(LEGACY_FLIP_ON_DRAG.to_owned()).or_insert(on);
-    }
-}
 
 /// The flow pane's place in [`WorkspaceRecipe::panes`].
 pub const FLOW_PANE: usize = 0;
@@ -301,14 +261,21 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             canvas,
         } = stored;
         if panes.is_empty() {
-            let mut flow = PaneRecipe {
+            let flow = PaneRecipe {
                 indicators: flow_indicators,
                 layers,
                 bars: flow_bars,
-                switches: BTreeMap::new(),
+                legacy_flip_on_drag: flow_flip_on_drag,
+                ..PaneRecipe::default()
             };
-            fold_legacy_flip(&mut flow.switches, flow_flip_on_drag);
             panes = std::iter::once(flow).chain(context_panes).collect();
+        }
+        for pane in &mut panes {
+            if let Some(on) = pane.legacy_flip_on_drag.take() {
+                pane.switches
+                    .entry(LEGACY_FLIP_ON_DRAG.to_owned())
+                    .or_insert(on);
+            }
         }
         let canvas = canvas.map(|canvas| canvas.with_folds(context_collapsed, flow_collapsed));
         // With a canvas the flags are its readback, as a live tab writes them:
@@ -688,14 +655,13 @@ impl WorkspaceRecipe {
         if (mine.map(|pane| &pane.bars)).ne(theirs.map(|pane| &pane.bars)) {
             note("timeframe");
         }
-        let mut moved = std::collections::BTreeSet::new();
         for index in 0..self.panes.len().max(base.panes.len()) {
             let (mine, theirs) = (self.switches_of(index), base.switches_of(index));
-            let ids = mine.keys().chain(theirs.keys());
-            moved.extend(ids.filter(|id| mine.get(*id) != theirs.get(*id)));
-        }
-        for id in moved {
-            note(&id.replace('_', " "));
+            for id in mine.keys().chain(theirs.keys()) {
+                if mine.get(id) != theirs.get(id) {
+                    note(&id.replace('_', " "));
+                }
+            }
         }
         words
     }
