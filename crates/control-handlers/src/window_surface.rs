@@ -1,5 +1,7 @@
 //! The window's surfaces as named calls: the panels dock, the toolbox, the
-//! replay browser and the indicator legend.
+//! windows of [`crate::wire::windows::WINDOWS`] and the indicator legend.
+//! `window.open` opens any window by id; `replay.browser.open` and
+//! `replay.format_help.open` are its aliases, kept for their contracts.
 //!
 //! Each call runs the one [`WindowOwner::act`] the `⋮` menu and its shortcuts
 //! run, so a click and a call land on the same method. The toggles flip the
@@ -13,6 +15,7 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::window_act::{WindowAct, WindowHost};
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
+use crate::wire::windows::{self, WINDOWS};
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control::{
     error::ControlError,
@@ -22,7 +25,7 @@ use quantick_control::{
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
     DESK_MODULE_ID, DOCK_MODULE_ID, LAYOUT_PERMISSIONS, Posture, REPLAY_MODULE_ID,
-    SCRIPT_MODULE_ID, Spec, TOOLRAIL_MODULE_ID, TRANSIENT,
+    SCRIPT_MODULE_ID, Spec, TOOLRAIL_MODULE_ID, TRANSIENT, WINDOW_MODULE_ID,
 };
 use quantick_control_host::journal::NewEvent;
 use quantick_workspace::dock::DockTab;
@@ -39,6 +42,7 @@ pub const REPLAY_FORMAT_HELP_CAPABILITY_ID: &str = "replay.format_help.open";
 pub const REPLAY_CLOSE_CAPABILITY_ID: &str = "replay.close";
 pub const LEGEND_COLLAPSE_CAPABILITY_ID: &str = "indicator.legend.collapse";
 pub const INDICATOR_SETTINGS_CAPABILITY_ID: &str = "indicator.settings.open";
+pub const WINDOW_OPEN_CAPABILITY_ID: &str = "window.open";
 
 /// A surface act that changed its surface.
 pub const WINDOW_ACTED_EVENT_KIND: &str = "window.surface.acted";
@@ -75,6 +79,29 @@ pub struct DockTabInput {
 #[serde(deny_unknown_fields)]
 pub struct IndicatorSettingsInput {
     pub slot: WireU64,
+}
+
+/// Which window to open: an id of the windows table.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WindowOpenInput {
+    #[schemars(schema_with = "window_ids")]
+    pub id: String,
+}
+
+/// The ids the table holds, published as the input's choices.
+fn window_ids(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let ids: Vec<_> = WINDOWS.iter().map(|window| window.id).collect();
+    schemars::json_schema!({"type": "string", "enum": ids})
+}
+
+/// The act `window.open` runs for `id` among `windows`; an unknown id is
+/// refused, naming the ones there are.
+pub fn open_act(id: &str, windows: &[windows::Window]) -> Result<WindowAct, ControlError> {
+    WindowAct::open(id, windows).ok_or_else(|| {
+        let known = windows::known_ids(windows);
+        ControlError::invalid_request(format!("no window has that id; the windows are {known}"))
+    })
 }
 
 /// The edge the toolbox sits on; the right edge belongs to the price axis.
@@ -203,7 +230,7 @@ const PLAIN: [PlainRow; 6] = [
         "Open the market replay browser",
         "Brings up the replay browser, as Ctrl+R does. It starts no replay: the trader picks the file there.",
         "Opening the browser twice is the same state.",
-        || WindowAct::OpenReplayBrowser,
+        || WindowAct::Open(windows::REPLAY_BROWSER),
     ),
     (
         REPLAY_MODULE_ID,
@@ -211,7 +238,7 @@ const PLAIN: [PlainRow; 6] = [
         "Read what a replay file has to look like",
         "Brings up the replay file format help, as the window menu's Help entry does.",
         "Opening the help twice is the same state.",
-        || WindowAct::OpenReplayFormatHelp,
+        || WindowAct::Open(windows::REPLAY_FORMAT_HELP),
     ),
     (
         REPLAY_MODULE_ID,
@@ -266,6 +293,27 @@ impl<H: WindowHost + ?Sized> Call<H> for DockTabInput {
     ) -> Result<SurfaceResult, ControlError> {
         let act = WindowAct::OpenDockTab(input.panel.into());
         surface(host, cx, DOCK_TAB_OPEN_CAPABILITY_ID, act)
+    }
+}
+
+impl<H: WindowHost + ?Sized> Call<H> for WindowOpenInput {
+    type Input = Self;
+    type Answer = SurfaceResult;
+    const SPEC: CallSpec = spec(
+        WINDOW_MODULE_ID,
+        WINDOW_OPEN_CAPABILITY_ID,
+        "Open a window",
+        "Opens one window by its id, as its window menu row does; the input schema lists the ids. An unknown id is refused and changes nothing.",
+        "Opening a window twice is the same state.",
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<SurfaceResult, ControlError> {
+        let act = open_act(&input.id, WINDOWS)?;
+        surface(host, cx, WINDOW_OPEN_CAPABILITY_ID, act)
     }
 }
 
@@ -324,6 +372,7 @@ where
     dock_call::<Plain<4>, _, _>(registry)?;
     dock_call::<Plain<5>, _, _>(registry)?;
     dock_call::<DockTabInput, _, _>(registry)?;
+    dock_call::<WindowOpenInput, _, _>(registry)?;
     dock_call::<IndicatorSettingsInput, _, _>(registry)?;
     dock_call::<ToolboxDockInput, _, _>(registry)
 }
@@ -348,6 +397,7 @@ pub const READBACKS: &[Readback] = &[
     readback(REPLAY_CLOSE_CAPABILITY_ID).replays(1, Expect::Stays, "{}"),
     readback(LEGEND_COLLAPSE_CAPABILITY_ID).replays(1, Expect::Moves, "{}"),
     readback(DOCK_TAB_OPEN_CAPABILITY_ID).replays(1, Expect::Moves, r#"{"panel": "trades"}"#),
+    readback(WINDOW_OPEN_CAPABILITY_ID).replays(1, Expect::Moves, r#"{"id": "discipline"}"#),
     readback(TOOLRAIL_DOCK_SET_CAPABILITY_ID).replays(1, Expect::Moves, r#"{"edge": "top"}"#),
     readback(INDICATOR_SETTINGS_CAPABILITY_ID).replays(1, Expect::Stays, r#"{"slot": "1"}"#),
 ];
@@ -363,6 +413,10 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
         (
             "window-dock-tab-input-v1.schema.json",
             schema::<DockTabInput>(),
+        ),
+        (
+            "window-open-input-v1.schema.json",
+            schema::<WindowOpenInput>(),
         ),
         (
             "window-indicator-settings-input-v1.schema.json",

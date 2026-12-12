@@ -215,6 +215,8 @@ pub fn retired_capability(id: &str) -> Option<quantick_control::error::ControlEr
 pub const HOME_MODULE_ID: &str = "home";
 pub const SETTINGS_MODULE_ID: &str = "settings";
 pub const DESK_MODULE_ID: &str = "desk";
+/// The windows a menu row opens, by the id of the windows table.
+pub const WINDOW_MODULE_ID: &str = "window";
 /// The panels dock.
 pub const DOCK_MODULE_ID: &str = "dock";
 /// The drawing toolbox.
@@ -759,6 +761,11 @@ pub fn modules() -> Vec<ModuleDescriptor> {
             title: "Desk".to_owned(),
             description: "The open tabs, panels and window kept as what quantick opens on."
                 .to_owned(),
+        },
+        ModuleDescriptor {
+            id: module(WINDOW_MODULE_ID),
+            title: "Window".to_owned(),
+            description: "The windows a menu row opens, each by its id.".to_owned(),
         },
         ModuleDescriptor {
             id: module(DOCK_MODULE_ID),
