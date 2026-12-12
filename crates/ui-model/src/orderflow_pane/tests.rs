@@ -1,7 +1,6 @@
 //! The order-flow pane's tests, on the test host's threads and the embedded
 //! presets: smoke tests for each trait door here, the controller's below.
 use super::OrderflowPane;
-use crate::pane_menu_apply::PaneMenuFlow;
 use quantick_backpressure::progress::WorkerProgress;
 use quantick_backpressure::worker::test_threads::TestThreads;
 use quantick_control_handlers::bubble_pane::{AssetSave, BubbleLook};
@@ -16,7 +15,7 @@ fn pane_on(symbol: &str) -> OrderflowPane<TestThreads> {
     OrderflowPane::new(symbol, worker, (embedded(), PresetSource::Embedded, None))
 }
 
-fn pane() -> OrderflowPane<TestThreads> {
+pub(crate) fn pane() -> OrderflowPane<TestThreads> {
     pane_on("BTCUSDT")
 }
 
@@ -61,7 +60,7 @@ fn a_divider_drag_resizes_the_lane_and_the_menu_door_switches_its_view() {
     let before = pane.lane_width_px(chart);
     pane.resize_live_lane(-60.0, chart);
     assert!((pane.lane_width_px(chart) - (before + 60.0)).abs() < 0.01);
-    assert!(PaneMenuFlow::set_lane_view(&mut pane, LaneView::TapeOnly));
+    assert!(pane.set_lane_view(LaneView::TapeOnly));
     assert_eq!(pane.cached_config().live_lane.view(), LaneView::TapeOnly);
 }
 

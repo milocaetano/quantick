@@ -8,12 +8,15 @@
 //! [`apply_header`] carries out a press on the pane's header. What only the app
 //! can carry out (the tool rail, the caret, the objects manager) comes back in
 //! [`MenuOutcome`]. The order-flow owner is reached through [`PaneMenuFlow`],
-//! so a new choice lands here and adds at most one door method in the app.
+//! the headless pane lent whole, so a new choice lands here and adds nothing
+//! to the app.
 //! [`menu_read`] derives the facts the canvas menu reads from the same fields.
 
 use std::borrow::BorrowMut;
+use std::ops::DerefMut;
 use std::time::Instant;
 
+use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_header::HeaderIntent;
 use quantick_chart::pane_series::PaneSeriesRead;
@@ -29,42 +32,50 @@ use quantick_drawings::{
     ObjectEdit, PresetHost,
 };
 use quantick_layers::{LayerActions, set_visible};
-use quantick_orderflow::{BubbleScaleTarget, LaneView, LaneWindow};
 use quantick_paper::PaperAccount;
 use quantick_session::paper::TabPaper;
 use quantick_session::strategies::{PaneStrategies, TabStrategies};
 use quantick_sources::config::FeedCapabilities;
 use quantick_stores::market_settings::{DrawingKey, MarketSettingsStore};
-use quantick_workspace::orderflow_panel::OrderFlowPanel;
 
 use crate::drawing_chrome::DrawingChromeAsk;
+use crate::orderflow_pane::OrderflowPane;
 use crate::pane_layers::{FlowLayers, PaneLayerRead, PaneLayerWrite};
 use crate::pane_menu::{PaneMenuRead, drawing_fact};
 
-/// The order-flow owner as the pane's menus and header reach it, beyond the
-/// layer policy's config door. The panel is lent whole, so a new panel switch
-/// needs no new method.
+/// The order-flow owner as the pane's menus and header reach it: its
+/// headless pane, lent whole like the settings panel, so a new flow setting is
+/// a config field (written through [`FlowLayers::edit_config`]) or an owner
+/// method, and never a method here.
 pub trait PaneMenuFlow: FlowLayers {
-    /// FLOW's execution is running, so its opening-scale preference applies.
-    fn flow_execution_active(&self) -> bool;
-    fn ignore_flow_opening(&self) -> bool;
-    fn set_ignore_flow_opening(&mut self, ignore: bool) -> bool;
-    /// How much market time the tape shows, and in which language it was
-    /// asked for.
-    fn live_lane_window(&self) -> LaneWindow;
-    /// The tape's window as the asset files it.
-    fn lane_window_setting(&self) -> LaneWindow;
-    /// Choose how the tape's window is decided: a preset, a custom duration,
-    /// or back to following the bars. A setting of the asset on screen, even
-    /// when the wheel already shows that window.
-    fn set_live_lane_window(&mut self, window: LaneWindow);
-    /// Show `view`, from any view, through the one write the header's
-    /// switches and their keys share. Answers whether it changed.
-    fn set_lane_view(&mut self, view: LaneView) -> bool;
-    /// Answers whether the gain changed; a refused gain changes nothing, so
-    /// it never marks the asset dirty.
-    fn set_bubble_display_scale(&mut self, target: BubbleScaleTarget, value: f32) -> bool;
-    fn settings_panel_mut(&mut self) -> &mut OrderFlowPanel;
+    type Threads: WorkerThreads;
+    fn pane(&self) -> &OrderflowPane<Self::Threads>;
+    fn pane_mut(&mut self) -> &mut OrderflowPane<Self::Threads>;
+}
+
+impl<T: WorkerThreads> PaneMenuFlow for OrderflowPane<T> {
+    type Threads = T;
+    fn pane(&self) -> &Self {
+        self
+    }
+    fn pane_mut(&mut self) -> &mut Self {
+        self
+    }
+}
+
+/// A shell's view that derefs to the headless pane lends it as is.
+impl<V, T> PaneMenuFlow for V
+where
+    V: FlowLayers + DerefMut<Target = OrderflowPane<T>>,
+    T: WorkerThreads,
+{
+    type Threads = T;
+    fn pane(&self) -> &OrderflowPane<T> {
+        self
+    }
+    fn pane_mut(&mut self) -> &mut OrderflowPane<T> {
+        self
+    }
 }
 
 /// The pane's fields a choice writes, borrowed one by one.
@@ -180,7 +191,7 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
             }
         }
         MenuIntent::SetIgnoreFlowOpening(ignore) => match flow {
-            Some(flow) => _ = flow.set_ignore_flow_opening(ignore),
+            Some(flow) => _ = flow.pane_mut().set_ignore_flow_opening(ignore),
             None => outcome.missed = true,
         },
         // The pane model recorded these as asks of the window.
@@ -189,7 +200,7 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
         | MenuIntent::OpenLayerSettings(_)
         | MenuIntent::ToggleIndicatorHidden(_) => {}
         MenuIntent::SetLaneWindow(lane) => match flow {
-            Some(flow) => flow.set_live_lane_window(lane),
+            Some(flow) => flow.pane_mut().set_live_lane_window(lane),
             None => outcome.missed = true,
         },
         MenuIntent::Place { tool, point } => {
@@ -306,15 +317,13 @@ pub fn apply_header<F: PaneMenuFlow>(
         return;
     };
     match intent {
-        HeaderIntent::SetLights(on) => {
-            flow.settings_panel_mut().set_lights(on);
-        }
-        HeaderIntent::SetLaneWindow(window) => flow.set_live_lane_window(window),
-        HeaderIntent::SetView(view) => {
-            flow.set_lane_view(view);
-        }
+        HeaderIntent::SetLights(on) => _ = flow.pane_mut().settings_panel.set_lights(on),
+        HeaderIntent::SetLaneWindow(window) => flow.pane_mut().set_live_lane_window(window),
+        HeaderIntent::SetView(view) => _ = flow.pane_mut().set_lane_view(view),
+        // A refused gain changes nothing, so it never marks the asset dirty.
         HeaderIntent::SetSample(sample, scale) => {
-            flow.set_bubble_display_scale(sample_target(sample).into(), scale);
+            let target = sample_target(sample).into();
+            flow.edit_config(&mut |config| _ = config.bubbles.display_scale.try_set(target, scale));
         }
         // Answered above.
         HeaderIntent::SetLayer(..)
@@ -347,14 +356,15 @@ pub fn menu_read<'a, F: PaneMenuFlow>(
 ) -> PaneMenuRead<'a, F> {
     let flow = pane.layers.orderflow;
     let tape = flow.filter(|_| pane.on_tape).map(|flow| TapeFact {
-        window: flow.live_lane_window(),
+        window: flow.config().live_lane.window,
         reference_ms: pane.lane_reference_ms,
-        window_setting: flow.lane_window_setting(),
+        window_setting: flow.pane().lane_window_setting(),
     });
     let tick_chart = pane.layers.state.tick_membership().is_some();
     let flow_opening = flow
+        .map(PaneMenuFlow::pane)
         .filter(|flow| tick_chart && flow.flow_execution_active())
-        .map(|flow| flow.ignore_flow_opening());
+        .map(OrderflowPane::ignore_flow_opening);
     PaneMenuRead {
         drawing_autosave: (pane.drawings_key).is_none_or(|key| market.drawing_autosave(key)),
         drawings: pane.layers.drawings,
