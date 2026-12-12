@@ -37,6 +37,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::GuardError;
 
 /// The line in a baseline that caps the *sum* of every recorded ceiling.
 ///
@@ -95,6 +96,8 @@ pub struct Unmeasured {
     /// not measure, in the order the walk met them.
     pub missed: Vec<String>,
 }
+
+impl std::error::Error for Unmeasured {}
 
 impl std::fmt::Display for Unmeasured {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -214,10 +217,10 @@ impl Policy {
     /// skipped; anything else must be `path ceiling` or the
     /// [`BUDGET_DIRECTIVE`] line, because a typo silently dropping an entry
     /// would leave a file unguarded and looking green.
-    pub fn baseline(&self, root: &Path) -> Result<Baseline, String> {
+    pub fn baseline(&self, root: &Path) -> Result<Baseline, GuardError> {
         let file = root.join(self.baseline_file);
-        let text = fs::read_to_string(&file)
-            .map_err(|e| format!("{} is unreadable: {e}", file.display()))?;
+        let text =
+            fs::read_to_string(&file).map_err(|e| GuardError::unreadable(file.display(), e))?;
         let name = self.baseline_file;
         let mut entries = Vec::new();
         let mut budget: Option<Budget> = None;
@@ -228,28 +231,36 @@ impl Policy {
             }
             if let Some(rest) = content.strip_prefix(BUDGET_DIRECTIVE) {
                 let allowed = rest.trim().parse::<usize>().map_err(|e| {
-                    format!("{name}:{}: `{}` is not a count: {e}", line + 1, rest.trim())
+                    GuardError::located(
+                        format!("{name}:{}", line + 1),
+                        format!("`{}` is not a count: {e}", rest.trim()),
+                    )
                 })?;
                 // Two budgets is not a harmless duplicate: whichever one loses
                 // is a cap somebody wrote and nothing enforces, and the file
                 // gives no hint which that was.
                 if let Some(first) = &budget {
-                    return Err(format!(
-                        "{name}:{}: a second `{BUDGET_DIRECTIVE}` — the first is on line {}, and \
-                         only one of them could ever be the cap",
-                        line + 1,
-                        first.line + 1
+                    return Err(GuardError::located(
+                        format!("{name}:{}", line + 1),
+                        format!(
+                            "a second `{BUDGET_DIRECTIVE}` — the first is on line {}, and only \
+                             one of them could ever be the cap",
+                            first.line + 1
+                        ),
                     ));
                 }
                 budget = Some(Budget { allowed, line });
                 continue;
             }
-            let (path, ceiling) = content
-                .rsplit_once(char::is_whitespace)
-                .ok_or_else(|| format!("{name}:{}: expected `path ceiling`", line + 1))?;
-            let ceiling = ceiling
-                .parse::<usize>()
-                .map_err(|e| format!("{name}:{}: `{ceiling}` is not a count: {e}", line + 1))?;
+            let (path, ceiling) = content.rsplit_once(char::is_whitespace).ok_or_else(|| {
+                GuardError::located(format!("{name}:{}", line + 1), "expected `path ceiling`")
+            })?;
+            let ceiling = ceiling.parse::<usize>().map_err(|e| {
+                GuardError::located(
+                    format!("{name}:{}", line + 1),
+                    format!("`{ceiling}` is not a count: {e}"),
+                )
+            })?;
             let path = path.trim().to_owned();
             // A path listed twice is the same defect as a second `!budget`,
             // one level down: [`Baseline::entry`] answers from the first, so
@@ -258,11 +269,13 @@ impl Policy {
             // twice. Refused rather than picked, because the file gives no
             // hint which of the two was meant.
             if let Some(first) = entries.iter().find(|e: &&Entry| e.path == path) {
-                return Err(format!(
-                    "{name}:{}: `{path}` is already recorded on line {} — only one of the two \
-                     ceilings could ever be enforced",
-                    line + 1,
-                    first.line.map_or(0, |at| at + 1)
+                return Err(GuardError::located(
+                    format!("{name}:{}", line + 1),
+                    format!(
+                        "`{path}` is already recorded on line {} — only one of the two ceilings \
+                         could ever be enforced",
+                        first.line.map_or(0, |at| at + 1)
+                    ),
                 ));
             }
             entries.push(Entry {
@@ -311,12 +324,12 @@ impl Policy {
         root: &Path,
         entries: &mut Vec<Entry>,
         budget: &mut Option<Budget>,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<String>, GuardError> {
         let dir = self.raises_dir();
         let listing = match fs::read_dir(root.join(&dir)) {
             Ok(listing) => listing,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(format!("{dir} is unreadable: {e}")),
+            Err(e) => return Err(GuardError::unreadable(&dir, e)),
         };
         // Anything but a flat `.txt` file is refused rather than skipped: a
         // raise saved under the wrong name, or under `fix/` because the
@@ -324,12 +337,12 @@ impl Policy {
         // guard silently does not apply.
         let mut names = Vec::new();
         for item in listing {
-            let item = item.map_err(|e| format!("{dir} is unreadable: {e}"))?;
+            let item = item.map_err(|e| GuardError::unreadable(&dir, e))?;
             let name = item.file_name().to_string_lossy().into_owned();
             if !item.path().is_file() || !name.ends_with(".txt") {
-                return Err(format!(
-                    "{dir}/{name}: a raise file is a flat `<branch>.txt`, with any `/` in the \
-                     branch spelled `-`"
+                return Err(GuardError::located(
+                    format!("{dir}/{name}"),
+                    "a raise file is a flat `<branch>.txt`, with any `/` in the branch spelled `-`",
                 ));
             }
             names.push(name);
@@ -339,7 +352,7 @@ impl Policy {
         for name in names {
             let relative = format!("{dir}/{name}");
             let text = fs::read_to_string(root.join(&relative))
-                .map_err(|e| format!("{relative} is unreadable: {e}"))?;
+                .map_err(|e| GuardError::unreadable(&relative, e))?;
             for (line, raw) in text.lines().enumerate() {
                 let content = raw.split('#').next().unwrap_or("").trim();
                 if content.is_empty() {
@@ -348,18 +361,21 @@ impl Policy {
                 let at = format!("{relative}:{}", line + 1);
                 let (label, delta) = content
                     .rsplit_once(char::is_whitespace)
-                    .ok_or_else(|| format!("{at}: expected `path +N` or `path -N`"))?;
+                    .ok_or_else(|| GuardError::located(&at, "expected `path +N` or `path -N`"))?;
                 let label = label.trim();
                 let raise = delta.strip_prefix('+');
                 let cut = delta.strip_prefix('-');
                 let Some(amount) = raise.or(cut) else {
-                    return Err(format!(
-                        "{at}: `{delta}` has no sign — a raise file states a change, `+N` or `-N`"
+                    return Err(GuardError::located(
+                        &at,
+                        format!(
+                            "`{delta}` has no sign — a raise file states a change, `+N` or `-N`"
+                        ),
                     ));
                 };
-                let amount = amount
-                    .parse::<usize>()
-                    .map_err(|e| format!("{at}: `{delta}` is not a count: {e}"))?;
+                let amount = amount.parse::<usize>().map_err(|e| {
+                    GuardError::located(&at, format!("`{delta}` is not a count: {e}"))
+                })?;
                 let shift = |from: usize| {
                     if raise.is_some() {
                         from.checked_add(amount)
@@ -367,13 +383,17 @@ impl Policy {
                         from.checked_sub(amount)
                     }
                 };
-                let below_zero = || format!("{at}: `{label} {delta}` takes it below zero");
+                let below_zero =
+                    || GuardError::located(&at, format!("`{label} {delta}` takes it below zero"));
                 if label == BUDGET_DIRECTIVE {
                     let Some(budget) = budget.as_mut() else {
-                        return Err(format!(
-                            "{at}: a `{BUDGET_DIRECTIVE}` change, but {} has no `{BUDGET_DIRECTIVE}` \
-                             line to change",
-                            self.baseline_file
+                        return Err(GuardError::located(
+                            &at,
+                            format!(
+                                "a `{BUDGET_DIRECTIVE}` change, but {} has no \
+                                 `{BUDGET_DIRECTIVE}` line to change",
+                                self.baseline_file
+                            ),
                         ));
                     };
                     budget.allowed = shift(budget.allowed).ok_or_else(below_zero)?;
@@ -404,7 +424,7 @@ impl Policy {
     /// A baseline that would not parse, worded as the finding an author acts
     /// on. Kept here so both guards and both of their entry points say it the
     /// same way.
-    pub fn unparsed(&self, problem: &str) -> Finding {
+    pub fn unparsed(&self, problem: impl std::fmt::Display) -> Finding {
         Finding::new(format!("  {problem}"), self.baseline_remedy)
     }
 
@@ -573,7 +593,7 @@ impl Policy {
         root: &Path,
         counts: &[(String, usize)],
         unrecorded: usize,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<String>, GuardError> {
         self.tighten_where(root, counts, unrecorded, &|_| true)
     }
 
@@ -586,7 +606,7 @@ impl Policy {
         counts: &[(String, usize)],
         unrecorded: usize,
         budgeted: &dyn Fn(&str) -> bool,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<String>, GuardError> {
         let recorded = self.baseline(root)?;
         let mut applied = Vec::new();
         let mut cuts = Vec::new();
@@ -641,7 +661,7 @@ impl Policy {
             return Ok(applied);
         }
         let dir = root.join(self.raises_dir());
-        fs::create_dir_all(&dir).map_err(|e| format!("{} is unwritable: {e}", dir.display()))?;
+        fs::create_dir_all(&dir).map_err(|e| GuardError::unwritable(dir.display(), e))?;
         let file = dir.join(format!("{}.txt", branch_slug(root)));
         let mut text = fs::read_to_string(&file).unwrap_or_default();
         text.push_str("# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.\n");
@@ -649,7 +669,7 @@ impl Policy {
             text.push_str(cut);
             text.push('\n');
         }
-        fs::write(&file, text).map_err(|e| format!("{} is unwritable: {e}", file.display()))?;
+        fs::write(&file, text).map_err(|e| GuardError::unwritable(file.display(), e))?;
         Ok(applied)
     }
 
@@ -730,7 +750,10 @@ mod tests {
     fn a_second_budget_line_is_refused_rather_than_silently_losing_one() {
         let dir = workspace("!budget 100\n!budget 200\n");
         let problem = POLICY.baseline(dir.path()).expect_err("two budgets");
-        assert!(problem.contains("a second `!budget`"), "{problem}");
+        assert!(
+            problem.to_string().contains("a second `!budget`"),
+            "{problem}"
+        );
     }
 
     #[test]
@@ -738,7 +761,9 @@ mod tests {
         let dir = workspace("!budget 100\nsrc/a.md 40\nsrc/a.md 60\n");
         let problem = POLICY.baseline(dir.path()).expect_err("two entries");
         assert!(
-            problem.contains("is already recorded on line 2"),
+            problem
+                .to_string()
+                .contains("is already recorded on line 2"),
             "{problem}"
         );
     }
@@ -747,7 +772,7 @@ mod tests {
     fn a_count_that_is_not_a_number_names_its_line() {
         let dir = workspace("!budget 100\nsrc/a.md lots\n");
         let problem = POLICY.baseline(dir.path()).expect_err("bad count");
-        assert!(problem.contains("baseline.txt:2"), "{problem}");
+        assert!(problem.to_string().contains("baseline.txt:2"), "{problem}");
     }
 
     #[test]
@@ -966,7 +991,8 @@ mod tests {
         raise(&dir, "x.txt", "src/a.md 120\n");
         let problem = POLICY.baseline(dir.path()).expect_err("unsigned");
         assert!(
-            problem.contains("baseline.d/x.txt:1") && problem.contains("has no sign"),
+            problem.to_string().contains("baseline.d/x.txt:1")
+                && problem.to_string().contains("has no sign"),
             "{problem}"
         );
     }
@@ -976,12 +1002,15 @@ mod tests {
         let dir = workspace("!budget 100\nsrc/a.md 90\n");
         raise(&dir, "x.txt", "src/a.md -91\n");
         let problem = POLICY.baseline(dir.path()).expect_err("below zero");
-        assert!(problem.contains("below zero"), "{problem}");
+        assert!(problem.to_string().contains("below zero"), "{problem}");
 
         let dir = workspace("src/a.md 90\n");
         raise(&dir, "x.txt", "!budget +1\n");
         let problem = POLICY.baseline(dir.path()).expect_err("no budget line");
-        assert!(problem.contains("no `!budget` line"), "{problem}");
+        assert!(
+            problem.to_string().contains("no `!budget` line"),
+            "{problem}"
+        );
     }
 
     #[test]
@@ -1046,14 +1075,19 @@ mod tests {
         raise(&dir, "fix/branch.txt", "src/a.md +1\n");
         let problem = POLICY.baseline(dir.path()).expect_err("nested");
         assert!(
-            problem.contains("baseline.d/fix: a raise file is a flat"),
+            problem
+                .to_string()
+                .contains("baseline.d/fix: a raise file is a flat"),
             "{problem}"
         );
 
         let dir = workspace("!budget 100\nsrc/a.md 90\n");
         raise(&dir, "feat-x.md", "src/a.md +1\n");
         let problem = POLICY.baseline(dir.path()).expect_err("not .txt");
-        assert!(problem.contains("baseline.d/feat-x.md"), "{problem}");
+        assert!(
+            problem.to_string().contains("baseline.d/feat-x.md"),
+            "{problem}"
+        );
     }
 
     #[test]

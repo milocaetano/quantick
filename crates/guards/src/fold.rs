@@ -4,12 +4,13 @@ use std::fs;
 use std::path::Path;
 
 use crate::GUARDS;
+use crate::error::GuardError;
 use crate::ratchet::Policy;
 
 /// Validate every baseline before rewriting any, then delete consumed fragments.
 /// This is a plain rewrite: after an I/O failure, restore affected files from Git
 /// before retrying. It deliberately provides no crash recovery or concurrent writer.
-pub fn run(root: &Path) -> Result<(), String> {
+pub fn run(root: &Path) -> Result<(), GuardError> {
     let pending = GUARDS
         .iter()
         .filter_map(|guard| guard.ratchet.as_ref())
@@ -19,23 +20,23 @@ pub fn run(root: &Path) -> Result<(), String> {
         if fragments.is_empty() {
             continue;
         }
-        fs::write(root.join(&baseline), text).map_err(|error| format!("{baseline}: {error}"))?;
+        fs::write(root.join(&baseline), text).map_err(|error| GuardError::io(&baseline, error))?;
         for fragment in fragments {
             fs::remove_file(root.join(&fragment))
-                .map_err(|error| format!("{fragment}: {error}"))?;
+                .map_err(|error| GuardError::io(&fragment, error))?;
         }
     }
     Ok(())
 }
 
-fn prepare(root: &Path, policy: &Policy) -> Result<(String, String, Vec<String>), String> {
+fn prepare(root: &Path, policy: &Policy) -> Result<(String, String, Vec<String>), GuardError> {
     let mut baseline = policy.baseline(root)?;
     let budget = baseline
         .budget
         .as_ref()
-        .ok_or_else(|| format!("{}: missing !budget", policy.baseline_file))?;
+        .ok_or_else(|| GuardError::located(policy.baseline_file, "missing !budget"))?;
     let original = fs::read_to_string(root.join(policy.baseline_file))
-        .map_err(|error| format!("{}: {error}", policy.baseline_file))?;
+        .map_err(|error| GuardError::io(policy.baseline_file, error))?;
     let mut text = String::new();
     for line in original
         .lines()

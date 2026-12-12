@@ -19,6 +19,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use crate::error::GuardError;
+
 /// The shell crate's directory before the rename, and after it.
 const FORMER: &str = "crates/app";
 const CURRENT: &str = "crates/ui-egui";
@@ -35,7 +37,7 @@ const MARKER: &str = ".quantick-guards-renamed-base";
 ///
 /// Each base is copied once per process, beside it, and rebuilt fresh on the
 /// next run.
-pub fn view(base: &Path) -> Result<PathBuf, String> {
+pub fn view(base: &Path) -> Result<PathBuf, GuardError> {
     if !base.join(FORMER).join("Cargo.toml").is_file() || base.join(CURRENT).exists() {
         return Ok(base.to_path_buf());
     }
@@ -43,25 +45,28 @@ pub fn view(base: &Path) -> Result<PathBuf, String> {
     let mut built = BUILT
         .get_or_init(Mutex::default)
         .lock()
-        .map_err(|_| "renamed base: a previous build panicked".to_owned())?;
+        .map_err(|_| GuardError::located("renamed base", "a previous build panicked"))?;
     if let Some(view) = built.get(base) {
         return Ok(view.clone());
     }
-    let name = base
-        .file_name()
-        .ok_or_else(|| format!("renamed base: {} has no name", base.display()))?;
+    let name = base.file_name().ok_or_else(|| {
+        GuardError::located("renamed base", format!("{} has no name", base.display()))
+    })?;
     let view = base.with_file_name(format!("{}-renamed", name.to_string_lossy()));
     if view.exists() {
         if !view.join(MARKER).is_file() {
-            return Err(format!(
-                "renamed base: {} exists and is not a view this guard built",
-                view.display()
+            return Err(GuardError::located(
+                "renamed base",
+                format!(
+                    "{} exists and is not a view this guard built",
+                    view.display()
+                ),
             ));
         }
-        fs::remove_dir_all(&view).map_err(|error| format!("{}: {error}", view.display()))?;
+        fs::remove_dir_all(&view).map_err(|error| GuardError::io(view.display(), error))?;
     }
-    fs::create_dir_all(&view).map_err(|error| format!("{}: {error}", view.display()))?;
-    fs::write(view.join(MARKER), "").map_err(|error| format!("{}: {error}", view.display()))?;
+    fs::create_dir_all(&view).map_err(|error| GuardError::io(view.display(), error))?;
+    fs::write(view.join(MARKER), "").map_err(|error| GuardError::io(view.display(), error))?;
     copy(&base.join("crates"), &view.join("crates"), "crates")?;
     built.insert(base.to_path_buf(), view.clone());
     Ok(view)
@@ -69,11 +74,11 @@ pub fn view(base: &Path) -> Result<PathBuf, String> {
 
 /// Copy the tree at `from` to `to`, `relative` being `from`'s path from the
 /// base root, renaming the shell's directory and rewriting the guards' text.
-fn copy(from: &Path, to: &Path, relative: &str) -> Result<(), String> {
-    let entries = fs::read_dir(from).map_err(|error| format!("{}: {error}", from.display()))?;
-    fs::create_dir_all(to).map_err(|error| format!("{}: {error}", to.display()))?;
+fn copy(from: &Path, to: &Path, relative: &str) -> Result<(), GuardError> {
+    let entries = fs::read_dir(from).map_err(|error| GuardError::io(from.display(), error))?;
+    fs::create_dir_all(to).map_err(|error| GuardError::io(to.display(), error))?;
     for entry in entries {
-        let entry = entry.map_err(|error| format!("{}: {error}", from.display()))?;
+        let entry = entry.map_err(|error| GuardError::io(from.display(), error))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let source = format!("{relative}/{name}");
         let path = entry.path();
@@ -89,11 +94,11 @@ fn copy(from: &Path, to: &Path, relative: &str) -> Result<(), String> {
             let target_name = renamed.rsplit('/').next().unwrap_or(&name);
             copy(&path, &to.join(target_name), &source)?;
         } else if source.starts_with("crates/guards/") && name.ends_with(".txt") {
-            let text = fs::read_to_string(&path).map_err(|error| format!("{source}: {error}"))?;
+            let text = fs::read_to_string(&path).map_err(|error| GuardError::io(&source, error))?;
             fs::write(to.join(&name), rewrite(&text))
-                .map_err(|error| format!("{source}: {error}"))?;
+                .map_err(|error| GuardError::io(&source, error))?;
         } else {
-            fs::copy(&path, to.join(&name)).map_err(|error| format!("{source}: {error}"))?;
+            fs::copy(&path, to.join(&name)).map_err(|error| GuardError::io(&source, error))?;
         }
     }
     Ok(())

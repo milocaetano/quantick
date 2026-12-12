@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use quantick_guards::{
-    GUARDS, blast_radius, delta, fold, ratchet, remedies, report, workspace_root,
+    GUARDS, blast_radius, delta, error::GuardError, fold, ratchet, remedies, report, workspace_root,
 };
 
 /// Turn whatever the caller typed into the workspace-relative spelling with
@@ -32,11 +32,11 @@ use quantick_guards::{
 /// and is told nothing, which reads exactly like clean.
 ///
 /// A path that cannot be made relative is an error rather than a silence.
-fn relative_to(root: &Path, argument: &str) -> Result<String, String> {
+fn relative_to(root: &Path, argument: &str) -> Result<String, GuardError> {
     let normalised = argument.replace('\\', "/");
     let trimmed = normalised.trim_start_matches("./").trim_end_matches('/');
     if trimmed.is_empty() {
-        return Err("--file was given an empty path".to_owned());
+        return Err(GuardError::invalid("--file was given an empty path"));
     }
     let candidate = Path::new(trimmed);
     if !candidate.is_absolute() {
@@ -46,11 +46,11 @@ fn relative_to(root: &Path, argument: &str) -> Result<String, String> {
         .strip_prefix(root)
         .map(|rest| rest.to_string_lossy().replace('\\', "/"))
         .map_err(|_| {
-            format!(
+            GuardError::invalid(format!(
                 "{argument} is not inside {} — the guards can only speak about files in the \
                  workspace they were pointed at",
                 root.display()
-            )
+            ))
         })
 }
 
@@ -259,7 +259,7 @@ fn tighten(root: &std::path::Path) -> ExitCode {
 fn tighten_one(
     root: &std::path::Path,
     name: &str,
-    result: Result<Vec<String>, String>,
+    result: Result<Vec<String>, GuardError>,
     raises_dir: &str,
     slack: usize,
 ) -> bool {
