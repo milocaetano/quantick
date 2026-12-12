@@ -1,4 +1,5 @@
 //! Source validation orchestration; stores remains the document/revision authority.
+use crate::error::ModelError;
 use quantick_indicators::InputSpec;
 use quantick_stores::{
     script_editor::ScriptEditor,
@@ -40,13 +41,13 @@ pub enum Intent {
     Action(ScriptEditorAction),
     ActionSettled {
         editor: Box<ScriptEditor>,
-        result: Result<Option<ScriptDocument>, String>,
+        result: Result<Option<ScriptDocument>, ModelError>,
     },
     Tick(u64),
     Saved {
         revision: u64,
         document: ScriptDocument,
-        result: Result<(), String>,
+        result: Result<(), ModelError>,
     },
     Completed {
         revision: u64,
@@ -69,7 +70,7 @@ pub enum Effect {
         editor: Box<ScriptEditor>,
         action: ScriptEditorAction,
     },
-    ActionResult(Result<Option<ScriptDocument>, String>),
+    ActionResult(Result<Option<ScriptDocument>, ModelError>),
     Save {
         revision: u64,
         document: ScriptDocument,
@@ -149,7 +150,7 @@ impl crate::Model for Model {
                         ],
                         Err(error) => {
                             state.validation = None;
-                            editor.complete(revision, Some(error), vec![]);
+                            editor.complete(revision, Some(error.to_string()), vec![]);
                             editor.dirty = true;
                             vec![]
                         }
@@ -170,7 +171,7 @@ impl crate::Model for Model {
                     }
                     Intent::Failed { revision, error } => {
                         state.validation = None;
-                        editor.complete(revision, Some(error), vec![]);
+                        editor.complete(revision, Some(error.to_string()), vec![]);
                         vec![]
                     }
                     Intent::ActionSettled { .. } => unreachable!(),

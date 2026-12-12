@@ -6,6 +6,7 @@
 //! rewritten under the cursor; it is read, and refused in words, only when
 //! the trader saves.
 
+use crate::error::ModelError;
 use std::str::FromStr;
 
 use quantick_paper::trading_lock::{LockHandle, LockMode, LockRule, LockRules, LossBasis, Preset};
@@ -212,7 +213,7 @@ impl RulesForm {
     /// # Errors
     ///
     /// The first number that does not read, named.
-    pub fn rules(&self) -> Result<LockRules, String> {
+    pub fn rules(&self) -> Result<LockRules, ModelError> {
         let mut rules = self.draft.clone();
         rules.max_size.contracts = decimal(self, Field::Contracts, "max size")?;
         rules.daily_loss.limit_points = decimal(self, Field::DayLimit, "day loss limit")?;
@@ -231,8 +232,10 @@ impl RulesForm {
     /// Save the draft through the lock's edit; `true` once it is kept, else
     /// [`Self::error`] says why.
     pub fn save(&mut self, lock: &LockHandle) -> bool {
-        let saved = self.rules().and_then(|rules| lock.set_rules(rules));
-        self.error = saved.err();
+        let saved = self
+            .rules()
+            .and_then(|rules| lock.set_rules(rules).map_err(ModelError::invalid));
+        self.error = saved.err().map(|error| error.to_string());
         self.error.is_none()
     }
 }
@@ -271,14 +274,15 @@ fn text(rules: &LockRules, field: Field) -> String {
     }
 }
 
-fn decimal(form: &RulesForm, field: Field, what: &str) -> Result<Decimal, String> {
+fn decimal(form: &RulesForm, field: Field, what: &str) -> Result<Decimal, ModelError> {
     let typed = form.texts[index(field)].trim();
-    Decimal::from_str(typed).map_err(|_| format!("the {what} is not a number: '{typed}'"))
+    Decimal::from_str(typed)
+        .map_err(|_| ModelError::invalid(format!("the {what} is not a number: '{typed}'")))
 }
 
-fn count(form: &RulesForm, field: Field, what: &str) -> Result<u32, String> {
+fn count(form: &RulesForm, field: Field, what: &str) -> Result<u32, ModelError> {
     let typed = form.texts[index(field)].trim();
     typed
         .parse()
-        .map_err(|_| format!("the {what} must be a whole number: '{typed}'"))
+        .map_err(|_| ModelError::invalid(format!("the {what} must be a whole number: '{typed}'")))
 }

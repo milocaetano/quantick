@@ -92,7 +92,8 @@ impl<T: WorkerThreads> BubbleLook<Theme> for OrderflowPane<T> {
         spheres: bool,
         theme: &Theme,
     ) -> Result<bool, OwnerFault> {
-        (self.apply_named_preset_with(name, spheres, theme)).map_err(OwnerFault::new)
+        (self.apply_named_preset_with(name, spheres, theme))
+            .map_err(|error| OwnerFault::new(error.to_string()))
     }
     fn restore_factory_look(&mut self) -> bool {
         self.reset_bubble_look()
@@ -102,7 +103,7 @@ impl<T: WorkerThreads> BubbleLook<Theme> for OrderflowPane<T> {
     }
     fn wear_tick(&mut self, preset: Option<&str>, tuning: TickTuning) -> Result<bool, OwnerFault> {
         self.apply_tick_preset(preset, tuning)
-            .map_err(OwnerFault::new)
+            .map_err(|error| OwnerFault::new(error.to_string()))
     }
     fn look_snapshot(&self) -> BubblesStateSnapshot {
         self.bubbles_snapshot()

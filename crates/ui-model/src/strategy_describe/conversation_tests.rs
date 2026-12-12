@@ -1,3 +1,4 @@
+use crate::error::ModelError;
 use super::*;
 use crate::strategy_describe::{Phase, Turn};
 use quantick_engine::Bar;
@@ -32,7 +33,7 @@ impl Provider for FakeProvider {
         }
         Ok(())
     }
-    fn submit(&mut self, request: Request) -> Result<(), String> {
+    fn submit(&mut self, request: Request) -> Result<(), ModelError> {
         if self.refuse_submit {
             return Err("Strategy provider is busy or disconnected".into());
         }
@@ -114,15 +115,15 @@ impl Chart for FakeChart {
     fn opened(&mut self) {
         self.opened += 1;
     }
-    fn check_region(&self, _: &Context, _: DrawingId) -> Result<(), String> {
-        self.region_fault.clone().map_or(Ok(()), Err)
+    fn check_region(&self, _: &Context, _: DrawingId) -> Result<(), ModelError> {
+        self.region_fault.clone().map_or(Ok(()), |fault| Err(fault.into()))
     }
     fn warm_history(&self, _: &Context) -> Vec<HistoricalClose> {
         self.warm.clone()
     }
-    fn store(&mut self, id: &str, source: &str) -> Result<(), String> {
+    fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError> {
         if let Some(fault) = &self.store_fault {
-            return Err(fault.clone());
+            return Err(fault.clone().into());
         }
         self.stored.push((id.into(), source.into()));
         Ok(())

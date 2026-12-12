@@ -1,6 +1,7 @@
 //! One chart conversation driven against its provider and its chart: which
 //! intents are admitted, when the pinned chart has gone stale, and the order
 //! a preview and a save take. The host supplies the two ports and paints.
+use crate::error::ModelError;
 use super::{
     Command, Context, Draft, Effects, HistoricalClose, Intent, Phase, Reply, Request, State,
     Status, update,
@@ -13,7 +14,7 @@ use quantick_session::{
 };
 
 /// A provider reply for one request revision.
-pub type Completion = (u64, Result<Reply, String>);
+pub type Completion = (u64, Result<Reply, ModelError>);
 
 /// The network worker a conversation sends through. Credentials and transport
 /// stay with the host; every text leaving the chart is checked here first.
@@ -22,7 +23,7 @@ pub trait Provider {
     fn validate_input(&self, text: &str) -> Result<(), &'static str>;
     fn validate_chart(&self, context: &Context) -> Result<(), &'static str>;
     /// Accept one request; a refusal comes back as that revision's failed reply.
-    fn submit(&mut self, request: Request) -> Result<(), String>;
+    fn submit(&mut self, request: Request) -> Result<(), ModelError>;
     /// Drop any reply still in flight.
     fn invalidate(&self);
     fn poll(&mut self) -> Option<Completion>;
@@ -37,11 +38,11 @@ pub trait Chart {
     /// The conversation window opened on the captured chart.
     fn opened(&mut self);
     /// Whether the selected alarm region on the pinned tab can still arm.
-    fn check_region(&self, context: &Context, drawing: DrawingId) -> Result<(), String>;
+    fn check_region(&self, context: &Context, drawing: DrawingId) -> Result<(), ModelError>;
     /// The pinned tab's closes since its live seam, which warm a saved alarm.
     fn warm_history(&self, context: &Context) -> Vec<HistoricalClose>;
     /// Publish the source to the script library under `id`.
-    fn store(&mut self, id: &str, source: &str) -> Result<(), String>;
+    fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError>;
     fn strategies(&mut self, context: &Context) -> &mut TabStrategies<DrawingId>;
 }
 
@@ -144,7 +145,7 @@ pub fn dispatch(
 
 /// Warm and admit the previewed source before the library is touched; arm it
 /// only once its file exists.
-fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, String> {
+fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, ModelError> {
     let context = state.context().expect("save requires pinned context");
     let source = &state
         .status
@@ -163,10 +164,10 @@ fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, Str
         history: &warm,
     })
     .map_err(|errors| {
-        errors.first().map_or_else(
+        ModelError::invalid(errors.first().map_or_else(
             || "Warmup failed".into(),
             |d| format!("Warmup failed: {} {}", d.code, d.message),
-        )
+        ))
     })?;
     chart.store(&id, source)?;
     script_draft::commit(chart.strategies(context), context.pane, prepared);

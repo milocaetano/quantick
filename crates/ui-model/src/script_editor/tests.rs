@@ -36,7 +36,7 @@ fn action(state: &mut State, library: &mut Library, action: ScriptEditorAction) 
     let Effect::Dispatch { mut editor, action } = effects.pop().unwrap() else {
         panic!("dispatch")
     };
-    let result = editor.dispatch(library, action).map_err(|error| error.to_string());
+    let result = editor.dispatch(library, action).map_err(|error| error.to_string().into());
     let effects = Model::update(state, Intent::ActionSettled { editor, result });
     assert!(
         state.editor.is_some(),

@@ -265,7 +265,7 @@ fn a_recipe_puts_only_the_rules_that_parse_and_differ() {
     let mut put = Vec::new();
     put_bar_rules(&current, &recipe, |address, spec| {
         put.push((address, spec));
-        Err("refused".to_owned())
+        Err("refused".into())
     });
     assert_eq!(
         put,
