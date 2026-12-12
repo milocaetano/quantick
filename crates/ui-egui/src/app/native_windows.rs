@@ -77,6 +77,10 @@ pub(super) fn present(app: &mut QuantickApp, window: WindowId) {
         tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_PRESENT_REFUSED", window = window.0, ?error, action = "keep_previous_presentation", "a native window could not be presented");
         return;
     }
+    if let Err(error) = app.presentation.rebind(&app.runtime, viewport(window)) {
+        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_REBIND_REFUSED", window = window.0, ?error, action = "keep_previous_presentation", "a native window could not rebind its workspace view");
+        return;
+    }
     let native = &mut app.presentation.native;
     if native.current != window {
         native
@@ -84,9 +88,6 @@ pub(super) fn present(app: &mut QuantickApp, window: WindowId) {
             .insert(native.current, std::mem::take(&mut app.chrome.title_bar));
         app.chrome.title_bar = native.titles.remove(&window).unwrap_or_default();
         native.current = window;
-    }
-    if let Err(error) = app.presentation.rebind(&app.runtime, viewport(window)) {
-        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_REBIND_REFUSED", window = window.0, ?error, action = "keep_previous_binding", "a native window could not rebind its workspace view");
     }
 }
 
