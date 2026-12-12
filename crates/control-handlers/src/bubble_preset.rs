@@ -19,7 +19,7 @@ use serde_json::Value;
 const NO_VIEW: &str = "The pane has no order-flow view";
 
 /// The theme the addressed pane's look is dressed in.
-type PaneTheme<H> = <<H as AddressedPanePort>::Pane as BubblePane>::Theme;
+pub(crate) type PaneTheme<H> = <<H as AddressedPanePort>::Pane as BubblePane>::Theme;
 
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where

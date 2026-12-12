@@ -71,6 +71,16 @@ pub const CANVAS: &[UiBehaviour] = &[
         mapping: capability!("chart.price_tag.progress.set"),
     },
     UiBehaviour {
+        id: "chart.price_axis.flip_on_drag.set",
+        title: "Let a pane's price-axis drag flip the chart, or only zoom",
+        reach: "the price axis menu's Flip on drag row, per pane",
+        keys: &[(
+            Source::Authored,
+            "a checkbox in the price axis context menu, not an entry in an action enum",
+        )],
+        mapping: capability!("chart.price_axis.flip_on_drag.set"),
+    },
+    UiBehaviour {
         id: "chart.lock_mark.set",
         title: "Draw the trading lock's price-axis marks as ticks or dashed lines, with or without break-even",
         reach: "the price axis menu's day-lock section, while a mark stands",

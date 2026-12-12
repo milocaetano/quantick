@@ -347,6 +347,17 @@ fn dragging_the_price_gutter_through_the_flip_turns_the_chart_over() {
         .expect("the draw published the gutter");
     assert!(!app.active_tab().flow_pane.price_view.is_inverted());
 
+    // The flow pane opens with "Flip on drag" off: the gutter hands its drag
+    // no flip span, so pulls past the threshold only squeeze the scale.
+    for _ in 0..2 {
+        let end = gutter.center() + egui::vec2(0.0, 600.0);
+        drag_chart(&mut app, &ctx, gutter.center(), end);
+    }
+    let flow = &mut app.active_tab_mut().flow_pane;
+    assert!(!flow.price_view.is_inverted(), "off, the drag never flips");
+    flow.price_view.set_flip_on_drag(true);
+    flow.price_view.reset();
+
     // One violent pull down flattens the chart to the flip threshold —
     // still upright, whatever the speed of the flick...
     drag_chart(

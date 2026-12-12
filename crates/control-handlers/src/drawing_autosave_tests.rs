@@ -37,7 +37,12 @@ impl ChartStyleOwner for &mut Host {
     fn switch_chart_layer(&mut self, _: u64, _: u64, _: &str, _: bool) {
         unreachable!()
     }
-    fn set_price_tag_progress(&mut self, _: u64, _: u64, _: bool) -> Result<bool, ControlError> {
+    fn invoke_pane_menu(
+        &mut self,
+        _: u64,
+        _: u64,
+        _: quantick_chart_interaction::pane::MenuIntent,
+    ) -> Result<(), ControlError> {
         unreachable!()
     }
     fn drawing_autosave(
