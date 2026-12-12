@@ -144,7 +144,7 @@ pub fn validation(revision: u64, document: ScriptDocument) -> CompileResult {
         &document.title,
     ) {
         Ok(inputs) => (inputs, None),
-        Err(error) => (Vec::new(), Some(error)),
+        Err(error) => (Vec::new(), Some(error.to_string())),
     };
     (revision, document, error, inputs)
 }

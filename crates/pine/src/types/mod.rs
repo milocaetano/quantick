@@ -1,6 +1,8 @@
 //! Scalar types, qualifier inference, overloads and runtime value vocabulary.
 use std::rc::Rc;
 
+mod annotation_error;
+pub(crate) use annotation_error::AnnotationError;
 mod arguments;
 mod calls;
 pub(crate) mod check;
