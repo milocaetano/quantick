@@ -7,6 +7,7 @@ use crate::tab::Tab;
 use crate::timezone::TzOffset;
 use crate::ui_state;
 use quantick_control_handlers::market_palette::TabOpening;
+use quantick_control_handlers::owner_fault::OwnerFault;
 use quantick_feed::{self as feed, FeedHandle};
 use quantick_ui_model::chrome_tab_strip::{self as tab_strip, Step};
 use quantick_ui_model::tab_record::{self, TabInheritance};
@@ -327,9 +328,10 @@ impl quantick_control_handlers::market_palette::MarketTabs for ArrangementAdapte
         (choice.background).then(|| self.tabs.select(shown));
         Ok(tab)
     }
-    fn set_flow_bar(&mut self, tab: u64, bar: BarConfiguration) -> Result<(), String> {
-        let tab = self.tabs.by_id_mut(tab).ok_or("The tab has closed")?;
+    fn set_flow_bar(&mut self, tab: u64, bar: BarConfiguration) -> Result<(), OwnerFault> {
+        let tab =
+            (self.tabs.by_id_mut(tab)).ok_or_else(|| OwnerFault::new("The tab has closed"))?;
         let set = tab.set_pane_bar_spec(0, bar);
-        set.map(drop).map_err(|e| e.to_string())
+        set.map(drop).map_err(|e| OwnerFault::new(e.to_string()))
     }
 }

@@ -30,10 +30,11 @@
 //! seconds later, not from CI twenty minutes later.
 
 use super::{contract::ObserverContract, registry};
+use quantick_control_handlers::standard::ContractError;
 
 /// Render the committed contents of
 /// `docs/control-plane/capability-inventory.md`.
-pub(crate) fn capability_inventory_markdown() -> Result<String, String> {
+pub(crate) fn capability_inventory_markdown() -> Result<String, ContractError> {
     Ok(quantick_control_handlers::standard::capability_inventory_markdown(&standard_contract()?))
 }
 
@@ -42,7 +43,7 @@ pub(crate) fn capability_inventory_markdown() -> Result<String, String> {
 /// Shared with [`super::retry_matrix`], which renders the same registry from a
 /// different angle; two generators each assembling their own contract would be
 /// two answers to "which registry is this document about?".
-pub(crate) fn standard_contract() -> Result<ObserverContract, String> {
+pub(crate) fn standard_contract() -> Result<ObserverContract, ContractError> {
     quantick_control_handlers::standard::standard_contract::<_, _, registry::Lens>(
         std::sync::Arc::new(registry::SystemClock),
     )

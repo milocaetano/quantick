@@ -1,0 +1,24 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/control-handlers/src/bubble_pane.rs -3
+crates/control-handlers/src/canvas/owner.rs -1
+crates/control-handlers/src/contract_roll/unlisted.rs -2
+crates/control-handlers/src/contract_roll.rs -1
+crates/control-handlers/src/layout.rs -2
+crates/control-handlers/src/market_palette.rs -6
+crates/control-handlers/src/market_switch.rs -5
+crates/control-handlers/src/retry_matrix/drift.rs -1
+crates/control-handlers/src/script_strategy.rs -1
+crates/control-handlers/src/test_support/pane.rs -3
+crates/control-handlers/src/trade_position.rs -1
+crates/control-handlers/src/widgets.rs -3
+crates/control-handlers/src/workspace_book.rs -4
+crates/ui-egui/src/app/arrangement_adapter.rs -1
+crates/ui-egui/src/app/canvas_owner.rs -1
+crates/ui-egui/src/app/workspace_calls.rs -3
+crates/ui-egui/src/control/inventory.rs -2
+crates/ui-egui/src/control/layout.rs -2
+crates/ui-egui/src/control/retry_matrix.rs -1
+crates/ui-egui/src/widget_surfaces/mod.rs -1
+crates/ui-model/src/orderflow_pane/doors.rs -3
+crates/control-handlers/src/standard.rs -2
+!budget -49

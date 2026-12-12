@@ -4,6 +4,7 @@ use crate::axis_pane::{AxisPane, NativeTape};
 use crate::bubble_pane::{AssetSave, BubbleLook, BubblePane, TickSpherePane};
 use crate::chart_layer::LayerBlocked;
 use crate::orderflow::BubblesStateSnapshot;
+use crate::owner_fault::OwnerFault;
 use crate::pane_marks::PaneMarks;
 use crate::wire::bubble_preset::{ListInput, ListResult};
 use crate::wire::chart::ViewportSnapshot;
@@ -178,17 +179,17 @@ impl BubblePane for FakePane {
 }
 
 impl BubbleLook<()> for FakeBubbles {
-    fn wear_preset(&mut self, name: &str, spheres: bool, _: &()) -> Result<bool, String> {
+    fn wear_preset(&mut self, name: &str, spheres: bool, _: &()) -> Result<bool, OwnerFault> {
         self.preset = Some((name.to_owned(), spheres));
         Ok(true)
     }
     fn restore_factory_look(&mut self) -> bool {
         self.preset.take().is_some()
     }
-    fn presets_page(&self, _: &ListInput) -> Result<ListResult, String> {
+    fn presets_page(&self, _: &ListInput) -> Result<ListResult, OwnerFault> {
         unreachable!("no fake test lists presets")
     }
-    fn wear_tick(&mut self, preset: Option<&str>, tuning: TickTuning) -> Result<bool, String> {
+    fn wear_tick(&mut self, preset: Option<&str>, tuning: TickTuning) -> Result<bool, OwnerFault> {
         self.worn = Some(preset.map(str::to_owned));
         self.tuning = tuning;
         Ok(true)

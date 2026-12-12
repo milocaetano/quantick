@@ -227,7 +227,10 @@ fn open_close_and_read_are_bounded_and_named() {
     assert_eq!(deck.open_ids(), ["depth", "big_trades"]);
     assert!(!deck.set_open("depth", false));
     assert_eq!(deck.open_ids(), ["big_trades"]);
-    let error = find(&registry, "tape").err().expect("unknown id");
+    let error = find(&registry, "tape")
+        .err()
+        .expect("unknown id")
+        .to_string();
     assert!(error.contains("depth, big_trades"), "{error}");
     let caps = FeedCapabilities::none();
     let state = state(&registry[1], &deck, &caps);
@@ -271,9 +274,9 @@ struct Window {
 struct Panes<'a>(&'a mut Vec<String>);
 
 impl WidgetOwner for Panes<'_> {
-    fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, String> {
+    fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, WidgetError> {
         self.0.push(format!("{id} {open:?}"));
-        Err("recorded".to_owned())
+        Err(WidgetError::Owner(OwnerFault::new("recorded")))
     }
 }
 
@@ -290,11 +293,13 @@ fn a_widget_call_reaches_the_lent_panes_and_a_window_without_them_refuses() {
         lends: true,
         asked: Vec::new(),
     };
-    let reached = widget(&mut window, "tape", Some(true)).unwrap_err();
+    let reached = widget(&mut window, "tape", Some(true))
+        .unwrap_err()
+        .to_string();
     assert_eq!(reached, "recorded");
     assert_eq!(window.asked, ["tape Some(true)"]);
     window.lends = false;
-    let refused = widget(&mut window, "tape", None).unwrap_err();
+    let refused = widget(&mut window, "tape", None).unwrap_err().to_string();
     assert_eq!(refused, "widget panes are unavailable here");
     assert_eq!(window.asked.len(), 1);
 }
