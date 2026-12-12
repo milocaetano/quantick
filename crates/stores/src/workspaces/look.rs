@@ -4,6 +4,7 @@
 use super::{Rgb, WorkspaceColour};
 use quantick_appearance::{
     PremultipliedRgba, ResolvedTheme, Token, contrast::contrast_ratio, tab_strip,
+    workspace_menu::mix,
 };
 
 /// How much of the workspace's colour tints the toolbar workspace buttons'
@@ -55,30 +56,17 @@ impl WorkspaceLook {
     /// The capsule's fill, lit or at rest.
     #[must_use]
     pub const fn fill(&self, lit: bool) -> [u8; 4] {
-        if lit {
-            self.lit_fill
-        } else {
-            self.capsule_fill
-        }
+        [self.capsule_fill, self.lit_fill][lit as usize]
     }
 }
 
 fn symbol_ink(rgb: Rgb, theme: &ResolvedTheme) -> Rgb {
     let sheet = theme.color(tab_strip::tab_fill(true));
     let ratio = |[r, g, b]: Rgb| contrast_ratio(PremultipliedRgba::from_rgb(r, g, b), sheet);
-    let pole: u8 = if ratio([0; 3]) >= ratio([0xFF; 3]) {
-        0
-    } else {
-        0xFF
-    };
+    let pole = u8::from(ratio([0; 3]) < ratio([0xFF; 3])) * 0xFF;
+    let share = |step: u8| f32::from(step) / f32::from(SYMBOL_SHIFT_STEPS);
     (0..=SYMBOL_SHIFT_STEPS)
-        .map(|step| {
-            mix(
-                rgb,
-                [pole; 3],
-                f32::from(step) / f32::from(SYMBOL_SHIFT_STEPS),
-            )
-        })
+        .map(|step| mix(rgb, [pole; 3], share(step)))
         .find(|&ink| ratio(ink) >= WORKSPACE_SYMBOL_CONTRAST)
         .unwrap_or([pole; 3])
 }
@@ -90,9 +78,6 @@ fn tint([r, g, b, a]: [u8; 4], colour: Rgb, share: f32) -> [u8; 4] {
     [r, g, b, a]
 }
 
-fn mix(from: Rgb, to: Rgb, share: f32) -> Rgb {
-    std::array::from_fn(|at| {
-        let (f, t) = (f32::from(from[at]), f32::from(to[at]));
-        (f + (t - f) * share).round().clamp(0.0, 255.0) as u8
-    })
-}
+#[cfg(test)]
+#[path = "look_tests.rs"]
+mod tests;

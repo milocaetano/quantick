@@ -147,16 +147,14 @@ pub fn draw(
     let stroke = ui.visuals().widgets.inactive.bg_stroke;
     let hovered = ui.visuals().widgets.hovered.weak_bg_fill;
     // A workspace's colour tints the two fills and takes every border and link.
-    let fill = |lit: bool| match model.colour {
-        Some(colour) => {
-            let [r, g, b, a] = quantick_stores::workspaces::capsule_fill(colour, theme, lit);
-            egui::Color32::from_rgba_premultiplied(r, g, b, a)
-        }
+    let look = (model.colour).map(|c| quantick_stores::workspaces::WorkspaceLook::of(c, theme));
+    let fill = |lit: bool| match look.map(|look| look.fill(lit)) {
+        Some([r, g, b, a]) => egui::Color32::from_rgba_premultiplied(r, g, b, a),
         None if lit => hovered,
         None => palette.control(),
     };
-    let edge = model.colour.map(|colour| {
-        let [r, g, b] = colour.rgb(theme.dark);
+    let edge = look.map(|look| {
+        let [r, g, b] = look.ink;
         egui::Stroke::new(stroke.width, egui::Color32::from_rgb(r, g, b))
     });
     let border = edge.unwrap_or(stroke);
@@ -206,7 +204,7 @@ pub fn draw(
     let face = egui::pos2(miniature.left() + PAD_PX, mid - MINIATURE.y / 2.0);
     let face = egui::Rect::from_min_size(face.round(), MINIATURE);
     let at = picker::Rect::new(face.left(), face.top(), face.width(), face.height());
-    let tree = picker::miniature(model.tree, at, model.colour, ground.to_array(), theme);
+    let tree = picker::miniature(model.tree, at, look, ground.to_array(), theme);
     super::layout_popover::paint(ui.painter(), egui::Pos2::ZERO, &tree);
     if model.layout_unsaved {
         blit(ui, &[look::unsaved_dot(face.right_top().into())]);

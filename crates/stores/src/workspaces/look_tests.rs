@@ -51,17 +51,15 @@ fn every_colour_looks_as_the_fixture_pins_in_both_themes() {
     assert_eq!(table(WorkspaceLook::of), golden);
 }
 
+/// The tint moves the fill a fixed share toward the colour, alpha kept.
 #[test]
-fn the_look_matches_the_old_helpers() {
-    let old = |colour: WorkspaceColour, theme: &ResolvedTheme| WorkspaceLook {
-        ink: colour.rgb(theme.dark),
-        symbol_ink: symbol_ink(colour, theme),
-        capsule_fill: capsule_fill(colour, theme, false),
-        lit_fill: capsule_fill(colour, theme, true),
-    };
-    let text = table(old);
-    if std::env::var_os("WRITE_LOOK_GOLDEN").is_some() {
-        std::fs::write("src/workspaces/workspace_look.golden", &text).unwrap();
-    }
-    assert_eq!(table(WorkspaceLook::of), text);
+fn the_capsule_tint_moves_a_fixed_share_toward_the_colour() {
+    assert_eq!(tint([255; 4], [255; 3], WORKSPACE_TINT), [255; 4]);
+    let ground = [0, 0, 0, 200];
+    assert_eq!(
+        tint(ground, [100, 200, 0], WORKSPACE_TINT),
+        [12, 24, 0, 200]
+    );
+    let lit = tint(ground, [100, 200, 0], WORKSPACE_HOVER_TINT);
+    assert_eq!(lit, [28, 56, 0, 200]);
 }
