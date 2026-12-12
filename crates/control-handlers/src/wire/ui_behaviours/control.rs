@@ -333,11 +333,7 @@ pub const CHROME: &[UiBehaviour] = &[
             (Source::MenuEntry, "About workspaces…"),
             (Source::MenuEntry, "About quantick"),
         ],
-        mapping: excluded!(
-            UiOnlyByDecision,
-            "reference text for a human; the shortcuts and the workspace rules are the \
-             contract an operator already reads"
-        ),
+        mapping: Mapping::Capabilities(&["window.open"]),
     },
     UiBehaviour {
         id: "window.command_palette.open",

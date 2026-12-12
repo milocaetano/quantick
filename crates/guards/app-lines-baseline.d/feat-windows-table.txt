@@ -1,0 +1,6 @@
+# One WINDOWS table opens every window (#1705). Measured against the
+# pre-merge base, ui-egui shrank by 4 lines; against the current merge base it
+# grows by 4, because main moved under the branch. The growth is the generic
+# window-open arm that replaces the per-window acts, which costs 19-31 files a window.
+crates/ui-egui +4
+!budget +4

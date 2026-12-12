@@ -350,8 +350,8 @@ impl QuantickApp {
     }
 
     fn draw_replay_browser_stage(&mut self, ctx: &egui::Context) {
-        let action =
-            panels::draw_replay_browser(ctx, &mut self.surfaces, &self.runtime.tabs, &self.config);
+        let (asked, tabs, config) = (&mut self.chrome.windows, &self.runtime.tabs, &self.config);
+        let action = panels::draw_replay_browser(ctx, &mut self.surfaces, tabs, config, asked);
         self.settle_replay_browser(action);
     }
 
