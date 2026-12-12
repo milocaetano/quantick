@@ -26,6 +26,7 @@ use crate::wire::price_tag_progress::{
     PRICE_TAG_PROGRESS, PriceTagProgressInput, PriceTagProgressResult,
 };
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
+use quantick_chart::pane_switch::FLIP_ON_DRAG;
 use quantick_chart_interaction::pane::MenuIntent;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
@@ -105,7 +106,11 @@ fn set_flip_on_drag<H: Aliased + ?Sized, A>(
     let input: PriceAxisFlipInput = parse(input)?;
     let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
     let was = pane.framing().price_axis_flip_on_drag;
-    let (tab, choice) = (input.tab_id.get(), MenuIntent::SetFlipOnDrag(input.on));
+    let id = FLIP_ON_DRAG.id.to_owned();
+    let (tab, choice) = (
+        input.tab_id.get(),
+        MenuIntent::SetPaneSwitch { id, on: input.on },
+    );
     host.style_owner()
         .invoke_pane_menu(tab, input.pane_id.get(), choice)?;
     answer(&input.result(was != Some(input.on)))
@@ -134,7 +139,7 @@ pub const PANE_MENU_INVOKE: Spec = Spec {
     id: PANE_MENU_INVOKE_CAPABILITY_ID,
     module: MODULE_ID,
     title: "Choose a row of a chart pane's menu",
-    description: "Applies one check or select row of the addressed pane's canvas or axis menus through the same path a click takes: set_price_inverted, set_flip_on_drag, set_bar_progress (kept for the pane's market), set_ignore_flow_opening and set_lane_window (`auto` or a duration such as `90s`; both refused on a pane without a tape) and lock_mark. Each names the value to set, so repeating it is harmless. Read the row back where its owner reports it: chart.summary panes[].viewport.price_axis_inverted and price_axis_flip_on_drag, panes[].price_tag_progress and panes[].viewport.tape.window_ms; orderflow.bubbles tabs[].panes[].opening_scale; trade.lock.mark.read. Unknown tab or pane, an unknown choice and malformed input are refused before anything changes. Layer rows use layers.visibility.set and Save drawing chart.drawings.autosave.set, which writes durably before it answers.",
+    description: "Applies one check or select row of the addressed pane's canvas or axis menus through the same path a click takes: set_price_inverted, set_pane_switch (a registered switch id such as `flip_on_drag` and `on`; set_flip_on_drag stays accepted for that switch; an unregistered id is refused as having no owner), set_bar_progress (kept for the pane's market), set_ignore_flow_opening and set_lane_window (`auto` or a duration such as `90s`; both refused on a pane without a tape) and lock_mark. Each names the value to set, so repeating it is harmless. Read the row back where its owner reports it: chart.summary panes[].viewport.price_axis_inverted and price_axis_flip_on_drag, panes[].price_tag_progress and panes[].viewport.tape.window_ms; orderflow.bubbles tabs[].panes[].opening_scale; trade.lock.mark.read. Unknown tab or pane, an unknown choice and malformed input are refused before anything changes. Layer rows use layers.visibility.set and Save drawing chart.drawings.autosave.set, which writes durably before it answers.",
     permissions: LAYOUT_PERMISSIONS,
     stale_input_safety: Some(
         "Stable tab and pane IDs name the pane before anything changes, and every choice names the value it sets, so a repeat changes nothing.",

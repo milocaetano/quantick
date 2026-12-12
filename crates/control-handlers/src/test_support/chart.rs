@@ -126,8 +126,10 @@ impl ChartStyleOwner for &mut FakeWindow {
         choice: MenuIntent,
     ) -> Result<(), ControlError> {
         let held = self.pane_mut(WireU64::new(tab), WireU64::new(pane))?;
-        if let MenuIntent::SetFlipOnDrag(on) = choice {
-            held.flip_on_drag = on;
+        if let MenuIntent::SetPaneSwitch { id, on } = &choice
+            && id == "flip_on_drag"
+        {
+            held.flip_on_drag = *on;
         }
         if let MenuIntent::SetBarProgress(on) = choice {
             self.progress_off.retain(|off| *off != tab);

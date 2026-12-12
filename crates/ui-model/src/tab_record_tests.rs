@@ -2,6 +2,7 @@
 //! reads, the bar rules it puts and what a new tab inherits.
 
 use super::*;
+use quantick_chart::pane_switch::FLIP_ON_DRAG;
 use quantick_drawings::{DrawingTool, Drawings};
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::LayerState;
@@ -210,7 +211,8 @@ fn the_shown_recipe_keeps_each_panes_drag_flip() {
     tab.context[0].price_view.set_flip_on_drag(false);
     let (style, window) = (ChartStyle::default(), FootprintConfig::default());
     let recipe = shown_recipe(&tab, &style, &window, &LayoutBook::default());
-    let flips: Vec<bool> = (0..3).map(|index| recipe.flip_on_drag(index)).collect();
+    let flip = |index| recipe.switch(index, FLIP_ON_DRAG.id, (FLIP_ON_DRAG.default)(index));
+    let flips: Vec<bool> = (0..3).map(flip).collect();
     assert_eq!(flips, [true, false, true]);
 }
 

@@ -1,4 +1,5 @@
-# The same recipe as saves write it now: one entry per pane, flow first.
+# The same recipe as saves wrote it once panes came and before switches:
+# one entry per pane, flow first, each drag flip under its own key.
 layout = "time+time+flow"
 split_fraction = 0.5
 footprint_style = "bid_ask"

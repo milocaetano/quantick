@@ -11,6 +11,7 @@ pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR};
 use crate::geometry::PriceScale;
 use quantick_chart_interaction::pane_axis::ScaleAction;
 use quantick_engine::Bar;
+use quantick_workspace::workspace_recipe::FLOW_PANE;
 use rust_decimal::prelude::ToPrimitive as _;
 
 /// The vertical price view: auto-fit or a manual price range, either way up.
@@ -46,16 +47,14 @@ impl PriceView {
         Self::default()
     }
 
-    /// A pane's view as it opens: the flow (order-flow) pane's gutter drag
-    /// only zooms, so the trader can squeeze it far out to read resting
-    /// liquidity; every other pane's flips. The workspace recipe keeps the
-    /// same default per pane.
+    /// A pane's view as it opens: the flow pane, or a context pane, with
+    /// each pane switch at its default there ([`crate::pane_switch`]).
     #[must_use]
     pub fn for_pane(flow: bool) -> Self {
-        Self {
-            flip_on_drag: !flow,
-            ..Self::default()
-        }
+        let index = FLOW_PANE + usize::from(!flow);
+        let mut view = Self::default();
+        crate::pane_switch::open(&mut view, index, crate::pane_switch::PANE_SWITCHES);
+        view
     }
 
     #[must_use]

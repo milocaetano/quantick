@@ -37,6 +37,13 @@ fn each_wire_choice_reaches_the_owner_as_the_rows_intent() {
             MenuIntent::SetFlipOnDrag(false),
         ),
         (
+            json!({"set_pane_switch": {"id": "flip_on_drag", "on": false}}),
+            MenuIntent::SetPaneSwitch {
+                id: "flip_on_drag".into(),
+                on: false,
+            },
+        ),
+        (
             json!({"set_bar_progress": false}),
             MenuIntent::SetBarProgress(false),
         ),

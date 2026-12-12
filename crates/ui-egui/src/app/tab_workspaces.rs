@@ -2,7 +2,6 @@
 //! putting a recipe on a tab, for [`WorkspaceCalls`]. The upkeep is
 //! `quantick_workspace::book_upkeep`'s; what a row does is
 //! `quantick_control_handlers::workspace_book`'s.
-use quantick_layers::{apply_states, recipe_states};
 use quantick_stores::workspaces::{TabRecipeSync, WorkspaceBook, WorkspaceRecipe};
 use quantick_ui_model::tab_record::{self, saved_tab_of, shown_recipe};
 use quantick_workspace::book_upkeep::TabRecipeHost;
@@ -132,8 +131,6 @@ fn apply_recipe_canvas(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecipe)
 
 fn apply_recipe_switches(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecipe) {
     let window = &runtime.footprint_config;
-    let named = recipe.footprint_style.as_deref();
-    let style = named.and_then(crate::footprint_config::FootprintStyle::from_id);
     let Some(tab) = runtime.tabs.by_id_mut(id) else {
         return;
     };
@@ -145,22 +142,10 @@ fn apply_recipe_switches(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecip
         let set = tab.set_pane_bar_spec(address, spec);
         set.map(drop).map_err(|error| error.to_string())
     });
+    let registered = crate::pane::registered_layers();
     for (pane, side) in tab.panes_with_sides_mut() {
-        if recipe.reset_presentation {
-            pane.presentation.footprint.config.set_own(None);
-        }
-        apply_states(
-            &mut pane.layer_write(),
-            &recipe_states(
-                crate::pane::registered_layers().layers(),
-                recipe.for_pane(side.index()).1,
-                recipe.reset_presentation,
-            ),
-        );
-        if let Some(style) = style {
-            pane.presentation.footprint.config.pin_style(style, window);
-        }
-        (pane.price_view).set_flip_on_drag(recipe.flip_on_drag(side.index()));
+        let (pane, index) = (pane.menu_write(), side.index());
+        tab_record::put_pane_recipe(pane, recipe, index, registered.layers(), window);
     }
 }
 

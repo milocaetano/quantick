@@ -43,6 +43,7 @@ pub mod pane_bands;
 pub mod pane_header;
 pub mod pane_scene;
 pub mod pane_split;
+pub mod pane_switch;
 pub mod paper_scene;
 pub mod price_axis_fit;
 pub mod price_grid;
