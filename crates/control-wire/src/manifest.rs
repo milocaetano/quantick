@@ -20,13 +20,11 @@ macro_rules! control_families {
     ($($consumer:ident)::+ $(, $argument:expr)* $(,)?) => {
         $($consumer)::+! {
             [$($argument),*]
-            addressed_pane { wire: none, handlers: [pub addressed_pane], actions: [] }
             alerts { wire: [catalog, readbacks], handlers: [pub alerts], actions: [register] }
             analysis { wire: [readbacks], handlers: [pub analysis], actions: [] }
             annotate { wire: none, handlers: [pub annotate], actions: [register] }
             appearance { wire: [catalog, readbacks], handlers: [pub appearance], actions: [register_actions] }
             attention { wire: [readbacks], handlers: [pub attention], actions: [register] }
-            axis_pane { wire: none, handlers: [pub axis_pane], actions: [] }
             bubble_pane { wire: none, handlers: [pub bubble_pane], actions: [] }
             bubble_preset { wire: [catalog, readbacks], handlers: [pub bubble_preset], actions: [register_tick, register] }
             bubble_save { wire: [readbacks], handlers: [pub bubble_save], actions: [register] }
@@ -66,7 +64,6 @@ macro_rules! control_families {
             layout { wire: [handler_readbacks: layout], handlers: [pub layout], actions: [register] }
             market_palette { wire: [readbacks], handlers: [pub market_palette], actions: [register] }
             market_switch { wire: none, handlers: [pub market_switch], actions: [] }
-            market_tab { wire: none, handlers: [pub market_tab], actions: [] }
             market_windows { wire: [handler_catalog_readbacks: market_windows], handlers: [pub market_windows], actions: [register] }
             native_indicator { wire: [readbacks], handlers: [pub native_indicator], actions: [register] }
             native_window { wire: [catalog, readbacks], handlers: [pub native_window], actions: [register] }
@@ -75,7 +72,6 @@ macro_rules! control_families {
             opening_scale { wire: [catalog, readbacks], handlers: [pub opening_scale], actions: [register] }
             orderflow { wire: none, handlers: [pub orderflow], actions: [] }
             orderflow_settings { wire: [handler_readbacks: orderflow_settings], handlers: [pub orderflow_settings], actions: [register] }
-            pane_marks { wire: none, handlers: [pub pane_marks], actions: [] }
             pane_menu { wire: [handler_catalog_readbacks: pane_menu], handlers: [pub pane_menu], actions: [register] }
             pnl_display { wire: [readbacks], handlers: [pub pnl_display], actions: [register] }
             price_axis { wire: [catalog, readbacks], handlers: [pub price_axis], actions: [register] }
@@ -99,7 +95,6 @@ macro_rules! control_families {
             standard { wire: none, handlers: [pub standard], actions: [] }
             strategy_describe { wire: [handler_catalog_readbacks: strategy_describe], handlers: [pub strategy_describe], actions: [] }
             strategy_desk { wire: [handler_catalog_readbacks: strategy_desk], handlers: [pub strategy_desk], actions: [register] }
-            tabs { wire: none, handlers: [tabs], actions: [] }
             tape_fold { wire: [readbacks], handlers: [pub tape_fold], actions: [register] }
             tape_market_fold { wire: [readbacks], handlers: [pub tape_market_fold], actions: [] }
             tape_view { wire: [catalog, readbacks], handlers: [], actions: [] }

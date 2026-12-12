@@ -2,8 +2,11 @@ use super::*;
 use crate::strategy_desk::tests::{Handler, docked};
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_chart::state::{ChartState, SpecSelector};
-use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing};
+use quantick_drawings::{
+    ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, DrawingTool, Drawings, NewDrawing,
+};
 use quantick_engine::BarSpec;
+use quantick_session::strategies::TabStrategies;
 use serde_json::{Value, json};
 
 /// The bundled scripts, `renko_poc_flip.pine` among them.

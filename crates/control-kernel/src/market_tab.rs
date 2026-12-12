@@ -8,6 +8,10 @@ use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::recovery::{AutoRoll, Recovery};
 use quantick_stores::config::AppConfig;
 
+use quantick_chart::pane_series::PaneSeriesRead;
+use quantick_drawings::{DrawingId, DrawingTool, Drawings};
+use quantick_session::strategies::TabStrategies;
+
 use crate::lend::WorkspaceLender;
 use crate::tabs::OpenTabs;
 
@@ -57,7 +61,7 @@ pub trait MarketTab {
     fn session(&self) -> SessionSnapshot;
     /// The tab's script strategies and charts, lent for one
     /// `strategy.script.*` call; `None` where the tab keeps none.
-    fn script_tab(&mut self) -> Option<crate::script_strategy::ScriptTab<'_>> {
+    fn script_tab(&mut self) -> Option<ScriptTab<'_>> {
         None
     }
 }
@@ -127,7 +131,7 @@ pub fn run_history(lent: LentTab<'_>, act: HistoryAct) -> HistoryOutcome {
 }
 
 /// The contract feed `feed_id`'s config names after `symbol`.
-pub(crate) fn next_contract(config: &AppConfig, feed_id: &str, symbol: &str) -> Option<String> {
+pub fn next_contract(config: &AppConfig, feed_id: &str, symbol: &str) -> Option<String> {
     config
         .feed(feed_id)?
         .next_contract(symbol)
@@ -135,7 +139,7 @@ pub(crate) fn next_contract(config: &AppConfig, feed_id: &str, symbol: &str) -> 
 }
 
 /// Whether feed `feed_id` is configured and lists `symbol` (`None`: any).
-pub(crate) fn feed_offers(config: &AppConfig, feed_id: &str, symbol: Option<&str>) -> bool {
+pub fn feed_offers(config: &AppConfig, feed_id: &str, symbol: Option<&str>) -> bool {
     config.feed(feed_id).is_some_and(|feed| {
         symbol.is_none_or(|symbol| feed.symbols.iter().any(|offered| offered == symbol))
     })
@@ -143,7 +147,7 @@ pub(crate) fn feed_offers(config: &AppConfig, feed_id: &str, symbol: Option<&str
 
 /// Put the tab at `index` on the pair and answer its source owner's outcome;
 /// `None` when the tab is gone.
-pub(crate) fn switch_market<H: MarketTabHost + ?Sized>(
+pub fn switch_market<H: MarketTabHost + ?Sized>(
     host: &mut H,
     index: usize,
     feed_id: &str,
@@ -154,10 +158,46 @@ pub(crate) fn switch_market<H: MarketTabHost + ?Sized>(
 }
 
 /// The pair the tab at `index` shows; `None` when the tab is gone.
-pub(crate) fn market<H: MarketTabHost + ?Sized>(host: &H, index: usize) -> Option<FeedSelection> {
+pub fn market<H: MarketTabHost + ?Sized>(host: &H, index: usize) -> Option<FeedSelection> {
     host.open_tab(index).map(|tab| tab.market())
 }
 
-#[cfg(test)]
-#[path = "market_tab_tests.rs"]
-mod tests;
+/// One chart of a lent tab: the bars a script warms on, and the drawings a
+/// region placement must name.
+pub struct ScriptPane<'a> {
+    pub id: u64,
+    pub series: PaneSeriesRead<'a>,
+    pub drawings: &'a Drawings<DrawingTool>,
+}
+
+/// One open tab, lent for one call: its strategies, its charts with the
+/// flow chart first, and the library folder the launch named (`None`: the
+/// default).
+pub struct ScriptTab<'a> {
+    pub strategies: &'a mut TabStrategies<DrawingId>,
+    pub panes: Vec<ScriptPane<'a>>,
+    pub library: Option<&'a str>,
+}
+
+impl<'a> ScriptTab<'a> {
+    /// Lend a tab from its strategies, the library folder the launch named,
+    /// and each chart as `(id, series, drawings)`, the flow chart first.
+    pub fn lend(
+        strategies: &'a mut TabStrategies<DrawingId>,
+        library: Option<&'a str>,
+        panes: impl IntoIterator<Item = (u64, PaneSeriesRead<'a>, &'a Drawings<DrawingTool>)>,
+    ) -> Self {
+        let panes = (panes.into_iter())
+            .map(|(id, series, drawings)| ScriptPane {
+                id,
+                series,
+                drawings,
+            })
+            .collect();
+        Self {
+            strategies,
+            panes,
+            library,
+        }
+    }
+}

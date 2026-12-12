@@ -5,11 +5,20 @@ use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::trace::TraceReplay;
 use serde_json::json;
 
-use super::*;
 use crate::attention::{MARK, MARK_CAPABILITY_ID, MarkInput, MarkResult, create_mark, register};
+use crate::local_invoke::*;
 use crate::scratch::ScratchDir;
 use crate::test_support::{FakeAccess, FakeTab, FakeWindow};
+use crate::wire::trace_replay::TraceWalks;
 use crate::wire::trace_replay::{PlayingTab, ReplayPosition};
+use quantick_control::{
+    error::{ControlError, codes},
+    handshake::CURRENT_PROTOCOL_VERSION,
+    id::{CapabilityId, ConnectionId, InstanceId, PrincipalId},
+    wire::{ActorContext, ActorKind},
+};
+use quantick_control_host::actions::ActionRegistry;
+use serde_json::Value;
 
 /// A mark that acts outside every replay, for the trace's refusal.
 const JOURNAL_ONLY: &str = "attention.mark.journal_only";

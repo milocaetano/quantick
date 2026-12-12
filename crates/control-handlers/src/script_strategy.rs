@@ -24,12 +24,11 @@ use quantick_control::wire::WireU64;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{Posture, READ, STRATEGY_MODULE_ID, Spec};
 use quantick_control_host::journal::NewEvent;
-use quantick_drawings::{DrawingId, DrawingTool, Drawings};
+use quantick_drawings::DrawingId;
 use quantick_engine::{Bar, Side};
 use quantick_session::script_strategies::{
     OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, SignalAction, SignalOrder,
 };
-use quantick_session::strategies::TabStrategies;
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary};
 use quantick_trading::ActionSide;
 use rust_decimal::Decimal;
@@ -40,6 +39,7 @@ use std::path::Path;
 
 use crate::JournalAccess;
 use crate::invalid;
+pub use crate::market_tab::{ScriptPane, ScriptTab};
 use crate::market_tab::{LentTab, MarketTabHost};
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
 use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
@@ -213,49 +213,9 @@ pub struct DisarmResult {
     pub strategy: Option<ScriptStrategy>,
 }
 
-/// One chart of a lent tab: the bars a script warms on, and the drawings a
-/// region placement must name.
-pub struct ScriptPane<'a> {
-    pub id: u64,
-    pub series: PaneSeriesRead<'a>,
-    pub drawings: &'a Drawings<DrawingTool>,
-}
-
 /// The folder the library scans when the launch named none, relative to the
 /// working directory.
 pub(crate) const DEFAULT_LIBRARY: &str = "strategies";
-
-/// One open tab, lent for one call: its strategies, its charts with the
-/// flow chart first, and the library folder the launch named (`None`: the
-/// default).
-pub struct ScriptTab<'a> {
-    pub strategies: &'a mut TabStrategies<DrawingId>,
-    pub panes: Vec<ScriptPane<'a>>,
-    pub library: Option<&'a str>,
-}
-
-impl<'a> ScriptTab<'a> {
-    /// Lend a tab from its strategies, the library folder the launch named,
-    /// and each chart as `(id, series, drawings)`, the flow chart first.
-    pub fn lend(
-        strategies: &'a mut TabStrategies<DrawingId>,
-        library: Option<&'a str>,
-        panes: impl IntoIterator<Item = (u64, PaneSeriesRead<'a>, &'a Drawings<DrawingTool>)>,
-    ) -> Self {
-        let panes = (panes.into_iter())
-            .map(|(id, series, drawings)| ScriptPane {
-                id,
-                series,
-                drawings,
-            })
-            .collect();
-        Self {
-            strategies,
-            panes,
-            library,
-        }
-    }
-}
 
 /// The tabs as these calls reach them.
 pub trait ScriptStrategyHost: TabDirectory {

@@ -375,7 +375,3 @@ pub fn read_envelope(
     *next = next.saturating_add(1);
     Ok(envelope)
 }
-
-#[cfg(test)]
-#[path = "local_invoke_tests.rs"]
-mod local_invoke_tests;

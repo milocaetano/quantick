@@ -30,6 +30,7 @@ pub trait WorkspaceLender {
 /// lending its owner from any [`WorkspaceLender`] and, after `impl From;`, a
 /// `From` boxing any owner as it is. The first method lends the owner, boxed
 /// or as an `Option` (`Some` from a lender); further trait items pass through.
+#[macro_export]
 macro_rules! lent_host {
     (
         $(#[$m:meta])*
@@ -97,4 +98,4 @@ macro_rules! lent_host {
         }
     };
 }
-pub(crate) use lent_host;
+pub use crate::lent_host;

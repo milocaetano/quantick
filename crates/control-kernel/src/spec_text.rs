@@ -7,7 +7,7 @@
 
 /// One piece of a text: words, a count, or a decimal.
 #[derive(Clone, Copy)]
-pub(crate) enum Piece {
+pub enum Piece {
     Text(&'static str),
     Count(usize),
     /// A non-negative bound, written to [`DECIMAL_PLACES`] places with
@@ -19,12 +19,12 @@ pub(crate) enum Piece {
 const DECIMAL_PLACES: u32 = 6;
 
 /// How long `pieces` are once written.
-pub(crate) const fn length(pieces: &[Piece]) -> usize {
+pub const fn length(pieces: &[Piece]) -> usize {
     write(pieces, &mut [])
 }
 
 /// `pieces`, written into exactly [`length`] bytes.
-pub(crate) const fn bytes<const N: usize>(pieces: &[Piece]) -> [u8; N] {
+pub const fn bytes<const N: usize>(pieces: &[Piece]) -> [u8; N] {
     let mut out = [0; N];
     write(pieces, &mut out);
     out
@@ -90,6 +90,7 @@ const fn put(text: &[u8], out: &mut [u8], at: usize) -> usize {
 
 /// A `&'static str` of words and constants, fixed at compile time:
 /// `spec_text!(Text("at most "), Count(MAX), Text(" rows"))`.
+#[macro_export]
 macro_rules! spec_text {
     ($($piece:expr),+ $(,)?) => {{
         #[allow(unused_imports)]
@@ -102,7 +103,7 @@ macro_rules! spec_text {
         }
     }};
 }
-pub(crate) use spec_text;
+pub use crate::spec_text;
 
 #[cfg(test)]
 mod tests {

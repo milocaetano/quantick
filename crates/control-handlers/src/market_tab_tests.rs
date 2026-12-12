@@ -1,5 +1,6 @@
-use super::*;
+use crate::market_tab::*;
 use crate::test_support::fake_config;
+use quantick_stores::config::AppConfig;
 
 /// One futures feed offering two contracts, rolling the first onto the
 /// second and the second onto one it does not offer.

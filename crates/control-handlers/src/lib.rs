@@ -32,7 +32,15 @@ macro_rules! handler_modules {
 
 pub use quantick_control_wire::control_families;
 
-mod ids;
+// The shared kernel, re-exported so a caller's path names this crate.
+#[doc(hidden)]
+pub use quantick_control_kernel::{ids, spec_text};
+pub use quantick_control_kernel::{
+    addressed_pane, axis_pane, lend, local_invoke, market_tab, owner_fault, pane_marks,
+    window_act,
+};
+use quantick_control_kernel::tabs;
+
 // A plain `mod`, like the wire crate's `manifest`: its exported macro is then
 // reachable by path.
 mod families;
@@ -40,24 +48,19 @@ mod families;
 crate::control_families!(handler_modules);
 
 pub mod call;
-pub mod lend;
-pub mod local_invoke;
-pub mod owner_fault;
-mod spec_text;
 pub mod ui_behaviour_matrix;
-pub mod window_act;
 pub use quantick_control_wire as wire;
 
+pub(crate) use quantick_control_kernel::invalid;
 pub(crate) use tabs::per_open_tab;
 pub use tabs::{JournalAccess, OpenTabs, TabDirectory, tab_index};
 
-/// A malformed input or an unencodable answer, as every family refuses it.
-pub(crate) fn invalid(error: impl ToString) -> quantick_control::error::ControlError {
-    quantick_control::error::ControlError::invalid_request(error.to_string())
-}
-
 #[cfg(test)]
 mod canvas_tests;
+#[cfg(test)]
+mod local_invoke_tests;
+#[cfg(test)]
+mod market_tab_tests;
 #[cfg(test)]
 mod scratch {
     quantick_test_support::scratch!();

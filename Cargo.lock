@@ -3044,6 +3044,7 @@ dependencies = [
  "quantick-chart-interaction",
  "quantick-control",
  "quantick-control-host",
+ "quantick-control-kernel",
  "quantick-control-wire",
  "quantick-drawings",
  "quantick-engine",
@@ -3078,6 +3079,27 @@ dependencies = [
  "quantick-engine",
  "quantick-test-support",
  "rust_decimal",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "quantick-control-kernel"
+version = "0.1.0"
+dependencies = [
+ "quantick-chart",
+ "quantick-chart-interaction",
+ "quantick-control",
+ "quantick-control-host",
+ "quantick-control-wire",
+ "quantick-drawings",
+ "quantick-engine",
+ "quantick-orderflow",
+ "quantick-session",
+ "quantick-sources",
+ "quantick-stores",
+ "quantick-workspace",
  "schemars",
  "serde",
  "serde_json",

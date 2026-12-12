@@ -16,6 +16,8 @@ quantick-chart = { path = "../chart" }
 quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-control = { path = "../control" }
 quantick-control-host = { path = "../control-host" }
+# The shared kernel every family speaks through, re-exported module by module.
+quantick-control-kernel = { path = "../control-kernel" }
 # The wire shapes and the family manifest, re-exported as `wire`.
 quantick-control-wire = { path = "../control-wire" }
 # The marks an annotation folds into, through the same update a click makes.

@@ -55,7 +55,7 @@ pub trait OpenTabs: TabDirectory {
 }
 
 /// One row per open tab in screen order, from the tab and its stable id.
-pub(crate) fn per_open_tab<P, T>(app: &P, mut row: impl FnMut(u64, &P::Tab) -> T) -> Vec<T>
+pub fn per_open_tab<P, T>(app: &P, mut row: impl FnMut(u64, &P::Tab) -> T) -> Vec<T>
 where
     P: OpenTabs + ?Sized,
 {
@@ -76,13 +76,13 @@ pub fn tab_index<P: TabDirectory + ?Sized>(
 }
 
 /// The refusal a call gets when it names a tab id no open tab has.
-pub(crate) fn no_tab(tab_id: u64) -> ControlError {
+pub fn no_tab(tab_id: u64) -> ControlError {
     ControlError::invalid_request(format!("no open tab has id {tab_id}"))
 }
 
 /// The refusal a call gets when the tab it resolved is gone by the time it
 /// acts — the words every tab-scoped action uses.
-pub(crate) fn tab_closed() -> ControlError {
+pub fn tab_closed() -> ControlError {
     ControlError::invalid_request("the tab closed while the call ran")
 }
 
