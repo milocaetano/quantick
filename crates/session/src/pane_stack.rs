@@ -10,6 +10,7 @@
 //! what the stack cannot see: focus, the canvas model's stack, logging and
 //! the account the strategy cleanup lands on.
 
+use crate::error::SessionError;
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::state::{BarConfiguration, BarKind};
 use quantick_chart_interaction::pane::PaneSide;
@@ -387,7 +388,7 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
         drawing: DrawingId,
         form: &StoredPreset,
         preset_label: String,
-    ) -> Result<Option<Cue>, String> {
+    ) -> Result<Option<Cue>, SessionError> {
         let (pane, strategies) = self.pane_with_strategies(side, strategies);
         let pane = pane.core();
         let closed = pane.series_read().closed_slots();
@@ -395,7 +396,10 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
             drawing,
             form,
             preset_label,
-            || quantick_drawings::alert_geometry::check_arm(&pane.drawings, drawing, closed),
+            || {
+                quantick_drawings::alert_geometry::check_arm(&pane.drawings, drawing, closed)
+                    .map_err(SessionError::region)
+            },
             |depth| pane.series_read().warmup_bars(depth),
         )
     }

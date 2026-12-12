@@ -5,6 +5,7 @@
 //! `instruments.toml` overlays it key by key. Decimals travel as strings (a TOML
 //! float would round a point value); a bad entry fails the whole file by name.
 
+use crate::error::PaperError;
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_trading::{Currency, InstrumentMoney, MoneySource};
@@ -210,9 +211,11 @@ struct SpecRecord {
 
 impl SpecRecord {
     /// The entry, or `None` for a key the file switches off.
-    fn resolve(&self, key: &str) -> Result<Option<InstrumentSpec>, String> {
+    fn resolve(&self, key: &str) -> Result<Option<InstrumentSpec>, PaperError> {
         if key.strip_suffix(FAMILY_WILDCARD).is_some_and(str::is_empty) {
-            return Err(format!("{key}: a family needs a prefix before `*`"));
+            return Err(PaperError::invalid(format!(
+                "{key}: a family needs a prefix before `*`"
+            )));
         }
         if self.disabled {
             return Ok(None);
@@ -220,16 +223,16 @@ impl SpecRecord {
         let required = |field: &str, value: &Option<String>| {
             value
                 .clone()
-                .ok_or_else(|| format!("{key}: {field} is required"))
+                .ok_or_else(|| PaperError::invalid(format!("{key}: {field} is required")))
         };
         let positive = |field: &str, text: &str| match Decimal::from_str_exact(text.trim()) {
             Ok(value) if value > Decimal::ZERO => Ok(value),
-            _ => Err(format!(
+            _ => Err(PaperError::invalid(format!(
                 "{key}: {field} must be a decimal above zero, got {text:?}"
-            )),
+            ))),
         };
         let currency = Currency::new(&required("currency", &self.currency)?)
-            .ok_or_else(|| format!("{key}: currency is blank"))?;
+            .ok_or_else(|| PaperError::invalid(format!("{key}: currency is blank")))?;
         let point_value = positive("point_value", &required("point_value", &self.point_value)?)?;
         let size_step = positive("size_step", &required("size_step", &self.size_step)?)?;
         let feeds: Vec<String> = self
@@ -239,17 +242,23 @@ impl SpecRecord {
             .map(|feed| feed.trim().to_owned())
             .collect();
         if feeds.iter().any(String::is_empty) {
-            return Err(format!("{key}: a feed id must not be blank"));
+            return Err(PaperError::invalid(format!(
+                "{key}: a feed id must not be blank"
+            )));
         }
         let b3_series = match self.series.as_deref().map(str::trim) {
             None => false,
             Some(B3_SERIES) if !key.is_empty() && !key.contains(FAMILY_WILDCARD) => true,
             Some(B3_SERIES) => {
-                return Err(format!(
+                return Err(PaperError::invalid(format!(
                     "{key}: a series key is the bare root, not blank and without `*`"
-                ));
+                )));
             }
-            Some(other) => return Err(format!("{key}: series must be b3, got {other:?}")),
+            Some(other) => {
+                return Err(PaperError::invalid(format!(
+                    "{key}: series must be b3, got {other:?}"
+                )));
+            }
         };
         let min_size = match &self.min_size {
             Some(text) => positive("min_size", text)?,
@@ -257,21 +266,23 @@ impl SpecRecord {
         };
         let price_unit = match &self.price_unit {
             Some(token) => PriceUnit::from_token(token).ok_or_else(|| {
-                format!("{key}: price_unit must be points, pips or quote, got {token:?}")
+                PaperError::invalid(format!(
+                    "{key}: price_unit must be points, pips or quote, got {token:?}"
+                ))
             })?,
             None => PriceUnit::Points,
         };
         let pip_size = match (&self.pip_size, price_unit) {
             (Some(text), PriceUnit::Pips) => Some(positive("pip_size", text)?),
             (None, PriceUnit::Pips) => {
-                return Err(format!(
+                return Err(PaperError::invalid(format!(
                     "{key}: pip_size is required when price_unit is pips"
-                ));
+                )));
             }
             (Some(_), _) => {
-                return Err(format!(
+                return Err(PaperError::invalid(format!(
                     "{key}: pip_size only applies when price_unit is pips"
-                ));
+                )));
             }
             (None, _) => None,
         };
@@ -300,17 +311,17 @@ impl InstrumentCatalog {
     ///
     /// A sentence naming the key and the field when an entry is unusable,
     /// the version is unknown or the file is not TOML.
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let file: CatalogFile = toml::from_str(text).map_err(|error| error.to_string())?;
+    pub fn parse(text: &str) -> Result<Self, PaperError> {
+        let file: CatalogFile = toml::from_str(text).map_err(PaperError::unreadable)?;
         if file.version != CATALOG_VERSION {
-            return Err(format!(
+            return Err(PaperError::invalid(format!(
                 "version {} is not one this build reads ({CATALOG_VERSION})",
                 file.version
-            ));
+            )));
         }
         let primary = match file.display.primary.as_deref() {
             Some(token) => Some(PnlPrimary::from_token(token).ok_or_else(|| {
-                format!("display.primary must be money, points_per_contract or points_times_qty, got {token:?}")
+                PaperError::invalid(format!("display.primary must be money, points_per_contract or points_times_qty, got {token:?}"))
             })?),
             None => None,
         };

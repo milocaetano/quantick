@@ -31,6 +31,7 @@ mod button;
 pub mod canvas_model;
 pub mod close_queue;
 pub mod colour_popover;
+pub mod error;
 mod history_chrome;
 pub mod live_sync;
 pub mod live_trade;

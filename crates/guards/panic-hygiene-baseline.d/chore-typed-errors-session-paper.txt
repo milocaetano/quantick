@@ -1,0 +1,19 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/paper/src/account/ticket_edit.rs -6
+crates/paper/src/account.rs -1
+crates/paper/src/desk/ticket.rs -2
+crates/paper/src/desk.rs -2
+crates/paper/src/instruments.rs -2
+crates/paper/src/rates.rs -1
+crates/paper/src/state.rs -1
+crates/paper/src/trading_lock/edit.rs -1
+crates/paper/src/trading_lock/rules_file.rs -1
+crates/paper/src/trading_lock/store.rs -2
+crates/paper/src/trading_lock.rs -6
+crates/session/src/pane_stack.rs -1
+crates/session/src/paper_gate.rs -1
+crates/session/src/paper_wire.rs -12
+crates/session/src/script_strategies.rs -1
+crates/session/src/strategies.rs -2
+crates/session/src/strategy_desk.rs -10
+!budget -52

@@ -17,6 +17,7 @@
 //! through [`StrategyPort`], and the alarms a sweep raises come back as
 //! data for the tab to play. Told the time, never reading it.
 
+use crate::error::SessionError;
 use std::collections::BTreeMap;
 
 use quantick_engine::{Bar, BarProgress};
@@ -259,20 +260,20 @@ impl<D: Copy + PartialEq> PaneStrategies<D> {
         drawing: D,
         form: &StoredPreset,
         preset: String,
-        check: impl FnOnce() -> Result<(), String>,
+        check: impl FnOnce() -> Result<(), SessionError>,
         warmup: impl FnOnce(usize) -> Vec<Bar>,
-    ) -> Result<Option<Cue>, String> {
+    ) -> Result<Option<Cue>, SessionError> {
         let Some(CompiledPreset {
             params,
             force,
             alarm,
         }) = form.to_kernel()
         else {
-            return Err(
+            return Err(SessionError::arm(
                 "a field does not parse: quantity, factors and multipliers must be numbers, \
-                 and an instance that neither trades nor alarms cannot be armed"
-                    .to_owned(),
-            );
+                 and an instance that neither trades nor alarms cannot be armed",
+            )
+            .to_owned());
         };
         check()?;
         let mut armed = ArmedStrategy::new(params, Box::new(ForceTrigger::new(force)));

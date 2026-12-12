@@ -2,6 +2,7 @@
 //! input states, and what the desk answers. The control plane only decodes
 //! and journals (`quantick_control_handlers::trade`).
 
+use crate::error::SessionError;
 use std::path::PathBuf;
 
 use quantick_engine::{Side, Trade};
@@ -30,10 +31,10 @@ fn marked() -> TabPaper {
     paper
 }
 
-fn command<C>(input: Value) -> Result<TradeCommand, String>
+fn command<C>(input: Value) -> Result<TradeCommand, SessionError>
 where
     C: serde::de::DeserializeOwned,
-    TradeCommand: TryFrom<C, Error = String>,
+    TradeCommand: TryFrom<C, Error = SessionError>,
 {
     TradeCommand::try_from(serde_json::from_value::<C>(input).expect("the input decodes"))
 }
@@ -42,7 +43,7 @@ where
 fn call<C>(paper: &mut TabPaper, input: Value) -> TradeResult
 where
     C: serde::de::DeserializeOwned,
-    TradeCommand: TryFrom<C, Error = String>,
+    TradeCommand: TryFrom<C, Error = SessionError>,
 {
     let outcome = paper.execute(command::<C>(input).expect("states an order"));
     assert_eq!(outcome.refusal, None, "the tab refused it");
@@ -97,20 +98,24 @@ fn an_input_that_states_no_order_is_refused_with_the_reason() {
         json!({ "side": "buy", "kind": "market", "quantity": "1", "price": "99" });
     assert!(
         command::<PlaceInput>(market_with_price)
-            .is_err_and(|reason| reason.contains("a market order has no price"))
+            .is_err_and(|reason| reason.to_string().contains("a market order has no price"))
     );
     let resting_without_price = json!({ "side": "buy", "kind": "stop", "quantity": "1" });
     assert_eq!(
         command::<PlaceInput>(resting_without_price),
-        Err("a limit or stop needs the price it rests at".to_owned())
+        Err(SessionError::input(
+            "a limit or stop needs the price it rests at"
+        ))
     );
     let bad_quantity = json!({ "side": "buy", "kind": "market", "quantity": "two" });
     assert!(
-        command::<PlaceInput>(bad_quantity).is_err_and(|reason| reason.starts_with("quantity: "))
+        command::<PlaceInput>(bad_quantity)
+            .is_err_and(|reason| reason.to_string().starts_with("quantity: "))
     );
     let bad_leg = json!({ "order_id": 1, "stop_loss": "x" });
     assert!(
-        command::<BracketInput>(bad_leg).is_err_and(|reason| reason.starts_with("stop_loss: "))
+        command::<BracketInput>(bad_leg)
+            .is_err_and(|reason| reason.to_string().starts_with("stop_loss: "))
     );
     assert!(
         serde_json::from_value::<FlattenInput>(json!({ "size": "1" })).is_err(),
@@ -285,13 +290,13 @@ fn the_close_and_cancel_all_calls_state_the_cards_commands() {
     for quantity in ["0", "-1"] {
         assert_eq!(
             command::<ClosePositionInput>(json!({ "quantity": quantity })),
-            Err(CLOSE_QUANTITY_NOT_POSITIVE.to_owned()),
+            Err(SessionError::input(CLOSE_QUANTITY_NOT_POSITIVE)),
             "{quantity}"
         );
     }
     assert!(
         command::<ClosePositionInput>(json!({ "quantity": "half" }))
-            .is_err_and(|reason| reason.starts_with("quantity: "))
+            .is_err_and(|reason| reason.to_string().starts_with("quantity: "))
     );
     assert_eq!(
         command::<CancelAllInput>(json!({})),
@@ -300,7 +305,7 @@ fn the_close_and_cancel_all_calls_state_the_cards_commands() {
 }
 
 /// What a protect call states on `paper`'s open position.
-fn protect(paper: &TabPaper, input: Value) -> Result<TradeCommand, String> {
+fn protect(paper: &TabPaper, input: Value) -> Result<TradeCommand, SessionError> {
     let input = serde_json::from_value::<ProtectInput>(input).expect("the input decodes");
     TradeCommand::try_from((input, &paper.account))
 }
@@ -313,7 +318,7 @@ fn protect_keeps_an_absent_leg_clears_a_null_one_and_waits_for_profit_to_breakev
     let mut paper = marked();
     assert_eq!(
         protect(&paper, json!({ "stop_loss": "97" })),
-        Err(NOTHING_TO_PROTECT.to_owned())
+        Err(SessionError::input(NOTHING_TO_PROTECT))
     );
     call::<PlaceInput>(
         &mut paper,
@@ -340,16 +345,22 @@ fn protect_keeps_an_absent_leg_clears_a_null_one_and_waits_for_profit_to_breakev
             json!({ "stop_loss": "96", "take_profit": "120" }),
             Ok(bracket(Some(96), Some(120))),
         ),
-        ("nothing", json!({}), Err(NOTHING_TO_CHANGE.to_owned())),
+        (
+            "nothing",
+            json!({}),
+            Err(SessionError::input(NOTHING_TO_CHANGE)),
+        ),
         (
             "break-even at the entry",
             json!({ "breakeven": true }),
-            Err(quantick_paper::desk::BREAKEVEN_NOT_IN_PROFIT.to_owned()),
+            Err(SessionError::input(
+                quantick_paper::desk::BREAKEVEN_NOT_IN_PROFIT,
+            )),
         ),
         (
             "break-even and a stop",
             json!({ "breakeven": true, "stop_loss": "97" }),
-            Err(BREAKEVEN_OR_STOP.to_owned()),
+            Err(SessionError::input(BREAKEVEN_OR_STOP)),
         ),
     ];
     for (name, input, expected) in rows {
@@ -357,7 +368,7 @@ fn protect_keeps_an_absent_leg_clears_a_null_one_and_waits_for_profit_to_breakev
     }
     assert!(
         protect(&paper, json!({ "stop_loss": "x" }))
-            .is_err_and(|reason| reason.starts_with("stop_loss: "))
+            .is_err_and(|reason| reason.to_string().starts_with("stop_loss: "))
     );
     paper.on_trade(&print(2, 101));
     assert_eq!(
@@ -440,7 +451,7 @@ fn protect_on_a_ladder_names_both_legs() {
     ] {
         assert_eq!(
             protect(&paper, keeps_one.clone()),
-            Err(LADDER_NAMES_BOTH.to_owned()),
+            Err(SessionError::input(LADDER_NAMES_BOTH)),
             "{keeps_one}"
         );
     }

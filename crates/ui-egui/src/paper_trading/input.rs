@@ -111,7 +111,7 @@ impl PaperTrading {
     /// complaint, and re-reads the report if a close reached the journal.
     fn apply(&mut self, command: ChartCommand) {
         if let Err(message) = self.paper.carry_out(command) {
-            self.show_toast(message);
+            self.show_toast(message.to_string());
         }
         self.paper.account.follow_journal();
     }

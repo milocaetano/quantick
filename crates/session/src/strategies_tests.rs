@@ -1,6 +1,7 @@
 //! The tab's armed strategies, judged without a pane: drawings are plain
 //! ids, their existence and regions closures.
 
+use crate::error::SessionError;
 use quantick_engine::{Bar, Side};
 use quantick_strategy::anchors::{AlarmMark, AnchoredInstance};
 use quantick_strategy::presets::StoredPreset;
@@ -302,10 +303,13 @@ fn a_refused_check_arms_nothing_and_a_passed_one_warms_on_the_series() {
         DrawingId(1),
         &form,
         "BF".to_owned(),
-        || Err("the drawing is gone".to_owned()),
+        || Err(SessionError::region("the drawing is gone")),
         |_| unreachable!("a refused arm warms nothing"),
     );
-    assert_eq!(refused.err().as_deref(), Some("the drawing is gone"));
+    assert_eq!(
+        refused.err().map(|error| error.to_string()).as_deref(),
+        Some("the drawing is gone")
+    );
     assert!(pane.anchors.is_empty());
     let mut depth = None;
     let armed = pane.arm(

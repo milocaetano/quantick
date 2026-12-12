@@ -5,6 +5,7 @@
 //! paint and the press share. The host's own tests still drive the whole
 //! gesture through its window-typed input; these pin the rules underneath.
 
+use crate::error::PaperError;
 use quantick_engine::{Side, Trade};
 use quantick_trading::{
     BracketTarget, Currency, EntryKind, InstrumentMoney, MoneySource, OrderId, Position,
@@ -743,7 +744,9 @@ fn an_armed_click_disarms_only_when_the_venue_takes_it() {
     );
     assert_eq!(
         unreadable,
-        Err("SIM: the stop offset must be a positive number of points - got `abc`".to_owned())
+        Err(PaperError::invalid(
+            "SIM: the stop offset must be a positive number of points - got `abc`"
+        ))
     );
     assert!(account.working_orders().is_empty());
     assert_eq!(desk.armed, Some(armed), "unreadable, so still armed");
@@ -844,7 +847,7 @@ fn a_typed_step_is_kept_per_symbol_and_a_switch_resets_the_distance() {
 fn the_ticket_reads_its_boxes() {
     assert_eq!(parse_offset("  "), Ok(None));
     assert_eq!(parse_offset(" 2.5 "), Ok(Some(Decimal::new(25, 1))));
-    assert_eq!(parse_offset("-1"), Err("-1".to_owned()));
+    assert_eq!(parse_offset("-1"), Err(PaperError::invalid("-1")));
 
     let mut ticket = Ticket {
         stop_offset_text: "x".to_owned(),
@@ -852,7 +855,9 @@ fn the_ticket_reads_its_boxes() {
     };
     assert_eq!(
         ticket.parse_bracket(Side::Buy, Decimal::from(100)),
-        Err("the stop offset must be a positive number of points - got `x`".to_owned())
+        Err(PaperError::invalid(
+            "the stop offset must be a positive number of points - got `x`"
+        ))
     );
     ticket.stop_offset_text = "2".to_owned();
     ticket.profit_offset_text = "4".to_owned();

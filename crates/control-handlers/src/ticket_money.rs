@@ -6,6 +6,7 @@
 //! `quantick_paper`, so the capability and the ticket's fields share one
 //! validation.
 
+use crate::invalid;
 use crate::trade::{SetInstrumentMoneyInput, SetRiskInput};
 use quantick_control::error::{ControlError, codes};
 use quantick_control_host::admission::known_error;
@@ -27,7 +28,7 @@ pub fn risk_edit(input: &SetRiskInput) -> Result<RiskEdit, ControlError> {
         currency: input.currency.as_deref(),
         lock: input.lock,
     })
-    .map_err(ControlError::invalid_request)
+    .map_err(invalid)
 }
 
 /// Apply a `trade.set_instrument_money` input to `account` by `actor`.
@@ -50,10 +51,10 @@ pub fn declare_money(
             input.size_step.as_deref(),
             input.currency.as_deref(),
         )
-        .map_err(ControlError::invalid_request)?;
+        .map_err(invalid)?;
     account
         .apply_money_edit(edit, actor)
-        .map_err(|refusal| known_error(codes::PERMISSION_DENIED, &refusal, false))
+        .map_err(|refusal| known_error(codes::PERMISSION_DENIED, refusal.to_string(), false))
 }
 
 #[cfg(test)]

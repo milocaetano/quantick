@@ -5,6 +5,7 @@
 //! surface, and sends back the result as this module shapes it. Nothing
 //! between the two restates them.
 
+use crate::error::SessionError;
 use quantick_paper::PaperAccount;
 use quantick_paper::desk::PositionActions;
 use quantick_paper::format::PositionSummary;
@@ -65,18 +66,18 @@ pub const BREAKEVEN_OR_STOP: &str =
 /// tick grid it shows up as an order resting one tick from where it was
 /// asked for. The whole engine is `Decimal` for this reason; the wire
 /// keeps it.
-fn decimal(field: &str, text: &str) -> Result<Decimal, String> {
+fn decimal(field: &str, text: &str) -> Result<Decimal, SessionError> {
     text.trim()
         .parse::<Decimal>()
-        .map_err(|error| format!("{field}: {error}"))
+        .map_err(|error| SessionError::input(format!("{field}: {error}")))
 }
 
-fn optional(field: &str, text: Option<&str>) -> Result<Option<Decimal>, String> {
+fn optional(field: &str, text: Option<&str>) -> Result<Option<Decimal>, SessionError> {
     text.map(|text| decimal(field, text)).transpose()
 }
 
 /// Both legs, replaced wholesale: an absent leg is a cleared one.
-fn bracket(stop_loss: Option<&str>, take_profit: Option<&str>) -> Result<Bracket, String> {
+fn bracket(stop_loss: Option<&str>, take_profit: Option<&str>) -> Result<Bracket, SessionError> {
     Ok(Bracket::whole(
         optional("stop_loss", stop_loss)?,
         optional("take_profit", take_profit)?,
@@ -107,9 +108,9 @@ pub struct PlaceInput {
 /// decisions, made where a click makes them; this only states the order. An
 /// error names why the input states no order, in words a caller can correct.
 impl TryFrom<PlaceInput> for TradeCommand {
-    type Error = String;
+    type Error = SessionError;
 
-    fn try_from(input: PlaceInput) -> Result<Self, String> {
+    fn try_from(input: PlaceInput) -> Result<Self, SessionError> {
         let quantity = decimal("quantity", &input.quantity)?;
         let side = input.side.into_engine();
         let price = optional("price", input.price.as_deref())?;
@@ -118,13 +119,14 @@ impl TryFrom<PlaceInput> for TradeCommand {
             (EntryKind::Limit, Some(price)) => OrderIntent::limit(side, quantity, price),
             (EntryKind::Stop, Some(trigger)) => OrderIntent::stop(side, quantity, trigger),
             (EntryKind::Market, Some(_)) => {
-                return Err(
-                    "a market order has no price of its own - drop `price`, or ask for a limit or a stop"
-                        .to_owned(),
-                );
+                return Err(SessionError::input(
+                    "a market order has no price of its own - drop `price`, or ask for a limit or a stop",
+                ));
             }
             (EntryKind::Limit | EntryKind::Stop, None) => {
-                return Err("a limit or stop needs the price it rests at".to_owned());
+                return Err(SessionError::input(
+                    "a limit or stop needs the price it rests at",
+                ));
             }
         };
         let named = bracket(input.stop_loss.as_deref(), input.take_profit.as_deref())?;
@@ -150,9 +152,9 @@ pub struct BracketInput {
 }
 
 impl TryFrom<BracketInput> for TradeCommand {
-    type Error = String;
+    type Error = SessionError;
 
-    fn try_from(input: BracketInput) -> Result<Self, String> {
+    fn try_from(input: BracketInput) -> Result<Self, SessionError> {
         Ok(Self::Amend {
             id: OrderId(input.order_id),
             bracket: Box::new(bracket(
@@ -170,9 +172,9 @@ pub struct CancelInput {
 }
 
 impl TryFrom<CancelInput> for TradeCommand {
-    type Error = String;
+    type Error = SessionError;
 
-    fn try_from(input: CancelInput) -> Result<Self, String> {
+    fn try_from(input: CancelInput) -> Result<Self, SessionError> {
         Ok(Self::Cancel {
             id: OrderId(input.order_id),
         })
@@ -186,9 +188,9 @@ impl TryFrom<CancelInput> for TradeCommand {
 pub struct FlattenInput {}
 
 impl TryFrom<FlattenInput> for TradeCommand {
-    type Error = String;
+    type Error = SessionError;
 
-    fn try_from(_: FlattenInput) -> Result<Self, String> {
+    fn try_from(_: FlattenInput) -> Result<Self, SessionError> {
         Ok(Self::Flatten)
     }
 }
@@ -202,9 +204,9 @@ pub struct ReverseInput {}
 /// Refused while flat, by the tab, because a reversal of nothing is a caller
 /// working from a stale read.
 impl TryFrom<ReverseInput> for TradeCommand {
-    type Error = String;
+    type Error = SessionError;
 
-    fn try_from(_: ReverseInput) -> Result<Self, String> {
+    fn try_from(_: ReverseInput) -> Result<Self, SessionError> {
         Ok(Self::Reverse)
     }
 }
@@ -222,14 +224,14 @@ pub struct ClosePositionInput {
 
 /// The card's Close, or its Close 50% at the quantity named.
 impl TryFrom<ClosePositionInput> for TradeCommand {
-    type Error = String;
+    type Error = SessionError;
 
-    fn try_from(input: ClosePositionInput) -> Result<Self, String> {
+    fn try_from(input: ClosePositionInput) -> Result<Self, SessionError> {
         let Some(quantity) = optional("quantity", input.quantity.as_deref())? else {
             return Ok(Self::Close);
         };
         if quantity <= Decimal::ZERO {
-            return Err(CLOSE_QUANTITY_NOT_POSITIVE.to_owned());
+            return Err(SessionError::input(CLOSE_QUANTITY_NOT_POSITIVE));
         }
         Ok(Self::ClosePartial { quantity })
     }
@@ -275,7 +277,7 @@ fn leg(
     field: &str,
     named: Option<Option<String>>,
     kept: Option<Decimal>,
-) -> Result<Option<Decimal>, String> {
+) -> Result<Option<Decimal>, SessionError> {
     match named {
         Some(level) => optional(field, level.as_deref()),
         None => Ok(kept),
@@ -288,25 +290,25 @@ fn leg(
 /// (`quantick_paper::desk::PositionActions::breakeven_stop`). Under a
 /// ladder no leg can stay, so both must be named.
 impl TryFrom<(ProtectInput, &PaperAccount)> for TradeCommand {
-    type Error = String;
+    type Error = SessionError;
 
-    fn try_from((input, account): (ProtectInput, &PaperAccount)) -> Result<Self, String> {
+    fn try_from((input, account): (ProtectInput, &PaperAccount)) -> Result<Self, SessionError> {
         let Some(position) = account.venue().position() else {
-            return Err(NOTHING_TO_PROTECT.to_owned());
+            return Err(SessionError::input(NOTHING_TO_PROTECT));
         };
         let names_stop = input.stop_loss.is_some() || input.breakeven;
         if !names_stop && input.take_profit.is_none() {
-            return Err(NOTHING_TO_CHANGE.to_owned());
+            return Err(SessionError::input(NOTHING_TO_CHANGE));
         }
         if input.breakeven && input.stop_loss.is_some() {
-            return Err(BREAKEVEN_OR_STOP.to_owned());
+            return Err(SessionError::input(BREAKEVEN_OR_STOP));
         }
         let guard = account.position_bracket(position);
         if guard.is_laddered() && !(names_stop && input.take_profit.is_some()) {
-            return Err(LADDER_NAMES_BOTH.to_owned());
+            return Err(SessionError::input(LADDER_NAMES_BOTH));
         }
         let stop_loss = if input.breakeven {
-            Some(PositionActions::breakeven_stop(account).map_err(str::to_owned)?)
+            Some(PositionActions::breakeven_stop(account).map_err(SessionError::input)?)
         } else {
             leg("stop_loss", input.stop_loss, guard.stop_loss())?
         };
@@ -324,9 +326,9 @@ impl TryFrom<(ProtectInput, &PaperAccount)> for TradeCommand {
 pub struct CancelAllInput {}
 
 impl TryFrom<CancelAllInput> for TradeCommand {
-    type Error = String;
+    type Error = SessionError;
 
-    fn try_from(_: CancelAllInput) -> Result<Self, String> {
+    fn try_from(_: CancelAllInput) -> Result<Self, SessionError> {
         Ok(Self::CancelAll)
     }
 }

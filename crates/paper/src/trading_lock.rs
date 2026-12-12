@@ -47,6 +47,7 @@
 //! tab's account the same handle, so a route's day is one ledger whichever tab
 //! traded it.
 
+use crate::error::PaperError;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -585,7 +586,7 @@ impl TradingLock {
     /// # Errors
     ///
     /// A number the rules cannot hold, named; nothing changed.
-    pub fn set_rules(&mut self, rules: LockRules) -> Result<(), String> {
+    pub fn set_rules(&mut self, rules: LockRules) -> Result<(), PaperError> {
         self.set_rules_by(rules, Actor::Trader)
     }
 
@@ -603,7 +604,7 @@ impl TradingLock {
     /// before the host told a date in this run, which would start the first
     /// day under it - or, over a day the store had from an earlier date,
     /// the new one; nothing changed.
-    pub fn set_rules_by(&mut self, rules: LockRules, actor: Actor) -> Result<(), String> {
+    pub fn set_rules_by(&mut self, rules: LockRules, actor: Actor) -> Result<(), PaperError> {
         rules.validate()?;
         let agent = actor == Actor::Agent;
         let saved = self.day.as_ref();
@@ -611,9 +612,9 @@ impl TradingLock {
             && !self.dated
             && (rules.loosens(&self.wanted) || saved.is_some_and(|day| rules.loosens(&day.rules)))
         {
-            return Err(
-                "no session date is told yet - an agent's loosening waits for one".to_owned(),
-            );
+            return Err(PaperError::refused(
+                "no session date is told yet - an agent's loosening waits for one",
+            ));
         }
         let Some(day) = saved else {
             return self.want(rules);
@@ -627,7 +628,7 @@ impl TradingLock {
     }
 
     /// `rules` become the rules wanted, today's too while an edit is.
-    fn want(&mut self, rules: LockRules) -> Result<(), String> {
+    fn want(&mut self, rules: LockRules) -> Result<(), PaperError> {
         if self.replaces_unreadable() || self.wanted != rules {
             self.wanted = rules;
             self.rules_changed = true;
@@ -740,7 +741,7 @@ impl LockHandle {
     /// # Errors
     ///
     /// A number the rules cannot hold.
-    pub fn set_rules(&self, rules: LockRules) -> Result<(), String> {
+    pub fn set_rules(&self, rules: LockRules) -> Result<(), PaperError> {
         self.0.borrow_mut().set_rules(rules)
     }
 
@@ -750,7 +751,7 @@ impl LockHandle {
     ///
     /// A number the rules cannot hold, or an agent's loosening before any
     /// date was told.
-    pub fn set_rules_by(&self, rules: LockRules, actor: Actor) -> Result<(), String> {
+    pub fn set_rules_by(&self, rules: LockRules, actor: Actor) -> Result<(), PaperError> {
         self.0.borrow_mut().set_rules_by(rules, actor)
     }
 
@@ -771,7 +772,7 @@ impl LockHandle {
     /// # Errors
     ///
     /// The file reads, no copy is kept, or the set is refused.
-    pub fn restore_last_good(&self, actor: Actor) -> Result<(), String> {
+    pub fn restore_last_good(&self, actor: Actor) -> Result<(), PaperError> {
         self.0.borrow_mut().restore_last_good(actor)
     }
 

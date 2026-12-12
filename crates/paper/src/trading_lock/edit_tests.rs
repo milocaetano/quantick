@@ -267,7 +267,11 @@ fn a_number_the_rules_cannot_hold_is_refused_and_changes_nothing() {
         let mut lock = lock_on(LockRules::default());
         let mut rules = profile();
         break_it(&mut rules);
-        assert_eq!(lock.set_rules(rules), Err(sentence.to_owned()), "{name}");
+        assert_eq!(
+            lock.set_rules(rules),
+            Err(PaperError::invalid(sentence)),
+            "{name}"
+        );
         assert_eq!(lock.report().next_rules, None, "{name}: nothing wanted");
         assert_eq!(lock.take_rules_changed(), None, "{name}: nothing to save");
     }
@@ -499,7 +503,9 @@ fn before_any_date_an_agent_may_tighten_but_not_loosen_the_first_days_rules() {
         let refused = lock.set_rules_by(Preset::Off.rules(LockMode::Refuse), Actor::Agent);
         assert_eq!(
             refused,
-            Err("no session date is told yet - an agent's loosening waits for one".to_owned()),
+            Err(PaperError::refused(
+                "no session date is told yet - an agent's loosening waits for one"
+            )),
             "{name}"
         );
         let strict = Preset::Strict.rules(LockMode::Refuse);
