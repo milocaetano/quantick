@@ -1,0 +1,5 @@
+# Written by --tighten: the registry ids no longer panic. Named to sort after
+# refactor-control-registry-headless-raise.txt, which signed these two lines.
+crates/control-handlers/src/feed_source.rs -2
+crates/control-handlers/src/interaction.rs -3
+

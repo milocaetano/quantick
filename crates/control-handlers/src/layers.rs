@@ -58,7 +58,7 @@ pub fn register_scope<H>(
 where
     H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized + 'static,
 {
-    let module = ModuleId::new(MODULE_ID).expect("static module ID");
+    let module = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
         ModuleDescriptor {
             id: module.clone(),
@@ -68,7 +68,7 @@ where
         },
         snapshot::<H>,
     )?;
-    registry.register_scope(SnapshotScopeId::new(SCOPE_ID).expect("static scope ID"), module, 1,
+    registry.register_scope(crate::ids::registry_id(SnapshotScopeId::new(SCOPE_ID))?, module, 1,
         "Layer visibility", "Bounded registered layer discovery and requested/effective visibility per stable pane ID; grid belongs to each pane.",
         &["observe", "observe.workspace", "observe.market"], project::<H>)
 }
@@ -145,7 +145,7 @@ fn set_visibility<
     let (tab_id, pane_id) = (input.tab_id, input.pane_id);
     let before = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
     if let Some(blocked) = before.blocked {
-        let code = ErrorCode::new(codes::CAPABILITY_UNAVAILABLE).expect("static error code");
+        let code = crate::ids::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE));
         let mut error = ControlError::new(code, blocked.explanation, false);
         error.context.details = Some(json!({ "reason": blocked.code }));
         return Err(error);

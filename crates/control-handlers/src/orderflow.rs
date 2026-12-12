@@ -867,7 +867,7 @@ pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), Projectio
 where
     H: OpenTabs<Workspace: OrderflowPort> + ?Sized + 'static,
 {
-    let module_id = ModuleId::new(ORDERFLOW_MODULE_ID).expect("static module ID is valid");
+    let module_id = crate::ids::registry_id(ModuleId::new(ORDERFLOW_MODULE_ID))?;
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -877,7 +877,7 @@ where
         |app: &H| revision(app.workspace_reads()),
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(TAPE_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(TAPE_SCOPE_ID))?,
         module_id.clone(),
         SCHEMA_VERSION,
         "Tape",
@@ -886,7 +886,7 @@ where
         |app: &H, context| project_tape(app.workspace_reads(), context),
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(FOOTPRINT_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(FOOTPRINT_SCOPE_ID))?,
         module_id.clone(),
         SCHEMA_VERSION,
         "Footprint",
@@ -895,7 +895,7 @@ where
         |app: &H, context| project_footprint(app.workspace_reads(), context),
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(ORDERFLOW_BUBBLES_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(ORDERFLOW_BUBBLES_SCOPE_ID))?,
         module_id.clone(),
         SCHEMA_VERSION,
         "Aggression bubbles",
@@ -904,7 +904,7 @@ where
         |app: &H, context| project_bubbles(app.workspace_reads(), context),
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(HEATMAP_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(HEATMAP_SCOPE_ID))?,
         module_id.clone(),
         SCHEMA_VERSION,
         "Depth heatmap",
@@ -913,7 +913,7 @@ where
         |app: &H, context| project_heatmap(app.workspace_reads(), context),
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(L2_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(L2_SCOPE_ID))?,
         module_id.clone(),
         SCHEMA_VERSION,
         "Order book",
@@ -922,7 +922,7 @@ where
         |app: &H, context| project_l2(app.workspace_reads(), context),
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(SETTINGS_SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(SETTINGS_SCOPE_ID))?,
         module_id,
         SCHEMA_VERSION,
         "Order-flow settings panel",

@@ -91,7 +91,7 @@ pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), Projectio
 where
     H: HealthScopePort + OpenTabs<Tab: HealthTab> + ?Sized + 'static,
 {
-    let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
+    let module_id = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -101,7 +101,7 @@ where
         revision::<H>,
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(SCOPE_ID).expect("static scope ID is valid"),
+        crate::ids::registry_id(SnapshotScopeId::new(SCOPE_ID))?,
         module_id,
         SCHEMA_VERSION,
         "Health summary",

@@ -379,7 +379,7 @@ fn tab_on_book<H: WorkspaceOwner + ?Sized>(
 
 fn not_ready(tab: u64) -> ControlError {
     let mut error = ControlError::new(
-        ErrorCode::new(codes::CAPABILITY_UNAVAILABLE).expect("static error code is valid"),
+        crate::ids::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)),
         WorkspaceRefusal::TabOpening(tab).to_string(),
         true,
     );

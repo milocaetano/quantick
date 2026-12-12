@@ -1,5 +1,6 @@
 //! Admitted alert operations over one persistent owner; no delivery on mutation.
 use crate::call::parse;
+use crate::ids::Invariant as _;
 use crate::lend::lent_host;
 use crate::wire::alerts as schema;
 use quantick_alerts::{AlertCommand, AlertError, AlertSpec, AlertView, CommandResult};
@@ -93,7 +94,7 @@ fn domain(error: AlertError) -> ControlError {
         _ => codes::INVALID_REQUEST,
     };
     let mut result = ControlError::new(
-        quantick_control::id::ErrorCode::new(code).expect("static code"),
+        quantick_control::id::ErrorCode::new(code).invariant("static code"),
         format!("{error:?}"),
         false,
     );
@@ -376,11 +377,10 @@ fn read_spec(mut value: Value) -> Result<AlertSpec, ControlError> {
 }
 fn wire_spec(spec: &AlertSpec) -> Value {
     let mut value = json!(spec);
-    for (condition, wire) in spec.conditions.iter().zip(
-        value["conditions"]
-            .as_array_mut()
-            .expect("serialized conditions"),
-    ) {
+    let wires = value["conditions"]
+        .as_array_mut()
+        .invariant("alert conditions serialize as an array");
+    for (condition, wire) in spec.conditions.iter().zip(wires) {
         if let quantick_alerts::TargetRef::Value(price) = condition.target {
             wire["target"]["Value"] = json!(wire_price(price));
         }
