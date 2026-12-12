@@ -5,7 +5,7 @@
 use quantick_appearance::ResolvedTheme;
 
 use super::*;
-use crate::scene_golden::{assert_golden, describe};
+use quantick_appearance::scene::testkit::{assert_golden, describe};
 
 const BOX: [f32; 4] = [10.0, 20.0, 310.0, 132.0];
 

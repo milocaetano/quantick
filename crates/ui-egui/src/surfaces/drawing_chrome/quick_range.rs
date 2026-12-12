@@ -179,10 +179,7 @@ impl QuickRange<'_> {
         self.emit(Intent::Convert(action)).place_quick_range
     }
 
-    #[allow(
-        clippy::expect_used,
-        reason = "a conversion completion is a host operation, so its readback is always produced"
-    )]
+    #[allow(clippy::expect_used, reason = "a completed conversion always has its readback")]
     pub fn finish_conversion(
         &mut self,
         conversion: PendingConversion,

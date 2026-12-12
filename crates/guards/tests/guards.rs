@@ -17,7 +17,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 21] = [
+const TESTED: [&str; 22] = [
     "size",
     "language",
     "encoding",
@@ -39,6 +39,7 @@ const TESTED: [&str; 21] = [
     "durable-write",
     "direct-paint",
     "panic-hygiene",
+    "test-modules",
 ];
 
 /// Run one named guard and fail with everything it found.
@@ -188,6 +189,13 @@ fn the_window_reaches_no_further_than_the_recorded_ceiling() {
 #[test]
 fn no_file_paints_through_egui_past_its_recorded_count() {
     assert_clean(TESTED[19]);
+}
+
+/// No production file declares an inline `#[cfg(test)] mod x { .. }` past its
+/// signed count, and a count that fell has had its ceiling tightened.
+#[test]
+fn no_file_gains_an_inline_test_module_past_its_recorded_count() {
+    assert_clean(TESTED[21]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------

@@ -76,6 +76,7 @@ use crate::{Finding, size};
 pub const HEADLESS_CRATES: &[&str] = &[
     "ui-model",
     "alerts",
+    "cli",
     "appearance",
     "backpressure",
     "chart",
@@ -983,7 +984,7 @@ fn z() { let f = std::collections::HashSet::new(); }
     }
 
     /// The crates named in `CLAUDE.md`'s headless sentence, from the list it
-    /// opens with `That is` and closes before `, and it binds`.
+    /// opens with `That is` and closes before `, and binds`.
     ///
     /// Read out of the sentence rather than trusted, because the check below
     /// runs both ways and a one-way check is what let this guard be written
@@ -996,8 +997,8 @@ fn z() { let f = std::collections::HashSet::new(); }
             .split_once("That is ")
             .expect("the headless sentence introduces its crate list with `That is`")
             .1
-            .split_once(", and it binds")
-            .expect("the crate list ends before `, and it binds`")
+            .split_once(", and binds")
+            .expect("the crate list ends before `, and binds`")
             .0;
         list.split('`')
             .skip(1)

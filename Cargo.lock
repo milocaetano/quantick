@@ -3013,8 +3013,16 @@ dependencies = [
 name = "quantick-cli"
 version = "0.1.0"
 dependencies = [
+ "quantick-chart",
+ "quantick-control",
+ "quantick-control-handlers",
+ "quantick-control-host",
  "quantick-engine",
+ "quantick-replay",
+ "quantick-session",
+ "quantick-stores",
  "rust_decimal",
+ "serde_json",
 ]
 
 [[package]]
