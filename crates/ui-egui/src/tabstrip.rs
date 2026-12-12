@@ -176,15 +176,15 @@ pub(crate) fn draw(
                 };
                 drawn.close.push(close.rect);
                 let sheet = response.rect.union(close.rect);
-                let chip_bounds = sheet.intersect(ui.clip_rect());
+                let (chip_bounds, corner) =
+                    (sheet.intersect(ui.clip_rect()), chip.look.map(|l| l.ink));
                 if chip_bounds.is_positive() {
-                    let told = (chip.id, chip_bounds, squeeze.for_tab(selected), chip.corner);
+                    let told = (chip.id, chip_bounds, squeeze.for_tab(selected), corner);
                     drawn.tab_ids.push(told);
                 }
                 let hovered = response.hovered() || close.hovered();
                 let pointer = (hovered, response.has_focus() || close.has_focus());
-                let lit =
-                    paint_tab_surface(ui, root, surface, (sheet, chip.corner), selected, pointer);
+                let lit = paint_tab_surface(ui, root, surface, (sheet, corner), selected, pointer);
                 // Lit whenever its sheet is (body, × or focus); a shown × covers its end.
                 let face_rect = [sheet, body][usize::from(slot == CloseSlot::Close)];
                 paint_chip_face(ui, root, (chip, face), face_rect, (lit, selected));
