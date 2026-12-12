@@ -3,7 +3,7 @@
 use crate::wire::readback::{Readback, flatten, total};
 
 macro_rules! family_readbacks {
-    ($args:tt $($family:ident { wire: $wire:tt, handlers: $handlers:tt, actions: $actions:tt })*) => {
+    ($args:tt $($family:ident { wire: $wire:tt, handlers: $handlers:tt, actions: $actions:tt $(, ui: BEHAVIOURS)? })*) => {
         /// Order is irrelevant: the document is rendered in registry order.
         pub const FAMILIES: &[&[Readback]] = &[$(family_readbacks!(@family $family $wire),)*];
     };

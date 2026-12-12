@@ -3,11 +3,13 @@
 //! reviewer reads. Read [`quantick_operability`] for why the rows are written
 //! and the drift guard is mechanical.
 //!
-//! Adding a behaviour is a row in the family it belongs to. The guard tells
-//! you when a row is missing — it names the registry entry nothing claims —
-//! and it will not tell you what the row should say, because that is the
-//! decision the table exists to record: either a capability performs the
-//! behaviour, or somebody has written down why none does.
+//! Adding a behaviour is a row in the family it belongs to: a file here, or
+//! the `BEHAVIOURS` of a handler module whose manifest row ends
+//! `ui: BEHAVIOURS`, rendered after every file's rows in manifest order. The
+//! guard tells you when a row is missing — it names the registry entry
+//! nothing claims — and it will not tell you what the row should say, because
+//! that is the decision the table exists to record: either a capability
+//! performs the behaviour, or somebody has written down why none does.
 
 use quantick_operability::registry::{flatten, total};
 use quantick_operability::{ExclusionClass, Mapping, Source, UiBehaviour};
@@ -67,9 +69,44 @@ pub const FAMILIES: &[&[UiBehaviour]] = &[
     control::CHROME,
 ];
 
-const TOTAL: usize = total(FAMILIES);
+/// The `BEHAVIOURS` of each family whose manifest row ends `ui: BEHAVIOURS`,
+/// in manifest order: rows that dock beside their calls' handlers.
+macro_rules! docked_rows {
+    ($args:tt $($family:ident {
+        wire: $wire:tt, handlers: $handlers:tt, actions: $actions:tt $(, ui: $ui:ident)?
+    })*) => {
+        const DOCKED: &[&[UiBehaviour]] = &[$($(docked_rows!(@rows $family $ui),)?)*];
+    };
+    (@rows $family:ident BEHAVIOURS) => {
+        crate::$family::BEHAVIOURS
+    };
+}
+
+crate::control_families!(docked_rows);
+
+/// [`FAMILIES`], then the docked rows.
+const EVERY: [&[UiBehaviour]; FAMILIES.len() + DOCKED.len()] = chain(FAMILIES, DOCKED);
+const TOTAL: usize = total(&EVERY);
 // A static: the joined rows outgrew what a const array may copy.
-static JOINED: [UiBehaviour; TOTAL] = flatten(FAMILIES);
+static JOINED: [UiBehaviour; TOTAL] = flatten(&EVERY);
+
+const fn chain<const N: usize>(
+    first: &[&'static [UiBehaviour]],
+    then: &[&'static [UiBehaviour]],
+) -> [&'static [UiBehaviour]; N] {
+    assert!(N == first.len() + then.len(), "the chain holds both lists");
+    let mut joined: [&[UiBehaviour]; N] = [&[]; N];
+    let mut next = 0;
+    while next < N {
+        joined[next] = if next < first.len() {
+            first[next]
+        } else {
+            then[next - first.len()]
+        };
+        next += 1;
+    }
+    joined
+}
 
 /// Every supported UI behaviour, in the order the matrix renders.
 ///
@@ -141,6 +178,26 @@ mod tests {
                     behaviour.id
                 );
             }
+        }
+    }
+
+    /// A family docking its rows by its manifest row's `ui: BEHAVIOURS` joins
+    /// them after every family file's rows, each once.
+    #[test]
+    fn docked_rows_join_after_the_family_files() {
+        let files = quantick_operability::registry::total(super::FAMILIES);
+        for docked in crate::drawing_object::BEHAVIOURS {
+            let at: Vec<usize> = UI_BEHAVIOURS
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| row.id == docked.id)
+                .map(|(at, _)| at)
+                .collect();
+            assert!(
+                matches!(at[..], [at] if at >= files),
+                "{} sits at {at:?}, not once after the {files} family file rows",
+                docked.id
+            );
         }
     }
 

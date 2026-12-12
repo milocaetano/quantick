@@ -6,7 +6,7 @@ A call is its owner's input type plus one `impl Call` (`crate::call`) beside its
 Calls sharing an input are zero-sized markers naming it as `Call::Input`.
 
 - `register` docks each with `dock_call`, adding both types' schemas.
-- `READBACKS` and UI rows sit beside them; UI rows join the matrix in `wire/ui_behaviours.rs`.
+- `READBACKS` and `BEHAVIOURS` (UI rows) sit beside them; the manifest row's `ui: BEHAVIOURS` joins the rows into the matrix.
 
 Adding a call: the impl plus its `dock_call` line; regenerate the docs and `schemas/control`.
 The fold names a call's schemas; `documents()` lists only a shared schema, legacy name or snapshot scope (`strategy_desk`: shared ones).
