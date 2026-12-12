@@ -165,7 +165,7 @@ fn extend_left_makes_the_region_active_before_its_left_anchor() {
 /// doing: an armed one in the accent.
 #[test]
 fn the_badge_lifts_off_the_drawings_top_left_corner() {
-    use quantick_chart::scene_golden::{FixedMeasure, assert_golden};
+    use quantick_appearance::scene::testkit::{FixedMeasure, assert_golden};
     let (drawings, instance) = armed_rectangle();
     let drawing = &drawings.items()[0];
     let theme = ResolvedTheme::bundled_dark();

@@ -5,9 +5,9 @@
 use super::*;
 use crate::candle_pixels::crisp_line;
 use crate::price_tag::TimeChip;
-use crate::scene_golden::{FixedMeasure, assert_golden};
 use crate::style::CandlePreset;
 use crate::time_marks::{MarkWeight, TimeMark};
+use quantick_appearance::scene::testkit::{FixedMeasure, assert_golden};
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use rust_decimal::Decimal;
 

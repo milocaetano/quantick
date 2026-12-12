@@ -10,8 +10,8 @@ use rust_decimal::Decimal;
 use super::{candle_aggression_prims, casing_prims, clear_bar_prim};
 use crate::candle_casing::LaidCandle;
 use crate::geometry::{CandleGeometry, PixelRect, PriceScale, VerticalSegment};
-use crate::scene_golden::assert_golden;
 use crate::style::ResolvedCandlePaint;
+use quantick_appearance::scene::testkit::assert_golden;
 
 #[test]
 fn clear_bar_prim_covers_high_low_band() {

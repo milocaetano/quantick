@@ -3,9 +3,9 @@
 //! How each tool looks is frozen in `tests/scene_golden/`; a difference here
 //! is a renderer change.
 
+use quantick_appearance::scene::testkit::assert_golden;
 use quantick_appearance::scene::{Align as SceneAlign, Ink, ScenePrim};
 use quantick_appearance::{PremultipliedRgba, ResolvedTheme, Token, contrast};
-use quantick_chart::scene_golden::assert_golden;
 
 use crate::text::{TextAppearance, TextFormat};
 use crate::{

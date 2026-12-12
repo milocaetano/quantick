@@ -2,7 +2,7 @@
 //! (900, 500), and a text measure a test can work out by hand.
 
 use quantick_appearance::ResolvedTheme;
-use quantick_chart::scene_golden::{FixedMeasure, assert_golden};
+use quantick_appearance::scene::testkit::{FixedMeasure, assert_golden};
 
 use super::*;
 use crate::{ChartPoint, Drawings};

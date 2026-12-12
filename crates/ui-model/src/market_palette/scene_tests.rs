@@ -1,18 +1,11 @@
 //! Headless golden tests for the market palette row scene builder.
 
-use quantick_appearance::scene::{Align, Ink, ScenePrim, TextMeasure};
-use quantick_appearance::{FontRole, Token};
+use quantick_appearance::scene::testkit::FixedMeasure;
+use quantick_appearance::scene::{Align, Ink, ScenePrim};
+use quantick_appearance::Token;
 use quantick_workspace::market_list::{MarketRow, MarketStatus, VenueKind};
 
 use super::row_scene;
-
-struct FixedMeasure;
-
-impl TextMeasure for FixedMeasure {
-    fn measure(&self, text: &str, _font: FontRole, size: f32) -> [f32; 2] {
-        [text.len() as f32 * size * 0.5, size]
-    }
-}
 
 fn sample_row(kind: VenueKind) -> MarketRow {
     MarketRow {

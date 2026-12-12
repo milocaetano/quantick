@@ -52,6 +52,8 @@ quantick-sources = { path = "../sources" }
 quantick-workspace = { path = "../workspace" }
 
 [dev-dependencies]
+# The scene testkit: the fixed text measure and the prim dump.
+quantick-appearance = { path = "../appearance", features = ["test-support"] }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The book worker's flush the pane's test doors wait on.

@@ -2,7 +2,7 @@
 //! inputs, measured by a font a test can work out by hand.
 use super::*;
 use crate::logo_shatter::CellPose;
-use crate::scene_golden::{FixedMeasure, assert_golden};
+use quantick_appearance::scene::testkit::{FixedMeasure, assert_golden};
 
 /// The popup's own word for the overlay's control.
 const RECONNECT: &str = "Reconnect";

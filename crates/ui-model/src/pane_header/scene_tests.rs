@@ -3,7 +3,7 @@
 //! dots & floating value pill, layer hover patch, and Trail/Tape side segments.
 use quantick_appearance::Token;
 use quantick_chart::pane_header::{CapsuleSide, FlowHeaderState, SideSegment};
-use quantick_chart::scene_golden::{FixedMeasure, assert_golden};
+use quantick_appearance::scene::testkit::{FixedMeasure, assert_golden};
 use quantick_orderflow::{LaneSide, LiveLaneStyle};
 
 use super::*;

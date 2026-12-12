@@ -261,6 +261,9 @@ pub enum ScenePrim {
     RotatedText(FixedRun, f32),
 }
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod testkit;
+
 /// Every text item, in paint order, a [`Spans`] run by run: what a read of
 /// the scene says.
 pub fn texts(prims: &[ScenePrim]) -> impl Iterator<Item = &str> {

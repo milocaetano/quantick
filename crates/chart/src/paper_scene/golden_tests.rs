@@ -4,7 +4,7 @@
 //! band's edge, a 20 wide ✕). Each list is pinned prim by prim, in Dark and in
 //! Light, where the levels wear their plates.
 use super::*;
-use crate::scene_golden::{FixedMeasure, assert_golden, describe};
+use quantick_appearance::scene::testkit::{FixedMeasure, assert_golden, describe};
 
 const CHART: FlowRect = FlowRect {
     left: 0.0,
