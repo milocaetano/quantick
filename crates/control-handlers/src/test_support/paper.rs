@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use super::FakeWindow;
 use crate::lend::WorkspaceLender;
 use crate::trade::{DeskReport, PaperHost, PaperOwner, TradeDesk};

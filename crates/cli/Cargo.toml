@@ -21,6 +21,10 @@ quantick-stores = { path = "../stores" }
 rust_decimal = { workspace = true }
 serde_json = { workspace = true }
 
+[dev-dependencies]
+# The fake window another crate's tests drive; the feature is never on a normal edge.
+quantick-control-handlers = { path = "../control-handlers", features = ["test-support"] }
+
 [[bin]]
 name = "quantick-cli"
 path = "src/main.rs"
