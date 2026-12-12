@@ -5,15 +5,14 @@ use std::cell::Cell;
 
 #[test]
 fn saving_a_legacy_workspace_captures_each_shown_timeframe() {
-    use crate::workspace_recipe::{ContextPaneRecipe, DeclaredLayout};
+    use crate::workspace_recipe::{DeclaredLayout, PaneRecipe};
     for save_as in [true, false] {
         let live = WorkspaceRecipe {
             layout: DeclaredLayout::TimeTimeAndFlow,
-            flow_bars: Some("time:60000".to_owned()),
-            context_panes: ["time:300000", "time:3600000"]
-                .map(|bars| ContextPaneRecipe {
+            panes: ["time:60000", "time:300000", "time:3600000"]
+                .map(|bars| PaneRecipe {
                     bars: Some(bars.to_owned()),
-                    ..ContextPaneRecipe::default()
+                    ..PaneRecipe::default()
                 })
                 .to_vec(),
             ..WorkspaceRecipe::default()
@@ -22,18 +21,16 @@ fn saving_a_legacy_workspace_captures_each_shown_timeframe() {
         book.set_autosave(false);
         book.open_tab(7);
         let mut legacy = live.without_bars();
-        legacy.context_panes.pop();
+        legacy.panes.pop();
         book.observe(7, &legacy).unwrap();
         book.save_as(7, "Legacy").unwrap();
         book.open_tab(9);
         book.set(9, "Legacy").unwrap();
-        book.settle_tab(
-            9,
-            &WorkspaceRecipe {
-                flow_bars: Some("tick:500".to_owned()),
-                ..live.clone()
-            },
-        );
+        book.settle_tab(9, &{
+            let mut shown = live.clone();
+            shown.panes[0].bars = Some("tick:500".to_owned());
+            shown
+        });
         book.settle_tab(7, &live);
         assert!(!book.differs(7), "inherited intervals are no edit");
         assert!(book.captures_inherited_bars(7));
@@ -385,14 +382,19 @@ fn a_failed_write_through_is_retried_after_the_quiet_second() {
 
 #[test]
 fn preparing_a_save_waits_for_arrival_and_keeps_default_market_specific() {
-    use crate::workspace_recipe::{ContextPaneRecipe, DeclaredLayout};
+    use crate::workspace_recipe::{DeclaredLayout, PaneRecipe};
     let live = WorkspaceRecipe {
         layout: DeclaredLayout::TimeAndFlow,
-        flow_bars: Some("tick:2000".to_owned()),
-        context_panes: vec![ContextPaneRecipe {
-            bars: Some("time:300000".to_owned()),
-            ..ContextPaneRecipe::default()
-        }],
+        panes: vec![
+            PaneRecipe {
+                bars: Some("tick:2000".to_owned()),
+                ..PaneRecipe::default()
+            },
+            PaneRecipe {
+                bars: Some("time:300000".to_owned()),
+                ..PaneRecipe::default()
+            },
+        ],
         ..WorkspaceRecipe::default()
     };
     let mut host = OneTab {

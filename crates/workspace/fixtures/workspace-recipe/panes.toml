@@ -1,0 +1,36 @@
+# The same recipe as saves write it now: one entry per pane, flow first.
+layout = "time+time+flow"
+split_fraction = 0.5
+footprint_style = "bid_ask"
+
+[[panes]]
+bars = "tick:2000"
+flip_on_drag = true
+
+[[panes.indicators]]
+hidden = false
+
+[panes.indicators.kind.native]
+id = "native.ema"
+
+[[panes.indicators.inputs]]
+type = "int"
+value = 21
+
+[panes.layers]
+footprint = true
+
+[[panes]]
+bars = "time:300000"
+
+[[panes.indicators]]
+hidden = true
+
+[panes.indicators.kind.script]
+name = "zigzag.pine"
+
+[panes.layers]
+volume = false
+
+[[panes]]
+flip_on_drag = false

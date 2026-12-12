@@ -3,7 +3,7 @@
 //! canvas shows, padded or cut sizes and folds reading as no edit.
 
 use super::*;
-use crate::workspace_recipe::{ContextPaneRecipe, DeclaredLayout, WorkspaceRecipe};
+use crate::workspace_recipe::{DeclaredLayout, PaneRecipe, WorkspaceRecipe};
 
 /// A recipe numbers its canvas's slots its own way. Laid over a tab whose
 /// seats were read against the preset a switch picked first, it seats
@@ -39,20 +39,24 @@ fn a_laid_recipe_canvas_builds_no_standing_chart_again() {
 fn a_reading_holds_only_the_charts_its_canvas_shows() {
     let read = WorkspaceRecipe {
         layout: DeclaredLayout::TimeAndFlow,
-        context_panes: vec![ruled("time:1m"), ruled("renko:20")],
+        panes: vec![PaneRecipe::default(), ruled("time:1m"), ruled("renko:20")],
         ..WorkspaceRecipe::default()
     };
     let seats = crate::canvas::Seats::default();
     let cut = |recipe: &WorkspaceRecipe| {
         let state = recipe.canvas_state();
-        recipe.clone().cut_to_canvas(&state, &seats).context_panes
+        recipe
+            .clone()
+            .cut_to_canvas(&state, &seats)
+            .context_panes()
+            .to_vec()
     };
     assert_eq!(cut(&read), [ruled("time:1m")], "the second is off screen");
     let two = WorkspaceRecipe {
         layout: DeclaredLayout::TimeTimeAndFlow,
         ..read
     };
-    assert_eq!(cut(&two), two.context_panes, "both charts show");
+    assert_eq!(cut(&two), two.context_panes(), "both charts show");
 }
 
 /// The top chart of two removed, the chart left keeps its seat: what
@@ -67,17 +71,17 @@ fn a_reading_after_a_removal_holds_the_chart_still_shown() {
     state.remove(top).unwrap();
     let read = WorkspaceRecipe {
         layout: DeclaredLayout::TimeTimeAndFlow,
-        context_panes: vec![ruled("time:1m"), ruled("renko:20")],
+        panes: vec![PaneRecipe::default(), ruled("time:1m"), ruled("renko:20")],
         ..WorkspaceRecipe::default()
     };
-    let shown = read.cut_to_canvas(&state, &seats).context_panes;
+    let shown = read.cut_to_canvas(&state, &seats).context_panes().to_vec();
     assert_eq!(shown, [ruled("renko:20")], "the chart left on screen");
 }
 
-fn ruled(bars: &str) -> ContextPaneRecipe {
-    ContextPaneRecipe {
+fn ruled(bars: &str) -> PaneRecipe {
+    PaneRecipe {
         bars: Some(bars.to_owned()),
-        ..ContextPaneRecipe::default()
+        ..PaneRecipe::default()
     }
 }
 

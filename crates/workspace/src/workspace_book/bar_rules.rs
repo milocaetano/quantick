@@ -14,15 +14,12 @@ pub(super) fn read(
     let Some(settled) = &state.settled else {
         return read;
     };
-    if base.flow_bars.is_none() && copy.flow_bars != settled.flow_bars {
-        read.flow_bars.clone_from(&copy.flow_bars);
-    }
-    let bars = |recipe: &WorkspaceRecipe, slot: usize| {
-        (recipe.context_panes.get(slot)).and_then(|pane| pane.bars.clone())
+    let bars = |recipe: &WorkspaceRecipe, index: usize| {
+        (recipe.panes.get(index)).and_then(|pane| pane.bars.clone())
     };
-    for (slot, pane) in read.context_panes.iter_mut().enumerate() {
-        if bars(base, slot).is_none() && bars(copy, slot) != bars(settled, slot) {
-            pane.bars = bars(copy, slot);
+    for (index, pane) in read.panes.iter_mut().enumerate() {
+        if bars(base, index).is_none() && bars(copy, index) != bars(settled, index) {
+            pane.bars = bars(copy, index);
         }
     }
     read
