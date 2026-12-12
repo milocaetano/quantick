@@ -101,10 +101,10 @@ mod tests {
         book.save_as(7, "Scalp").unwrap();
         let scope = book.drawing_scope(7, LayoutId(3)).unwrap();
         let mut opened = saved.clone();
-        opened.flow_bars = Some("tick:500".to_owned());
+        opened.panes[0].bars = Some("tick:500".to_owned());
         book.settle_tab(7, &opened);
         let mut edit = opened.clone();
-        edit.flow_bars = Some("tick:2000".to_owned());
+        edit.panes[0].bars = Some("tick:2000".to_owned());
         edit.split_fraction = Some(0.7);
         book.observe(7, &edit).unwrap();
 

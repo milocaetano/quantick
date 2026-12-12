@@ -19,12 +19,7 @@ fn on_bars(flow: &str, time: &str) -> WorkspaceRecipe {
          flow_bars = \"{flow}\"\ncontext_bars = [\"{time}\"]\n"
     ))
     .unwrap();
-    capture_recipe(
-        &tab,
-        &LayoutBook::starter(Vec::new()),
-        (BTreeMap::new(), Vec::new()),
-        None,
-    )
+    capture_recipe(&tab, &LayoutBook::starter(Vec::new()), &[], None)
 }
 
 /// Tab 1 on `Scalp`, saved on Tick 500 and 1m, autosave off.
@@ -40,7 +35,7 @@ fn on_scalp() -> (WorkspaceBook, WorkspaceRecipe) {
 
 fn edited(saved: &WorkspaceRecipe) -> WorkspaceRecipe {
     let mut edit = on_bars("tick:2000", "time:120000");
-    edit.flow_indicators = vec![ema()];
+    edit.panes[0].indicators = vec![ema()];
     edit.split_fraction = Some(0.7);
     edit.footprint_style = Some("candle".to_owned());
     assert_ne!(&edit, saved);
@@ -134,11 +129,11 @@ fn a_revert_on_a_workspace_naming_no_bars_restores_the_opened_timeframes() {
         .unwrap();
     assert!(book.revert(1).unwrap().changed);
     let copy = book.tab_copy(1).unwrap();
-    assert_eq!(copy.flow_bars.as_deref(), Some("tick:500"));
-    assert_eq!(copy.context_panes[0].bars.as_deref(), Some("time:60000"));
+    assert_eq!(copy.panes[0].bars.as_deref(), Some("tick:500"));
+    assert_eq!(copy.context_panes()[0].bars.as_deref(), Some("time:60000"));
     assert!(!book.differs(1));
     assert_eq!(
-        book.recipe("Legacy").unwrap().flow_bars,
+        book.recipe("Legacy").unwrap().panes[0].bars,
         None,
         "nothing written"
     );
@@ -179,7 +174,9 @@ fn an_undone_revert_s_timeframes_stay_an_edit_once_the_tab_re_settles() {
     book.settle_tab(1, &edit);
     assert!(book.differs(1), "the floppy stays lit");
     assert_eq!(
-        book.saved_fields(1).1.and_then(|copy| copy.flow_bars),
+        book.saved_fields(1)
+            .1
+            .and_then(|copy| copy.panes[0].bars.clone()),
         Some("tick:2000".to_owned()),
         "the desk keeps the edit"
     );
@@ -197,7 +194,11 @@ fn a_held_timeframe_edit_survives_a_relaunch_on_a_workspace_naming_none() {
     assert!(book.layout_changes(1).contains(&"timeframe".to_owned()));
     assert!(book.revert(1).unwrap().changed);
     let copy = book.tab_copy(1).unwrap();
-    assert_eq!(copy.flow_bars.as_deref(), Some("tick:500"), "as it opened");
+    assert_eq!(
+        copy.panes[0].bars.as_deref(),
+        Some("tick:500"),
+        "as it opened"
+    );
 }
 
 /// Close the desk on tab 1 and bring it back, its panes settling on `shown`.
@@ -242,9 +243,9 @@ fn a_revert_on_the_factory_default_drops_an_added_chart() {
     let shown = on_bars("tick:2000", "time:60000");
     book.settle_tab(1, &shown);
     let mut edit = shown.clone();
-    let mut added = edit.context_panes[0].clone();
+    let mut added = edit.context_panes()[0].clone();
     added.bars = Some("time:300000".to_owned());
-    edit.context_panes.push(added);
+    edit.panes.push(added);
     edit.split_fraction = Some(0.7);
     book.observe(1, &edit).unwrap();
     assert!(book.differs(1));

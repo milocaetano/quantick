@@ -2,7 +2,7 @@
 use super::{WorkspaceBook, WorkspaceRefusal};
 use crate::canvas::{CanvasState, presets::timeframes_with};
 use crate::workspace_colour::WorkspaceColour;
-use crate::workspace_recipe::{ContextPaneRecipe, DeclaredLayout, WorkspaceRecipe};
+use crate::workspace_recipe::{DeclaredLayout, PaneRecipe, WorkspaceRecipe};
 
 pub const DEFAULT_TIMEFRAME_MS: u64 = 300_000;
 
@@ -32,14 +32,13 @@ impl WorkspaceCreation {
         Ok(WorkspaceRecipe {
             layout: DeclaredLayout::Time,
             canvas: Some(CanvasState::from_preset(preset)),
-            context_panes: vec![
-                ContextPaneRecipe {
-                    bars: bars.clone(),
-                    ..ContextPaneRecipe::default()
+            panes: vec![
+                PaneRecipe {
+                    bars,
+                    ..PaneRecipe::default()
                 };
-                self.charts
+                self.charts + 1
             ],
-            flow_bars: bars,
             reset_presentation: true,
             candle_styles: Some(Vec::new()),
             ..WorkspaceRecipe::default()
@@ -131,7 +130,7 @@ mod tests {
         book.save_as(1, "Work").unwrap();
         let saved = book.recipe("Work").unwrap().clone();
         let mut edited = saved.clone();
-        edited.layers.insert("volume".to_owned(), false);
+        edited.panes[0].layers.insert("volume".to_owned(), false);
         book.observe(1, &edited).unwrap();
         let created = book
             .create_with(
@@ -146,7 +145,7 @@ mod tests {
             .unwrap();
         assert!(!created.dropped_edits);
         assert_eq!(book.recipe("Work"), Some(&saved));
-        assert_eq!(book.tab_copy(1).unwrap().context_panes.len(), 3);
+        assert_eq!(book.tab_copy(1).unwrap().context_panes().len(), 3);
         let mut saved_tab: super::super::SavedTab = toml::from_str(
             "feed='test'
 symbol='ABC'
@@ -161,7 +160,7 @@ time_bars='time:1m'",
         let name = book.restore_saved_workspace(1, &saved_tab).unwrap();
         book.restore_tab(1, &name, saved_tab.workspace_copy);
         let copy = book.tab_copy(1).unwrap();
-        assert_eq!(copy.context_panes.len(), 3);
+        assert_eq!(copy.context_panes().len(), 3);
         assert!(copy.reset_presentation);
         assert_eq!(copy.candle_styles.as_deref(), Some([].as_slice()));
         let pristine = WorkspaceRecipe::default();
@@ -182,25 +181,28 @@ time_bars='time:1m'",
         let mut book = WorkspaceBook::default();
         book.open_tab(1);
         let mut legacy = WorkspaceRecipe::default();
-        legacy.layers.insert("volume".into(), false);
+        legacy.panes[0].layers.insert("volume".into(), false);
         book.observe(1, &legacy).unwrap();
         book.save_as(1, "Legacy").unwrap();
         let mut live = legacy.clone();
-        live.flow_bars = Some("time:60000".into());
+        live.panes[0].bars = Some("time:60000".into());
         book.settle_tab(1, &live);
         assert!(book.captures_inherited_bars(1));
         book.note_write_failed(1);
         book.create(1, "New").unwrap();
         assert_eq!(
-            book.tab_copy(1).unwrap().flow_bars.as_deref(),
+            book.tab_copy(1).unwrap().panes[0].bars.as_deref(),
             Some("time:300000")
         );
         book.set(1, "Legacy").unwrap();
         assert!(book.tab_state(1).unwrap().modified);
-        assert_eq!(book.tab_copy(1).unwrap().flow_bars, live.flow_bars);
+        assert_eq!(book.tab_copy(1).unwrap().panes[0].bars, live.panes[0].bars);
         assert!(book.autosave_winners(&[1], 1).is_empty());
         assert!(book.save_to(1).unwrap().changed);
-        assert_eq!(book.recipe("Legacy").unwrap().flow_bars, live.flow_bars);
+        assert_eq!(
+            book.recipe("Legacy").unwrap().panes[0].bars,
+            live.panes[0].bars
+        );
         assert!(!book.save_to(1).unwrap().changed);
     }
 
@@ -210,7 +212,7 @@ time_bars='time:1m'",
         book.open_tab(1);
         book.create(1, "Original").unwrap();
         let mut edit = book.tab_copy(1).unwrap().clone();
-        edit.layers.insert("volume".into(), false);
+        edit.panes[0].layers.insert("volume".into(), false);
         book.observe(1, &edit).unwrap();
         book.create(1, "Other").unwrap();
 
@@ -267,8 +269,8 @@ time_bars='time:1m'",
                 .unwrap();
             let recipe = book.recipe(&name).unwrap();
             assert_eq!(recipe.canvas_state().panes().len(), charts);
-            assert_eq!(recipe.context_panes.len(), charts);
-            assert!(recipe.context_panes.iter().all(
+            assert_eq!(recipe.context_panes().len(), charts);
+            assert!(recipe.context_panes().iter().all(
                 |pane| pane.indicators.is_empty() && pane.bars.as_deref() == Some("time:60000")
             ));
         }

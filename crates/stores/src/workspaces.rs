@@ -22,7 +22,7 @@ pub use quantick_workspace::workspace_colour::{
 };
 
 pub mod palette;
-pub use quantick_workspace::workspace_recipe::{ContextPaneRecipe, WorkspaceRecipe};
+pub use quantick_workspace::workspace_recipe::{PaneRecipe, WorkspaceRecipe};
 pub use quantick_workspace::workspace_sync::{TabAdoption, TabRecipeSync};
 
 /// A toolbar workspace button's fill on `theme`: its control fill tinted

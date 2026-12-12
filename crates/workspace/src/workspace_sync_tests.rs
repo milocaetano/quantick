@@ -2,10 +2,14 @@ use super::*;
 use crate::indicator_document::SavedIndicator;
 use crate::layout_document::{LayoutBook, LayoutId};
 use crate::session::{LayoutSession, OwnedCopies, PaneFacts};
+use crate::workspace_recipe::PaneRecipe;
 
 fn with_layer(on: bool) -> WorkspaceRecipe {
     WorkspaceRecipe {
-        layers: BTreeMap::from([("bubbles".to_owned(), on)]),
+        panes: vec![PaneRecipe {
+            layers: BTreeMap::from([("bubbles".to_owned(), on)]),
+            ..PaneRecipe::default()
+        }],
         ..WorkspaceRecipe::default()
     }
 }
@@ -75,10 +79,10 @@ fn a_tab_that_clamped_its_recipe_is_not_an_edit() {
 fn a_set_healed_on_landing_is_no_edit() {
     let mut sync = TabRecipeSync::default();
     let mut named = WorkspaceRecipe::default();
-    named.context_panes.push(Default::default());
-    named.context_panes[0].indicators = vec![ema()];
+    named.panes.push(Default::default());
+    named.panes[1].indicators = vec![ema()];
     let mut shown = named.clone();
-    shown.flow_indicators = vec![ema()];
+    shown.panes[0].indicators = vec![ema()];
     sync.settle(1, shown.clone());
     assert_eq!(sync.observe(1, shown, &named), None);
     let later = Instant::now() + AUTOSAVE_QUIET;
@@ -109,14 +113,14 @@ fn what_a_recipe_leaves_open_stays_open_until_it_moves() {
         ..live.clone()
     };
     let edit = sync.observe(1, moved_elsewhere, &copy).expect("an edit");
-    assert!(edit.layers.is_empty());
+    assert!(edit.panes[0].layers.is_empty());
     assert_eq!(edit.footprint_style, None);
     let layer_moved = WorkspaceRecipe {
-        layers: with_layer(false).layers,
+        panes: with_layer(false).panes,
         ..live
     };
     let edit = sync.observe(1, layer_moved, &copy).expect("an edit");
-    assert_eq!(edit.layers.get("bubbles"), Some(&false));
+    assert_eq!(edit.panes[0].layers.get("bubbles"), Some(&false));
 }
 
 #[test]
@@ -551,24 +555,24 @@ fn a_tab_on_the_factory_default_is_clean_until_it_moves_and_then_holds_what_it_s
 
 #[test]
 fn a_layer_moved_on_a_context_pane_is_an_edit_of_that_pane_only() {
-    use crate::workspace_recipe::ContextPaneRecipe;
-    let pane = |on: bool| ContextPaneRecipe {
+    use crate::workspace_recipe::PaneRecipe;
+    let pane = |on: bool| PaneRecipe {
         indicators: Vec::new(),
         layers: BTreeMap::from([("bubbles".to_owned(), on)]),
-        ..ContextPaneRecipe::default()
+        ..PaneRecipe::default()
     };
     let settled = WorkspaceRecipe {
-        context_panes: vec![pane(true), pane(true)],
+        panes: vec![PaneRecipe::default(), pane(true), pane(true)],
         ..WorkspaceRecipe::default()
     };
     let copy = WorkspaceRecipe {
-        context_panes: vec![
-            ContextPaneRecipe {
+        panes: vec![
+            PaneRecipe {
                 indicators: Vec::new(),
                 layers: BTreeMap::new(),
-                ..ContextPaneRecipe::default()
+                ..PaneRecipe::default()
             };
-            2
+            3
         ],
         ..WorkspaceRecipe::default()
     };
@@ -578,14 +582,14 @@ fn a_layer_moved_on_a_context_pane_is_an_edit_of_that_pane_only() {
         .observe(
             1,
             WorkspaceRecipe {
-                context_panes: vec![pane(true), pane(false)],
+                panes: vec![PaneRecipe::default(), pane(true), pane(false)],
                 ..WorkspaceRecipe::default()
             },
             &copy,
         )
         .expect("the second pane moved");
-    assert!(edit.context_panes[0].layers.is_empty());
-    assert_eq!(edit.context_panes[1].layers.get("bubbles"), Some(&false));
+    assert!(edit.context_panes()[0].layers.is_empty());
+    assert_eq!(edit.context_panes()[1].layers.get("bubbles"), Some(&false));
 }
 
 /// A tab opened onto a workspace restores onto it when adopted; one left to
@@ -606,17 +610,22 @@ fn a_new_tab_joins_its_chosen_workspace_and_none_leaves_it_alone() {
 /// bars are no edit until the trader moves one.
 #[test]
 fn a_recipe_without_bars_reads_the_tab_s_own_bars_as_no_edit() {
-    use crate::workspace_recipe::ContextPaneRecipe;
+    use crate::workspace_recipe::PaneRecipe;
     let on = |flow: &str, time: &str| WorkspaceRecipe {
-        flow_bars: Some(flow.to_owned()),
-        context_panes: vec![ContextPaneRecipe {
-            bars: Some(time.to_owned()),
-            ..ContextPaneRecipe::default()
-        }],
+        panes: vec![
+            PaneRecipe {
+                bars: Some(flow.to_owned()),
+                ..PaneRecipe::default()
+            },
+            PaneRecipe {
+                bars: Some(time.to_owned()),
+                ..PaneRecipe::default()
+            },
+        ],
         ..WorkspaceRecipe::default()
     };
     let old = WorkspaceRecipe {
-        context_panes: vec![ContextPaneRecipe::default()],
+        panes: vec![PaneRecipe::default(); 2],
         ..WorkspaceRecipe::default()
     };
     let mut sync = TabRecipeSync::default();
@@ -625,9 +634,10 @@ fn a_recipe_without_bars_reads_the_tab_s_own_bars_as_no_edit() {
     let moved = sync
         .observe(1, on("tick:2000", "time:60000"), &old)
         .expect("a flow bar change is an edit");
-    assert_eq!(moved.flow_bars.as_deref(), Some("tick:2000"));
+    assert_eq!(moved.panes[0].bars.as_deref(), Some("tick:2000"));
     assert_eq!(
-        moved.context_panes[0].bars, None,
+        moved.context_panes()[0].bars,
+        None,
         "the untouched pane keeps none"
     );
 }
