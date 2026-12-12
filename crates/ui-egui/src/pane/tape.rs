@@ -2,7 +2,6 @@
 //! bars and its view, the gain and opening scale its view keeps, and its view
 //! as the config door the fold and view calls write through.
 use super::ChartPane;
-use crate::orderflow_view::OrderflowView;
 use crate::worker_progress::OsThreads;
 use quantick_control::error::ControlError;
 use quantick_control_handlers::bubble_scale::{BubbleScalePane, BubbleScalePort};
@@ -13,7 +12,6 @@ use quantick_control_handlers::wire::{
 };
 use quantick_orderflow::{ConfigDoor, HeatmapConfig};
 use quantick_ui_model::orderflow_pane::OrderflowPane;
-use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 /// The pane's order-flow view, or the refusal.
 fn tape(pane: &mut ChartPane) -> Result<&mut OrderflowPane<OsThreads>, ControlError> {
     pane.orderflow.as_deref_mut().ok_or_else(no_view)
@@ -28,10 +26,9 @@ impl BubbleScalePort for ChartPane {
         scale: f32,
     ) -> Result<(bool, f32), ControlError> {
         let (view, target) = (tape(self)?, target.into());
-        Ok((
-            view.set_bubble_display_scale(target, scale),
-            view.bubble_display_scale(target),
-        ))
+        let set =
+            |config: &mut HeatmapConfig| _ = config.bubbles.display_scale.try_set(target, scale);
+        Ok((view.edit_config(set), view.bubble_display_scale(target)))
     }
 }
 impl FlowConfigPane for ChartPane {
@@ -45,7 +42,7 @@ impl OpeningScalePort for ChartPane {
         let flow = self
             .orderflow
             .as_ref()
-            .is_some_and(OrderflowView::flow_execution_active);
+            .is_some_and(|view| view.flow_execution_active());
         Ok(tick_chart && flow)
     }
     fn set_opening_scale(

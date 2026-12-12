@@ -1,10 +1,12 @@
-//! The pane menus' and header's write side over a fake pane: each choice lands
+//! The pane menus' and header's write side over a fake pane and the real
+//! order-flow pane: each choice lands
 //! on the owner it names, a choice naming a gone drawing writes nothing, and
 //! what only the app can carry out comes back in the outcome.
 
 use std::path::PathBuf;
 
 use super::*;
+use quantick_backpressure::worker::test_threads::TestThreads;
 use quantick_chart::pane_header::{BubbleSample, LayerToggle};
 use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_chart_interaction::pane::LockMarkPick;
@@ -14,7 +16,7 @@ use quantick_drawings::{
 };
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::{ChartLayer, LayerState};
-use quantick_orderflow::HeatmapConfig;
+use quantick_orderflow::{BubbleScaleTarget, LaneView, LaneWindow, TickBubbleStyle};
 use quantick_session::series::PaneSeries;
 use quantick_sources::config::ProviderKind;
 use quantick_stores::pane_style::PanePresentation;
@@ -22,58 +24,11 @@ use quantick_strategy::ArmedState;
 use quantick_workspace::layout_document::LayoutId;
 use quantick_workspace::market_settings::MarketSettings;
 
-/// The order-flow door, recording what reached it.
-#[derive(Default)]
-struct Flow {
-    config: HeatmapConfig,
-    execution_active: bool,
-    ignore_opening: bool,
-    window: LaneWindow,
-    window_setting: LaneWindow,
-    view: Option<LaneView>,
-    scales: Vec<(BubbleScaleTarget, f32)>,
-    panel: OrderFlowPanel,
-}
+/// The order-flow owner: the real headless pane, lent as the app lends it.
+type Flow = crate::orderflow_pane::OrderflowPane<TestThreads>;
 
-impl FlowLayers for Flow {
-    fn config(&self) -> &HeatmapConfig {
-        &self.config
-    }
-    fn edit_config(&mut self, edit: &mut dyn FnMut(&mut HeatmapConfig)) -> bool {
-        edit(&mut self.config);
-        true
-    }
-}
-
-impl PaneMenuFlow for Flow {
-    fn flow_execution_active(&self) -> bool {
-        self.execution_active
-    }
-    fn ignore_flow_opening(&self) -> bool {
-        self.ignore_opening
-    }
-    fn set_ignore_flow_opening(&mut self, ignore: bool) -> bool {
-        std::mem::replace(&mut self.ignore_opening, ignore) != ignore
-    }
-    fn live_lane_window(&self) -> LaneWindow {
-        self.window
-    }
-    fn lane_window_setting(&self) -> LaneWindow {
-        self.window_setting
-    }
-    fn set_live_lane_window(&mut self, window: LaneWindow) {
-        self.window = window;
-    }
-    fn set_lane_view(&mut self, view: LaneView) -> bool {
-        self.view.replace(view) != Some(view)
-    }
-    fn set_bubble_display_scale(&mut self, target: BubbleScaleTarget, value: f32) -> bool {
-        self.scales.push((target, value));
-        true
-    }
-    fn settings_panel_mut(&mut self) -> &mut OrderFlowPanel {
-        &mut self.panel
-    }
+fn flow() -> Option<Flow> {
+    Some(crate::orderflow_pane::tests::pane())
 }
 
 /// The pane's fields, owned here so the tests lend them the way the pane does.
@@ -114,7 +69,7 @@ impl Pane {
     /// A tick pane with a tape, and the strategy fixture's rectangle on it.
     fn with_rectangle() -> (Self, DrawingId, AnchoredRectangle) {
         let (drawings, instance) = crate::pane_strategies::tests::armed_rectangle();
-        let mut pane = Self::on("tick:50", Some(Flow::default()));
+        let mut pane = Self::on("tick:50", flow());
         pane.drawings = drawings;
         let id = pane.drawings.items()[0].id;
         (pane, id, AnchoredRectangle(Some(instance)))
@@ -384,7 +339,7 @@ fn strategy_disarm_rearm_remove_drive_the_instance_on_the_drawing() {
 
 #[test]
 fn layer_intent_is_the_layer_switch() {
-    let mut pane = Pane::on("tick:50", Some(Flow::default()));
+    let mut pane = Pane::on("tick:50", flow());
     let mut window = Window::new();
     let (layer, style) = (ChartLayer::PointerPrice, ChartStyle::default());
     let before = pane.layer_read().visible(layer, &style);
@@ -470,7 +425,7 @@ fn autosave_intent_writes_only_with_a_drawings_key() {
 
 #[test]
 fn lane_window_and_flow_opening_land_on_the_flow_door() {
-    let mut pane = Pane::on("tick:50", Some(Flow::default()));
+    let mut pane = Pane::on("tick:50", flow());
     let mut window = Window::new();
     let lane = LaneWindow::Fixed { ms: 60_000 };
     let landed = apply(
@@ -483,8 +438,13 @@ fn lane_window_and_flow_opening_land_on_the_flow_door() {
     );
     assert!(!landed.missed);
     let flow = pane.flow.as_ref().expect("still a flow pane");
-    assert_eq!(flow.window, lane);
-    assert!(flow.ignore_opening);
+    assert_eq!(flow.live_lane_window(), lane);
+    assert_eq!(
+        flow.lane_window_setting(),
+        lane,
+        "a menu pick is the setting"
+    );
+    assert!(flow.ignore_flow_opening());
 
     // A pane without a tape has no door: the choices land nowhere, and say so.
     let mut bare = Pane::on("time:5m", None);
@@ -643,7 +603,7 @@ fn drawing_edits_take_the_object_edit_and_its_refusals() {
 
 #[test]
 fn ask_type_intents_write_nothing_and_queue_the_ask() {
-    let mut pane = Pane::on("tick:50", Some(Flow::default()));
+    let mut pane = Pane::on("tick:50", flow());
     let mut window = Window::new();
     let layer = ChartLayer::PointerPrice;
     let outcome = apply(
@@ -671,7 +631,7 @@ fn ask_type_intents_write_nothing_and_queue_the_ask() {
 
 #[test]
 fn header_lights_view_sample_and_window_land_on_the_flow_door() {
-    let mut pane = Pane::on("tick:50", Some(Flow::default()));
+    let mut pane = Pane::on("tick:50", flow());
     let mut actions = LayerActions::default();
     let lane = LaneWindow::Fixed { ms: 30_000 };
     for intent in [
@@ -684,10 +644,11 @@ fn header_lights_view_sample_and_window_land_on_the_flow_door() {
         apply_header(pane.write(), &mut actions, intent);
     }
     let flow = pane.flow.as_ref().expect("still a flow pane");
-    assert!(flow.panel.lights_on());
-    assert_eq!(flow.view, Some(LaneView::TapeOnly));
-    assert_eq!(flow.scales, [(BubbleScaleTarget::Tape, 1.5)]);
-    assert_eq!(flow.window, lane);
+    assert!(flow.settings_panel.lights_on());
+    assert_eq!(flow.cached_config().live_lane.view(), LaneView::TapeOnly);
+    // The gain has no port method: the header writes the config itself.
+    assert_eq!(flow.bubble_display_scale(BubbleScaleTarget::Tape), 1.5);
+    assert_eq!(flow.live_lane_window(), lane);
     assert_eq!(
         pane.model.take_asks(),
         [PaneAsk::ToggleFlowSettings],
@@ -697,7 +658,7 @@ fn header_lights_view_sample_and_window_land_on_the_flow_door() {
 
 #[test]
 fn header_layer_toggle_is_the_layer_switch() {
-    let mut pane = Pane::on("tick:50", Some(Flow::default()));
+    let mut pane = Pane::on("tick:50", flow());
     let mut actions = LayerActions::default();
     let (toggle, style) = (LayerToggle::Footprint, ChartStyle::default());
     let before = pane.layer_read().switched_on(toggle.layer(), &style);
@@ -717,11 +678,14 @@ fn menu_read_offers_flow_opening_only_on_a_tick_chart_with_active_flow_execution
     let market = MarketSettingsStore::new(MarketSettings::default(), PathBuf::new(), false);
     let style = ChartStyle::default();
     let flow = |active| {
-        Some(Flow {
-            execution_active: active,
-            ignore_opening: true,
-            ..Flow::default()
-        })
+        let mut flow = flow().expect("a pane");
+        flow.edit_config_for_test(|config| {
+            config.volume_dots.tick_bubbles = Some(TickBubbleStyle::fixed(1.0));
+            config.show_aggressions = active;
+        });
+        assert_eq!(flow.flow_execution_active(), active, "the fixture's FLOW");
+        flow.set_ignore_flow_opening(true);
+        Some(flow)
     };
     let rows = [
         ("tick, active", Pane::on("tick:50", flow(true)), Some(true)),
@@ -752,14 +716,10 @@ fn menu_read_autosave_defaults_on_without_a_key() {
 fn menu_read_tape_fact_only_when_opened_on_the_tape() {
     let market = MarketSettingsStore::new(MarketSettings::default(), PathBuf::new(), false);
     let style = ChartStyle::default();
-    let pane = Pane::on(
-        "tick:50",
-        Some(Flow {
-            window: LaneWindow::Fixed { ms: 10_000 },
-            window_setting: LaneWindow::Fixed { ms: 60_000 },
-            ..Flow::default()
-        }),
-    );
+    let mut flow = flow().expect("a pane");
+    flow.set_live_lane_window(LaneWindow::Fixed { ms: 60_000 });
+    flow.navigate_live_lane_window(LaneWindow::Fixed { ms: 10_000 });
+    let pane = Pane::on("tick:50", Some(flow));
     assert!(pane.read(false, &market, &style).tape.is_none());
     let tape = pane
         .read(true, &market, &style)

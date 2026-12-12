@@ -16,7 +16,6 @@ use quantick_orderflow::tape_view::TapeEnd;
 use quantick_orderflow::{HeatmapProjection, LiveEdge};
 
 use super::{OrderflowPane, VisibleBarTimeline};
-use crate::pane_menu_apply::PaneMenuFlow as _;
 
 impl<T: WorkerThreads> OrderflowPane<T> {
     /// Request projection of the visible bar slice and return the newest
