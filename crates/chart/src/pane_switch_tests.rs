@@ -112,3 +112,21 @@ fn flip_on_drag_offers_its_row_with_why_to_turn_it_off() {
             .is_some_and(|hint| hint.contains("resting liquidity"))
     );
 }
+
+#[test]
+fn a_read_drops_a_switch_held_at_its_default() {
+    let mut read = pair();
+    read.panes[CONTEXT]
+        .switches
+        .insert(FLIP_ON_DRAG.id.to_owned(), true);
+    read.panes[CONTEXT]
+        .switches
+        .insert(UPSIDE_DOWN.id.to_owned(), true);
+    read.drop_default_switches(|id, index, on| holds_default(id, index, on, REGISTRY));
+    assert_eq!(
+        read.changes_from(&pair()),
+        ["upside down"],
+        "only the real change"
+    );
+    assert!(!read.panes[CONTEXT].switches.contains_key(FLIP_ON_DRAG.id));
+}
