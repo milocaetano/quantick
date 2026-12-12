@@ -176,7 +176,7 @@ async fn handshake_rejects_wrong_secret_and_wrong_protocol() {
         .await
         .expect_err(&format!("case '{label}' must fail handshake"));
         assert!(
-            err.contains(expected_err),
+            err.to_string().contains(expected_err),
             "case '{label}': expected error containing '{expected_err}', got '{err}'"
         );
         let _ = peer_task.await;
@@ -547,7 +547,7 @@ async fn oversized_frame_without_newline_is_rejected_without_unbounded_allocatio
         .await
         .expect_err("oversized newline-less frame must be rejected");
     assert!(
-        err.contains("byte limit"),
+        err.to_string().contains("byte limit"),
         "expected byte limit error, got: {err}"
     );
     let _ = peer_task.await;

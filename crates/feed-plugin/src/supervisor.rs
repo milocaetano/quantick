@@ -28,6 +28,8 @@ use tokio::process::{Child, Command};
 use tokio::time::timeout;
 use tracing::{debug, warn};
 
+use crate::PluginError;
+
 /// Maximum accepted NDJSON line length (4 MiB) to protect against runaway
 /// frames from a misbehaving plugin process.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -59,9 +61,9 @@ pub struct PluginHello {
 /// # Errors
 ///
 /// Returns an error if the OS CSPRNG fails.
-pub fn generate_secret_hex() -> Result<String, String> {
+pub fn generate_secret_hex() -> Result<String, PluginError> {
     let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|e| format!("failed to generate plugin secret: {e}"))?;
+    getrandom::fill(&mut bytes).map_err(|e| PluginError::SecretGeneration(e.to_string()))?;
     let mut hex = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         let _ = write!(&mut hex, "{byte:02x}");
@@ -76,9 +78,11 @@ struct SecretFileGuard {
 }
 
 impl SecretFileGuard {
-    fn create(dir: &Path, plugin_id: &str, secret_hex: &str) -> Result<Self, String> {
-        fs::create_dir_all(dir)
-            .map_err(|e| format!("could not create secret directory '{}': {e}", dir.display()))?;
+    fn create(dir: &Path, plugin_id: &str, secret_hex: &str) -> Result<Self, PluginError> {
+        fs::create_dir_all(dir).map_err(|source| PluginError::SecretDir {
+            path: dir.to_path_buf(),
+            source,
+        })?;
         let seq = SECRET_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
         let filename = format!(".quantick-{plugin_id}-{}-{seq}.secret", std::process::id());
         let path = dir.join(filename);
@@ -93,12 +97,18 @@ impl SecretFileGuard {
 
         let mut file = options
             .open(&path)
-            .map_err(|e| format!("could not create secret file '{}': {e}", path.display()))?;
+            .map_err(|source| PluginError::SecretCreate {
+                path: path.clone(),
+                source,
+            })?;
         file.write_all(secret_hex.as_bytes())
             .and_then(|()| file.sync_all())
-            .map_err(|e| {
+            .map_err(|source| {
                 let _ = fs::remove_file(&path);
-                format!("could not write secret file '{}': {e}", path.display())
+                PluginError::SecretWrite {
+                    path: path.clone(),
+                    source,
+                }
             })?;
 
         Ok(Self { path })
@@ -130,7 +140,7 @@ impl SessionReader {
     ///
     /// Returns an error on I/O failure, oversized line, invalid UTF-8, or
     /// invalid JSON.
-    pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, String> {
+    pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, PluginError> {
         loop {
             self.line_buf.clear();
             let limit = (MAX_LINE_BYTES + 1) as u64;
@@ -138,20 +148,20 @@ impl SessionReader {
                 .take(limit)
                 .read_until(b'\n', &mut self.line_buf)
                 .await
-                .map_err(|e| format!("plugin socket read failed: {e}"))?;
+                .map_err(PluginError::SocketRead)?;
             if n == 0 {
                 return Ok(None);
             }
             if self.line_buf.len() > MAX_LINE_BYTES {
-                return Err(format!("plugin frame exceeded {MAX_LINE_BYTES} byte limit"));
+                return Err(PluginError::FrameTooLarge {
+                    limit: MAX_LINE_BYTES,
+                });
             }
-            let text = std::str::from_utf8(&self.line_buf)
-                .map_err(|e| format!("plugin frame is not valid UTF-8: {e}"))?;
+            let text = std::str::from_utf8(&self.line_buf).map_err(PluginError::FrameNotUtf8)?;
             if text.trim().is_empty() {
                 continue;
             }
-            let msg = crate::parse_plugin_line(text)
-                .map_err(|e| format!("invalid plugin NDJSON message: {e}"))?;
+            let msg = crate::parse_plugin_line(text).map_err(PluginError::InvalidMessage)?;
             return Ok(Some(msg));
         }
     }
@@ -169,18 +179,17 @@ impl SessionWriter {
     /// # Errors
     ///
     /// Returns an error on serialization or socket write failure.
-    pub async fn send(&mut self, msg: &HostToPluginMsg) -> Result<(), String> {
-        let mut line = crate::encode_host_line(msg)
-            .map_err(|e| format!("failed to encode host message: {e}"))?;
+    pub async fn send(&mut self, msg: &HostToPluginMsg) -> Result<(), PluginError> {
+        let mut line = crate::encode_host_line(msg).map_err(PluginError::Encode)?;
         line.push('\n');
         self.writer
             .write_all(line.as_bytes())
             .await
-            .map_err(|e| format!("plugin socket write failed: {e}"))?;
+            .map_err(PluginError::SocketWrite)?;
         self.writer
             .flush()
             .await
-            .map_err(|e| format!("plugin socket flush failed: {e}"))?;
+            .map_err(PluginError::SocketFlush)?;
         Ok(())
     }
 }
@@ -212,7 +221,7 @@ impl SessionTransport {
     /// # Errors
     ///
     /// Propagates [`SessionReader::recv`] errors.
-    pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, String> {
+    pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, PluginError> {
         self.reader.recv().await
     }
 
@@ -221,7 +230,7 @@ impl SessionTransport {
     /// # Errors
     ///
     /// Propagates [`SessionWriter::send`] errors.
-    pub async fn send(&mut self, msg: &HostToPluginMsg) -> Result<(), String> {
+    pub async fn send(&mut self, msg: &HostToPluginMsg) -> Result<(), PluginError> {
         self.writer.send(msg).await
     }
 
@@ -246,21 +255,19 @@ pub async fn connect_accepted_stream(
     expected_plugin_id: &str,
     expected_secret: &str,
     handshake_timeout: Duration,
-) -> Result<(PluginHello, SessionTransport), String> {
+) -> Result<(PluginHello, SessionTransport), PluginError> {
     let mut transport = SessionTransport::from_stream(stream);
     let first = timeout(handshake_timeout, transport.recv())
         .await
-        .map_err(|_| {
-            format!(
-                "timed out waiting for hello from plugin '{expected_plugin_id}' after {}s",
-                handshake_timeout.as_secs()
-            )
+        .map_err(|_| PluginError::HelloTimeout {
+            plugin_id: expected_plugin_id.to_string(),
+            secs: handshake_timeout.as_secs(),
         })??;
 
     let Some(msg) = first else {
-        return Err(format!(
-            "plugin '{expected_plugin_id}' closed connection before sending hello"
-        ));
+        return Err(PluginError::ClosedBeforeHello {
+            plugin_id: expected_plugin_id.to_string(),
+        });
     };
 
     match msg {
@@ -273,20 +280,23 @@ pub async fn connect_accepted_stream(
             capabilities,
         } => {
             if protocol != PLUGIN_PROTOCOL_VERSION_V1 {
-                return Err(format!(
-                    "plugin '{expected_plugin_id}' reported unsupported protocol {protocol} (expected {PLUGIN_PROTOCOL_VERSION_V1})"
-                ));
+                return Err(PluginError::UnsupportedProtocol {
+                    plugin_id: expected_plugin_id.to_string(),
+                    got: protocol,
+                    expected: PLUGIN_PROTOCOL_VERSION_V1,
+                });
             }
             if plugin_id != expected_plugin_id {
-                return Err(format!(
-                    "plugin id mismatch: expected '{expected_plugin_id}', got '{plugin_id}'"
-                ));
+                return Err(PluginError::PluginIdMismatch {
+                    expected: expected_plugin_id.to_string(),
+                    got: plugin_id,
+                });
             }
             let secret_ok: bool = secret.as_bytes().ct_eq(expected_secret.as_bytes()).into();
             if !secret_ok {
-                return Err(format!(
-                    "plugin '{expected_plugin_id}' failed secret verification"
-                ));
+                return Err(PluginError::SecretMismatch {
+                    plugin_id: expected_plugin_id.to_string(),
+                });
             }
             Ok((
                 PluginHello {
@@ -298,9 +308,10 @@ pub async fn connect_accepted_stream(
                 transport,
             ))
         }
-        other => Err(format!(
-            "expected hello frame from plugin '{expected_plugin_id}', got {other:?}"
-        )),
+        other => Err(PluginError::UnexpectedFirstFrame {
+            plugin_id: expected_plugin_id.to_string(),
+            frame: format!("{other:?}"),
+        }),
     }
 }
 
@@ -323,24 +334,22 @@ impl SupervisedProcess {
     pub async fn spawn_and_connect(
         manifest: &PluginManifest,
         install_dir: &Path,
-    ) -> Result<(PluginHello, SessionTransport, Self), String> {
-        manifest.validate()?;
+    ) -> Result<(PluginHello, SessionTransport, Self), PluginError> {
+        manifest.validate().map_err(PluginError::Manifest)?;
         let secret = generate_secret_hex()?;
         let secret_file = SecretFileGuard::create(install_dir, &manifest.id, &secret)?;
 
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| {
-            format!(
-                "could not bind loopback listener for plugin '{}': {e}",
-                manifest.id
-            )
-        })?;
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .map_err(|source| PluginError::Bind {
+                plugin_id: manifest.id.clone(),
+                source,
+            })?;
         let port = listener
             .local_addr()
-            .map_err(|e| {
-                format!(
-                    "could not read bound port for plugin '{}': {e}",
-                    manifest.id
-                )
+            .map_err(|source| PluginError::LocalAddr {
+                plugin_id: manifest.id.clone(),
+                source,
             })?
             .port();
 
@@ -365,12 +374,10 @@ impl SupervisedProcess {
             .stderr(Stdio::null())
             .kill_on_drop(true);
 
-        let mut child = cmd.spawn().map_err(|e| {
-            format!(
-                "could not launch plugin '{}' ({}): {e}",
-                manifest.id,
-                program.display()
-            )
+        let mut child = cmd.spawn().map_err(|source| PluginError::Launch {
+            plugin_id: manifest.id.clone(),
+            program: program.clone(),
+            source,
         })?;
 
         debug!(
@@ -386,23 +393,26 @@ impl SupervisedProcess {
                     Ok(Ok((stream, _addr))) => stream,
                     Ok(Err(e)) => {
                         let _ = child.start_kill();
-                        return Err(format!("accept failed for plugin '{}': {e}", manifest.id));
+                        return Err(PluginError::Accept {
+                            plugin_id: manifest.id.clone(),
+                            source: e,
+                        });
                     }
                     Err(_) => {
                         let _ = child.start_kill();
-                        return Err(format!(
-                            "timed out waiting for plugin '{}' to connect on 127.0.0.1:{port}",
-                            manifest.id
-                        ));
+                        return Err(PluginError::ConnectTimeout {
+                            plugin_id: manifest.id.clone(),
+                            port,
+                        });
                     }
                 }
             }
             exited = child.wait() => {
                 let status = exited.map_or_else(|e| format!("wait error: {e}"), |s| s.to_string());
-                return Err(format!(
-                    "plugin '{}' exited before connecting ({status})",
-                    manifest.id
-                ));
+                return Err(PluginError::ExitedBeforeConnect {
+                    plugin_id: manifest.id.clone(),
+                    status,
+                });
             }
         };
 

@@ -10,9 +10,11 @@
 // Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod error;
 pub mod hub;
 pub mod supervisor;
 
+pub use error::PluginError;
 pub use hub::{PluginNotice, PluginSessionHub, PluginSubscription, SubscriberCommand};
 pub use quantick_sources::plugin::{
     HostToPluginMsg, PLUGIN_MANIFEST_SCHEMA_V1, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
