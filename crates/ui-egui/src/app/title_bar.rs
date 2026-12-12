@@ -94,18 +94,17 @@ pub(super) fn chips_of(
         .iter()
         .map(|index| {
             let (tab, id) = (&tabs[*index], tabs.id_at(*index));
-            let ink = |c| quantick_stores::workspaces::symbol_ink(c, theme);
             let (icon, quote) = tab_face(tab, config);
             crate::tabstrip::TabChip {
                 id,
                 label: tab.core.chip_label().to_owned(),
                 workspace: book.tab_workspace(id).to_owned(),
                 venue_code: config.feed_code(&tab.core.feed_id).into_owned(),
-                symbol_ink: book.tab_colour(id).map(ink),
                 tag_fill: tab.paper.account.route_tone().rgb(),
                 icon,
                 quote,
-                corner: book.tab_colour(id).map(|colour| colour.rgb(theme.dark)),
+                look: (book.tab_colour(id))
+                    .map(|c| quantick_stores::workspaces::WorkspaceLook::of(c, theme)),
                 feed: quantick_workspace::arrangement::strip::TabFeed::of_link(
                     tab.link.replay.is_some(),
                     tab.link.feed_connection == quantick_feed::FeedConnectionState::Connected,

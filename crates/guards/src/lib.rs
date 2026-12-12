@@ -15,7 +15,8 @@
 //! crate than its signed ceiling ([`window_reach`]), no file in the UI crate
 //! may paint through egui more directly than its signed count
 //! ([`direct_paint`]), no production file may gain a panic site or a string
-//! error past its signed count ([`panic_hygiene`]), a crate with one
+//! error past its signed count ([`panic_hygiene`]), no file may gain an inline
+//! test module past its signed count ([`test_modules`]), a crate with one
 //! consumer must be signed for ([`single_consumer`]),
 //! a test's temporary directory is minted by its
 //! crate's scratch module rather than spelled by hand ([`scratch`]), the
@@ -86,6 +87,7 @@ pub mod size;
 #[cfg(test)]
 mod strategy_describe_tests;
 pub mod struct_width;
+pub mod test_modules;
 pub mod ui_free;
 pub mod window_reach;
 #[cfg(test)]
@@ -310,6 +312,16 @@ pub const GUARDS: &[Guard] = &[
             tighten: panic_hygiene::tighten,
             policy: &panic_hygiene::POLICY,
             measured: panic_hygiene::measured,
+        }),
+    },
+    Guard {
+        name: "test-modules",
+        check: test_modules::check,
+        check_file: test_modules::check_file,
+        ratchet: Some(Ratchet {
+            tighten: test_modules::tighten,
+            policy: &test_modules::POLICY,
+            measured: test_modules::measured,
         }),
     },
     Guard {
