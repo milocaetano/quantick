@@ -58,6 +58,15 @@ pub fn capture(
     }
 }
 
+/// Whether `on` is switch `id`'s default for the pane at `index`; a recipe
+/// read drops those entries so its sparse map holds non-defaults only.
+#[must_use]
+pub fn holds_default(id: &str, index: usize, on: bool, switches: &[PaneSwitch]) -> bool {
+    switches
+        .iter()
+        .any(|switch| switch.id == id && (switch.default)(index) == on)
+}
+
 /// Put the recipe's switches for the pane at `index` on `view`.
 pub fn apply(
     recipe: &WorkspaceRecipe,
