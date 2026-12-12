@@ -1,5 +1,5 @@
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "test-support")),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 //! The order-flow engine: liquidity history, grouping, timeline and the
