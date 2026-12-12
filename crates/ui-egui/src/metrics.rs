@@ -17,7 +17,23 @@ pub use quantick_feed::timing::HIGH_LAG_MS;
 // input probe that paces a stress run; re-exported so callers keep its name.
 pub use quantick_chart_interaction::frame_stats::FrameStats;
 
-// Lives with the feed host, the level of the graph that owns runtimes and so
-// the level where real time enters quantick; re-exported so every caller here
-// keeps one name for it. Nothing below that crate reads a clock at all.
+// Real time enters quantick at the feed host, the level that owns runtimes;
+// re-exported so every caller here keeps one name, which a test may pin.
+#[cfg(not(test))]
 pub use quantick_feed::clock::wall_clock_ms;
+#[cfg(test)]
+thread_local! {
+    /// The wall clock this thread's last frame stood at, when its context was
+    /// pinned (`app::tests::settled_frame`); `None` reads the real one.
+    static PINNED_WALL_MS: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+#[cfg(test)]
+/// Under test, the wall clock a pinned frame set on this thread, else the real one.
+pub fn wall_clock_ms() -> i64 {
+    (PINNED_WALL_MS.with(std::cell::Cell::get)).unwrap_or_else(quantick_feed::clock::wall_clock_ms)
+}
+#[cfg(test)]
+/// Set, or with `None` release, the wall clock [`wall_clock_ms`] reads on this thread.
+pub(crate) fn pin_wall_clock(ms: Option<i64>) {
+    PINNED_WALL_MS.with(|pinned| pinned.set(ms));
+}
