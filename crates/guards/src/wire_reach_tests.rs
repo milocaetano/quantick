@@ -5,7 +5,10 @@
 //! may it reach a handler module, through `crate::` or a `super::` chain
 //! that climbs out of `wire`: `control-schema` could not see the handlers.
 //! The family manifest's macro is the one root path it may name: a token
-//! table that declares the wire modules, never a handler type.
+//! table that declares the wire modules, never a handler type. The one
+//! handler item it may name is a family's `BEHAVIOURS`, through a manifest
+//! metavariable: UI rows of an operability type, which the behaviour matrix
+//! joins from families that dock them beside their handlers.
 //! The sole paper exception is the named scalar P&L mode, owned by its catalog.
 
 /// `control-schema`'s sibling dependencies when it folded, by package suffix.
@@ -84,7 +87,10 @@ fn leaves_wire(line: &str, depth: usize) -> bool {
             .next_back()
             .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
         let path = &code[at + "crate::".len()..];
-        !preceded && !path.starts_with("wire::") && !path.starts_with("control_families!")
+        !preceded
+            && !path.starts_with("wire::")
+            && !path.starts_with("control_families!")
+            && !docked_rows(path)
     });
     let climb = code
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':'))
@@ -98,6 +104,22 @@ fn leaves_wire(line: &str, depth: usize) -> bool {
     host || climb > depth
 }
 
+/// Whether a path below `crate::` is a family's docked UI rows,
+/// `$family::BEHAVIOURS`, as only a manifest consumer can spell it.
+fn docked_rows(path: &str) -> bool {
+    path.strip_prefix('$')
+        .and_then(|path| path.split_once("::"))
+        .is_some_and(|(family, item)| {
+            !family.is_empty()
+                && family
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && item.strip_prefix("BEHAVIOURS").is_some_and(|rest| {
+                    !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == ':')
+                })
+        })
+}
+
 #[test]
 fn a_path_out_of_wire_is_caught() {
     assert!(leaves_wire("use crate::annotate::pane_side;", 1));
@@ -108,6 +130,11 @@ fn a_path_out_of_wire_is_caught() {
     assert!(!leaves_wire("pub(crate) use super::layout;", 1));
     assert!(!leaves_wire("crate::control_families!(schema_modules);", 0));
     assert!(leaves_wire("use crate::control_families_port::Port;", 0));
+    assert!(!leaves_wire("crate::$family::BEHAVIOURS", 1));
+    assert!(leaves_wire("crate::$family::BEHAVIOURS_PORT", 1));
+    assert!(leaves_wire("crate::$family::BEHAVIOURS::Port", 1));
+    assert!(leaves_wire("crate::$family::Handler", 1));
+    assert!(leaves_wire("crate::drawing_object::BEHAVIOURS", 1));
 }
 
 #[test]

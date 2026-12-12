@@ -23,7 +23,7 @@
 
 macro_rules! handler_modules {
     ($args:tt $($family:ident {
-        wire: $wire:tt, handlers: [$($visibility:vis $handler:ident),*], actions: $actions:tt
+        wire: $wire:tt, handlers: [$($visibility:vis $handler:ident),*], actions: $actions:tt $(, ui: BEHAVIOURS)?
     })*) => {
         $($($visibility mod $handler;)*)*
     };

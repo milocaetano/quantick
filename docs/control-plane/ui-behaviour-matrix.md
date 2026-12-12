@@ -223,15 +223,9 @@ The three exclusion classes are closed:
 | `drawing.quick_range_parallel_channel` | Measure a range with a right-drag and turn its leg into a parallel channel's base | a secondary-button drag on the price band or an indicator pane with the Pointer tool, then the range's Parallel channel action, then a click above or below the leg that sets the channel's width | `annotate.parallel_channel.create` | — |
 | `drawing.quick_range_long_position` | Measure a range with a right-drag and turn it into a long position plan | a secondary-button drag on the price band with the Pointer tool, then the range's Long position action; the drag's start is the entry and its end the stop (below) or the target (above) | `annotate.long_position.create` | — |
 | `drawing.quick_range_short_position` | Measure a range with a right-drag and turn it into a short position plan | a secondary-button drag on the price band with the Pointer tool, then the range's Short position action; the drag's start is the entry and its end the stop (above) or the target (below) | `annotate.short_position.create` | — |
-| `drawing.rename` | Rename a drawing | the canvas right-click menu, drawing section | `annotate.drawing.set` | — |
 | `drawing.select_and_move` | Select a drawing and drag it, or one of its handles | primary click and drag on the canvas | — | `pending_capability` — an object can be placed and removed by capability and not moved, so an operator corrects a level by deleting and replacing it. Tracked in issue 401 |
 | `drawing.magnet.toggle` | Snap one drawing to the candle's open, high, low or close, whatever the rail says | the object context bar's magnet button, beside Lock | `annotate.drawing_magnet.set` | — |
 | `drawing.scope.toggle` | Show one drawing on every timeframe of its layout, or keep it to its chart; and on every layout of its market | the object context bar's sharing button, beside Hide, and the inspector's Show on all timeframes and All windows checkboxes | `annotate.drawing_scope.set` | — |
-| `drawing.hide` | Hide or show one drawing without deleting it | the object context bar, Alt+H, the canvas right-click menu (drawing section and objects submenu), the object manager | `annotate.drawing.set` | — |
-| `drawing.lock` | Lock or unlock one drawing so a drag cannot move it | the object context bar's Lock button, Alt+L, the canvas right-click menu (drawing section and objects submenu), the object manager | `annotate.drawing.set` | — |
-| `drawing.bring_to_front` | Bring one drawing in front of the others | the canvas right-click menu's Front entry, the object manager | `annotate.drawing.set` | — |
-| `drawing.show_all` | Show every drawing on a chart again after hiding them all | the object manager's Show all; the tool rail's Show all drawings | `annotate.drawings.set_all` | — |
-| `drawing.unlock_all` | Unlock every drawing a chart owns | the object manager's Unlock all; the tool rail's Unlock all drawings | `annotate.drawings.set_all` | — |
 | `drawing.clear_all` | Delete every drawing on a chart, behind a count-bearing confirmation | the canvas right-click menu's clear objects entry; the object manager's Delete all | — | `pending_capability` — the annotate tier never discards work done by hand: `annotate.remove` refuses an object the trader drew, so an operator removes its own marks one by one. Tracked in issue 401 |
 | `alerts.list` | List local alerts and manage their definitions, monitoring and history | window menu, Alerts… | `alerts.open`, `alerts.list`, `alerts.read`, `alerts.create`, `alerts.edit`, `alerts.delete`, `alerts.pause`, `alerts.resume`, `alerts.rearm`, `alerts.history` | — |
 | `desk.export` | Write the whole cockpit to a file | window menu, Desk, Export desk to file… | `desk.export` | — |
@@ -265,6 +259,12 @@ The three exclusion classes are closed:
 | `control.access.open` | Open the local agent access panel | Settings, Agent access, Manage clients… | — | `authority` — the panel is where the trader grants and revokes an operator's access. A capability that opened it would let a connection widen its own authority, which `docs/control-plane/observer-threat-model.md` exists to prevent |
 | `view.perf_readings.toggle` | Show fps, frame time and trade count on the status bar | Settings window | `settings.set` | — |
 | `view.timezone.set` | Change the timezone the time axis is labelled in | Settings window, Timezone | `settings.set` | — |
+| `drawing.rename` | Rename a drawing | the canvas right-click menu, drawing section | `annotate.drawing.set` | — |
+| `drawing.hide` | Hide or show one drawing without deleting it | the object context bar, Alt+H, the canvas right-click menu (drawing section and objects submenu), the object manager | `annotate.drawing.set` | — |
+| `drawing.lock` | Lock or unlock one drawing so a drag cannot move it | the object context bar's Lock button, Alt+L, the canvas right-click menu (drawing section and objects submenu), the object manager | `annotate.drawing.set` | — |
+| `drawing.bring_to_front` | Bring one drawing in front of the others | the canvas right-click menu's Front entry, the object manager | `annotate.drawing.set` | — |
+| `drawing.show_all` | Show every drawing on a chart again after hiding them all | the object manager's Show all; the tool rail's Show all drawings | `annotate.drawings.set_all` | — |
+| `drawing.unlock_all` | Unlock every drawing a chart owns | the object manager's Unlock all; the tool rail's Unlock all drawings | `annotate.drawings.set_all` | — |
 
 ## Appendix: sources the guard walks
 
@@ -396,15 +396,9 @@ declares nothing here is a guard failure.
 | `drawing.quick_range_parallel_channel` | the quick-range action bar arms the registered parallel channel tool with the leg as its first two anchors; the third is the trader's click |
 | `drawing.quick_range_long_position` | the quick-range action bar places the registered long position tool on the leg's two anchors; the other leg follows the default risk/reward (risk 1 : reward N, 1:1 out of the box) |
 | `drawing.quick_range_short_position` | the quick-range action bar places the registered short position tool on the leg's two anchors; the other leg follows the default risk/reward (risk 1 : reward N, 1:1 out of the box) |
-| `drawing.rename` | the rename box inside the canvas right-click menu |
 | `drawing.select_and_move` | a primary click and drag on the canvas |
 | `drawing.magnet.toggle` | the context bar's magnet button is a widget, not a registry entry |
 | `drawing.scope.toggle` | the context bar's sharing button and the inspector checkboxes are widgets, not registry entries |
-| `drawing.hide` | Alt+H is read per frame by `app/drawing_controller/input.rs`; the Hide and Show buttons on the menu and manager rows are widgets, not hotkey registry entries |
-| `drawing.lock` | Alt+L (`KeyAct::ToggleLock`) is read per frame by `app/drawing_controller/input.rs`; the Lock buttons on the bar, menu and manager rows are widgets, not hotkey registry entries |
-| `drawing.bring_to_front` | the Front entry and the manager's row button are widgets, not registry entries |
-| `drawing.show_all` | a manager button and a rail button that lift the same hide-all |
-| `drawing.unlock_all` | a manager button and a rail button that clear the same locks |
 | `drawing.clear_all` | a menu entry and a manager button that ask the same question |
 | `workspace.save_as` | the dialog's name field, palette and Save are marks the dialog paints: listed in the scene as toolbar.name_dialog.colour.<key> |
 | `workspace.colour.set` | the header swatch's popover is marks the workspace menu paints: each swatch, Apply and Swap is listed in the scene as toolbar.workspace_menu.colour.<key> |
@@ -414,6 +408,12 @@ declares nothing here is a guard failure.
 | `workspace.manage.undo` | the Undo row is marks the dialog paints: toolbar.manage_workspaces.<workspace>.undo |
 | `workspace.colour.palette` | the popover is drawn from this model; its swatches are scene entries toolbar.workspace_menu.colour.<key> |
 | `workspace.colour.popover` | a press on the header swatch, a swatch, Custom…, Apply, Swap or Cancel; arrows, Enter and Esc in the popover |
+| `drawing.rename` | the rename box inside the canvas right-click menu |
+| `drawing.hide` | Alt+H is read per frame by `app/drawing_controller/input.rs`; the Hide and Show buttons on the menu and manager rows are widgets, not hotkey registry entries |
+| `drawing.lock` | Alt+L (`KeyAct::ToggleLock`) is read per frame by `app/drawing_controller/input.rs`; the Lock buttons on the bar, menu and manager rows are widgets, not hotkey registry entries |
+| `drawing.bring_to_front` | the Front entry and the manager's row button are widgets, not registry entries |
+| `drawing.show_all` | a manager button and a rail button that lift the same hide-all |
+| `drawing.unlock_all` | a manager button and a rail button that clear the same locks |
 
 ## Appendix: registry entries that are not behaviours
 

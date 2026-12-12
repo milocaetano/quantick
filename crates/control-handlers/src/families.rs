@@ -6,7 +6,7 @@
 #[macro_export]
 macro_rules! register_family_actions {
     ([$registry:expr] $($family:ident {
-        wire: $wire:tt, handlers: $handlers:tt, actions: [$($action:ident),*]
+        wire: $wire:tt, handlers: $handlers:tt, actions: [$($action:ident),*] $(, ui: BEHAVIOURS)?
     })*) => {{
         let registry = $registry;
         $($($crate::$family::$action(registry)?;)*)*
