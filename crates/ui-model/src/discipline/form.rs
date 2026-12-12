@@ -7,40 +7,17 @@
 //! the trader saves.
 
 use crate::error::ModelError;
-use std::str::FromStr;
-
-use quantick_paper::trading_lock::{LockHandle, LockMode, LockRule, LockRules, LossBasis, Preset};
-use rust_decimal::Decimal;
-
-/// A number the trader types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Field {
-    Contracts,
-    DayLimit,
-    StopPoints,
-    AfterLosses,
-    PauseMinutes,
-    ContractMargin,
-    FinalContract,
-    Overshoot,
-}
-
-const FIELDS: [Field; 8] = [
-    Field::Contracts,
-    Field::DayLimit,
-    Field::StopPoints,
-    Field::AfterLosses,
-    Field::PauseMinutes,
-    Field::ContractMargin,
-    Field::FinalContract,
-    Field::Overshoot,
-];
+use quantick_paper::trading_lock::{
+    LockHandle, LockMode, LockRule, LockRules, LossBasis, Preset, RULE_FIELDS,
+};
+use std::collections::BTreeMap;
 
 /// A piece of a rule's sentence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     Words(&'static str),
-    Number(Field),
+    /// The number keyed so in the lock's [`RULE_FIELDS`].
+    Number(&'static str),
     /// The loss basis picker.
     Basis,
 }
@@ -58,7 +35,8 @@ pub struct RuleRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RulesForm {
     draft: LockRules,
-    texts: [String; 8],
+    /// Each of [`RULE_FIELDS`]' numbers as typed, by key.
+    texts: BTreeMap<&'static str, String>,
     /// Why the last save was refused, until the next edit.
     pub error: Option<String>,
 }
@@ -80,7 +58,10 @@ impl RulesForm {
     #[must_use]
     pub fn new(wanted: &LockRules) -> Self {
         Self {
-            texts: FIELDS.map(|field| text(wanted, field)),
+            texts: RULE_FIELDS
+                .iter()
+                .map(|field| (field.key, field.text(wanted)))
+                .collect(),
             draft: wanted.clone(),
             error: None,
         }
@@ -106,16 +87,16 @@ impl RulesForm {
         [
             RuleRow {
                 rule: LockRule::DailyLoss,
-                enabled: rules.daily_loss.enabled,
+                enabled: rules.is_on(LockRule::DailyLoss),
                 parts: &[
                     Words("Lock the day at a loss of"),
-                    Number(Field::DayLimit),
+                    Number("daily_loss.limit_points"),
                     Words("pts, counted as"),
                     Basis,
                     Words("- size each entry at"),
-                    Number(Field::ContractMargin),
+                    Number("daily_loss.contract_margin_points"),
                     Words("pts a contract, a last one while"),
-                    Number(Field::FinalContract),
+                    Number("daily_loss.final_contract_points"),
                     Words("pts are left"),
                 ],
                 hint: "Points times contracts, open positions included. An entry over the size \
@@ -124,12 +105,12 @@ impl RulesForm {
             },
             RuleRow {
                 rule: LockRule::AutoFlatten,
-                enabled: rules.auto_flatten.enabled,
+                enabled: rules.is_on(LockRule::AutoFlatten),
                 parts: &[
                     Words(
                         "Flatten everything once the day, open positions included, passes the limit by",
                     ),
-                    Number(Field::Overshoot),
+                    Number("auto_flatten.overshoot_points"),
                     Words("pts"),
                 ],
                 hint: "Needs the day loss limit on. Fires once per session date on SIM, DEMO \
@@ -137,10 +118,10 @@ impl RulesForm {
             },
             RuleRow {
                 rule: LockRule::MaxSize,
-                enabled: rules.max_size.enabled,
+                enabled: rules.is_on(LockRule::MaxSize),
                 parts: &[
                     Words("Hold at most"),
-                    Number(Field::Contracts),
+                    Number("max_size.contracts"),
                     Words("contracts"),
                 ],
                 hint: "Open, working and in-flight orders count. A larger order is trimmed \
@@ -148,22 +129,22 @@ impl RulesForm {
             },
             RuleRow {
                 rule: LockRule::Stop,
-                enabled: rules.stop.enabled,
+                enabled: rules.is_on(LockRule::Stop),
                 parts: &[
                     Words("Every entry carries a stop, at most"),
-                    Number(Field::StopPoints),
+                    Number("stop.max_points_per_contract"),
                     Words("pts per contract away"),
                 ],
                 hint: "An entry without a stop is refused.",
             },
             RuleRow {
                 rule: LockRule::Pause,
-                enabled: rules.pause.enabled,
+                enabled: rules.is_on(LockRule::Pause),
                 parts: &[
                     Words("After"),
-                    Number(Field::AfterLosses),
+                    Number("pause.after_losses"),
                     Words("losing positions in a row, pause entries for"),
-                    Number(Field::PauseMinutes),
+                    Number("pause.minutes"),
                     Words("min"),
                 ],
                 hint: "Reversals wait too. Closing, reducing and cancelling never wait.",
@@ -173,21 +154,15 @@ impl RulesForm {
 
     /// Switch `rule` on or off.
     pub fn set_enabled(&mut self, rule: LockRule, on: bool) {
-        let rules = &mut self.draft;
-        *match rule {
-            LockRule::MaxSize => &mut rules.max_size.enabled,
-            // The stop budget is the day limit's own: it has no switch.
-            LockRule::DailyLoss | LockRule::StopBudget => &mut rules.daily_loss.enabled,
-            LockRule::Pause => &mut rules.pause.enabled,
-            LockRule::Stop => &mut rules.stop.enabled,
-            LockRule::AutoFlatten => &mut rules.auto_flatten.enabled,
-        } = on;
+        *self.draft.switch_mut(rule) = on;
         self.error = None;
     }
 
-    /// The text of `field`, for the window to edit in place.
-    pub fn text_mut(&mut self, field: Field) -> &mut String {
-        &mut self.texts[index(field)]
+    /// The text of the number keyed `key` in [`RULE_FIELDS`], for the
+    /// window to edit in place. A key the table lacks edits a text no save
+    /// reads.
+    pub fn text_mut(&mut self, key: &'static str) -> &mut String {
+        self.texts.entry(key).or_default()
     }
 
     #[must_use]
@@ -215,17 +190,12 @@ impl RulesForm {
     /// The first number that does not read, named.
     pub fn rules(&self) -> Result<LockRules, ModelError> {
         let mut rules = self.draft.clone();
-        rules.max_size.contracts = decimal(self, Field::Contracts, "max size")?;
-        rules.daily_loss.limit_points = decimal(self, Field::DayLimit, "day loss limit")?;
-        rules.stop.max_points_per_contract = decimal(self, Field::StopPoints, "stop distance")?;
-        rules.pause.after_losses = count(self, Field::AfterLosses, "losses before a pause")?;
-        rules.pause.minutes = count(self, Field::PauseMinutes, "pause minutes")?;
-        rules.daily_loss.contract_margin_points =
-            decimal(self, Field::ContractMargin, "contract margin")?;
-        rules.daily_loss.final_contract_points =
-            decimal(self, Field::FinalContract, "last contract margin")?;
-        rules.auto_flatten.overshoot_points =
-            decimal(self, Field::Overshoot, "auto-flatten overshoot")?;
+        for field in &RULE_FIELDS {
+            let typed = self.texts.get(field.key).map_or("", String::as_str);
+            field
+                .read(&mut rules, typed)
+                .map_err(|error| ModelError::invalid(error.to_string()))?;
+        }
         Ok(rules)
     }
 
@@ -239,51 +209,4 @@ impl RulesForm {
         self.error = saved.err().map(|error| error.to_string());
         self.error.is_none()
     }
-}
-
-const fn index(field: Field) -> usize {
-    match field {
-        Field::Contracts => 0,
-        Field::DayLimit => 1,
-        Field::StopPoints => 2,
-        Field::AfterLosses => 3,
-        Field::PauseMinutes => 4,
-        Field::ContractMargin => 5,
-        Field::FinalContract => 6,
-        Field::Overshoot => 7,
-    }
-}
-
-fn text(rules: &LockRules, field: Field) -> String {
-    match field {
-        Field::Contracts => rules.max_size.contracts.normalize().to_string(),
-        Field::DayLimit => rules.daily_loss.limit_points.normalize().to_string(),
-        Field::StopPoints => rules.stop.max_points_per_contract.normalize().to_string(),
-        Field::AfterLosses => rules.pause.after_losses.to_string(),
-        Field::PauseMinutes => rules.pause.minutes.to_string(),
-        Field::ContractMargin => rules
-            .daily_loss
-            .contract_margin_points
-            .normalize()
-            .to_string(),
-        Field::FinalContract => rules
-            .daily_loss
-            .final_contract_points
-            .normalize()
-            .to_string(),
-        Field::Overshoot => rules.auto_flatten.overshoot_points.normalize().to_string(),
-    }
-}
-
-fn decimal(form: &RulesForm, field: Field, what: &str) -> Result<Decimal, ModelError> {
-    let typed = form.texts[index(field)].trim();
-    Decimal::from_str(typed)
-        .map_err(|_| ModelError::invalid(format!("the {what} is not a number: '{typed}'")))
-}
-
-fn count(form: &RulesForm, field: Field, what: &str) -> Result<u32, ModelError> {
-    let typed = form.texts[index(field)].trim();
-    typed
-        .parse()
-        .map_err(|_| ModelError::invalid(format!("the {what} must be a whole number: '{typed}'")))
 }
