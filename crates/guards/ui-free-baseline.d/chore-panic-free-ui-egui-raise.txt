@@ -1,5 +1,5 @@
 # Same growth as the app-lines raise: error plumbing and reasoned `#[allow]`
 # attributes in items that never name egui. Moving them below ui-egui would
 # split each fix from its call site; follow-up work can move the owners.
-crates/ui-egui +231
-!budget +231
+crates/ui-egui +232
+!budget +232

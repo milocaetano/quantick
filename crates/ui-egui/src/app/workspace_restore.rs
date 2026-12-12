@@ -48,10 +48,7 @@ impl ArrangementAdapter<'_> {
             let effect = step.effect();
             match effect {
                 RestoreEffect::AdoptSettings => {
-                    let Some(startup) = startup else {
-                        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "WORKSPACE_RESTORE_ABORTED", reason = "settings effect without startup settings", action = "stop_restore", "the workspace restore hit a state it cannot continue from");
-                        return;
-                    };
+                    let startup = held(startup, "settings effect without startup settings");
                     self.adopt_workspace_settings(startup)
                 }
                 RestoreEffect::RestoreChrome => {
@@ -64,17 +61,14 @@ impl ArrangementAdapter<'_> {
                     let flow = ui_state::flow_spec(saved);
                     if let Some(id) = adopt {
                         if let Some(spec) = flow {
-                            let Some(tab) = self.tabs.by_id_mut(id.0) else {
-                                tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "WORKSPACE_RESTORE_ABORTED", reason = "adopted runtime is missing", action = "stop_restore", "the workspace restore hit a state it cannot continue from");
-                                return;
-                            };
+                            let tab = held(self.tabs.by_id_mut(id.0), "adopted runtime is missing");
                             tab.flow_pane.set_spec(spec);
                         }
                     } else {
-                        let Some(opening) = self.tabs.plan_restore(&step) else {
-                            tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "WORKSPACE_RESTORE_ABORTED", reason = "open effect has no insertion plan", action = "stop_restore", "the workspace restore hit a state it cannot continue from");
-                            return;
-                        };
+                        let opening = held(
+                            self.tabs.plan_restore(&step),
+                            "open effect has no insertion plan",
+                        );
                         self.open_with_plan(
                             saved.feed.clone(),
                             saved.symbol.clone(),
@@ -87,10 +81,7 @@ impl ArrangementAdapter<'_> {
                     let saved = &documents[index];
                     let intervals =
                         saved_context_intervals(&saved.context_bars, saved.time_bars.as_deref());
-                    let Some(tab) = self.tabs.by_id_mut(target.0) else {
-                        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "WORKSPACE_RESTORE_ABORTED", reason = "arranged runtime is missing", action = "stop_restore", "the workspace restore hit a state it cannot continue from");
-                        return;
-                    };
+                    let tab = held(self.tabs.by_id_mut(target.0), "arranged runtime is missing");
                     tab.restore_canvas(
                         CanvasLayout::from(saved.layout),
                         saved.split_fraction,
@@ -115,18 +106,18 @@ impl ArrangementAdapter<'_> {
                     self.workspace.files.arrive_saved(target.0, saved);
                 }
                 RestoreEffect::CloseStale { .. } => {
-                    if let Some(plan) = self.tabs.plan_restore(&step)
-                        && let Err(error) = self.close_planned(plan)
-                    {
-                        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "WORKSPACE_RESTORE_ABORTED", ?error, action = "stop_restore", "a stale tab could not be closed while restoring");
-                        return;
+                    if let Some(plan) = self.tabs.plan_restore(&step) {
+                        held(
+                            self.close_planned(plan).ok(),
+                            "exclusive restore keeps close current",
+                        );
                     }
                 }
                 RestoreEffect::SelectSaved { .. } => {
-                    let Some(plan) = self.tabs.plan_restore(&step) else {
-                        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "WORKSPACE_RESTORE_ABORTED", reason = "selection effect has no plan", action = "stop_restore", "the workspace restore hit a state it cannot continue from");
-                        return;
-                    };
+                    let plan = held(
+                        self.tabs.plan_restore(&step),
+                        "selection effect has no plan",
+                    );
                     self.tabs.commit_selection(plan);
                 }
                 RestoreEffect::RefreshLabel => {
@@ -177,4 +168,14 @@ impl ArrangementAdapter<'_> {
             }
         }
     }
+}
+
+/// A value the restore protocol guarantees at this step. A restore that
+/// loses it would leave a half-built workspace, so it stays loud.
+#[allow(
+    clippy::expect_used,
+    reason = "the restore core yields each effect only with the runtime, plan or settings it names; a restore that loses one cannot be finished or undone"
+)]
+fn held<T>(found: Option<T>, what: &'static str) -> T {
+    found.expect(what)
 }

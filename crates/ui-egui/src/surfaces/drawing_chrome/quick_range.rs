@@ -179,6 +179,10 @@ impl QuickRange<'_> {
         self.emit(Intent::Convert(action)).place_quick_range
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "a conversion completion is a host operation, so its readback is always produced"
+    )]
     pub fn finish_conversion(
         &mut self,
         conversion: PendingConversion,
@@ -189,10 +193,7 @@ impl QuickRange<'_> {
             outcome,
         })
         .take_quick_range_readback()
-        .unwrap_or_else(|| {
-            tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "QUICK_RANGE_READBACK_MISSING", action = "empty_readback", "a conversion completion produced no readback");
-            ConversionReadback::default()
-        })
+        .expect("conversion completion is a host operation")
     }
 }
 
