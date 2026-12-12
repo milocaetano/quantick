@@ -8,7 +8,7 @@
 
 use eframe::egui;
 use quantick_control_handlers::window_act::{WindowAct, WindowHost};
-use quantick_control_handlers::wire::{settings_sections::SettingsSection, window_menu::HelpPage};
+use quantick_control_handlers::wire::settings_sections::SettingsSection;
 use quantick_control_handlers::{
     alerts::AlertsHost, desk::DeskAct, layout::LayoutOwner,
     orderflow_settings::OrderflowSettingsHost, trade::PaperHost,
@@ -40,7 +40,6 @@ pub(in crate::app) enum MenuCommand {
     OpenSettings(SettingsSection),
     /// `F10`: open or close the `⋮` window menu.
     ToggleWindowMenu,
-    OpenHelp(HelpPage),
 }
 
 /// A menu command sent through the port the named calls' handlers take.
@@ -192,7 +191,8 @@ pub(super) fn read_shortcuts(
         commands.push(MenuCommand::OpenSettings(SettingsSection::Display));
     }
     if pressed(&REPLAY_SHORTCUT) {
-        commands.push(MenuCommand::window(WindowAct::OpenReplayBrowser));
+        let replay = quantick_control_handlers::wire::windows::REPLAY_BROWSER;
+        commands.push(MenuCommand::window(WindowAct::Open(replay)));
     }
     if pressed(&DOCK_SHORTCUT) {
         commands.push(MenuCommand::window(WindowAct::ToggleDock));

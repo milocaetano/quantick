@@ -3,9 +3,12 @@
 //! The brief is `docs/ux/window-menu-and-workspace-tabs.md`. The app paints this
 //! table and carries out what a row asks; nothing here knows a pixel. Every row
 //! names the behaviour it reaches, so a row without a named command cannot be
-//! written and a menu cannot quietly become mouse-only.
+//! written and a menu cannot quietly become mouse-only. The rows that open a
+//! window are [`crate::wire::windows::WINDOWS`]'s, listed where an
+//! [`Item::Windows`] stands.
 
 use crate::held::Invariant as _;
+use crate::windows::MenuSection;
 use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
 
 /// One command row of the window menu.
@@ -19,7 +22,6 @@ pub enum RowId {
     ManageWorkspaces,
     SaveDesk,
     TogglePanels,
-    MarketReplay,
     Alerts,
     CloseReplay,
     CommandPalette,
@@ -30,7 +32,6 @@ pub enum RowId {
     DockPaperTrading,
     DockTrades,
     DockStrategies,
-    Discipline,
     ToolbarLeft,
     ToolbarTop,
     ToolbarBottom,
@@ -40,10 +41,6 @@ pub enum RowId {
     RevealDesk,
     ResetStartupDesk,
     ReopenLastTabs,
-    KeyboardShortcuts,
-    ReplayFileFormat,
-    AboutWorkspaces,
-    AboutQuantick,
 }
 
 /// A submenu of the window menu. They all open to the left.
@@ -97,6 +94,8 @@ pub enum Item {
     Row(RowId),
     Submenu(SubmenuId),
     Live(LiveRows),
+    /// The windows table's rows listed in this section.
+    Windows(MenuSection),
     Caption(&'static str),
     Separator,
 }
@@ -129,7 +128,6 @@ const DOCK_BEHAVIOUR: &str = "dock.tab.open";
 /// L2 and Bubbles are sections of the order-flow panel, no longer dock tabs.
 const ORDERFLOW_PANEL_BEHAVIOUR: &str = "orderflow.settings.open";
 const TOOLBAR_BEHAVIOUR: &str = "toolrail.dock.set";
-const HELP_BEHAVIOUR: &str = "window.help.open";
 const NO_EDITS_HOVER: &str = "This tab holds no edits";
 /// Why Default's Rename and Delete are greyed, in the menu and the dialog.
 pub const DEFAULT_PROTECTED_HOVER: &str = "Default is a locked built-in template; use Save as";
@@ -190,7 +188,6 @@ pub const ROWS: &[Row] = &[
         ..row(RowId::TogglePanels, "Show panels", "dock.toggle")
     },
     row(RowId::Alerts, "Alerts\u{2026}", "alerts.list"),
-    row(RowId::MarketReplay, "Market Replay…", "replay.browser.open"),
     row(RowId::CloseReplay, "Close Replay", "replay.close"),
     Row {
         disabled_hover: Some("Not built yet: it arrives with the market palette"),
@@ -207,16 +204,6 @@ pub const ROWS: &[Row] = &[
     row(RowId::DockPaperTrading, "Paper trading", DOCK_BEHAVIOUR),
     row(RowId::DockTrades, "Trades", DOCK_BEHAVIOUR),
     row(RowId::DockStrategies, "Strategies", DOCK_BEHAVIOUR),
-    Row {
-        hover: Some(
-            "The trading lock's rules, from the next session; open even while every rule is off",
-        ),
-        ..row(
-            RowId::Discipline,
-            "Discipline rules\u{2026}",
-            "trade.lock.rules.edit",
-        )
-    },
     row(RowId::ToolbarLeft, "Left", TOOLBAR_BEHAVIOUR),
     row(RowId::ToolbarTop, "Top", TOOLBAR_BEHAVIOUR),
     row(RowId::ToolbarBottom, "Bottom", TOOLBAR_BEHAVIOUR),
@@ -266,18 +253,6 @@ pub const ROWS: &[Row] = &[
             "desk.reopen_on_launch.set",
         )
     },
-    row(
-        RowId::KeyboardShortcuts,
-        "Keyboard shortcuts…",
-        HELP_BEHAVIOUR,
-    ),
-    row(
-        RowId::ReplayFileFormat,
-        "Replay file format…",
-        "replay.format_help.open",
-    ),
-    row(RowId::AboutWorkspaces, "About workspaces…", HELP_BEHAVIOUR),
-    row(RowId::AboutQuantick, "About quantick", HELP_BEHAVIOUR),
 ];
 
 /// The menu the `⋮` button opens.
@@ -286,7 +261,7 @@ pub const ROOT: &[Item] = &[
     Item::Row(RowId::SaveDesk),
     Item::Row(RowId::TogglePanels),
     Item::Row(RowId::Alerts),
-    Item::Row(RowId::MarketReplay),
+    Item::Windows(MenuSection::Root),
     Item::Row(RowId::CloseReplay),
     Item::Separator,
     Item::Submenu(SubmenuId::Workspace),
@@ -318,7 +293,7 @@ pub const fn submenu(id: SubmenuId) -> (&'static str, &'static [Item]) {
                 Item::Submenu(SubmenuId::MoveChart),
                 Item::Live(LiveRows::Legend),
                 Item::Separator,
-                Item::Row(RowId::AboutWorkspaces),
+                Item::Windows(MenuSection::Workspace),
             ],
         ),
         SubmenuId::Panels => (
@@ -331,7 +306,7 @@ pub const fn submenu(id: SubmenuId) -> (&'static str, &'static [Item]) {
                 Item::Row(RowId::DockPaperTrading),
                 Item::Row(RowId::DockTrades),
                 Item::Row(RowId::DockStrategies),
-                Item::Row(RowId::Discipline),
+                Item::Windows(MenuSection::Panels),
                 Item::Separator,
                 Item::Caption("Drawing toolbar"),
                 Item::Row(RowId::ToolbarLeft),
@@ -352,15 +327,7 @@ pub const fn submenu(id: SubmenuId) -> (&'static str, &'static [Item]) {
                 Item::Row(RowId::ReopenLastTabs),
             ],
         ),
-        SubmenuId::Help => (
-            "Help",
-            &[
-                Item::Row(RowId::KeyboardShortcuts),
-                Item::Row(RowId::ReplayFileFormat),
-                Item::Row(RowId::AboutWorkspaces),
-                Item::Row(RowId::AboutQuantick),
-            ],
-        ),
+        SubmenuId::Help => ("Help", &[Item::Windows(MenuSection::Help)]),
         SubmenuId::Layouts => ("Layouts", &[Item::Live(LiveRows::LayoutBook)]),
         SubmenuId::Layout => ("Layout", &[Item::Live(LiveRows::LayoutPresets)]),
         SubmenuId::MoveChart => ("Move chart", &[Item::Live(LiveRows::ChartMoves)]),
@@ -377,26 +344,6 @@ pub fn row_of(id: RowId) -> &'static Row {
     ROWS.iter()
         .find(|row| row.id == id)
         .invariant("every row id has a row")
-}
-
-/// A page of the help window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HelpPage {
-    KeyboardShortcuts,
-    AboutWorkspaces,
-    AboutQuantick,
-}
-
-impl HelpPage {
-    /// The window's title.
-    #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::KeyboardShortcuts => "Keyboard shortcuts",
-            Self::AboutWorkspaces => "About workspaces",
-            Self::AboutQuantick => "About quantick",
-        }
-    }
 }
 
 /// The legend row's label: while two charts are open it says which one, because
@@ -796,12 +743,25 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    fn walk(items: &[Item], depth: usize, rows: &mut Vec<RowId>, deepest: &mut usize) {
+    use crate::wire::windows::{self, WINDOWS};
+
+    /// The rows and windows under `items`, and how deep the submenus go.
+    fn walk(
+        items: &[Item],
+        depth: usize,
+        found: &mut (Vec<RowId>, Vec<&'static str>),
+        deepest: &mut usize,
+    ) {
         *deepest = (*deepest).max(depth);
         for item in items {
             match item {
-                Item::Row(id) => rows.push(*id),
-                Item::Submenu(id) => walk(submenu(*id).1, depth + 1, rows, deepest),
+                Item::Row(id) => found.0.push(*id),
+                Item::Windows(section) => {
+                    found
+                        .1
+                        .extend(windows::in_section(WINDOWS, *section).map(|w| w.id));
+                }
+                Item::Submenu(id) => walk(submenu(*id).1, depth + 1, found, deepest),
                 Item::Live(_) | Item::Caption(_) | Item::Separator => {}
             }
         }
@@ -852,16 +812,18 @@ mod tests {
 
     #[test]
     fn every_row_is_reachable_and_submenus_stop_at_two_levels() {
-        let (mut rows, mut deepest) = (Vec::new(), 0);
-        walk(ROOT, 0, &mut rows, &mut deepest);
-        let about = rows
-            .iter()
-            .filter(|id| **id == RowId::AboutWorkspaces)
+        let (mut found, mut deepest) = ((Vec::new(), Vec::new()), 0);
+        walk(ROOT, 0, &mut found, &mut deepest);
+        let (rows, opened) = found;
+        let about = (opened.iter())
+            .filter(|id| **id == windows::ABOUT_WORKSPACES)
             .count();
         assert_eq!(about, 2, "at the end of Workspace and again under Help");
         let reachable: BTreeSet<_> = rows.into_iter().collect();
         let declared: BTreeSet<_> = ROWS.iter().map(|row| row.id).collect();
         assert_eq!(reachable, declared);
+        let listed: BTreeSet<_> = opened.into_iter().collect();
+        assert_eq!(listed.len(), WINDOWS.len(), "every window has a row");
         assert_eq!(declared.len(), ROWS.len(), "one row per id");
         assert_eq!(deepest, 2);
     }
@@ -870,10 +832,13 @@ mod tests {
     fn the_root_groups_read_in_the_order_of_the_brief() {
         let labels: Vec<_> = ROOT
             .iter()
-            .map(|item| match item {
-                Item::Row(id) => row_of(*id).label_when_on.unwrap_or(row_of(*id).label),
-                Item::Submenu(id) => submenu(*id).0,
-                Item::Separator => "-",
+            .flat_map(|item| match item {
+                Item::Row(id) => vec![row_of(*id).label_when_on.unwrap_or(row_of(*id).label)],
+                Item::Submenu(id) => vec![submenu(*id).0],
+                Item::Windows(section) => (windows::in_section(WINDOWS, *section))
+                    .map(|window| window.label)
+                    .collect(),
+                Item::Separator => vec!["-"],
                 Item::Live(_) | Item::Caption(_) => unreachable!("the root has neither"),
             })
             .collect();
