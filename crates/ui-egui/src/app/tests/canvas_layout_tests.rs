@@ -247,6 +247,7 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
     use quantick_control_handlers::layout::LayoutTab as _;
     use quantick_workspace::canvas::{COLLAPSED_PANE_WIDTH_PX, PaneKind, tree_rails, tree_seams};
     let ctx = egui::Context::default();
+    pin_frame_clock(&ctx);
     let (mut app, _evt, _cmd, _book) = test_app();
     run_frame(&mut app, &ctx);
     let preset = (LAYOUT_PRESETS.iter())
