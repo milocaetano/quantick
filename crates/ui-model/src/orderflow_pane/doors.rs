@@ -1,5 +1,5 @@
-//! The pane's trait doors: the layer policy's config door, the pane menus'
-//! and header's [`PaneMenuFlow`], the series' [`PaneFlow`], the bubble calls'
+//! The pane's trait doors: the layer policy's config door, the series'
+//! [`PaneFlow`], the bubble calls'
 //! look and asset save, the order-flow scopes' engine read and the axis
 //! gestures' native tape. Each body reads or writes the pane directly.
 use quantick_appearance::orderflow::OrderflowAppearance as Theme;
@@ -16,16 +16,12 @@ use quantick_engine::Trade;
 use quantick_orderflow::engine::{BookLadder, CaptureStatus, OrderflowHealth};
 use quantick_orderflow::projection::GapPrimitive;
 use quantick_orderflow::tape_view::TapeEnd;
-use quantick_orderflow::{
-    BubbleScaleTarget, ConfigDoor, HeatmapConfig, LaneView, LaneWindow, TickTuning,
-};
+use quantick_orderflow::{ConfigDoor, HeatmapConfig, LaneWindow, TickTuning};
 use quantick_session::pane_core::PaneFlow;
 use quantick_stores::bubble_asset_store::SaveSwitch;
-use quantick_workspace::orderflow_panel::OrderFlowPanel;
 use rust_decimal::Decimal;
 
 use super::OrderflowPane;
-use crate::pane_menu_apply::PaneMenuFlow;
 
 impl<T: WorkerThreads> ConfigDoor for OrderflowPane<T> {
     fn config(&self) -> &HeatmapConfig {
@@ -33,43 +29,6 @@ impl<T: WorkerThreads> ConfigDoor for OrderflowPane<T> {
     }
     fn edit_config(&mut self, edit: &mut dyn FnMut(&mut HeatmapConfig)) -> bool {
         Self::edit_config(self, edit)
-    }
-}
-
-impl<T: WorkerThreads> PaneMenuFlow for OrderflowPane<T> {
-    fn flow_execution_active(&self) -> bool {
-        quantick_orderflow::projection::flow_tape::FlowSession::<
-            quantick_orderflow::projection::flow_tape::FlowThread<T>,
-        >::active(&self.config)
-    }
-    fn ignore_flow_opening(&self) -> bool {
-        self.flow_execution.ignore_opening()
-    }
-    fn set_ignore_flow_opening(&mut self, ignore: bool) -> bool {
-        let changed = self.flow_execution.set_ignore_opening(ignore);
-        if changed {
-            self.look.note_edit();
-        }
-        changed
-    }
-    fn live_lane_window(&self) -> LaneWindow {
-        self.config.live_lane.window
-    }
-    fn lane_window_setting(&self) -> LaneWindow {
-        self.look.lane_window_setting()
-    }
-    fn set_live_lane_window(&mut self, window: LaneWindow) {
-        self.navigate_live_lane_window(window);
-        self.look.note_lane_set(&self.config);
-    }
-    fn set_lane_view(&mut self, view: LaneView) -> bool {
-        self.edit_lane(|lane| lane.set_view(view))
-    }
-    fn set_bubble_display_scale(&mut self, target: BubbleScaleTarget, value: f32) -> bool {
-        Self::edit_config(self, |c| _ = c.bubbles.display_scale.try_set(target, value))
-    }
-    fn settings_panel_mut(&mut self) -> &mut OrderFlowPanel {
-        &mut self.settings_panel
     }
 }
 
