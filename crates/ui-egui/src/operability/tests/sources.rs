@@ -286,9 +286,10 @@ fn declaration(window: &str) -> &str {
 /// counted instead: a new one changes this number and fails the guard, which
 /// sends the author to this module to say which behaviour it belongs to. They
 /// are the legend and context-chart switches; the layout, preset and recent-file
-/// lists; the table's row and workspace-list labels; the one button Settings names from
-/// its own table; and the two `Chart N up` / `Chart N down` entries.
-pub(crate) const COMPUTED_MENU_LABELS: usize = 10;
+/// lists; the table's row and workspace-list labels; the windows table's rows,
+/// registered from `WINDOWS` below; the one button Settings names from its own
+/// table; and the two `Chart N up` / `Chart N down` entries.
+pub(crate) const COMPUTED_MENU_LABELS: usize = 11;
 
 /// The actual owners that render the menu bar and its workspace file actions.
 const MENU_SOURCES: &[&str] = &[
@@ -417,6 +418,9 @@ pub(crate) fn registered() -> Vec<Registered> {
     }
     for row in quantick_control_handlers::wire::window_menu::ROWS {
         entries.push(Registered::new(Source::MenuEntry, row.label));
+    }
+    for window in quantick_control_handlers::wire::windows::WINDOWS {
+        entries.push(Registered::new(Source::MenuEntry, window.label));
     }
     for id in quantick_control_handlers::wire::window_menu::SUBMENUS {
         let label = quantick_control_handlers::wire::window_menu::submenu(*id).0;

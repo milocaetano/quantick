@@ -44,7 +44,7 @@ type Run =
 
 #[test]
 fn each_call_runs_its_act_once_and_journals_its_capability() {
-    let rows: [(&str, WindowAct, Run, Value); 9] = [
+    let rows: [(&str, WindowAct, Run, Value); 10] = [
         (
             DOCK_TOGGLE_CAPABILITY_ID,
             WindowAct::ToggleDock,
@@ -59,13 +59,13 @@ fn each_call_runs_its_act_once_and_journals_its_capability() {
         ),
         (
             REPLAY_BROWSER_OPEN_CAPABILITY_ID,
-            WindowAct::OpenReplayBrowser,
+            WindowAct::Open("replay_browser"),
             run::<Plain<2>>,
             json!({}),
         ),
         (
             REPLAY_FORMAT_HELP_CAPABILITY_ID,
-            WindowAct::OpenReplayFormatHelp,
+            WindowAct::Open("replay_format_help"),
             run::<Plain<3>>,
             json!({}),
         ),
@@ -80,6 +80,12 @@ fn each_call_runs_its_act_once_and_journals_its_capability() {
             WindowAct::ToggleLegend,
             run::<Plain<5>>,
             json!({}),
+        ),
+        (
+            WINDOW_OPEN_CAPABILITY_ID,
+            WindowAct::Open("discipline"),
+            run::<WindowOpenInput>,
+            json!({ "id": "discipline" }),
         ),
         (
             DOCK_TAB_OPEN_CAPABILITY_ID,
@@ -141,6 +147,10 @@ fn a_stranger_is_refused_before_the_window_moves() {
             run::<IndicatorSettingsInput>(&mut host, &mut access, &actor, &json!({ "slot": -1 })),
         ),
         (
+            "a window the table does not hold",
+            run::<WindowOpenInput>(&mut host, &mut access, &actor, &json!({ "id": "nowhere" })),
+        ),
+        (
             "a field on a plain call",
             run::<Plain<0>>(&mut host, &mut access, &actor, &json!({ "extra": 1 })),
         ),
@@ -157,6 +167,7 @@ fn every_call_has_a_readback() {
     let mut docked: Vec<_> = PLAIN.iter().map(|row| row.1).collect();
     docked.extend([
         DOCK_TAB_OPEN_CAPABILITY_ID,
+        WINDOW_OPEN_CAPABILITY_ID,
         TOOLRAIL_DOCK_SET_CAPABILITY_ID,
         INDICATOR_SETTINGS_CAPABILITY_ID,
     ]);

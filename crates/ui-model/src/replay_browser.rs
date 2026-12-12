@@ -1,7 +1,10 @@
 //! Global replay browser presentation. The host supplies IO completions;
 //! replay and feed retain parsing, download and playback authority.
 use crate::error::ModelError;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+
+use quantick_control_handlers::wire::windows::{REPLAY_BROWSER, REPLAY_FORMAT_HELP};
 
 use quantick_replay::{Library, SessionEntry};
 
@@ -169,6 +172,16 @@ impl State {
             ..Effects::default()
         }
     }
+}
+
+/// The intents the windows asked open of the browser, taking their asks.
+pub fn asked<'a>(windows: &'a mut BTreeSet<&'static str>) -> impl Iterator<Item = Intent> + 'a {
+    let rows = [
+        (REPLAY_BROWSER, Intent::OpenBrowser),
+        (REPLAY_FORMAT_HELP, Intent::OpenFormatHelp),
+    ];
+    rows.into_iter()
+        .filter_map(move |(id, intent)| windows.remove(id).then_some(intent))
 }
 
 #[derive(Debug)]

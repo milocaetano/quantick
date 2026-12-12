@@ -248,6 +248,7 @@ capability that cannot change application state.
 | `widget.close` | 1 | `widget` | no | `cockpit`, `cockpit.layout` |
 | `widget.open` | 1 | `widget` | no | `cockpit`, `cockpit.layout` |
 | `widget.read` | 1 | `widget` | yes | `observe`, `observe.orderflow` |
+| `window.open` | 1 | `window` | no | `cockpit`, `cockpit.layout` |
 | `workspace.autosave.set` | 1 | `workspace` | no | `cockpit`, `cockpit.desk` |
 | `workspace.colour.palette` | 1 | `workspace` | yes | `observe`, `observe.workspace` |
 | `workspace.colour.popover` | 1 | `workspace` | no | `cockpit`, `cockpit.desk` |

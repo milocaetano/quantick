@@ -117,6 +117,7 @@ macro_rules! control_families {
             widgets { wire: none, handlers: [pub widgets], actions: [register] }
             window_menu { wire: [], handlers: [], actions: [] }
             window_surface { wire: [handler_catalog_readbacks: window_surface], handlers: [pub window_surface], actions: [register] }
+            windows { wire: [], handlers: [], actions: [] }
             workspace { wire: [], handlers: [pub workspace], actions: [] }
             workspace_book { wire: [handler_catalog_readbacks: workspace_book], handlers: [pub workspace_book], actions: [register] }
             workspace_colour { wire: [readbacks], handlers: [], actions: [] }

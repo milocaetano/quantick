@@ -1,5 +1,8 @@
 //! Cached window-menu projection and interaction policy.
-use quantick_control_handlers::wire::window_menu::{self as menu, Item, LiveRows, RowId, SubmenuId};
+use quantick_control_handlers::wire::window_menu::{
+    self as menu, Item, LiveRows, RowId, SubmenuId,
+};
+use quantick_control_handlers::wire::windows::{self, MenuSection, Window};
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_workspace::layout_document::LayoutId;
 use std::path::PathBuf;
@@ -14,6 +17,8 @@ pub enum Door {
 pub enum Action {
     DescribeStrategy,
     Row(RowId),
+    /// Open the window with this id of the windows table.
+    Window(&'static str),
     Workspace(WorkspaceCommand),
     SaveOnExit(bool),
     SwitchLayout(LayoutId),
@@ -22,13 +27,17 @@ pub enum Action {
     DeleteLayout(LayoutId),
     Preset(&'static str),
     ContextCharts,
-    MoveChart { from: usize, to: usize },
+    MoveChart {
+        from: usize,
+        to: usize,
+    },
     Legend,
     Recent(PathBuf),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
     Row(RowId),
+    Window(&'static str),
     Layout(usize),
     Preset(usize),
     Context,
@@ -248,6 +257,7 @@ fn project(s: &Snapshot, items: &[Item]) -> Vec<Node> {
                 }
             }
             Item::Live(rows) => nodes.extend(live(s, rows)),
+            Item::Windows(section) => nodes.extend(window_rows(windows::WINDOWS, section)),
             Item::Submenu(id) => {
                 if id == SubmenuId::MoveChart && s.context_panes < 2 {
                     continue;
@@ -335,6 +345,29 @@ fn row(s: &Snapshot, id: RowId) -> Option<Row> {
         row.disabled_hover = blocked.into();
     }
     Some(row)
+}
+/// One row per window `windows` lists in `section`, in table order.
+pub fn window_rows(windows: &'static [Window], section: MenuSection) -> Vec<Node> {
+    let row = |window: &'static Window| {
+        let mut row = Row::new(window.label, Action::Window(window.id));
+        row.hover = window.hover.unwrap_or_default().into();
+        row.shortcut = Some(Shortcut::Window(window.id));
+        Node::Row(row)
+    };
+    windows::in_section(windows, section).map(row).collect()
+}
+/// The windows the help window shows, one page at a time.
+pub const HELP_PAGES: [&str; 3] = [
+    windows::KEYBOARD_SHORTCUTS,
+    windows::ABOUT_WORKSPACES,
+    windows::ABOUT_QUANTICK,
+];
+/// The help page last asked open, taking every page's ask.
+pub fn asked_help(asked: &mut std::collections::BTreeSet<&'static str>) -> Option<&'static Window> {
+    let taken = HELP_PAGES.into_iter().filter(|page| asked.remove(page));
+    taken
+        .last()
+        .and_then(|page| windows::find(page, windows::WINDOWS))
 }
 fn live(s: &Snapshot, rows: LiveRows) -> Vec<Node> {
     let mut result = Vec::new();
