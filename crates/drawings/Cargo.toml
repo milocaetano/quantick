@@ -28,8 +28,6 @@ tracing.workspace = true
 [dev-dependencies]
 # The scene testkit: the fixed text measure and the prim dump.
 quantick-appearance = { path = "../appearance", features = ["test-support"] }
-# The scene goldens' prim describer.
-quantick-chart = { path = "../chart", features = ["test-support"] }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # `SavedDrawing::level`, the file-form fixture the round-trip tests build on.
