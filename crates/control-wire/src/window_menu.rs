@@ -4,7 +4,7 @@
 //! table and carries out what a row asks; nothing here knows a pixel. Every row
 //! names the behaviour it reaches, so a row without a named command cannot be
 //! written and a menu cannot quietly become mouse-only. The rows that open a
-//! window are [`crate::wire::windows::WINDOWS`]'s, listed where an
+//! window are [`crate::windows::WINDOWS`]'s, listed where an
 //! [`Item::Windows`] stands.
 
 use crate::held::Invariant as _;
@@ -743,7 +743,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    use crate::wire::windows::{self, WINDOWS};
+    use crate::windows::{self, WINDOWS};
 
     /// The rows and windows under `items`, and how deep the submenus go.
     fn walk(
