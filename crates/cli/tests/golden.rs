@@ -120,3 +120,29 @@ fn a_file_named_like_a_subcommand_is_passed_with_a_path() {
         "the bare word is the subcommand"
     );
 }
+
+/// A name guessed from the folder is not the file's symbol.
+#[test]
+fn a_file_without_a_symbol_header_reads_unknown() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("NOTASYMBOL");
+    std::fs::create_dir_all(&dir).expect("a scratch folder");
+    let text = std::fs::read_to_string(fixture("session.csv")).expect("the fixture");
+    let bare: String = text
+        .lines()
+        .filter(|l| !l.starts_with("# symbol="))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let file = dir.join("tape.csv");
+    std::fs::write(&file, bare).expect("write the tape");
+    let out = cli(&["replay", &file.display().to_string(), "tick:3"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.starts_with("# symbol=unknown "), "{text}");
+}
+
+#[test]
+fn help_lists_the_registry_capabilities_and_rule_kinds() {
+    let text = String::from_utf8_lossy(&cli(&["--help"]).stdout).into_owned();
+    for word in ["chart.summary", "tick", "dollar", "imbalance", "time:1000"] {
+        assert!(text.contains(word), "help names {word}: {text}");
+    }
+}

@@ -104,7 +104,7 @@ impl ChartPort for Host {
 
 impl ChartTab for Host {
     fn chart_market(&self) -> (&str, &str) {
-        ("replay", &self.played.symbol)
+        ("replay", self.played.symbol())
     }
     fn market_clock_ms(&self) -> Option<i64> {
         None
@@ -163,6 +163,7 @@ impl ChartPaneSource for Host {
             engine_price: provenance.price,
             engine_volume: provenance.volume,
             engine_side: provenance.aggressor_side,
+            // The venue candles' own aggressor split: a replay holds none.
             venue_aggressor_split: false,
         }
     }
@@ -174,6 +175,20 @@ impl ChartPaneSource for Host {
     }
 }
 
+fn registry() -> Result<ProjectionRegistry<Host>, CliError> {
+    let mut registry = ProjectionRegistry::new(Arc::new(NoClock));
+    register(&mut registry).map_err(|e| refuse(e.to_string()))?;
+    Ok(registry)
+}
+
+/// The capabilities this host answers, as the registry names them.
+pub fn capabilities() -> Result<Vec<String>, CliError> {
+    Ok(registry()?
+        .descriptors()
+        .map(|d| d.scope_id.to_string())
+        .collect())
+}
+
 /// The `control` subcommand: `<capability> <session.csv> <rule>` in, the
 /// capability's typed answer out as JSON.
 pub fn run(args: &[String]) -> Result<String, CliError> {
@@ -182,12 +197,8 @@ pub fn run(args: &[String]) -> Result<String, CliError> {
             "usage: quantick-cli control <capability> <session.csv> <rule>",
         ));
     };
-    let mut registry = ProjectionRegistry::<Host>::new(Arc::new(NoClock));
-    register(&mut registry).map_err(|e| refuse(e.to_string()))?;
-    let known: Vec<String> = registry
-        .descriptors()
-        .map(|d| d.scope_id.to_string())
-        .collect();
+    let mut registry = registry()?;
+    let known = capabilities()?;
     if !known.contains(capability) {
         return Err(refuse(format!(
             "unknown capability `{capability}`; available: {}",
@@ -199,9 +210,9 @@ pub fn run(args: &[String]) -> Result<String, CliError> {
     // origin whatever it names, so the feed claims no live venue of its own.
     let config = serde_json::json!({
         "default_feed": "replay",
-        "default_symbol": played.symbol,
+        "default_symbol": played.symbol(),
         "feeds": [{ "id": "replay", "name": "replay", "provider": "metatrader",
-                    "symbols": [played.symbol] }],
+                    "symbols": [played.symbol()] }],
     });
     let config = serde_json::from_value(config).map_err(|e| refuse(e.to_string()))?;
     let host = Host {

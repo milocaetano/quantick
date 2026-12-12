@@ -21,11 +21,17 @@ use quantick_session::series::PaneSeries;
 
 /// A session played to its end.
 pub struct Played {
-    pub symbol: String,
     pub header: FileHeader,
     pub prints: usize,
     pub series: PaneSeries,
     pub spec: SpecSelector,
+}
+
+impl Played {
+    /// The file's own `# symbol=`: a name guessed from the folder is not read as one.
+    pub fn symbol(&self) -> &str {
+        self.header.symbol.as_deref().unwrap_or("unknown")
+    }
 }
 
 /// Play the session file at `path`, cutting bars by `rule` (`tick:3`, `volume:50`, `time:1m`).
@@ -38,7 +44,6 @@ pub fn play(path: &str, rule: &str) -> Result<Played, CliError> {
         series.ingest_live(trade);
     }
     Ok(Played {
-        symbol: session.symbol,
         header: session.header,
         prints: session.trades.len(),
         series,
@@ -71,7 +76,7 @@ pub fn run(args: &[String]) -> Result<String, CliError> {
     let state = &played.series.state;
     let mut out = format!(
         "# symbol={} rule={} prints={} side_source={}\nslot,state,open_time,close_time,open,high,low,close,volume,delta,trades\n",
-        played.symbol,
+        played.symbol(),
         state.spec().to_config_string(),
         played.prints,
         played.header.side_source.as_deref().unwrap_or("unknown")
