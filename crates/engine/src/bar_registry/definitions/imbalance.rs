@@ -1,11 +1,12 @@
 use crate::{
-    ImbalanceBarBuilder, ImbalanceUnit,
+    ImbalanceBarBuilder,
     bar_registry::{
-        BarDefinition, ChoiceDescriptor, NumberEditor, NumberKind, ParameterDescriptor,
-        QuickAlias,
+        BarDefinition, ChoiceDescriptor, NumberEditor, NumberKind, ParameterDescriptor, QuickAlias,
     },
 };
-use rust_decimal::{Decimal, prelude::ToPrimitive};
+use rust_decimal::Decimal;
+
+use crate::bar_registry::{count_of, imbalance_unit_of};
 pub static IMBALANCE: BarDefinition = BarDefinition {
     id: "imbalance",
     parameter: ParameterDescriptor {
@@ -53,9 +54,8 @@ pub static IMBALANCE: BarDefinition = BarDefinition {
     path_dependent: false,
     factory: |value, choice| {
         Box::new(ImbalanceBarBuilder::with_unit(
-            value.to_u64().expect("count representation"),
-            ImbalanceUnit::parse_token(choice.expect("imbalance unit"))
-                .expect("registered imbalance unit"),
+            count_of(value),
+            imbalance_unit_of(choice),
         ))
     },
 };

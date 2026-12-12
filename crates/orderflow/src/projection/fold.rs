@@ -121,7 +121,10 @@ fn settle_ids(mark: &mut AggressionPrimitive) {
 
 /// Merge one group of compatible marks into a single mark anchored on the
 /// heaviest of them — the group's point of control.
-fn fold_chunk(mut chunk: Vec<AggressionPrimitive>, reference: Decimal) -> AggressionPrimitive {
+fn fold_chunk(
+    mut chunk: Vec<AggressionPrimitive>,
+    reference: Decimal,
+) -> Option<AggressionPrimitive> {
     let heaviest = chunk
         .iter()
         .enumerate()
@@ -130,17 +133,17 @@ fn fold_chunk(mut chunk: Vec<AggressionPrimitive>, reference: Decimal) -> Aggres
                 .cmp(&b.quantity)
                 .then_with(|| b.agg_id.cmp(&a.agg_id))
         })
-        .map_or(0, |(index, _)| index);
+        .map(|(index, _)| index)?;
     chunk.swap(0, heaviest);
     let mut rest = chunk.split_off(1);
-    let mut merged = chunk.pop().expect("a chunk is never empty");
+    let mut merged = chunk.pop()?;
     for other in &mut rest {
         merge_marks(&mut merged, other, reference);
     }
     if merged.folded_marks > 0 {
         settle_ids(&mut merged);
     }
-    merged
+    Some(merged)
 }
 
 /// Which mark folds first, per pane.
@@ -249,10 +252,10 @@ pub(super) fn fold_to_budget(
     for mut members in groups.into_values() {
         while members.len() > group {
             let rest = members.split_off(group);
-            folded.push(fold_chunk(members, reference));
+            folded.extend(fold_chunk(members, reference));
             members = rest;
         }
-        folded.push(fold_chunk(members, reference));
+        folded.extend(fold_chunk(members, reference));
     }
     folded.extend(tail);
     *marks = folded;

@@ -1,6 +1,6 @@
 //! Selection state and debounce policy, independent of screens and transports.
 use crate::bar_registry::{
-    BUILTIN_BARS, BarConfiguration, BarConfigurationError, BarRegistry, InputRequirements,
+    BUILTIN_BARS, BarConfiguration, BarConfigurationError, BarRegistry, InputRequirements, builtin,
 };
 use rust_decimal::Decimal;
 
@@ -98,18 +98,17 @@ pub struct BarSelection {
 }
 impl Default for BarSelection {
     fn default() -> Self {
-        Self::new(
-            BUILTIN_BARS
-                .find("tick")
-                .expect("registered tick")
-                .default_config(),
-        )
+        Self::new(builtin("tick").default_config())
     }
 }
 impl BarSelection {
+    #[allow(
+        clippy::expect_used,
+        reason = "`new` takes a legacy spec, and every legacy spec converts to a built-in definition that BUILTIN_BARS holds, so `with_registry` finds its slot"
+    )]
     pub fn new(spec: impl Into<BarConfiguration>) -> Self {
         Self::with_registry(BUILTIN_BARS, spec.into().clamped())
-            .expect("registered built-in configuration")
+            .expect("a legacy spec belongs to the built-in registry")
     }
     pub fn with_registry(
         registry: BarRegistry,
@@ -148,25 +147,33 @@ impl BarSelection {
         self.pending
     }
     pub fn retained(&self, id: impl AsRef<str>) -> &BarConfiguration {
+        #[allow(
+            clippy::expect_used,
+            reason = "`retained` holds one configuration per registered definition and callers pass an id the registry listed"
+        )]
         self.retained
             .iter()
             .find(|config| config.id() == id.as_ref())
-            .expect("registered retained kind")
+            .expect("an id the registry listed has a retained configuration")
     }
     /// In-memory legacy restore intentionally keeps its historical positive floors.
     pub fn set(&mut self, spec: impl Into<BarConfiguration>) {
         let spec = spec.into().clamped();
-        self.selected = self
-            .slot(spec)
-            .expect("configuration belongs to this registry");
+        self.selected = self.slot_of(spec);
         self.retained[self.selected] = spec;
     }
     pub fn retain(&mut self, spec: impl Into<BarConfiguration>) {
         let spec = spec.into().clamped();
-        let slot = self
-            .slot(spec)
-            .expect("configuration belongs to this registry");
+        let slot = self.slot_of(spec);
         self.retained[slot] = spec;
+    }
+    #[allow(
+        clippy::expect_used,
+        reason = "`set` and `retain` are fed specs of this selection's own registry; a foreign configuration is a caller bug that the infallible signatures cannot report"
+    )]
+    fn slot_of(&self, spec: BarConfiguration) -> usize {
+        self.slot(spec)
+            .expect("a configuration passed to set or retain belongs to this registry")
     }
     fn slot(&self, spec: BarConfiguration) -> Result<usize, BarConfigurationError> {
         self.retained

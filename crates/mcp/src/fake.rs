@@ -153,7 +153,9 @@ impl ControlLink for FakeLink {
         };
         Ok(ResponseEnvelope {
             protocol_version: 1,
-            request_id: quantick_control::id::RequestId::new("fake").expect("static id is valid"),
+            request_id: quantick_control::id::static_id(quantick_control::id::RequestId::new(
+                "fake",
+            )),
             instance_id,
             capture_revision: Some(WireU64::new(1)),
             module_revisions: Vec::new(),
@@ -217,7 +219,7 @@ fn describe_document(instance_id: &InstanceId, extra: &[Value]) -> Value {
 
 fn known(code: &str, message: &str, retryable: bool) -> ControlError {
     ControlError::new(
-        ErrorCode::new(code).expect("static error code is valid"),
+        quantick_control::id::static_id(ErrorCode::new(code)),
         message,
         retryable,
     )
@@ -228,6 +230,6 @@ fn known(code: &str, message: &str, retryable: bool) -> ControlError {
 pub fn observer_scopes() -> BTreeSet<quantick_control::id::PermissionId> {
     ["observe", "observe.chart"]
         .into_iter()
-        .map(|id| quantick_control::id::PermissionId::new(id).expect("static permission is valid"))
+        .map(|id| quantick_control::id::static_id(quantick_control::id::PermissionId::new(id)))
         .collect()
 }

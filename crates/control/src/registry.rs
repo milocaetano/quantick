@@ -369,7 +369,10 @@ impl ControlRegistry {
         for (profile, ancestors) in &ancestry {
             let permissions = flattened
                 .get_mut(profile)
-                .expect("every resolved profile has a permission set");
+                .ok_or_else(|| RegistryError::Unknown {
+                    kind: "profile",
+                    id: profile.to_string(),
+                })?;
             permissions.extend(
                 self.permissions
                     .values()
@@ -381,12 +384,18 @@ impl ControlRegistry {
         for (profile, permissions) in &flattened {
             let ancestors = ancestry
                 .get(profile)
-                .expect("every flattened profile has ancestry");
+                .ok_or_else(|| RegistryError::Unknown {
+                    kind: "profile ancestry",
+                    id: profile.to_string(),
+                })?;
             for permission in permissions {
-                let descriptor = self
-                    .permissions
-                    .get(permission)
-                    .expect("profile resolver checked permissions");
+                let descriptor =
+                    self.permissions
+                        .get(permission)
+                        .ok_or_else(|| RegistryError::Unknown {
+                            kind: "permission",
+                            id: permission.to_string(),
+                        })?;
                 if descriptor.profile_ceilings.is_disjoint(ancestors) {
                     return Err(RegistryError::InvalidProfile(format!(
                         "profile `{profile}` exceeds the ceiling for permission `{permission}`"
@@ -612,14 +621,20 @@ fn resolve_profile(
         expanded_permissions.extend(
             flattened
                 .get(parent)
-                .expect("parent was resolved")
+                .ok_or_else(|| RegistryError::Unknown {
+                    kind: "resolved profile",
+                    id: parent.to_string(),
+                })?
                 .iter()
                 .cloned(),
         );
         expanded_ancestry.extend(
             ancestry
                 .get(parent)
-                .expect("parent ancestry was resolved")
+                .ok_or_else(|| RegistryError::Unknown {
+                    kind: "profile ancestry",
+                    id: parent.to_string(),
+                })?
                 .iter()
                 .cloned(),
         );

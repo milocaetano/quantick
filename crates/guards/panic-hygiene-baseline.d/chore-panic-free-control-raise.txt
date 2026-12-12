@@ -1,0 +1,4 @@
+# static_id is the one place a compiled-in identifier literal is unwrapped:
+# a single justified expect replaces about 60 scattered ones.
+crates/control/src/id.rs +1
+!budget +1

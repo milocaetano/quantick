@@ -1,3 +1,7 @@
+#![cfg_attr(
+    not(any(test, feature = "test-support")),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 //! The order-flow engine: liquidity history, grouping, timeline and the
 //! settled/live heatmap projections built from L2 depth and prints.
 //!

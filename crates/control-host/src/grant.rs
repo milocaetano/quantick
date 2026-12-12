@@ -4,6 +4,7 @@
 //! The gateway holds the set; every question about it is answered here, over
 //! the authority table, so the window and a headless test read one rule.
 
+use quantick_control::id::static_id;
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_control::id::{PermissionId, ProfileId};
@@ -64,15 +65,12 @@ pub fn parse_grant<'a>(
     // The floor every profile stands on, named rather than taken from the
     // front of a sorted set: a grant of scopes with no `observe` reaches
     // nothing at all, which is never what was meant.
-    granted
-        .insert(PermissionId::new(OBSERVE_PERMISSION_ID).expect("static permission ID is valid"));
+    granted.insert(static_id(PermissionId::new(OBSERVE_PERMISSION_ID)));
     // The annotate tier's own floor, for the same reason: every annotate
     // capability requires it, so `annotate.chart` on its own would raise
     // the ceiling to `annotator` and then refuse every call made with it.
     if granted.iter().any(is_annotate_scope) {
-        granted.insert(
-            PermissionId::new(ANNOTATE_PERMISSION_ID).expect("static permission ID is valid"),
-        );
+        granted.insert(static_id(PermissionId::new(ANNOTATE_PERMISSION_ID)));
     }
     Ok(granted)
 }
@@ -140,7 +138,7 @@ pub fn ceiling(scopes: &BTreeSet<PermissionId>) -> ProfileId {
     } else {
         OBSERVER_PROFILE_ID
     };
-    ProfileId::new(id).expect("static profile ID is valid")
+    static_id(ProfileId::new(id))
 }
 
 #[cfg(test)]

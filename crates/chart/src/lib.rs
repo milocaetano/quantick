@@ -1,3 +1,7 @@
+#![cfg_attr(
+    not(any(test, feature = "test-support")),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 //! The headless chart model: what the chart *is* before anything draws it.
 //!
 //! [`state::ChartState`] is the chart's side of the one-engine boundary —
