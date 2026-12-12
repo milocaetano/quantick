@@ -14,10 +14,7 @@ fn scoped_report_launches_use_the_registered_session_action() {
     ] {
         assert_eq!(
             session_report(value),
-            Some((
-                crate::session_reports::REPORT_OPEN_CAPABILITY_ID,
-                expected
-            ))
+            Some((crate::session_reports::REPORT_OPEN_CAPABILITY_ID, expected))
         );
     }
     assert!(session_report("1").is_none());
