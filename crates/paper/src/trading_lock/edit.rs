@@ -20,14 +20,11 @@
 //! that loosens today's rules ([`LockRules::loosens`]) waits for the next
 //! session date even on a quiet day ([`super::TradingLock::set_rules_by`]).
 
-use crate::error::PaperError;
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{
-    FlattenRule, LockMode, LockRules, LossBasis, LossRule, PauseRule, SizeRule, StopRule, fmt,
-};
+use super::{LockMode, LockRule, LockRules, LossBasis};
 
 /// A named set of the four rules. The mode is the trader's own choice and
 /// no preset changes it.
@@ -86,54 +83,31 @@ impl Preset {
         }
     }
 
-    /// The preset's rules, in `mode`.
+    /// The preset's rules, in `mode`: the shipped numbers, its rules on.
     #[must_use]
     pub fn rules(self, mode: LockMode) -> LockRules {
-        let standard = LockRules {
+        use LockRule::{DailyLoss, MaxSize, Pause, Stop};
+        let mut rules = LockRules {
             mode,
-            max_size: SizeRule {
-                enabled: true,
-                ..SizeRule::default()
-            },
-            daily_loss: LossRule {
-                enabled: true,
-                limit_points: Decimal::from(DAY_LIMIT_POINTS),
-                basis: LossBasis::Net,
-                ..LossRule::default()
-            },
-            pause: PauseRule {
-                enabled: true,
-                ..PauseRule::default()
-            },
-            stop: StopRule {
-                enabled: true,
-                ..StopRule::default()
-            },
-            auto_flatten: FlattenRule::default(),
+            ..LockRules::default()
         };
-        match self {
-            Self::Off => LockRules {
-                mode,
-                ..LockRules::default()
-            },
-            Self::Light => LockRules {
-                mode,
-                daily_loss: standard.daily_loss,
-                ..LockRules::default()
-            },
-            Self::Standard => standard,
-            Self::Strict => LockRules {
-                daily_loss: LossRule {
-                    limit_points: Decimal::from(STRICT_DAY_LIMIT_POINTS),
-                    ..standard.daily_loss
-                },
-                pause: PauseRule {
-                    minutes: STRICT_PAUSE_MINUTES,
-                    ..standard.pause
-                },
-                ..standard
-            },
+        let on: &[LockRule] = match self {
+            Self::Off => &[],
+            Self::Light => &[DailyLoss],
+            Self::Standard | Self::Strict => &[MaxSize, DailyLoss, Pause, Stop],
+        };
+        for rule in on {
+            *rules.switch_mut(*rule) = true;
+            if *rule == DailyLoss {
+                rules.daily_loss.limit_points = Decimal::from(DAY_LIMIT_POINTS);
+                rules.daily_loss.basis = LossBasis::Net;
+            }
         }
+        if self == Self::Strict {
+            rules.daily_loss.limit_points = Decimal::from(STRICT_DAY_LIMIT_POINTS);
+            rules.pause.minutes = STRICT_PAUSE_MINUTES;
+        }
+        rules
     }
 
     /// The preset `rules` are, mode aside; `None` is a custom set.
@@ -160,87 +134,25 @@ impl LockRules {
     /// much). A rule off today relaxes nothing.
     #[must_use]
     pub fn loosens(&self, today: &Self) -> bool {
-        let (size, was_size) = (&self.max_size, &today.max_size);
-        let (loss, was_loss) = (&self.daily_loss, &today.daily_loss);
-        let (pause, was_pause) = (&self.pause, &today.pause);
-        let (stop, was_stop) = (&self.stop, &today.stop);
         let flatten = |rules: &Self| rules.daily_loss.enabled && rules.auto_flatten.enabled;
         // Gross counts at least what peak does, and both what net does.
-        let counts_less = match (was_loss.basis, loss.basis) {
+        let counts_less = match (today.daily_loss.basis, self.daily_loss.basis) {
             (was, now) if was == now => false,
             (LossBasis::Net, _) | (LossBasis::Peak, LossBasis::Gross) => false,
             _ => true,
         };
+        let switched_off = [
+            LockRule::MaxSize,
+            LockRule::DailyLoss,
+            LockRule::Pause,
+            LockRule::Stop,
+        ]
+        .into_iter()
+        .any(|rule| today.is_on(rule) && !self.is_on(rule));
         (self.mode == LockMode::Warn && today.mode == LockMode::Refuse)
-            || (was_size.enabled && (!size.enabled || size.contracts > was_size.contracts))
-            || (was_loss.enabled
-                && (!loss.enabled
-                    || loss.limit_points > was_loss.limit_points
-                    || counts_less
-                    || loss.contract_margin_points < was_loss.contract_margin_points
-                    || loss.final_contract_points < was_loss.final_contract_points
-                    // The stop budget's slack, flattening on or off.
-                    || self.auto_flatten.overshoot_points > today.auto_flatten.overshoot_points))
+            || switched_off
+            || (today.daily_loss.enabled && counts_less)
             || (flatten(today) && !flatten(self))
-            || (was_pause.enabled
-                && (!pause.enabled
-                    || pause.after_losses > was_pause.after_losses
-                    || pause.minutes < was_pause.minutes))
-            || (was_stop.enabled
-                && (!stop.enabled
-                    || stop.max_points_per_contract > was_stop.max_points_per_contract))
-    }
-
-    /// Why these rules cannot be kept, in the trader's words: every number
-    /// must be above zero, whether its rule is on or off, so switching one
-    /// on never wakes a rule that judges nothing; the overshoot may be zero;
-    /// the last contract's margin is at most a contract's.
-    ///
-    /// # Errors
-    ///
-    /// The first number out of its range, named.
-    pub fn validate(&self) -> Result<(), PaperError> {
-        let loss = &self.daily_loss;
-        let positive = [
-            ("max size", self.max_size.contracts, "contracts"),
-            ("day loss limit", loss.limit_points, "pts"),
-            ("contract margin", loss.contract_margin_points, "pts"),
-            ("last contract margin", loss.final_contract_points, "pts"),
-            ("stop distance", self.stop.max_points_per_contract, "pts"),
-        ];
-        for (what, value, unit) in positive {
-            if value <= Decimal::ZERO {
-                return Err(PaperError::invalid(format!(
-                    "the {what} must be above 0 {unit}, not {}",
-                    fmt(value)
-                )));
-            }
-        }
-        if loss.final_contract_points > loss.contract_margin_points {
-            return Err(PaperError::invalid(format!(
-                "the last contract margin must be at most the contract margin of {} pts, not {}",
-                fmt(loss.contract_margin_points),
-                fmt(loss.final_contract_points),
-            )));
-        }
-        let overshoot = self.auto_flatten.overshoot_points;
-        if overshoot < Decimal::ZERO {
-            return Err(PaperError::invalid(format!(
-                "the auto-flatten overshoot must be 0 pts or more, not {}",
-                fmt(overshoot)
-            )));
-        }
-        let counts = [
-            ("losses before a pause", self.pause.after_losses),
-            ("pause minutes", self.pause.minutes),
-        ];
-        for (what, value) in counts {
-            if value == 0 {
-                return Err(PaperError::invalid(format!(
-                    "the {what} must be at least 1"
-                )));
-            }
-        }
-        Ok(())
+            || self.loosens_a_number(today)
     }
 }
