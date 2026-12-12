@@ -55,8 +55,7 @@ pub fn raw_digest(bytes: &[u8]) -> String {
     let mut output = String::with_capacity("sha256:".len() + digest.len() * 2);
     output.push_str("sha256:");
     for byte in digest {
-        use std::fmt::Write as _;
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
+        output.extend(format!("{byte:02x}").chars());
     }
     output
 }
@@ -157,9 +156,7 @@ fn write_string(value: &str, output: &mut String) {
             '\u{0c}' => output.push_str("\\f"),
             '\r' => output.push_str("\\r"),
             character if character <= '\u{1f}' => {
-                use std::fmt::Write as _;
-                write!(output, "\\u{:04x}", character as u32)
-                    .expect("writing to String cannot fail");
+                output.extend(format!("\\u{:04x}", character as u32).chars());
             }
             character => output.push(character),
         }

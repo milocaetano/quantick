@@ -6,7 +6,7 @@ use quantick_control::{
     canonical::{Sha256Digest, raw_digest},
     cursor::{Page, PageContext, PaginationConsistency},
     error::{ControlError, codes},
-    id::{ErrorCode, EvidenceId, InstanceId, ProcessNonce, ResourceId, SnapshotScopeId},
+    id::{ErrorCode, EvidenceId, InstanceId, ProcessNonce, ResourceId, SnapshotScopeId, static_id},
     limits::{
         CONTROL_EVIDENCE_CHUNK_BYTES, CONTROL_EVIDENCE_MAX_BUNDLE_BYTES,
         CONTROL_EVIDENCE_MAX_CHUNKS_PER_PAGE,
@@ -246,7 +246,7 @@ fn read_bundle(link: &mut dyn ControlLink, manifest: &Manifest) -> Result<Vec<u8
     let mut index = 0;
     let mut cursor = None;
     let query = json!({"evidence_id": manifest.resource.evidence_id});
-    let scope = SnapshotScopeId::new("evidence.bundle").expect("static scope is valid");
+    let scope = static_id(SnapshotScopeId::new("evidence.bundle"));
     let context = PageContext {
         instance_id: &manifest.instance_id,
         scope_id: &scope,
@@ -412,7 +412,7 @@ fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, ControlError
 
 fn invalid(message: &str) -> ControlError {
     ControlError::new(
-        ErrorCode::new(codes::INVALID_REQUEST).expect("static code is valid"),
+        static_id(ErrorCode::new(codes::INVALID_REQUEST)),
         message,
         false,
     )
@@ -420,7 +420,7 @@ fn invalid(message: &str) -> ControlError {
 
 fn too_large() -> ControlError {
     ControlError::new(
-        ErrorCode::new(codes::PAYLOAD_TOO_LARGE).expect("static code is valid"),
+        static_id(ErrorCode::new(codes::PAYLOAD_TOO_LARGE)),
         "evidence exceeds the reviewed capture byte budget",
         false,
     )

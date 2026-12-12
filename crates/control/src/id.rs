@@ -62,6 +62,21 @@ impl fmt::Display for IdValidationError {
 
 impl std::error::Error for IdValidationError {}
 
+/// Unwrap the validation of an identifier literal compiled into the binary.
+///
+/// # Panics
+///
+/// When the literal is not a valid identifier: a programming error, caught
+/// by the first test or startup that builds the registry, never an input.
+#[must_use]
+#[allow(
+    clippy::expect_used,
+    reason = "a literal compiled into the binary is validated by every build and test"
+)]
+pub fn static_id<T, E: fmt::Debug>(validated: Result<T, E>) -> T {
+    validated.expect("static identifier literal is valid")
+}
+
 fn validate_registry_id(
     value: &str,
     namespaced: bool,

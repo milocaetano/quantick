@@ -15,6 +15,7 @@
 //! place of its payload. A read that starts before the oldest retained event
 //! says so with `dropped_before`.
 
+use quantick_control::id::static_id;
 use std::{
     collections::VecDeque,
     sync::{
@@ -84,8 +85,8 @@ impl NewEvent {
     /// One event `actor` caused: a `kind` in `module_id`, both static names.
     pub fn by(module_id: &str, kind: &str, actor: &ActorContext, payload: Value) -> Self {
         Self {
-            module_id: ModuleId::new(module_id).expect("static module ID is valid"),
-            kind: EventKind::new(kind).expect("static event kind is valid"),
+            module_id: static_id(ModuleId::new(module_id)),
+            kind: static_id(EventKind::new(kind)),
             actor: Some(actor.into()),
             payload,
         }
