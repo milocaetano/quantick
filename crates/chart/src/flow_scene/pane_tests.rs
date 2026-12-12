@@ -20,8 +20,8 @@ use super::pane::{
 };
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
-use crate::scene_golden::FixedMeasure;
 use crate::viewport::Viewport;
+use quantick_appearance::scene::testkit::FixedMeasure;
 
 /// A pane whose tape rebuilds never answer, so the bubbles draw from the frame.
 struct NoRebuilds;

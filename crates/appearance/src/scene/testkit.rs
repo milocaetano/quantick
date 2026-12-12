@@ -1,8 +1,8 @@
-//! What the scene goldens share: a text measure a test can work out by hand,
+//! What the scene tests share: a text measure a test can work out by hand,
 //! and one line per prim, so a golden reads as a list of marks. A builder
-//! crate above `chart` names it through the `test-support` feature.
-use quantick_appearance::FontRole;
-use quantick_appearance::scene::{FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
+//! crate's tests name it through the `test-support` feature.
+use super::{FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
+use crate::FontRole;
 
 /// Half an em wide per character, one em tall: sizes a test can work out.
 pub struct FixedMeasure;
@@ -154,6 +154,11 @@ pub fn describe(prims: &[ScenePrim]) -> Vec<String> {
             other => format!("{other:?}"),
         })
         .collect()
+}
+
+/// Each prim as its `Debug` text, for the goldens that freeze that form.
+pub fn lines(prims: &[ScenePrim]) -> Vec<String> {
+    prims.iter().map(|prim| format!("{prim:?}")).collect()
 }
 
 #[track_caller]
