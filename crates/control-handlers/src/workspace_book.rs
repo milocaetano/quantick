@@ -65,7 +65,7 @@ pub trait WorkspaceOwner: TabDirectory {
     fn persist_workspace_book(&mut self) -> Result<(), String> {
         (self.workspace_store_ref()).map_or_else(
             || Err("the workspaces are unavailable".to_owned()),
-            WorkspaceBookStore::persist,
+            |store| store.persist().map_err(|error| error.to_string()),
         )
     }
     /// Put a recipe on a tab's charts.

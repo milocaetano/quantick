@@ -170,6 +170,7 @@ fn saved_palette_with_unsupported_alpha_is_rejected() {
     assert!(
         bubble_presets::parse(&text)
             .unwrap_err()
+            .to_string()
             .contains("orderflow.colors.buy")
     );
 }

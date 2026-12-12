@@ -92,7 +92,10 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         tuning: TickTuning,
     ) -> Result<bool, String> {
         let worn = self.config.volume_dots.tick_bubbles;
-        let style = self.look.tick_style_tuned(name, tuning, worn)?;
+        let style = self
+            .look
+            .tick_style_tuned(name, tuning, worn)
+            .map_err(|error| error.to_string())?;
         Ok(self.edit_config(|config| config.volume_dots.tick_bubbles = style))
     }
 }
@@ -118,7 +121,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         &mut self,
         writer: impl FnOnce(
             &quantick_stores::bubble_presets::BubblePresetFile,
-        ) -> Result<std::path::PathBuf, String>,
+        ) -> Result<std::path::PathBuf, quantick_stores::StoreError>,
     ) {
         self.look.save_preset(&self.config, writer);
     }
@@ -128,7 +131,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         &mut self,
         writer: impl FnOnce(
             &quantick_stores::bubble_presets::BubblePresetFile,
-        ) -> Result<std::path::PathBuf, String>,
+        ) -> Result<std::path::PathBuf, quantick_stores::StoreError>,
     ) {
         self.look.delete_preset(writer);
     }

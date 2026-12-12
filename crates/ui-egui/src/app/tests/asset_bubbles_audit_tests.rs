@@ -250,12 +250,16 @@ struct Edit {
     moves_win: bool,
 }
 
-fn writer(path: &Path) -> impl FnOnce(&BubblePresetFile) -> Result<PathBuf, String> {
+fn writer(
+    path: &Path,
+) -> impl FnOnce(&BubblePresetFile) -> Result<PathBuf, quantick_stores::StoreError> {
     let path = path.to_path_buf();
     move |document| crate::bubble_presets::save_to(path, document)
 }
 
-fn refused(name: &str) -> impl FnOnce(&BubblePresetFile) -> Result<PathBuf, String> {
+fn refused(
+    name: &str,
+) -> impl FnOnce(&BubblePresetFile) -> Result<PathBuf, quantick_stores::StoreError> {
     let name = name.to_owned();
     move |_| panic!("'{name}' reached the presets file")
 }

@@ -115,7 +115,7 @@ pub fn export(
                 action = "workspace_not_written",
                 "could not export the workspace"
             );
-            desk.note(bundle::not_exported_note(&error));
+            desk.note(bundle::not_exported_note(&error.to_string()));
         }
     }
 }
@@ -169,7 +169,7 @@ pub fn import(
                 action = "cockpit_unchanged",
                 "workspace refused"
             );
-            desk.note(bundle::not_opened_note(&error));
+            desk.note(bundle::not_opened_note(&error.to_string()));
         }
     }
 }

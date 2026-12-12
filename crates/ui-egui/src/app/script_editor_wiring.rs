@@ -58,7 +58,7 @@ pub(super) fn set_numeric_input(
     )
     .ok_or(IndicatorRefusal::InputsUnavailable)?;
     let values = update_numeric_input(&view.descriptor.inputs, &saved, name, &value)
-        .map_err(IndicatorRefusal::Rejected)?;
+        .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
     wiring.apply_indicator_settings_change(quantick_ui_model::indicator_settings::Change::Inputs {
         target,
         values,
@@ -73,7 +73,7 @@ pub(super) fn add_to_chart(
 ) -> Result<(), IndicatorRefusal> {
     let runtime = &*wiring.runtime;
     ScriptLibraryPort::read(&runtime.indicators.script_library, id)
-        .map_err(IndicatorRefusal::Rejected)?;
+        .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
     let index = (runtime.indicators.script_library)
         .index_of(id)
         .ok_or(IndicatorRefusal::UnknownLibraryScript)?;

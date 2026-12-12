@@ -5,6 +5,7 @@
 //! aside and ignored entirely (see [`crate::versioned_store`]). Presets store appearance and thresholds only: picking one never
 //! switches the layer on, changes which pane draws what, or reaches the tape.
 
+use crate::StoreError;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -120,7 +121,7 @@ impl PresetStore {
 }
 
 /// Parse a footprint-presets file, reporting why it is not one (the bundle gate).
-pub fn validate(text: &str) -> Result<(), String> {
+pub fn validate(text: &str) -> Result<(), StoreError> {
     versioned_store::validate::<PresetsFile>(text, &FORMAT, "footprint-presets")
 }
 

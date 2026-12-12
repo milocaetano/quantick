@@ -11,6 +11,7 @@
 //! new name first (a newer build's is left in place) so no save overwrites it
 //! (see [`crate::versioned_store`]).
 
+use crate::StoreError;
 use std::path::Path;
 
 mod startup;
@@ -138,7 +139,7 @@ pub const FORMAT: Format = Format {
     migrate,
 };
 
-fn migrate(from: u32, raw: &mut toml::Table) -> Result<(), String> {
+fn migrate(from: u32, raw: &mut toml::Table) -> Result<(), StoreError> {
     match from {
         1 => {
             lift_starred_tools(raw);
@@ -281,7 +282,7 @@ pub fn filter_tabs(
 
 /// Parse a workspace file, reporting why it is not one: the bundle import gate.
 /// Stricter than [`load`], which opens on defaults; an import must say what was wrong.
-pub fn validate(text: &str) -> Result<(), String> {
+pub fn validate(text: &str) -> Result<(), StoreError> {
     versioned_store::validate::<Workspace>(text, &FORMAT, "workspace")
 }
 
@@ -333,10 +334,8 @@ pub fn load_for_edit(path: &Path) -> Option<Workspace> {
 pub fn save(path: &Path, workspace: &Workspace) -> bool {
     let workspace = workspace.clone().into_current_format();
     let written = toml::to_string_pretty(&workspace)
-        .map_err(|error| error.to_string())
-        .and_then(|text| {
-            crate::atomic_write::atomic_write(path, text).map_err(|error| error.to_string())
-        });
+        .map_err(StoreError::parse)
+        .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
     if let Err(error) = &written {
         tracing::warn!(
             target: "quantick::app",

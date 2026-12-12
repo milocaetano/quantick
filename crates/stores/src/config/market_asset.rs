@@ -1,6 +1,7 @@
 //! The asset a market is keyed by: an explicit declaration, never a guess at a
 //! symbol's name.
 use super::{AppConfig, FeedConfig, ProviderKind, key_matches};
+use crate::StoreError;
 use crate::symbols_file::AddedSymbols;
 use quantick_workspace::market_list::{CatalogMarket, Venue, VenueKind};
 
@@ -22,20 +23,20 @@ impl FeedConfig {
             .collect()
     }
 
-    pub(super) fn validate_asset_aliases(&self) -> Result<(), String> {
+    pub(super) fn validate_asset_aliases(&self) -> Result<(), StoreError> {
         for (key, aliases) in &self.asset_aliases {
             if !self.symbols.iter().any(|offered| key_matches(key, offered)) {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' names aliases for '{key}', which matches none of the symbols it \
                      offers",
                     self.id
-                ));
+                )));
             }
             if aliases.iter().any(|alias| alias.trim().is_empty()) {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' names an empty alias for '{key}'",
                     self.id
-                ));
+                )));
             }
         }
         Ok(())
@@ -227,7 +228,7 @@ mod tests {
         feed.asset_aliases
             .insert("GHOST".to_owned(), vec!["ghost".to_owned()]);
         let error = config.validate().expect_err("an unmatched key is refused");
-        assert!(error.contains("GHOST"), "{error}");
+        assert!(error.to_string().contains("GHOST"), "{error}");
     }
 
     /// The family is for drawings: WDO's saved bubble look keeps its key.

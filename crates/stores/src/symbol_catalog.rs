@@ -1,4 +1,5 @@
 //! Validated edits to the feed catalogue and its user-added sidecar.
+use crate::StoreError;
 use crate::{
     config::{AppConfig, SymbolEditRefusal},
     symbols_file,
@@ -75,7 +76,9 @@ impl SymbolCatalog<'_> {
             let message = refusal_message(self.config, refusal, feed_id, symbol);
             return Err(CatalogRefusal::Rule(message));
         }
-        candidate.validate().map_err(CatalogRefusal::Rule)?;
+        candidate
+            .validate()
+            .map_err(|error| CatalogRefusal::Rule(error.to_string()))?;
         let mut added = self.added.clone();
         added.add(feed_id, symbol);
         self.save(&added, symbol, "addition_refused")?;
@@ -102,14 +105,16 @@ impl SymbolCatalog<'_> {
     ///
     /// # Errors
     /// The refusal, in the trader's words.
-    pub fn check_remove(&self, feed_id: &str, symbol: &str) -> Result<(), String> {
+    pub fn check_remove(&self, feed_id: &str, symbol: &str) -> Result<(), StoreError> {
         let shipped = (self.config.feed(feed_id)).is_some_and(|feed| feed.ships(symbol));
         let removal = if shipped {
             Err(SymbolEditRefusal::ShippedByConfig)
         } else {
             self.config.symbol_removal(feed_id, symbol)
         };
-        removal.map_err(|refusal| refusal_message(self.config, refusal, feed_id, symbol))
+        removal.map_err(|refusal| {
+            StoreError::Refused(refusal_message(self.config, refusal, feed_id, symbol))
+        })
     }
 
     /// Take a user-added `symbol` back out of feed `feed_id`'s catalog,
@@ -123,7 +128,7 @@ impl SymbolCatalog<'_> {
     /// disk.
     pub fn remove(&mut self, feed_id: &str, symbol: &str) -> Result<(), CatalogRefusal> {
         self.check_remove(feed_id, symbol)
-            .map_err(CatalogRefusal::Rule)?;
+            .map_err(|error| CatalogRefusal::Rule(error.to_string()))?;
         let mut candidate = self.config.clone();
         if let Err(refusal) = candidate.remove_symbol(feed_id, symbol) {
             let message = refusal_message(self.config, refusal, feed_id, symbol);

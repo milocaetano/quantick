@@ -837,9 +837,10 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> Result<bool, String> {
         let before = self.config.clone();
-        let changed =
-            self.look
-                .apply_named_preset_with(name, &mut self.config, spheres, appearance)?;
+        let changed = self
+            .look
+            .apply_named_preset_with(name, &mut self.config, spheres, appearance)
+            .map_err(|error| error.to_string())?;
         if changed {
             self.commit_config_changes(before);
         }

@@ -249,7 +249,7 @@ fn a_saves_off_session_neither_opens_a_workspace_nor_forgets_one() {
     }));
     let error = crate::workspace_bundle::apply(&bundle, stores, &|store| live.join(store.file))
         .expect_err("the import is refused");
-    assert!(error.contains("saving is off"), "{error}");
+    assert!(error.to_string().contains("saving is off"), "{error}");
     assert!(
         !crate::ui_state::forget(&live_state),
         "forgetting is refused"

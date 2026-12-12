@@ -6,6 +6,7 @@
 //! embedded file. A broken presets file is not fatal: the embedded presets are
 //! used and the parse error is returned for the caller to show and log.
 
+use crate::StoreError;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -306,8 +307,8 @@ impl std::fmt::Display for PresetSource {
 /// # Errors
 ///
 /// Returns the parser's message when the text is not a valid presets file.
-pub fn parse(text: &str) -> Result<BubblePresetFile, String> {
-    let mut file: BubblePresetFile = toml::from_str(text).map_err(|error| error.to_string())?;
+pub fn parse(text: &str) -> Result<BubblePresetFile, StoreError> {
+    let mut file: BubblePresetFile = toml::from_str(text).map_err(StoreError::parse)?;
     file.sanitize();
     Ok(file)
 }
@@ -387,24 +388,24 @@ pub fn report_retired_keys(text: &str, path: &Path) {
 /// # Errors
 ///
 /// A human-readable message when the file cannot be serialized or written.
-pub fn save_to(path: PathBuf, file: &BubblePresetFile) -> Result<PathBuf, String> {
+pub fn save_to(path: PathBuf, file: &BubblePresetFile) -> Result<PathBuf, StoreError> {
     quantick_workspace::write_refusal::guard_write(&path)?;
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
         std::fs::create_dir_all(parent)
-            .map_err(|error| format!("{}: {error}", parent.display()))?;
+            .map_err(|error| StoreError::io(format!("{}", parent.display()), error))?;
     }
     let text = render(file)?;
     crate::atomic_write::atomic_write(&path, text)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+        .map_err(|error| StoreError::io(format!("{}", path.display()), error))?;
     Ok(path)
 }
 
 /// The exact text a save writes; tested so a save yields a readable diff.
-fn render(file: &BubblePresetFile) -> Result<String, String> {
-    let body = toml::to_string(file).map_err(|error| error.to_string())?;
+fn render(file: &BubblePresetFile) -> Result<String, StoreError> {
+    let body = toml::to_string(file).map_err(StoreError::parse)?;
     Ok(format!("{PRESET_FILE_HEADER}{body}"))
 }
 
@@ -1065,6 +1066,6 @@ name = "old"
     #[test]
     fn a_malformed_file_is_reported_rather_than_parsed() {
         let error = parse("presets = [").expect_err("malformed");
-        assert!(!error.is_empty());
+        assert!(!error.to_string().is_empty());
     }
 }

@@ -259,6 +259,7 @@ impl WindowOwner for WorkspaceCalls<'_> {
 impl WorkspaceOwner for WorkspaceCalls<'_> {
     fn persist_workspace_layouts(&mut self) -> Result<bool, String> {
         quantick_stores::market_settings::commit_layouts(self.runtime.workspace.files.layouts_mut())
+            .map_err(|error| error.to_string())
     }
     fn focused_bar_spec(&self, tab: u64) -> Option<BarConfiguration> {
         let pane = self.runtime.tabs.by_id(tab)?.focused_pane();

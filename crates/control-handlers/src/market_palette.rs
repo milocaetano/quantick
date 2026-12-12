@@ -183,7 +183,7 @@ pub fn remove<H: MarketPaletteHost + ?Sized>(
 ) -> Result<(), CatalogRefusal> {
     let mut palette = app.market_palette().ok_or_else(unavailable)?;
     let check = palette.market_catalog().check_remove(feed, symbol);
-    check.map_err(CatalogRefusal::Rule)?;
+    check.map_err(|error| CatalogRefusal::Rule(error.to_string()))?;
     if let Some(reason) = tab_refusal(&palette.listed_markets().open, feed, symbol) {
         return Err(CatalogRefusal::Rule(reason));
     }

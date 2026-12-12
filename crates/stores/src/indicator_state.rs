@@ -5,6 +5,7 @@
 //! no source text is embedded. An unknown version or unreadable file is set
 //! aside ([`crate::versioned_store`]) and starts empty, never half-read.
 
+use crate::StoreError;
 use serde::{Deserialize, Serialize};
 
 use crate::versioned_store;
@@ -90,7 +91,7 @@ struct StateFile {
 }
 
 /// The bundle section gate: why `text` is not an indicator-state file.
-pub fn validate(text: &str) -> Result<(), String> {
+pub fn validate(text: &str) -> Result<(), StoreError> {
     versioned_store::validate::<StateFile>(text, &FORMAT, "indicator-state")
 }
 

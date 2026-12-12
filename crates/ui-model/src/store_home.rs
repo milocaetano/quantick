@@ -86,7 +86,9 @@ pub const fn cockpit_stores(path: fn(&str) -> PathBuf) -> [CockpitStore; 16] {
         CockpitStore {
             key: "chart_layers",
             file: quantick_layers::LAYERS_FILE,
-            validate: quantick_layers::validate,
+            validate: |text| {
+                quantick_layers::validate(text).map_err(quantick_stores::StoreError::Invalid)
+            },
             path,
             in_bundle: true,
             local_keys: &[],
@@ -94,7 +96,10 @@ pub const fn cockpit_stores(path: fn(&str) -> PathBuf) -> [CockpitStore; 16] {
         CockpitStore {
             key: "drawing_presets",
             file: quantick_drawings::presets::PRESETS_FILE,
-            validate: quantick_drawings::presets::validate,
+            validate: |text| {
+                quantick_drawings::presets::validate(text)
+                    .map_err(quantick_stores::StoreError::Invalid)
+            },
             path,
             in_bundle: true,
             local_keys: &[],
@@ -126,7 +131,9 @@ pub const fn cockpit_stores(path: fn(&str) -> PathBuf) -> [CockpitStore; 16] {
         CockpitStore {
             key: "paper_state",
             file: quantick_paper::state::STATE_FILE,
-            validate: quantick_paper::state::validate,
+            validate: |text| {
+                quantick_paper::state::validate(text).map_err(quantick_stores::StoreError::Invalid)
+            },
             path,
             in_bundle: false,
             local_keys: &[],

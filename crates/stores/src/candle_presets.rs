@@ -12,6 +12,7 @@
 //! built-in name. The document mirrors the style so the chart crate stays
 //! free of serde.
 
+use crate::StoreError;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -235,7 +236,7 @@ impl CandlePresetStore {
         let name = self.insert(name, style)?;
         self.save(path).map_err(|error| {
             *self = before;
-            PresetError::NotWritten(error)
+            PresetError::NotWritten(error.to_string())
         })?;
         Ok(name)
     }
@@ -247,12 +248,12 @@ impl CandlePresetStore {
         };
         self.save(path).map_err(|error| {
             self.presets.insert(name.trim().to_owned(), style);
-            PresetError::NotWritten(error)
+            PresetError::NotWritten(error.to_string())
         })?;
         Ok(true)
     }
 
-    pub fn save(&self, path: &Path) -> Result<(), String> {
+    pub fn save(&self, path: &Path) -> Result<(), StoreError> {
         // Set-aside entries first, so a listed look under the same key wins.
         let presets = self
             .set_aside
@@ -269,10 +270,8 @@ impl CandlePresetStore {
             presets,
         };
         let written = toml::to_string_pretty(&file)
-            .map_err(|error| error.to_string())
-            .and_then(|text| {
-                crate::atomic_write::atomic_write(path, text).map_err(|error| error.to_string())
-            });
+            .map_err(StoreError::parse)
+            .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
         if let Err(error) = &written {
             tracing::warn!(
                 target: "quantick::app",
@@ -289,7 +288,7 @@ impl CandlePresetStore {
 }
 
 /// The bundle section gate: why `text` is not a candle-presets file.
-pub fn validate(text: &str) -> Result<(), String> {
+pub fn validate(text: &str) -> Result<(), StoreError> {
     versioned_store::validate::<PresetsFile>(text, &FORMAT, "candle-presets")
 }
 

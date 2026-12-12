@@ -1,17 +1,22 @@
 //! Validated whole-look application and bounded picker discovery.
 use super::BubbleLook;
+use crate::StoreError;
 use quantick_orderflow::HeatmapConfig;
 
 pub const PRESET_PAGE_MAX: usize = 64;
 
 impl BubbleLook {
     /// Picker order is preserved; a reload may change it between pages.
-    pub fn preset_page(&self, offset: usize, limit: usize) -> Result<Vec<String>, String> {
+    pub fn preset_page(&self, offset: usize, limit: usize) -> Result<Vec<String>, StoreError> {
         if !(1..=PRESET_PAGE_MAX).contains(&limit) {
-            return Err(format!("Preset page limit must be 1..={PRESET_PAGE_MAX}"));
+            return Err(StoreError::invalid(format!(
+                "Preset page limit must be 1..={PRESET_PAGE_MAX}"
+            )));
         }
         if offset > self.presets.presets.len() {
-            return Err("Preset page offset exceeds the available count".to_owned());
+            return Err(StoreError::invalid(
+                "Preset page offset exceeds the available count",
+            ));
         }
         Ok(self
             .presets
@@ -31,7 +36,7 @@ impl BubbleLook {
         name: &str,
         config: &mut HeatmapConfig,
         spheres: bool,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, StoreError> {
         self.apply_named_preset_with(
             name,
             config,
@@ -45,10 +50,10 @@ impl BubbleLook {
         config: &mut HeatmapConfig,
         spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, StoreError> {
         let preset = match self.presets.get(name) {
             Some(preset) if !name.trim().is_empty() => preset.clone(),
-            _ => return Err("Unknown or empty bubble preset name".to_owned()),
+            _ => return Err(StoreError::invalid("Unknown or empty bubble preset name")),
         };
         // Dressed as the pick does, so a look worn without spheres reads as itself.
         let mut desired = config.clone();

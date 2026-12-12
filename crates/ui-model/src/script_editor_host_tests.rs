@@ -18,9 +18,9 @@ impl ScriptLibraryPort for Library {
     fn list(&self) -> &[ScriptEntry] {
         &[]
     }
-    fn read(&self, id: &str) -> Result<ScriptDocument, String> {
+    fn read(&self, id: &str) -> Result<ScriptDocument, quantick_stores::StoreError> {
         match id {
-            "missing" => Err("no such script".into()),
+            "missing" => Err(quantick_stores::StoreError::invalid("no such script")),
             _ => Ok(ScriptDocument {
                 id: id.into(),
                 title: id.into(),
@@ -29,12 +29,12 @@ impl ScriptLibraryPort for Library {
             }),
         }
     }
-    fn copy(&mut self, _: &str, id: &str) -> Result<ScriptDocument, String> {
+    fn copy(&mut self, _: &str, id: &str) -> Result<ScriptDocument, quantick_stores::StoreError> {
         self.read(id)
     }
-    fn save(&mut self, _: &ScriptDocument) -> Result<(), String> {
+    fn save(&mut self, _: &ScriptDocument) -> Result<(), quantick_stores::StoreError> {
         if self.refuse_save {
-            return Err("save refused".into());
+            return Err(quantick_stores::StoreError::invalid("save refused"));
         }
         self.saves += 1;
         Ok(())

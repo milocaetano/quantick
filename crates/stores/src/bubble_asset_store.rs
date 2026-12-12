@@ -9,6 +9,7 @@
 //! purpose. With an asset's "Save changes" switch off, changes stay on their
 //! screen for the session, never filed. Launch hooks are never filed ([`RunHold`]).
 
+use crate::StoreError;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -136,7 +137,7 @@ impl AssetBubblesStore {
         let (file, unreadable) = bubble_assets::load(path);
         if let Some(error) = &unreadable {
             tracing::error!(target: "quantick::app", schema_version = 1_u8,
-                event_code = "BUBBLE_ASSETS_UNREADABLE", error = error.as_str(),
+                event_code = "BUBBLE_ASSETS_UNREADABLE", error = %error,
                 action = "keep_edits_in_memory_only", "bubble asset settings could not be read");
         }
         self.file = file;
@@ -201,7 +202,7 @@ impl AssetBubblesStore {
     /// Write the change waiting: `None` when none waited or a failed write is
     /// backing off (1, 2, 4 … [`MAX_WRITE_BACKOFF`] flushes), else the outcome.
     /// An unreadable file or a memory-only store is never retried.
-    pub fn flush(&mut self) -> Option<Result<(), String>> {
+    pub fn flush(&mut self) -> Option<Result<(), StoreError>> {
         if !self.pending {
             return None;
         }
@@ -221,10 +222,12 @@ impl AssetBubblesStore {
         self.unsaved_any()
     }
 
-    fn write(&mut self) -> Result<(), String> {
+    fn write(&mut self) -> Result<(), StoreError> {
         let result = match (&self.unreadable, &self.path) {
-            (Some(error), _) => Err(format!("not written over an unreadable store — {error}")),
-            (None, None) => Err("kept in memory only".to_owned()),
+            (Some(error), _) => Err(StoreError::invalid(format!(
+                "not written over an unreadable store — {error}"
+            ))),
+            (None, None) => Err(StoreError::invalid("kept in memory only")),
             (None, Some(path)) => bubble_assets::save_to(path, &self.file),
         };
         match &result {
@@ -236,10 +239,10 @@ impl AssetBubblesStore {
             }
             Err(error) => {
                 tracing::warn!(target: "quantick::app", schema_version = 1_u8,
-                    event_code = "BUBBLE_ASSETS_NOT_SAVED", error = error.as_str(),
+                    event_code = "BUBBLE_ASSETS_NOT_SAVED", error = %error,
                     action = "keep_settings_in_memory_only",
                     "bubble asset settings could not be saved");
-                self.write_error = Some(error.clone());
+                self.write_error = Some(error.to_string());
                 if self.unreadable.is_some() || self.path.is_none() {
                     self.pending = false;
                 } else {

@@ -118,7 +118,7 @@ fn a_bundle_with_one_bad_section_writes_nothing_at_all() {
     let error =
         apply(&bundle, COCKPIT_STORES, &paths_in(&live)).expect_err("the import is refused");
     assert!(
-        error.contains("chart_layers") && error.contains("99"),
+        error.to_string().contains("chart_layers") && error.to_string().contains("99"),
         "the trader is told which section and why: {error}"
     );
     let after: Vec<String> = COCKPIT_STORES
@@ -141,7 +141,7 @@ fn a_file_that_is_not_a_workspace_is_refused_when_it_is_opened() {
     std::fs::write(&future, "version = 99\nname = \"from tomorrow\"\n").unwrap();
     let error = read(&future).expect_err("refused");
     assert!(
-        error.contains("99"),
+        error.to_string().contains("99"),
         "the reason names the version: {error}"
     );
 }
@@ -319,11 +319,11 @@ fn the_paper_sidecar_is_not_part_of_a_workspace() {
 
 /// A store no line of this module mentions, standing in for the ninth
 /// one somebody adds later.
-fn validate_fake(text: &str) -> Result<(), String> {
+fn validate_fake(text: &str) -> Result<(), quantick_stores::StoreError> {
     if text.contains("shape = ") {
         Ok(())
     } else {
-        Err("not a fake store".to_owned())
+        Err(quantick_stores::StoreError::invalid("not a fake store"))
     }
 }
 
