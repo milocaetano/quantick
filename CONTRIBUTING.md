@@ -1,19 +1,13 @@
 # Contributing to quantick
 
-Thanks for your interest! The whole point of this project is to open up tooling that has historically been private, so ideas, questions and code are all welcome.
+Ideas, questions and code are all welcome.
 
-- **Ideas, questions, design discussion** → [Discussions](https://github.com/milocaetano/quantick/discussions)
-- **Actionable work** (bugs, features with a defined scope) → [Issues](https://github.com/milocaetano/quantick/issues)
+- **Ideas, questions, design discussion**: [Discussions](https://github.com/milocaetano/quantick/discussions)
+- **Bugs and scoped features**: [Issues](https://github.com/milocaetano/quantick/issues)
 
-## Getting started
+## Build and test
 
-A plain-English walkthrough of build, tests, crate map and glossary is in [docs/development.md](docs/development.md).
-
-You need [rustup](https://rustup.rs/). You do not need to pick a Rust version:
-`rust-toolchain.toml` at the repository root pins the exact one, and rustup
-installs and selects it — with the `clippy` and `rustfmt` components — the
-first time you run a cargo command in this directory. CI reads the same file,
-so a toolchain release can never turn your pull request red on its own.
+Install [rustup](https://rustup.rs/). `rust-toolchain.toml` pins the Rust version, and rustup installs it (with `clippy` and `rustfmt`) on your first cargo command. CI reads the same file.
 
 ```sh
 git clone https://github.com/milocaetano/quantick.git
@@ -22,71 +16,47 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-Running several agents or builds at once? Cap cargo's jobs on your machine
-first: [docs/dev-machine.md](docs/dev-machine.md).
+A longer walkthrough, the crate map and a glossary are in [docs/development.md](docs/development.md). Running several builds at once? See [docs/dev-machine.md](docs/dev-machine.md).
 
-## Workflow
+## Making a change
 
-Every change follows the same loop — including changes by the maintainer:
-
-1. **Start from an issue.** Pick one from the current milestone (issues labeled `good first issue` are a great entry point), or open a new one first. Comment on the issue so work isn't duplicated.
+1. **Start from an issue.** Pick one from the current milestone (`good first issue` is a good entry point) or open one, and comment so work is not duplicated.
 2. **Branch** off `main`: `feat/<desc>`, `fix/<desc>` or `docs/<desc>`.
-3. **Engine code is test-first.** Write the fixture trades and expected bars before the implementation, then implement until green.
-4. **Run the verification loop** (below) locally.
-5. **Open a PR** that references the issue (`Closes #N`). CI runs the same checks; a PR with red CI is never merged.
+3. **Engine code is test-first.** Write fixture trades and expected bars, then implement until green.
+4. **Run the checks** below.
+5. **Commit** in English, conventional style, imperative mood: `feat: ...`, `fix: ...`, `docs: ...`, `test: ...`.
+6. **Open a pull request** that references the issue (`Closes #N`). CI runs the same checks, and a PR with red CI is not merged.
 
-## Verification loop (mandatory)
+The non-negotiable design rules are in [`CLAUDE.md`](CLAUDE.md#non-negotiable-design-rules); a PR that breaks them is not merged.
 
-Code commits require formatting, linting, building and testing. For prose-only changes and evidence reuse,
-follow [the delivery contract](docs/workflow/delivery.md#validation-follows-changed-inputs).
-Full final-head CI remains mandatory for every PR:
+## Checks
+
+Before a code commit:
 
 ```sh
 cargo fmt --all -- --check
-# Macro-generated module declarations require explicit rustfmt inputs.
+# Macro-generated module declarations need explicit rustfmt inputs.
 find crates/control-handlers/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
 cargo clippy --workspace --all-targets
 cargo build --workspace
 cargo test --workspace
 ```
 
-Between edits, `cargo check -p <crate>`, `cargo test -p <crate> <filter>` and `cargo test -p quantick-guards` are the fast loop; `check` never stands in for `clippy`. CI also runs `sh .claude/hooks/guardrails_test.sh`, `ruff check --select F` over `tools/mt5/` and `bridge/mt5/`, `python3 tools/mt5/test_export_session.py`, `python3 bridge/mt5/tests/test_*.py`, and `cargo deny check bans licenses` when `Cargo.lock` moves; run what your change touches and watch `gh pr checks <n> --watch`. The edit-time guard hook is silent until guards are built in that worktree, so silence is not a pass.
+While editing, `cargo check -p <crate>` and `cargo test -p <crate> <filter>` are faster, but `check` does not replace `clippy`. For prose-only changes see [the delivery contract](docs/workflow/delivery.md#validation-follows-changed-inputs); full CI on the final head is required for every PR.
 
-There is no `-D warnings` on that clippy line: the lint levels live in
-`[workspace.lints]` in the root `Cargo.toml`, so a warning is an error for every
-cargo command.
+Lint levels live in `[workspace.lints]` in the root `Cargo.toml`, so a warning is an error everywhere. Fix a lint that fires instead of allowing it. If it truly cannot be fixed, record it in that table with a reason and a link to the follow-up.
 
-A lint that starts firing gets fixed, never allow-ed. If one genuinely cannot
-be fixed where it surfaced, it is recorded in that lints table with a reason
-and a link to the follow-up that removes it.
+CI also runs `sh .claude/hooks/guardrails_test.sh`, the Python tests under `tools/` and `bridge/mt5/tests/`, `ruff check --select F` over `tools/mt5/` and `bridge/mt5/`, and `cargo deny check bans licenses` when `Cargo.lock` changes. Run what your change touches, and follow a PR with `gh pr checks <n> --watch`.
 
-## Raises and merges
+To bring your branch up to date, run `sh tools/merge_main.sh`; it also regenerates generated files that would otherwise need a hand merge. `sh tools/verify.sh` runs the guards, the affected tests and the PR's CI, then prints one verdict.
 
-A ratchet raise is a new file in the baseline's `.d/` directory named for the
-branch (`crates/guards/app-lines-baseline.d/<branch>.txt` holding
-`crates/ui-egui +N`, `!budget +N` and a comment saying why), never an edit to the
-baseline, so two open branches cannot conflict on it; `--tighten` writes its
-cuts there the same way. PR aggregate guards compare measured growth with the
-merge base through `python tools/ci/ratchet_delta.py --base origin/main`.
-A shrink that takes a clean base more than the slack below its ceiling is asked
-for `--tighten`, which writes the branch's cut, inherited drift included; a
-zero-slack guard asks on any shrink, and a stale entry is dropped by hand as
-its finding says. If a merge from main leaves your cut over its ceiling
-because another branch claimed the same drift, delete your cut file and run
-`--tighten` again. Existing fragments cannot
-be edited; `cargo run -p quantick-guards -- --tighten --fold` consolidates them
-into downward baselines and deletes the consumed fragments. Folding is a plain rewrite;
-restore affected baseline and fragment files from Git after an interrupted write.
-The per-file size ceiling and context budget remain absolute. Update a branch with
-`sh tools/merge_main.sh`: it regenerates every generated file (hook registry,
-control-plane inventory and matrices, `schemas/control`) instead of leaving
-them for a hand merge. `sh tools/verify.sh` runs guards, the affected tests and
-the PR's CI in the foreground and prints one verdict.
+## Repository checks
 
-## Commit style
+The repository also enforces size, dependency and language limits through `cargo run -p quantick-guards`, and some limits may only tighten (the glossary in [docs/development.md](docs/development.md#glossary) defines the terms). The guard names the file and rule it objects to. The edit-time guard hook is silent until guards are built in your worktree, so silence is not a pass.
 
-Conventional style, imperative mood, English: `feat: ...`, `fix: ...`, `docs: ...`, `test: ...`.
+- A limit you must raise gets a new file named for your branch in that baseline's `.d/` directory (for example `crates/guards/app-lines-baseline.d/<branch>.txt`), never an edit to the baseline file. Existing fragments are not edited.
+- When a guard asks for `--tighten`, run `cargo run -p quantick-guards -- --tighten` and commit what it writes. If a merge from `main` leaves your cut over its ceiling, delete your cut file and run it again. `--tighten --fold` merges fragments into the baselines.
+- PR growth is measured against the merge base with `python tools/ci/ratchet_delta.py --base origin/main`.
+- Per-file size ceilings and the instruction-file budget are absolute.
 
-## Design rules
-
-The non-negotiable design rules live in [`CLAUDE.md`](CLAUDE.md#non-negotiable-design-rules); PRs that break them won't be merged.
+More detail: [.claude/hooks/README.md](.claude/hooks/README.md), [docs/workflow/](docs/workflow/) and [docs/agentic-development.md](docs/agentic-development.md).
