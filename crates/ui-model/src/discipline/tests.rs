@@ -313,3 +313,6 @@ fn the_banner_says_when_todays_saved_rules_still_stand() {
          save new rules."
     );
 }
+
+#[path = "form_golden_tests.rs"]
+mod form_golden_tests;

@@ -548,3 +548,6 @@ mod rules_file_tests;
 
 #[path = "budget_tests.rs"]
 mod budget_tests;
+
+#[path = "rule_fields_tests.rs"]
+mod rule_fields_tests;
