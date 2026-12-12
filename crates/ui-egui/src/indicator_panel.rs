@@ -88,7 +88,10 @@ pub(crate) fn draw(
                         };
                         if ui
                             .selectable_label(
-                                session.state().dialog().is_some_and(|dialog| dialog.tab == tab),
+                                session
+                                    .state()
+                                    .dialog()
+                                    .is_some_and(|dialog| dialog.tab == tab),
                                 label,
                             )
                             .clicked()

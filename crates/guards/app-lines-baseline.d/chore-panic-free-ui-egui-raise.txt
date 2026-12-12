@@ -1,0 +1,5 @@
+# Making ui-egui production code panic-free grew the crate: typed errors and
+# justified-expect helpers replace unwraps, and rustfmt spreads each reasoned
+# `#[allow]` over several lines. No drawing code was added.
+crates/ui-egui +159
+!budget +159

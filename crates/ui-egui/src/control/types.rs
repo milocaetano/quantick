@@ -11,8 +11,14 @@ pub(crate) use quantick_control_host::wire::*;
 
 /// A reading that is finite by construction (a viewport scale, an egui pointer
 /// coordinate), on the wire as a decimal.
-#[allow(clippy::expect_used, reason = "callers pass values that are finite by construction")]
-pub(crate) fn finite_f32(value: f32, decimal_places: u32) -> quantick_control::wire::CanonicalDecimal {
+#[allow(
+    clippy::expect_used,
+    reason = "callers pass values that are finite by construction"
+)]
+pub(crate) fn finite_f32(
+    value: f32,
+    decimal_places: u32,
+) -> quantick_control::wire::CanonicalDecimal {
     canonical_f32(value, decimal_places).expect("a finite value has a decimal form")
 }
 

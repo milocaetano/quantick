@@ -80,9 +80,9 @@ pub(crate) fn draw(ui: &mut egui::Ui, selection: &mut BarSelection, inputs: BarI
                 response
             }
             NumberKind::Duration
-                if value
-                    .to_i64()
-                    .is_some_and(|interval| quantick_engine::time_bucket::calendar_months(interval).is_some()) =>
+                if value.to_i64().is_some_and(|interval| {
+                    quantick_engine::time_bucket::calendar_months(interval).is_some()
+                }) =>
             {
                 // A calendar month has no fixed length to drag, and the button
                 // already names it: nothing stands beside it.

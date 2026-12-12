@@ -166,11 +166,17 @@ impl WorkspaceRuntime {
     }
     /// This workspace as `view` reaches it; a view that no longer resolves is
     /// a broken binding, so it panics rather than answering for another view.
-    #[allow(clippy::expect_used, reason = "a view that no longer resolves is a broken binding; answering for another view would be worse")]
+    #[allow(
+        clippy::expect_used,
+        reason = "a view that no longer resolves is a broken binding; answering for another view would be worse"
+    )]
     pub(super) fn bound(&self, view: &WorkspaceView) -> &Self {
         self.resolve(view).expect("bound workspace")
     }
-    #[allow(clippy::expect_used, reason = "a view that no longer resolves is a broken binding; answering for another view would be worse")]
+    #[allow(
+        clippy::expect_used,
+        reason = "a view that no longer resolves is a broken binding; answering for another view would be worse"
+    )]
     pub(super) fn bound_mut(&mut self, view: &WorkspaceView) -> &mut Self {
         self.resolve_mut(view).expect("bound workspace")
     }
@@ -246,6 +252,14 @@ pub(super) struct WindowPresentation {
     pub(super) native: super::native_windows::NativeWindows,
 }
 impl WindowPresentation {
+    /// The presentation of a fresh workspace's first view.
+    #[allow(
+        clippy::expect_used,
+        reason = "a fresh workspace always binds its first view; there is no window to refuse at startup"
+    )]
+    pub(super) fn first(owner: &mut WorkspaceRuntime) -> Self {
+        Self::new(owner).expect("a fresh workspace binds its first view")
+    }
     pub(super) fn new(owner: &mut WorkspaceRuntime) -> Result<Self, LifetimeError> {
         let binding = owner.lifetime.bind_view(ViewId(0))?;
         let mut presentation = Self {

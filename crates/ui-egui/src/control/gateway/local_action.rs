@@ -257,7 +257,11 @@ impl ControlAccess {
 
     /// The trusted actor context for an action taken in this window by the
     /// human (`HumanUi`) or replayed from a control trace (`Automation`).
-    fn local_actor(&mut self, actor_kind: ActorKind, reason: Option<String>) -> Option<ActorContext> {
+    fn local_actor(
+        &mut self,
+        actor_kind: ActorKind,
+        reason: Option<String>,
+    ) -> Option<ActorContext> {
         let identity = self.seat.identity()?;
         Some(identity.ui_actor.mint(
             &mut self.next_ui_request,

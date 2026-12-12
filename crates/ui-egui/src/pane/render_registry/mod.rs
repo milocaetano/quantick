@@ -164,7 +164,10 @@ const PACKAGES: &[Package] = &[
     },
     candle_aggression::PACKAGE,
 ];
-#[allow(clippy::expect_used, reason = "the packages above are static; an invalid one fails at first use, in tests")]
+#[allow(
+    clippy::expect_used,
+    reason = "the packages above are static; an invalid one fails at first use, in tests"
+)]
 pub(super) fn standard() -> &'static RenderRegistry {
     static REGISTRY: std::sync::OnceLock<RenderRegistry> = std::sync::OnceLock::new();
     REGISTRY.get_or_init(|| RenderRegistry::new(PACKAGES).expect("valid rendering registrations"))

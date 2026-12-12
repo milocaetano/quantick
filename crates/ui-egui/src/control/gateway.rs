@@ -120,20 +120,28 @@ impl ControlAccess {
         Self::with_strategy_describe(false).expect("built-in control registries are valid")
     }
 
+    /// The control plane for a launch, or none when a built-in registry is
+    /// invalid: the app then runs without it, and the log says why.
+    pub fn launch(available: bool) -> Option<Self> {
+        Self::with_strategy_describe(available)
+            .map_err(|error| {
+                tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "CONTROL_PLANE_UNAVAILABLE", %error, action = "run_without_control_plane", "a built-in control registry is invalid");
+            })
+            .ok()
+    }
+
     /// The control plane's registries; an error means a built-in registry is
     /// invalid, and the caller runs the app without the control plane.
     pub fn with_strategy_describe(available: bool) -> Result<Self, Box<dyn std::error::Error>> {
         let projections = super::standard_registry()?;
         let actions = Arc::new(super::actions::standard_actions(available)?);
         let evidence = EvidenceStore::new();
-        let contract = Arc::new(
-            ObserverContract::new(
-                &projections,
-                Arc::clone(&actions),
-                evidence.clone(),
-                crate::control::system::BUILD,
-            )?,
-        );
+        let contract = Arc::new(ObserverContract::new(
+            &projections,
+            Arc::clone(&actions),
+            evidence.clone(),
+            crate::control::system::BUILD,
+        )?);
         let (journal, journal_ticks) = EventJournal::new();
         let seat = AccessSeat::new(
             contract.default_grant(),

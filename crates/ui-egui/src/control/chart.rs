@@ -15,7 +15,7 @@ use quantick_engine::Bar;
 
 use crate::{app::control_host::WorkspaceRuntime, config::AppConfig, pane::ChartPane, tab::Tab};
 
-use super::types::{DecimalRange, canonical_f32, finite_f32, canonical_f64, wire_usize};
+use super::types::{DecimalRange, canonical_f32, canonical_f64, finite_f32, wire_usize};
 
 impl ChartPort for WorkspaceRuntime {
     fn price_tag_progress(&self, tab_id: u64) -> bool {

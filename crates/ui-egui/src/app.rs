@@ -347,9 +347,7 @@ impl QuantickApp {
         let mut runtime =
             workspace_runtime::WorkspaceRuntime::new(tab, trades_dir, reach_span_minutes, &config);
         let added_symbols = symbols_file::load(runtime.workspace.files.symbols_path());
-        #[allow(clippy::expect_used, reason = "a fresh workspace always binds its first view; there is no window to refuse at startup")]
-        let presentation = workspace_runtime::WindowPresentation::new(&mut runtime)
-            .expect("a fresh workspace binds its first view");
+        let presentation = workspace_runtime::WindowPresentation::first(&mut runtime);
         let mut app = Self {
             runtime,
             presentation,
@@ -358,11 +356,7 @@ impl QuantickApp {
             added_symbols,
             config,
             control: control_host::ControlState {
-                control_access: ControlAccess::with_strategy_describe(launch.describe.available())
-                    .map_err(|error| {
-                        tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "CONTROL_PLANE_UNAVAILABLE", %error, action = "run_without_control_plane", "a built-in control registry is invalid");
-                    })
-                    .ok(),
+                control_access: ControlAccess::launch(launch.describe.available()),
                 #[cfg(any(feature = "control-harness", test))]
                 scenarios: Default::default(),
             },

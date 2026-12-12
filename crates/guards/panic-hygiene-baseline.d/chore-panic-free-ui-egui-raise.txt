@@ -1,0 +1,6 @@
+# Two tiny helpers, each with one justified expect, replace scattered ones:
+# `WindowPresentation::first` (a fresh workspace always binds its first view)
+# and `finite_f32` (values finite by construction).
+crates/ui-egui/src/app/workspace_runtime.rs +1
+crates/ui-egui/src/control/types.rs +1
+!budget +2
