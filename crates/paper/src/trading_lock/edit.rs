@@ -24,9 +24,7 @@ use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{
-    FlattenRule, LockMode, LockRule, LockRules, LossBasis, LossRule, PauseRule, SizeRule, StopRule,
-};
+use super::{LockMode, LockRule, LockRules, LossBasis};
 
 /// A named set of the four rules. The mode is the trader's own choice and
 /// no preset changes it.
@@ -85,54 +83,31 @@ impl Preset {
         }
     }
 
-    /// The preset's rules, in `mode`.
+    /// The preset's rules, in `mode`: the shipped numbers, its rules on.
     #[must_use]
     pub fn rules(self, mode: LockMode) -> LockRules {
-        let standard = LockRules {
+        use LockRule::{DailyLoss, MaxSize, Pause, Stop};
+        let mut rules = LockRules {
             mode,
-            max_size: SizeRule {
-                enabled: true,
-                ..SizeRule::default()
-            },
-            daily_loss: LossRule {
-                enabled: true,
-                limit_points: Decimal::from(DAY_LIMIT_POINTS),
-                basis: LossBasis::Net,
-                ..LossRule::default()
-            },
-            pause: PauseRule {
-                enabled: true,
-                ..PauseRule::default()
-            },
-            stop: StopRule {
-                enabled: true,
-                ..StopRule::default()
-            },
-            auto_flatten: FlattenRule::default(),
+            ..LockRules::default()
         };
-        match self {
-            Self::Off => LockRules {
-                mode,
-                ..LockRules::default()
-            },
-            Self::Light => LockRules {
-                mode,
-                daily_loss: standard.daily_loss,
-                ..LockRules::default()
-            },
-            Self::Standard => standard,
-            Self::Strict => LockRules {
-                daily_loss: LossRule {
-                    limit_points: Decimal::from(STRICT_DAY_LIMIT_POINTS),
-                    ..standard.daily_loss
-                },
-                pause: PauseRule {
-                    minutes: STRICT_PAUSE_MINUTES,
-                    ..standard.pause
-                },
-                ..standard
-            },
+        let on: &[LockRule] = match self {
+            Self::Off => &[],
+            Self::Light => &[DailyLoss],
+            Self::Standard | Self::Strict => &[MaxSize, DailyLoss, Pause, Stop],
+        };
+        for rule in on {
+            *rules.switch_mut(*rule) = true;
+            if *rule == DailyLoss {
+                rules.daily_loss.limit_points = Decimal::from(DAY_LIMIT_POINTS);
+                rules.daily_loss.basis = LossBasis::Net;
+            }
         }
+        if self == Self::Strict {
+            rules.daily_loss.limit_points = Decimal::from(STRICT_DAY_LIMIT_POINTS);
+            rules.pause.minutes = STRICT_PAUSE_MINUTES;
+        }
+        rules
     }
 
     /// The preset `rules` are, mode aside; `None` is a custom set.
