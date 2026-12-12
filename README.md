@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/badge/Rust-black?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/Windows%20%7C%20Linux-30363d?style=flat-square" alt="Windows and Linux">
   <img src="https://img.shields.io/badge/MCP-agent%20ready-12C68C?style=flat-square" alt="MCP agent ready">
-  <img src="https://img.shields.io/badge/orders-paper%20only-30363d?style=flat-square" alt="Orders: paper only">
+  <img src="https://img.shields.io/badge/orders-paper%20%2B%20MT5%20opt--in-30363d?style=flat-square" alt="Orders: paper, plus MetaTrader 5 routing off by default">
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 
 <p align="center"><sub>Live BTCUSDT on Binance public data: tick bars and the tape walking through resting L2 liquidity, aggression bubbles sized by volume.</sub></p>
 
-> **Status:** in active development and used daily for live market reading on crypto and Brazilian (B3) futures. APIs still change. **Orders are paper-only:** they fill against real trades through a simulated fill model, and nothing is routed to a broker yet.
+> **Status:** in active development and used daily for live market reading on crypto and Brazilian (B3) futures. APIs still change. **Orders are paper by default:** they fill against real trades through a simulated fill model. Routing to a real or demo account through your MetaTrader 5 terminal exists but is off by default and enabled only in configuration.
 
 ## Why quantick
 
@@ -89,6 +89,7 @@
 ### Trade it
 
 - **Paper trading from the chart.** An order ticket with risk-based sizing, brackets and exit ladders, filled against the live tape by a simulated fill model. Simulated fills differ from real executions.
+- **MetaTrader 5 order routing, off by default.** With `[broker.metatrader]` enabled, the same ticket and chart gestures can route to the account your terminal is logged into, with the broker's own SL/TP; hedging accounts are refused. Round trips are journaled in `real-trades`.
 - **Journal and reports.** Every paper trade is journaled; a report reads it back by session and by calendar.
 - **Strategies and backtests.** A headless backtest runner replays a recorded session through the exact bar and indicator path the chart draws, and runs a strategy against the same `sim` order and fill core the paper account is built on.
 
@@ -259,9 +260,9 @@ Established order-flow platforms chart this well, but they are closed source: th
 
 quantick is the open alternative: **the bars you read live are the bars you backtest and paper-trade, and the engine is yours to read and reuse.**
 
-## Paper only, local only
+## Paper by default, local only
 
-quantick does not send orders to a real broker today. Every order fills against a paper account. When live order routing arrives, a real-broker venue will be **off by default** and enabled only in your configuration. Separately, agents can never place orders unless you grant them the `trader` profile, which is denied by default and which the MCP adapter never asks for.
+Orders fill against a paper account unless you enable `[broker.metatrader]` in your configuration (`enabled = false` by default). Then a real or demo MetaTrader 5 account can be armed from the Trading panel: a real account only by holding its row for about a second, and every route disarms back to the simulator on restart or a lost link. Agents cannot place broker orders unless `allow_agent_orders` is set (default `false`) and can never arm a route. Separately, agents can never place orders unless you grant them the `trader` profile, which is denied by default and which the MCP adapter never asks for.
 
 quantick is a **desktop, local** platform. It runs on your machine, talks to venues directly and keeps your data in local files. It will not have a web app, a mobile app, a cloud account or cloud sync.
 
@@ -277,7 +278,7 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 | Order book and order flow | `orderbook`, `orderflow` |
 | Indicators and scripting | `indicators`, `pine` |
 | Chart, drawings and layout | `chart`, `chart-interaction`, `drawings`, `layers`, `workspace`, `appearance` |
-| Trading, paper and backtest | `trading`, `sim`, `paper`, `strategy`, `backtest` |
+| Trading, paper, broker and backtest | `trading`, `sim`, `paper`, `broker-mt5`, `strategy`, `backtest` |
 | Feeds and replay | `feed`, `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `replay`, `sources` |
 | Agent control plane | `control`, `control-host`, `control-handlers`, `control-local`, `mcp` |
 | Desktop app | `ui-egui`, `platform` |
@@ -288,7 +289,7 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 1. **One engine, three consumers.** Chart, backtest and bot share the bar aggregator; paper trading and backtests share the `sim` order and fill core. Divergence between them is designed out, not tested out.
 2. **Deterministic.** Same trades in, same bars out. Always.
 3. **Data honesty.** Inferred or incomplete data is labelled, never silently patched: a depth reduction is an "unattributed L2 reduction", never a cancellation.
-4. **Desktop and local today, a portable core always.** No web app, mobile app or cloud ships yet, and a real-broker venue stays off until enabled in configuration. The headless core never assumes the desktop shell, so a port to mobile or web is a new thin shell over the same core, not a rewrite. The Linux kernel is the model: a small, sound core that later runs everywhere. CI checks the headless core for `wasm32-unknown-unknown`, and runs `quantick-cli`, a second shell with no UI, feed or network, on a committed trade fixture; it must print the golden bars.
+4. **Desktop and local today, a portable core always.** No web app, mobile app or cloud ships yet, and the real-broker venue (MetaTrader 5) stays off until enabled in configuration. The headless core never assumes the desktop shell, so a port to mobile or web is a new thin shell over the same core, not a rewrite. The Linux kernel is the model: a small, sound core that later runs everywhere. CI checks the headless core for `wasm32-unknown-unknown`, and runs `quantick-cli`, a second shell with no UI, feed or network, on a committed trade fixture; it must print the golden bars.
 5. **Operable without a hand.** Every capability has a named call, a readable result and a registry entry. That is what makes the MCP control plane possible.
 
 ## Roadmap
@@ -304,7 +305,8 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 - [x] Agent control plane and MCP server
 - [x] Workspaces, multiple windows, light and dark themes
 - [ ] Depth replay, so the heatmap works in market replay
-- [ ] Live order routing to brokers, off by default, behind an explicit opt-in
+- [x] MetaTrader 5 order routing, off by default, behind an explicit opt-in
+- [ ] Order routing to other brokers
 - [ ] Python bindings and a C API for the engine
 
 ## Documentation
