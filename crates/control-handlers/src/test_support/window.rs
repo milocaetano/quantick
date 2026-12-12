@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use super::{FAKE_DEFAULT_REACH, FakeIndicators, FakePane, FakeTab, fake_config};
 use crate::bubble_pane::BubbleTheme;
 use crate::drawing_magnet::{RailMagnetHost, RailMagnetPort};
@@ -19,7 +17,7 @@ use quantick_stores::config::AppConfig;
 
 /// The fake window: tabs in screen order, the one on screen, and what each
 /// attention lane received.
-pub(crate) struct FakeWindow {
+pub struct FakeWindow {
     pub tabs: Vec<FakeTab>,
     pub active: usize,
     pub popups: Vec<AgentPopup>,

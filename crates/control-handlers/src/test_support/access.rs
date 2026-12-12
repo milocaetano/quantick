@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use super::FAKE_NOW_UNIX_MS;
 use crate::JournalAccess;
 use crate::notify::NotifyAccess;
