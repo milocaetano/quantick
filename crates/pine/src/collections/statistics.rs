@@ -1,4 +1,5 @@
 //! Numeric array reductions. Missing samples are excluded from calculations.
+use super::CollectionError;
 use super::{
     Op,
     runtime::{create, number, receiver},
@@ -39,7 +40,7 @@ pub(super) fn execute(
     op: Op,
     args: &[Value],
     record: usize,
-) -> Result<Value, String> {
+) -> Result<Value, CollectionError> {
     use Op::*;
     let mut nums = numbers(arena, record);
     if op == Abs {
@@ -68,7 +69,7 @@ pub(super) fn execute(
     let percentage = if matches!(op, PercentileLinear | PercentileNearest) {
         let p = args[1].as_num().unwrap_or(f64::NAN);
         if !p.is_finite() || !(0.0..=100.0).contains(&p) {
-            return Err("array percentile percentage must be within 0..100".into());
+            return Err(CollectionError::PercentileRange);
         }
         p
     } else {
@@ -82,7 +83,7 @@ pub(super) fn execute(
     let selected = if op == PercentRank {
         let i = number(&args[1])?;
         if i >= view::len(arena, record) {
-            return Err("array.percentrank index out of bounds".into());
+            return Err(CollectionError::PercentRankIndex);
         }
         view::get(arena, record, i).as_num().unwrap_or(f64::NAN)
     } else {
@@ -149,10 +150,10 @@ fn mode(sorted: &[f64]) -> f64 {
     }
     best
 }
-fn covariance(arena: &Arena, args: &[Value], record: usize) -> Result<Value, String> {
+fn covariance(arena: &Arena, args: &[Value], record: usize) -> Result<Value, CollectionError> {
     let other = receiver(&args[1], false)?;
     if view::len(arena, record) != view::len(arena, other) {
-        return Err("array.covariance requires equal array sizes".into());
+        return Err(CollectionError::CovarianceSizes);
     }
     let pairs: Vec<_> = (0..view::len(arena, record))
         .filter_map(|i| {

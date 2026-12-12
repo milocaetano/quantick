@@ -320,7 +320,7 @@ impl Eval<'_> {
                 values.push(self.eval(arg.value)?);
             }
             return crate::collections::execute(self.state.arena, self.script.version, op, &values)
-                .map_err(|message| self.err(id, ErrorCode::PineType, message));
+                .map_err(|error| self.err(id, ErrorCode::PineType, error.to_string()));
         }
         if self.semantic_run.skipped {
             self.advance_arguments(args)?;

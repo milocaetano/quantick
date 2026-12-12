@@ -17,6 +17,42 @@ impl fmt::Display for TimezoneError {
     }
 }
 impl std::error::Error for TimezoneError {}
+
+/// A calendar call the evaluator refuses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CalendarError {
+    /// The timezone argument is a string no supported spelling matches.
+    Timezone(TimezoneError),
+    /// The timezone argument is not a string.
+    TimezoneType,
+    /// The timestamp argument is not a number.
+    TimestampType,
+    /// The timestamp is not an exact integer in the safe millisecond range.
+    TimestampRange,
+    /// The call does not pass `timestamp` and an optional positional timezone.
+    Arguments,
+}
+impl From<TimezoneError> for CalendarError {
+    fn from(error: TimezoneError) -> Self {
+        Self::Timezone(error)
+    }
+}
+impl fmt::Display for CalendarError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Timezone(error) => error.fmt(f),
+            Self::TimezoneType => f.write_str("calendar timezone must be a string"),
+            Self::TimestampType => f.write_str("calendar timestamp must be epoch milliseconds"),
+            Self::TimestampRange => f.write_str(
+                "calendar timestamp must be an exact integer in the safe epoch-millisecond range",
+            ),
+            Self::Arguments => f.write_str(
+                "calendar calls require timestamp and optional timezone positional arguments",
+            ),
+        }
+    }
+}
+impl std::error::Error for CalendarError {}
 impl FromStr for CalendarTimezone {
     type Err = TimezoneError;
     fn from_str(value: &str) -> Result<Self, Self::Err> {
@@ -102,19 +138,17 @@ pub(crate) fn close_time(bar: &IndicatorBar) -> f64 {
     bar.close_time as f64
 }
 
-pub(crate) fn timestamp(value: f64) -> Result<i64, &'static str> {
+pub(crate) fn timestamp(value: f64) -> Result<i64, CalendarError> {
     // Function arguments use floating-point Pine numbers; only exact integer ms are accepted.
     if !value.is_finite() || value.fract() != 0.0 || value.abs() > 9_007_199_254_740_991.0 {
-        return Err(
-            "calendar timestamp must be an exact integer in the safe epoch-millisecond range",
-        );
+        return Err(CalendarError::TimestampRange);
     }
     Ok(value as i64)
 }
 
-pub(crate) fn validate_arguments(args: &[crate::ast::Arg]) -> Result<(), &'static str> {
+pub(crate) fn validate_arguments(args: &[crate::ast::Arg]) -> Result<(), CalendarError> {
     if !(1..=2).contains(&args.len()) || args.iter().any(|arg| arg.name.is_some()) {
-        return Err("calendar calls require timestamp and optional timezone positional arguments");
+        return Err(CalendarError::Arguments);
     }
     Ok(())
 }
@@ -124,18 +158,18 @@ pub(crate) fn call(
     value: crate::types::Value,
     zone: Option<crate::types::Value>,
     default: CalendarTimezone,
-) -> Result<crate::types::Value, String> {
+) -> Result<crate::types::Value, CalendarError> {
     use crate::types::Value;
     let zone = match zone {
         None => default,
-        Some(Value::Str(zone)) => zone.parse().map_err(|e: TimezoneError| e.to_string())?,
-        Some(_) => return Err("calendar timezone must be a string".into()),
+        Some(Value::Str(zone)) => zone.parse()?,
+        Some(_) => return Err(CalendarError::TimezoneType),
     };
     if value.is_na() {
         return Ok(Value::Na);
     }
     let Value::Num(value) = value else {
-        return Err("calendar timestamp must be epoch milliseconds".into());
+        return Err(CalendarError::TimestampType);
     };
     Ok(Value::Num(field.at(timestamp(value)?, zone)))
 }

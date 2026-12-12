@@ -1,5 +1,6 @@
 //! User-object type checking and field slot resolution.
 use super::{
+    AnnotationError,
     check::Checker,
     model::{Base, Qualifier, Type, annotation},
 };
@@ -13,7 +14,7 @@ impl Checker<'_> {
     pub(super) fn annotation(
         &self,
         words: &[String],
-    ) -> Result<Option<(Base, Option<Qualifier>)>, String> {
+    ) -> Result<Option<(Base, Option<Qualifier>)>, AnnotationError> {
         if words.len() == 1 && words[0].contains(' ') {
             return self.annotation(
                 &words[0]
@@ -25,7 +26,7 @@ impl Checker<'_> {
         if matches!(words.first().map(String::as_str), Some("array" | "map")) {
             let element = |name: &String| {
                 self.annotation(std::slice::from_ref(name))
-                    .and_then(|v| v.map(|v| v.0).ok_or("missing element type".into()))
+                    .and_then(|v| v.map(|v| v.0).ok_or(AnnotationError::MissingElementType))
             };
             let scalar = |base: &Base| {
                 matches!(
@@ -37,7 +38,7 @@ impl Checker<'_> {
                 [kind, value] if kind == "array" => {
                     let value = element(value)?;
                     if !scalar(&value) && !matches!(value, Base::UserType(_)) {
-                        return Err("unsupported array element type".into());
+                        return Err(AnnotationError::UnsupportedArrayElement);
                     }
                     Ok(Some((Base::Array(Box::new(value)), None)))
                 }
@@ -45,11 +46,11 @@ impl Checker<'_> {
                     let key = element(key)?;
                     let value = element(value)?;
                     if !scalar(&key) || (!scalar(&value) && !matches!(value, Base::UserType(_))) {
-                        return Err("unsupported map element type".into());
+                        return Err(AnnotationError::UnsupportedMapElement);
                     }
                     Ok(Some((Base::Map(Box::new(key), Box::new(value)), None)))
                 }
-                _ => Err("invalid collection annotation".into()),
+                _ => Err(AnnotationError::InvalidCollectionAnnotation),
             };
         }
         if let Some(name) = words.last()
@@ -58,7 +59,7 @@ impl Checker<'_> {
             let qualifier = match words {
                 [_] => None,
                 [q, _] if q == "series" => Some(Qualifier::Series),
-                _ => return Err("user objects require a series qualifier".into()),
+                _ => return Err(AnnotationError::UserObjectQualifier),
             };
             return Ok(Some((Base::UserType(name.clone()), qualifier)));
         }
@@ -89,7 +90,7 @@ impl Checker<'_> {
                         _ => 0,
                     };
                 }
-                Err(message) => self.error(id, message),
+                Err(error) => self.error(id, error.to_string()),
                 _ => {}
             }
         }
@@ -116,8 +117,8 @@ impl Checker<'_> {
         };
         match self.annotation(std::slice::from_ref(&definition.type_name)) {
             Ok(Some((base, _))) => Some((index as u32, Type::new(base, Qualifier::Series))),
-            Err(message) => {
-                self.error(id, message);
+            Err(error) => {
+                self.error(id, error.to_string());
                 None
             }
             _ => None,
