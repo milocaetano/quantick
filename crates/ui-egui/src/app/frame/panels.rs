@@ -20,13 +20,17 @@ use quantick_ui_model::tool_rail::{Effect, Facts, Intent};
 /// The browser window and, while the *active* tab plays a session, its
 /// transport bar. A background tab's recording keeps advancing on its own
 /// feed thread; what it does not get is the strip, which speaks for one tab
-/// at a time (§11).
+/// at a time (§11). Opens first on what the windows asked of it.
 pub(super) fn draw_replay_browser(
     ctx: &egui::Context,
     surfaces: &mut Surfaces,
     tabs: &ArrangementHost,
     config: &AppConfig,
+    asked: &mut std::collections::BTreeSet<&'static str>,
 ) -> Option<ReplayAction> {
+    for intent in quantick_ui_model::replay_browser::asked(asked) {
+        surfaces.replay_browser.dispatch(intent);
+    }
     let tab = &tabs[tabs.active_index()];
     // The instruments the download tab offers with one click. A dated
     // contract rolls every couple of months, and typing `WINV26` from

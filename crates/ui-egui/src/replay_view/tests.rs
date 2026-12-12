@@ -61,7 +61,7 @@ fn replay_format_paragraphs_and_csv_selection_survive_real_browser_scrolling() {
                 Some("C:/recordings/a-very-long-session-folder/market/session-data"),
                 None,
             );
-            view.open_format_help();
+            view.dispatch(quantick_ui_model::replay_browser::Intent::OpenFormatHelp);
             let paragraphs: Vec<_> = format::FORMAT_HELP.split("\n\n").collect();
             let mut visible = vec![false; paragraphs.len()];
             let mut pointer = egui::Pos2::ZERO;

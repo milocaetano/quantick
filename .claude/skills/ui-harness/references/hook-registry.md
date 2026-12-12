@@ -107,6 +107,7 @@ Owner keys (other paths appear in full):
 | `QUANTICK_DEAL_RECORDING=on\|off\|menu` | harness | `scenario-harness` opt-in, all three modes; a default build takes REC from the feed config. drives the REC control; pair with `QUANTICK_DEALS_DIR` |
 | `QUANTICK_DEALS_DIR=<dir>` | launch | redirects deal files to capture scratch |
 | `QUANTICK_DISCIPLINE=card\|window` | harness | the day card or the Discipline window, once; needs a rule on (`QUANTICK_TRADING_LOCK`) |
+| `QUANTICK_WINDOW=<id>[,<id>]` | harness | `window.open`'s ids, once |
 | `QUANTICK_BARS_MENU=1` | harness | opens the focused pane's bars menu, including disabled entries |
 | `QUANTICK_CONTROL_ANNOTATE=<text>` | host | **control-harness only.** one **agent-authored label** placed on the first frame at the newest bar, through `annotate.label.create` with an agent actor — the object every attribution surface is photographed from: the "assistant" chip in the object manager row, the `Placed by …` line in the inspector, the robot chip on the context bar, and the "Remove N object(s) placed for you" button the sweep gesture lives on. Pair with `QUANTICK_DRAWINGS_MANAGER=1` for the list, or select the object for the context bar |
 | `QUANTICK_CONTROL_NOTIFY=<popup\|toast\|sound>:<message>` | host | **control-harness only.** one **notification** raised on the first frame through `notify.*` with an agent actor: `popup` opens the assistant's window over the chart (title, message, `Sent by …`, Dismiss), `toast` posts to the acknowledgement lane, `sound` asks the platform for its alert (and reports honestly when the build has no audio backend). The rate limit applies to the hook exactly as to a client, so a third call in a burst is refused |
@@ -244,4 +245,4 @@ For a screen that represents the user's real setup, enable the trio:
 | `QUANTICK_CANVAS_ACTS=<acts>` | wiring | `;`-separated canvas acts on the first drawn frame, each through its `canvas.*` capability: `add:<widget>`, `dock:<slot>:<edge>`, `park:<slot>:<corner>`, `resize:<slot>:width\|height:<share>`, `<verb>:<slot>` for float, pop_out, return, minimize, maximize, restore, remove |
 | `QUANTICK_CANVAS_HOLD=<slot>:<x>,<y>` | `tab/layout.rs` | Hold a floating pane by its title at canvas fractions x,y to show guides and preview |
 
-163 hooks registered.
+164 hooks registered.

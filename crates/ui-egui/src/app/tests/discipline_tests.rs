@@ -16,9 +16,10 @@ fn the_menu_row_opens_the_window_and_its_save_is_the_hands_named_call() {
         &mut app,
         &ctx,
         crate::app::menu_bar::MenuCommand::window(
-            quantick_control_handlers::window_act::WindowAct::OpenDiscipline,
+            quantick_control_handlers::window_act::WindowAct::Open("discipline"),
         ),
     );
+    run_frame(&mut app, &ctx);
     assert!(
         app.chrome.discipline.is_some(),
         "the row opens it with every rule off"

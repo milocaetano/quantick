@@ -111,7 +111,9 @@ impl ToolbarAction {
         match self {
             Self::ToggleDock => Some(WindowAct::ToggleDock),
             Self::OpenIndicatorSettings(slot) => Some(WindowAct::OpenIndicatorSettings(slot)),
-            Self::OpenDiscipline => Some(WindowAct::OpenDiscipline),
+            Self::OpenDiscipline => Some(WindowAct::Open(
+                quantick_control_handlers::wire::windows::DISCIPLINE,
+            )),
             _ => None,
         }
     }
@@ -405,7 +407,7 @@ mod tests {
                 None,
                 Some(WindowAct::OpenIndicatorSettings(7)),
             ),
-            (A::OpenDiscipline, None, Some(WindowAct::OpenDiscipline)),
+            (A::OpenDiscipline, None, Some(WindowAct::Open("discipline"))),
             // Opens the Trading tab and presses the route list: its own arm.
             (A::OpenAccountList, None, None),
             (A::SaveWorkspace, None, None),
