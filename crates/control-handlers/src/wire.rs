@@ -8,7 +8,7 @@
 //! every function is a total function of what it is handed.
 
 macro_rules! schema_modules {
-    ($args:tt $($family:ident { wire: $wire:tt, handlers: $handlers:tt, actions: $actions:tt })*) => {
+    ($args:tt $($family:ident { wire: $wire:tt, handlers: $handlers:tt, actions: $actions:tt $(, ui: BEHAVIOURS)? })*) => {
         $(schema_module!($family $wire);)*
     };
 }
