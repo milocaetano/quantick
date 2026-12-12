@@ -13,7 +13,7 @@
 //!   listen again, and the feed spends the rest of its life answering
 //!   commands empty so no loader spins against a dead feed.
 //!
-//! The driver in `metatrader.rs` owns the task, the retry sleep and the
+//! The driver in `metatrader/mod.rs` owns the task, the retry sleep and the
 //! channels; [`Listener`] decides.
 
 /// How the listener task ended.
