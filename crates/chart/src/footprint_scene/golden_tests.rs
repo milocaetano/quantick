@@ -5,15 +5,8 @@
 use super::*;
 use quantick_appearance::ResolvedTheme;
 use quantick_appearance::Typography;
+use quantick_appearance::scene::testkit::FixedMeasure;
 use quantick_engine::{FootprintBuilder, Trade};
-
-struct FixedMeasure;
-
-impl TextMeasure for FixedMeasure {
-    fn measure(&self, text: &str, _font: FontRole, size: f32) -> [f32; 2] {
-        [text.chars().count() as f32 * size / 2.0, size]
-    }
-}
 
 fn trade(id: u64, price: i64, quantity: i64, side: Side) -> Trade {
     Trade {

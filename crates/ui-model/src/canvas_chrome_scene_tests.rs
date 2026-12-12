@@ -1,7 +1,7 @@
 //! Golden paint lists for the canvas's own chrome: surface fills, dividers,
 //! the focus frame, and folded-pane rails.
 use quantick_appearance::Token;
-use quantick_chart::scene_golden::assert_golden;
+use quantick_appearance::scene::testkit::assert_golden;
 use quantick_workspace::canvas::{CanvasRect, RailLook};
 
 use super::*;

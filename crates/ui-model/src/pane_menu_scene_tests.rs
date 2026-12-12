@@ -1,7 +1,7 @@
 //! Golden paint lists for the pane options ⋯ door, menu rows, separator and
 //! minimized chart strips.
 use quantick_appearance::Token;
-use quantick_chart::scene_golden::{FixedMeasure, assert_golden};
+use quantick_appearance::scene::testkit::{FixedMeasure, assert_golden};
 
 use super::*;
 

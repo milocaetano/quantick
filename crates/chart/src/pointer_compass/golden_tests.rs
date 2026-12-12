@@ -2,7 +2,7 @@
 //! paint lists: a 400x200 chart priced 100..200, its gutter at x 400 and a
 //! time strip under it.
 use super::*;
-use crate::scene_golden::{FixedMeasure, assert_golden};
+use quantick_appearance::scene::testkit::{FixedMeasure, assert_golden};
 
 /// The candles' own area — the live lane included, since it shares the
 /// price axis, and the indicator band below excluded, since it does not.

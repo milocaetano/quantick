@@ -2,18 +2,7 @@
 //! prim as its `Debug` reads. Text is measured by a fake that sets each
 //! character half an em wide and a line one em tall.
 use super::*;
-
-struct FixedMeasure;
-
-impl TextMeasure for FixedMeasure {
-    fn measure(&self, text: &str, _font: FontRole, size: f32) -> [f32; 2] {
-        [text.chars().count() as f32 * size / 2.0, size]
-    }
-}
-
-fn lines(prims: &[ScenePrim]) -> Vec<String> {
-    prims.iter().map(|prim| format!("{prim:?}")).collect()
-}
+use quantick_appearance::scene::testkit::{FixedMeasure, lines};
 
 #[track_caller]
 fn golden(prims: &[ScenePrim], expected: &[&str]) {
