@@ -4,7 +4,7 @@
 //! the form read its numbers from the lock's table, so a change to a row, a
 //! label, a text or which typo is named first shows here.
 
-use quantick_paper::trading_lock::{LockMode, LockRule, LockRules, Preset};
+use quantick_paper::trading_lock::{LockMode, LockRule, LockRules, Preset, RULE_FIELDS};
 
 use super::*;
 
@@ -125,4 +125,20 @@ fn every_preset_row_switch_and_typo_matches_the_golden_transcript() {
         assert_eq!(got, want, "golden line {}", line + 1);
     }
     assert_eq!(actual.lines().count(), GOLDEN.lines().count(), "line count");
+}
+
+#[test]
+fn the_window_places_every_rule_number_once() {
+    let form = RulesForm::new(&LockRules::default());
+    let mut placed: Vec<&str> = numbers(&form)
+        .into_iter()
+        .filter_map(|part| match part {
+            Part::Number(key) => Some(key),
+            _ => None,
+        })
+        .collect();
+    placed.sort_unstable();
+    let mut table: Vec<&str> = RULE_FIELDS.iter().map(|field| field.key).collect();
+    table.sort_unstable();
+    assert_eq!(placed, table, "each table number has one place in a row");
 }

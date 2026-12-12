@@ -217,30 +217,30 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     form.apply(Preset::Standard);
     assert_eq!(form.preset(), Some(Preset::Standard));
     assert!(form.rows().iter().all(|row| row.enabled));
-    *form.text_mut(Field::Contracts) = "3".to_owned();
+    *form.text_mut("max_size.contracts") = "3".to_owned();
     assert_eq!(form.preset(), None, "an edited number is custom");
 
-    *form.text_mut(Field::PauseMinutes) = "ten".to_owned();
+    *form.text_mut("pause.minutes") = "ten".to_owned();
     assert!(!form.save(&lock));
     assert_eq!(
         form.error.as_deref(),
         Some("the pause minutes must be a whole number: 'ten'")
     );
-    *form.text_mut(Field::PauseMinutes) = "0".to_owned();
+    *form.text_mut("pause.minutes") = "0".to_owned();
     assert!(!form.save(&lock));
     assert!(form.error.is_some(), "the lock's own refusal");
     assert_eq!(lock.report().next_rules, None, "nothing kept");
 
-    *form.text_mut(Field::PauseMinutes) = "10".to_owned();
-    *form.text_mut(Field::Overshoot) = "abc".to_owned();
+    *form.text_mut("pause.minutes") = "10".to_owned();
+    *form.text_mut("auto_flatten.overshoot_points") = "abc".to_owned();
     assert!(!form.save(&lock));
     assert_eq!(
         form.error.as_deref(),
         Some("the auto-flatten overshoot is not a number: 'abc'")
     );
-    *form.text_mut(Field::Overshoot) = "0".to_owned();
-    *form.text_mut(Field::ContractMargin) = "200".to_owned();
-    *form.text_mut(Field::FinalContract) = "50".to_owned();
+    *form.text_mut("auto_flatten.overshoot_points") = "0".to_owned();
+    *form.text_mut("daily_loss.contract_margin_points") = "200".to_owned();
+    *form.text_mut("daily_loss.final_contract_points") = "50".to_owned();
     form.set_enabled(LockRule::Stop, false);
     form.set_enabled(LockRule::AutoFlatten, false);
     form.set_mode(LockMode::Warn);
