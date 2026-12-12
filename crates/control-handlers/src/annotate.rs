@@ -454,7 +454,7 @@ where
     dock_call_with::<HorizontalLevels, _, _>(registry, |descriptor| {
         descriptor.version = HORIZONTAL_LEVELS_CAPABILITY_VERSION;
     })?;
-    dock_call::<RemoveInput, _, _>(registry)
+    dock_call::<RemoveAnnotation, _, _>(registry)
 }
 
 /// Dock [`Chart<N>`] at the version its shape publishes.
@@ -512,8 +512,12 @@ impl<H: AnnotateHost + ?Sized> Call<H> for HorizontalLevels {
     }
 }
 
-impl<H: AnnotateHost + ?Sized> Call<H> for RemoveInput {
-    type Input = Self;
+/// Remove an annotation, over [`RemoveInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct RemoveAnnotation;
+
+impl<H: AnnotateHost + ?Sized> Call<H> for RemoveAnnotation {
+    type Input = RemoveInput;
     type Answer = RemoveResult;
     const SPEC: CallSpec = CallSpec::traced(Spec {
         id: REMOVE_CAPABILITY_ID,

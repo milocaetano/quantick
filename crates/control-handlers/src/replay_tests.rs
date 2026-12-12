@@ -93,7 +93,7 @@ fn run<C: Call<Window>>(window: &mut Window, input: Value) -> Result<Value, Cont
 }
 
 fn transport(window: &mut Window, input: Value) -> Result<Value, ControlError> {
-    run::<TransportSetInput>(window, input)
+    run::<SetTransport>(window, input)
 }
 
 fn code(error: &ControlError) -> &str {
@@ -250,7 +250,7 @@ fn the_library_lists_sessions_relative_to_the_folder_with_coded_problems() {
     scratch.write("notes.txt", "not a session");
     let mut window = Window::new();
     window.folder = scratch.path().to_path_buf();
-    let listed = run::<LibraryListInput>(&mut window, json!({})).expect("a read");
+    let listed = run::<ListLibrary>(&mut window, json!({})).expect("a read");
     assert_eq!(
         listed["sessions"],
         json!([{"file": "WINJ26/20260316.csv", "symbol": "WINJ26", "date": "2026-03-16", "size_bytes": SESSION.len().to_string()}])
@@ -265,7 +265,7 @@ fn the_library_lists_sessions_relative_to_the_folder_with_coded_problems() {
 #[test]
 fn a_missing_folder_is_one_fatal_problem() {
     let mut window = Window::new();
-    let listed = run::<LibraryListInput>(&mut window, json!({})).expect("a read");
+    let listed = run::<ListLibrary>(&mut window, json!({})).expect("a read");
     assert_eq!(listed["sessions"], json!([]));
     assert_eq!(listed["problems"][0]["code"], "folder_missing");
     assert_eq!(listed["problems"][0]["fatal"], true);
