@@ -1,6 +1,5 @@
 //! Native window menu geometry and settings/dialog host state.
 use eframe::egui;
-use quantick_control_handlers::wire::window_menu::HelpPage;
 use quantick_control_handlers::workspace_book::cell_menu::{CellMenuCache, CellRow};
 
 /// The button the menu hangs from. Both open the same menu; the door only
@@ -18,7 +17,8 @@ pub(in crate::app) struct WindowMenuState {
     pub(in crate::app) toolbar_door: Option<egui::Rect>,
     /// The window Settings and Help opened on, apart from the menu's own.
     pub(in crate::app) windows_viewport: Option<egui::ViewportId>,
-    pub(in crate::app) help: Option<HelpPage>,
+    /// The help page on screen, a window of the table.
+    pub(in crate::app) help: Option<&'static quantick_control_handlers::wire::windows::Window>,
     /// The chip's menu, the armed delete and the name dialog.
     pub(in crate::app) tab_workspace: quantick_session::workspace_menu::WorkspaceMenuState,
     pub(in crate::app) cell_rows: Vec<(CellRow, egui::Rect)>,

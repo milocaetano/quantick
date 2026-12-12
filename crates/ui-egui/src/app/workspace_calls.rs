@@ -26,7 +26,6 @@ use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
 
 use crate::drawings::{DrawingTool, NewDrawing};
-use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::toolrail::ToolRailExt as _;
 
 use super::layout_wiring::LayoutAdapter;
@@ -230,8 +229,7 @@ impl WindowOwner for WorkspaceCalls<'_> {
             WindowAct::OpenDockTab(tab) => self.surfaces.dock.open_tab(tab),
             WindowAct::SetToolboxDock(dock) => self.surfaces.toolrail.set_dock(dock),
             WindowAct::ToggleToolbox => self.surfaces.toolrail.toggle_visible(),
-            WindowAct::OpenReplayBrowser => self.surfaces.replay_browser.open_browser(),
-            WindowAct::OpenReplayFormatHelp => self.surfaces.replay_browser.open_format_help(),
+            WindowAct::Open(id) => return self.chrome.windows.insert(id),
             WindowAct::CloseReplay => {
                 let tab = self.runtime.active_tab_mut();
                 return tab.close_replay(self.config).is_some();
@@ -249,10 +247,6 @@ impl WindowOwner for WorkspaceCalls<'_> {
             WindowAct::ResetStartupDesk => return self.commit_desk(DeskWrite::Forget),
             WindowAct::OpenRecentDesk(path) => bundle_adapter!(self).import_workspace_from(&path),
             WindowAct::RevealDesk => bundle_adapter!(self).reveal_cockpit_home(),
-            WindowAct::OpenDiscipline => {
-                let lock = &self.runtime.lock.handle;
-                super::chrome::discipline_window::open(&mut self.chrome.discipline, lock)
-            }
         }
         true
     }
