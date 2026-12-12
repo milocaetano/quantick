@@ -7,13 +7,24 @@
 //! effect, and what a stopped or unstartable validation reports, is decided
 //! here. The host owns the validation thread and the clock: it spawns
 //! [`validation`] off the frame and hands its receiver to [`completion`].
+//! What the editor reads off the focused pane is [`FocusedPane`]'s.
+use crate::indicator_layout::{IndicatorPanes, PaneAt, PaneReads, saved_inputs};
 use crate::script_editor::{Effect, Intent};
-use quantick_chart::indicator_registry::IndicatorRegistry;
-use quantick_indicators::InputSpec;
-use quantick_stores::script_library::{
-    ScriptDocument, ScriptEditorAction, ScriptLibrary, ScriptLibraryPort,
+use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
+use quantick_chart::indicator_session::IndicatorSource;
+use quantick_chart::indicator_views::IndicatorView;
+use quantick_control_handlers::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
+use quantick_control_handlers::wire::script_editor::{
+    EditorResult, NumericValue, capture, capture_numeric_inputs, update_numeric_input,
 };
+use quantick_indicators::{InputSpec, InputValue};
+use quantick_stores::script_editor::ScriptEditor;
+use quantick_stores::script_library::{
+    ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort,
+};
+use quantick_workspace::layout_store::LayoutStore;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Instant;
 
 #[cfg(test)]
 #[path = "script_editor_host_tests.rs"]
@@ -105,6 +116,16 @@ pub fn settle(host: &mut impl EditorHost, intent: Intent) {
     }
 }
 
+/// Settle the editor's idle tick for the frame at `frame`, timed from the
+/// editor's `epoch`.
+pub fn tick(host: &mut impl EditorHost, epoch: Instant, frame: Instant) {
+    let elapsed = frame.saturating_duration_since(epoch).as_millis();
+    settle(
+        host,
+        Intent::Tick(u64::try_from(elapsed).unwrap_or(u64::MAX)),
+    );
+}
+
 /// The validation the host runs off the frame thread.
 #[must_use]
 pub fn validation(revision: u64, document: ScriptDocument) -> CompileResult {
@@ -154,5 +175,104 @@ pub fn observe_saved(
         for owner in owners {
             registry.observe_script(owner, modified);
         }
+    }
+}
+
+/// Reload every slot running `document` with its validated source.
+pub fn publish(
+    panes: &mut impl IndicatorPanes,
+    registry: &IndicatorRegistry,
+    store: &LayoutStore,
+    document: &ScriptDocument,
+) {
+    for owner in registry.script_slots(&document.id) {
+        let source = IndicatorSource::Script {
+            name: document.id.clone(),
+            text: document.source.clone(),
+        };
+        crate::script_reload::send_reload(panes, registry, store, owner, source);
+    }
+}
+
+/// The focused pane as the editor reads it: which slot runs which script,
+/// and the durable inputs a numeric edit starts from, never a live preview.
+pub struct FocusedPane<'a, P> {
+    pub panes: P,
+    pub registry: &'a IndicatorRegistry,
+    pub store: &'a LayoutStore,
+    pub at: PaneAt,
+}
+
+impl<P: PaneReads> FocusedPane<'_, P> {
+    /// The slot script `id` holds on this pane.
+    pub fn attached(&self, id: &str) -> Option<TabSlot> {
+        let pane = self.panes.pane(self.at)?.id;
+        let (workspace, tab) = (self.panes.workspace(), self.at.0);
+        let mut owners = self.registry.script_slots(id);
+        owners.find(|owner| owner.workspace == workspace && owner.tab == tab && owner.pane == pane)
+    }
+
+    fn view(&self, target: TabSlot) -> Option<&IndicatorView> {
+        let views = self.panes.pane(self.at)?.views.all();
+        views.iter().find(|view| view.slot == target.slot)
+    }
+
+    /// The slot and values that set script `id`'s input `name` to `value`.
+    ///
+    /// # Errors
+    ///
+    /// [`NumericInputGate::admit`]'s refusal, `InputsUnavailable` without
+    /// saved inputs, or the edit's own rejection.
+    pub fn numeric_input(
+        &self,
+        editor: &ScriptEditor,
+        settings_open: bool,
+        id: &str,
+        name: &str,
+        value: &NumericValue,
+    ) -> Result<(TabSlot, Vec<InputValue>), IndicatorRefusal> {
+        let view =
+            self.attached(id)
+                .map_or(ScriptView::NotAttached, |target| match self.view(target) {
+                    None => ScriptView::NotLoaded,
+                    Some(view) => ScriptView::Loaded {
+                        stale: view.stale.is_some(),
+                        inputs_ready: editor.inputs_ready(&view.descriptor.inputs),
+                        view: (target, view),
+                    },
+                });
+        let (target, view) = NumericInputGate {
+            script_open: (editor.document.as_ref()).is_some_and(|document| document.id == id),
+            settings_open,
+            diagnostics: editor.diagnostics.is_some(),
+            view,
+        }
+        .admit()?;
+        let saved = saved_inputs(&self.panes, self.registry, self.store, target)
+            .ok_or(IndicatorRefusal::InputsUnavailable)?;
+        let values = update_numeric_input(&view.descriptor.inputs, &saved, name, value)
+            .map_err(IndicatorRefusal::Rejected)?;
+        Ok((target, values))
+    }
+
+    /// The editor and one library page, with the open script's numeric
+    /// inputs once its view here has settled.
+    pub fn inspect(
+        &self,
+        editor: &ScriptEditor,
+        entries: &[ScriptEntry],
+        offset: usize,
+        limit: usize,
+    ) -> EditorResult {
+        let mut result = capture(editor, entries, offset, limit);
+        if let Some(document) = &result.document
+            && let Some(owner) = self.attached(&document.id)
+            && let Some(view) = self.view(owner)
+            && editor.inputs_ready(&view.descriptor.inputs)
+            && let Some(saved) = saved_inputs(&self.panes, self.registry, self.store, owner)
+        {
+            result.numeric_inputs = capture_numeric_inputs(&view.descriptor.inputs, &saved);
+        }
+        result
     }
 }
