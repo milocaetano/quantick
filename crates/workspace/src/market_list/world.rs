@@ -2,6 +2,7 @@
 //! tabs the window holds and the markets it closed.
 
 use super::copy::RECENT_CLOSED_LIMIT;
+use super::error::OpenChoiceError;
 
 /// What a venue can do today.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,11 +146,13 @@ impl MarketSnapshot {
     }
 
     /// Refuses a workspace with no such name.
-    pub fn check_workspace(&self, name: &str) -> Result<(), String> {
+    pub fn check_workspace(&self, name: &str) -> Result<(), OpenChoiceError> {
         if self.workspaces.iter().any(|known| known == name) {
             Ok(())
         } else {
-            Err(format!("No workspace is named {name}"))
+            Err(OpenChoiceError::NoSuchWorkspace {
+                name: name.to_owned(),
+            })
         }
     }
 }

@@ -1,4 +1,5 @@
 //! Searches require an ascending array; absent bounds are insertion neighbors.
+use super::CollectionError;
 use super::{Op, view};
 use crate::{eval::arena::Arena, types::Value};
 pub(super) fn execute(
@@ -6,7 +7,7 @@ pub(super) fn execute(
     op: Op,
     args: &[Value],
     record: usize,
-) -> Result<Value, String> {
+) -> Result<Value, CollectionError> {
     let needle = args[1].as_num().unwrap_or(f64::NAN);
     if needle.is_nan() {
         return Ok(Value::Num(-1.0));

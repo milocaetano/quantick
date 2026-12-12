@@ -99,11 +99,17 @@ fn malformed_test_classifier_exclusions_are_not_a_scope_escape() {
     assert!(
         scan::scan(literal_marker)
             .unwrap_err()
+            .to_string()
             .contains("inside lexical data")
     );
     let cut =
         "#[cfg(test)]\nmod tests {\n const DATA: &str = r#\"\n}\n\"#;\n}\nimpl QuantickApp {}\n";
-    assert!(scan::scan(cut).unwrap_err().contains("cuts a lexical item"));
+    assert!(
+        scan::scan(cut)
+            .unwrap_err()
+            .to_string()
+            .contains("cuts a lexical item")
+    );
     let valid = "#[cfg(test)]\nmod tests {\n fn fixture() {}\n}\nimpl QuantickApp {}\n";
     assert_eq!(scan::scan(valid).unwrap().lines["QuantickApp"].len(), 1);
 }

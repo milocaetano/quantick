@@ -164,7 +164,7 @@ fn only_an_ended_instance_arms_and_only_a_script_saves() {
     let mut forgotten = ended;
     forgotten.forget();
     assert!(forgotten.detail().is_none() && !forgotten.arms());
-    forgotten.detail = Some(Err("gone".to_owned()));
+    forgotten.detail = Some(Err("gone".into()));
     assert!(!forgotten.readable());
     assert_eq!(forgotten.description(), "gone");
     assert_eq!(forgotten.title(), "Strategy");
@@ -205,7 +205,7 @@ fn a_window_reads_again_once_its_listed_row_moves_on() {
     assert!(window.stale(Some(&ended)), "it ended on its own");
     assert!(window.stale(None), "another caller removed it");
 
-    window.detail = Some(Err("gone".to_owned()));
+    window.detail = Some(Err("gone".into()));
     assert!(
         !window.stale(None),
         "a refusal stands while nothing is listed"
@@ -295,8 +295,8 @@ fn the_action_chip_sends_one_set_action_or_says_what_is_missing() {
 
     draft.ticket = false;
     let missing = draft.sent().expect_err("no quantity typed");
-    assert!(missing.contains("quantity"), "{missing}");
+    assert!(missing.message().contains("quantity"), "{missing}");
     draft.quantity = "two".to_owned();
     let refused = draft.sent().expect_err("not a number");
-    assert!(refused.contains("`two`"), "{refused}");
+    assert!(refused.message().contains("`two`"), "{refused}");
 }

@@ -269,7 +269,7 @@ pub fn update(state: &mut State, intent: Intent) -> Effects {
                         summary,
                     }
                 }
-                Err(message) => state.stop(Phase::Failed, message.chars().take(1024).collect()),
+                Err(message) => state.stop(Phase::Failed, message.message().chars().take(1024).collect()),
                 _ => state.stop(
                     Phase::Failed,
                     "Provider returned an empty or oversized reply".into(),
@@ -339,7 +339,7 @@ pub fn update(state: &mut State, intent: Intent) -> Effects {
                     state.status.saved_id = Some(id.clone());
                     state.stop(Phase::Saved, format!("Saved {id} and armed its alarms"))
                 }
-                Err(message) => state.stop(Phase::Failed, message),
+                Err(message) => state.stop(Phase::Failed, message.to_string()),
                 _ => state.stop(Phase::Failed, "Save returned an unexpected identity".into()),
             }
         }

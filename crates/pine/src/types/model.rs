@@ -1,4 +1,5 @@
 //! Scalar identities and the ordered Pine qualifier lattice.
+use super::AnnotationError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Base {
     UserType(String),
@@ -76,14 +77,16 @@ pub(crate) fn common(a: &Type, b: &Type) -> Option<Type> {
     };
     Some(Type::new(base, a.qualifier.max(b.qualifier)))
 }
-pub(crate) fn annotation(words: &[String]) -> Result<Option<(Base, Option<Qualifier>)>, String> {
+pub(crate) fn annotation(
+    words: &[String],
+) -> Result<Option<(Base, Option<Qualifier>)>, AnnotationError> {
     if words.is_empty() {
         return Ok(None);
     }
     if matches!(words.first().map(String::as_str), Some("array" | "map")) {
         let element = |name: &String| {
             annotation(std::slice::from_ref(name))
-                .and_then(|v| v.map(|v| v.0).ok_or("missing element type".into()))
+                .and_then(|v| v.map(|v| v.0).ok_or(AnnotationError::MissingElementType))
         };
         return match words {
             [kind, value] if kind == "array" => {
@@ -93,7 +96,7 @@ pub(crate) fn annotation(words: &[String]) -> Result<Option<(Base, Option<Qualif
                 Base::Map(Box::new(element(key)?), Box::new(element(value)?)),
                 None,
             ))),
-            _ => Err("invalid collection type annotation".into()),
+            _ => Err(AnnotationError::InvalidCollectionTypeAnnotation),
         };
     }
     let (qualifier, name) = match words {
@@ -104,11 +107,11 @@ pub(crate) fn annotation(words: &[String]) -> Result<Option<(Base, Option<Qualif
                 "input" => Qualifier::Input,
                 "simple" => Qualifier::Simple,
                 "series" => Qualifier::Series,
-                _ => return Err(format!("unknown type qualifier `{q}`")),
+                _ => return Err(AnnotationError::UnknownQualifier(q.clone())),
             }),
             name.as_str(),
         ),
-        _ => return Err("expected an optional qualifier and one type".into()),
+        _ => return Err(AnnotationError::ExpectedQualifierAndType),
     };
     let base = match name {
         "int" => Base::Int,
@@ -119,7 +122,7 @@ pub(crate) fn annotation(words: &[String]) -> Result<Option<(Base, Option<Qualif
         "line" => Base::Handle("line"),
         "box" => Base::Handle("box"),
         "label" => Base::Handle("label"),
-        _ => return Err(format!("unknown type `{name}`")),
+        _ => return Err(AnnotationError::UnknownType(name.to_owned())),
     };
     Ok(Some((base, qualifier)))
 }

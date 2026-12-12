@@ -458,6 +458,7 @@ fn a_second_flow_pane_is_refused() {
             .find(|(row, _)| row.id == flow.id)
             .unwrap()
             .1
+            .map_err(|refusal| refusal.to_string())
     };
     assert_eq!(
         why(&state),

@@ -1,0 +1,4 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/feed-plugin/src/hub.rs -2
+crates/feed-plugin/src/supervisor.rs -8
+!budget -10

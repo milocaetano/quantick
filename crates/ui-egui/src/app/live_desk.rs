@@ -28,7 +28,7 @@ pub(super) fn frame_facts(ctx: &egui::Context) -> FrameFacts {
 impl ArrangementAdapter<'_> {
     /// Run `write` over the live window and toast its note; `true` once it
     /// reached the disk.
-    pub(super) fn commit_desk(self, replay_view: &ReplayBrowser, write: DeskWrite) -> bool {
+    pub(super) fn commit_desk(&mut self, replay_view: &ReplayBrowser, write: DeskWrite) -> bool {
         let live = LiveView {
             arrangement: ArrangementRead {
                 tabs: self.tabs,

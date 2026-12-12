@@ -2,6 +2,7 @@
 //! account's commission, slippage and limit-fill rule. Measured in the
 //! asset's tick from `symbol_widgets`, so one tick is declared once.
 
+use crate::StoreError;
 use quantick_trading::{Commission, FillCosts};
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -40,14 +41,13 @@ pub struct CostSetup {
 
 impl CostSetup {
     /// These costs measured in `tick`.
-    fn fill_costs(&self, tick: Option<Decimal>) -> Result<FillCosts, String> {
+    fn fill_costs(&self, tick: Option<Decimal>) -> Result<FillCosts, StoreError> {
         let commission = match self.commission.as_deref() {
             None => Commission::Free,
             Some(text) => {
-                let rate: Decimal = text
-                    .trim()
-                    .parse()
-                    .map_err(|_| format!("commission `{text}` is not a decimal"))?;
+                let rate: Decimal = text.trim().parse().map_err(|_| {
+                    StoreError::invalid(format!("commission `{text}` is not a decimal"))
+                })?;
                 match self.commission_basis {
                     CommissionBasis::Contract => Commission::PerContract(rate),
                     CommissionBasis::Notional => Commission::PerNotional(rate),
@@ -60,7 +60,7 @@ impl CostSetup {
             tick,
             self.conservative_limits,
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| StoreError::invalid(error.to_string()))
     }
 }
 
@@ -75,27 +75,27 @@ impl FeedConfig {
             .unwrap_or_default()
     }
 
-    pub(super) fn validate_costs(&self) -> Result<(), String> {
+    pub(super) fn validate_costs(&self) -> Result<(), StoreError> {
         for (symbol, setup) in &self.symbol_costs {
             if !self
                 .symbols
                 .iter()
                 .any(|offered| super::key_matches(symbol, offered))
             {
-                return Err(format!(
+                return Err(StoreError::invalid(format!(
                     "feed '{}' prices fills for symbol '{symbol}', which matches none of the \
                      symbols it offers",
                     self.id
-                ));
+                )));
             }
             setup
                 .fill_costs(self.widget_tick(symbol))
                 .map_err(|error| {
-                    format!(
+                    StoreError::invalid(format!(
                         "feed '{}' symbol_costs for '{symbol}': {error} (the tick is \
                      symbol_widgets' `tick` for the same key)",
                         self.id
-                    )
+                    ))
                 })?;
         }
         Ok(())
@@ -186,7 +186,7 @@ mod tests {
         let error = feed("symbol_costs = { \"WINZ26\" = { slippage_ticks = 2 } }")
             .validate_costs()
             .expect_err("slippage needs a tick");
-        assert!(error.contains("symbol_widgets"), "{error}");
+        assert!(error.to_string().contains("symbol_widgets"), "{error}");
     }
 
     #[test]

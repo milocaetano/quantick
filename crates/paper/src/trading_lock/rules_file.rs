@@ -11,6 +11,7 @@
 //! today's too unless that loosens them, so an agent may ask for it. Any
 //! set replaces the broken file, which the store keeps aside first.
 
+use crate::error::PaperError;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -93,12 +94,16 @@ impl TradingLock {
     ///
     /// The file reads, no copy is kept, or [`Self::set_rules_by`] refuses;
     /// nothing changed.
-    pub fn restore_last_good(&mut self, actor: Actor) -> Result<(), String> {
+    pub fn restore_last_good(&mut self, actor: Actor) -> Result<(), PaperError> {
         if self.rules_file == LockRulesState::Read {
-            return Err("the rules file reads - there is nothing to restore".to_owned());
+            return Err(PaperError::refused(
+                "the rules file reads - there is nothing to restore",
+            ));
         }
         let Some(rules) = self.last_good.clone() else {
-            return Err("no copy of the last rules that read is kept".to_owned());
+            return Err(PaperError::refused(
+                "no copy of the last rules that read is kept",
+            ));
         };
         self.set_rules_by(rules.clone(), actor)?;
         if self.open.is_empty()

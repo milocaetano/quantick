@@ -3,14 +3,16 @@
 use super::arrangement_host::ArrangementHost;
 use crate::drawings::DrawingId;
 use crate::surfaces::Surfaces;
+use crate::surfaces::strategy_describe::provider::Worker;
 use quantick_control::error::ControlError;
 use quantick_control_handlers::strategy_describe::{Command, DescribeOwner, Status as Wire};
 use quantick_session::{
     script_draft, script_strategies::ScriptPlacement, strategies::TabStrategies,
 };
+use quantick_ui_model::error::ModelError;
 use quantick_ui_model::pane_strategies::drawing_region;
 use quantick_ui_model::strategy_describe::{
-    ChartFacts, Context, Effects, HistoricalClose, Intent, MAX_BARS, Status,
+    ChartFacts, Context, Effects, HistoricalClose, Intent, MAX_BARS, State, Status,
     conversation::{self, Chart, Provider as _},
 };
 
@@ -110,15 +112,15 @@ impl Chart for Focused<'_> {
     fn opened(&mut self) {
         self.opened = true;
     }
-    fn check_region(&self, context: &Context, drawing: DrawingId) -> Result<(), String> {
+    fn check_region(&self, context: &Context, drawing: DrawingId) -> Result<(), ModelError> {
         let pane = self.pinned(context);
         quantick_drawings::alert_geometry::check_arm(&pane.drawings, drawing, pane.closed_slots())
-            .map_err(|err| err.to_string())
+            .map_err(|err| ModelError::invalid(err.to_string()))
     }
     fn warm_history(&self, context: &Context) -> Vec<HistoricalClose> {
         history(self.pinned(context), context.placement, true)
     }
-    fn store(&mut self, id: &str, source: &str) -> Result<(), String> {
+    fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError> {
         let paths = crate::launch::operator_paths();
         let folder = self.library.unwrap_or_else(|| {
             std::path::Path::new(paths.strategies_dir.as_deref().unwrap_or("strategies"))
@@ -126,6 +128,7 @@ impl Chart for Focused<'_> {
         quantick_stores::script_library::ScriptLibrary::open(folder)
             .create_source(id, source)
             .map(drop)
+            .map_err(ModelError::from)
     }
     fn strategies(&mut self, context: &Context) -> &mut TabStrategies<DrawingId> {
         &mut pinned_tab_mut(self.tabs, context).core.market.strategies
@@ -137,20 +140,9 @@ pub(super) fn dispatch(
     tabs: &mut ArrangementHost,
     intent: Intent,
 ) -> Result<Status, ControlError> {
-    let surface = &mut surfaces.strategy_describe;
-    let library = surface.view.library.as_deref();
-    let mut chart = Focused {
-        tabs,
-        library,
-        opened: false,
-    };
-    let worker = &mut surface.view.worker;
-    let status = conversation::dispatch(&mut surface.model_state, worker, &mut chart, intent);
-    if chart.opened {
-        let focused = chart.tabs.windows().focused();
-        surface.view.open(super::native_windows::viewport(focused));
-    }
-    status
+    on_focused(surfaces, tabs, |state, worker, chart| {
+        conversation::dispatch(state, worker, chart, intent)
+    })
 }
 
 pub(super) fn frame(surfaces: &mut Surfaces, tabs: &mut ArrangementHost, effect: Option<Effects>) {
@@ -159,21 +151,37 @@ pub(super) fn frame(surfaces: &mut Surfaces, tabs: &mut ArrangementHost, effect:
         return;
     }
     let command = surface.view.command.take();
+    let result = on_focused(surfaces, tabs, |state, worker, chart| {
+        conversation::frame(state, worker, chart, command, effect)
+    });
+    if let Err(error) = result {
+        let now = std::time::Instant::now();
+        crate::surfaces::toast::note(&mut surfaces.toast, error.message, now);
+    }
+}
+
+/// Run one conversation step on the focused chart, then open the window
+/// beside the focused market window if the step asked for it.
+fn on_focused<R>(
+    surfaces: &mut Surfaces,
+    tabs: &mut ArrangementHost,
+    step: impl FnOnce(&mut State, &mut Worker, &mut Focused<'_>) -> R,
+) -> R {
+    let surface = &mut surfaces.strategy_describe;
     let library = surface.view.library.as_deref();
     let mut chart = Focused {
         tabs,
         library,
         opened: false,
     };
-    let worker = &mut surface.view.worker;
-    let state = &mut surface.model_state;
-    let result = conversation::frame(state, worker, &mut chart, command, effect);
+    let result = step(
+        &mut surface.model_state,
+        &mut surface.view.worker,
+        &mut chart,
+    );
     if chart.opened {
         let focused = chart.tabs.windows().focused();
         surface.view.open(super::native_windows::viewport(focused));
     }
-    if let Err(error) = result {
-        let now = std::time::Instant::now();
-        crate::surfaces::toast::note(&mut surfaces.toast, error.message, now);
-    }
+    result
 }

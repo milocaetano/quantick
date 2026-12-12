@@ -369,10 +369,11 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
         spec: &quantick_strategy::presets::StoredPreset,
         label: String,
         alerts: &mut dyn crate::audio::AlertSink,
-    ) -> Result<(), String> {
+    ) -> Result<(), quantick_ui_model::error::ModelError> {
         let active = self.tabs.active_index();
         self.tabs
             .runtime_mut(active)
             .arm_strategy_instance(alerts, side, copy, spec, label)
+            .map_err(quantick_ui_model::error::ModelError::from)
     }
 }

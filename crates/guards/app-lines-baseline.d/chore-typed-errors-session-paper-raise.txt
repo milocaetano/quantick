@@ -1,0 +1,4 @@
+# The session and paper calls answer typed errors; two ui-egui call sites
+# render them with to_string at the toast and arm boundaries.
+crates/ui-egui +2
+!budget +2

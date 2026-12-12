@@ -21,6 +21,6 @@ impl Eval<'_> {
             .map(|arg| self.eval(arg.value))
             .collect::<Result<Vec<_>, _>>()?;
         crate::collections::execute(self.state.arena, self.script.version, op, &values)
-            .map_err(|message| self.err(id, ErrorCode::PineType, message))
+            .map_err(|error| self.err(id, ErrorCode::PineType, error.to_string()))
     }
 }

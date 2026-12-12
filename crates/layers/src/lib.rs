@@ -22,8 +22,6 @@ pub use state::*;
 /// The durable filename of a layer-visibility document.
 pub const LAYERS_FILE: &str = "chart-layers.toml";
 
-pub fn validate(text: &str) -> Result<(), String> {
-    LayerDocument::parse(text)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+pub fn validate(text: &str) -> Result<(), DocumentError> {
+    LayerDocument::parse(text).map(|_| ())
 }

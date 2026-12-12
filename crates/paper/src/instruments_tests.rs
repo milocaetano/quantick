@@ -164,7 +164,10 @@ fn a_bad_entry_is_refused_by_name() {
         ),
     ] {
         let error = InstrumentCatalog::parse(text).expect_err(needle);
-        assert!(error.contains(needle), "{error:?} should name {needle:?}");
+        assert!(
+            error.to_string().contains(needle),
+            "{error:?} should name {needle:?}"
+        );
     }
 }
 
@@ -239,7 +242,10 @@ fn a_series_key_is_a_bare_root_of_a_known_exchange() {
         ),
     ] {
         let error = InstrumentCatalog::parse(text).expect_err(needle);
-        assert!(error.contains(needle), "{error:?} should name {needle:?}");
+        assert!(
+            error.to_string().contains(needle),
+            "{error:?} should name {needle:?}"
+        );
     }
 }
 

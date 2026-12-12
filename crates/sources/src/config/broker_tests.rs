@@ -14,7 +14,7 @@ fn impossible_settings_are_refused_with_the_key() {
     let with = |change: fn(&mut MetaTraderBrokerSettings)| {
         let mut settings = BrokerSettings::default();
         change(&mut settings.metatrader);
-        settings.validate(&feed).unwrap_err()
+        settings.validate(&feed).unwrap_err().to_string()
     };
     assert!(with(|s| s.magic = 0).contains("magic"));
     assert!(with(|s| s.exec_port = 0).contains("exec_port"));

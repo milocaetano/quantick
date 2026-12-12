@@ -88,11 +88,13 @@ fn foreign_path(_: &str) -> PathBuf {
     panic!("the fixture must resolve only its owned scratch paths")
 }
 
-fn validate_foreign(text: &str) -> Result<(), String> {
-    let value: toml::Value = toml::from_str(text).map_err(|error| error.to_string())?;
+fn validate_foreign(text: &str) -> Result<(), quantick_stores::StoreError> {
+    let value: toml::Value = toml::from_str(text).map_err(quantick_stores::StoreError::parse)?;
     match value.get("shape").and_then(toml::Value::as_str) {
         Some("round" | "square") => Ok(()),
-        _ => Err("foreign store needs a recognized shape".to_owned()),
+        _ => Err(quantick_stores::StoreError::invalid(
+            "foreign store needs a recognized shape",
+        )),
     }
 }
 
@@ -312,7 +314,7 @@ fn installation_case(label: &str, fail_at: Option<usize>) {
         let error = result.expect_err("the injected installation rename must fail");
         let path = fixture.live.join(fixture.stores[failed - 1].file);
         assert_eq!(
-            error,
+            error.to_string(),
             format!(
                 "replaced {} of 5 settings groups, then {} failed: injected rename failure {failed}. Open the file again to finish.",
                 failed - 1,
@@ -371,7 +373,7 @@ fn invalid_section_reaches_no_staging_or_rename() {
     )
     .unwrap_err();
     assert_eq!(
-        error,
+        error.to_string(),
         "section \"chart_layers\" is not valid: chart-layers format version 99 (this build reads 1)"
     );
     println!("returned validation error: {error}");
@@ -402,11 +404,11 @@ fn stage_write_failure_cleans_earlier_temps_without_installing() {
         *staged.borrow(),
         ["ui_state", "chart_layers", "foreign_store", "layouts"]
     );
-    assert!(error.starts_with(&format!(
+    assert!(error.to_string().starts_with(&format!(
         "could not stage {}:",
         fixture.live.join("layouts.toml").display()
     )));
-    assert!(error.ends_with(". Nothing was changed."));
+    assert!(error.to_string().ends_with(". Nothing was changed."));
     println!("returned real staging error: {error}");
     fixture.assert_live("after staging failure", 0);
     assert!(

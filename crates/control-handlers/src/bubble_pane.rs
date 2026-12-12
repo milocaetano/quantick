@@ -3,6 +3,7 @@
 //! facts, and its order-flow view serves the look and the asset save switch;
 //! the workspace lends the theme a whole look is dressed in.
 use crate::orderflow::BubblesStateSnapshot;
+use crate::owner_fault::OwnerFault;
 use crate::wire::bubble_preset::{ListInput, ListResult};
 use quantick_control::error::ControlError;
 use quantick_orderflow::{HeatmapConfig, TickTuning};
@@ -32,13 +33,13 @@ pub trait BubblePane {
 pub trait BubbleLook<T> {
     /// Wear the whole preset `name`; its tick spheres only when `spheres`,
     /// the pane's [`TickSpherePane::may_choose`].
-    fn wear_preset(&mut self, name: &str, spheres: bool, theme: &T) -> Result<bool, String>;
+    fn wear_preset(&mut self, name: &str, spheres: bool, theme: &T) -> Result<bool, OwnerFault>;
     /// Restore the factory look, as the panel's reset button does: the look
     /// a fresh open shows, its tick spheres included.
     fn restore_factory_look(&mut self) -> bool;
-    fn presets_page(&self, input: &ListInput) -> Result<ListResult, String>;
+    fn presets_page(&self, input: &ListInput) -> Result<ListResult, OwnerFault>;
     /// Wear `preset`'s tick spheres with `tuning` applied, or none.
-    fn wear_tick(&mut self, preset: Option<&str>, tuning: TickTuning) -> Result<bool, String>;
+    fn wear_tick(&mut self, preset: Option<&str>, tuning: TickTuning) -> Result<bool, OwnerFault>;
     fn look_snapshot(&self) -> BubblesStateSnapshot;
     fn look_config(&self) -> &HeatmapConfig;
 }

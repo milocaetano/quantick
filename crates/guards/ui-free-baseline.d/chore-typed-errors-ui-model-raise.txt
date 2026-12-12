@@ -1,0 +1,4 @@
+# Typed-error boundary mapping (ModelError import and conversions) in
+# strategy describe and script editor wiring that never name egui.
+crates/ui-egui +6
+!budget +6

@@ -59,6 +59,7 @@
 
 pub mod bars;
 pub mod diagnostics;
+pub mod error;
 pub mod fills;
 pub mod report;
 pub mod run;
@@ -67,6 +68,7 @@ pub mod strategies;
 pub mod strategy;
 
 pub use bars::BarSpec;
+pub use error::BacktestError;
 pub use fills::{CostFlags, LimitFills};
 pub use report::{render_aggregate, render_run, render_session};
 pub use run::{

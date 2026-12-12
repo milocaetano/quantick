@@ -1,6 +1,7 @@
 //! The strategy desk over a tab's drawn and scripted instances, with no
 //! pane: drawings are plain ids, the chart's facts closures.
 
+use crate::error::SessionError;
 use quantick_engine::{Bar, Side};
 use quantick_strategy::{ArmedState, Region};
 use rust_decimal::Decimal;
@@ -118,7 +119,7 @@ fn sweep(
 fn command(
     strategies: &mut TabStrategies<DrawingId>,
     command: StrategyDeskCommand<DrawingId>,
-) -> Result<DeskOutcome<DrawingId>, String> {
+) -> Result<DeskOutcome<DrawingId>, SessionError> {
     let panes = panes();
     strategies.execute_desk(
         &tab(&panes),
@@ -688,17 +689,22 @@ fn arm_and_duplicate_pass_the_chart_check_a_fresh_arm_passes() {
     let script = InstanceRef::Script(id);
     strategies.pane_mut(TICK).remove_for_drawing(DrawingId(3));
     let panes = panes();
-    let gone = |_, drawing: DrawingId| Err(format!("drawing {} is gone", drawing.0));
+    let gone = |_, drawing: DrawingId| {
+        Err(SessionError::region(format!(
+            "drawing {} is gone",
+            drawing.0
+        )))
+    };
     let mut run =
         |command| strategies.execute_desk(&tab(&panes), command, true, gone, |_, _| Vec::new());
 
     assert_eq!(
         run(StrategyDeskCommand::Arm(script)),
-        Err("drawing 3 is gone".to_owned()),
+        Err(SessionError::region("drawing 3 is gone")),
         "a script halted with its drawing is not armed back onto nothing"
     );
     assert_eq!(
         run(StrategyDeskCommand::Duplicate(script)),
-        Err("drawing 3 is gone".to_owned())
+        Err(SessionError::region("drawing 3 is gone"))
     );
 }

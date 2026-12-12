@@ -11,10 +11,11 @@ pub(crate) use quantick_control_handlers::retry_matrix::*;
 pub(crate) use quantick_control_handlers::wire::retry_matrix::*;
 
 use super::inventory::standard_contract;
+use quantick_control_handlers::standard::ContractError;
 
 /// Render the committed contents of `docs/control-plane/retry-matrix.md`, or
 /// say why the rows and the registry disagree.
-pub(crate) fn retry_matrix_markdown() -> Result<String, String> {
+pub(crate) fn retry_matrix_markdown() -> Result<String, ContractError> {
     quantick_control_handlers::standard::retry_matrix_markdown(&standard_contract()?)
 }
 

@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use super::MetaTraderSettings;
 use super::split_host_port;
+use crate::error::SourceError;
 
 /// Brokers orders may be routed to (`[broker]` in the TOML). Absent, every
 /// one of them is off.
@@ -72,14 +73,13 @@ impl BrokerSettings {
     /// # Errors
     ///
     /// The message names the key and why it could never work.
-    pub fn validate(&self, feed: &MetaTraderSettings) -> Result<(), String> {
+    pub fn validate(&self, feed: &MetaTraderSettings) -> Result<(), SourceError> {
         let mt5 = &self.metatrader;
         if mt5.exec_port == 0 {
-            return Err(
+            return Err(SourceError::invalid(
                 "broker.metatrader.exec_port is 0; that binds whatever the OS hands out, and \
-                 the execution bridge has no way to dial it"
-                    .to_string(),
-            );
+                 the execution bridge has no way to dial it",
+            ));
         }
         let feed_ports = split_host_port(&feed.listen_addr)
             .map(|(_, port)| port)
@@ -87,25 +87,24 @@ impl BrokerSettings {
             .chain(feed.ports.values().copied());
         for port in feed_ports {
             if port == mt5.exec_port {
-                return Err(format!(
+                return Err(SourceError::invalid(format!(
                     "broker.metatrader.exec_port {port} is also a [metatrader] feed port; \
                      the execution channel needs a port of its own"
-                ));
+                )));
             }
         }
         if mt5.magic == 0 {
-            return Err(
+            return Err(SourceError::invalid(
                 "broker.metatrader.magic is 0, the magic of orders placed by hand at the \
-                 terminal; pick a number no other program uses"
-                    .to_string(),
-            );
+                 terminal; pick a number no other program uses",
+            ));
         }
         if mt5.deviation_points > MAX_DEVIATION_POINTS {
-            return Err(format!(
+            return Err(SourceError::invalid(format!(
                 "broker.metatrader.deviation_points is {} but at most {MAX_DEVIATION_POINTS} is \
                  accepted",
                 mt5.deviation_points
-            ));
+            )));
         }
         Ok(())
     }

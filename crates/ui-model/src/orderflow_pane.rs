@@ -7,6 +7,7 @@
 //! result; readers named `cached_*` never wake the worker. Owner: this crate.
 //! The worker arrives started on the host's threads `T`, and the presets
 //! document arrives read; the egui painters are app's `OrderflowView`.
+use crate::error::ModelError;
 use std::cell::RefCell;
 
 use quantick_backpressure::progress::ProgressSnapshot;
@@ -835,11 +836,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         name: &str,
         spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, ModelError> {
         let before = self.config.clone();
-        let changed =
-            self.look
-                .apply_named_preset_with(name, &mut self.config, spheres, appearance)?;
+        let changed = self
+            .look
+            .apply_named_preset_with(name, &mut self.config, spheres, appearance)
+            .map_err(ModelError::from)?;
         if changed {
             self.commit_config_changes(before);
         }
@@ -967,7 +969,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     #[cfg(test)]
-    pub fn apply_named_preset(&mut self, name: &str, spheres: bool) -> Result<bool, String> {
+    pub fn apply_named_preset(&mut self, name: &str, spheres: bool) -> Result<bool, ModelError> {
         self.apply_named_preset_with(
             name,
             spheres,

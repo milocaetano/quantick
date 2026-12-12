@@ -1,6 +1,7 @@
 //! Script strategies on a tab's panes, armed from their source and run
 //! through the same sweep as the drawn instances.
 
+use crate::error::SessionError;
 use quantick_engine::{Bar, Side};
 use quantick_strategy::Region;
 use quantick_strategy::runner::StrategyPort;
@@ -60,7 +61,7 @@ fn arm_side(
     side: Side,
     place: ScriptPlacement<DrawingId>,
     warmup: Vec<(Bar, Option<Decimal>)>,
-) -> Result<ScriptReading<DrawingId>, String> {
+) -> Result<ScriptReading<DrawingId>, SessionError> {
     let request = ScriptArm {
         pane_id: PANE,
         script,
@@ -76,7 +77,7 @@ fn arm(
     strategies: &mut TabStrategies<DrawingId>,
     script: (&str, &str),
     place: ScriptPlacement<DrawingId>,
-) -> Result<ScriptReading<DrawingId>, String> {
+) -> Result<ScriptReading<DrawingId>, SessionError> {
     arm_side(strategies, script, Side::Buy, place, Vec::new())
 }
 
@@ -188,7 +189,7 @@ fn arming_refuses_a_script_with_no_alert_and_a_side_no_title_names() {
     let rsi = ("rsi.pine", include_str!("../../ui-egui/scripts/rsi.pine"));
     let silent = arm(&mut strategies, rsi, ScriptPlacement::Anywhere);
     assert!(
-        silent.is_err_and(|refusal| refusal.contains("`rsi.pine` cannot be armed")),
+        silent.is_err_and(|refusal| refusal.to_string().contains("`rsi.pine` cannot be armed")),
         "an indicator with no alertcondition never rings"
     );
     let steady = ("steady.pine", ALWAYS_RINGS);
@@ -201,11 +202,10 @@ fn arming_refuses_a_script_with_no_alert_and_a_side_no_title_names() {
     );
     assert_eq!(
         sell,
-        Err(
+        Err(SessionError::arm(
             "`steady.pine` cannot be armed to sell: none of its alert titles (`Long up`) \
              names that side"
-                .to_owned()
-        )
+        ))
     );
     assert!(strategies.script_readings().is_empty(), "nothing armed");
     assert!(!strategies.any_armed());

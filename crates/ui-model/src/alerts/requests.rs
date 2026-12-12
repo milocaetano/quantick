@@ -3,6 +3,7 @@
 //! The window reports what it shows and carries out the pick; which copy is
 //! the target, and when a target is missing or ambiguous, is decided here.
 use super::{Intent, Model, Request, State};
+use crate::error::ModelError;
 use crate::Model as _;
 use quantick_alerts::DurableDrawingRef;
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
@@ -148,7 +149,7 @@ pub fn apply<H: RequestHost + ?Sized>(state: &mut State, host: &mut H, mut reque
     if let Some(selector) = request.resolve.take() {
         let outcome = host
             .alert_resolve_target(selector)
-            .map_err(|error| format!("{error:?}"));
+            .map_err(|error| ModelError::host(format!("{error:?}")));
         Model::update(state, Intent::SettleTarget(outcome));
     }
     if let Some(target) = request.locate.take() {

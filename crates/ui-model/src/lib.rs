@@ -5,6 +5,7 @@ pub mod canvas_guides;
 mod catalog;
 pub mod colour_palette;
 pub mod discipline;
+pub mod error;
 pub mod frame_settlement;
 #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
 pub mod harness;

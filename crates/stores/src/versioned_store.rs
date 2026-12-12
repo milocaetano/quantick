@@ -20,6 +20,7 @@
 //! one notice naming the store, read by [`notice`]. Owner: this crate; each
 //! store module calls [`open`] and decides what its defaults are.
 
+use crate::StoreError;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -73,7 +74,7 @@ impl std::fmt::Display for Unusable {
 
 /// One step: lift the raw document from format version `from` to `from + 1`.
 /// `Err` names what the older document held that the step cannot carry.
-pub type Migrate = fn(from: u32, raw: &mut toml::Table) -> Result<(), String>;
+pub type Migrate = fn(from: u32, raw: &mut toml::Table) -> Result<(), StoreError>;
 
 /// A store's format: the version it writes and how an older file reaches it.
 #[derive(Clone, Copy)]
@@ -102,8 +103,10 @@ impl Format {
 ///
 /// # Errors
 /// Always.
-pub(crate) fn no_step(from: u32, _: &mut toml::Table) -> Result<(), String> {
-    Err(format!("no step migrates format version {from}"))
+pub(crate) fn no_step(from: u32, _: &mut toml::Table) -> Result<(), StoreError> {
+    Err(StoreError::Migration(format!(
+        "no step migrates format version {from}"
+    )))
 }
 
 /// The bundle section gate: why `text` is not a `store` file this build
@@ -115,15 +118,15 @@ pub fn validate<F: serde::de::DeserializeOwned>(
     text: &str,
     format: &Format,
     store: &str,
-) -> Result<(), String> {
+) -> Result<(), StoreError> {
     parse_versioned::<F>(text, format)
         .map(|_| ())
         .map_err(|unusable| match unusable {
-            Unusable::Unreadable(detail) => detail,
-            Unusable::Version(found) | Unusable::Newer(found) => format!(
+            Unusable::Unreadable(detail) => StoreError::Parse(detail),
+            Unusable::Version(found) | Unusable::Newer(found) => StoreError::Invalid(format!(
                 "{store} format version {found} (this build reads {})",
                 format.current
-            ),
+            )),
         })
 }
 
@@ -477,7 +480,9 @@ mod tests {
         oldest: 1,
         migrate: |from, raw| {
             if raw.contains_key("refuse") {
-                return Err("a key the step cannot carry".to_owned());
+                return Err(StoreError::Migration(
+                    "a key the step cannot carry".to_owned(),
+                ));
             }
             let mut steps = raw
                 .remove("steps")

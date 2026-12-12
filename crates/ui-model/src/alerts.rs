@@ -1,6 +1,7 @@
 //! Alert manager and editor state. Alert rules stay in `quantick-alerts`; every
 //! definition change returns to the host as an `alerts.*` [`HandCall`], every
 //! other ask as a [`Request`], and the clock arrives inside the host's [`Context`].
+use crate::error::ModelError;
 use crate::{CallReply, HandCall};
 use quantick_alerts::sound::Cue;
 use quantick_alerts::{
@@ -249,8 +250,8 @@ pub enum Intent {
     },
     Locate(DurableDrawingRef),
     Preview(Cue),
-    SettleCommand(Result<(), String>),
-    SettleTarget(Result<DurableDrawingRef, String>),
+    SettleCommand(Result<(), ModelError>),
+    SettleTarget(Result<DurableDrawingRef, ModelError>),
 }
 
 pub struct Model;
@@ -262,7 +263,7 @@ impl crate::Model for Model {
         match intent {
             Intent::Apply(request) => {
                 if request.resolve.is_some() || request.locate.is_some() {
-                    settle_command(state, Err(format!("{:?}", AlertError::Unavailable)));
+                    settle_command(state, Err(ModelError::host(format!("{:?}", AlertError::Unavailable))));
                 } else {
                     state.open |= request.open;
                     if let Some(target) = request.drawing {
@@ -380,14 +381,14 @@ fn open_drawing(state: &mut State, target: Option<DurableDrawingRef>) {
     state.pending_drawing = Some(target);
 }
 
-fn settle_command(state: &mut State, outcome: Result<(), String>) {
+fn settle_command(state: &mut State, outcome: Result<(), ModelError>) {
     match outcome {
         Ok(()) => {
             state.draft = None;
             state.error = None;
         }
         Err(error) => {
-            state.error = Some(error);
+            state.error = Some(error.to_string());
             if let Some(draft) = &mut state.draft {
                 draft.waiting = false;
             }
@@ -395,7 +396,7 @@ fn settle_command(state: &mut State, outcome: Result<(), String>) {
     }
 }
 
-fn settle_target(state: &mut State, outcome: Result<DurableDrawingRef, String>) {
+fn settle_target(state: &mut State, outcome: Result<DurableDrawingRef, ModelError>) {
     let Some(draft) = &mut state.draft else {
         return;
     };
@@ -416,7 +417,7 @@ fn settle_target(state: &mut State, outcome: Result<DurableDrawingRef, String>) 
             draft.spec.conditions[index].target = TargetRef::Drawing(target);
             state.error = None;
         }
-        Err(error) => state.error = Some(error),
+        Err(error) => state.error = Some(error.to_string()),
     }
 }
 
@@ -562,10 +563,10 @@ impl<V, E> crate::Adapter<Model, V, E> {
     }
     /// Settle the editor with the answer its hand call got.
     pub fn settle_call(&mut self, answer: Result<serde_json::Value, ControlError>) {
-        let outcome = answer.map(drop).map_err(|error| error.message);
+        let outcome = answer.map(drop).map_err(|error| ModelError::host(error.message));
         self.update(Intent::SettleCommand(outcome));
     }
-    pub fn settle_target(&mut self, outcome: Result<DurableDrawingRef, String>) {
+    pub fn settle_target(&mut self, outcome: Result<DurableDrawingRef, ModelError>) {
         self.update(Intent::SettleTarget(outcome));
     }
 }

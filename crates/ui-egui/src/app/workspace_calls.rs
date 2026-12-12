@@ -13,10 +13,11 @@ use quantick_control_handlers::annotate::{
 };
 use quantick_control_handlers::desk::{DeskAct, DeskOwner};
 use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
+use quantick_control_handlers::owner_fault::OwnerFault;
 use quantick_control_handlers::pane_menu::{NO_OWNER, UNKNOWN_PANE};
 use quantick_control_handlers::tab_index;
 use quantick_control_handlers::window_act::{WindowAct, WindowOwner};
-use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
+use quantick_control_handlers::workspace_book::{self as ops, PersistError, WorkspaceOwner};
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
@@ -252,17 +253,18 @@ impl WindowOwner for WorkspaceCalls<'_> {
 }
 
 impl WorkspaceOwner for WorkspaceCalls<'_> {
-    fn persist_workspace_layouts(&mut self) -> Result<bool, String> {
+    fn persist_workspace_layouts(&mut self) -> Result<bool, PersistError> {
         quantick_stores::market_settings::commit_layouts(self.runtime.workspace.files.layouts_mut())
+            .map_err(|error| PersistError::failed(error.to_string()))
     }
     fn focused_bar_spec(&self, tab: u64) -> Option<BarConfiguration> {
         let pane = self.runtime.tabs.by_id(tab)?.focused_pane();
         Some(*pane.series.state.spec())
     }
-    fn creation_layout(&mut self, tab: u64, apply: bool) -> Result<(), String> {
+    fn creation_layout(&mut self, tab: u64, apply: bool) -> Result<(), OwnerFault> {
         self.layout()
             .workspace_starter(tab, apply)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| OwnerFault::new(error.to_string()))?;
         if !apply {
             book_upkeep::observe_tab(self, tab);
         }
@@ -281,10 +283,10 @@ impl WorkspaceOwner for WorkspaceCalls<'_> {
     fn follow_workspace_owner(&mut self, _tab: u64) {
         self.layout().follow_market_changes(Instant::now());
     }
-    fn persist_workspace_autosave(&mut self, on: bool) -> Result<(), String> {
+    fn persist_workspace_autosave(&mut self, on: bool) -> Result<(), PersistError> {
         (self.commit_desk(DeskWrite::AutoSave(on)))
             .then_some(())
-            .ok_or_else(|| "the desk file was not written".to_owned())
+            .ok_or_else(|| PersistError::failed("the desk file was not written"))
     }
     fn close_market_tab(&mut self, tab: u64, close: bool) -> bool {
         let index = self.runtime.tabs.position(tab);
@@ -422,8 +424,9 @@ impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCal
         on: Option<bool>,
     ) -> Result<(bool, bool), ControlError> {
         self.require_pane(tab, pane)?;
-        (self.layout().drawing_autosave(tab, pane, on))
-            .map_err(quantick_control_handlers::drawing_autosave::unavailable)
+        (self.layout().drawing_autosave(tab, pane, on)).map_err(|error| {
+            quantick_control_handlers::drawing_autosave::unavailable(error.to_string())
+        })
     }
     fn apply_chart_settings(
         &mut self,

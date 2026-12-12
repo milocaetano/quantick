@@ -14,6 +14,7 @@ use eframe::egui;
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
 use quantick_control_handlers::recovery::journal_reload;
 use quantick_control_handlers::{notify::AttentionHost as _, script_alarms::journal};
+use quantick_ui_model::error::ModelError;
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
 use quantick_workspace::market_list::PaletteIntent;
 use quantick_workspace::workspace_commit::DeskWrite;
@@ -138,6 +139,7 @@ pub(super) trait FrameCalls: GatewayPort {
                 &request.form,
                 request.label,
             );
+            let outcome = outcome.map_err(ModelError::from);
             calls.surfaces.strategy_popup.update(SettleArm(outcome));
         }
         if let Some(request) = late.market {
@@ -275,7 +277,8 @@ pub(super) trait FrameCalls: GatewayPort {
         }
     }
     fn apply_palette_intent(&mut self, intent: PaletteIntent) {
-        let outcome = quantick_control_handlers::market_palette::settle(self.as_window(), intent);
+        let outcome = quantick_control_handlers::market_palette::settle(self.as_window(), intent)
+            .map_err(|refusal| ModelError::host(refusal.to_string()));
         let owners = self.workspace_calls();
         let (palette, toast) = (
             &mut owners.surfaces.market_palette,

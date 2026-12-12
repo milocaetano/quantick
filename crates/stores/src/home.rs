@@ -4,6 +4,7 @@
 //! directory, its store table and the override question; nothing here reads
 //! the environment or asks the platform for a folder.
 
+use crate::StoreError;
 use std::path::{Path, PathBuf};
 
 /// One store that remembers part of the cockpit. The consolidation sweep and
@@ -19,7 +20,7 @@ pub struct CockpitStore {
     pub path: fn(&str) -> PathBuf,
     /// Parse this store's file with its real type, so a bundle is checked
     /// whole before any of it is written.
-    pub validate: fn(&str) -> Result<(), String>,
+    pub validate: fn(&str) -> Result<(), StoreError>,
     /// Whether this store travels in a workspace bundle (the paper sidecar,
     /// results and machine facts, does not).
     pub in_bundle: bool,
@@ -39,7 +40,8 @@ impl quantick_workspace::bundle::BundleStore for CockpitStore {
         self.local_keys
     }
     fn validate_text(&self, text: &str) -> Result<(), quantick_workspace::bundle::SectionError> {
-        (self.validate)(text).map_err(quantick_workspace::bundle::SectionError::Malformed)
+        (self.validate)(text)
+            .map_err(|error| quantick_workspace::bundle::SectionError::Malformed(error.to_string()))
     }
 }
 
@@ -244,7 +246,7 @@ pub(crate) mod tests {
         PathBuf::new()
     }
 
-    fn any_text(_: &str) -> Result<(), String> {
+    fn any_text(_: &str) -> Result<(), StoreError> {
         Ok(())
     }
 

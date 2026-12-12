@@ -1,6 +1,7 @@
 //! Presentation lifecycle and semantic input over the authoritative workspace palette.
 #[path = "market_palette/scene.rs"]
 pub mod scene;
+use crate::error::ModelError;
 use std::sync::Arc;
 
 use quantick_control_handlers::market_palette::default_bar_size;
@@ -204,7 +205,7 @@ mod tests;
 
 /// Present the market operation's outcome without closing on a no-op or refusal.
 pub fn apply_palette_intent(
-    outcome: Result<Option<String>, String>,
+    outcome: Result<Option<String>, ModelError>,
     mut update: impl FnMut(Intent),
     mut notify: impl FnMut(String),
 ) {
@@ -214,6 +215,6 @@ pub fn apply_palette_intent(
             update(Intent::Close);
             notify(note);
         }
-        Err(reason) => update(Intent::Refuse(reason)),
+        Err(reason) => update(Intent::Refuse(reason.to_string())),
     }
 }

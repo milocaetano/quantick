@@ -2,6 +2,7 @@
 //! decides before the pane's view wears anything.
 use super::*;
 use crate::bubble_pane::TickSpherePane;
+use crate::owner_fault::OwnerFault;
 use crate::test_support::{FakeBubbles, FakePane, FakeTab, FakeWindow};
 use crate::wire::bubble_preset::ListResult;
 use serde_json::json;
@@ -167,7 +168,7 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
 
 /// A view whose catalog answers one page, or refuses.
 struct Shelf {
-    page: Result<ListResult, String>,
+    page: Result<ListResult, OwnerFault>,
     config: quantick_orderflow::HeatmapConfig,
 }
 
@@ -193,20 +194,20 @@ impl BubblePane for Shelf {
 }
 
 impl BubbleLook<()> for Shelf {
-    fn wear_preset(&mut self, _: &str, _: bool, _: &()) -> Result<bool, String> {
+    fn wear_preset(&mut self, _: &str, _: bool, _: &()) -> Result<bool, OwnerFault> {
         unreachable!("a listing wears nothing")
     }
     fn restore_factory_look(&mut self) -> bool {
         unreachable!("a listing wears nothing")
     }
-    fn presets_page(&self, input: &ListInput) -> Result<ListResult, String> {
+    fn presets_page(&self, input: &ListInput) -> Result<ListResult, OwnerFault> {
         self.page.clone().map(|mut page| {
             page.tab_id = input.tab_id;
             page.pane_id = input.pane_id;
             page
         })
     }
-    fn wear_tick(&mut self, _: Option<&str>, _: TickTuning) -> Result<bool, String> {
+    fn wear_tick(&mut self, _: Option<&str>, _: TickTuning) -> Result<bool, OwnerFault> {
         unreachable!("a listing wears nothing")
     }
     fn look_snapshot(&self) -> crate::orderflow::BubblesStateSnapshot {
@@ -250,7 +251,9 @@ fn the_preset_list_answers_the_views_page_or_its_refusal() {
     );
     assert_eq!(listed["names"], json!(["Crypto default"]));
     assert_eq!(listed["next_offset"], "1");
-    shelf.page = Err("Preset catalog changed; restart at offset zero".to_owned());
+    shelf.page = Err(OwnerFault::new(
+        "Preset catalog changed; restart at offset zero",
+    ));
     let error = list(&mut shelf, &mut (), &actor, &query).unwrap_err();
     assert_eq!(
         error.code.as_str(),

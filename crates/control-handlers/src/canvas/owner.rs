@@ -1,5 +1,6 @@
 //! Canvas transactions over the tab and workspace owners, independent of painting.
 use super::{CanvasAct, CanvasHost, CanvasResult, ControlError, Drawn, LayoutPickerResult};
+use crate::widgets::WidgetError;
 use quantick_workspace::canvas::{CanvasRect, CanvasState, LayoutPreset};
 
 /// The tab's model and the platform effects a canvas transaction can reach.
@@ -11,7 +12,7 @@ pub trait CanvasOwner {
     fn origin(&self) -> (f32, f32);
     fn monitor(&self, rect: CanvasRect) -> Option<String>;
     fn pick_layout(&mut self, preset: &'static LayoutPreset);
-    fn show_widget(&mut self, id: &'static str) -> Result<(), String>;
+    fn show_widget(&mut self, id: &'static str) -> Result<(), WidgetError>;
     /// Mirror the column split before and after acting, even when the act fails.
     fn act(
         &mut self,
@@ -38,8 +39,7 @@ pub fn answer(
         host.pick_layout(super::pick_on(&before, preset_id)?);
         (host.state() != &before, None)
     } else if let Some(id) = super::surface_widget(&act) {
-        host.show_widget(id)
-            .map_err(ControlError::invalid_request)?;
+        host.show_widget(id).map_err(crate::invalid)?;
         (true, None)
     } else {
         host.act(saved.as_ref(), act)?

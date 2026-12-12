@@ -1,4 +1,5 @@
 //! Layout document validation and guarded disk persistence.
+use crate::StoreError;
 use quantick_workspace::layout_commit::LayoutSave;
 use quantick_workspace::layout_document::{FORMAT_VERSION, LayoutBook, ParseError, parse};
 use std::path::Path;
@@ -12,8 +13,8 @@ pub const LAYOUTS_FILE: &str = "layouts.toml";
 ///
 /// # Errors
 /// The layout parser's reason when the document is invalid.
-pub fn validate(text: &str) -> Result<(), String> {
-    parse(text).map(|_| ()).map_err(|error| error.to_string())
+pub fn validate(text: &str) -> Result<(), StoreError> {
+    parse(text).map(|_| ()).map_err(StoreError::parse)
 }
 
 /// What [`load`] found on disk.
@@ -154,7 +155,7 @@ mod tests {
         assert!(validate(&std::fs::read_to_string(&path).unwrap()).is_ok());
 
         let invalid = "version = 1\nactive = 5\nnext_id = 2\n[[layouts]]\nid = 1\nname = \"a\"\n";
-        assert!(validate(invalid).is_err_and(|reason| reason.contains("active")));
+        assert!(validate(invalid).is_err_and(|reason| reason.to_string().contains("active")));
         assert!(validate("not = [toml").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -5,6 +5,7 @@
 //! the desk updates its own state and answers with the [`ChartCommand`] a press
 //! asked for, and the host carries that out. No toolkit type crosses in.
 
+use crate::error::PaperError;
 use quantick_engine::Side;
 use quantick_trading::{Bracket, EntryKind};
 use rust_decimal::Decimal;
@@ -247,12 +248,14 @@ impl Desk {
         side: Side,
         kind: EntryKind,
         raw_price: f64,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, PaperError> {
         let price = account.snap(raw_price);
         let ticket = self
             .ticket
             .parse_bracket(side, price)
-            .map_err(|complaint| format!("{}: {complaint}", account.route_kind().word()))?;
+            .map_err(|complaint| {
+                PaperError::invalid(format!("{}: {complaint}", account.route_kind().word()))
+            })?;
         let env = self.account_env(account, side, price);
         Ok(account.place_resting(side, kind, price, ticket, &env))
     }
@@ -267,7 +270,7 @@ impl Desk {
         &mut self,
         account: &mut PaperAccount,
         command: ChartCommand,
-    ) -> Result<(), String> {
+    ) -> Result<(), PaperError> {
         match command {
             ChartCommand::ClosePosition => {
                 account.close_position();

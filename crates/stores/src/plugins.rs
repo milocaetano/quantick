@@ -10,6 +10,7 @@
 //! ordering (`BTreeMap` / sorted `Vec`), and every state file write goes
 //! through [`crate::atomic_write::atomic_write`].
 
+use crate::StoreError;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -80,7 +81,7 @@ impl PluginRegistry {
             Err(error) => {
                 diagnostics.push(PluginDiagnostic {
                     path: plugins_root.to_path_buf(),
-                    error,
+                    error: error.to_string(),
                 });
                 return Self {
                     installed: Vec::new(),
@@ -117,7 +118,7 @@ impl PluginRegistry {
                 Err(error) => {
                     diagnostics.push(PluginDiagnostic {
                         path: manifest_path,
-                        error,
+                        error: error.to_string(),
                     });
                 }
             }
@@ -141,14 +142,14 @@ impl PluginRegistry {
     pub fn install_from_dir(
         plugins_root: &Path,
         source_dir: &Path,
-    ) -> Result<InstalledPlugin, String> {
+    ) -> Result<InstalledPlugin, StoreError> {
         let manifest_path = source_dir.join(PLUGIN_MANIFEST_FILE);
         let manifest = load_and_validate_manifest(&manifest_path)?;
 
         fs::create_dir_all(plugins_root).map_err(|e| {
-            format!(
-                "could not create plugins root '{}': {e}",
-                plugins_root.display()
+            StoreError::io(
+                format!("could not create plugins root '{}'", plugins_root.display()),
+                e,
             )
         })?;
 
@@ -157,9 +158,12 @@ impl PluginRegistry {
         if !same_dir {
             if dest_dir.exists() {
                 fs::remove_dir_all(&dest_dir).map_err(|e| {
-                    format!(
-                        "could not replace existing plugin directory '{}': {e}",
-                        dest_dir.display()
+                    StoreError::io(
+                        format!(
+                            "could not replace existing plugin directory '{}'",
+                            dest_dir.display()
+                        ),
+                        e,
                     )
                 })?;
             }
@@ -184,11 +188,17 @@ impl PluginRegistry {
     ///
     /// Returns an error if `plugin_id` is invalid, the plugin is not installed,
     /// or saving the state file fails.
-    pub fn set_enabled(plugins_root: &Path, plugin_id: &str, enabled: bool) -> Result<(), String> {
+    pub fn set_enabled(
+        plugins_root: &Path,
+        plugin_id: &str,
+        enabled: bool,
+    ) -> Result<(), StoreError> {
         validate_plugin_id(plugin_id)?;
         let manifest_path = plugins_root.join(plugin_id).join(PLUGIN_MANIFEST_FILE);
         if !manifest_path.is_file() {
-            return Err(format!("plugin '{plugin_id}' is not installed"));
+            return Err(StoreError::invalid(format!(
+                "plugin '{plugin_id}' is not installed"
+            )));
         }
 
         let mut ignored = Vec::new();
@@ -204,16 +214,21 @@ impl PluginRegistry {
     ///
     /// Returns an error if `plugin_id` is invalid, the plugin is not installed,
     /// or removal / state persistence fails.
-    pub fn uninstall(plugins_root: &Path, plugin_id: &str) -> Result<(), String> {
+    pub fn uninstall(plugins_root: &Path, plugin_id: &str) -> Result<(), StoreError> {
         validate_plugin_id(plugin_id)?;
         let plugin_dir = plugins_root.join(plugin_id);
         if !plugin_dir.exists() {
-            return Err(format!("plugin '{plugin_id}' is not installed"));
+            return Err(StoreError::invalid(format!(
+                "plugin '{plugin_id}' is not installed"
+            )));
         }
         fs::remove_dir_all(&plugin_dir).map_err(|e| {
-            format!(
-                "could not remove plugin directory '{}': {e}",
-                plugin_dir.display()
+            StoreError::io(
+                format!(
+                    "could not remove plugin directory '{}'",
+                    plugin_dir.display()
+                ),
+                e,
             )
         })?;
 
@@ -339,14 +354,18 @@ impl PluginCatalogSource for LocalCatalogSource {
     }
 }
 
-fn load_and_validate_manifest(manifest_path: &Path) -> Result<PluginManifest, String> {
-    let raw = fs::read_to_string(manifest_path)
-        .map_err(|e| format!("could not read manifest '{}': {e}", manifest_path.display()))?;
+fn load_and_validate_manifest(manifest_path: &Path) -> Result<PluginManifest, StoreError> {
+    let raw = fs::read_to_string(manifest_path).map_err(|e| {
+        StoreError::io(
+            format!("could not read manifest '{}'", manifest_path.display()),
+            e,
+        )
+    })?;
     let manifest: PluginManifest = toml::from_str(&raw).map_err(|e| {
-        format!(
+        StoreError::Parse(format!(
             "invalid TOML in manifest '{}': {e}",
             manifest_path.display()
-        )
+        ))
     })?;
     manifest.validate()?;
     Ok(manifest)
@@ -381,33 +400,33 @@ fn load_state_file(
     }
 }
 
-fn save_state_file(plugins_root: &Path, state: &PluginsStateFile) -> Result<(), String> {
+fn save_state_file(plugins_root: &Path, state: &PluginsStateFile) -> Result<(), StoreError> {
     fs::create_dir_all(plugins_root).map_err(|e| {
-        format!(
-            "could not create plugins root '{}': {e}",
-            plugins_root.display()
+        StoreError::io(
+            format!("could not create plugins root '{}'", plugins_root.display()),
+            e,
         )
     })?;
     let serialized = toml::to_string_pretty(state)
-        .map_err(|e| format!("could not serialize plugins state: {e}"))?;
+        .map_err(|e| StoreError::Parse(format!("could not serialize plugins state: {e}")))?;
     let state_path = plugins_root.join(PLUGINS_STATE_FILE);
     crate::atomic_write::atomic_write(&state_path, serialized).map_err(|e| {
-        format!(
-            "could not write plugins state '{}': {e}",
-            state_path.display()
+        StoreError::io(
+            format!("could not write plugins state '{}'", state_path.display()),
+            e,
         )
     })
 }
 
-fn list_subdirectories(root: &Path) -> Result<Vec<PathBuf>, String> {
+fn list_subdirectories(root: &Path) -> Result<Vec<PathBuf>, StoreError> {
     let entries = fs::read_dir(root)
-        .map_err(|e| format!("could not list directory '{}': {e}", root.display()))?;
+        .map_err(|e| StoreError::io(format!("could not list directory '{}'", root.display()), e))?;
     let mut dirs = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| {
-            format!(
-                "could not read directory entry in '{}': {e}",
-                root.display()
+            StoreError::io(
+                format!("could not read directory entry in '{}'", root.display()),
+                e,
             )
         })?;
         let path = entry.path();
@@ -427,15 +446,21 @@ fn same_directory(a: &Path, b: &Path) -> bool {
 
 /// Recursively copy `src` into `dst` using the store's durable writer so
 /// every installed file passes the write gate and crash-safe sync/rename.
-fn copy_dir_durably(src: &Path, dst: &Path) -> Result<(), String> {
-    fs::create_dir_all(dst)
-        .map_err(|e| format!("could not create directory '{}': {e}", dst.display()))?;
-    let entries = fs::read_dir(src)
-        .map_err(|e| format!("could not read source directory '{}': {e}", src.display()))?;
+fn copy_dir_durably(src: &Path, dst: &Path) -> Result<(), StoreError> {
+    fs::create_dir_all(dst).map_err(|e| {
+        StoreError::io(format!("could not create directory '{}'", dst.display()), e)
+    })?;
+    let entries = fs::read_dir(src).map_err(|e| {
+        StoreError::io(
+            format!("could not read source directory '{}'", src.display()),
+            e,
+        )
+    })?;
     let mut paths: Vec<PathBuf> = Vec::new();
     for entry in entries {
-        let entry =
-            entry.map_err(|e| format!("could not read entry in '{}': {e}", src.display()))?;
+        let entry = entry.map_err(|e| {
+            StoreError::io(format!("could not read entry in '{}'", src.display()), e)
+        })?;
         paths.push(entry.path());
     }
     paths.sort();
@@ -446,20 +471,21 @@ fn copy_dir_durably(src: &Path, dst: &Path) -> Result<(), String> {
         };
         let target = dst.join(name);
         let meta = fs::symlink_metadata(&path)
-            .map_err(|e| format!("could not stat '{}': {e}", path.display()))?;
+            .map_err(|e| StoreError::io(format!("could not stat '{}'", path.display()), e))?;
         if meta.file_type().is_symlink() {
-            return Err(format!(
+            return Err(StoreError::invalid(format!(
                 "refusing to install symlink '{}' inside plugin directory",
                 path.display()
-            ));
+            )));
         }
         if meta.is_dir() {
             copy_dir_durably(&path, &target)?;
         } else if meta.is_file() {
-            let bytes =
-                fs::read(&path).map_err(|e| format!("could not read '{}': {e}", path.display()))?;
-            crate::atomic_write::atomic_write(&target, bytes)
-                .map_err(|e| format!("could not install '{}': {e}", target.display()))?;
+            let bytes = fs::read(&path)
+                .map_err(|e| StoreError::io(format!("could not read '{}'", path.display()), e))?;
+            crate::atomic_write::atomic_write(&target, bytes).map_err(|e| {
+                StoreError::io(format!("could not install '{}'", target.display()), e)
+            })?;
             #[cfg(unix)]
             {
                 let _ = fs::set_permissions(&target, meta.permissions());

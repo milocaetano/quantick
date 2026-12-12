@@ -8,7 +8,7 @@ fn a_valid_source_reports_its_declared_inputs_and_no_error() {
     let Ok(compiled) = compile(source, "t") else {
         panic!("valid source");
     };
-    assert_eq!(validate(source, "t"), Ok(compiled.inputs));
+    assert_eq!(validate(source, "t").ok(), Some(compiled.inputs));
 }
 
 #[test]
@@ -24,7 +24,10 @@ fn an_invalid_source_renders_at_most_the_limit_one_per_line() {
 
     let shown = &errors[..VALIDATION_ERROR_LIMIT];
     let expected = render_errors(shown, "broken", &source);
-    assert_eq!(validate(&source, "broken"), Err(expected.clone()));
+    assert_eq!(
+        validate(&source, "broken").map_err(|error| error.to_string()),
+        Err(expected.clone())
+    );
     let lines = shown.iter().map(|error| error.render("broken", &source));
     assert_eq!(expected, lines.collect::<Vec<_>>().join("\n"));
 }

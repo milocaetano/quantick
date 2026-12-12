@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::error::GuardError;
+
 use super::lex::{Token, lex, normalized};
 
 pub(super) const ROOTS: [&str; 2] = ["QuantickApp", "ChartState"];
@@ -31,14 +33,14 @@ fn root(tokens: &[Token]) -> bool {
         .any(|token| ROOTS.contains(&token.text.as_str()))
 }
 
-fn fail(token: &Token, reason: &str) -> String {
-    format!(
-        "line {}: unsupported protected scope: {reason}",
-        token.line + 1
+fn fail(token: &Token, reason: &str) -> GuardError {
+    GuardError::at_line(
+        token.line + 1,
+        format!("unsupported protected scope: {reason}"),
     )
 }
 
-pub(super) fn scan(source: &str) -> Result<FileScan, String> {
+pub(super) fn scan(source: &str) -> Result<FileScan, GuardError> {
     let tokens = lex(source)?;
     let flags = crate::size::production_flags(source);
     validate_exclusions(source, &tokens, &flags)?;
@@ -246,7 +248,7 @@ fn path(tokens: &[Token]) -> bool {
         })
 }
 
-fn terminator(tokens: &[Token], start: usize, wanted: &str) -> Result<usize, String> {
+fn terminator(tokens: &[Token], start: usize, wanted: &str) -> Result<usize, GuardError> {
     let mut at = start;
     while at < tokens.len() {
         if tokens[at].text == wanted {
@@ -260,7 +262,7 @@ fn terminator(tokens: &[Token], start: usize, wanted: &str) -> Result<usize, Str
     Err(fail(&tokens[start - 1], "item has no terminator"))
 }
 
-fn visibility_before(tokens: &[Token], at: usize) -> Result<String, String> {
+fn visibility_before(tokens: &[Token], at: usize) -> Result<String, GuardError> {
     if at > 0 && tokens[at - 1].text == "pub" {
         return Ok("pub".into());
     }
@@ -286,7 +288,7 @@ fn declaration_start(tokens: &[Token], at: usize) -> usize {
     at
 }
 
-fn fields(tokens: &[Token]) -> Result<Vec<String>, String> {
+fn fields(tokens: &[Token]) -> Result<Vec<String>, GuardError> {
     let local = lex(&normalized(tokens))?;
     let tokens = local.as_slice();
     let mut fields = Vec::new();
@@ -318,15 +320,14 @@ fn fields(tokens: &[Token]) -> Result<Vec<String>, String> {
             .map_or(at + 1, |end| end + 1);
     }
     if start != tokens.len() || angle != 0 {
-        return Err(
-            "unsupported protected scope: field list needs balanced types and trailing commas"
-                .into(),
-        );
+        return Err(GuardError::invalid(
+            "unsupported protected scope: field list needs balanced types and trailing commas",
+        ));
     }
     Ok(fields)
 }
 
-fn methods(tokens: &[Token]) -> Result<Vec<String>, String> {
+fn methods(tokens: &[Token]) -> Result<Vec<String>, GuardError> {
     let local = lex(&normalized(tokens))?;
     let tokens = local.as_slice();
     let mut methods = Vec::new();
@@ -363,16 +364,16 @@ fn add_span(result: &mut FileScan, name: &str, start: usize, end: usize, flags: 
         .extend((start..=end).filter(|line| flags[*line]));
 }
 
-fn validate_exclusions(source: &str, tokens: &[Token], flags: &[bool]) -> Result<(), String> {
+fn validate_exclusions(source: &str, tokens: &[Token], flags: &[bool]) -> Result<(), GuardError> {
     for (line, text) in source
         .lines()
         .enumerate()
         .filter(|(_, text)| *text == "#[cfg(test)]")
     {
         let Some(at) = tokens.iter().position(|t| t.line == line && t.text == "#") else {
-            return Err(format!(
-                "line {}: production classifier marker inside lexical data",
-                line + 1
+            return Err(GuardError::at_line(
+                line + 1,
+                "production classifier marker inside lexical data",
             ));
         };
         if tokens
@@ -380,9 +381,9 @@ fn validate_exclusions(source: &str, tokens: &[Token], flags: &[bool]) -> Result
             .enumerate()
             .any(|(i, t)| i < at && t.pair.is_some_and(|end| end > at))
         {
-            return Err(format!(
-                "line {}: production classifier marker is not top-level: {text}",
-                line + 1
+            return Err(GuardError::at_line(
+                line + 1,
+                format!("production classifier marker is not top-level: {text}"),
             ));
         }
         // A classifier exclusion must end at a lexical boundary, not at a
@@ -402,9 +403,9 @@ fn validate_exclusions(source: &str, tokens: &[Token], flags: &[bool]) -> Result
                     && t.pair.is_some_and(|end| end > i && tokens[end].line > last)
             })
         {
-            return Err(format!(
-                "line {}: production classifier exclusion cuts a lexical item",
-                line + 1
+            return Err(GuardError::at_line(
+                line + 1,
+                "production classifier exclusion cuts a lexical item",
             ));
         }
     }

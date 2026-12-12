@@ -1,4 +1,5 @@
 //! Validated workspace alert sidecar and persistence-before-success commands.
+use crate::StoreError;
 use quantick_alerts::{AlertBook, AlertCommand, AlertSpec, CommandResult};
 pub use quantick_alerts::{AlertDocument, AlertError, SourceContext};
 use std::path::PathBuf;
@@ -48,10 +49,10 @@ fn decode(text: &str) -> Result<AlertDocument, AlertError> {
     Ok(document)
 }
 
-pub fn validate(text: &str) -> Result<(), String> {
+pub fn validate(text: &str) -> Result<(), StoreError> {
     decode(text)
         .map(|_| ())
-        .map_err(|error| format!("{error:?}"))
+        .map_err(|error| StoreError::Parse(format!("{error:?}")))
 }
 
 /// Failed loads remain visible and block replacement until a successful reload.

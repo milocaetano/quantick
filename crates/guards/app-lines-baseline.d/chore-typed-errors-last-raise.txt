@@ -1,0 +1,5 @@
+# The typed errors for the arm check, the hook registry and the replay loader reach the window:
+# RegistryError and its Display in hooks.rs, the import and wrapped lines of the adapters.
+crates/ui-egui +28
+!budget +28
+

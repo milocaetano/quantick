@@ -1,4 +1,5 @@
 use super::*;
+use crate::owner_fault::OwnerFault;
 use quantick_workspace::canvas::{FloatHost, PaneMode, preset};
 
 struct FakeHost {
@@ -44,9 +45,11 @@ impl CanvasOwner for FakeHost {
         self.events.push("layout");
         self.state.apply_preset(preset);
     }
-    fn show_widget(&mut self, _id: &'static str) -> Result<(), String> {
+    fn show_widget(&mut self, _id: &'static str) -> Result<(), WidgetError> {
         self.events.push("widget");
-        self.widget_refusal.clone().map_or(Ok(()), Err)
+        self.widget_refusal.clone().map_or(Ok(()), |sentence| {
+            Err(WidgetError::Owner(OwnerFault::new(sentence)))
+        })
     }
     fn act(
         &mut self,

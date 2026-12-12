@@ -96,6 +96,7 @@ mod simulator;
 mod venue;
 
 pub mod history;
+mod history_error;
 pub mod report;
 
 pub use report::{PerformanceReport, ReasonReport, SideReport};

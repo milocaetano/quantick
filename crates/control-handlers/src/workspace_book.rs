@@ -30,7 +30,9 @@ use serde_json::{Value, json};
 
 use crate::JournalAccess;
 use crate::lend::lent_host;
+use crate::owner_fault::OwnerFault;
 use crate::tabs::TabDirectory;
+use std::fmt;
 
 mod calls;
 pub mod cell_menu;
@@ -47,6 +49,37 @@ pub(crate) fn unavailable() -> ControlError {
     ControlError::invalid_request("the workspaces are unavailable")
 }
 
+/// Why a write of the workspaces or the desk did not reach the disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PersistError {
+    /// The window lends no workspace book to write.
+    WorkspacesUnavailable,
+    /// The window lends no desk to write.
+    DeskUnavailable,
+    /// The write was attempted and failed, in the writer's words.
+    Failed(OwnerFault),
+}
+
+impl PersistError {
+    /// A failed write, in the writer's `sentence`.
+    #[must_use]
+    pub fn failed(sentence: impl Into<String>) -> Self {
+        Self::Failed(OwnerFault::new(sentence))
+    }
+}
+
+impl fmt::Display for PersistError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WorkspacesUnavailable => f.write_str("the workspaces are unavailable"),
+            Self::DeskUnavailable => f.write_str("the desk is unavailable"),
+            Self::Failed(fault) => fault.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for PersistError {}
+
 /// The workspace book and the tabs its calls address: what the window lends
 /// these calls. The defaults answer for a host without a book.
 pub trait WorkspaceOwner: TabDirectory {
@@ -62,18 +95,19 @@ pub trait WorkspaceOwner: TabDirectory {
         self.workspace_store().map(WorkspaceBookStore::book_mut)
     }
     /// Write the recipes; `Err` is why nothing reached the disk.
-    fn persist_workspace_book(&mut self) -> Result<(), String> {
-        (self.workspace_store_ref()).map_or_else(
-            || Err("the workspaces are unavailable".to_owned()),
-            WorkspaceBookStore::persist,
-        )
+    fn persist_workspace_book(&mut self) -> Result<(), PersistError> {
+        (self.workspace_store_ref()).map_or(Err(PersistError::WorkspacesUnavailable), |store| {
+            store
+                .persist()
+                .map_err(|error| PersistError::failed(error.to_string()))
+        })
     }
     /// Put a recipe on a tab's charts.
     fn show_tab_recipe(&mut self, _tab: u64, _recipe: &WorkspaceRecipe) {}
     /// Rebind drawings after an owner change without replacing the tab's live recipe.
     fn follow_workspace_owner(&mut self, _tab: u64) {}
     /// Validate, then select a generic strip layout for a newly created workspace.
-    fn creation_layout(&mut self, _tab: u64, _apply: bool) -> Result<(), String> {
+    fn creation_layout(&mut self, _tab: u64, _apply: bool) -> Result<(), OwnerFault> {
         Ok(())
     }
     /// The bar rule the tab's focused chart cuts at, which a workspace the
@@ -86,7 +120,7 @@ pub trait WorkspaceOwner: TabDirectory {
         self.workspace_store_ref().map(WorkspaceBookStore::book)
     }
     /// Commit layout configuration independently of drawing persistence.
-    fn persist_workspace_layouts(&mut self) -> Result<bool, String> {
+    fn persist_workspace_layouts(&mut self) -> Result<bool, PersistError> {
         Ok(false)
     }
     /// The symbols of these tabs, in the order asked.
@@ -94,8 +128,8 @@ pub trait WorkspaceOwner: TabDirectory {
         Vec::new()
     }
     /// Write the desk's `auto_save`; `Err` is why nothing reached the disk.
-    fn persist_workspace_autosave(&mut self, _on: bool) -> Result<(), String> {
-        Err("the desk is unavailable".to_owned())
+    fn persist_workspace_autosave(&mut self, _on: bool) -> Result<(), PersistError> {
+        Err(PersistError::DeskUnavailable)
     }
     /// The window's workspace menu, which the colour popover's call opens
     /// and acts on as a hand does, and whether the window paints in a dark
@@ -341,10 +375,10 @@ fn code_of(error: &ControlError) -> Option<&Value> {
     error.context.details.as_ref()?.get("code")
 }
 
-fn write_failed(reason: String) -> ControlError {
+fn write_failed(reason: impl ToString) -> ControlError {
     crate::call::write_failed(
         WRITE_FAILED_CODE,
-        format!("the workspaces were not saved: {reason}"),
+        format!("the workspaces were not saved: {}", reason.to_string()),
     )
 }
 
@@ -551,13 +585,12 @@ pub fn new_tab_workspace<H: WorkspaceOwner + ?Sized>(
     let name = book(app)?
         .creation_name(name, colour)
         .map_err(|error| refused(&error))?;
-    app.creation_layout(tab, false)
-        .map_err(ControlError::invalid_request)?;
+    app.creation_layout(tab, false).map_err(crate::invalid)?;
     let before = book(app)?.clone();
     let create = |book: &mut WorkspaceBook| book.create_with(tab, &name, colour, creation);
     let outcome = written(app, create, |_| true)?;
     if let Err(reason) = app.creation_layout(tab, true) {
-        let mut error = ControlError::invalid_request(reason);
+        let mut error = crate::invalid(reason);
         restore_book(app, before, &mut error)?;
         return Err(error);
     }

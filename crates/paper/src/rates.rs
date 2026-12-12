@@ -5,6 +5,7 @@
 //! A stored pair converts both ways; a day with no stored rate has none, and no
 //! neighbour is borrowed.
 
+use crate::error::PaperError;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -58,9 +59,11 @@ impl CurrencyRules {
     pub(crate) fn parse(
         currencies: &CurrenciesRecord,
         rates: &[RateRecord],
-    ) -> Result<Self, String> {
+    ) -> Result<Self, PaperError> {
         let code = |field: &str, text: &str| {
-            Currency::new(text).ok_or_else(|| format!("{field}: a currency code must not be blank"))
+            Currency::new(text).ok_or_else(|| {
+                PaperError::invalid(format!("{field}: a currency code must not be blank"))
+            })
         };
         let mut same = BTreeMap::new();
         for (alias, currency) in &currencies.same {
@@ -69,18 +72,18 @@ impl CurrencyRules {
                 code("currencies.same", currency)?,
             );
             if alias == currency {
-                return Err(format!(
+                return Err(PaperError::invalid(format!(
                     "currencies.same: {} counts as itself",
                     alias.code()
-                ));
+                )));
             }
             same.insert(alias, currency);
         }
         if let Some(chained) = same.values().find(|currency| same.contains_key(*currency)) {
-            return Err(format!(
+            return Err(PaperError::invalid(format!(
                 "currencies.same: {} is an alias and a currency both",
                 chained.code()
-            ));
+            )));
         }
         let mut pairs = Vec::new();
         for record in rates {
@@ -91,7 +94,9 @@ impl CurrencyRules {
                 symbol: record.symbol.trim().to_owned(),
             };
             if pair.venue.is_empty() || pair.symbol.is_empty() {
-                return Err("rates: venue and symbol must not be blank".to_owned());
+                return Err(PaperError::invalid(
+                    "rates: venue and symbol must not be blank",
+                ));
             }
             pairs.push(pair);
         }
@@ -101,11 +106,11 @@ impl CurrencyRules {
             .iter()
             .find(|pair| rules.canonical(&pair.from) == rules.canonical(&pair.to))
         {
-            return Err(format!(
+            return Err(PaperError::invalid(format!(
                 "rates: {} and {} are one currency",
                 pair.from.code(),
                 pair.to.code()
-            ));
+            )));
         }
         Ok(rules)
     }

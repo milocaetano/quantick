@@ -135,7 +135,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         match self.desk.ticket.parse_bracket(side, reference) {
             Ok(bracket) => Some(bracket),
             Err(message) => {
-                self.show_toast(message);
+                self.show_toast(message.to_string());
                 None
             }
         }
@@ -164,7 +164,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         match desk.place_resting(account.borrow_mut(), side, kind, raw_price) {
             Ok(placed) => placed,
             Err(message) => {
-                self.show_toast(message);
+                self.show_toast(message.to_string());
                 false
             }
         }

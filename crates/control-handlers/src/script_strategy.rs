@@ -35,6 +35,7 @@ use quantick_trading::ActionSide;
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::path::Path;
 
 use crate::JournalAccess;
@@ -457,24 +458,41 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for DisarmInput {
 /// How the folder read is labelled rather than lost: `Ok(false)` for the
 /// default folder that does not exist (no folder, not a fault), `Err` for one
 /// that cannot be read — the bundled scripts stand in for both.
-fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, String>) {
+fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, FolderUnreadable>) {
     let path = Path::new(folder.unwrap_or(DEFAULT_LIBRARY));
     let (library, read) = ScriptLibrary::scan_reporting(path, folder.is_none());
-    let read = read.map_err(|error| {
-        format!(
-            "the strategy library folder {} cannot be read: {error}",
-            path.display()
-        )
+    let read = read.map_err(|error| FolderUnreadable {
+        folder: path.display().to_string(),
+        cause: error.to_string(),
     });
     (library, read)
 }
+
+/// The strategy library folder exists but could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FolderUnreadable {
+    folder: String,
+    cause: String,
+}
+
+impl fmt::Display for FolderUnreadable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the strategy library folder {} cannot be read: {}",
+            self.folder, self.cause
+        )
+    }
+}
+
+impl std::error::Error for FolderUnreadable {}
 
 fn listing(folder: Option<&str>) -> LibraryListing {
     let (library, read) = library_of(folder);
     LibraryListing {
         folder: folder.unwrap_or(DEFAULT_LIBRARY).to_owned(),
         found: read == Ok(true),
-        error: read.err(),
+        error: read.err().map(|error| error.to_string()),
         scripts: (library.entries().iter())
             .map(|entry| entry.name.clone())
             .collect(),

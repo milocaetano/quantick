@@ -103,7 +103,9 @@ fn draw(window: &mut Option<RulesForm>, ctx: &egui::Context) -> Option<LockRules
     if !save {
         return None;
     }
-    form.rules().map_err(|error| form.error = Some(error)).ok()
+    form.rules()
+        .map_err(|error| form.error = Some(error.to_string()))
+        .ok()
 }
 
 /// The form; `true` when Save was pressed.

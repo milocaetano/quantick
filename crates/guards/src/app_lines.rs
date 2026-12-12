@@ -22,6 +22,7 @@
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::GuardError;
 use crate::ratchet::{self, Policy, Unmeasured};
 use crate::size;
 
@@ -113,8 +114,9 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 
 /// Lower the entry, and the budget with it, once the total has fallen more
 /// than [`SLACK`] below. Refused when the crate could not be measured whole.
-pub fn tighten(root: &Path) -> Result<Vec<String>, String> {
-    let total = measured(root).map_err(|unmeasured| format!("app-lines: {unmeasured}"))?;
+pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
+    let total =
+        measured(root).map_err(|unmeasured| GuardError::unmeasured("app-lines", unmeasured))?;
     POLICY.tighten(root, &[(ENTRY.to_owned(), total)], 0)
 }
 

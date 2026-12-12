@@ -1,5 +1,6 @@
 //! Global replay browser presentation. The host supplies IO completions;
 //! replay and feed retain parsing, download and playback authority.
+use crate::error::ModelError;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -222,7 +223,7 @@ pub enum Intent {
     PickerStarted,
     LoadStarted,
     DownloadEntered,
-    LoadCompleted(Result<(), String>),
+    LoadCompleted(Result<(), ModelError>),
     ScanCompleted(Library),
     Downloaded(PathBuf),
     DownloadRefreshed,
@@ -390,7 +391,7 @@ impl crate::Model for Model {
                             ..Effects::default()
                         };
                     }
-                    Err(error) => state.error = Some(error),
+                    Err(error) => state.error = Some(error.to_string()),
                 }
             }
             Intent::ScanCompleted(library) => {

@@ -39,6 +39,7 @@ crate::control_families!(handler_modules);
 pub mod call;
 pub mod lend;
 pub mod local_invoke;
+pub mod owner_fault;
 mod spec_text;
 pub mod window_act;
 pub mod wire;

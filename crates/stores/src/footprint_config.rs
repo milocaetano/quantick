@@ -7,6 +7,7 @@
 //! An unusable in-app settings file is also set aside first
 //! ([`crate::versioned_store`]), so the next save does not replace it.
 
+use crate::StoreError;
 use std::path::Path;
 
 use rust_decimal::Decimal;
@@ -31,7 +32,7 @@ pub(crate) const SETTINGS_FORMAT: versioned_store::Format = versioned_store::For
 
 /// v1 → v2: every knob moves from the top level into `[config]`, under the
 /// same name; a knob v1 did not write keeps its default by absence.
-fn migrate_settings(from: u32, raw: &mut toml::Table) -> Result<(), String> {
+fn migrate_settings(from: u32, raw: &mut toml::Table) -> Result<(), StoreError> {
     if from != 1 {
         return versioned_store::no_step(from, raw);
     }
@@ -118,7 +119,7 @@ struct SettingsFile {
 
 /// Parse a footprint-settings file, reporting why it is not one. The gate a
 /// bundle section goes through.
-pub fn validate_settings(text: &str) -> Result<(), String> {
+pub fn validate_settings(text: &str) -> Result<(), StoreError> {
     versioned_store::validate::<SettingsFile>(text, &SETTINGS_FORMAT, "footprint-settings")
 }
 
