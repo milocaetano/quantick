@@ -441,6 +441,7 @@ perf_readings = false
         let tab = SavedTab::new("binance", "BTCUSDT", DeclaredLayout::Flow, "tick:50");
         let mut chrome = SavedChrome {
             dock_tab: Some(SavedDockTab::L2),
+            dock_visible: false,
             ..SavedChrome::new(0, false, true, SavedRailDock::Left, false)
         };
         assert!(

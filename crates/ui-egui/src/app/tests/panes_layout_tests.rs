@@ -1160,6 +1160,21 @@ fn a_batch_of_prints_publishes_one_forming_bar_per_pane() {
     }
 }
 
+/// The split seeds a late pane with the flow pane's backfill count; the boundary
+/// itself is `quantick_session`'s `a_pane_opened_late_keeps_the_backfill_boundary_honest`.
+#[test]
+fn a_pane_opened_late_is_seeded_with_the_flow_panes_backfill_count() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands) = app_with_history(100);
+    let live = trade(101);
+    (app.active_tab_mut()).ingest_live_trade_at(&live, live.timestamp_ms);
+    run_frame(&mut app, &ctx);
+    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
+    run_frame(&mut app, &ctx);
+    let time = app.active_tab().time_pane().expect("time pane");
+    assert_eq!(time.series.state.backfill_trade_count(), 100);
+}
+
 /// (c) The time pane's header governs the time pane and nothing else; the
 /// flow pane keeps its own bars (§11). The interval is picked in its bars
 /// menu: the interval button, then the preset.

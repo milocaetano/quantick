@@ -1022,6 +1022,34 @@ fn a_tape_closed_unlights_its_switch_and_the_switch_brings_it_back() {
     );
 }
 
+/// A rewound or switched source resets the tape through the tab; what the reset
+/// forgets is `quantick_ui_model`'s `a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down`.
+#[test]
+fn a_tab_market_reset_reaches_the_tapes_hold() {
+    let ctx = egui::Context::default();
+    let (mut app, _ends) = flow_fixture(&ctx);
+    let quiet = quantick_chart::connection_state::ConnectionState {
+        link: quantick_chart::connection_state::Link::Quiet,
+        ..app.active_tab().core.connection.state()
+    };
+    app.active_tab_mut().tape_mut().observe_market(quiet);
+    assert!(
+        app.active_tab()
+            .tape()
+            .cached_config()
+            .live_lane
+            .market_held()
+    );
+    app.active_tab_mut().reset_market_state(false);
+    assert!(
+        !app.active_tab()
+            .tape()
+            .cached_config()
+            .live_lane
+            .market_held()
+    );
+}
+
 /// A held rail is the hand's way through: a click stands the hold down and brings
 /// the tape back at the default width. What a stand-down holds off is
 /// `market_fold`'s `a_hand_holds_it_off_until_the_next_entry`.
@@ -1777,6 +1805,10 @@ fn a_folded_flow_pane_restores_no_panel_from_an_old_dock_tab() {
             let file = ui_state::Workspace::new(true, None, 0, tabs.to_vec(), Some(chrome.clone()));
             app.arrangement_adapter().restore_workspace(file);
         };
+    chrome.dock_visible = false;
+    restore(&mut app, &tabs, &chrome);
+    assert!(!panel_open(&app), "a hidden dock showed no tab");
+    chrome.dock_visible = true;
     tabs[0].flow_collapsed = true;
     restore(&mut app, &tabs, &chrome);
     assert!(!panel_open(&app), "a folded flow pane has no panel");

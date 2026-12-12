@@ -379,4 +379,8 @@ fn a_pane_opened_late_keeps_the_backfill_boundary_honest() {
         100,
         "live prints stay live"
     );
+    assert_eq!(
+        late.state.backfill_trade_count(),
+        flow.backfill_trade_count()
+    );
 }
