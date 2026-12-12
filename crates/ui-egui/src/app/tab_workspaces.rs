@@ -7,7 +7,6 @@ use quantick_ui_model::tab_record::{self, saved_tab_of, shown_recipe};
 use quantick_workspace::book_upkeep::TabRecipeHost;
 use quantick_workspace::canvas_layout::lay_recipe_canvas;
 
-use super::layout_wiring::LayoutAdapter;
 use super::workspace_calls::WorkspaceCalls;
 use super::workspace_runtime::WorkspaceRuntime as Runtime;
 use crate::pane::PaneSide;
@@ -77,7 +76,7 @@ impl TabRecipeHost for WorkspaceCalls<'_> {
         apply_recipe_switches(self.runtime, id, recipe);
     }
     fn apply_recipe_indicators(&mut self, id: u64, recipe: &WorkspaceRecipe) {
-        apply_recipe_indicators(self.layout(), id, recipe);
+        self.layout().ops().show_recipe(id, recipe);
     }
 }
 
@@ -147,13 +146,4 @@ fn apply_recipe_switches(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecip
         let (pane, index) = (pane.menu_write(), side.index());
         tab_record::put_pane_recipe(pane, recipe, index, registered.layers(), window);
     }
-}
-
-fn apply_recipe_indicators(mut layouts: LayoutAdapter<'_>, id: u64, recipe: &WorkspaceRecipe) {
-    layouts.ops().own_copies();
-    let panes = layouts.tabs.by_id(id).map(|tab| tab.panes());
-    let sets = panes.into_iter().flatten();
-    let sets = sets.map(|(pane, side)| (pane.id, recipe.for_pane(side.index()).0));
-    let shown = layouts.store.session_mut().landing_sets(sets);
-    layouts.ops().show_sets(shown);
 }

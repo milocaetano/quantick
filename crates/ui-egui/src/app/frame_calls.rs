@@ -2,6 +2,7 @@
 //! frame stage's work lives here, one call from its arm in `frame.rs`.
 use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
 use super::frame_tail::TailOutcome;
+use super::layout_wiring::Tabs;
 #[cfg(test)]
 use super::paper_wiring::panel_effects::paper_panel_steps;
 use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
@@ -321,14 +322,17 @@ impl FrameCalls for QuantickApp {
 impl quantick_ui_model::frame_settlement::IndicatorUpkeep for WorkspaceCalls<'_> {
     type View = egui::Context;
     fn reload_scripts(&mut self) {
-        let (runtime, reload) = (
-            &mut *self.runtime,
-            super::script_reload::reload_changed_scripts,
+        let runtime = &mut *self.runtime;
+        let (panes, store) = (
+            &mut Tabs(&mut runtime.tabs),
+            runtime.workspace.files.layouts(),
         );
+        let reload = quantick_ui_model::script_reload::reload_changed;
         reload(
             &mut runtime.indicators,
-            &mut runtime.tabs,
-            runtime.workspace.files.layouts(),
+            panes,
+            store,
+            std::time::Instant::now(),
         );
     }
     fn apply_pending_indicator_state(&mut self) {
