@@ -430,8 +430,9 @@ impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCal
         on: Option<bool>,
     ) -> Result<(bool, bool), ControlError> {
         self.require_pane(tab, pane)?;
-        (self.layout().drawing_autosave(tab, pane, on))
-            .map_err(quantick_control_handlers::drawing_autosave::unavailable)
+        (self.layout().drawing_autosave(tab, pane, on)).map_err(|error| {
+            quantick_control_handlers::drawing_autosave::unavailable(error.to_string())
+        })
     }
     fn apply_chart_settings(
         &mut self,

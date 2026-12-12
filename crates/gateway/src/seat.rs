@@ -25,8 +25,9 @@ use quantick_control_host::rate::TokenBucket;
 use quantick_control_host::system::BuildIdentity;
 
 use crate::{
-    ACCEPT_POLL_MS, ConnectedClient, ConnectionStatus, DrainObservation, GatewayOptions,
-    GatewayRuntime, GatewayStart, LifecycleEvent, ProcessIdentity, ServedContract, UiRequest,
+    ACCEPT_POLL_MS, ConnectedClient, ConnectionStatus, DrainObservation, GatewayError,
+    GatewayOptions, GatewayRuntime, GatewayStart, LifecycleEvent, ProcessIdentity, ServedContract,
+    UiRequest,
 };
 
 const GATEWAY_LIFECYCLE_CAPACITY: usize = 8;
@@ -259,11 +260,14 @@ impl AccessSeat {
         &mut self,
         scopes: &str,
         selectable: impl Iterator<Item = &'a PermissionId>,
-    ) -> Result<(), String> {
+    ) -> Result<(), GatewayError> {
         if !self.is_disabled() {
-            return Err("scopes change only while access is off".to_owned());
+            return Err(GatewayError::invalid(
+                "scopes change only while access is off",
+            ));
         }
-        self.configured_scopes = grant::parse_grant(scopes, selectable)?;
+        self.configured_scopes =
+            grant::parse_grant(scopes, selectable).map_err(GatewayError::invalid)?;
         Ok(())
     }
 

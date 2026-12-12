@@ -390,7 +390,10 @@ impl ControlAccess {
     /// Grant exactly these scopes to the next connection: see
     /// [`AccessSeat::configure_scopes`].
     #[cfg(any(feature = "control-harness", test))]
-    pub(crate) fn configure_scopes(&mut self, scopes: &str) -> Result<(), String> {
+    pub(crate) fn configure_scopes(
+        &mut self,
+        scopes: &str,
+    ) -> Result<(), quantick_gateway::GatewayError> {
         let selectable = self.contract.selectable_permissions();
         self.seat
             .configure_scopes(scopes, selectable.map(|item| &item.id))

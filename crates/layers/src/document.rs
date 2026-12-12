@@ -62,7 +62,7 @@ impl LayerDocument {
         }
         states
     }
-    pub fn encode(states: &BTreeMap<ChartLayer, bool>) -> Result<String, String> {
+    pub fn encode(states: &BTreeMap<ChartLayer, bool>) -> Result<String, DocumentError> {
         let file = Self {
             version: FORMAT_VERSION,
             layers: states
@@ -71,6 +71,6 @@ impl LayerDocument {
                 .map(|(layer, visible)| (layer.id().to_owned(), *visible))
                 .collect(),
         };
-        toml::to_string_pretty(&file).map_err(|error| error.to_string())
+        toml::to_string_pretty(&file).map_err(|error| DocumentError::Invalid(error.to_string()))
     }
 }

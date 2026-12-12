@@ -64,7 +64,7 @@ pub struct PaperAccount {
     /// are cut in `quantick_paper::report`; this is the window around them.
     pub(crate) report: crate::paper_report::ReportState,
     /// The in-flight export, if any; resolved by [`Self::settle`]'s poll.
-    export_rx: Option<std::sync::mpsc::Receiver<Result<(PathBuf, usize), String>>>,
+    export_rx: Option<std::sync::mpsc::Receiver<Result<(PathBuf, usize), std::io::Error>>>,
     /// The in-flight history-folder import, if any; resolved by
     /// [`Self::settle`]'s poll. Imports copy — the picked folder keeps its
     /// files.

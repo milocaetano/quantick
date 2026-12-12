@@ -1,0 +1,19 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/chart/src/indicator_session/source.rs -2
+crates/gateway/src/lib.rs -1
+crates/gateway/src/seat.rs -1
+crates/gateway/src/server.rs -1
+crates/layers/src/document.rs -1
+crates/layers/src/lib.rs -1
+crates/mcp/src/main.rs -2
+crates/operability/src/lib.rs -1
+crates/sources/src/config/broker.rs -1
+crates/sources/src/config.rs -1
+crates/sources/src/plugin.rs -2
+crates/sources/src/sync.rs -1
+crates/trading/src/rates.rs -1
+crates/ui-egui/src/app/layout_wiring.rs -1
+crates/ui-egui/src/control/gateway.rs -1
+crates/ui-egui/src/launch/boot.rs -1
+crates/ui-egui/src/paper_account.rs -1
+!budget -20
