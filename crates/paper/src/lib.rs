@@ -1,3 +1,7 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 //! quantick-paper — the paper account, headless.
 //!
 //! The deciding half of paper trading: the account that places, fills, protects,
