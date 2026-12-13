@@ -649,6 +649,7 @@ pub fn findings(root: &Path) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::covers;
     use crate::scratch_dir::ScratchDir;
 
     /// A scratch workspace holding one source file in one headless crate.
@@ -1017,18 +1018,28 @@ fn z() { let f = std::collections::HashSet::new(); }
             .find(|line| line.contains("Everything below") && line.contains("is headless"))
             .expect("CLAUDE.md states the headless rule on one line");
         let named = crates_the_sentence_names(sentence);
+        let crates = crate::graph::crate_manifests(&crate::workspace_root());
 
         for name in HEADLESS_CRATES {
             assert!(
-                named.iter().any(|listed| listed == name),
+                named.iter().any(|listed| covers(listed, name)),
                 "the headless sentence does not name `{name}`, which this guard scans"
             );
         }
-        for name in &named {
+        for listed in &named {
+            let covered: Vec<&str> = (crates.iter().map(|manifest| manifest.name.as_str()))
+                .filter(|krate| covers(listed, krate))
+                .collect();
             assert!(
-                HEADLESS_CRATES.contains(&name.as_str()),
-                "`{name}` is named by the headless sentence and is not in HEADLESS_CRATES, so                  nothing scans it -- add it there, or take it out of the sentence"
+                !covered.is_empty(),
+                "`{listed}` names no crate of the workspace"
             );
+            for name in covered {
+                assert!(
+                    HEADLESS_CRATES.contains(&name),
+                    "`{name}` is named by the headless sentence and is not in HEADLESS_CRATES, so                  nothing scans it -- add it there, or take it out of the sentence"
+                );
+            }
         }
     }
 

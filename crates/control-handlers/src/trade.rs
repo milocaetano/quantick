@@ -468,8 +468,12 @@ where
     run(&mut *host.paper(), actor, command)
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for PlaceInput {
-    type Input = Self;
+/// Place a simulated order, over [`PlaceInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct PlaceOrder;
+
+impl<H: PaperHost + ?Sized> Call<H> for PlaceOrder {
+    type Input = PlaceInput;
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
@@ -490,7 +494,7 @@ impl<H: PaperHost + ?Sized> Call<H> for PlaceInput {
     };
 
     fn run<A: JournalAccess>(
-        input: Self,
+        input: PlaceInput,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
@@ -502,8 +506,12 @@ impl<H: PaperHost + ?Sized> Call<H> for PlaceInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for BracketInput {
-    type Input = Self;
+/// Attach a bracket to a working order, over [`BracketInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct AttachBracket;
+
+impl<H: PaperHost + ?Sized> Call<H> for AttachBracket {
+    type Input = BracketInput;
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
@@ -524,7 +532,7 @@ impl<H: PaperHost + ?Sized> Call<H> for BracketInput {
     };
 
     fn run<A: JournalAccess>(
-        input: Self,
+        input: BracketInput,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
@@ -536,8 +544,12 @@ impl<H: PaperHost + ?Sized> Call<H> for BracketInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for CancelInput {
-    type Input = Self;
+/// Cancel a working order, over [`CancelInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct CancelOrder;
+
+impl<H: PaperHost + ?Sized> Call<H> for CancelOrder {
+    type Input = CancelInput;
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
@@ -558,7 +570,7 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelInput {
     };
 
     fn run<A: JournalAccess>(
-        input: Self,
+        input: CancelInput,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
@@ -570,8 +582,12 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for FlattenInput {
-    type Input = Self;
+/// Flatten the position, over [`FlattenInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct FlattenPosition;
+
+impl<H: PaperHost + ?Sized> Call<H> for FlattenPosition {
+    type Input = FlattenInput;
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
@@ -592,7 +608,7 @@ impl<H: PaperHost + ?Sized> Call<H> for FlattenInput {
     };
 
     fn run<A: JournalAccess>(
-        input: Self,
+        input: FlattenInput,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
@@ -604,8 +620,12 @@ impl<H: PaperHost + ?Sized> Call<H> for FlattenInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for ReverseInput {
-    type Input = Self;
+/// Reverse the position, over [`ReverseInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct ReversePosition;
+
+impl<H: PaperHost + ?Sized> Call<H> for ReversePosition {
+    type Input = ReverseInput;
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
@@ -626,7 +646,7 @@ impl<H: PaperHost + ?Sized> Call<H> for ReverseInput {
     };
 
     fn run<A: JournalAccess>(
-        input: Self,
+        input: ReverseInput,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
@@ -825,11 +845,11 @@ where
     dock_call::<SetRulerInput, _, _>(registry)?;
     dock_call::<SetRiskInput, _, _>(registry)?;
     dock_call::<SetInstrumentMoneyInput, _, _>(registry)?;
-    dock_call::<PlaceInput, _, _>(registry)?;
-    dock_call::<BracketInput, _, _>(registry)?;
-    dock_call::<CancelInput, _, _>(registry)?;
-    dock_call::<FlattenInput, _, _>(registry)?;
-    dock_call::<ReverseInput, _, _>(registry)?;
+    dock_call::<PlaceOrder, _, _>(registry)?;
+    dock_call::<AttachBracket, _, _>(registry)?;
+    dock_call::<CancelOrder, _, _>(registry)?;
+    dock_call::<FlattenPosition, _, _>(registry)?;
+    dock_call::<ReversePosition, _, _>(registry)?;
     crate::trade_account::register(registry)?;
     crate::trade_lock::register(registry)
 }
