@@ -17,6 +17,7 @@ You do not need to read the process documents to send a good pull request. Skip
   and how to fix it. You can ignore them until one fires. If a file-size or
   baseline guard fails because you shrank something, `--tighten` writes the new
   number for you.
+- **Where a feature goes.** [architecture.md](architecture.md) is the one-page map.
 - **Where the rules live.** Architecture and the one-way dependency direction:
   [CLAUDE.md](../CLAUDE.md), the "Architecture" and "Non-negotiable design
   rules" sections. What the crate sizes mean:
