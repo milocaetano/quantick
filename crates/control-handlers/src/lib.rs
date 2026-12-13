@@ -59,8 +59,7 @@ pub(crate) fn invalid(error: impl ToString) -> quantick_control::error::ControlE
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]
-mod scratch {
-    quantick_test_support::scratch!();
-}
+#[path = "lib_tests.rs"]
+mod scratch;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
