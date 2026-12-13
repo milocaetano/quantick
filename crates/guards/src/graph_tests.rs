@@ -1,4 +1,5 @@
 use super::*;
+use crate::lines;
 use crate::scratch_dir::ScratchDir;
 
 /// A manifest body that satisfies everything this guard checks except the
@@ -338,6 +339,7 @@ fn the_hook_reads_manifests_and_the_architecture_list_and_nothing_else() {
     assert!(in_scope("crates/engine/Cargo.toml"));
     assert!(in_scope("CLAUDE.md"));
     assert!(in_scope("Cargo.toml"));
+    assert!(in_scope(EXEMPTIONS_FILE));
     assert!(!in_scope("crates/engine/src/lib.rs"));
     assert!(!in_scope("AGENTS.md"));
 }
@@ -565,4 +567,142 @@ fn a_path_dependency_outside_the_workspace_crates_is_a_finding() {
             .contains("depends by path on `../vendor/x`, which is no ranked crate")),
         "the stray path is named: {findings:#?}"
     );
+}
+
+// --- Single-consumer crates, signed for ---------------------------------------
+
+/// [`workspace`] with the exemption file beside it.
+fn signed_workspace(crates: &[(&str, String)], exemptions: &str) -> ScratchDir {
+    let crates: Vec<(&str, &str)> = crates.iter().map(|(n, body)| (*n, body.as_str())).collect();
+    let root = workspace("single-consumer", &crates);
+    fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
+    fs::write(root.join(EXEMPTIONS_FILE), exemptions).expect("exemptions are writable");
+    root
+}
+
+fn uses(names: &[&str]) -> String {
+    names.iter().map(|name| edge(name)).collect()
+}
+
+/// `engine` has two consumers; `feed` has one; `ui-egui` and `backtest` are
+/// leaves with none.
+fn consumer_graph() -> Vec<(&'static str, String)> {
+    vec![
+        ("ui-egui", uses(&["engine", "feed"])),
+        ("backtest", uses(&["engine"])),
+        ("engine", String::new()),
+        ("feed", uses(&["engine"])),
+    ]
+}
+
+#[test]
+fn a_crate_with_one_consumer_and_no_exemption_fails() {
+    let crates = consumer_graph();
+    let root = signed_workspace(&crates, "");
+    let found = lines(&unsigned_consumers(root.path()));
+    assert_eq!(
+        found, "  crates/feed: its only consumer is `ui-egui`, and it is not exempt",
+        "leaves and multi-consumer crates are not findings"
+    );
+    assert_eq!(
+        single_consumers(root.path()),
+        vec![("feed".to_owned(), "ui-egui".to_owned())]
+    );
+}
+
+#[test]
+fn a_signed_exemption_passes() {
+    let crates = consumer_graph();
+    let root = signed_workspace(&crates, "# note\nfeed the venue host\n");
+    assert!(
+        unsigned_consumers(root.path()).is_empty(),
+        "{:?}",
+        unsigned_consumers(root.path())
+    );
+}
+
+#[test]
+fn an_exemption_without_a_reason_permits_nothing() {
+    let crates = consumer_graph();
+    let root = signed_workspace(&crates, "feed\n");
+    let found = lines(&unsigned_consumers(root.path()));
+    assert!(found.contains(":1: exempts feed with no reason"), "{found}");
+    assert!(found.contains("crates/feed: its only consumer"), "{found}");
+}
+
+#[test]
+fn a_duplicate_exemption_is_a_finding() {
+    let crates = consumer_graph();
+    let root = signed_workspace(&crates, "feed a\nfeed b\n");
+    let found = lines(&unsigned_consumers(root.path()));
+    assert!(found.contains("already exempt on line 1"), "{found}");
+}
+
+/// Teeth the other way: an exemption the graph no longer needs.
+#[test]
+fn an_exemption_for_a_crate_that_gained_a_consumer_is_stale() {
+    let mut crates = consumer_graph();
+    crates[1].1 = uses(&["engine", "feed"]);
+    let root = signed_workspace(&crates, "feed the venue host\n");
+    let found = lines(&unsigned_consumers(root.path()));
+    assert!(
+        found.contains("feed has 2 consumers — delete the line"),
+        "{found}"
+    );
+}
+
+#[test]
+fn an_exemption_for_a_missing_crate_is_stale() {
+    let crates = consumer_graph();
+    let root = signed_workspace(&crates, "feed a\ngone b\n");
+    let found = lines(&unsigned_consumers(root.path()));
+    assert!(
+        found.contains("gone is not a crate under crates/"),
+        "{found}"
+    );
+}
+
+/// A test linking a crate is not a consumer: the dev-dependency cannot
+/// buy the second consumer.
+#[test]
+fn a_dev_dependency_is_not_a_consumer() {
+    let mut crates = consumer_graph();
+    crates[1].1 = format!(
+        "{}\n[dev-dependencies]\nquantick-feed = {{ path = \"../feed\" }}\n",
+        uses(&["engine"])
+    );
+    let root = signed_workspace(&crates, "");
+    let found = lines(&unsigned_consumers(root.path()));
+    assert!(
+        found.contains("crates/feed: its only consumer is `ui-egui`"),
+        "{found}"
+    );
+}
+
+#[test]
+fn a_target_specific_dependency_is_a_consumer() {
+    let mut crates = consumer_graph();
+    crates[1].1 = format!(
+        "{}\n[target.'cfg(windows)'.dependencies]\nquantick-feed = {{ path = \"../feed\" }}\n",
+        uses(&["engine"])
+    );
+    let root = signed_workspace(&crates, "");
+    assert!(
+        unsigned_consumers(root.path()).is_empty(),
+        "{:?}",
+        unsigned_consumers(root.path())
+    );
+}
+
+#[test]
+fn manifests_and_the_exemptions_are_in_scope_at_edit_time() {
+    let crates = consumer_graph();
+    let root = signed_workspace(&crates, "");
+    assert!(!check_file(root.path(), "crates/ui-egui/Cargo.toml").is_empty());
+    let found = lines(&check_file(root.path(), EXEMPTIONS_FILE));
+    assert!(
+        found.contains("crates/feed: its only consumer is `ui-egui`"),
+        "the registered graph guard reports it: {found}"
+    );
+    assert!(check_file(root.path(), "crates/ui-egui/src/lib.rs").is_empty());
 }

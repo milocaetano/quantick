@@ -55,6 +55,12 @@
 //! Goal files are not in scope — a `GOAL.md` is a record
 //! of one goal, read deliberately and never at start-up. Rationing it would
 //! push authors to write down less of what they were asked for.
+//!
+//! # Links
+//!
+//! The same guard asks whether what a session reads resolves: [`links`]
+//! fails a relative Markdown link, in the entrypoints, `.claude/skills/`,
+//! `.agents/` and `docs/`, whose target file is missing.
 
 use std::fs;
 use std::path::Path;
@@ -62,6 +68,8 @@ use std::path::Path;
 use crate::Finding;
 use crate::error::GuardError;
 use crate::ratchet::{self, Baseline, Policy};
+
+mod links;
 
 /// Bytes above which a context file must carry a baseline entry.
 ///
@@ -409,8 +417,25 @@ fn unrecorded(recorded: &Baseline, found: &Measured) -> usize {
         .sum()
 }
 
-/// Every way the recorded baseline and the context files on disk disagree.
+/// Every way the recorded baseline and the context files on disk disagree,
+/// and every relative link an instruction file holds to a missing file.
 pub fn check(root: &Path) -> Vec<Finding> {
+    let mut findings = rations(root);
+    findings.extend(links::check(root));
+    findings
+}
+
+/// The edit-time question. Links are rescanned on every edit, whatever the
+/// file: deleting or renaming a link target breaks the links into it from
+/// files the edit never touched.
+pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
+    let mut findings = rations_file(root, relative);
+    findings.extend(links::check(root));
+    findings
+}
+
+/// Every way the recorded baseline and the context files on disk disagree.
+fn rations(root: &Path) -> Vec<Finding> {
     // Checked before anything is measured, because a missing skills directory
     // measures as *empty* — and an empty measurement makes every baseline
     // entry look stale, whose stated remedy is to delete it. That one edit
@@ -461,7 +486,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
 
 /// The same verdict for one file, without walking the tree — what the
 /// edit-time hook calls after a write.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
+fn rations_file(root: &Path, relative: &str) -> Vec<Finding> {
     // The baseline is not a context file, so `tracked` rejects it — but it is
     // where a raise is actually written, and a hook that saw every skill edit
     // while missing the one edit that spends the budget would report the

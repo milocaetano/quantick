@@ -17,7 +17,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 21] = [
+const TESTED: [&str; 18] = [
     "size",
     "language",
     "encoding",
@@ -28,12 +28,9 @@ const TESTED: [&str; 21] = [
     "graph",
     "headless",
     "extension-boundary",
-    "instruction_links",
     "app-ui-free",
     "app-lines",
-    "struct-width",
-    "single-consumer",
-    "impl-spread",
+    "type-size",
     "window-reach",
     "durable-write",
     "direct-paint",
@@ -136,43 +133,29 @@ fn no_test_mints_a_temporary_path_outside_its_scratch_module() {
 /// ceiling, and a ceiling left far above them asks for `--tighten`.
 #[test]
 fn app_ui_free_code_stays_within_its_ceiling() {
-    assert_clean(TESTED[11]);
+    assert_clean(TESTED[10]);
 }
 
 /// The UI crate does not grow: its absolute production lines stay within the
 /// recorded ceiling, and a ceiling left far above them asks for `--tighten`.
 #[test]
 fn the_ui_crate_stays_within_its_absolute_ceiling() {
+    assert_clean(TESTED[11]);
+}
+
+/// No struct gains a field past its recorded count, no type in a crate over
+/// 20,000 production lines spreads its inherent impls over more files than
+/// the signed ceiling, and a count or spread that fell has been tightened.
+#[test]
+fn no_type_grows_past_its_recorded_fields_or_impl_spread() {
     assert_clean(TESTED[12]);
-}
-
-/// No struct gains a field past its recorded count, and one that lost a field
-/// has had its count tightened.
-#[test]
-fn no_struct_grows_past_its_recorded_field_count() {
-    assert_clean(TESTED[13]);
-}
-
-/// A crate with exactly one shipped consumer is signed for, and every signed
-/// exemption still describes a single-consumer crate.
-#[test]
-fn every_single_consumer_crate_is_signed_for() {
-    assert_clean(TESTED[14]);
-}
-
-/// No type in a crate over 20,000 production lines spreads its inherent impls
-/// over more files than the signed ceiling, and a spread that fell has had
-/// the ceiling tightened.
-#[test]
-fn no_type_spreads_its_impls_past_the_recorded_ceiling() {
-    assert_clean(TESTED[15]);
 }
 
 /// The window reaches no further into the UI crate than its signed ceiling,
 /// and a reach that fell has had the ceiling tightened.
 #[test]
 fn the_window_reaches_no_further_than_the_recorded_ceiling() {
-    assert_clean(TESTED[16]);
+    assert_clean(TESTED[13]);
 }
 
 /// No file in the UI crate calls an egui painter more often than its signed
@@ -180,114 +163,27 @@ fn the_window_reaches_no_further_than_the_recorded_ceiling() {
 /// ceiling tightened.
 #[test]
 fn no_file_paints_through_egui_past_its_recorded_count() {
-    assert_clean(TESTED[18]);
+    assert_clean(TESTED[15]);
 }
 
 /// No production file declares an inline `#[cfg(test)] mod x { .. }` past its
 /// signed count, and a count that fell has had its ceiling tightened.
 #[test]
 fn no_file_gains_an_inline_test_module_past_its_recorded_count() {
-    assert_clean(TESTED[20]);
+    assert_clean(TESTED[17]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
 //
 // The guard tests above ask whether the repository is within its ceilings.
 // These ask whether the report describing it can be trusted to say the same
-// thing twice, and whether its two hand-written counting rules — a struct's
-// fields, and a site that survives into production source — count what the
-// mission said they should.
+// thing twice, and whether its hand-written counting rule — a site that
+// survives into production source — counts what the mission said it should.
+// A struct's fields are counted by `type_size::fields`, and tested there.
 
 use std::process::Command;
 
-use quantick_guards::{report, size, struct_width};
-
-/// One `pub struct` whose fields sit at one indent, wrapped in the things
-/// that have to be ignored around them: a doc comment, an attribute, a
-/// generic parameter on the header, a nested type whose own fields sit
-/// deeper, and a trailing item after the closing brace.
-fn fixture_struct(fields: usize) -> String {
-    let mut source = String::from(
-        "//! A module.\n\
-         \n\
-         /// A type.\n\
-         #[derive(Debug)]\n\
-         pub struct Wide<T> {\n\
-         \x20   /// The first one, documented.\n\
-         \x20   pub kind: T,\n\
-         \x20   pub(crate) shared: usize,\n",
-    );
-    for index in 0..fields {
-        source.push_str(&format!("    field_{index}: usize,\n"));
-    }
-    source.push_str(
-        "    nested: Inner,\n\
-         }\n\
-         \n\
-         struct Inner {\n\
-         \x20   deep: usize,\n\
-         }\n",
-    );
-    source
-}
-
-/// The rule the mission stated: a field is a `name:` line at one indent
-/// inside a struct body. Everything at another indent, and everything
-/// without a colon, is not a field.
-#[test]
-fn a_struct_is_as_wide_as_its_fields_at_one_indent() {
-    let source = fixture_struct(struct_width::WIDE_STRUCT_FIELDS);
-    let production = size::production_source(&source);
-    // Three hand-written fields — `kind`, `shared` and `nested` — plus the
-    // generated ones. The doc comment, the attribute, the generic header, the
-    // closing braces and the private `Inner` all count for nothing.
-    assert_eq!(
-        struct_width::wide_structs(&production),
-        vec![("Wide".to_owned(), struct_width::WIDE_STRUCT_FIELDS + 3)]
-    );
-}
-
-/// The threshold is a threshold. A struct one field short of it is ordinary,
-/// and an ordinary struct on this list would bury the four types the sprint
-/// is actually arguing about.
-#[test]
-fn a_struct_below_the_field_threshold_is_not_wide() {
-    let source = fixture_struct(struct_width::WIDE_STRUCT_FIELDS - 4);
-    let production = size::production_source(&source);
-    assert!(struct_width::wide_structs(&size::production_source(&source)).is_empty());
-    // …and the counting itself still ran, rather than the fixture being
-    // malformed in a way that would pass this test for the wrong reason.
-    assert!(production.iter().any(|line| line.contains("field_0")));
-}
-
-/// A struct is counted whatever its visibility — deleting `pub` is not an
-/// architectural improvement — while a tuple or unit struct has no fields of
-/// this shape.
-#[test]
-fn every_brace_bodied_struct_declares_fields_whatever_its_visibility() {
-    let mut source = String::from(
-        "struct Private {
-",
-    );
-    for index in 0..struct_width::WIDE_STRUCT_FIELDS {
-        source.push_str(&format!(
-            "    field_{index}: usize,
-"
-        ));
-    }
-    source.push_str(
-        "}
-
-pub struct Tuple(usize, usize);
-pub struct Unit;
-",
-    );
-    let production = size::production_source(&source);
-    assert_eq!(
-        struct_width::wide_structs(&production),
-        vec![("Private".to_owned(), struct_width::WIDE_STRUCT_FIELDS)]
-    );
-}
+use quantick_guards::{report, size};
 
 /// The property the whole report rests on: a site inside a test module is not
 /// a site the repository still carries. Counting it would score the branch
@@ -516,11 +412,8 @@ mod scratch_dir;
 #[test]
 fn every_ratchet_fails_to_measure_a_tree_it_cannot_scan() {
     let missing = scratch_dir::ScratchDir::new("report-missing-root");
-    for guard in GUARDS {
-        let Some(ratchet) = &guard.ratchet else {
-            continue;
-        };
-        let name = guard.name;
+    for ratchet in GUARDS.iter().flat_map(|guard| guard.ratchets) {
+        let name = ratchet.name;
         let real = (ratchet.measured)(&workspace_root());
         assert!(
             real.is_ok(),
@@ -551,8 +444,8 @@ fn the_report_says_failed_rather_than_zero_when_a_scan_fails() {
     let reasons = String::from_utf8_lossy(&output.stderr);
     let ratchets: Vec<&str> = GUARDS
         .iter()
-        .filter(|guard| guard.ratchet.is_some())
-        .map(|guard| guard.name)
+        .flat_map(|guard| guard.ratchets)
+        .map(|ratchet| ratchet.name)
         .collect();
     for name in &ratchets {
         let row = format!("ratchet.{name}.measured\tfailed");
@@ -613,15 +506,10 @@ fn the_crates_below_app_stay_headless() {
 /// The trader's files are replaced through `durable_file`, or signed for.
 #[test]
 fn the_traders_files_are_written_through_the_durable_helper() {
-    assert_clean(TESTED[17]);
+    assert_clean(TESTED[14]);
 }
 
 #[test]
 fn protected_root_shapes_and_implementation_caps_hold() {
     assert_clean(TESTED[9]);
-}
-
-#[test]
-fn instruction_entrypoint_links_resolve() {
-    assert_clean(TESTED[10]);
 }

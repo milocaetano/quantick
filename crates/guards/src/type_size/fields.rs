@@ -282,4 +282,5 @@ pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
 }
 
 #[cfg(test)]
+#[path = "fields_tests.rs"]
 mod tests;

@@ -35,7 +35,7 @@
 //! directory holding its own `Cargo.toml`. It is keyed by that directory and
 //! named by its leaf, so two nested crates that share a leaf name stay two
 //! crates. The shared corpus in
-//! `crates/guards/tests/fixtures/impl_spread/` pins the per-file definition: the guard's
+//! `crates/guards/tests/fixtures/type_size/` pins the per-file definition: the guard's
 //! tests read its `expected.tsv`.
 //!
 //! The edit-time [`check_file`] answers with the whole-tree verdict
@@ -64,8 +64,6 @@
 //! in a large crate, and a ceiling shared with every helper type of every
 //! small crate would be a number nobody can act on.
 
-pub(crate) mod lex;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -74,6 +72,8 @@ use crate::Finding;
 use crate::error::GuardError;
 use crate::ratchet::{Baseline, Entry, Policy, Unmeasured};
 use crate::size;
+
+use super::lex;
 
 /// The one signed ceiling and its budget.
 pub const BASELINE_FILE: &str = "crates/guards/impl-spread-baseline.txt";
@@ -631,4 +631,5 @@ pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
 }
 
 #[cfg(test)]
+#[path = "spread_tests.rs"]
 mod tests;

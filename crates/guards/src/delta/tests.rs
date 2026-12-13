@@ -228,3 +228,14 @@ fn empty_and_canonical_head_base_paths_fail_closed() {
         );
     }
 }
+
+/// One guard may run two ratchets; a loose base in one must not excuse the
+/// other's cleanup, so a cleanup is settled by the ratchet that raised it.
+#[test]
+fn a_cleanup_belongs_to_the_ratchet_that_raised_it() {
+    let stale = fields::POLICY.stale("ui-egui::Tab");
+    assert!(fields::POLICY.cleaned(&stale));
+    assert!(!spread::POLICY.cleaned(&stale));
+    let over = fields::POLICY.verdict(None, "ui-egui::Tab", 99).unwrap();
+    assert!(!fields::POLICY.cleaned(&over), "growth is never a cleanup");
+}
