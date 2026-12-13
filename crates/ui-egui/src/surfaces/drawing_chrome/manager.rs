@@ -63,7 +63,7 @@ pub(crate) fn draw(
         .id(egui::Id::unique(MANAGER_AREA_ID))
         .open(&mut open)
         .default_pos(DRAWING_MANAGER_DEFAULT_POSITION)
-        .default_width(INSPECTOR_DEFAULT_WIDTH_PX)
+        .default_width(crate::popup::window_width(ctx, INSPECTOR_DEFAULT_WIDTH_PX))
         .collapsible(false)
         // Resizable, with the list scrolling below (audit M13): thirty
         // objects used to grow the window past the screen and put the footer

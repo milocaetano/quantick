@@ -113,7 +113,7 @@ pub(super) fn draw_strategy_editor(
     crate::popup::centred(egui::Window::new("Exit strategies"), id, ctx)
         .open(&mut open)
         .resizable(true)
-        .default_width(520.0)
+        .default_width(crate::popup::window_width(ctx, 520.0))
         .show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.vertical(|ui| {

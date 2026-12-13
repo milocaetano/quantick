@@ -52,8 +52,8 @@ impl super::View<Model> for View {
                 target.context(),
             )
             .open(&mut open)
-            .default_width(390.0)
-            .min_width(350.0)
+            .default_width(crate::popup::window_width(target.context(), 390.0))
+            .min_width(crate::popup::window_width(target.context(), 350.0))
             .resizable(true)
             .show(target.context(), |ui| {
                 if session.state().tab == ChartSettingsTab::Candles {

@@ -303,8 +303,7 @@ impl BrowserPaint<'_, '_> {
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
-            .default_width(560.0)
-            .default_height(460.0)
+            .default_size(crate::popup::window_size(ctx, egui::vec2(560.0, 460.0)))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
                 ui.visuals_mut().override_text_color = Some(palette.text_primary());

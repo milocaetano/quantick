@@ -30,7 +30,7 @@ where
     egui::Window::new(window.title().to_owned())
         .id(key())
         .open(&mut keep)
-        .default_width(420.0)
+        .default_width(crate::popup::window_width(ctx, 420.0))
         .show(ctx, |ui| sent = body(ui, &mut window));
     ctx.data_mut(|data| match keep {
         true => {

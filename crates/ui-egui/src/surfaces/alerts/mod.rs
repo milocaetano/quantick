@@ -107,7 +107,7 @@ fn paint_window(
         .collapsible(false)
         .resizable(false)
         .default_size(crate::popup::window_size(ctx, egui::vec2(width, 420.0)))
-        .max_width(crate::popup::window_size(ctx, egui::vec2(width, 0.0)).x)
+        .max_width(crate::popup::window_width(ctx, width))
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
             ui.set_width(width);

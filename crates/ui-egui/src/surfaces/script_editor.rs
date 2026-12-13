@@ -91,11 +91,11 @@ impl super::View<Model> for View {
             .id(egui::Id::unique(self.id()))
             .order(egui::Order::Foreground)
             .open(&mut open)
-            .default_size(egui::vec2(
+            .default_size(crate::popup::window_size(ctx, egui::vec2(
                 680.0_f32.min(screen.x - 32.0),
                 420.0_f32.min(screen.y - 80.0),
-            ))
-            .min_size(egui::vec2(240.0, 180.0))
+            )))
+            .min_size(crate::popup::window_size(ctx, egui::vec2(240.0, 180.0)))
             .max_size(egui::vec2(screen.x - 32.0, screen.y - 64.0))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {

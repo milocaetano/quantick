@@ -58,8 +58,11 @@ impl Paint<'_, '_> {
             // Wide enough for every column of the trade list and tall
             // enough for the tiles, the curve and a readable page of it.
             // Both are still only a starting size — the window resizes.
-            .default_size(egui::vec2(REPORT_DEFAULT_W_PX, REPORT_DEFAULT_H_PX))
-            .min_width(REPORT_MIN_WIDTH_PX)
+            .default_size(crate::popup::window_size(
+                ctx,
+                egui::vec2(REPORT_DEFAULT_W_PX, REPORT_DEFAULT_H_PX),
+            ))
+            .min_width(crate::popup::window_width(ctx, REPORT_MIN_WIDTH_PX))
             .min_height(REPORT_MIN_HEIGHT_PX.min(max_height))
             .show(ctx, |ui| {
                 #[cfg(any(feature = "scenario-harness", test))]

@@ -121,3 +121,8 @@ pub(crate) fn window_size(ctx: &egui::Context, content: egui::Vec2) -> egui::Vec
     let title = egui::vec2(0.0, heading + style.spacing.window_margin.sum().y);
     content + egui::Frame::window(&style).total_margin().sum() + title
 }
+
+/// [`window_size`]'s width: the title bar adds none.
+pub(crate) fn window_width(ctx: &egui::Context, content: f32) -> f32 {
+    window_size(ctx, egui::vec2(content, 0.0)).x
+}

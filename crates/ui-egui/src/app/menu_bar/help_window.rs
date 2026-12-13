@@ -50,7 +50,7 @@ fn show_help(menu: &mut WindowMenuState, ctx: &egui::Context) {
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .default_width(WINDOW_WIDTH_PX)
+        .default_width(crate::popup::window_width(ctx, WINDOW_WIDTH_PX))
         .show(ctx, |ui| match page.id {
             KEYBOARD_SHORTCUTS => shortcuts_body(ui),
             ABOUT_WORKSPACES => {

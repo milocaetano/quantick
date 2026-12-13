@@ -52,7 +52,7 @@ fn paint_window(state: &State, ctx: &egui::Context) -> Vec<Intent> {
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(SETTINGS_SIZE_PX)
+        .fixed_size(crate::popup::window_size(ctx, SETTINGS_SIZE_PX.into()))
         .default_pos([16.0, super::chrome_title_bar::HEIGHT + 16.0])
         .show(ctx, |ui| {
             ui.horizontal_top(|ui| {

@@ -64,7 +64,7 @@ pub(crate) fn paint_window(
     let id = eframe::egui::Id::unique("control_access_panel");
     crate::popup::centred(eframe::egui::Window::new("Local agent access"), id, ctx)
         .open(&mut open)
-        .default_width(CONTROL_PANEL_DEFAULT_WIDTH_PX)
+        .default_width(crate::popup::window_width(ctx, CONTROL_PANEL_DEFAULT_WIDTH_PX))
         .resizable(true)
         // A scrolling window stops sizing itself to its content, so the
         // default height has to be asked for as well: without it egui
