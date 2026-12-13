@@ -23,6 +23,7 @@ use quantick_control::{
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{admission::known_error, journal::NewEvent, wire::canonical_decimal};
 use quantick_engine::civil::{DateRange, parse_iso_date};
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::report::SourceFilter;
 use quantick_paper::report::journals::load as load_history;
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
@@ -402,6 +403,57 @@ pub(crate) fn refusal(error: SessionEditError) -> ControlError {
     control.context.next_steps = vec![next_step.to_owned()];
     control
 }
+
+/// The UI behaviours these calls perform, joined into the matrix by the manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "trade.journal.filter",
+        title: "Filter the trades ledger by source, dates, #tags or session name",
+        reach: "the Trades tab's filter row",
+        keys: &[(
+            Source::Authored,
+            "the Trades tab source pills, date picker and search box",
+        )],
+        mapping: Mapping::Capabilities(&["session.journal.set"]),
+    },
+    UiBehaviour {
+        id: "trade.journal.session.delete",
+        title: "Delete a saved trading session behind an inline confirm",
+        reach: "a session row's menu in the Trades tab, Del over the ledger",
+        keys: &[(
+            Source::Authored,
+            "the Trades tab session menu and Del over the ledger",
+        )],
+        mapping: Mapping::Capabilities(&["session.journal.delete"]),
+    },
+    UiBehaviour {
+        id: "trade.journal.session.fold",
+        title: "Fold a trading session shut inside its day, or open it",
+        reach: "a session row's caret in the Trades tab",
+        keys: &[(Source::Authored, "the Trades tab session row caret")],
+        mapping: Mapping::Capabilities(&["session.journal.set"]),
+    },
+    UiBehaviour {
+        id: "trade.journal.session.rename",
+        title: "Name a trading session",
+        reach: "a session row's menu in the Trades tab, F2 over the ledger",
+        keys: &[(
+            Source::Authored,
+            "the Trades tab session menu and F2 over the ledger",
+        )],
+        mapping: Mapping::Capabilities(&["session.journal.set"]),
+    },
+    UiBehaviour {
+        id: "trade.journal.trade.tag",
+        title: "Tag a closed trade",
+        reach: "the Trades tab's tag strip for the selected trade, # over the ledger",
+        keys: &[(
+            Source::Authored,
+            "the Trades tab tag strip and # over the ledger",
+        )],
+        mapping: Mapping::Capabilities(&["session.journal.set"]),
+    },
+];
 
 #[cfg(test)]
 #[path = "journal_sessions_tests.rs"]

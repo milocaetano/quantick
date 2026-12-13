@@ -1,5 +1,5 @@
 //! Bounded editor/library control contract; stable ids are separate from titles.
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_control::registry::IdempotencyPolicy;
 use quantick_control_host::authority::{
     COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, DURABLE, Spec,
@@ -300,5 +300,5 @@ pub fn capture(
 }
 
 #[cfg(test)]
-#[path = "script_editor_tests.rs"]
+#[path = "script_editor_wire_tests.rs"]
 mod numeric_tests;

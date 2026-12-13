@@ -29,6 +29,7 @@ use quantick_control_host::authority::{
     COCKPIT_PERMISSIONS, DURABLE, Posture, READ, Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID,
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::trading_lock::{
     LockHandle, LockMarks, LockRefusal, LockReport, LockRules, MarkDisplay, Preset,
 };
@@ -400,6 +401,42 @@ where
     dock_call::<LockMarkRead, _, _>(registry)?;
     dock_call::<SetLockMarkInput, _, _>(registry)
 }
+
+/// The UI behaviours these calls perform, joined into the matrix by the manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "trade.lock.day.read",
+        title: "See the day against the trading lock: loss used, size allowed, pause, why locked",
+        reach: "the toolbar's day signal and the day card it opens, the entry buttons' padlock",
+        keys: &[(
+            Source::Authored,
+            "the toolbar day signal and its card, painted from the read",
+        )],
+        mapping: Mapping::Capabilities(&["trade.lock.read"]),
+    },
+    UiBehaviour {
+        id: "trade.lock.rules.edit",
+        title: "Choose the trading lock's rules, from the next session",
+        reach: "window menu, Panels; the day card's button; the price axis menu's day-lock \
+                section; the Discipline window's Save; the unreadable rules banner's Open \
+                lock settings",
+        keys: &[
+            (Source::ToolbarAction, "OpenDiscipline"),
+            (Source::MenuEntry, "Discipline rules…"),
+        ],
+        mapping: Mapping::Capabilities(&["trade.lock.set"]),
+    },
+    UiBehaviour {
+        id: "trade.lock.rules.restore",
+        title: "Put back the trading lock's last rules while its rules file does not read",
+        reach: "the banner that stands while the rules file does not read: Restore last rules",
+        keys: &[(
+            Source::Authored,
+            "the unreadable rules banner's Restore last rules",
+        )],
+        mapping: Mapping::Capabilities(&["trade.lock.restore_last_good"]),
+    },
+];
 
 #[cfg(test)]
 #[path = "trade_lock_tests.rs"]
