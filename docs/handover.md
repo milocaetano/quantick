@@ -87,7 +87,9 @@ in `ui-egui`, and `a_reconnect_withdraws_the_last_sessions_settlement` in
 
 ## Who or what owns each gate
 
-There is no `CODEOWNERS` file in the repository. The settings that make a
+No `CODEOWNERS` file is tracked (`git ls-files | grep -i codeowners` is empty), although
+[CLAUDE.md](../CLAUDE.md#workflow) mentions owner-gated paths: check the
+repository's GitHub settings for them. The settings that make a
 check required (branch protection, required reviews) live in GitHub, not in
 files here, so read them in the repository settings; this page cannot prove
 them. What the repository itself defines:
