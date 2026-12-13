@@ -3,6 +3,7 @@ use crate::force::ForceParams;
 use crate::region::Region;
 use crate::trigger::{ForceTrigger, Signal, TriggerContext};
 use core::str::FromStr;
+use quantick_trading::{Command, VenueEvent};
 
 fn dec(s: &str) -> Decimal {
     Decimal::from_str(s).unwrap()
