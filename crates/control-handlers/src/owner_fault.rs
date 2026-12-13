@@ -5,10 +5,11 @@
 //! cross a port as an [`OwnerFault`], so a caller tells an owner's refusal from
 //! one of this crate's own and shows the sentence as it came.
 
-use std::fmt;
+use thiserror::Error;
 
 /// A refusal an owner behind a port wrote, kept verbatim.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("{0}")]
 pub struct OwnerFault(String);
 
 impl OwnerFault {
@@ -24,14 +25,6 @@ impl OwnerFault {
         &self.0
     }
 }
-
-impl fmt::Display for OwnerFault {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for OwnerFault {}
 
 #[cfg(test)]
 #[path = "owner_fault_tests.rs"]

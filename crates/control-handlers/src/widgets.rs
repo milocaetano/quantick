@@ -14,7 +14,6 @@ use crate::owner_fault::OwnerFault;
 use quantick_control_host::authority::{WIDGET_MODULE_ID, spec_descriptor};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::fmt;
 
 use crate::wire::widget::{
     MAX_READ_TEXTS, WIDGET_CHANGED_EVENT_KIND, WIDGET_CLOSE, WIDGET_OPEN, WIDGET_READ, WidgetChip,
@@ -339,29 +338,18 @@ pub trait WidgetOwner {
 }
 
 /// Why a widget pane call refused.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WidgetError {
     /// The window lends no widget panes.
+    #[error("{}", UNAVAILABLE)]
     Unavailable,
     /// No pane has the id; `known` lists the ids there are.
+    #[error("unknown widget '{id}'; known: {}", .known.join(", "))]
     Unknown { id: String, known: Vec<String> },
     /// The pane's owner refused, in its own words.
+    #[error("{0}")]
     Owner(OwnerFault),
 }
-
-impl fmt::Display for WidgetError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unavailable => f.write_str(UNAVAILABLE),
-            Self::Unknown { id, known } => {
-                write!(f, "unknown widget '{id}'; known: {}", known.join(", "))
-            }
-            Self::Owner(fault) => fault.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for WidgetError {}
 
 impl From<OwnerFault> for WidgetError {
     fn from(fault: OwnerFault) -> Self {

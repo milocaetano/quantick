@@ -84,15 +84,17 @@ pub struct DayBeforeProblem {
     pub advice: &'static str,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum SessionError {
     /// The file could not be read from disk.
+    #[error("cannot read {}: {message}", .path.display())]
     Read {
         path: PathBuf,
         /// The operating system's message.
         message: String,
     },
     /// The file was read but does not follow the replay format.
+    #[error("{}: {error}", file_label(.path))]
     Format {
         /// The file that failed.
         path: PathBuf,
@@ -119,21 +121,6 @@ impl SessionError {
         }
     }
 }
-
-impl std::fmt::Display for SessionError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            SessionError::Read { path, message } => {
-                write!(f, "cannot read {}: {message}", path.display())
-            }
-            SessionError::Format { path, error } => {
-                write!(f, "{}: {error}", file_label(path))
-            }
-        }
-    }
-}
-
-impl std::error::Error for SessionError {}
 
 fn file_label(path: &Path) -> String {
     path.file_name().map_or_else(

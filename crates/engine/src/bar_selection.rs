@@ -54,20 +54,13 @@ impl BarUnavailable {
         }
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SelectionError {
+    #[error("{0}")]
     Configuration(BarConfigurationError),
+    #[error("{}", .0.reason())]
     Unavailable(BarUnavailable),
 }
-impl std::fmt::Display for SelectionError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Configuration(error) => error.fmt(f),
-            Self::Unavailable(error) => f.write_str(error.reason()),
-        }
-    }
-}
-impl std::error::Error for SelectionError {}
 impl From<BarConfigurationError> for SelectionError {
     fn from(value: BarConfigurationError) -> Self {
         Self::Configuration(value)
