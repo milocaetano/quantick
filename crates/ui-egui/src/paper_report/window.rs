@@ -238,7 +238,7 @@ impl Paint<'_, '_> {
             if custom_text != self.report_custom_text() {
                 self.update(Intent::CustomText(custom_text));
             }
-            if response.lost_focus() {
+            if crate::widgets::lost_focus(&response) {
                 self.update(Intent::SubmitCustom {
                     enter: ui.input(|input| input.key_pressed(egui::Key::Enter)),
                 });

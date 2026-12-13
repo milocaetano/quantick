@@ -256,3 +256,51 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
         "and the prompt stays on top"
     );
 }
+
+/// egui 0.38's `lost_focus` holds for two passes; [`lost_focus`] reports the
+/// loss on the pass it happened, as 0.29 did, and never again.
+#[test]
+fn a_focus_loss_is_reported_on_one_pass() {
+    let ctx = egui::Context::default();
+    let mut text = String::new();
+    let mut let_go = false;
+    let mut pass = |enter: bool| {
+        let_go |= enter;
+        let events = if enter {
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        } else {
+            Vec::new()
+        };
+        let mut seen = (false, false);
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.test_pass(input, |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
+                let response = ui.add(egui::TextEdit::singleline(&mut text).id_salt("field"));
+                if !let_go && !response.has_focus() {
+                    response.request_focus();
+                }
+                seen = (response.lost_focus(), lost_focus(&response));
+            });
+        });
+        seen
+    };
+    for _ in 0..3 {
+        pass(false);
+    }
+    assert_eq!(pass(true), (true, true), "the pass the box lets go");
+    assert_eq!(
+        pass(false),
+        (true, false),
+        "0.38 reports it again; the helper does not"
+    );
+    assert_eq!(pass(false), (false, false));
+}

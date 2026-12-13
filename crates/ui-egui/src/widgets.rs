@@ -380,3 +380,9 @@ pub(crate) fn raw_scroll_delta(input: &egui::InputState) -> egui::Vec2 {
     }
     total
 }
+
+/// egui 0.29's focus loss, reported on one pass: 0.38's `lost_focus` also
+/// fires the pass after (`id_two_frames_ago`), which would commit twice.
+pub(crate) fn lost_focus(response: &egui::Response) -> bool {
+    response.lost_focus() && response.ctx.memory(|m| m.had_focus_last_frame(response.id))
+}

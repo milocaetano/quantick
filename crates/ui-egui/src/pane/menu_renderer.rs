@@ -186,7 +186,7 @@ fn edit_value(
                     model,
                     Intent::RenameDraft {
                         text,
-                        blur: response.lost_focus(),
+                        blur: crate::widgets::lost_focus(&response),
                         drawing: Some(drawing.clone()),
                     },
                 )

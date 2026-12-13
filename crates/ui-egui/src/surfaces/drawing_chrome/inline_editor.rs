@@ -185,7 +185,7 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
     if escaped {
         ctx.memory_mut(|memory| memory.surrender_focus(inner.id));
     }
-    if escaped || inner.lost_focus() {
+    if escaped || crate::widgets::lost_focus(&inner) {
         ask.merge(chrome.emit(super::Intent::EndInline));
     }
     ask

@@ -173,8 +173,7 @@ fn draw_rename_box(
         .font(egui::TextStyle::Body)
         .hint_text("Layout name");
     let response = ui.add(edit);
-    // 0.29's loss: 0.38 reports one for two passes, which would end a box reopened next pass.
-    let lost = response.lost_focus() && ui.memory(|m| m.had_focus_last_frame(response.id));
+    let lost = crate::widgets::lost_focus(&response);
     if !response.has_focus() && !lost {
         response.request_focus();
     }

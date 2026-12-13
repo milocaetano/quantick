@@ -328,7 +328,7 @@ impl LevelRow<'_> {
                     .desired_width(56.0)
                     .font(egui::TextStyle::Monospace),
             );
-            if response.lost_focus() {
+            if crate::widgets::lost_focus(&response) {
                 match parse_ratio(&buffer) {
                     Some(ratio) if (ratio - level.ratio).abs() >= RATIO_DUPLICATE_TOLERANCE => {
                         out.ratio_edit = Some(ratio);
@@ -524,3 +524,6 @@ fn drawing_color_of(ui: &egui::Ui) -> egui::Color32 {
 pub(in crate::drawings) fn remember_drawing_color(ui: &egui::Ui, color: egui::Color32) {
     ui.data_mut(|data| data.insert_temp(egui::Id::unique("fib-editor-drawing-color"), color));
 }
+
+#[cfg(test)]
+mod tests;
