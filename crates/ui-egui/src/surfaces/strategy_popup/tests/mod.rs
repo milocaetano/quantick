@@ -21,7 +21,7 @@ fn an_untouched_dialog_survives_the_frame() {
     let ctx = egui::Context::default();
     let mut surface = surface();
     open(&mut surface);
-    surface.update(Intent::Edit(Field::Text(TextField::Quantity, "3".into())));
+    surface.update(Intent::Edit(Field::Text("quantity", "3".into())));
     let _ = ctx.run(Default::default(), |ctx| {
         let response = surface.draw(
             ctx,
@@ -295,7 +295,7 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
                     .is_some()
             );
         }
-        surface.update(Intent::Edit(Field::Text(TextField::Quantity, "25".into())));
+        surface.update(Intent::Edit(Field::Text("quantity", "25".into())));
         let (painted, _) = frame(&mut surface, &ctx, vec![]);
         click(&mut surface, &ctx, text_center(&painted, "Save preset"));
         assert_eq!(
