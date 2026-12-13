@@ -191,42 +191,11 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     symbol: &str,
     command: WorkspaceCommand,
 ) -> Option<String> {
-    let save_as_tab = match command {
-        WorkspaceCommand::AnswerClose(CloseAnswer::Save) => menu
-            .close
-            .question()
-            .filter(|asked| {
-                asked.workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE
-            })
-            .map(|asked| asked.tab),
-        WorkspaceCommand::AnswerSwitch(quantick_session::switch_prompt::SwitchAnswer::Save) => menu
-            .switch
-            .question()
-            .filter(|asked| {
-                asked.workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE
-            })
-            .map(|asked| asked.tab),
-        _ => None,
-    };
-    if let Some(tab) = save_as_tab {
-        menu.close.answer(CloseAnswer::Cancel);
-        menu.switch
-            .answer(quantick_session::switch_prompt::SwitchAnswer::Cancel);
-        menu.open_save_as(tab);
+    if menu.open_create(&command, tab, host.workspace_book_ref()) {
         manage::fill_create(host, menu);
         return None;
     }
     let note = match command {
-        WorkspaceCommand::BeginSaveAs => {
-            menu.open_save_as(tab);
-            manage::fill_create(host, menu);
-            return None;
-        }
-        WorkspaceCommand::BeginNew => {
-            menu.open_new(tab);
-            manage::fill_create(host, menu);
-            return None;
-        }
         WorkspaceCommand::Manage(intent) => return manage::act(host, &mut to, menu, intent),
         WorkspaceCommand::NameColour(intent) => {
             manage::name_colour(host, menu, intent);
@@ -244,6 +213,7 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             }
             return None;
         }
+        WorkspaceCommand::BeginSaveAs | WorkspaceCommand::BeginNew => return None,
         WorkspaceCommand::BeginRename(from) => {
             menu.open_rename(tab, &from);
             return None;
@@ -280,15 +250,6 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
         WorkspaceCommand::AnswerSwitch(answer) => {
             switch::answer(host, &mut to, &mut menu.switch, answer)
         }
-        WorkspaceCommand::SaveTo
-            if host.workspace_book_ref().is_some_and(|book| {
-                book.tab_workspace(tab) == quantick_workspace::workspace_book::DEFAULT_WORKSPACE
-            }) =>
-        {
-            menu.open_save_as(tab);
-            manage::fill_create(host, menu);
-            return None;
-        }
         WorkspaceCommand::SaveTo => save_to_journaled(host, &mut to, tab).map(|saved| {
             saved.changed.then(|| {
                 text::saved_toast(&saved.workspace, &host.tab_symbols(&saved.tabs_changed))
@@ -312,7 +273,8 @@ fn submit_name_dialog<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     symbol: &str,
 ) -> Option<String> {
     let dialog = menu.dialog.clone()?;
-    let (tab, colour) = (dialog.tab, manage::chosen(&dialog));
+    let tab = dialog.tab;
+    let colour = quantick_session::workspace_menu::chosen(&dialog);
     let outcome = match &dialog.mode {
         NameDialogMode::SaveAsNew => save_as_journaled(host, to, tab, (&dialog.name, colour))
             .map(|saved| Some(text::saved_as_toast(symbol, &saved.workspace))),

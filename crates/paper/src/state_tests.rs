@@ -1,0 +1,113 @@
+use super::*;
+
+/// A store of its own per test, inside the thread's own directory so
+/// the file goes with the thread.
+fn scratch_path() -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    crate::scratch::thread_dir("paper-state")
+        .join(format!("{}.toml", NEXT.fetch_add(1, Ordering::Relaxed)))
+}
+
+#[test]
+fn the_choices_round_trip_through_disk() {
+    let path = scratch_path();
+    assert_eq!(
+        load(&path),
+        PaperState::default(),
+        "missing file, no choices"
+    );
+    let state = PaperState {
+        trades_dir: Some("D:/trading/journals".to_owned()),
+        cmd_trading_enabled: Some(false),
+        cmd_buy_modifier: Some("alt".to_owned()),
+        cmd_sell_modifier: Some("ctrl".to_owned()),
+        ruler_steps: [("WIN$N".to_owned(), "10".to_owned())]
+            .into_iter()
+            .collect(),
+        order_strategies: Some(vec![crate::order_strategies::OrderStrategy {
+            name: "halves".to_owned(),
+            rows: vec![crate::order_strategies::StrategyRow {
+                share_percent: rust_decimal::Decimal::ONE_HUNDRED,
+                gain_ticks: Some(80),
+                loss_ticks: Some(40),
+            }],
+        }]),
+        selected_order_strategy: Some("halves".to_owned()),
+        pnl_primary: Some("points_per_contract".to_owned()),
+        report_merge_currency: Some("BRL".to_owned()),
+        cmd_entry_kind: Some("limit".to_owned()),
+        risk_per_trade_basis: Some("amount".to_owned()),
+        risk_per_trade_amount: Some("100".to_owned()),
+        risk_per_trade_currency: Some("BRL".to_owned()),
+        risk_per_trade_percent: Some("2".to_owned()),
+        risk_per_trade_lock: Some(false),
+        paper_capital: [("BRL".to_owned(), "10000".to_owned())]
+            .into_iter()
+            .collect(),
+        instrument_money: [(
+            "WIN$N".to_owned(),
+            crate::risk_sizing::InstrumentMoneyRecord {
+                point_value: "0.20".to_owned(),
+                size_step: "1".to_owned(),
+                currency: "BRL".to_owned(),
+                min_size: Some("1".to_owned()),
+                max_size: None,
+            },
+        )]
+        .into_iter()
+        .collect(),
+        lock_mark: Some(crate::trading_lock::MarkDisplay {
+            lock_dashed: true,
+            break_even: true,
+            break_even_dashed: false,
+        }),
+    };
+    save(&path, &state);
+    assert_eq!(load(&path), state);
+    std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn clearing_the_folder_keeps_the_other_choices() {
+    let path = scratch_path();
+    save(
+        &path,
+        &PaperState {
+            trades_dir: Some("D:/trading/journals".to_owned()),
+            cmd_trading_enabled: Some(false),
+            ..PaperState::default()
+        },
+    );
+    clear_trades_dir(&path);
+    let state = load(&path);
+    assert_eq!(state.trades_dir, None, "the pick is forgotten");
+    assert_eq!(
+        state.cmd_trading_enabled,
+        Some(false),
+        "an unrelated choice survives"
+    );
+    std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn a_legacy_file_with_only_the_folder_still_loads() {
+    let path = scratch_path();
+    std::fs::write(&path, "version = 1\ntrades_dir = \"D:/journals\"\n").unwrap();
+    let state = load(&path);
+    assert_eq!(state.trades_dir.as_deref(), Some("D:/journals"));
+    assert_eq!(state.cmd_trading_enabled, None, "absent keys stay None");
+    std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn unknown_versions_and_garbage_degrade_to_no_choice() {
+    let path = scratch_path();
+    std::fs::write(&path, "version = 99\ntrades_dir = \"x\"\n").unwrap();
+    assert_eq!(load(&path), PaperState::default(), "unknown version");
+    std::fs::write(&path, "not even toml [").unwrap();
+    assert_eq!(load(&path), PaperState::default(), "garbage");
+    std::fs::write(&path, "version = 1\ntrades_dir = \"  \"\n").unwrap();
+    assert_eq!(load(&path).trades_dir, None, "a blank choice is no choice");
+    std::fs::remove_file(&path).ok();
+}
