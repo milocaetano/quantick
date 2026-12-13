@@ -208,7 +208,7 @@ impl State {
         Some(PendingRangePlacement { conversion, side })
     }
 
-    fn finish_conversion(
+    pub fn finish_conversion(
         &mut self,
         conversion: PendingConversion,
         outcome: PlacementOutcome,

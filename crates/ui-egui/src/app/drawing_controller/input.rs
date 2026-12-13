@@ -183,17 +183,6 @@ fn nudge_selected(host: &mut DrawingAccess<'_>, bars: f32, px: f32) {
 
 use quantick_drawings::DrawingIntent;
 use quantick_ui_model::drawing_chrome::execute::{self, DUPLICATE_OFFSET_BARS};
-impl DrawingEffects {
-    /// Stamp the executor's notices with `now`, keeping their order.
-    fn absorb(&mut self, outcome: execute::DrawingOutcome, now: Instant) {
-        for notice in outcome.notices {
-            self.push(notice.text, now, notice.undo);
-        }
-        self.arm = self.arm.or(outcome.arm);
-        self.own_magnet = outcome.own_magnet.or(self.own_magnet);
-        self.inspector_moved |= outcome.inspector_moved;
-    }
-}
 impl DrawingControllerAccess<'_> {
     pub(crate) fn request_delete_selected(
         &mut self,
@@ -206,32 +195,6 @@ impl DrawingControllerAccess<'_> {
             now,
         );
     }
-    /// The quick-range conversion runs first and the harness's text note
-    /// last: both need placement rules only the window holds.
-    pub(crate) fn apply_drawing_chrome(
-        &mut self,
-        ask: crate::surfaces::drawing_chrome::DrawingChromeAsk,
-        host: &mut DrawingAccess<'_>,
-        alerts: &mut dyn crate::audio::AlertSink,
-        now: Instant,
-    ) -> DrawingEffects {
-        let mut effects = DrawingEffects::default();
-        let mut ask = ask;
-        self.apply_pending_placement(&mut ask, host, &mut effects, now);
-        #[cfg(any(feature = "drawing-harness", test))]
-        let place_text_note = ask.place_text_note;
-        let state = &mut self.chrome.model_state;
-        let outcome = execute::execute(ask, state, self.presets, host, alerts);
-        if outcome.sync_inline {
-            host.sync_inline(self.chrome);
-        }
-        #[cfg(any(feature = "drawing-harness", test))]
-        if place_text_note && self.place_text_note(host) {
-            self.chrome.note_text_note_placed();
-        }
-        effects.absorb(outcome, now);
-        effects
-    }
     pub(crate) fn duplicate_selected_drawing(
         &mut self,
         host: &mut DrawingAccess<'_>,
@@ -239,100 +202,5 @@ impl DrawingControllerAccess<'_> {
         alerts: &mut dyn crate::audio::AlertSink,
     ) {
         effects.absorb(execute::duplicate(host, alerts), Instant::now());
-    }
-}
-
-pub(crate) struct RegisteredDrawingAction {
-    /// The quick-range button's control id, for the refusal log.
-    pub(crate) action_id: &'static str,
-    pub(crate) capability: &'static str,
-    pub(crate) version: u32,
-    pub(crate) input: serde_json::Value,
-    pub(crate) pending: PendingDrawingAction,
-}
-
-#[must_use]
-pub(crate) struct PendingDrawingAction(
-    quantick_chart_interaction::quick_range::conversion_plan::PendingConversion,
-);
-impl DrawingControllerAccess<'_> {
-    pub(crate) fn begin_registered_action(
-        &mut self,
-        ask: &mut crate::surfaces::drawing_chrome::DrawingChromeAsk,
-    ) -> Option<RegisteredDrawingAction> {
-        use crate::surfaces::drawing_chrome::QuickRangeActionUi as _;
-        if ask.dismiss_quick_range {
-            self.chrome.quick_range().dismiss();
-        }
-        let request = ask
-            .place_quick_range
-            .take_if(|placement| !placement.conversion.request().action.arms_placement())?;
-        let operation = request.conversion.request();
-        let Some(input) = quantick_control_handlers::annotate::quick_range_input(
-            operation,
-            crate::control::annotated_side(request.side),
-        ) else {
-            self.chrome.quick_range().finish_conversion(
-                request.conversion,
-                quantick_chart_interaction::quick_range::conversion_plan::PlacementOutcome::InputInvalid,
-            );
-            tracing::warn!(target:"quantick::control",event_code="QUICK_RANGE_INPUT_INVALID","the quick-range drawing coordinates could not be serialized");
-            return None;
-        };
-        Some(RegisteredDrawingAction {
-            action_id: operation.action.control_id(),
-            capability: operation.action.capability_id(),
-            version: operation.action.capability_version(),
-            input,
-            pending: PendingDrawingAction(request.conversion),
-        })
-    }
-    /// A conversion the trader finishes by hand: the range's leg becomes the
-    /// draft's first anchors and the tool is armed so the next click places
-    /// the rest through the tool's own placement.
-    fn apply_pending_placement(
-        &mut self,
-        ask: &mut crate::surfaces::drawing_chrome::DrawingChromeAsk,
-        host: &mut DrawingAccess<'_>,
-        effects: &mut DrawingEffects,
-        now: Instant,
-    ) {
-        use crate::{drawings, surfaces::drawing_chrome::QuickRangeActionUi as _};
-        use quantick_chart_interaction::quick_range::conversion_plan::PlacementOutcome;
-        let Some(request) = ask
-            .place_quick_range
-            .take_if(|placement| placement.conversion.request().action.arms_placement())
-        else {
-            return;
-        };
-        let operation = request.conversion.request().clone();
-        let (tab, side) = (operation.context.owner.tab, request.side);
-        let points = operation
-            .anchors
-            .map(|anchor| drawings::ChartPoint::at_time(anchor.bar, anchor.price, anchor.time_ms));
-        let presets = host.presets_of(tab, side).on(&*self.presets);
-        let seeded = drawings::DrawingTool::by_id(operation.action.tool_id()).filter(|tool| {
-            let opening = presets.new_drawing(*tool);
-            host.seed_draft(tab, side, *tool, &operation.band, &points, opening)
-        });
-        let outcome = PlacementOutcome::of(seeded.is_some());
-        let readback = self
-            .chrome
-            .quick_range()
-            .finish_conversion(request.conversion, outcome);
-        effects.arm = seeded.or(effects.arm);
-        if readback.explain_refusal {
-            effects.note(super::QUICK_RANGE_REFUSED, now);
-        }
-    }
-    pub(crate) fn finish_registered_action(
-        &mut self,
-        pending: PendingDrawingAction,
-        outcome: quantick_chart_interaction::quick_range::conversion_plan::PlacementOutcome,
-    ) -> bool {
-        self.chrome
-            .quick_range()
-            .finish_conversion(pending.0, outcome)
-            .explain_refusal
     }
 }

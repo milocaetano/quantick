@@ -990,9 +990,8 @@ mod paper_settings_tests;
 #[cfg(test)]
 mod paper_tests;
 #[cfg(test)]
-mod scratch {
-    quantick_test_support::scratch!();
-}
+#[path = "lib_tests.rs"]
+mod scratch;
 #[cfg(test)]
 mod script_strategies_tests;
 #[cfg(test)]
