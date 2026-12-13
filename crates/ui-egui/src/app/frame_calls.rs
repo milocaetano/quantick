@@ -93,7 +93,11 @@ pub(super) trait FrameCalls: GatewayPort {
             now,
             crate::dock::holds_pointer(&surfaces.dock.model_state, ctx, alerts_open),
         );
-        effects.apply(&mut surfaces.toast, &mut surfaces.toolrail);
+        super::drawing_controller::apply_effects(
+            effects,
+            &mut surfaces.toast,
+            &mut surfaces.toolrail,
+        );
     }
     /// The tail's leftover responses; its popup Reload, journaled as the trader's hand.
     fn settle_tail(&mut self, (unsupported, reload): TailOutcome) -> Vec<SurfaceResponse> {
