@@ -9,9 +9,7 @@ use quantick_orderflow::engine::CaptureStatus;
 
 use crate::loading::LoadingTask;
 
-#[path = "connection_state_observe.rs"]
 mod observe;
-#[path = "connection_state_surface.rs"]
 mod surface;
 
 /// How long a transport may be away before any surface mentions it.

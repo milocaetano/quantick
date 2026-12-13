@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::schema::{
     capability_output_schema, describe_output_schema, instance_only_schema, invoke_schema,
-    parse_schema, search_schema, with_instance_routing,
+    search_schema, with_instance_routing,
 };
 use super::{
     ANNOTATE, ANNOTATION_INPUT_SCHEMA, ANNOTATION_REMOVE_INPUT_SCHEMA,
@@ -16,7 +16,7 @@ use super::{
     EVIDENCE_MANIFEST_SCHEMA, GET_CHART_WINDOW, GET_DIAGNOSTICS, GET_SCENE, GET_SNAPSHOT, INVOKE,
     NOTIFY, NOTIFY_INPUT_SCHEMA, NOTIFY_RESULT_SCHEMA, OBJECT_PROPERTY, OBSERVER_PROFILE,
     READ_EVENTS, REMOVE_ANNOTATION, SCENE_INPUT_SCHEMA, SEARCH_CAPABILITIES,
-    SNAPSHOT_CAPTURE_SCHEMA, SNAPSHOT_INPUT_SCHEMA, WAIT_FOR_CHANGE,
+    SNAPSHOT_CAPTURE_SCHEMA, SNAPSHOT_INPUT_SCHEMA, WAIT_FOR_CHANGE, parse_schema,
 };
 use crate::protocol::{Tool, ToolAnnotations};
 

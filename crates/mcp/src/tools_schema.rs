@@ -7,16 +7,8 @@ use serde_json::{Map, Value, json};
 
 use super::{
     CONTROL_ERROR_SCHEMA, DESCRIBE_RESULT_SCHEMA, INSTANCE_ID_PROPERTY, LOOKUP_ID_PROPERTY,
-    SEARCH_QUERY_MAX_CHARS,
+    SEARCH_QUERY_MAX_CHARS, parse_schema,
 };
-
-#[allow(
-    clippy::expect_used,
-    reason = "the documents are committed and a test parses every one"
-)]
-pub(super) fn parse_schema(document: &str) -> Value {
-    serde_json::from_str(document).expect("committed contract documents are valid JSON")
-}
 
 fn instance_id_schema() -> Value {
     json!({

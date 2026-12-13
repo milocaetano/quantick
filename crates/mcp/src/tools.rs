@@ -477,6 +477,14 @@ fn take_choice(arguments: &mut Map<String, Value>, property: &str) -> Result<Str
     }
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "the documents are committed and a test parses every one"
+)]
+fn parse_schema(document: &str) -> Value {
+    serde_json::from_str(document).expect("committed contract documents are valid JSON")
+}
+
 #[cfg(test)]
 #[path = "tools_inline_tests.rs"]
 mod tools_inline_tests;

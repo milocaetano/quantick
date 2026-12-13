@@ -4,7 +4,7 @@ use super::discovery::{
     CAPABILITY_ID_KEY, CAPABILITY_VERSION_KEY, DESCRIBED_CAPABILITIES_KEY,
     newest_registered_version,
 };
-use super::schema::{invoke_schema, parse_schema};
+use super::schema::invoke_schema;
 use super::*;
 
 #[test]
