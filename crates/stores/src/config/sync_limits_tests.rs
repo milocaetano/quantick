@@ -1,6 +1,7 @@
 //! A feed's `sync` table, the limits that pause new entries, and its trade
 //! stream's idle timeout.
 
+use super::loading::parse;
 use super::*;
 
 /// A feed's `sync` limits are read per key over the defaults; a limit
