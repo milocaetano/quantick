@@ -72,11 +72,10 @@ mod replay_get_data;
 mod replay_home;
 mod replay_view;
 mod risk_sizing;
-#[cfg(test)]
-mod scratch {
-    quantick_test_support::scratch!();
-}
 mod scene_painter;
+#[cfg(test)]
+#[path = "main_tests.rs"]
+mod scratch;
 mod statusbar;
 mod store_home;
 mod strategy_anchors;
