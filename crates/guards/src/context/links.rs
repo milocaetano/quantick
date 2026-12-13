@@ -1,4 +1,5 @@
-//! File-existence checks for local Markdown links in instruction entrypoints.
+//! File-existence checks for local Markdown links in instruction entrypoints,
+//! the half of [`super`] that asks whether what a session reads resolves.
 //! This is not an anchor linter. Inline links and reference definitions are
 //! checked; code examples, remote URLs and mission evidence are excluded.
 
@@ -27,11 +28,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
     }
     findings.sort_by(|a, b| a.line.cmp(&b.line));
     findings
-}
-
-/// Rescan incoming links even when the edited target has been removed.
-pub fn check_file(root: &Path, _relative: &str) -> Vec<Finding> {
-    check(root)
 }
 
 fn walk(root: &Path, dir: &Path, findings: &mut Vec<Finding>) {
@@ -185,5 +181,5 @@ fn destination(rest: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
-#[path = "instruction_links_tests.rs"]
-mod instruction_links_tests;
+#[path = "links_tests.rs"]
+mod links_tests;

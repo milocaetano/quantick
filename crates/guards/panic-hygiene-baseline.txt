@@ -61,11 +61,11 @@ crates/feed/src/replay.rs 1
 crates/feed/src/replay_desk.rs 1
 crates/feed/src/replay_download.rs 1
 crates/gateway/src/server.rs 2
+crates/guards/src/context/links.rs 1
 crates/guards/src/cycle.rs 1
 crates/guards/src/encoding.rs 1
 crates/guards/src/extension_boundary.rs 1
 crates/guards/src/extension_boundary/scan.rs 6
-crates/guards/src/instruction_links.rs 1
 crates/guards/src/language.rs 1
 crates/guards/src/lib.rs 1
 crates/guards/src/scratch_dir.rs 1

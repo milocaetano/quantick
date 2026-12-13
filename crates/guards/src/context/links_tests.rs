@@ -16,7 +16,7 @@ fn fixture(name: &str) -> crate::scratch_dir::ScratchDir {
 
 #[test]
 fn deletion_and_rename_break_incoming_contract_links() {
-    let root = fixture("instruction-links-rename");
+    let root = fixture("context-links-rename");
     fs::write(
         root.join("CLAUDE.md"),
         "[contract](docs/workflow/delivery.md#validation)",
@@ -28,9 +28,16 @@ fn deletion_and_rename_break_incoming_contract_links() {
         root.join("docs/workflow/moved.md"),
     )
     .unwrap();
-    let findings = check_file(&root, "docs/workflow/delivery.md");
+    let findings = check(&root);
     assert_eq!(findings.len(), 1);
     assert!(findings[0].line.contains("CLAUDE.md:1"));
+    let guard = crate::GUARDS.iter().find(|g| g.name == "context").unwrap();
+    assert!(
+        (guard.check_file)(&root, "docs/workflow/delivery.md")
+            .iter()
+            .any(|f| f.line.contains("CLAUDE.md:1: missing relative link target")),
+        "the registered context guard reports it at edit time"
+    );
     fs::write(root.join("CLAUDE.md"), "[contract](docs/workflow/moved.md)").unwrap();
     assert!(check(&root).is_empty());
     fs::remove_file(root.join("docs/workflow/moved.md")).unwrap();
@@ -39,7 +46,7 @@ fn deletion_and_rename_break_incoming_contract_links() {
 
 #[test]
 fn each_surface_resolves_from_its_own_directory() {
-    let root = fixture("instruction-links-relative");
+    let root = fixture("context-links-relative");
     for file in [
         "CONTRIBUTING.md",
         ".github/PULL_REQUEST_TEMPLATE.md",
@@ -66,7 +73,7 @@ fn each_surface_resolves_from_its_own_directory() {
 
 #[test]
 fn examples_remote_links_and_evidence_are_not_dependencies() {
-    let root = fixture("instruction-links-examples");
+    let root = fixture("context-links-examples");
     fs::write(root.join("CLAUDE.md"), "[remote](https://example.com/missing.md) [anchor](#local)\n`[example](missing.md)`\n```md\n[example](missing.md)\n```\n~~~md\n[example](missing.md)\n~~~\n    [example](missing.md)\n").unwrap();
     fs::create_dir_all(root.join("docs/workflow/evidence")).unwrap();
     fs::write(
@@ -79,7 +86,7 @@ fn examples_remote_links_and_evidence_are_not_dependencies() {
 
 #[test]
 fn a_missing_entrypoint_or_source_tree_is_not_a_clean_scan() {
-    let root = fixture("instruction-links-missing-source");
+    let root = fixture("context-links-missing-source");
     fs::remove_file(root.join("CONTRIBUTING.md")).unwrap();
     fs::remove_dir(root.join(".agents")).unwrap();
     let findings = check(&root);

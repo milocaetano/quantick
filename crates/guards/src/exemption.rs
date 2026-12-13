@@ -25,10 +25,15 @@ pub struct Exemption {
 /// `remedy` and no exemption. `invalid` names what is wrong with a key this
 /// guard cannot exempt, or `None` for one it can.
 ///
+/// With a `directive`, the file is a baseline shared with a ratchet: only
+/// lines opening with it are exemptions, `<directive> <key> <reason>`, and
+/// every other line is the ratchet's to parse.
+///
 /// An error only when the file itself cannot be read.
 pub fn read(
     root: &Path,
     file: &str,
+    directive: Option<&str>,
     remedy: &'static str,
     invalid: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
@@ -38,7 +43,13 @@ pub fn read(
     let mut findings = Vec::new();
     for (index, raw) in text.lines().enumerate() {
         let line = index + 1;
-        let content = raw.trim();
+        let content = match directive {
+            Some(name) => match crate::ratchet::directive(raw, name) {
+                Some(rest) => rest,
+                None => continue,
+            },
+            None => raw.trim(),
+        };
         if content.is_empty() || content.starts_with('#') {
             continue;
         }

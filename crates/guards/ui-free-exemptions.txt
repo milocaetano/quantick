@@ -1,2 +1,0 @@
-# No exceptions: no file is left out of the UI-free total.
-# An entry is `<path> <reason>`; the rule is in crates/guards/src/ui_free.rs.

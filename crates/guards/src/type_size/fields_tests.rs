@@ -1,4 +1,5 @@
 use super::*;
+use crate::lines;
 use crate::scratch_dir::ScratchDir;
 use std::fs;
 
@@ -35,14 +36,6 @@ fn tree(fields: usize, ceiling: usize) -> ScratchDir {
     root
 }
 
-fn lines(findings: &[Finding]) -> String {
-    findings
-        .iter()
-        .map(|f| f.line.as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 #[test]
 fn a_struct_is_as_wide_as_its_fields_at_one_indent() {
     let source = declare("pub ", "Wide", 31);
@@ -69,6 +62,17 @@ fn every_visibility_is_counted() {
             "`{visibility}struct`"
         );
     }
+}
+
+/// The threshold is a threshold, and the struct after a wide one is measured
+/// on its own, over the production view the guard reads.
+#[test]
+fn a_struct_one_field_short_of_the_threshold_is_not_wide() {
+    let short = declare("pub ", "Short", WIDE_STRUCT_FIELDS - 1);
+    let source = short + &declare("", "Wide", WIDE_STRUCT_FIELDS);
+    let production = size::production_source(&source);
+    let wide = vec![("Wide".to_owned(), WIDE_STRUCT_FIELDS)];
+    assert_eq!(wide_structs(&production), wide);
 }
 
 #[test]
@@ -102,6 +106,11 @@ fn one_field_past_the_ceiling_fails() {
     assert!(
         !check_file(root.path(), "crates/ui-egui/src/tab.rs").is_empty(),
         "the edit-time check sees the widened struct in its own file"
+    );
+    let merged = lines(&crate::type_size::check(root.path()));
+    assert!(
+        merged.contains("ui-egui::Tab: 68 fields"),
+        "type-size: {merged}"
     );
 }
 

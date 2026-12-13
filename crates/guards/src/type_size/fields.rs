@@ -38,6 +38,8 @@ use crate::error::GuardError;
 use crate::ratchet::{Policy, Unmeasured};
 use crate::size;
 
+use super::{SOURCE, UNMEASURED_REMEDY};
+
 /// The recorded field counts and their budget.
 pub const BASELINE_FILE: &str = "crates/guards/struct-width-baseline.txt";
 
@@ -51,9 +53,6 @@ pub const WIDE_STRUCT_FIELDS: usize = 30;
 /// One indent of Rust, in spaces. A field of a struct sits at exactly one;
 /// anything deeper belongs to a nested type or a generic bound.
 const INDENT: usize = 4;
-
-/// The tree every struct is taken from.
-const SOURCE: &str = "crates/";
 
 /// What the guard asks for when a struct is over, under or missing its entry.
 pub const REMEDY: &str = "A struct past its recorded field count absorbed a subsystem instead \
@@ -73,12 +72,6 @@ pub const BASELINE_REMEDY: &str = "crates/guards/struct-width-baseline.txt could
     data, so no struct was checked. Every line is blank, a `#` comment, the one \
     `!budget <count>` directive, or `<crate>::<Struct> <fields>`. Fix the line the finding \
     names.";
-
-/// What the guard asks for when the tree could not be scanned whole.
-pub const UNMEASURED_REMEDY: &str = "The struct widths could not be taken, so no struct was \
-    checked: a path under crates/ could not be listed, read or decoded. Fix the path the finding \
-    names. Until then the guard is not reporting a clean tree; it is reporting that it could not \
-    look.";
 
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
@@ -282,4 +275,5 @@ pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
 }
 
 #[cfg(test)]
+#[path = "fields_tests.rs"]
 mod tests;

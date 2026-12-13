@@ -41,9 +41,9 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::error::GuardError;
-use crate::impl_spread::lex;
 use crate::ratchet::{Policy, Unmeasured, complete_total};
 use crate::size;
+use crate::type_size::lex;
 use crate::window_reach::{self, skip_space, words};
 
 /// One ceiling per file and the budget over them.

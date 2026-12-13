@@ -9,10 +9,10 @@
 //! accumulating: `--report` measured it and enforced nothing.
 //!
 //! This guard caps it. The quantity is the production lines `crates/ui-egui/src`
-//! charges as UI-free (below), summed, minus the files [`EXEMPTIONS_FILE`]
-//! signs for. It is recorded once, as the `crates/ui-egui` entry of
-//! [`BASELINE_FILE`], on the same [`Policy`] the size and cycle ratchets run
-//! on: over the ceiling fails, more than [`SLACK`] below it asks for
+//! charges as UI-free (below), summed, minus the files [`BASELINE_FILE`]
+//! signs for with `!exempt <path> <reason>` lines. It is recorded once, as
+//! the `crates/ui-egui` entry of that file, on the same [`Policy`] the size
+//! and cycle ratchets run on: over the ceiling fails, more than [`SLACK`] below it asks for
 //! `--tighten`, and a raise is two signed edits a reviewer can argue with.
 //!
 //! # What is charged
@@ -72,16 +72,14 @@ use std::path::Path;
 use crate::Finding;
 use crate::error::GuardError;
 use crate::exemption::{self, Exemption};
-use crate::ratchet::{Baseline, Policy, Unmeasured};
+use crate::ratchet::{Baseline, EXEMPT_DIRECTIVE, Policy, Unmeasured};
 use crate::{headless, size};
 
 pub mod items;
 
-/// The recorded ceiling and its budget.
+/// The recorded ceiling, its budget, and the signed exceptions:
+/// `!exempt <path> <reason>` per line.
 pub const BASELINE_FILE: &str = "crates/guards/ui-free-baseline.txt";
-
-/// The signed exceptions: `<path> <reason>` per line.
-pub const EXEMPTIONS_FILE: &str = "crates/guards/ui-free-exemptions.txt";
 
 /// The one baseline entry: the UI crate, whose UI-free total is rationed.
 pub const ENTRY: &str = "crates/ui-egui";
@@ -105,8 +103,8 @@ pub const REMEDY: &str = "Over the ceiling, the UI crate gained code in items th
     scans it and backtest and the bot can reuse it, or, when it is shell wiring (threads, feed \
     links, the control listener, OS calls), in a shell-layer crate ranked below `ui-egui` (`SHELL_LAYER` in \
     crates/guards/src/graph.rs) — move it there, or move as many UI-free lines out \
-    of crates/ui-egui in the same change. A file only `ui-egui` can hold is exempted by one line in \
-    crates/guards/ui-free-exemptions.txt with its reason; a deliberate raise is a new file in \
+    of crates/ui-egui in the same change. A file only `ui-egui` can hold is exempted by one \
+    `!exempt <path> <reason>` line in crates/guards/ui-free-baseline.txt; a deliberate raise is a new file in \
     crates/guards/ui-free-baseline.d/ named for the branch, `crates/ui-egui +N` and `!budget +N` with \
     a comment saying why, never an edit to the baseline. A total that fell needs no argument: `cargo run -p quantick-guards -- \
     --tighten` writes the new number.";
@@ -121,7 +119,8 @@ pub const BUDGET_SLACK_REMEDY: &str = "The recorded ceiling fell and the !budget
 /// What the guard asks for when the baseline itself cannot be read as data.
 pub const BASELINE_REMEDY: &str = "crates/guards/ui-free-baseline.txt could not be read as data, \
     so no ceiling was checked. Every line is blank, a `#` comment, the one `!budget <count>` \
-    directive, or `crates/ui-egui <count>`. Fix the line the finding names.";
+    directive, an `!exempt <path> <reason>` line, or `crates/ui-egui <count>`. Fix the line the \
+    finding names.";
 
 /// What the guard asks for when the total could not be taken at all. Neither
 /// ceiling remedy applies: nothing grew and nothing shrank that anyone knows.
@@ -131,8 +130,8 @@ pub const UNMEASURED_REMEDY: &str = "The UI-free total could not be taken, so no
     could not look.";
 
 /// What the guard asks for when an exemption line is malformed or stale.
-pub const EXEMPTION_REMEDY: &str = "Every line in crates/guards/ui-free-exemptions.txt is blank, a \
-    `#` comment, or `<path> <reason>`: a crates/ui-egui/src file that must be UI-free and must live \
+pub const EXEMPTION_REMEDY: &str = "Every `!exempt` line in crates/guards/ui-free-baseline.txt is \
+    `!exempt <path> <reason>`: a crates/ui-egui/src file that must be UI-free and must live \
     in `ui-egui`, and why. An exemption whose file is gone or is now charged nothing permits \
     nothing — delete the line.";
 
@@ -180,7 +179,8 @@ pub fn charged(production: &[&str]) -> usize {
 /// Read the exemptions. A malformed line is a finding and no exemption, so a
 /// typo can never widen the list.
 fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
-    exemption::read(root, EXEMPTIONS_FILE, EXEMPTION_REMEDY, &|path| {
+    let directive = Some(EXEMPT_DIRECTIVE);
+    exemption::read(root, BASELINE_FILE, directive, EXEMPTION_REMEDY, &|path| {
         (!path.starts_with(SOURCE) || !path.ends_with(".rs"))
             .then(|| format!("exempts {path}, which is not under {SOURCE}"))
     })
@@ -259,7 +259,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
         if let Some(stale) = stale {
             findings.push(Finding::new(
                 format!(
-                    "  {EXEMPTIONS_FILE}:{}: {} {stale} — delete the line",
+                    "  {BASELINE_FILE}:{}: {} {stale} — delete the line",
                     exemption.line, exemption.key
                 ),
                 EXEMPTION_REMEDY,
@@ -272,12 +272,11 @@ pub fn check(root: &Path) -> Vec<Finding> {
 }
 
 /// The edit-time question. The quantity is a sum over the whole source
-/// tree, so a write to any file under it — or to either data file — asks
-/// the whole question; anything else is out of scope.
+/// tree, so a write to any file under it — or to its baseline — asks the
+/// whole question; anything else is out of scope.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    let in_scope = (relative.starts_with(SOURCE) && size::tracked(relative))
-        || POLICY.owns(relative)
-        || relative == EXEMPTIONS_FILE;
+    let in_scope =
+        (relative.starts_with(SOURCE) && size::tracked(relative)) || POLICY.owns(relative);
     if in_scope { check(root) } else { Vec::new() }
 }
 
