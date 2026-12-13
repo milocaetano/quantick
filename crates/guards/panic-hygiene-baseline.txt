@@ -1,29 +1,5 @@
-# A raise is never an edit here: it is a new file in crates/guards/panic-hygiene-baseline.d/
-# named for the branch, holding signed deltas (`path +N`, `!budget +N`) and a
-# comment saying why. The guard adds them to these numbers, and `--tighten`
-# writes its cuts there too.
-#
-# The rule, stated here once. End state: `clippy::unwrap_used`,
-# `clippy::expect_used` and `clippy::panic` deny in `[workspace.lints.clippy]`,
-# with clippy.toml letting tests unwrap, expect and panic. `unwrap` is banned
-# outright. A true invariant may keep `expect` only under
-# `#[allow(clippy::expect_used, reason = "...")]`, the reason written out.
-# Never replace a fallible call with a silent default (data honesty, CLAUDE.md):
-# propagate a typed `Result` or keep a justified `expect`. Crates already at
-# zero deny the three lints in their own lib.rs ahead of the workspace; each
-# cleanup PR that brings a crate to zero adds that line, and the workspace
-# table flips when the last one does.
-#
-# The panic-hygiene ratchet's ceilings (`crates/guards/src/panic_hygiene.rs`):
-# per production file under crates/*/src (test-support exempt), its
-# `.unwrap()`, `.expect(..)`, `panic!`/`unreachable!`/`todo!`/`unimplemented!`
-# and `Result<_, String>` sites, plus the one `!budget` capping their sum. A
-# file with no entry may have none. The slack is zero both ways: a count that
-# fell is a finding until `cargo run -p quantick-guards -- --tighten` writes
-# it, so the numbers only drain. A site under an `#[allow(.., reason)]` still
-# counts: the reason is its argument, not a discount.
-#
-# Recorded when the guard landed, on main 4f80b14d: 1008 sites in 375 files.
+# Panic and stringly-error sites per production file: 375 files, 1008 sites in total.
+# Raises are signed deltas in panic-hygiene-baseline.d/; the rule is in crates/guards/src/panic_hygiene.rs.
 !budget 1008
 
 crates/alerts/src/book_lifecycle.rs 2

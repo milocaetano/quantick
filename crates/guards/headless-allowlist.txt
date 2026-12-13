@@ -1,17 +1,3 @@
-# Signed exceptions to the headless rule.
-#
-# CLAUDE.md, Architecture: "Everything below `ui-egui` is headless -- no UI, no
-# network, no async, no wall clock." `crates/guards/src/headless.rs` enforces
-# it over the production source of the crates that sentence names. A remaining
-# site is legitimate only with a reason written here.
-#
-#   <workspace-relative path> <identifier> <reason>
-#
-# The identifier is spelled exactly as `FORBIDDEN` names it. Lines beginning
-# with `#` are comments. An entry naming a site the scan no longer finds is
-# itself a finding: an allowlist nobody prunes becomes a list of permissions
-# granted to code that is gone, which the next author reads as precedent.
-#
-# There is no ratchet and no recorded count. One entry is not a budget to
-# spend; it is an argument somebody has to make again to add a second.
+# No exceptions: no production site in a headless crate is signed for a forbidden identifier.
+# An entry is `<path> <identifier> <reason>`; the rule is in crates/guards/src/headless.rs.
 

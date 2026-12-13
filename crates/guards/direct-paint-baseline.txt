@@ -1,18 +1,5 @@
-# A raise is never an edit here: it is a new file in crates/guards/direct-paint-baseline.d/
-# named for the branch, holding signed deltas (`path +N`, `!budget +N`) and a
-# comment saying why. The guard adds them to these numbers, and `--tighten`
-# writes its cuts there too.
-#
-# The direct-paint ratchet's ceilings (`crates/guards/src/direct_paint.rs`):
-# per production file under crates/ui-egui/src, the direct egui painter calls
-# it makes, plus the one `!budget` capping their sum. Custom painting goes
-# through quantick_appearance::scene::ScenePrim and the one backend,
-# crates/ui-egui/src/scene_painter.rs, which is not counted. A file with no
-# entry may make none. The slack is zero both ways: a count that fell is a
-# finding until `cargo run -p quantick-guards -- --tighten` writes it, so the
-# painter migration drains these numbers to zero and nothing refills them.
-#
-# Recorded when the guard landed, on main 753752d6: 316 calls in 63 files.
+# Direct egui painter calls per file under crates/ui-egui/src: 63 files, 316 calls in total.
+# Raises are signed deltas in direct-paint-baseline.d/; the rule is in crates/guards/src/direct_paint.rs.
 !budget 316
 crates/ui-egui/src/add_widget.rs 7
 crates/ui-egui/src/app/menu_bar/workspace_rows.rs 10

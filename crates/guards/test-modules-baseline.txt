@@ -1,11 +1,5 @@
-# A raise is never an edit here: it is a new file in crates/guards/test-modules-baseline.d/
-# named for the branch, holding signed deltas (`path +N`, `!budget +N`) and a
-# comment saying why. `--tighten` writes its cuts there too.
-#
-# The test-modules ratchet's ceilings (crates/guards/src/test_modules.rs): one
-# per production file that still declares a `#[cfg(test)] mod x { .. }` body,
-# plus the one `!budget` capping their sum. A file with no entry may have none.
-# Tests go in a sibling `<module>_tests.rs`, so the numbers only drain.
+# Inline `#[cfg(test)] mod` bodies per production file: 472 files, budget 472.
+# Raises are signed deltas in test-modules-baseline.d/; the rule is in crates/guards/src/test_modules.rs.
 !budget 472
 crates/alerts/src/book.rs 1
 crates/alerts/src/book_editor.rs 1
