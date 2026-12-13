@@ -70,14 +70,4 @@ pub fn feed_lag_ms(received_at_ms: i64, event_time_ms: Option<i64>) -> Option<i6
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lag_is_observation_minus_event_time() {
-        assert_eq!(feed_lag_ms(1_000, Some(600)), Some(400));
-        assert_eq!(feed_lag_ms(1_000, None), None);
-        // Local clock behind the exchange: negative lag, reported honestly.
-        assert_eq!(feed_lag_ms(500, Some(600)), Some(-100));
-    }
-}
+mod lib_tests;
