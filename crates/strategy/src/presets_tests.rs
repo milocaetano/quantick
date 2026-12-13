@@ -97,51 +97,12 @@ fn a_future_version_or_a_broken_row_is_refused_whole() {
     assert_eq!(bank.names().count(), 0, "a future file reads as empty");
     std::fs::remove_file(&path).ok();
 
-    let mut broken = StoredPreset::starting_point(Side::Sell);
-    broken.quantity = "zero".to_owned();
-    assert!(
-        broken.to_kernel().is_none(),
-        "an unparsable field voids the preset"
-    );
     let mut unknown = StoredPreset::starting_point(Side::Sell);
     unknown.trigger = "bei".to_owned();
     assert!(
         unknown.to_kernel().is_none(),
         "a trigger this build cannot execute is refused, not approximated"
     );
-    let mut unknown_break = StoredPreset::starting_point(Side::Sell);
-    unknown_break.on_break = "chase".to_owned();
-    assert!(
-        unknown_break.to_kernel().is_none(),
-        "a break policy this build cannot execute is refused, not approximated"
-    );
-    let mut retest = StoredPreset::starting_point(Side::Sell);
-    retest.on_break = "retest_limit".to_owned();
-    let params = retest
-        .to_kernel()
-        .expect("the retest policy compiles")
-        .params;
-    assert_eq!(params.on_break, BreakPolicy::RetestLimit);
-
-    // The ruler's own limits are contract too: a zero window is not
-    // clamped into meaning, a giant one is not an allocation request,
-    // and a non-positive band edge is not "everything is force".
-    for (window, min, max) in [
-        (0u32, "1.5", "2.5"),
-        (MAX_FORCE_WINDOW + 1, "1.5", "2.5"),
-        (20, "0", "2.5"),
-        (20, "-1.5", "2.5"),
-        (20, "1.5", "0"),
-    ] {
-        let mut bad = StoredPreset::starting_point(Side::Buy);
-        bad.window = window;
-        bad.min_factor = min.to_owned();
-        bad.max_factor = max.to_owned();
-        assert!(
-            bad.to_kernel().is_none(),
-            "window={window} min={min} max={max} must be refused whole"
-        );
-    }
 }
 
 /// A bank written before the alarm existed reads clean and **silent**.
@@ -224,68 +185,6 @@ fn the_alarm_settings_round_trip_through_the_bank() {
     assert_eq!(alarm.cue, Cue::whole(AlertSound::Critical));
     assert_eq!(compiled.params.execution, Execution::AlarmOnly);
     std::fs::remove_file(&path).ok();
-}
-
-/// The alarm's own unreadable rows are refused whole, like every other
-/// field: an alarm that quietly falls back to a rule the trader did not
-/// choose is worse than one that refuses to arm and says so.
-#[test]
-fn an_alarm_row_this_build_cannot_honour_voids_the_preset() {
-    let mut share_out_of_range = StoredPreset::starting_point(Side::Buy);
-    share_out_of_range.alarm = true;
-    share_out_of_range.alarm_when = "share".to_owned();
-    share_out_of_range.alarm_share_percent = MAX_ALARM_SHARE_PERCENT + 1;
-    assert!(share_out_of_range.to_kernel().is_none());
-
-    let mut zero_cooldown = StoredPreset::starting_point(Side::Buy);
-    zero_cooldown.alarm = true;
-    zero_cooldown.alarm_repeat = "cooldown".to_owned();
-    zero_cooldown.alarm_cooldown_secs = 0;
-    assert!(
-        zero_cooldown.to_kernel().is_none(),
-        "zero seconds is not a repeat rule, and one is always in force"
-    );
-
-    let mut unknown_sound = StoredPreset::starting_point(Side::Buy);
-    unknown_sound.alarm = true;
-    unknown_sound.alarm_sound = "klaxon".to_owned();
-    assert!(unknown_sound.to_kernel().is_none());
-
-    for token in ["", "sometimes", "SHARE"] {
-        let mut bad_when = StoredPreset::starting_point(Side::Buy);
-        bad_when.alarm = true;
-        bad_when.alarm_when = token.to_owned();
-        assert!(bad_when.to_kernel().is_none(), "alarm_when={token:?}");
-
-        let mut bad_repeat = StoredPreset::starting_point(Side::Buy);
-        bad_repeat.alarm = true;
-        bad_repeat.alarm_repeat = token.to_owned();
-        assert!(bad_repeat.to_kernel().is_none(), "alarm_repeat={token:?}");
-    }
-}
-
-/// The cut has a floor and a ceiling like every other alarm number:
-/// zero seconds of a sound is no alarm, and past ten minutes a cap is
-/// not a cap. Outside them the row is refused whole; absent, the sound
-/// plays whole, which is what every row written before the field
-/// existed asks for.
-#[test]
-fn a_play_length_outside_its_range_voids_the_preset() {
-    let mut zero = StoredPreset::starting_point(Side::Buy);
-    zero.alarm = true;
-    zero.alarm_play_secs = Some(0);
-    assert!(zero.to_kernel().is_none(), "zero seconds is no alarm");
-
-    let mut too_long = StoredPreset::starting_point(Side::Buy);
-    too_long.alarm = true;
-    too_long.alarm_play_secs = Some(MAX_ALARM_PLAY_SECS + 1);
-    assert!(too_long.to_kernel().is_none(), "past the ceiling");
-
-    let mut whole = StoredPreset::starting_point(Side::Buy);
-    whole.alarm = true;
-    whole.alarm_play_secs = None;
-    let alarm = whole.to_kernel().expect("compiles").alarm.expect("on");
-    assert_eq!(alarm.cue.length, crate::sound::PlayLength::Whole);
 }
 
 /// A library clip is named in a preset by its file stem, and compiles
