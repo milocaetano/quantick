@@ -105,21 +105,4 @@ A pull request that only changes prose may skip the Rust jobs.
 
 ## Glossary
 
-- **Ratchet**: a limit that may only tighten, for example a file-size cap that
-  can be lowered but not raised without a recorded reason.
-- **Tighten**: lower a ratchet's stored number to the current measurement, with
-  `cargo run -p quantick-guards -- --tighten`.
-- **Guard**: a test in `crates/guards` that checks a repository rule, such as
-  the dependency direction.
-- **Baseline fragment**: a small file in a `*-baseline.d/` directory recording
-  one branch's change to a ratchet, so two branches do not edit the same file.
-- **Docking / extension**: adding a feature as a new file plus one registration
-  line, instead of editing central app code.
-- **Lane**: one independent stream of work, usually one branch handled by one
-  person or agent.
-- **Headless**: code with no window, network, async or wall clock, so it runs
-  and tests anywhere.
-- **Control plane**: the typed request interface through which tools, scripts
-  and agents read and drive the app, as the UI does.
-- **Golden test**: a test comparing output to a stored expected result for fixed
-  input, so any change in behaviour shows up as a diff.
+The project's terms are defined once, in [START_HERE.md](START_HERE.md#glossary).

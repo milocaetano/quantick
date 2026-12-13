@@ -4,8 +4,8 @@ quantick is a Cargo workspace of small crates in `crates/`. This page is the
 newcomer's map: how the crates stack, where a new feature goes, how a trade
 reaches the chart and where tests live. Deeper design notes are in
 [architecture/](architecture/). [AGENTS.md](../AGENTS.md) says what every crate
-owns, [development.md](development.md) groups them by area and defines the
-terms used here (ratchet, guard, headless, docking, golden test).
+owns, [development.md](development.md) groups them by area, and the
+[glossary](START_HERE.md#glossary) defines the terms used here.
 
 ## The layers
 
