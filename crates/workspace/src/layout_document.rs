@@ -628,34 +628,24 @@ pub fn clean_name(name: &str) -> Option<String> {
 }
 
 /// Why a layouts file was refused; its `Display` is the sentence a reader sees.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {
     /// Not TOML of the layouts shape.
+    #[error("{0}")]
     Malformed(String),
     /// A format version this build does not read.
+    #[error("layouts format version {0} (this build reads {ver})", ver = FORMAT_VERSION)]
     Version(u32),
     /// No layout at all.
+    #[error("a layouts file holds at least one layout")]
     Empty,
     /// The active id names no layout in the file.
+    #[error("the active layout is not in the file")]
     MissingActive,
     /// A layout id at or past the file's id counter.
+    #[error("a layout id is past the file's id counter")]
     IdPastCounter,
 }
-impl std::fmt::Display for ParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Malformed(message) => f.write_str(message),
-            Self::Version(found) => write!(
-                f,
-                "layouts format version {found} (this build reads {FORMAT_VERSION})"
-            ),
-            Self::Empty => f.write_str("a layouts file holds at least one layout"),
-            Self::MissingActive => f.write_str("the active layout is not in the file"),
-            Self::IdPastCounter => f.write_str("a layout id is past the file's id counter"),
-        }
-    }
-}
-impl std::error::Error for ParseError {}
 
 pub fn parse(text: &str) -> Result<LayoutBook, ParseError> {
     let book: LayoutBook =

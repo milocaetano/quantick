@@ -3075,6 +3075,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
  "toml 0.8.20",
 ]
 
@@ -3151,6 +3152,7 @@ name = "quantick-engine"
 version = "0.1.0"
 dependencies = [
  "rust_decimal",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -3197,6 +3199,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -3215,6 +3218,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -3355,6 +3359,7 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "quantick-indicators",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -3377,6 +3382,7 @@ dependencies = [
  "quantick-test-support",
  "rust_decimal",
  "serde_json",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -3445,6 +3451,7 @@ dependencies = [
  "quantick-workspace",
  "rust_decimal",
  "serde",
+ "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",
  "tracing-subscriber",

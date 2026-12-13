@@ -6,11 +6,13 @@
 use std::fmt;
 
 /// Why a store call failed.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     /// A file system call failed; the message is the operating system's.
-    Io(std::io::Error),
+    #[error("{0}")]
+    Io(#[source] std::io::Error),
     /// A file system call failed while doing `context`.
+    #[error("{context}: {source}")]
     IoContext {
         /// What was attempted, e.g. `cannot read <path>`.
         context: String,
@@ -18,14 +20,19 @@ pub enum StoreError {
         source: std::io::Error,
     },
     /// A document did not parse or serialize; carries the parser's reason.
+    #[error("{0}")]
     Parse(String),
     /// The input breaks a rule of the store; carries the rule's wording.
+    #[error("{0}")]
     Invalid(String),
     /// The named item does not exist.
+    #[error("{0}")]
     NotFound(String),
     /// A migration step cannot carry what an older document held.
+    #[error("{0}")]
     Migration(String),
     /// The store refuses the write.
+    #[error("{0}")]
     Refused(String),
 }
 
@@ -57,33 +64,6 @@ impl StoreError {
 impl From<quantick_sources::error::SourceError> for StoreError {
     fn from(error: quantick_sources::error::SourceError) -> Self {
         Self::Invalid(error.to_string())
-    }
-}
-
-impl fmt::Display for StoreError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Io(source) => source.fmt(f),
-            Self::IoContext { context, source } => write!(f, "{context}: {source}"),
-            Self::Parse(text)
-            | Self::Invalid(text)
-            | Self::NotFound(text)
-            | Self::Migration(text)
-            | Self::Refused(text) => f.write_str(text),
-        }
-    }
-}
-
-impl std::error::Error for StoreError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Io(source) | Self::IoContext { source, .. } => Some(source),
-            Self::Parse(_)
-            | Self::Invalid(_)
-            | Self::NotFound(_)
-            | Self::Migration(_)
-            | Self::Refused(_) => None,
-        }
     }
 }
 

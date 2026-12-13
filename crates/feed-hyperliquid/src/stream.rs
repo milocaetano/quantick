@@ -19,17 +19,22 @@ pub const HYPERLIQUID_WS_URL: &str = "wss://api.hyperliquid.xyz/ws";
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Why one trade connection ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TradeSessionError {
     /// UI receiver was dropped.
+    #[error("trade consumer closed")]
     ConsumerClosed,
     /// Connect, read, or write failure.
+    #[error("trade websocket error: {0}")]
     Transport(String),
     /// Malformed protocol envelope or trade payload.
+    #[error("trade payload decode error: {0}")]
     Decode(String),
     /// Server sent a close frame or ended the stream.
+    #[error("trade websocket closed{}", .reason.as_deref().map_or_else(String::new, |reason| format!(": {reason}")))]
     ServerClosed { reason: Option<String> },
     /// No frame of any kind arrived for this long.
+    #[error("no trade websocket frame for {} ms", .0.as_millis())]
     IdleTimeout(Duration),
 }
 
@@ -46,28 +51,6 @@ impl TradeSessionError {
         }
     }
 }
-
-impl std::fmt::Display for TradeSessionError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::ConsumerClosed => f.write_str("trade consumer closed"),
-            Self::Transport(error) => write!(f, "trade websocket error: {error}"),
-            Self::Decode(error) => write!(f, "trade payload decode error: {error}"),
-            Self::ServerClosed { reason } => write!(
-                f,
-                "trade websocket closed{}",
-                reason
-                    .as_deref()
-                    .map_or_else(String::new, |reason| format!(": {reason}"))
-            ),
-            Self::IdleTimeout(after) => {
-                write!(f, "no trade websocket frame for {} ms", after.as_millis())
-            }
-        }
-    }
-}
-
-impl std::error::Error for TradeSessionError {}
 
 /// Run one subscribed trade connection until it closes.
 ///

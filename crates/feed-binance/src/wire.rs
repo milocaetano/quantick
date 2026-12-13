@@ -87,9 +87,10 @@ impl AggTrade {
 }
 
 /// An aggTrade field that could not be mapped to the engine's `Trade`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MapError {
     /// `price` was not a valid decimal.
+    #[error("aggTrade {agg_id}: invalid price {value:?}")]
     Price {
         /// The offending trade's aggregate id.
         agg_id: u64,
@@ -97,6 +98,7 @@ pub enum MapError {
         value: String,
     },
     /// `quantity` was not a valid decimal.
+    #[error("aggTrade {agg_id}: invalid quantity {value:?}")]
     Quantity {
         /// The offending trade's aggregate id.
         agg_id: u64,
@@ -104,21 +106,6 @@ pub enum MapError {
         value: String,
     },
 }
-
-impl std::fmt::Display for MapError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            MapError::Price { agg_id, value } => {
-                write!(f, "aggTrade {agg_id}: invalid price {value:?}")
-            }
-            MapError::Quantity { agg_id, value } => {
-                write!(f, "aggTrade {agg_id}: invalid quantity {value:?}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for MapError {}
 
 /// Parse a REST `GET /api/v3/aggTrades` response (a JSON array).
 ///

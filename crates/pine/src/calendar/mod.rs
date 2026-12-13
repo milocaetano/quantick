@@ -1,6 +1,6 @@
 //! Deterministic Gregorian calendar fields from supplied epoch milliseconds.
 use quantick_indicators::IndicatorBar;
-use std::{fmt, str::FromStr};
+use std::str::FromStr;
 
 /// A validated fixed offset from UTC. The default is UTC; there is no host timezone.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -9,27 +9,27 @@ pub struct CalendarTimezone {
 }
 
 /// Unsupported timezone spelling or offset.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("timezone must be UTC or UTC+HH:MM/UTC-HH:MM (00:00 through 23:59)")]
 pub struct TimezoneError;
-impl fmt::Display for TimezoneError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("timezone must be UTC or UTC+HH:MM/UTC-HH:MM (00:00 through 23:59)")
-    }
-}
-impl std::error::Error for TimezoneError {}
 
 /// A calendar call the evaluator refuses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum CalendarError {
     /// The timezone argument is a string no supported spelling matches.
+    #[error("{0}")]
     Timezone(TimezoneError),
     /// The timezone argument is not a string.
+    #[error("calendar timezone must be a string")]
     TimezoneType,
     /// The timestamp argument is not a number.
+    #[error("calendar timestamp must be epoch milliseconds")]
     TimestampType,
     /// The timestamp is not an exact integer in the safe millisecond range.
+    #[error("calendar timestamp must be an exact integer in the safe epoch-millisecond range")]
     TimestampRange,
     /// The call does not pass `timestamp` and an optional positional timezone.
+    #[error("calendar calls require timestamp and optional timezone positional arguments")]
     Arguments,
 }
 impl From<TimezoneError> for CalendarError {
@@ -37,22 +37,6 @@ impl From<TimezoneError> for CalendarError {
         Self::Timezone(error)
     }
 }
-impl fmt::Display for CalendarError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Timezone(error) => error.fmt(f),
-            Self::TimezoneType => f.write_str("calendar timezone must be a string"),
-            Self::TimestampType => f.write_str("calendar timestamp must be epoch milliseconds"),
-            Self::TimestampRange => f.write_str(
-                "calendar timestamp must be an exact integer in the safe epoch-millisecond range",
-            ),
-            Self::Arguments => f.write_str(
-                "calendar calls require timestamp and optional timezone positional arguments",
-            ),
-        }
-    }
-}
-impl std::error::Error for CalendarError {}
 impl FromStr for CalendarTimezone {
     type Err = TimezoneError;
     fn from_str(value: &str) -> Result<Self, Self::Err> {

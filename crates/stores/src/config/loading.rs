@@ -61,48 +61,31 @@ impl std::error::Error for ConfigError {}
 
 /// A startup-only feed/symbol override does not resolve against the loaded
 /// catalog.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StartupSelectionError {
     /// An environment variable could not be represented as UTF-8.
+    #[error("{variable} is not valid Unicode")]
     NonUnicode { variable: &'static str },
     /// The requested feed id is absent from the loaded catalog.
+    #[error(
+        "QUANTICK_DEFAULT_FEED='{feed}' is not a configured feed; available feeds: {}",
+        .available.join(", ")
+    )]
     FeedNotConfigured {
         feed: String,
         available: Vec<String>,
     },
     /// The requested symbol does not belong to the requested feed.
+    #[error(
+        "QUANTICK_DEFAULT_SYMBOL='{symbol}' is not offered by feed '{feed}'; available symbols: {}",
+        .available.join(", ")
+    )]
     SymbolNotOffered {
         feed: String,
         symbol: String,
         available: Vec<String>,
     },
 }
-
-impl std::fmt::Display for StartupSelectionError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            StartupSelectionError::NonUnicode { variable } => {
-                write!(f, "{variable} is not valid Unicode")
-            }
-            StartupSelectionError::FeedNotConfigured { feed, available } => write!(
-                f,
-                "QUANTICK_DEFAULT_FEED='{feed}' is not a configured feed; available feeds: {}",
-                available.join(", ")
-            ),
-            StartupSelectionError::SymbolNotOffered {
-                feed,
-                symbol,
-                available,
-            } => write!(
-                f,
-                "QUANTICK_DEFAULT_SYMBOL='{symbol}' is not offered by feed '{feed}'; available symbols: {}",
-                available.join(", ")
-            ),
-        }
-    }
-}
-
-impl std::error::Error for StartupSelectionError {}
 
 /// Change only the startup feed/symbol selection. Atomic: neither default changes
 /// unless the pair resolves; a feed override alone keeps the configured symbol.

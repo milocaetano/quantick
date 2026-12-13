@@ -82,24 +82,31 @@ impl DepthSessionConfig {
 pub use quantick_orderbook::stream::{DepthEvent, DepthResyncReason, DepthStatus};
 
 /// Failure ending one WebSocket generation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DepthSessionError {
     /// Consumer receiver was dropped.
+    #[error("depth consumer closed")]
     ConsumerClosed,
     /// WebSocket connect/read/write failure.
+    #[error("depth websocket error: {0}")]
     Transport(String),
     /// Server closed the WebSocket.
+    #[error("depth websocket closed{}", .reason.as_deref().map_or_else(String::new, |reason| format!(": {reason}")))]
     ServerClosed {
         /// Optional close-code/reason summary.
         reason: Option<String>,
     },
     /// REST snapshot failure.
+    #[error("{0}")]
     Snapshot(DepthSnapshotError),
     /// Malformed diff payload.
+    #[error("depth update decode error: {0}")]
     Wire(DepthWireError),
     /// Synchronization or generic order-book failure.
+    #[error("{0}")]
     Apply(DepthApplyError),
     /// Bootstrap event buffer reached its hard limit.
+    #[error("depth bootstrap buffer reached capacity {capacity}")]
     BufferOverflow {
         /// Configured hard limit.
         capacity: usize,
@@ -109,6 +116,7 @@ pub enum DepthSessionError {
         last_update_id: Option<u64>,
     },
     /// Too many stale snapshot attempts on the same WebSocket.
+    #[error("depth snapshot did not bridge after {attempts} attempts")]
     SnapshotAttemptsExhausted {
         /// Attempts made.
         attempts: u32,
@@ -135,33 +143,6 @@ impl DepthSessionError {
         }
     }
 }
-
-impl std::fmt::Display for DepthSessionError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::ConsumerClosed => f.write_str("depth consumer closed"),
-            Self::Transport(error) => write!(f, "depth websocket error: {error}"),
-            Self::ServerClosed { reason } => write!(
-                f,
-                "depth websocket closed{}",
-                reason
-                    .as_deref()
-                    .map_or_else(String::new, |reason| format!(": {reason}"))
-            ),
-            Self::Snapshot(error) => error.fmt(f),
-            Self::Wire(error) => write!(f, "depth update decode error: {error}"),
-            Self::Apply(error) => error.fmt(f),
-            Self::BufferOverflow { capacity, .. } => {
-                write!(f, "depth bootstrap buffer reached capacity {capacity}")
-            }
-            Self::SnapshotAttemptsExhausted { attempts } => {
-                write!(f, "depth snapshot did not bridge after {attempts} attempts")
-            }
-        }
-    }
-}
-
-impl std::error::Error for DepthSessionError {}
 
 impl From<DepthSnapshotError> for DepthSessionError {
     fn from(error: DepthSnapshotError) -> Self {

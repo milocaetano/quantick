@@ -59,9 +59,10 @@ pub struct MappedBatch {
 }
 
 /// A trade record that cannot honestly become an engine trade.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TradeMapError {
     /// The payload belongs to a different subscription.
+    #[error("trade {tid}: expected coin {expected}, got {got}")]
     Symbol {
         /// Configured coin.
         expected: String,
@@ -71,6 +72,7 @@ pub enum TradeMapError {
         tid: u64,
     },
     /// Side was neither `B` nor `A`.
+    #[error("trade {tid}: invalid side {value:?}")]
     Side {
         /// Venue trade id.
         tid: u64,
@@ -78,6 +80,7 @@ pub enum TradeMapError {
         value: String,
     },
     /// Price was not a positive decimal.
+    #[error("trade {tid}: invalid price {value:?}")]
     Price {
         /// Venue trade id.
         tid: u64,
@@ -85,6 +88,7 @@ pub enum TradeMapError {
         value: String,
     },
     /// Size was not a positive decimal.
+    #[error("trade {tid}: invalid size {value:?}")]
     Size {
         /// Venue trade id.
         tid: u64,
@@ -92,6 +96,7 @@ pub enum TradeMapError {
         value: String,
     },
     /// Epoch time was negative.
+    #[error("trade {tid}: invalid timestamp {value}")]
     Timestamp {
         /// Venue trade id.
         tid: u64,
@@ -99,24 +104,6 @@ pub enum TradeMapError {
         value: i64,
     },
 }
-
-impl std::fmt::Display for TradeMapError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Symbol { expected, got, tid } => {
-                write!(f, "trade {tid}: expected coin {expected}, got {got}")
-            }
-            Self::Side { tid, value } => write!(f, "trade {tid}: invalid side {value:?}"),
-            Self::Price { tid, value } => write!(f, "trade {tid}: invalid price {value:?}"),
-            Self::Size { tid, value } => write!(f, "trade {tid}: invalid size {value:?}"),
-            Self::Timestamp { tid, value } => {
-                write!(f, "trade {tid}: invalid timestamp {value}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for TradeMapError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct TradeKey {
