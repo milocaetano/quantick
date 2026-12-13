@@ -248,10 +248,9 @@ pub fn production_source(source: &str) -> Vec<&str> {
 /// One flag per line of `source`: true where the line ships in the binary.
 ///
 /// The law itself, now that two callers need two views of it. This one is for
-/// [`crate::blast_radius`], which holds a line *number* out of a diff and must
-/// ask whether that position is production — a question a filtered list of
-/// lines cannot answer, because filtering is exactly what destroys the
-/// numbering. Splitting the flags out rather than writing the walk a second
+/// [`crate::extension_boundary`], which holds a line *number* and must ask
+/// whether that position is production — a question a filtered list of lines
+/// cannot answer, because filtering is exactly what destroys the numbering. Splitting the flags out rather than writing the walk a second
 /// time is the same argument [`production_source`] itself was split out under:
 /// two copies of "where does the test code start?" drift, and the drift is
 /// invisible until a guard fires on the wrong line.

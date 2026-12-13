@@ -1,7 +1,6 @@
 # The production view of each fixture beside this file, counted by hand.
-# Both definitions read this table: tools/read_cost/test_measure.py checks
-# measure.py against it and crates/guards/src/impl_spread/tests.rs checks the
-# impl-spread guard's port, so a change to either definition breaks a test until both agree.
+# crates/guards/src/impl_spread/tests.rs checks the impl-spread guard's lexer
+# against it, so a change to the definition breaks a test until this agrees.
 #
 # file<TAB>production lines<TAB>inherent impl types in source order, or -
 lib.rs	23	Square

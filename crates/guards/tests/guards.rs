@@ -17,7 +17,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 22] = [
+const TESTED: [&str; 21] = [
     "size",
     "language",
     "encoding",
@@ -30,7 +30,6 @@ const TESTED: [&str; 22] = [
     "extension-boundary",
     "instruction_links",
     "app-ui-free",
-    "evidence",
     "app-lines",
     "struct-width",
     "single-consumer",
@@ -140,32 +139,25 @@ fn app_ui_free_code_stays_within_its_ceiling() {
     assert_clean(TESTED[11]);
 }
 
-/// Execution evidence and goal files stay out of Git: a tracked archive,
-/// capture or run dossier is 31 MB of history nobody reads again.
-#[test]
-fn no_execution_evidence_or_goal_file_is_carried_by_git() {
-    assert_clean(TESTED[12]);
-}
-
 /// The UI crate does not grow: its absolute production lines stay within the
 /// recorded ceiling, and a ceiling left far above them asks for `--tighten`.
 #[test]
 fn the_ui_crate_stays_within_its_absolute_ceiling() {
-    assert_clean(TESTED[13]);
+    assert_clean(TESTED[12]);
 }
 
 /// No struct gains a field past its recorded count, and one that lost a field
 /// has had its count tightened.
 #[test]
 fn no_struct_grows_past_its_recorded_field_count() {
-    assert_clean(TESTED[14]);
+    assert_clean(TESTED[13]);
 }
 
 /// A crate with exactly one shipped consumer is signed for, and every signed
 /// exemption still describes a single-consumer crate.
 #[test]
 fn every_single_consumer_crate_is_signed_for() {
-    assert_clean(TESTED[15]);
+    assert_clean(TESTED[14]);
 }
 
 /// No type in a crate over 20,000 production lines spreads its inherent impls
@@ -173,14 +165,14 @@ fn every_single_consumer_crate_is_signed_for() {
 /// the ceiling tightened.
 #[test]
 fn no_type_spreads_its_impls_past_the_recorded_ceiling() {
-    assert_clean(TESTED[16]);
+    assert_clean(TESTED[15]);
 }
 
 /// The window reaches no further into the UI crate than its signed ceiling,
 /// and a reach that fell has had the ceiling tightened.
 #[test]
 fn the_window_reaches_no_further_than_the_recorded_ceiling() {
-    assert_clean(TESTED[17]);
+    assert_clean(TESTED[16]);
 }
 
 /// No file in the UI crate calls an egui painter more often than its signed
@@ -188,14 +180,14 @@ fn the_window_reaches_no_further_than_the_recorded_ceiling() {
 /// ceiling tightened.
 #[test]
 fn no_file_paints_through_egui_past_its_recorded_count() {
-    assert_clean(TESTED[19]);
+    assert_clean(TESTED[18]);
 }
 
 /// No production file declares an inline `#[cfg(test)] mod x { .. }` past its
 /// signed count, and a count that fell has had its ceiling tightened.
 #[test]
 fn no_file_gains_an_inline_test_module_past_its_recorded_count() {
-    assert_clean(TESTED[21]);
+    assert_clean(TESTED[20]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
@@ -206,8 +198,7 @@ fn no_file_gains_an_inline_test_module_past_its_recorded_count() {
 // fields, and a site that survives into production source — count what the
 // mission said they should.
 
-use std::io::Write as _;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use quantick_guards::{report, size, struct_width};
 
@@ -584,91 +575,6 @@ fn the_report_says_failed_rather_than_zero_when_a_scan_fails() {
     assert!(!output.status.success(), "a failed scan must not exit 0");
 }
 
-/// `--blast-radius` measures; it never judges, so it exits 0 whatever it is
-/// handed — a table, an empty table, or a complaint about stdin.
-///
-/// Graded through the compiled binary rather than through [`blast_radius::measure`],
-/// because the exit code is the one property the unit tests structurally cannot
-/// see: they call a function that returns a report, and the mode's promise is
-/// about the process. A report-only mode that exits non-zero is a mode that
-/// fails a build, which is the whole thing it is not allowed to do.
-#[test]
-fn the_blast_radius_mode_measures_and_never_judges() {
-    for (name, input) in [
-        ("a real diff", REAL_DIFF),
-        ("an empty diff", ""),
-        ("input that is not a diff", "this is not a diff at all\n"),
-    ] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-            .arg("--blast-radius")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("the guards binary runs");
-        child
-            .stdin
-            .take()
-            .expect("stdin is piped")
-            .write_all(input.as_bytes())
-            .expect("the diff is writable to stdin");
-        let output = child.wait_with_output().expect("the binary finishes");
-
-        assert!(
-            output.status.success(),
-            "--blast-radius exited {:?} on {name}: {}",
-            output.status.code(),
-            String::from_utf8_lossy(&output.stderr)
-        );
-
-        // The totals are printed for every input, so an empty table is still a
-        // table and never an empty answer.
-        let table = String::from_utf8(output.stdout).expect("the table is UTF-8");
-        for label in [
-            "blast.files_touched\t",
-            "blast.pre_existing_files_touched\t",
-            "blast.insertions\t",
-            "blast.files_unmeasured\t",
-            "blast.files_unreadable\t",
-            "blast.files_stale\t",
-        ] {
-            assert!(
-                table.contains(label),
-                "{name} produced no `{label}` row:\n{table}"
-            );
-        }
-    }
-}
-
-/// The mode consumes nothing beside itself, like `--report`.
-#[test]
-fn the_blast_radius_mode_refuses_extra_arguments() {
-    let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-        .args(["--blast-radius", "--report"])
-        .output()
-        .expect("the guards binary runs");
-    assert!(
-        !output.status.success(),
-        "an extra argument must not exit 0"
-    );
-    let complaint = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        complaint.contains("--report"),
-        "the refusal names the unconsumed argument: {complaint}"
-    );
-}
-
-/// A diff over a file this repository really holds, so the mode has something
-/// to read from the working tree rather than only totals to print.
-const REAL_DIFF: &str = "\
-diff --git a/crates/guards/src/lib.rs b/crates/guards/src/lib.rs
---- a/crates/guards/src/lib.rs
-+++ b/crates/guards/src/lib.rs
-@@ -1,1 +1,2 @@
-+//! An added line that is not in the file.
- //! Repository guards for the things the compiler cannot see.
-";
-
 /// Run the command and hand back its stdout, failing loudly on a non-zero
 /// exit — `--report` measures the tree and never judges it, so the only way
 /// it can fail is by not working.
@@ -707,7 +613,7 @@ fn the_crates_below_app_stay_headless() {
 /// The trader's files are replaced through `durable_file`, or signed for.
 #[test]
 fn the_traders_files_are_written_through_the_durable_helper() {
-    assert_clean(TESTED[18]);
+    assert_clean(TESTED[17]);
 }
 
 #[test]

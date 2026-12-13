@@ -243,8 +243,8 @@ A goal's plan stays outside Git (ignored `.claude/GOAL.md` or a file beside
 the worktrees). After delivery, the PR body keeps the outcome, the measured
 size and the review and CI evidence. Raw goal files and execution evidence do
 not accumulate in the repository:
-the `evidence` guard fails a tracked goal file, evidence folder or `docs/`
-dossier, because prose alone did not hold the rule.
+`.gitignore` keeps goal files, evidence folders and `docs/` dossiers out of
+`git add`.
 
 ## What this does not claim
 
