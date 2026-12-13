@@ -247,7 +247,7 @@ pub(super) fn handle_axis_gestures(
     // The time axis's own menu, the price gutter's twin: what an axis
     // writes is switched from that axis. This one had no menu at all until
     // the compass gave it something to say.
-    time.context_menu(|ui| {
+    crate::menus::context_menu(&time, |ui| {
         let entries = time_axis_entries(&pane.layer_read(), chrome.capabilities, chrome.style);
         axis_menu(pane, ui, &entries, chrome);
     });
@@ -302,7 +302,7 @@ pub(super) fn handle_axis_gestures(
     // menu stays the canvas's right-click). The compass's price half is offered here because
     // this is where a trader looks for something about *this* axis, and where the mark it
     // switches appears.
-    price_gutter.context_menu(|ui| {
+    crate::menus::context_menu(&price_gutter, |ui| {
         let entries = price_axis_entries(
             &pane.layer_read(),
             chrome.capabilities,

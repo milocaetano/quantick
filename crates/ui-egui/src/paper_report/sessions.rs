@@ -276,7 +276,7 @@ pub(super) fn draw_session_head(ui: &mut egui::Ui, head: &SessionHead) -> Option
         head.count,
         if head.folded { "open it" } else { "fold it" }
     ));
-    response.context_menu(|ui| {
+    crate::menus::context_menu(&response, |ui| {
         report_buttons(ui, ReportRequest::sessions(&head.key, head.day), &mut press);
         ui.separator();
         if let Some(menu) = session_menu(ui, &head.key, &head.title, head.count, head.live) {

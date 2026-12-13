@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 #[test]
 fn trade_actions_keep_readable_labels() {
@@ -25,7 +26,7 @@ fn trade_actions_keep_readable_labels() {
                     }
                 });
                 let mut press = None;
-                let output = ctx.run_pass(
+                let output = ctx.test_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -113,7 +114,7 @@ fn trade_actions_keep_readable_labels() {
             }
             let mut clicked = None;
             for pressed in [true, false] {
-                let _ = ctx.run_pass(
+                let _ = ctx.test_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,

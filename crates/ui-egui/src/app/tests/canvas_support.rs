@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel_test_support::TestPass as _;
 
 /// The slot a stored fractional anchor sits on, asked of the one owner.
 ///
@@ -228,7 +229,7 @@ pub(super) fn run_frame_sized(
         ..Default::default()
     };
     let now = frame_instant(ctx);
-    ctx.run_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)))
+    ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)))
 }
 
 /// A press-drag-release in a window of `size`.
@@ -538,7 +539,7 @@ pub(super) fn close_requested_frame(app: &mut QuantickApp, ctx: &egui::Context) 
         .events
         .push(egui::ViewportEvent::Close);
     let now = frame_instant(ctx);
-    let _ = ctx.run_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
+    let _ = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
 }
 
 /// Put the pointer over `slot` of the flow pane, the way the cursor tests

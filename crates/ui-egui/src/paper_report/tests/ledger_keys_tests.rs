@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 // The ledger frame by frame through egui: the inline rename saves on Enter
 // and answers Esc only while it holds the keyboard, an edit whose row is
 // gone is gone too, and the tag strip never widens the dock.
@@ -77,7 +78,7 @@ fn frame(ctx: &egui::Context, paper: &mut PaperTrading, events: Vec<egui::Event>
         ..Default::default()
     };
     let mut shown = Frame::default();
-    let _ = ctx.run_pass(input, |ctx| {
+    let _ = ctx.test_pass(input, |ctx| {
         shown.keyboard_held = ctx.memory(|memory| memory.focused().is_some());
         egui::Panel::right(PANEL)
             .resizable(true)

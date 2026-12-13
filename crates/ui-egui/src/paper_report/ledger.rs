@@ -479,7 +479,9 @@ impl RowList<'_, '_> {
                 }
                 let days = ReportRequest::days(*date, origins);
                 if !origins.is_empty() {
-                    header.context_menu(|ui| report_buttons(ui, days, &mut presses.input.session));
+                    crate::menus::context_menu(&header, |ui| {
+                        report_buttons(ui, days, &mut presses.input.session)
+                    });
                 }
             }
             LedgerRow::SessionHead(head) => {
@@ -548,7 +550,7 @@ impl RowList<'_, '_> {
         let Some(session) = meta.session else {
             return;
         };
-        row.context_menu(|ui| {
+        crate::menus::context_menu(&row, |ui| {
             let tags = ReportRequest::tags(session, meta.tags);
             report_buttons(ui, tags, &mut presses.input.session);
             if ui.button("Tag…").clicked() {

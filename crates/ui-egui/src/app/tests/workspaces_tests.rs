@@ -1,5 +1,6 @@
 use super::bare_canvas::app_with_history;
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use crate::workspace_store::WorkspacePick;
 use quantick_control_handlers::layout::LayoutOwner as _;
 /// The whole point of the feature, end to end inside a running app:
@@ -733,7 +734,7 @@ fn seeded_bookmark(app: &QuantickApp, name: &str) -> ui_state::NamedArrangement 
 fn an_idle_frame_commit_allocates_nothing() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
-    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let before = crate::work_meter::tally();
         for _ in 0..1000 {
             app.maintain_workspace(ctx);

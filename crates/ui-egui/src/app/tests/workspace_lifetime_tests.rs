@@ -1,5 +1,6 @@
 //! Native binding exercises over the actual workspace, feeds and frame adapters.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::indicator_host::{IndicatorRefusal, ScriptsPort};
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_workspace::lifetime::{ResourceError, WorkspaceId};
@@ -18,7 +19,7 @@ fn native_frame(
     let now = frame_instant(ctx);
     // This fixture deliberately binds one view to an arbitrary native ID;
     // exercise the placement-aware stages without the root viewport scheduler.
-    ctx.run_pass(input, |ctx| {
+    ctx.test_pass(input, |ctx| {
         ctx.root_ui(|ui| {
             app.draw_frame_stage_test_order(
                 ui,

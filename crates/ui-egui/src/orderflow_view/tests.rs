@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use quantick_orderflow::{BubbleSizeReference, BubbleStyle, ConsumptionMark};
 
@@ -25,7 +26,7 @@ fn the_bubble_tab_lays_out_every_control() {
     let ctx = egui::Context::default();
     let mut view = OrderflowView::new("BTCUSDT");
     let frame = |view: &mut OrderflowView| {
-        ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.test_pass(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 view.draw_bubbles_tab(ui, true);
                 view.draw_l2_tab(ui);
@@ -94,7 +95,7 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
             events,
             ..Default::default()
         };
-        ctx.run_pass(input, |ctx| {
+        ctx.test_pass(input, |ctx| {
             egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 view.draw_bubbles_tab(ui, true);
             });
@@ -449,7 +450,7 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
             );
             let preview = layout.current_book_preview_rect(cell.y0, cell.y1).egui();
             assert!(preview.is_positive());
-            let output = egui::Context::default().run_pass(egui::RawInput::default(), |ctx| {
+            let output = egui::Context::default().test_pass(egui::RawInput::default(), |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::background());
                 let background = egui::Color32::BLACK;
                 view.draw_background(
@@ -499,7 +500,7 @@ fn the_live_strip_paints_into_its_rect() {
     let strip = egui::Rect::from_min_max(egui::pos2(300.0, 20.0), egui::pos2(384.0, 420.0));
     let scale = PriceScale::from_range(95.0, 105.0, strip.top(), strip.bottom());
     // A bare painter, so every shape out is one the strip painted.
-    let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = egui::Painter::new(ctx.clone(), egui::LayerId::background(), strip);
         let background = egui::Color32::BLACK;
         view.draw_live_strip(&painter, strip, &scale, background, Some(0), None);
@@ -535,7 +536,7 @@ fn the_lane_boundary_resolves_in_the_pane_surface_palette_not_the_axes() {
     let _scope = crate::theme::scope(&ctx, surface.clone());
     let view = OrderflowView::new("BTCUSDT");
     let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
-    let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         view.draw_lane_boundary(&painter, rect, 200.0, egui::Color32::BLACK);
     });

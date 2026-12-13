@@ -1,4 +1,5 @@
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use crate::style::ChartStyle;
 use crate::surfaces::Surface;
 use crate::surfaces::chart_settings::*;
@@ -66,7 +67,7 @@ fn preset_frame(
     events: Vec<egui::Event>,
     enabled: bool,
 ) -> egui::FullOutput {
-    ctx.run_pass(
+    ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -287,7 +288,7 @@ fn settings_persistence_endpoints_are_reachable_through_the_real_scroll_area() {
                             },
                         ]);
                     }
-                    let output = ctx.run_pass(
+                    let output = ctx.test_pass(
                         egui::RawInput {
                             screen_rect: Some(egui::Rect::from_min_size(
                                 egui::Pos2::ZERO,
@@ -349,7 +350,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                         .entry(egui::ViewportId::ROOT)
                         .or_default()
                         .native_pixels_per_point = Some(scale);
-                    let output = ctx.run_pass(input, |ctx| {
+                    let output = ctx.test_pass(input, |ctx| {
                         egui::CentralPanel::default().show_in_root(ctx, |ui| {
                             tab.draw(ui, &env);
                         });
@@ -394,7 +395,7 @@ fn a_closed_window_asks_for_nothing() {
     let ctx = egui::Context::default();
     let mut surface = surface();
     let mut result = SurfaceResponse::default();
-    let _ = ctx.run_pass(Default::default(), |ctx| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         result = surface.draw(ctx, &SurfaceEnv::quiet(Instant::now()));
     });
     assert_eq!(result, SurfaceResponse::default());
@@ -406,7 +407,7 @@ fn an_untouched_window_reports_no_edit_on_either_tab() {
         let mut surface = surface();
         open(&mut surface, tab, ChartStyle::default());
         let mut result = SurfaceResponse::default();
-        let _ = ctx.run_pass(Default::default(), |ctx| {
+        let _ = ctx.test_pass(Default::default(), |ctx| {
             result = surface.draw(ctx, &SurfaceEnv::quiet(Instant::now()));
         });
         assert_eq!(result, SurfaceResponse::default());
@@ -429,7 +430,7 @@ fn registered_settings_hooks_pin_before_first_paint_and_run_once() {
             ..SurfaceEnv::quiet(Instant::now())
         };
         crate::hooks::captured::set_on_this_thread(Some(&[(hook, "1")]));
-        let _ = ctx.run_pass(Default::default(), |ctx| {
+        let _ = ctx.test_pass(Default::default(), |ctx| {
             registry.draw_all(ctx, &env);
         });
         crate::hooks::captured::set_on_this_thread(None);
@@ -442,7 +443,7 @@ fn registered_settings_hooks_pin_before_first_paint_and_run_once() {
             })
         );
         registry.chart_settings.update(Intent::Close);
-        let _ = ctx.run_pass(Default::default(), |ctx| {
+        let _ = ctx.test_pass(Default::default(), |ctx| {
             registry.draw_all(ctx, &env);
         });
         assert!(!registry.chart_settings.model_state.is_open());

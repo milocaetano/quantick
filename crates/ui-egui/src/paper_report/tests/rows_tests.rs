@@ -22,7 +22,7 @@ fn the_rows_resolve_in_the_window_palette_not_the_axes() {
         "the palettes must disagree for this test to tell them apart"
     );
     let _scope = theme::scope(&ctx, surface.clone());
-    let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |ui| _ = draw_more_row(ui, 40));
     });
     let plate = output

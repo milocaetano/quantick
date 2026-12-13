@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 use std::time::Instant;
 
 use eframe::egui;
@@ -59,7 +60,7 @@ fn frame_in(
     env: &SurfaceEnv<'_>,
 ) -> SurfaceResponse {
     let mut response = SurfaceResponse::default();
-    let _ = ctx.run_pass(
+    let _ = ctx.test_pass(
         egui::RawInput {
             events,
             ..Default::default()
@@ -98,7 +99,7 @@ fn letters_and_modified_digits_leave_it_closed() {
     let mut surface = new_surface();
     frame(&mut surface, &ctx, vec![egui::Event::Text("h".into())]);
     assert!(!surface.is_open());
-    let _ = ctx.run_pass(
+    let _ = ctx.test_pass(
         egui::RawInput {
             events: vec![egui::Event::ModifiersChanged(egui::Modifiers::CTRL), egui::Event::Text("1".into())],
             ..Default::default()
@@ -241,7 +242,7 @@ fn clicking_a_painted_row_routes_its_current_candidate() {
     for _ in 0..3 {
         frame_in(&mut surface, &ctx, vec![], &env);
     }
-    let output = ctx.run_pass(Default::default(), |ctx| {
+    let output = ctx.test_pass(Default::default(), |ctx| {
         surface.draw(ctx, &env);
     });
     let label = surface.candidates()[1].quick_label();
@@ -279,7 +280,7 @@ fn captured_hook_updates_the_registered_model_before_first_paint_once() {
     let ctx = egui::Context::default();
     let mut registry = crate::surfaces::Surfaces::default();
     crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_BAR_SWITCH", "50R")]));
-    let _ = ctx.run_pass(Default::default(), |ctx| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         registry.draw_all(ctx, &SurfaceEnv::quiet(Instant::now()));
     });
     crate::hooks::captured::set_on_this_thread(None);
@@ -292,7 +293,7 @@ fn captured_hook_updates_the_registered_model_before_first_paint_once() {
     assert!(open.follows_focus);
     assert!(!open.focus_pending, "first paint requested focus");
     assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("bar_switch").with("query"))));
-    let _ = ctx.run_pass(
+    let _ = ctx.test_pass(
         egui::RawInput {
             events: vec![key(egui::Key::Escape)],
             ..Default::default()
@@ -301,7 +302,7 @@ fn captured_hook_updates_the_registered_model_before_first_paint_once() {
             registry.draw_all(ctx, &SurfaceEnv::quiet(Instant::now()));
         },
     );
-    let _ = ctx.run_pass(Default::default(), |ctx| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         registry.draw_all(ctx, &SurfaceEnv::quiet(Instant::now()));
     });
     assert!(registry.bar_switch.model_state.open().is_none());

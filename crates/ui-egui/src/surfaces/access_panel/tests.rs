@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 use super::*;
 use crate::surfaces::{AccessPanelEnv, Surfaces};
 use quantick_control::id::PermissionId;
@@ -10,7 +11,7 @@ fn access_panel_uses_registered_lifecycle_and_authoritative_host() {
     let ctx = eframe::egui::Context::default();
     assert!(!surfaces.access_panel.model_state.open);
     surfaces.access_panel.update(Intent::Open);
-    let _ = ctx.run_pass(eframe::egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(eframe::egui::RawInput::default(), |ctx| {
         let mut env = BorrowedSurfaceEnv::Access(AccessPanelEnv {
             access: Some(&mut access),
         });

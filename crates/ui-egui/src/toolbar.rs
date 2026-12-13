@@ -326,7 +326,7 @@ fn draw_history(ui: &mut egui::Ui, model: &mut ToolbarModel, actions: &mut Vec<T
     }
     ui.add_space(HISTORY_SPLIT_GAP_PX);
     let caret = ui.add_enabled_ui(menu, |ui| {
-        ui.menu_button(icons::CARET_DOWN, |ui| {
+        crate::menus::button(ui, egui::Button::new(icons::CARET_DOWN), |ui| {
             draw_history_menu(ui, model, actions);
         })
         .response
@@ -584,7 +584,8 @@ fn draw_overflow(
     plan: CollapsePlan,
     actions: &mut Vec<ToolbarAction>,
 ) {
-    ui.menu_button(egui::RichText::new(icons::DOTS_THREE).size(16.0), |ui| {
+    let dots = egui::Button::new(egui::RichText::new(icons::DOTS_THREE).size(16.0));
+    crate::menus::button(ui, dots, |ui| {
         if !plan.panels_inline
             && ui
                 .button(format!("{} Show/hide panels", icons::TRAY))

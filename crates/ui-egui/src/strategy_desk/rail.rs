@@ -73,7 +73,8 @@ fn row(ui: &mut egui::Ui, line: &Line) {
 /// A script's order settings behind its action word, drafted in egui memory.
 fn action_chip(ui: &mut egui::Ui, line: &Line, start: &ActionDraft) {
     let id = egui::Id::unique(start);
-    ui.menu_button(word(ui, (&line.chip, line.action.1)), |ui| {
+    let chip = egui::Button::new(word(ui, (&line.chip, line.action.1)));
+    crate::menus::button(ui, chip, |ui| {
         let mut draft = ui.data(|data| data.get_temp(id).unwrap_or_else(|| start.clone()));
         for (label, on) in draft.switches() {
             ui.checkbox(on, label);

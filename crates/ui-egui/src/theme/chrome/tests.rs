@@ -1,14 +1,55 @@
 use super::*;
 #[test]
 fn builtins_preserve_main_default_typography_and_spacing() {
-    let historical = egui::Style::default();
+    // egui 0.29's defaults, written out: 0.33 raised the text sizes (#7521)
+    // and later releases the spacing, so `Style::default()` no longer is them.
+    use egui::{FontFamily::Monospace, FontFamily::Proportional, FontId, TextStyle};
+    let text_styles: std::collections::BTreeMap<_, _> = [
+        (TextStyle::Small, FontId::new(9.0, Proportional)),
+        (TextStyle::Body, FontId::new(12.5, Proportional)),
+        (TextStyle::Button, FontId::new(12.5, Proportional)),
+        (TextStyle::Heading, FontId::new(18.0, Proportional)),
+        (TextStyle::Monospace, FontId::new(12.0, Monospace)),
+    ]
+    .into();
     for builtin in quantick_appearance::Builtin::ALL {
         let ctx = egui::Context::default();
         let mut state = quantick_appearance::Appearance::default();
         state.apply(builtin.source()).unwrap();
         super::super::sync(&ctx, &state);
-        assert_eq!(ctx.global_style().text_styles, historical.text_styles);
-        assert_eq!(ctx.global_style().spacing, historical.spacing);
+        let style = ctx.global_style();
+        assert_eq!(style.text_styles, text_styles);
+        // 0.31 counts the 1-point stroke inside the frame (#5575): 5 + 1 is
+        // 0.29's 6-point window and menu margin.
+        assert_eq!(style.visuals.window_stroke.width, 1.0);
+        let mut scroll = egui::style::ScrollStyle::floating();
+        scroll.fade.strength = 0.0;
+        scroll.kinetic.rubber_band = false;
+        let historical = egui::style::Spacing {
+            item_spacing: egui::vec2(8.0, 3.0),
+            window_margin: egui::Margin::same(5),
+            menu_margin: egui::Margin::same(5),
+            button_padding: egui::vec2(4.0, 1.0),
+            indent: 18.0,
+            interact_size: egui::vec2(40.0, 18.0),
+            slider_width: 100.0,
+            slider_rail_height: 8.0,
+            combo_width: 100.0,
+            text_edit_width: 280.0,
+            extra_text_line_spacing: 0.0,
+            icon_width: 14.0,
+            icon_width_inner: 8.0,
+            icon_spacing: 4.0,
+            default_area_size: egui::vec2(600.0, 400.0),
+            tooltip_width: 500.0,
+            menu_width: 400.0,
+            menu_spacing: 2.0,
+            combo_height: 200.0,
+            scroll,
+            indent_ends_with_horizontal_line: false,
+        };
+        assert_eq!(style.spacing, historical);
+        assert_eq!(style.animation_time, 1.0 / 12.0);
     }
 }
 #[test]

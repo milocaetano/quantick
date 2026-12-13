@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 /// Every string one frame painted, so a test can ask what reached the
 /// screen rather than what the builder was handed.
@@ -54,7 +55,7 @@ fn a_vector_icon_paints_the_letter_it_was_given() {
     };
     let ctx = egui::Context::default();
     let draw = |with_letter: Option<crate::drawings::IconLetter>| {
-        ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.test_pass(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 IconButton::new("", TOOLRAIL_ICON)
                     .vector_icon(strokes, &[], with_letter)
@@ -202,7 +203,7 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
             ..Default::default()
         };
         let mut clicked = false;
-        let output = ctx.run_pass(input, |ctx| {
+        let output = ctx.test_pass(input, |ctx| {
             let bar = egui::Area::new(egui::Id::unique("context_bar"));
             bar.order(egui::Order::Foreground)
                 .fixed_pos(egui::Pos2::ZERO)

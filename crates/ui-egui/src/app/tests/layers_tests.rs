@@ -1,6 +1,7 @@
 use super::*;
 use crate::drawings::StyleColor32;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 /// A test app whose chart-layers file is `path`, with the feed's other ends
 /// kept open beside it.
@@ -370,7 +371,7 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
 
     let menu_frame = |ctx: &egui::Context, app: &mut QuantickApp, events: Vec<egui::Event>| {
         with_flow_pane(app, |pane, chrome| {
-            ctx.run_pass(
+            ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     events,
@@ -650,7 +651,7 @@ fn a_hidden_layer_paints_nothing() {
 
     let shapes = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.run_pass(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
@@ -731,7 +732,7 @@ fn the_trade_paint_layer_switch_stops_the_marks() {
 
     let shapes = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.run_pass(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
@@ -793,7 +794,7 @@ fn only_the_secondary_button_opens_the_layer_menu() {
         with_flow_pane(app, |pane, chrome| {
             let target = screen.center();
             for pressed in [true, false] {
-                let _ = ctx.run_pass(
+                let _ = ctx.test_pass(
                     egui::RawInput {
                         screen_rect: Some(screen),
                         events: vec![
@@ -815,7 +816,7 @@ fn only_the_secondary_button_opens_the_layer_menu() {
                     },
                 );
             }
-            let output = ctx.run_pass(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
@@ -856,7 +857,7 @@ fn arming_a_tool_unhides_the_layer_it_draws_on() {
 
     let navigate = |app: &mut QuantickApp| {
         with_flow_pane(app, |pane, chrome| {
-            let _ = ctx.run_pass(
+            let _ = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()

@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_chart::viewport::Viewport;
 use quantick_engine::{Side, Trade};
 use quantick_orderflow::projection::{
@@ -87,7 +88,7 @@ fn paint_at_density(
         .unwrap()
         .native_pixels_per_point = Some(pixels_per_point);
     let mut entry = None;
-    let output = ctx.run_pass(input, |ctx| {
+    let output = ctx.test_pass(input, |ctx| {
         let painter = ctx
             .layer_painter(egui::LayerId::background())
             .with_clip_rect(key.clip);

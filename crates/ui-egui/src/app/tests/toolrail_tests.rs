@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 /// A star clicked is a star kept, on the frame it was clicked. Waiting for
 /// a clean exit means one crash — or one session that ends any other way —
@@ -165,7 +166,7 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
         .runtime_mut(app.runtime.tabs.active_index());
     let drawings = &mut tab.flow_pane.drawings;
     super::super::frame::settle_rail_effects(response, drawings, &mut app.surfaces.drawing_chrome);
-    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |_| {
             assert!(
                 !drawings.all_hidden(),

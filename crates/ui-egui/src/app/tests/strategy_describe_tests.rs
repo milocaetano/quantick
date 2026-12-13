@@ -1,5 +1,6 @@
 //! Native chart and stdio MCP both use the window's conversation.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use crate::surfaces::strategy_describe::provider::{Settings, Worker};
 use quantick_control::error::ControlError;
 use quantick_ui_model::strategy_describe::{Command, Intent, Phase, Status};
@@ -302,7 +303,7 @@ fn sibling_presentation_keeps_pending_work_and_transferring_the_tab_rebinds_its_
         };
         input.viewports.entry(id).or_default();
         let now = frame_instant(&ctx);
-        ctx.run_pass(input, |ctx| {
+        ctx.test_pass(input, |ctx| {
             ctx.root_ui(|ui| native_windows::paint(app, ui, window, now))
         })
     };

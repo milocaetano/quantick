@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 // The `paper_report.rs` unit tests, moved out of the file so a session
 // opening the report no longer reads 1,305 lines of tests it did not ask
 // for.
@@ -110,7 +111,7 @@ fn a_refusal_the_report_raises_reaches_the_windows_one_toast() {
         .show_toast("SIM: could not read `2x` as a period".to_owned());
 
     let ctx = egui::Context::default();
-    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         paper.draw_report_window(ctx, TzOffset::new(0));
     });
 
@@ -160,7 +161,7 @@ fn paper_report_filter_input_recuts_before_dependent_paint() {
         pnl: PnlReader::plain(),
     };
     let frame = |report: &mut ReportState, events| {
-        ctx.run_pass(
+        ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -245,7 +246,7 @@ fn shift_click_in_the_dates_popover_picks_a_span_and_an_outside_press_closes_it(
         .report_state_mut()
         .update(Intent::ShowMonth(Some(november)));
     let frame = |paper: &mut PaperTrading, modifiers, events| {
-        ctx.run_pass(
+        ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,

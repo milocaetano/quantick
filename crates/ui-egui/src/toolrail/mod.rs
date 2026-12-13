@@ -434,7 +434,8 @@ impl RailPaint<'_, '_> {
     /// The More flyout of a collapsed rail: everything that lost its slot
     /// stays reachable by name with its shortcut, in registry order.
     fn draw_more_menu(&mut self, ui: &mut egui::Ui, stage: RailStage) {
-        let response = ui.menu_button(icons::DOTS_THREE, |ui| {
+        let dots = egui::Button::new(icons::DOTS_THREE);
+        let response = crate::menus::button(ui, dots, |ui| {
             for tool in self.swallowed_tools(stage) {
                 let mut button = egui::Button::new(tool.name());
                 if let Some(shortcut) = tool.shortcut_label() {

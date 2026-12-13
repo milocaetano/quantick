@@ -2,6 +2,7 @@
 use super::super::title_bar::{HEIGHT, WINDOW_BUTTON_WIDTH};
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::market_windows::NativeWindowHost as _;
 
 fn sized(app: &mut QuantickApp, ctx: &egui::Context, width: f32) -> egui::FullOutput {
@@ -151,7 +152,7 @@ fn title_bar_native_clicks_traverse_registered_view_model_and_host() {
                 .get_mut(&egui::ViewportId::ROOT)
                 .unwrap()
                 .maximized = Some(maximized);
-            ctx.run_pass(input, |ctx| {
+            ctx.test_pass(input, |ctx| {
                 let _ = ctx.root_ui(|ui| {
                     super::super::title_bar::draw(
                         ui,
@@ -294,7 +295,7 @@ fn title_bar_idle_frames_preserve_text_focus_and_native_close_uses_normal_shutdo
     let focus = egui::Id::unique("title_bar_focus_probe");
     let mut draft = String::from("original");
     for frame in 0..2 {
-        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             let _ = ctx.root_ui(|ui| {
                 super::super::title_bar::draw(
                     ui,
@@ -404,7 +405,7 @@ fn title_bar_accepts_degenerate_client_widths_without_negative_widget_sizes() {
             )),
             ..Default::default()
         };
-        let _ = ctx.run_pass(input, |ctx| {
+        let _ = ctx.test_pass(input, |ctx| {
             let _ = ctx.root_ui(|ui| {
                 super::super::title_bar::draw(
                     ui,
@@ -497,7 +498,7 @@ fn minimized_nonzero_client_preserves_canvas_while_feeds_and_workers_progress() 
             .get_mut(&egui::ViewportId::ROOT)
             .unwrap()
             .minimized = Some(true);
-        let _ = ctx.run_pass(input, |ctx| {
+        let _ = ctx.test_pass(input, |ctx| {
             ctx.root_ui(|ui| app.draw_frame(ui, frame_instant(ctx)))
         });
         assert_eq!(

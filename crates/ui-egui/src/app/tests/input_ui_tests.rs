@@ -1,6 +1,7 @@
 use super::bare_canvas::app_with_history;
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 /// The chip is the popup's only door, in both directions — the rule the
 /// trader asked for after a card that opened itself every morning.
 #[test]
@@ -626,13 +627,13 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
     let text_id = egui::Id::unique("native-clipboard-text-field");
     let mut text = "chart title".to_owned();
 
-    let _ = text_ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let _ = text_ctx.test_pass(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |ui| {
             ui.add(egui::TextEdit::singleline(&mut text).id(text_id))
                 .request_focus();
         });
     });
-    let _ = text_ctx.run_pass(
+    let _ = text_ctx.test_pass(
         egui::RawInput {
             events: vec![
                 egui::Event::ModifiersChanged(egui::Modifiers::COMMAND),
@@ -656,7 +657,7 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
             });
         },
     );
-    let copied = text_ctx.run_pass(
+    let copied = text_ctx.test_pass(
         egui::RawInput {
             events: vec![egui::Event::Copy],
             ..Default::default()
@@ -687,7 +688,7 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
         });
     assert_eq!(copied_text, Some("chart title"));
 
-    let _ = text_ctx.run_pass(
+    let _ = text_ctx.test_pass(
         egui::RawInput {
             events: vec![egui::Event::Paste("replacement".to_owned())],
             ..Default::default()

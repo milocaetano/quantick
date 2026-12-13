@@ -188,7 +188,7 @@ impl Paint<'_, '_> {
                     .small(),
             );
             // A menu, not a combo: it stays open while symbols are ticked.
-            ui.menu_button(self.symbols_summary(), |ui| {
+            crate::menus::button(ui, egui::Button::new(self.symbols_summary()), |ui| {
                 for (symbol, mut on, label) in self.symbol_choices(env.pnl) {
                     if ui.checkbox(&mut on, label).changed() {
                         self.update(Intent::ToggleSymbol(symbol));

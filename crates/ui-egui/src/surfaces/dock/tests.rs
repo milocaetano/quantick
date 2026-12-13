@@ -6,6 +6,7 @@ pub(crate) use cases::{
 #[cfg(test)]
 mod cases {
     use crate::panel_test_support::ShowInRoot as _;
+    use crate::panel_test_support::TestPass as _;
     use super::super::*;
     use crate::dock::holds_pointer;
     use crate::paper_trading::PaperTrading;
@@ -23,7 +24,7 @@ mod cases {
         for tab in DockTab::ALL {
             dock.dock.open_tab(tab);
             for _ in 0..2 {
-                let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
                     let response =
                         draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
                     assert!(!response.close_replay);
@@ -32,7 +33,7 @@ mod cases {
         }
         // Hidden dock: drawing is a no-op that asks nothing of the app.
         dock.dock.toggle_visible();
-        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             let response = draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
             assert!(!response.close_replay);
         });
@@ -47,7 +48,7 @@ mod cases {
         let mut paper = PaperTrading::new();
         for tab in DockTab::ALL {
             dock.dock.open_tab(tab);
-            let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
                 let effects = draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
                 assert_eq!(effects, PaperPanelEffects::default(), "{tab:?}");
             });
@@ -66,7 +67,7 @@ mod cases {
             let mut count = 0;
             for _ in 0..2 {
                 count = 0;
-                let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
                     let _ = draw_registered(dock, ctx, PaperPanelEnv::quiet(paper));
                 });
                 for shape in output.shapes {
@@ -121,7 +122,7 @@ mod cases {
         events: Vec<egui::Event>,
     ) -> (SurfaceResponse, egui::FullOutput) {
         let mut response = SurfaceResponse::default();
-        let output = ctx.run_pass(panel_input(viewport, events), |ctx| {
+        let output = ctx.test_pass(panel_input(viewport, events), |ctx| {
             let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(paper));
             response = registry.draw_slot_unscoped_with_env(
                 Slot::LateEdgePanels,
@@ -279,7 +280,7 @@ mod cases {
                     (body.center(), true),
                     (egui::pos2(10.0, 400.0), false),
                 ] {
-                    let _ = ctx.run_pass(
+                    let _ = ctx.test_pass(
                         panel_input(viewport, vec![egui::Event::PointerMoved(position)]),
                         |ctx| {
                             assert_eq!(
@@ -290,7 +291,7 @@ mod cases {
                     );
                 }
                 registry.dock.toggle_visible();
-                let _ = ctx.run_pass(
+                let _ = ctx.test_pass(
                     panel_input(viewport, vec![egui::Event::PointerMoved(body.center())]),
                     |ctx| {
                         assert!(
@@ -316,7 +317,7 @@ mod cases {
                 let mut effects = PaperPanelEffects::default();
                 let mut input = panel_input(egui::ViewportId::ROOT, events);
                 input.screen_rect = Some(screen);
-                let output = ctx.run_pass(input, |ctx| {
+                let output = ctx.test_pass(input, |ctx| {
                     let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(&mut paper));
                     effects = registry
                         .draw_slot_unscoped_with_env(
@@ -418,6 +419,7 @@ mod cases {
 #[test]
 fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
     use super::*;
+    use crate::panel_test_support::TestPass as _;
     use crate::paper_trading::PaperTrading;
     use crate::surfaces::Surfaces;
     use quantick_ui_model::paper_report::{Intent as ReportIntent, LedgerIntent};
@@ -448,7 +450,7 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
         .update(ReportIntent::ListOpen(false));
     registry.dock.restore(false, None);
     for paper in [&mut first, &mut second] {
-        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(paper));
             assert_eq!(
                 registry.draw_slot_unscoped_with_env(
@@ -482,7 +484,7 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
             closed: -10_000,
             mixed: false,
         });
-    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         // An absent domain leaves the independent row armed.
         assert_eq!(
             registry.draw_slot_unscoped_with_env(

@@ -1,5 +1,6 @@
 //! Real gateway admission and per-viewport paint/image correlation.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_control::wire::ResponseOutcome;
 use quantick_control_handlers::market_windows::NativeWindowHost;
 use quantick_workspace::arrangement::{
@@ -53,7 +54,7 @@ fn paint(
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
     let now = frame_instant(ctx);
-    ctx.run_pass(input(window, events), |ctx| {
+    ctx.test_pass(input(window, events), |ctx| {
         ctx.root_ui(|ui| super::super::native_windows::paint(app, ui, window, now))
     })
 }
@@ -303,7 +304,7 @@ fn targeted_scene_and_snapshot_readback_observe_native_state_and_leave_home_on_s
                 .unwrap()
                 .maximized = Some(true);
             let now = frame_instant(&ctx);
-            let _ = ctx.run_pass(raw, |ctx| {
+            let _ = ctx.test_pass(raw, |ctx| {
                 ctx.root_ui(|ui| super::super::native_windows::paint(&mut app, ui, child, now))
             });
             if client.reply_pending(std::time::Duration::from_millis(5)) {

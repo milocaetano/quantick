@@ -42,7 +42,7 @@ fn paint(
 ) -> Vec<(egui::Pos2, f32)> {
     view.set_replay_clock_at(now_ms, Some(now_ms), None);
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 400.0));
-    let output = egui::Context::default().run_pass(egui::RawInput::default(), |ctx| {
+    let output = egui::Context::default().test_pass(egui::RawInput::default(), |ctx| {
         view.draw_aggressions(
             &ctx.layer_painter(egui::LayerId::background()),
             rect,

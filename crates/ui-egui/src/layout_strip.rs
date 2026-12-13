@@ -147,7 +147,7 @@ fn draw_tab(
     } else if response.clicked() && !active {
         actions.push(StripAction::Switch(layout.id));
     }
-    response.context_menu(|ui| {
+    crate::menus::context_menu(&response, |ui| {
         if ui.button("Rename").clicked() {
             actions.push(StripAction::BeginRename(layout.id));
             ui.close();

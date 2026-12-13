@@ -197,7 +197,7 @@ pub(crate) fn draw(
     if fit.visible.len() < chips.len() {
         let overflow = ui.push_id("market_overflow", |ui| {
             let dots = egui::Button::new(egui::RichText::new("...").size(17.0)).frame(false);
-            egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| {
+            crate::menus::button(ui, dots, |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(320.0)
                     .show(ui, |ui| {
@@ -220,7 +220,7 @@ pub(crate) fn draw(
                     });
             })
         });
-        let bounds = overflow.inner.0.rect.intersect(ui.clip_rect());
+        let bounds = overflow.inner.response.rect.intersect(ui.clip_rect());
         drawn.overflow = bounds.is_positive().then_some(bounds);
     }
     let add = ui

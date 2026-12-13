@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 /// The unit chips write one field and nothing else: a unit-only change
 /// is a whole spec change, and the same two settle frames every selector
@@ -294,7 +295,7 @@ fn a_right_click_on_the_tape_configures_the_tape_without_losing_the_chart() {
     let menu_frame = |app: &mut QuantickApp, on_tape: bool| {
         with_flow_pane(app, |pane, chrome| {
             pane.context_menu.aim_at_tape(&mut pane.core.model, on_tape);
-            let _ = ctx.run_pass(
+            let _ = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()

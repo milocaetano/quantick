@@ -1,4 +1,5 @@
 //! The settings surface must describe the projection currently being painted.
+use crate::panel_test_support::TestPass as _;
 
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
@@ -55,7 +56,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
             (tab.tape_mut().settings_panel).open_on(Some(crate::ui_state::PanelSection::Bubbles));
             let mut reached = false;
             for frame in 0..30 {
-                let output = ctx.run_pass(
+                let output = ctx.test_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -98,7 +99,7 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
         let mut view = view(false);
         view.set_preset_name_draft_for_test("");
         let mut draw = |events, enabled| {
-            ctx.run_pass(
+            ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -211,7 +212,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                 false,
             );
             view.bind_asset(binding, &settings);
-            let output = ctx.run_pass(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -259,7 +260,7 @@ fn collect_text(shape: egui::Shape, text: &mut PaintedText) {
 }
 
 fn paint(view: &mut OrderflowView, ctx: &egui::Context, events: Vec<egui::Event>) -> PaintedText {
-    let output = ctx.run_pass(
+    let output = ctx.test_pass(
         egui::RawInput {
             time: Some(ctx.input(|input| input.time) + 1.0 / 60.0),
             screen_rect: Some(egui::Rect::from_min_size(

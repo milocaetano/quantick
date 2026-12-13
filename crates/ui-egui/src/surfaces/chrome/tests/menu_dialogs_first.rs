@@ -1,4 +1,5 @@
 //! Test-only row preceding the access panel in the MenuDialogs slot.
+use crate::panel_test_support::TestPass as _;
 chrome_probe_view!(chrome_menu_dialogs_first, ChromeMenuDialogsFirst);
 
 #[test]
@@ -23,7 +24,7 @@ fn menu_dialogs_paint_in_catalog_order_after_menu() {
     let mut host = crate::control::ControlAccess::new();
     // Inactive and active panels must preserve the independent row order.
     for (pass, open, has_host) in [(1, false, true), (2, true, false), (3, true, true)] {
-        let _ = ctx.run_pass(Default::default(), |ctx| {
+        let _ = ctx.test_pass(Default::default(), |ctx| {
             surfaces.access_panel.update(if open {
                 quantick_ui_model::access_panel::Intent::Open
             } else {

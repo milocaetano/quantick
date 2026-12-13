@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 use super::*;
 use quantick_ui_model::{HostEffect, Slot};
 
@@ -44,7 +45,7 @@ fn catalog_passes_commit_original_inline_target_once_before_queued_menu() {
     let ctx = egui::Context::default();
     let mut effects = DrawingChromeAsk::default();
     let mut original_commits = 0;
-    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         for (slot, floating) in [
             (Slot::PinnedInspector, false),
             (Slot::DrawingChrome, true),
@@ -109,7 +110,7 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
     let ctx = egui::Context::default();
     let pass = |surfaces: &mut Surfaces, env: &DrawingEnv<'_>| {
         let mut response = crate::surfaces::SurfaceResponse::default();
-        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             let mut borrowed = BorrowedSurfaceEnv::Drawings(env);
             response = surfaces.draw_slot_unscoped_with_env(
                 Slot::PinnedInspector,
@@ -135,7 +136,7 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
     assert!(!surfaces.drawing_chrome.inspector_pinned());
     // Selection reaches floating chrome before the user opens and pins settings.
     let floating = |surfaces: &mut Surfaces, env: &DrawingEnv<'_>| {
-        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             surfaces.drawing_chrome.with_pass(
                 Slot::DrawingChrome,
                 |_| {},

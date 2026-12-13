@@ -1,4 +1,5 @@
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use crate::theme;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_layers::OrderflowSwitch;
@@ -748,7 +749,7 @@ fn the_drawing_section_of_the_menu_acts_on_the_clicked_object() {
 
     let menu_frame = |app: &mut QuantickApp, events: Vec<egui::Event>| {
         with_flow_pane(app, |pane, chrome| {
-            let _ = ctx.run_pass(
+            let _ = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     events,
@@ -864,7 +865,7 @@ fn a_rebuilt_timeline_does_not_stack_old_marks_on_its_edge() {
     // measurements is not what this test is about.
     let marks = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.run_pass(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
@@ -4607,7 +4608,7 @@ fn manager_rows_reach_the_marks_they_name_through_the_headless_router() {
             events,
             ..Default::default()
         };
-        let _ = ctx.run_pass(input, |ctx| {
+        let _ = ctx.test_pass(input, |ctx| {
             egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 for row in &rows {
                     out.push(crate::surfaces::drawing_chrome::object_row::object_row(

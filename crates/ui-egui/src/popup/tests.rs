@@ -1,12 +1,13 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 fn frame(ctx: &egui::Context, size: egui::Vec2, run: impl FnMut(&egui::Context)) {
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), size)),
         ..egui::RawInput::default()
     };
-    let _ = ctx.run_pass(input, run);
+    let _ = ctx.test_pass(input, run);
 }
 
 const ID: &str = "settings-under-test";

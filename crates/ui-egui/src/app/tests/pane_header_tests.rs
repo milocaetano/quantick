@@ -1,5 +1,6 @@
 //! Every pane's header line names its own bars, view, layers, sizes and
 //! indicators, and changes them, wherever focus sits.
+use crate::panel_test_support::TestPass as _;
 
 use super::candle_aggression::context_fixture;
 use super::*;
@@ -1271,7 +1272,7 @@ fn a_narrow_pane_keeps_its_indicators_glyph_in_reach() {
     let mut painted = crate::pane_header::PaintedControls::new();
     let mut frame = |events: Vec<egui::Event>| {
         let mut clicked = false;
-        let _ = ctx.run_pass(
+        let _ = ctx.test_pass(
             egui::RawInput {
                 events,
                 ..Default::default()
@@ -1660,7 +1661,7 @@ fn run_frame_every(app: &mut QuantickApp, ctx: &egui::Context, dt: f32) {
         ..Default::default()
     };
     let now = frame_instant(ctx);
-    let _ = ctx.run_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
+    let _ = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
 }
 
 /// Where the Bubbles header rests once scrolled to the top, under the layout

@@ -1,5 +1,6 @@
 //! The first visible tape frame must not depend on worker scheduling.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use crate::worker_progress::{
     Phase, WorkerProgress,
     test_support::{Gate, Hold},
@@ -101,7 +102,7 @@ fn an_accepted_tape_print_is_drawable_on_the_same_frame_with_the_worker_held() {
         "pending prices feed the same-frame fit"
     );
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 400.0));
-    let output = egui::Context::default().run_pass(egui::RawInput::default(), |ctx| {
+    let output = egui::Context::default().test_pass(egui::RawInput::default(), |ctx| {
         view.draw_aggressions(
             &ctx.layer_painter(egui::LayerId::background()),
             rect,

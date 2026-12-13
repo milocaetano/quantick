@@ -95,15 +95,16 @@ pub(crate) fn below_widget<R>(
 pub(crate) fn note_panel_room(ui: &egui::Ui) {
     let room = ui.available_rect_before_wrap();
     if room.is_positive() {
-        let ctx = ui.ctx();
-        ctx.data_mut(|data| data.insert_temp(room_id(ctx), room));
+        let id = room_id(ui.ctx());
+        ui.ctx().data_mut(|data| data.insert_temp(id, room));
     }
 }
 
 /// The room [`note_panel_room`] last noted on this viewport, or the whole
 /// content rect before any was.
 pub(crate) fn panel_room(ctx: &egui::Context) -> egui::Rect {
-    ctx.data(|data| data.get_temp(room_id(ctx)))
+    let id = room_id(ctx);
+    ctx.data(|data| data.get_temp(id))
         .unwrap_or_else(|| ctx.content_rect())
 }
 

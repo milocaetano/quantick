@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 mod pane_model_tests;
 mod tape_aim_tests;
 
@@ -1405,7 +1406,7 @@ fn drawing_owner_cleanup_case(operation: &str) {
         } else {
             egui::Key::Y
         };
-        let _ = ctx.run_pass(
+        let _ = ctx.test_pass(
             egui::RawInput {
                 events: vec![
                     egui::Event::ModifiersChanged(egui::Modifiers::COMMAND),

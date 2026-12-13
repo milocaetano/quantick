@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 use super::*;
 use crate::surfaces::{HostIntent, Surfaces};
 
@@ -6,7 +7,7 @@ fn frame(
     ctx: &egui::Context,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
-    ctx.run_pass(
+    ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,

@@ -3,6 +3,7 @@
 use super::*;
 use crate::bubble_presets::{BubblePresetFile, PresetSource, embedded};
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
 
 fn from_document(document: BubblePresetFile) -> OrderflowView {
@@ -36,7 +37,7 @@ fn bound_to(store: &SharedAssetBubbles, market: (&str, &str)) -> OrderflowView {
 fn the_sphere_picker_follows_the_tick_sphere_rule() {
     let texts = |view: &mut OrderflowView, tick_chart: bool| -> String {
         let ctx = egui::Context::default();
-        let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 view.draw_bubbles_tab(ui, tick_chart);
             });

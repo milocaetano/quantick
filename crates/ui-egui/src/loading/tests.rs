@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 /// The overlay's control when no roll is on offer: the popup's own word.
 const RECONNECT_LABEL: &str = "Reconnect";
@@ -20,7 +21,7 @@ fn the_chart_loading_and_a_menu_paint_in_the_named_order() {
     const MENU: egui::Color32 = egui::Color32::from_rgb(4, 5, 6);
     let ctx = egui::Context::default();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 800.0));
-    let output = ctx.run_pass(
+    let output = ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(screen),
             ..Default::default()
@@ -95,7 +96,7 @@ fn the_overlay_control_answers_a_real_press() {
         crate::theme::sync(&ctx, &appearance);
         let frame = |events: Vec<egui::Event>| {
             let mut answer = (None, false);
-            let _ = ctx.run_pass(
+            let _ = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     events,

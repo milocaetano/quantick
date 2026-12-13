@@ -1,5 +1,6 @@
 //! Real frame adapters over one retained runtime, including hidden-root intake.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_workspace::arrangement::{
     TabId,
     windows::{TransferTarget, WindowId},
@@ -32,7 +33,7 @@ fn paint_window(
     origin: egui::Pos2,
 ) {
     let now = frame_instant(ctx);
-    let _ = ctx.run_pass(viewport_input(id, scale, origin, vec![]), |ctx| {
+    let _ = ctx.test_pass(viewport_input(id, scale, origin, vec![]), |ctx| {
         ctx.root_ui(|ui| super::super::native_windows::paint(app, ui, id, now))
     });
 }
@@ -128,12 +129,12 @@ fn market_windows_positioned_children_recover_visibility_after_repeated_backend_
         let info = input.viewports.entry(viewport.ids.this).or_default();
         info.native_pixels_per_point = Some(1.5);
         info.inner_rect = input.screen_rect;
-        let output = ctx.run_pass(input, |ctx| ctx.root_ui(|ui| (viewport.viewport_ui_cb)(ui)));
+        let output = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| (viewport.viewport_ui_cb)(ui)));
         renderer.borrow_mut().output(output.viewport_output);
     });
     let frame = |app: &mut QuantickApp| {
         let now = frame_instant(&ctx);
-        let output = ctx.run_pass(
+        let output = ctx.test_pass(
             viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]),
             |ctx| ctx.root_ui(|ui| super::super::native_windows::draw(app, ui, now)),
         );
@@ -230,7 +231,7 @@ fn market_windows_native_paint_never_drains_or_reconstructs_runtime_owners() {
         source.try_send(FeedEvent::Live(trade(1))).unwrap();
     }
     let now = frame_instant(&ctx);
-    let _ = ctx.run_pass(
+    let _ = ctx.test_pass(
         viewport_input(WindowId::ROOT, 1.5, egui::pos2(0.0, 0.0), vec![]),
         |ctx| ctx.root_ui(|ui| super::super::frame::process(&mut app, ui, now)),
     );
@@ -251,7 +252,7 @@ fn market_windows_native_paint_never_drains_or_reconstructs_runtime_owners() {
         "both view paints leave intake to the one process stage"
     );
     let now = frame_instant(&ctx);
-    let _ = ctx.run_pass(
+    let _ = ctx.test_pass(
         viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]),
         |ctx| ctx.root_ui(|ui| super::super::frame::process(&mut app, ui, now)),
     );
@@ -273,7 +274,7 @@ fn market_windows_native_paint_never_drains_or_reconstructs_runtime_owners() {
     assert!(app.runtime.tabs.windows().window(WindowId::ROOT).is_none());
     first.try_send(FeedEvent::Live(trade(3))).unwrap();
     let now = frame_instant(&ctx);
-    let _ = ctx.run_pass(
+    let _ = ctx.test_pass(
         viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]),
         |ctx| ctx.root_ui(|ui| super::super::frame::process(&mut app, ui, now)),
     );
@@ -345,7 +346,7 @@ fn market_windows_actual_pointer_reorder_is_atomic_and_escape_wins_release() {
     let _third = open_second_tab(&mut app, &ctx, "BTCUSDT");
     let frame = |app: &mut QuantickApp, events| {
         let now = frame_instant(&ctx);
-        ctx.run_pass(
+        ctx.test_pass(
             viewport_input(WindowId::ROOT, 1.0, egui::Pos2::ZERO, events),
             |ctx| ctx.root_ui(|ui| super::super::native_windows::draw(app, ui, now)),
         )
@@ -456,7 +457,7 @@ fn market_windows_last_tab_detach_and_native_root_close_preserve_siblings() {
         .events
         .push(egui::ViewportEvent::Close);
     let now = frame_instant(&ctx);
-    let output = ctx.run_pass(input, |ctx| {
+    let output = ctx.test_pass(input, |ctx| {
         ctx.root_ui(|ui| super::super::native_windows::paint(&mut app, ui, WindowId::ROOT, now))
     });
     let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
@@ -497,7 +498,7 @@ fn market_windows_final_child_close_exits_its_hidden_root_shell() {
         .events
         .push(egui::ViewportEvent::Close);
     let now = frame_instant(&ctx);
-    let output = ctx.run_pass(input, |ctx| {
+    let output = ctx.test_pass(input, |ctx| {
         ctx.root_ui(|ui| super::super::native_windows::paint(&mut app, ui, child, now))
     });
     assert!(
@@ -513,7 +514,7 @@ fn market_windows_final_child_close_exits_its_hidden_root_shell() {
         .events
         .push(egui::ViewportEvent::Close);
     let now = frame_instant(&ctx);
-    let output = ctx.run_pass(input, |ctx| {
+    let output = ctx.test_pass(input, |ctx| {
         ctx.root_ui(|ui| super::super::native_windows::draw(&mut app, ui, now))
     });
     assert!(
@@ -549,7 +550,7 @@ fn market_windows_physical_placement_uses_child_scale_after_a_higher_dpi_source(
         },
     );
     let now = frame_instant(&ctx);
-    let output = ctx.run_pass(
+    let output = ctx.test_pass(
         viewport_input(child, 1.0, egui::pos2(-1920.0, 104.0), vec![]),
         |ctx| ctx.root_ui(|ui| super::super::native_windows::paint(&mut app, ui, child, now)),
     );
@@ -561,7 +562,7 @@ fn market_windows_physical_placement_uses_child_scale_after_a_higher_dpi_source(
     );
     assert!(commands.contains(&egui::ViewportCommand::Visible(true)));
     let now = frame_instant(&ctx);
-    let next = ctx.run_pass(
+    let next = ctx.test_pass(
         viewport_input(child, 1.0, egui::pos2(-1800.0, 180.0), vec![]),
         |ctx| ctx.root_ui(|ui| super::super::native_windows::paint(&mut app, ui, child, now)),
     );
@@ -618,7 +619,7 @@ fn market_window_control_placement_reports_acceptance_separately_from_native_obs
     })
     .unwrap();
     let now = frame_instant(&ctx);
-    let output = ctx.run_pass(
+    let output = ctx.test_pass(
         viewport_input(child, 1.5, egui::pos2(-1200.0, 104.0), vec![]),
         |ctx| ctx.root_ui(|ui| super::super::native_windows::paint(&mut app, ui, child, now)),
     );

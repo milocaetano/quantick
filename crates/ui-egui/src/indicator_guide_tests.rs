@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_appearance::{Appearance, LIGHT};
 
 /// Which palette the guide resolves in: the pane's own surface, not the
@@ -19,7 +20,7 @@ fn the_guide_resolves_in_the_pane_surface_palette_not_the_axes() {
     );
     let _scope = theme::scope(&ctx, surface.clone());
     let rect = egui::Rect::from_min_max(egui::pos2(10.0, 20.0), egui::pos2(110.0, 80.0));
-    let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         paint(&ctx.layer_painter(egui::LayerId::background()), rect, 42.0);
     });
     let colours: Vec<_> = output

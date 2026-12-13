@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use quantick_workspace::market_list::{
@@ -60,7 +61,7 @@ fn frame(
         events,
         ..Default::default()
     };
-    let output = ctx.run_pass(input, |ctx| {
+    let output = ctx.test_pass(input, |ctx| {
         egui::Panel::top("strip").show_in_root(ctx, |ui| {
             let tab = ui.button("BTCUSDT tab");
             strip_pressed = tab.clicked() || tab.is_pointer_button_down_on();
@@ -170,7 +171,7 @@ fn market_footer_fits_long_queries() {
             data.workspaces = vec![workspace.into()];
             adapter.update(Intent::Workspace(workspace.into()));
             adapter.update(Intent::Refresh(Arc::new(data)));
-            let output = ctx.run_pass(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,

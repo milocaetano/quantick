@@ -41,7 +41,7 @@ fn the_curve_resolves_in_the_window_palette_not_the_axes() {
         utc,
     );
     let _scope = theme::scope(&ctx, surface.clone());
-    let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |ui| draw_equity_curve(ui, &view, 160.0));
     });
     let line = output

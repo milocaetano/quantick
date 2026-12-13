@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 mod pane_model_tests;
 mod refill_ingest_tests;
 
@@ -430,7 +431,7 @@ fn a_click_on_the_popup_never_reaches_the_chart() {
         .area
         .expect("the pane painted");
     let mut popup = egui::Rect::NOTHING;
-    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         popup = feed_notice::popup_rect(&painter, area, chip, &report);
     });
@@ -624,7 +625,7 @@ fn replay_keeps_the_recorded_symbol_out_of_the_live_feed_snap() {
     assert_eq!(app.active_tab().core.symbol, "WINJ26");
 
     let ctx = egui::Context::default();
-    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         ctx.root_ui(|ui| crate::app::chrome::toolbar::draw(&mut app, ui))
     });
     assert_eq!(

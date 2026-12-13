@@ -86,7 +86,7 @@ fn enlarged_populated_report_footer_is_reached_by_wheel_input() {
                 report_wheels += 1;
             }
         }
-        let output = ctx.run_pass(input, |ctx| {
+        let output = ctx.test_pass(input, |ctx| {
             state.draw_window(ctx, TzOffset::new(0), &env);
         });
         if frame == 100 {

@@ -12,6 +12,7 @@
 //! table and each preset's tree, so a registered layout is covered by being
 //! registered. Every failure is gathered into one table before the test
 //! fails, so a run says everything that is wrong at once.
+use crate::panel_test_support::TestPass as _;
 
 use super::*;
 
@@ -226,7 +227,7 @@ fn tear_off(ctx: &egui::Context, window: WindowId, size: egui::Vec2, root_tab: u
         info.native_pixels_per_point = Some(1.0);
         info.inner_rect = Some(screen);
         info.focused = Some(viewport.ids.this == id);
-        let output = ctx.run_pass(input, |ctx| ctx.root_ui(|ui| (viewport.viewport_ui_cb)(ui)));
+        let output = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| (viewport.viewport_ui_cb)(ui)));
         if viewport.ids.this == id {
             *seen.borrow_mut() = fills(&output);
         }

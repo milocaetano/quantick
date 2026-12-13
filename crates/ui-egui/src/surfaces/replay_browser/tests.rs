@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod lifecycle {
     use crate::panel_test_support::ShowInRoot as _;
+    use crate::panel_test_support::TestPass as _;
     use super::super::*;
     use crate::surfaces::View as _;
     use quantick_feed::replay_download::{
@@ -45,7 +46,7 @@ mod lifecycle {
     ) -> (SurfaceResponse, egui::FullOutput, egui::Rect) {
         let mut response = SurfaceResponse::default();
         let mut canvas = egui::Rect::NOTHING;
-        let output = ctx.run_pass(
+        let output = ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -361,7 +362,7 @@ mod lifecycle {
             "menu entry settles its scan before returning"
         );
         let mut response = SurfaceResponse::default();
-        let output = ctx.run_pass(Default::default(), |ctx| {
+        let output = ctx.test_pass(Default::default(), |ctx| {
             response = registry
                 .draw_slot_unscoped(Slot::EarlyEdgePanels, &mut ViewContext { ctx, ui: None });
         });

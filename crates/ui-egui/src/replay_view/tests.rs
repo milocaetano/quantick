@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use quantick_ui_model::launch_scenario::Replay as _;
 type ReplayView = ReplayBrowser;
@@ -28,7 +29,7 @@ fn frame(
     width: f32,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
-    ctx.run_pass(
+    ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -154,7 +155,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                 None,
             );
             view.model_state.show_format = true;
-            let output = ctx.run_pass(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -223,7 +224,7 @@ fn track_frame(
         ..Default::default()
     };
     let mut sought = None;
-    let _ = ctx.run_pass(input, |ctx| {
+    let _ = ctx.test_pass(input, |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |ui| {
             sought = seek_track(ui, 0.0, scrub);
         });

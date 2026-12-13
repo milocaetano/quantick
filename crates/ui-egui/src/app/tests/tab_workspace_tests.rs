@@ -2,6 +2,7 @@
 //! edit that stays on its tab until Save to, and a first run no one can see.
 use super::*;
 use crate::app::tab_workspaces::live_recipe;
+use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_handlers::workspace_book::{save_tab_to, set_tab_workspace};
 use quantick_stores::workspaces::{WorkspaceBook, WorkspaceBookStore, WorkspaceLook};
@@ -1097,7 +1098,7 @@ fn the_cell_menu_in_a_torn_off_window_acts_on_that_windows_tab() {
     assert_eq!(app.runtime.tabs.active_id(), second);
     let cell = egui::Rect::from_min_size(egui::pos2(10.0, 700.0), egui::vec2(90.0, 20.0));
     let ctx = egui::Context::default();
-    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         crate::app::menu_bar::workspace_cell(&mut app, ctx, Some(cell), true);
     });
     let menu = &app.chrome.window_menu.tab_workspace;

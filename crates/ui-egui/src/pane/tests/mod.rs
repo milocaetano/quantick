@@ -1,4 +1,5 @@
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::theme;
 use crate::toolrail::ToolRailExt as _;
@@ -234,7 +235,7 @@ fn a_tape_that_is_off_publishes_no_divider_for_anything_to_hang_off() {
 /// Everything one draw call put on the canvas, as text.
 fn painted(draw: impl Fn(&egui::Painter)) -> String {
     let ctx = egui::Context::default();
-    let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         draw(&ctx.layer_painter(egui::LayerId::background()));
     });
     format!("{:?}", output.shapes)
@@ -590,7 +591,7 @@ fn drive_navigation_asking(
         events,
         ..egui::RawInput::default()
     };
-    let _ = ctx.run_pass(input, |ctx| {
+    let _ = ctx.test_pass(input, |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |ui| {
             let mut chrome = PaneChrome {
                 market: &mut quantick_stores::market_settings::MarketSettingsStore::beside(
@@ -1546,7 +1547,7 @@ fn g6_badge_output(
     band: &bands::Band,
     pass: DrawPass,
 ) -> egui::FullOutput {
-    egui::Context::default().run_pass(egui::RawInput::default(), |ctx| {
+    egui::Context::default().test_pass(egui::RawInput::default(), |ctx| {
         crate::pane::render_registry::DrawingPass {
             painter: &ctx.layer_painter(egui::LayerId::background()),
             band,
@@ -1610,7 +1611,7 @@ fn g6_characterization_all_bands_has_one_clipped_badge() {
     // Retained object fixture, not a new strategy arming capability.
     pane.drawings.items_mut()[0].band = DrawingBand::AllBands;
     let bands = [g6_badge_band(20.0), g6_badge_band(250.0)];
-    let output = egui::Context::default().run_pass(egui::RawInput::default(), |ctx| {
+    let output = egui::Context::default().test_pass(egui::RawInput::default(), |ctx| {
         for (index, band) in bands.iter().enumerate() {
             crate::pane::render_registry::DrawingPass {
                 painter: &ctx.layer_painter(egui::LayerId::background()),

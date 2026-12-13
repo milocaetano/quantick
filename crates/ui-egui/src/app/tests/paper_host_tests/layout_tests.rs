@@ -111,7 +111,7 @@ fn paper_values_and_actions_fit_narrow_panels() {
                                 .get_mut(&egui::ViewportId::ROOT)
                                 .unwrap()
                                 .native_pixels_per_point = Some(scale);
-                            let output = ctx.run_pass(input, |ctx| {
+                            let output = ctx.test_pass(input, |ctx| {
                                 egui::CentralPanel::default()
                                     .frame(egui::Frame::NONE)
                                     .show_in_root(ctx, |ui| {
@@ -198,7 +198,7 @@ fn paper_values_and_actions_fit_narrow_panels_report_action_scrolls_into_view() 
                     },
                 ];
             }
-            let output = ctx.run_pass(input, |ctx| {
+            let output = ctx.test_pass(input, |ctx| {
                 egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, true])

@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use rust_decimal::Decimal;
 
 pub(super) fn record(ui: &mut egui::Ui) {
@@ -55,7 +56,7 @@ fn measured_ledger_warm_frames_only_visit_the_viewport() {
                 .get_mut(&egui::ViewportId::ROOT)
                 .unwrap()
                 .native_pixels_per_point = Some(scale);
-            let _ = ctx.run_pass(input, |ctx| {
+            let _ = ctx.test_pass(input, |ctx| {
                 egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     RowList {
                         layout_key: egui::Id::unique(revision),

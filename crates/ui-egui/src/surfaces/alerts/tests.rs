@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 use crate::panel_test_support::ShowInRoot as _;
 use super::super::Surface as _;
 use super::*;
@@ -51,7 +52,7 @@ mod confirmation {
             ..SurfaceEnv::quiet(std::time::Instant::now())
         };
         let mut response = SurfaceResponse::default();
-        let output = ctx.run_pass(
+        let output = ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -256,11 +257,11 @@ fn alert_storage_error_never_renders_an_empty_manager() {
             ..SurfaceEnv::quiet(std::time::Instant::now())
         };
         for _ in 0..2 {
-            let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
                 ctx.root_ui(|ui| draw_manager_panel(&mut surface, ui, &book, env.alert_error, None));
             });
         }
-        let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
             assert!(
                 ctx.root_ui(|ui| draw_manager_panel(&mut surface, ui, &book, env.alert_error, None))
                     .late().alerts
@@ -286,7 +287,7 @@ fn alert_storage_error_never_renders_an_empty_manager() {
         alerts: Some(&book),
         ..SurfaceEnv::quiet(std::time::Instant::now())
     };
-    let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         ctx.root_ui(|ui| draw_manager_panel(&mut surface, ui, &book, env.alert_error, None));
     });
     assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().starts_with("No alerts."))));
@@ -309,7 +310,7 @@ fn alert_surface_harness() {
                 ..SurfaceEnv::quiet(std::time::Instant::now())
             };
             let mut surface = surface(Some(&context));
-            let output = ctx.run_pass(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -323,7 +324,7 @@ fn alert_surface_harness() {
             );
             assert!(!output.shapes.is_empty());
             assert_eq!(draft(&surface).spec.market, context.market);
-            let _ = ctx.run_pass(
+            let _ = ctx.test_pass(
                 egui::RawInput {
                     events: vec![egui::Event::Key {
                         key: egui::Key::Escape,
@@ -365,7 +366,7 @@ fn alert_editor_displays_exact_threshold() {
         let surface = surface(Some(&context));
         let mut copy = draft(&surface).clone();
         let ctx = egui::Context::default();
-        let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let failure = env.alert_failure;
                 editor::draw_editor(ui, &mut copy, None, &book, failure, &mut Vec::new());
@@ -433,7 +434,7 @@ fn alert_manager_actions_match_status() {
                 actual = manager::status_action(ui, status, id, expected_revision);
             });
         };
-        let output = ctx.run_pass(egui::RawInput::default(), &mut paint);
+        let output = ctx.test_pass(egui::RawInput::default(), &mut paint);
         let pos = output
             .shapes
             .iter()
@@ -444,7 +445,7 @@ fn alert_manager_actions_match_status() {
                 _ => None,
             })
             .expect("status action is rendered");
-        let _ = ctx.run_pass(
+        let _ = ctx.test_pass(
             egui::RawInput {
                 events: vec![
                     egui::Event::PointerMoved(pos),
@@ -483,7 +484,7 @@ fn alerts_parity_surface_harness() {
             let book = AlertBook::default();
             let context = context();
             for _ in 0..3 {
-                let output = ctx.run_pass(
+                let output = ctx.test_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                         ..Default::default()

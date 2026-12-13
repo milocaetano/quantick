@@ -478,7 +478,7 @@ fn settings_gear(
     let response = response.on_hover_ui(|ui| {
         ui.label(with_key(ui.ctx(), "Order flow settings", key));
     });
-    response.context_menu(|ui| {
+    crate::menus::context_menu(&response, |ui| {
         for section in PanelSection::ALL {
             if ui.button(section.title()).clicked() {
                 *intent = Some(Intent::Request(HeaderIntent::OpenLayerSettings(

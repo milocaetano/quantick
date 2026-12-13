@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use eframe::egui;
 
 fn native_frame(
@@ -9,7 +10,7 @@ fn native_frame(
     events: Vec<egui::Event>,
     facts: Option<Facts>,
 ) -> egui::FullOutput {
-    ctx.run_pass(
+    ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -317,7 +318,7 @@ fn permission_guidance_and_locked_endpoint_are_reachable_by_wheel() {
                 } else {
                     vec![]
                 };
-                let output = ctx.run_pass(
+                let output = ctx.test_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -375,7 +376,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
             let mut access = ControlAccess::new();
             let original = access.seat.scopes().clone();
             let mut panel = crate::surfaces::Surfaces::default().access_panel;
-            let output = ctx.run_pass(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -412,7 +413,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                 }
             }
             assert_eq!(paragraphs, 3);
-            let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     draw_scope_section(ui, &access.contract, access.seat.scopes(), false, |_| true);
                 });

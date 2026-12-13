@@ -1,5 +1,6 @@
 //! The trades ledger docked at its narrowest: every line keeps its result
 //! whole and no two pieces of text paint over each other.
+use crate::panel_test_support::TestPass as _;
 
 use crate::panel_test_support::ShowInRoot as _;
 use eframe::egui;
@@ -64,7 +65,7 @@ fn painted_text_with_theme(
         )),
         ..Default::default()
     };
-    let output = ctx.run_pass(input, |ctx| {
+    let output = ctx.test_pass(input, |ctx| {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show_in_root(ctx, |ui| draw(ui));
@@ -221,7 +222,7 @@ fn painted_rows(width: f32, draw: impl FnMut(&mut egui::Ui)) -> Vec<(String, usi
         )),
         ..Default::default()
     };
-    let output = ctx.run_pass(input, |ctx| {
+    let output = ctx.test_pass(input, |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |ui| draw(ui));
     });
     let mut out = Vec::new();
@@ -600,7 +601,7 @@ fn measured_report_warm_frames_only_format_visible_rows() {
         state.ensure_report_view(TzOffset::new(0), PnlReader::plain());
         for frame in 0..4 {
             FORMATTED_ROWS.with(|value| value.set(0));
-            let _ = ctx.run_pass(
+            let _ = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,

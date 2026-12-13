@@ -1,6 +1,7 @@
 //! The chart menu's settings doors: right under "chart layers", the footprint's
 //! window, and on the flow pane the gear's panel opened on its L2 or bubbles
 //! section, by a real click on the drawn menu.
+use crate::panel_test_support::TestPass as _;
 
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
@@ -11,7 +12,7 @@ const SCREEN: egui::Rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::
 
 fn menu_frame(app: &mut QuantickApp, ctx: &egui::Context, events: Vec<egui::Event>) {
     with_flow_pane(app, |pane, chrome| {
-        let _ = ctx.run_pass(
+        let _ = ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(SCREEN),
                 events,
