@@ -2,13 +2,15 @@
 
 quantick is a Cargo workspace of small crates in `crates/`. This page is the
 newcomer's map: how the crates stack, where a new feature goes, how a trade
-reaches the chart and where tests live. [AGENTS.md](../AGENTS.md) lists what
-every crate owns; [development.md](development.md) covers build and checks.
+reaches the chart and where tests live. Deeper design notes are in
+[architecture/](architecture/). [AGENTS.md](../AGENTS.md) says what every crate
+owns, [development.md](development.md) groups them by area and defines the
+terms used here (ratchet, guard, headless, docking, golden test).
 
 ## The layers
 
-Higher crates use lower ones, never the reverse. Ranks are copied from `RANK`
-in `crates/guards/src/graph.rs`; the real table is the one that can fail.
+Higher crates use lower ones, never the reverse. This diagram is copied from
+`RANK` in `crates/guards/src/graph.rs`, which is the authority.
 
 ```text
 rank 8  ui-egui                         the desktop window (egui painting, input)
@@ -37,30 +39,43 @@ A feature is a new file plus one registration line, not edits spread through
 
 - **An indicator** (script): add `crates/ui-egui/scripts/<name>.pine`, then list
   it in `crates/stores/src/script_library/catalog.rs`: one pair in
-  `EMBEDDED_SCRIPTS` (line 5, e.g. `"rsi.pine"`) and one `ScriptMetadata` in
-  `POPULAR_INDICATORS` (line 142).
+  `EMBEDDED_SCRIPTS` (for example `"rsi.pine"`) and one `ScriptMetadata` in
+  `POPULAR_INDICATORS`.
 - **An indicator** (native Rust): add a file such as
   `crates/indicators/src/native/ema.rs`, then one `pub use` and one `Native`
-  entry in `NATIVES` in `crates/indicators/src/native/mod.rs` (line 77).
+  entry in `NATIVES` in `crates/indicators/src/native/mod.rs`.
 - **A bar type**: a file such as `crates/engine/src/bar_registry/definitions/dollar.rs`
-  plus one line in `definitions/mod.rs` (`dollar => DOLLAR,`).
+  plus one row in the `register!` block of `definitions/mod.rs`
+  (`dollar => DOLLAR,`).
 - **A UI surface**: a model in `crates/ui-model/src/`, a view in
-  `crates/ui-egui/src/surfaces/`, one `surface_catalog!` line.
+  `crates/ui-egui/src/surfaces/`, one row in `crates/ui-model/src/catalog.rs`
+  (see [headless-ui.md](../.claude/skills/new-extension/references/headless-ui.md)).
 
 ## How a trade flows
 
-1. A feed thread (`crates/feed` and the `feed-*` venues) turns exchange
-   messages into `FeedEvent` values on a channel. The type lives in
-   `crates/sources/src/feed_event.rs`.
-2. `crates/session/src/tab_core/drain.rs` reads the channel; a
-   `FeedEvent::Live(trade)` goes to `live_trade`.
-3. The `ui-egui` tab (`crates/ui-egui/src/tab/feed.rs`) hands it to the chart
-   model, `ChartState::ingest_live` in `crates/chart/src/state.rs`.
-4. `ChartState` pushes the trade through the engine's `BarBuilder` trait
-   (`crates/engine/src/builder.rs`). The same builders serve the chart and the
-   backtest.
-5. Bars and marks become paint lists in `crates/appearance`, which `ui-egui`
-   draws.
+1. A feed thread (`crates/feed` and the `feed-*` venues) puts `FeedEvent`
+   values on a channel; the type is in `crates/sources/src/feed_event.rs`.
+2. `crates/session/src/tab_core/drain.rs` reads it; `FeedEvent::Live(trade)`
+   calls `live_trade`, implemented in `crates/ui-egui/src/tab/feed.rs`.
+3. That goes through `ingest_live_trade_observed` and
+   `ingest_live_trade_with_stages` (same file) to
+   `TabMarket::execute_live_trade` (`crates/session/src/market.rs`), which runs
+   the stages in order: paper account (`PaperTrade`), every pane
+   (`PaneTrades`, which also feeds the alert observer and queues strategy
+   closes) and strategy alarms (`StrategyEvaluation`).
+4. Each pane folds the trade in `fold_pane`
+   (`crates/ui-model/src/pane_live_trade.rs`), which calls
+   `PaneCore::ingest_live_trade_observed` (`crates/session/src/pane_core.rs`).
+   That records order flow, calls `Series::ingest_live`
+   (`crates/session/src/series.rs`) and sends each closed bar to the indicator
+   worker as `IndicatorCommand::BarClosed`.
+5. `Series::ingest_live` calls `ChartState::ingest_live`
+   (`crates/chart/src/state.rs`), which pushes the trade through the engine's
+   `BarBuilder` (`crates/engine/src/builder.rs`). Chart and backtest share
+   these builders (`crates/backtest/src/bars.rs` uses `BUILTIN_BARS`).
+6. `ui-egui` paints the bars: the candle painter is
+   `crates/ui-egui/src/pane/render_registry/candles.rs`, listed in `PACKAGES`
+   in `render_registry/mod.rs`.
 
 ## Where tests live
 
@@ -72,11 +87,3 @@ A feature is a new file plus one registration line, not edits spread through
   `calendar_day_expected.csv`.
 - The repository rules are tests too: `cargo run -q -p quantick-guards`, and
   `cargo test --workspace` for everything else.
-
-## Glossary
-
-- **Headless**: no window, network, async or wall clock, so it tests anywhere.
-- **Dock**: add a feature as a new file plus one registration line.
-- **Guard**: a check in `crates/guards` for a repository rule.
-- **Ratchet**: a limit that may only tighten, such as a file-size cap.
-- **Golden**: a test against a stored expected result for fixed input.
