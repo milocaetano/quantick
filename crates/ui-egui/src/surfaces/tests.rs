@@ -65,11 +65,9 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
                 ..Default::default()
             },
             |ctx| {
-                response = registry.draw_slot_unscoped_with_env(
-                    slot,
-                    &mut ViewContext { ctx, ui: None },
-                    env.as_deref_mut(),
-                );
+                response = crate::panel_test_support::in_root(ctx, |target| {
+                    registry.draw_slot_unscoped_with_env(slot, target, env.as_deref_mut())
+                });
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
                     .show_in_root(ctx, |ui| {
@@ -136,12 +134,11 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
         );
         assert!(paper_output.close_replay && paper_output.open_replay_browser);
         assert!(paper_output.pick_trades_dir);
-        let dock_body = egui::containers::panel::PanelState::load(
+        let dock_body = crate::panel_test_support::root_panel_rect(
             &ctx,
             egui::Id::unique((ctx.viewport_id(), "dock_body", 0usize)),
         )
-        .expect("real Dock row runs between the paper probes")
-        .outer_rect;
+        .expect("real Dock row runs between the paper probes");
         let first = registry.borrowed_first.view.painted.unwrap();
         let second = registry.borrowed_second.view.painted.unwrap();
         assert_eq!(
@@ -259,8 +256,9 @@ fn edge_panels_dock_in_catalog_order_before_canvas() {
             ..Default::default()
         },
         |ctx| {
-            response =
-                registry.draw_slot_unscoped(Slot::EdgePanels, &mut ViewContext { ctx, ui: None });
+            response = crate::panel_test_support::in_root(ctx, |target| {
+                registry.draw_slot_unscoped(Slot::EdgePanels, target)
+            });
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show_in_root(ctx, |ui| {
@@ -319,8 +317,9 @@ fn edge_panels_dock_in_catalog_order_before_canvas() {
             ..Default::default()
         },
         |ctx| {
-            response =
-                registry.draw_slot_unscoped(Slot::EdgePanels, &mut ViewContext { ctx, ui: None });
+            response = crate::panel_test_support::in_root(ctx, |target| {
+                registry.draw_slot_unscoped(Slot::EdgePanels, target)
+            });
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show_in_root(ctx, |ui| {
@@ -417,12 +416,11 @@ fn early_edge_panels_dispatch_in_order_before_rail_and_dock() {
     assert_eq!(second.left(), first.right());
     assert_eq!(second.top(), 0.0);
     assert_eq!(second.height(), 29.0);
-    let drawing_rail = egui::containers::panel::PanelState::load(
+    let drawing_rail = crate::panel_test_support::root_panel_rect(
         &ctx,
         egui::Id::unique((ctx.viewport_id(), "drawing_toolbox_left")),
     )
-    .expect("the real registered drawing rail reserves its panel")
-    .outer_rect;
+    .expect("the real registered drawing rail reserves its panel");
     assert_eq!(drawing_rail.left(), first.right());
     assert_eq!(drawing_rail.top(), second.bottom());
     assert_eq!(

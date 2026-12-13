@@ -193,11 +193,12 @@ pub fn draw(
     // PanelState lives in the shared Context, not in its native viewport.
     egui::Panel::bottom(egui::Id::unique((ctx.viewport_id(), "status_bar")))
         .min_size(STATUS_BAR_HEIGHT)
-        .frame(
+        .frame(crate::panel_chrome::line_inside(
             egui::Frame::NONE
                 .fill(palette.chrome())
                 .inner_margin(egui::Margin::symmetric(10, 4)),
-        )
+            |m| m.top = -1,
+        ))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 // Wrap whole facts as cells, keeping their words together.

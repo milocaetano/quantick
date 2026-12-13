@@ -54,11 +54,12 @@ fn draw(
     let shown = egui::Panel::right(strip)
         .exact_size(TAB_STRIP_WIDTH)
         .resizable(false)
-        .frame(
+        .frame(crate::panel_chrome::line_inside(
             egui::Frame::NONE
                 .fill(palette.chrome())
                 .inner_margin(egui::Margin::symmetric(3, 8)),
-        )
+            |m| m.left = -1,
+        ))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             response.open_alerts = IconButton::new(icons::BELL, RAIL_ICON)
@@ -118,13 +119,16 @@ fn draw(
             .resizable(true)
             .default_size(dock.state().width(tab))
             .size_range(DOCK_MIN_WIDTH..=DOCK_MAX_WIDTH)
-            .frame(if tab == DockTab::Trades {
-                crate::panel_chrome::ground(ctx)
-            } else {
-                egui::Frame::NONE
-                    .fill(palette.chrome())
-                    .inner_margin(egui::Margin::symmetric(10, 8))
-            })
+            .frame(crate::panel_chrome::line_inside(
+                if tab == DockTab::Trades {
+                    crate::panel_chrome::ground(ctx)
+                } else {
+                    egui::Frame::NONE
+                        .fill(palette.chrome())
+                        .inner_margin(egui::Margin::symmetric(10, 8))
+                },
+                |m| m.left = -1,
+            ))
             .show(ui, |ui| {
                 let mut export = false;
                 let title = env.facts.route.filter(|_| tab == DockTab::Trading);
@@ -149,6 +153,7 @@ fn draw(
                         // button with no way to reach them.
                         let scrolled = egui::ScrollArea::vertical()
                             .auto_shrink([false, true])
+                            .scroll_source(egui::scroll_area::ScrollSource::ALL)
                             .show(ui, |ui| {
                                 if let Some(sheet) = env.facts.route {
                                     response.route = account_route::draw_route_block(ui, sheet);

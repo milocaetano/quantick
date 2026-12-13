@@ -8,6 +8,7 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 
+use crate::panel_chrome::line_inside;
 use crate::drawings::DrawingTool;
 use crate::scene_painter::{self, FontMeasure, boxed};
 use crate::theme;
@@ -185,17 +186,17 @@ impl RailPaint<'_, '_> {
             ToolboxDock::Left => egui::Panel::left(panel_id("drawing_toolbox_left"))
                 .exact_size(TOOLBOX_THICKNESS_PX)
                 .resizable(false)
-                .frame(rail_frame(&palette))
+                .frame(line_inside(rail_frame(&palette), |m| m.right = -1))
                 .show(ui, |ui| self.draw_contents(ui)),
             ToolboxDock::Top => egui::Panel::top(panel_id("drawing_toolbox_top"))
                 .exact_size(TOOLBOX_THICKNESS_PX)
                 .resizable(false)
-                .frame(rail_frame(&palette))
+                .frame(line_inside(rail_frame(&palette), |m| m.bottom = -1))
                 .show(ui, |ui| self.draw_contents(ui)),
             ToolboxDock::Bottom => egui::Panel::bottom(panel_id("drawing_toolbox_bottom"))
                 .exact_size(TOOLBOX_THICKNESS_PX)
                 .resizable(false)
-                .frame(rail_frame(&palette))
+                .frame(line_inside(rail_frame(&palette), |m| m.top = -1))
                 .show(ui, |ui| self.draw_contents(ui)),
         };
 

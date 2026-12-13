@@ -56,24 +56,26 @@ pub(super) fn draw_report_tiles(ui: &mut egui::Ui, view: &ReportView) {
 /// One headline tile: caption, hero value with its unit, denominator line.
 fn draw_tile(ui: &mut egui::Ui, width: f32, tile: &Tile) {
     let palette = theme::get(ui.ctx());
-    egui::Frame::NONE
-        .fill(palette.inset())
-        .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-        .corner_radius(egui::CornerRadius::same(4))
-        .inner_margin(12.0)
-        .show(ui, |ui| {
-            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_width((width - 24.0).max(1.0));
-                ui.label(caption(&palette, tile.label));
-                ui.label(financial_text(
-                    &palette,
-                    &tile.value,
-                    palette.mono_font(HEADLINE_FONT_PX),
-                    *palette.get(tile.ink),
-                ));
-                ui.label(egui::RichText::new(&tile.subline).color(palette.text_support()));
-            });
+    crate::panel_chrome::stroke_inside(
+        egui::Frame::NONE
+            .fill(palette.inset())
+            .stroke(egui::Stroke::new(1.0_f32, palette.border()))
+            .corner_radius(egui::CornerRadius::same(4))
+            .inner_margin(12.0),
+    )
+    .show(ui, |ui| {
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_width((width - 24.0).max(1.0));
+            ui.label(caption(&palette, tile.label));
+            ui.label(financial_text(
+                &palette,
+                &tile.value,
+                palette.mono_font(HEADLINE_FONT_PX),
+                *palette.get(tile.ink),
+            ));
+            ui.label(egui::RichText::new(&tile.subline).color(palette.text_support()));
         });
+    });
 }
 
 /// One trade-list row's height. Tight on purpose: this is a table to scan,
@@ -152,6 +154,7 @@ pub(super) fn draw_trade_list(
     // rides the same column grid and the same horizontal scroll.
     let _viewport = egui::ScrollArea::both()
         .id_salt("paper_report_trade_list")
+        .scroll_source(egui::scroll_area::ScrollSource::ALL)
         .max_height(REPORT_LIST_MAX_H_PX)
         // Vertically it shrinks to its content: a five-trade window must
         // not reserve the whole strip and push the grids off the screen.

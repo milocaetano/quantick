@@ -27,6 +27,23 @@ pub(crate) fn ground(ctx: &egui::Context) -> egui::Frame {
         ))
 }
 
+/// A panel frame with egui 0.29's edge: 0.38 books the separator line a pixel
+/// outside the frame, where 0.29 painted it over the panel's last pixel. `edge`
+/// sets the resize side's outer margin to -1, giving that pixel back.
+pub(crate) fn line_inside(
+    mut frame: egui::Frame,
+    edge: impl FnOnce(&mut egui::Margin),
+) -> egui::Frame {
+    edge(&mut frame.outer_margin);
+    frame
+}
+
+/// A stroked frame laid out as egui 0.29's: 0.31 (#5575) counts the stroke
+/// inside the frame, so the inner margin gives its width back.
+pub(crate) fn stroke_inside(frame: egui::Frame) -> egui::Frame {
+    frame.inner_margin(frame.inner_margin - frame.stroke.width.round() as i8)
+}
+
 /// What `add` draws on a plate of `surface` reaching `bleed` past the ui's
 /// edges, every word on it in the plate's ink.
 fn plate<R>(
@@ -127,19 +144,21 @@ pub(crate) fn block_footer<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)
 /// A white block inside its edge, holding what `add` draws.
 pub(crate) fn block<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let palette = theme::get(ui.ctx());
-    egui::Frame::NONE
-        .fill(*palette.get(chrome::BLOCK.fill))
-        .stroke(egui::Stroke::new(
-            BLOCK_EDGE_PX,
-            *palette.get(chrome::BLOCK_EDGE),
-        ))
-        .corner_radius(BLOCK_RADIUS_PX)
-        .inner_margin(BLOCK_EDGE_PX)
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            add(ui)
-        })
-        .inner
+    crate::panel_chrome::stroke_inside(
+        egui::Frame::NONE
+            .fill(*palette.get(chrome::BLOCK.fill))
+            .stroke(egui::Stroke::new(
+                BLOCK_EDGE_PX,
+                *palette.get(chrome::BLOCK_EDGE),
+            ))
+            .corner_radius(BLOCK_RADIUS_PX)
+            .inner_margin(BLOCK_EDGE_PX),
+    )
+    .show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        add(ui)
+    })
+    .inner
 }
 
 /// A section's header band across the top of its [`block`]: the fold

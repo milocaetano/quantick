@@ -51,12 +51,9 @@ impl ToolRailTestExt for ToolRail {
                 }
             },
             |view, session| {
-                crate::surfaces::View::paint_updated(
-                    view,
-                    session,
-                    &mut crate::surfaces::ViewContext { ctx, ui: None },
-                    None,
-                )
+                crate::panel_test_support::in_root(ctx, |target| {
+                    crate::surfaces::View::paint_updated(view, session, target, None)
+                })
             },
         );
     }

@@ -136,9 +136,10 @@ fn a_double_click_on_a_candle_opens_the_chart_settings_and_keeps_the_view() {
     assert!(!pane.model.viewport.follows_live());
 }
 
-/// The toolkit pairs any two clicks inside its delay: a click off the
-/// canvas (the price gutter) and one on a candle right after it are no
-/// double click on the chart — no settings, the view where it was.
+/// A click off the canvas (the price gutter) and one on a candle right after
+/// it are no double click on the chart — no settings, the view where it was.
+/// egui 0.29 paired any two clicks inside its delay; 0.34 (#7817) no longer
+/// pairs clicks farther apart than `max_click_dist`.
 #[test]
 fn a_click_off_the_canvas_then_one_on_a_candle_is_no_double_click() {
     let ctx = egui::Context::default();
@@ -158,10 +159,10 @@ fn a_click_off_the_canvas_then_one_on_a_candle_is_no_double_click() {
             .contains(&PaneAsk::ChartSettings);
     }
     assert!(
-        ctx.input(|i| i
+        !ctx.input(|i| i
             .pointer
             .button_double_clicked(egui::PointerButton::Primary)),
-        "the toolkit paired the two clicks"
+        "the toolkit no longer pairs the two clicks"
     );
     assert!(!asked, "no chart settings");
     assert_eq!(view(&pane), before, "and the view stays");

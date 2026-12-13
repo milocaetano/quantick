@@ -135,12 +135,13 @@ pub fn draw(ui: &mut egui::Ui, model: &mut ToolbarModel) -> Vec<ToolbarAction> {
     let mut actions = Vec::new();
     egui::Panel::top(egui::Id::unique((ctx.viewport_id(), "toolbar")))
         .exact_size(TOOLBAR_HEIGHT)
-        .frame(
+        .frame(crate::panel_chrome::line_inside(
             // One sheet with the active market tab above it.
             egui::Frame::NONE
                 .fill(*palette.get(quantick_appearance::Token::ToolbarSheet))
                 .inner_margin(ROW_MARGIN),
-        )
+            |m| m.bottom = -1,
+        ))
         .show(ui, |ui| {
             let rec_width = if model.deal_recording.is_some() {
                 crate::deal_recording_ui::REC_BUTTON_MIN_WIDTH_PX + MARKET_REC_GAP_PX

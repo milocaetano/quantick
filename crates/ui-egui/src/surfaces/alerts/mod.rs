@@ -155,6 +155,10 @@ pub(crate) fn draw_manager_panel(
                 .resizable(true)
                 .default_size(width)
                 .size_range(180.0..=width)
+                .frame(crate::panel_chrome::line_inside(
+                    egui::Frame::side_top_panel(ui.style()),
+                    |m| m.left = -1,
+                ))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.heading("Alerts");

@@ -68,7 +68,9 @@ mod lifecycle {
                         Slot::EarlyEdgePanels,
                         |effect| response.merge(effect),
                         |view, session| {
-                            view.paint_updated(session, &mut ViewContext { ctx, ui: None }, None);
+                            crate::panel_test_support::in_root(ctx, |target| {
+                                view.paint_updated(session, target, None);
+                            });
                         },
                     )
                     .expect("registered early pass");
@@ -363,8 +365,9 @@ mod lifecycle {
         );
         let mut response = SurfaceResponse::default();
         let output = ctx.test_pass(Default::default(), |ctx| {
-            response = registry
-                .draw_slot_unscoped(Slot::EarlyEdgePanels, &mut ViewContext { ctx, ui: None });
+            response = crate::panel_test_support::in_root(ctx, |target| {
+                registry.draw_slot_unscoped(Slot::EarlyEdgePanels, target)
+            });
         });
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text.contains("WINJ26") && text.galley.job.text.contains("2026-03-13"))), "completed scan is visible to the same frame's list");
         assert!(

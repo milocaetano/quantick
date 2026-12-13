@@ -114,11 +114,11 @@ impl super::View<Model> for View {
             )
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                egui::Frame::NONE
+                crate::panel_chrome::stroke_inside(egui::Frame::NONE
                     .fill(palette.tag_bg())
                     .stroke(egui::Stroke::new(1.0_f32, palette.border()))
                     .corner_radius(6.0_f32)
-                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .inner_margin(egui::Margin::symmetric(12, 8)))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(message);

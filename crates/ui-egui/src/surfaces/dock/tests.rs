@@ -104,13 +104,10 @@ mod cases {
         env: PaperPanelEnv<'_>,
     ) -> PaperPanelEffects {
         let mut env = BorrowedSurfaceEnv::Paper(env);
-        registry
-            .draw_slot_unscoped_with_env(
-                Slot::LateEdgePanels,
-                &mut ViewContext { ctx, ui: None },
-                Some(&mut env),
-            )
-            .paper_panel()
+        crate::panel_test_support::in_root(ctx, |target| {
+            registry.draw_slot_unscoped_with_env(Slot::LateEdgePanels, target, Some(&mut env))
+        })
+        .paper_panel()
             .unwrap_or_default()
     }
 
@@ -124,11 +121,9 @@ mod cases {
         let mut response = SurfaceResponse::default();
         let output = ctx.test_pass(panel_input(viewport, events), |ctx| {
             let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(paper));
-            response = registry.draw_slot_unscoped_with_env(
-                Slot::LateEdgePanels,
-                &mut ViewContext { ctx, ui: None },
-                Some(&mut env),
-            );
+            response = crate::panel_test_support::in_root(ctx, |target| {
+                registry.draw_slot_unscoped_with_env(Slot::LateEdgePanels, target, Some(&mut env))
+            });
             egui::CentralPanel::default().show_in_root(ctx, |_| {});
         });
         (response, output)
@@ -310,13 +305,11 @@ mod cases {
                 input.screen_rect = Some(screen);
                 let output = ctx.test_pass(input, |ctx| {
                     let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(&mut paper));
-                    effects = registry
-                        .draw_slot_unscoped_with_env(
-                            Slot::LateEdgePanels,
-                            &mut ViewContext { ctx, ui: None },
-                            Some(&mut env),
-                        )
-                        .paper_panel()
+                    effects = crate::panel_test_support::in_root(ctx, |target| {
+                        let env = Some(&mut env);
+                        registry.draw_slot_unscoped_with_env(Slot::LateEdgePanels, target, env)
+                    })
+                    .paper_panel()
                         .unwrap_or_default();
                 });
                 (output, effects.open_alerts)

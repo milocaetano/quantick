@@ -82,6 +82,7 @@ fn run_scope(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant, scope: Stag
             break;
         }
         let spawn = &mut quantick_feed::spawn_live;
+        crate::popup::note_panel_room(ui);
         app.run_frame_stage(stage, ui, now, &mut scratch, spawn, &mut tail);
     }
 }
@@ -181,7 +182,6 @@ impl QuantickApp {
         tail: &mut Option<T>,
     ) {
         let ctx = &ui.ctx().clone();
-        crate::popup::note_panel_room(ui);
         let presented = self.presentation.resolve(&self.runtime, ctx).is_ok();
         if !stage.runs(presented, self.chrome.title_bar.surface.is_home()) {
             return;
@@ -308,12 +308,11 @@ impl QuantickApp {
     /// chip that says the same thing. Two surfaces the trader reads as one is
     /// this repo's own bug class.
     fn draw_surface_stage(&mut self, ui: &mut egui::Ui, now: Instant) {
-        let ctx = &ui.ctx().clone();
         let palette = &self.surfaces.market_palette.model_state;
         let markets = (self.surfaces.hooks_pending() || palette.is_open())
             .then(|| std::sync::Arc::new(workspace_calls!(self).listed_markets()));
         let late = surfaces::draw_surfaces(
-            ctx,
+            ui.ctx(),
             now,
             &mut self.surfaces,
             surfaces::SurfaceOwners {
@@ -362,8 +361,7 @@ impl QuantickApp {
     }
 
     fn draw_dock_stage(&mut self, ui: &mut egui::Ui) {
-        let ctx = &ui.ctx().clone();
-        let rail = strategy_desk::settle(self as &mut ControlWindow, ctx);
+        let rail = strategy_desk::settle(self as &mut ControlWindow, ui.ctx());
         let response = panels::draw_dock(ui, &mut self.surfaces, &mut self.runtime, rail.as_ref());
         self.settle_dock(ui, response)
     }
@@ -526,6 +524,7 @@ impl QuantickApp {
         let mut scratch = FrameScratch::default();
         let mut tail = Some(tail);
         for stage in stages {
+            crate::popup::note_panel_room(ui);
             self.run_frame_stage(stage, ui, now, &mut scratch, spawn, &mut tail);
         }
     }

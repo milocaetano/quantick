@@ -370,6 +370,7 @@ impl RowList<'_, '_> {
         let nests = nesting(self.rows);
         let output = egui::ScrollArea::vertical()
             .id_salt("paper_trades_ledger")
+            .scroll_source(egui::scroll_area::ScrollSource::ALL)
             .auto_shrink([false, false])
             .max_height(list_height)
             .show_viewport(ui, |ui, viewport| {

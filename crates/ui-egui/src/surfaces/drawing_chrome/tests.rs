@@ -91,7 +91,7 @@ fn catalog_passes_commit_original_inline_target_once_before_queued_menu() {
 #[cfg(test)]
 #[test]
 pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
-    use crate::surfaces::{BorrowedSurfaceEnv, Surfaces, ViewContext};
+    use crate::surfaces::{BorrowedSurfaceEnv, Surfaces};
     let mut surfaces = Surfaces::default();
     surfaces
         .borrowed_second
@@ -112,11 +112,9 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
         let mut response = crate::surfaces::SurfaceResponse::default();
         let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             let mut borrowed = BorrowedSurfaceEnv::Drawings(env);
-            response = surfaces.draw_slot_unscoped_with_env(
-                Slot::PinnedInspector,
-                &mut ViewContext { ctx, ui: None },
-                Some(&mut borrowed),
-            );
+            response = crate::panel_test_support::in_root(ctx, |target| {
+                surfaces.draw_slot_unscoped_with_env(Slot::PinnedInspector, target, Some(&mut borrowed))
+            });
         });
         response
     };
@@ -159,12 +157,8 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
             .last_selection,
         Some(3)
     );
-    let panel = egui::containers::panel::PanelState::load(
-        &ctx,
-        egui::Id::unique((ctx.viewport_id(), "drawing_inspector_panel")),
-    )
-    .expect("the registered inspector reserves its native panel geometry");
-    assert!(panel.outer_rect.width() >= INSPECTOR_MIN_WIDTH_PX);
+    let panel = crate::panel_test_support::root_panel_rect(&ctx, egui::Id::unique((ctx.viewport_id(), "drawing_inspector_panel"))).expect("the registered inspector reserves its native panel geometry");
+    assert!(panel.width() >= INSPECTOR_MIN_WIDTH_PX);
     // The unchanged floating pass reads the very state the borrowed pass updated.
     floating(&mut surfaces, &env);
     assert!(surfaces.drawing_chrome.inspector_pinned());

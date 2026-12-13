@@ -108,6 +108,10 @@ pub(crate) fn draw_pinned(
         .resizable(true)
         .default_size(INSPECTOR_DEFAULT_WIDTH_PX)
         .size_range(INSPECTOR_MIN_WIDTH_PX..=INSPECTOR_MAX_WIDTH_PX)
+        .frame(crate::panel_chrome::line_inside(
+            egui::Frame::side_top_panel(ui.style()),
+            |m| m.left = -1,
+        ))
         .show(ui, |ui| {
             actions = title_bar(chrome, ui, &edited, env, false);
             egui::ScrollArea::vertical().show(ui, |ui| {

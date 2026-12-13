@@ -687,11 +687,12 @@ impl View {
 
         egui::Panel::bottom(egui::Id::unique((ctx.viewport_id(), "replay_transport")))
             .exact_size(TRANSPORT_HEIGHT)
-            .frame(
+            .frame(crate::panel_chrome::line_inside(
                 egui::Frame::NONE
                     .fill(palette.chrome())
                     .inner_margin(egui::Margin::symmetric(10, 3)),
-            )
+                |m| m.top = -1,
+            ))
             .show(ui, |ui| {
                 ui.visuals_mut().override_text_color = Some(palette.text_primary());
                 ui.horizontal_centered(|ui| {

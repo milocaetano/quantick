@@ -71,7 +71,10 @@ pub(crate) fn draw(
     let shown = egui::Panel::right(egui::Id::unique(("orderflow_panel", id)))
         .default_size(view.settings_panel.width())
         .size_range(PANEL_MIN_WIDTH_PX..=PANEL_MAX_WIDTH_PX)
-        .frame(panel_chrome::ground(ui.ctx()))
+        .frame(panel_chrome::line_inside(
+            panel_chrome::ground(ui.ctx()),
+            |m| m.left = -1,
+        ))
         .show(&mut seat, |ui| {
             close = title_line(ui, symbol, painted);
             ui.add_space(BLOCK_GAP_PX);

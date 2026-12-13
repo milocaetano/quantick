@@ -58,7 +58,8 @@ fn dark_widget_colors_match_historical_toolkit_defaults_and_custom_colors_apply(
     apply(&ctx);
     let historical = egui::Visuals::dark();
     let current = ctx.global_style().visuals.clone();
-    assert_eq!(current.code.bg_color, historical.code.bg_color);
+    // 0.29's code background: 0.38's `CodeVisuals::dark()` moved to gray 48.
+    assert_eq!(current.code.bg_color, egui::Color32::from_gray(64));
     assert_eq!(current.warn_fg_color, historical.warn_fg_color);
     assert_eq!(current.error_fg_color, historical.error_fg_color);
     assert_eq!(current.text_cursor.stroke, historical.text_cursor.stroke);

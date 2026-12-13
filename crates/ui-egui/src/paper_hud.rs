@@ -50,95 +50,95 @@ pub fn draw(
             // A sunken card with a hairline border; the position's side is
             // said once, loudly, by the rail on the left edge and the solid
             // side tag — the chip language of the price gutter.
-            let card = egui::Frame::NONE
-                .fill(palette.inset())
-                .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                .corner_radius(egui::CornerRadius::same(4))
-                .inner_margin(egui::Margin {
-                    left: 12,
-                    right: 10,
-                    top: 7,
-                    bottom: 7,
-                })
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 5.0;
-                    ui.horizontal(|ui| {
-                        egui::Frame::NONE
-                            .fill(side_color)
-                            .corner_radius(egui::CornerRadius::same(2))
-                            .inner_margin(egui::Margin::symmetric(5, 1))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    egui::RichText::new(
-                                        paper.account.position_chip().unwrap_or_default(),
-                                    )
-                                    .color(crate::paper_chrome::trade_action_ink(
-                                        &palette, side_color,
-                                    ))
-                                    .strong()
-                                    .small(),
-                                );
-                            });
-                        ui.label(
-                            egui::RichText::new(format!("@ {}", fmt_decimal(summary.avg_price)))
-                                .monospace()
-                                .color(palette.text_primary()),
-                        );
-                        if let Some(open) = summary.open_points {
-                            ui.label(financial_text(
-                                &palette,
-                                &paper.account().pnl_compact(open, summary.quantity),
-                                palette.mono_font(12.0),
-                                points_color(&palette, open),
-                            ))
-                            .on_hover_text(
-                                "open profit at the last print, in the figure the ticket \
-                                 leads with",
+            let card = crate::panel_chrome::stroke_inside(
+                egui::Frame::NONE
+                    .fill(palette.inset())
+                    .stroke(egui::Stroke::new(1.0_f32, palette.border()))
+                    .corner_radius(egui::CornerRadius::same(4))
+                    .inner_margin(egui::Margin {
+                        left: 12,
+                        right: 10,
+                        top: 7,
+                        bottom: 7,
+                    }),
+            )
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 5.0;
+                ui.horizontal(|ui| {
+                    egui::Frame::NONE
+                        .fill(side_color)
+                        .corner_radius(egui::CornerRadius::same(2))
+                        .inner_margin(egui::Margin::symmetric(5, 1))
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new(
+                                    paper.account.position_chip().unwrap_or_default(),
+                                )
+                                .color(crate::paper_chrome::trade_action_ink(&palette, side_color))
+                                .strong()
+                                .small(),
                             );
-                        }
-                    });
-                    if let Some(caret) = caret_text(&summary, drift) {
-                        let glyph = if drift == EntryDrift::Above {
-                            icons::CARET_UP
-                        } else {
-                            icons::CARET_DOWN
-                        };
-                        ui.label(
-                            egui::RichText::new(format!("{glyph} {caret}"))
-                                .small()
-                                .color(palette.text_support()),
+                        });
+                    ui.label(
+                        egui::RichText::new(format!("@ {}", fmt_decimal(summary.avg_price)))
+                            .monospace()
+                            .color(palette.text_primary()),
+                    );
+                    if let Some(open) = summary.open_points {
+                        ui.label(financial_text(
+                            &palette,
+                            &paper.account().pnl_compact(open, summary.quantity),
+                            palette.mono_font(12.0),
+                            points_color(&palette, open),
+                        ))
+                        .on_hover_text(
+                            "open profit at the last print, in the figure the ticket \
+                                 leads with",
                         );
                     }
-                    let allowed = paper.position_actions();
-                    let reverse = format!("{} Reverse", icons::ARROWS_LEFT_RIGHT);
-                    ui.horizontal(|ui| {
-                        let quiet = |label: &str| {
-                            egui::Button::new(
-                                egui::RichText::new(label)
-                                    .color(palette.text_primary())
-                                    .small(),
-                            )
-                            .fill(palette.control())
-                            .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                            .corner_radius(egui::CornerRadius::same(3))
-                        };
-                        if ui
-                            .add_enabled(allowed.exits, quiet("× Close"))
-                            .on_hover_text(close_hover(&summary))
-                            .clicked()
-                        {
-                            paper.send(TradeCommand::Close);
-                        }
-                        if ui
-                            .add_enabled(allowed.reverse_ready(), quiet(&reverse))
-                            .on_hover_text(reverse_hover(&summary))
-                            .on_disabled_hover_text(allowed.reverse_hover())
-                            .clicked()
-                        {
-                            paper.send(TradeCommand::Reverse);
-                        }
-                    });
                 });
+                if let Some(caret) = caret_text(&summary, drift) {
+                    let glyph = if drift == EntryDrift::Above {
+                        icons::CARET_UP
+                    } else {
+                        icons::CARET_DOWN
+                    };
+                    ui.label(
+                        egui::RichText::new(format!("{glyph} {caret}"))
+                            .small()
+                            .color(palette.text_support()),
+                    );
+                }
+                let allowed = paper.position_actions();
+                let reverse = format!("{} Reverse", icons::ARROWS_LEFT_RIGHT);
+                ui.horizontal(|ui| {
+                    let quiet = |label: &str| {
+                        egui::Button::new(
+                            egui::RichText::new(label)
+                                .color(palette.text_primary())
+                                .small(),
+                        )
+                        .fill(palette.control())
+                        .stroke(egui::Stroke::new(1.0_f32, palette.border()))
+                        .corner_radius(egui::CornerRadius::same(3))
+                    };
+                    if ui
+                        .add_enabled(allowed.exits, quiet("× Close"))
+                        .on_hover_text(close_hover(&summary))
+                        .clicked()
+                    {
+                        paper.send(TradeCommand::Close);
+                    }
+                    if ui
+                        .add_enabled(allowed.reverse_ready(), quiet(&reverse))
+                        .on_hover_text(reverse_hover(&summary))
+                        .on_disabled_hover_text(allowed.reverse_hover())
+                        .clicked()
+                    {
+                        paper.send(TradeCommand::Reverse);
+                    }
+                });
+            });
             // The side rail: 3 px of the position's colour down the card's
             // left edge, inside the border, rounded with the card.
             let prims = quantick_appearance::paper::hud_side_rail(

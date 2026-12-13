@@ -294,7 +294,7 @@ fn draw_style(ui: &mut egui::Ui, plots: &[PlotSpec], style: &mut StyleOverride) 
 fn draw_plot_preview(ui: &mut egui::Ui, resolved: ResolvedPlot, visible: bool) {
     let palette = theme::get(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(PLOT_PREVIEW_SIZE, egui::Sense::hover());
-    let color = egui::Color32::from_rgba_unmultiplied(
+    let color = crate::theme::unmultiplied(
         resolved.color.r,
         resolved.color.g,
         resolved.color.b,

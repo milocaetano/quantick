@@ -164,9 +164,9 @@ fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbl
         "ordinary FLOW regions have no opaque foreground rims"
     );
     let colours = [
-        egui::Color32::from_rgba_unmultiplied(231, 41, 177, 153),
-        egui::Color32::from_rgba_unmultiplied(19, 73, 223, 76),
-        egui::Color32::from_rgba_unmultiplied(231, 147, 31, 38),
+        crate::theme::unmultiplied(231, 41, 177, 153),
+        crate::theme::unmultiplied(19, 73, 223, 76),
+        crate::theme::unmultiplied(231, 147, 31, 38),
     ];
     let mut overlaps_bubble = false;
     for colour in colours {
@@ -243,7 +243,7 @@ fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbl
         .resolved(true, false)
         .fill
         .unwrap();
-    let normal = egui::Color32::from_rgba_unmultiplied(normal[0], normal[1], normal[2], normal[3]);
+    let normal = crate::theme::unmultiplied(normal[0], normal[1], normal[2], normal[3]);
     let history = pane
         .frame
         .chart_rect
@@ -396,13 +396,10 @@ fn assert_footprint_layering(
         dressed.fill_opacity > 0.0 && dressed.fill_opacity < app.runtime.style.candles.fill_opacity
     );
     let [r, g, b, a] = dressed.resolved(true, false).fill.unwrap();
-    let bodies: Vec<_> = painted_bodies(
-        &footprint,
-        egui::Color32::from_rgba_unmultiplied(r, g, b, a),
-    )
-    .into_iter()
-    .filter(|(_, rect)| history.contains(rect.center()))
-    .collect();
+    let bodies: Vec<_> = painted_bodies(&footprint, crate::theme::unmultiplied(r, g, b, a))
+        .into_iter()
+        .filter(|(_, rect)| history.contains(rect.center()))
+        .collect();
     assert_eq!(
         bodies.len(),
         plain,
@@ -411,7 +408,7 @@ fn assert_footprint_layering(
     assert!(bodies.iter().all(|(index, _)| *index < first_region));
     let outline_colors = [true, false].map(|up| {
         let [r, g, b, a] = dressed.resolved(up, false).outline;
-        egui::Color32::from_rgba_unmultiplied(r, g, b, a)
+        crate::theme::unmultiplied(r, g, b, a)
     });
     let outlines: Vec<_> = footprint.shapes.iter().enumerate().filter_map(|(index, shape)| {
         matches!(&shape.shape, egui::Shape::Rect(rect) if
@@ -579,7 +576,7 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
             .with_max_x(pane.frame.candles_right.unwrap());
         assert_candle_parts_beneath_regions(&output, history, dark.candles, first_region);
         let rgba = dark.candles.resolved(true, false).fill.unwrap();
-        let color = egui::Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
+        let color = crate::theme::unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
         assert!(
             painted_bodies(&output, color)
                 .iter()
@@ -608,7 +605,7 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
             .resolved(true, false)
             .fill
             .unwrap();
-        let color = egui::Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
+        let color = crate::theme::unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
         assert!(
             painted_bodies(&output, color)
                 .iter()
@@ -632,7 +629,7 @@ fn assert_candle_parts_beneath_regions(
         .into_iter()
         .flat_map(|up| [true, false].map(|forming| style.resolved(up, forming)))
         .collect();
-    let color = |[r, g, b, a]: [u8; 4]| egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+    let color = |[r, g, b, a]: [u8; 4]| crate::theme::unmultiplied(r, g, b, a);
     let mut counts = [0; 3];
     for (index, shape) in output.shapes.iter().enumerate() {
         let part = match &shape.shape {

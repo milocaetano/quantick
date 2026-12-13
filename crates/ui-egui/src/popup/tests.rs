@@ -1,5 +1,4 @@
 use super::*;
-use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 
 fn frame(ctx: &egui::Context, size: egui::Vec2, run: impl FnMut(&egui::Context)) {
@@ -16,9 +15,12 @@ const ID: &str = "settings-under-test";
 /// and an optional position a drag left behind.
 fn show(ctx: &egui::Context, height: f32, toolbar: bool, dragged: Option<egui::Pos2>) {
     if toolbar {
-        egui::Panel::top("toolbar")
-            .exact_size(100.0)
-            .show_in_root(ctx, |_| {});
+        ctx.root_ui(|ui| {
+            egui::Panel::top("toolbar")
+                .exact_size(100.0)
+                .show(ui, |_| {});
+            note_panel_room(ui);
+        });
     }
     let mut window = centred(egui::Window::new("Settings"), egui::Id::unique(ID), ctx);
     if let Some(at) = dragged {
