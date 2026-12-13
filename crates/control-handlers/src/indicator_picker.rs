@@ -9,6 +9,7 @@ use crate::wire::indicator_picker::{
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::Value;
 
 /// Dock the picker call.
@@ -37,6 +38,17 @@ fn set<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
         &result,
     )
 }
+
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "indicator.picker.open",
+    title: "Open and search the indicator library",
+    reach: "the ƒx glyph on each pane header, searchable centered modal",
+    keys: &[(
+        Source::Authored,
+        "the glyph is a pane header widget, not an entry in the toolbar's action enum",
+    )],
+    mapping: Mapping::Capabilities(&["indicator.picker.set"]),
+}];
 
 #[cfg(test)]
 #[path = "indicator_picker_tests.rs"]

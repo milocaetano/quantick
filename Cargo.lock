@@ -3060,6 +3060,7 @@ dependencies = [
  "quantick-control-wire",
  "quantick-drawings",
  "quantick-engine",
+ "quantick-indicators",
  "quantick-operability",
  "quantick-orderbook",
  "quantick-orderflow",

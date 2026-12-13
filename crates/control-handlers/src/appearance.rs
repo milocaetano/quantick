@@ -14,6 +14,7 @@ use quantick_control::{
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
 use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegistry};
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_stores::appearance::{AppearanceError, AppearanceStore};
 use serde_json::{Value, json};
 
@@ -144,3 +145,11 @@ fn refusal(error: AppearanceError) -> ControlError {
     error.context.details = Some(json!({"code": code, "field": field}));
     error
 }
+
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "appearance.configuration",
+    title: "Apply a complete appearance configuration",
+    reach: "⋮ › Settings › Display › Theme › Dark/Light; versioned TOML or builtin choice through the local control plane",
+    keys: &[(Source::MenuEntry, "Theme")],
+    mapping: Mapping::Capabilities(&["appearance.apply"]),
+}];

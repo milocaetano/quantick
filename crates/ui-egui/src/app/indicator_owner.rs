@@ -11,7 +11,7 @@ use quantick_control_handlers::indicator_host::{
     AttachedScript, IndicatorGuidePort, IndicatorPickerPort, IndicatorRefusal, NativePort,
     ScriptEditorPort, ScriptsPort,
 };
-use quantick_control_handlers::wire::native_indicator as wire;
+use quantick_control_handlers::native_indicator_wire as wire;
 use quantick_control_handlers::wire::script_editor::{EditorResult, NumericValue};
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;
