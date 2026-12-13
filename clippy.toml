@@ -1,5 +1,5 @@
 # Tests may unwrap, expect and panic: a panic is how a test fails. Production
-# code may not (`crates/guards/panic-hygiene-baseline.txt` states the rule).
+# code may not (`crates/guards/src/panic_hygiene.rs` states the rule).
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true

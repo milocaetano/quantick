@@ -13,7 +13,7 @@
 //! show on every target. All `unsafe` stays in
 //! here, beside its SAFETY note, so the caller holds none.
 
-// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+// Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod client_area;

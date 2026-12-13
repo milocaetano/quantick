@@ -1,17 +1,4 @@
-# A raise is never an edit here: it is a new file in crates/guards/window-reach-baseline.d/ named
-# for the branch, holding signed deltas (`window-reach +N`, `!budget +N`) and a
-# comment saying why. The guard adds them to these numbers, and `--tighten`
-# writes its cuts there too.
-#
-# The window-reach ratchet's one ceiling (`crates/guards/src/window_reach.rs`):
-# in crates/ui-egui/src production code, the impl blocks for QuantickApp,
-# ControlWindow or dyn ControlPort, the functions taking either by reference,
-# and the structs or enums holding either by reference. Harness-feature code
-# counts; only items under a bare #[cfg(test)] and test files do not. The
-# slack is zero, so a reach that fell fails too until
-# `cargo run -p quantick-guards -- --tighten` writes the new ceiling.
-#
-# Recorded when the guard landed, on main bf31dfb6 with the alert port asking
-# for its owner (AlertDefinitionsPort::alert_runtime).
-!budget 68
-window-reach 68
+# One ceiling: the production items that reach the window type in crates/ui-egui/src.
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/window_reach.rs.
+!budget 67
+window-reach 67
