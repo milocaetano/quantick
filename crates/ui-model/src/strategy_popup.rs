@@ -3,7 +3,7 @@ use crate::error::ModelError;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
 use quantick_strategy::{
-    presets::{StoredPreset, StrategyBank},
+    presets::{PresetField, StoredPreset, StrategyBank},
     sound::{AlertSound, Cue},
 };
 
@@ -62,56 +62,20 @@ impl State {
     }
 }
 
-/// Text fields retain the domain preset's representation, including invalid drafts.
-#[derive(Debug, Clone, Copy)]
-pub enum TextField {
-    Quantity,
-    MinFactor,
-    MaxFactor,
-    MinRange,
-    TpMult,
-    SlMult,
-}
-impl TextField {
-    pub fn read(self, form: &StoredPreset) -> &str {
-        match self {
-            Self::Quantity => &form.quantity,
-            Self::MinFactor => &form.min_factor,
-            Self::MaxFactor => &form.max_factor,
-            Self::MinRange => &form.min_range,
-            Self::TpMult => &form.tp_mult,
-            Self::SlMult => &form.sl_mult,
-        }
-    }
-    fn set(self, form: &mut StoredPreset, value: String) {
-        match self {
-            Self::Quantity => form.quantity = value,
-            Self::MinFactor => form.min_factor = value,
-            Self::MaxFactor => form.max_factor = value,
-            Self::MinRange => form.min_range = value,
-            Self::TpMult => form.tp_mult = value,
-            Self::SlMult => form.sl_mult = value,
-        }
-    }
-}
-
 /// Each editor changes only its named field, never replaces an authoritative form.
 #[derive(Debug)]
 pub enum Field {
-    Side(bool),
-    Text(TextField, String),
-    Window(u32),
-    Rearm(bool),
-    OnBreak(bool),
+    /// A row of [`quantick_strategy::presets::PRESET_FIELDS`] by key, as typed: a draft that does not
+    /// read is kept for Arm to refuse.
+    Text(&'static str, String),
+    /// A two-way row of the preset table by key: `true` picks its second token.
+    Switch(&'static str, bool),
+    /// The alarm; off also clears alarm-only.
     Alarm(bool),
+    /// Part-way timing, only on a bar rule with a share to wait for.
     AlarmWhen(bool),
-    AlarmShare(u32),
-    AlarmRepeat(bool),
-    AlarmCooldown(u32),
-    AlarmSound(AlertSound),
+    /// Cut the sound, at the proposed length.
     AlarmCut(bool),
-    AlarmSeconds(u32),
-    AlarmOnly(bool),
 }
 #[derive(Debug)]
 pub enum Intent {
@@ -267,34 +231,24 @@ impl crate::Model for Model {
     }
 }
 fn edit(form: &mut StoredPreset, field: Field, shares_available: bool) {
+    let switch = |form: &mut StoredPreset, key, on| {
+        PresetField::by_key(key).inspect(|row| row.switch(form, on));
+    };
     match field {
-        Field::Side(v) => form.side = if v { "buy" } else { "sell" }.into(),
-        Field::Text(field, value) => field.set(form, value),
-        Field::Window(v) => form.window = v,
-        Field::Rearm(v) => form.rearm = if v { "auto" } else { "one_shot" }.into(),
-        Field::OnBreak(v) => form.on_break = if v { "retest_limit" } else { "ignore" }.into(),
-        Field::Alarm(v) => {
-            form.alarm = v;
-            if !v {
-                form.alarm_only = false;
-            }
+        Field::Text(key, value) => {
+            PresetField::by_key(key).inspect(|row| row.write(form, &value));
         }
-        Field::AlarmWhen(v) => {
-            if !v || shares_available {
-                form.alarm_when = if v { "share" } else { "on_close" }.into();
-            }
+        Field::Switch(key, on) => switch(form, key, on),
+        Field::Alarm(on) => {
+            form.alarm = on;
+            form.alarm_only &= on;
         }
-        Field::AlarmShare(v) => form.alarm_share_percent = v,
-        Field::AlarmRepeat(v) => {
-            form.alarm_repeat = if v { "cooldown" } else { "once_per_bar" }.into()
+        Field::AlarmWhen(share) if share && !shares_available => {}
+        Field::AlarmWhen(share) => switch(form, "alarm_when", share),
+        Field::AlarmCut(cut) => {
+            form.alarm_play_secs =
+                cut.then_some(quantick_strategy::presets::DEFAULT_ALARM_PLAY_SECS);
         }
-        Field::AlarmCooldown(v) => form.alarm_cooldown_secs = v,
-        Field::AlarmSound(v) => form.alarm_sound = v.token().into(),
-        Field::AlarmCut(v) => {
-            form.alarm_play_secs = v.then_some(quantick_strategy::presets::DEFAULT_ALARM_PLAY_SECS)
-        }
-        Field::AlarmSeconds(v) => form.alarm_play_secs = Some(v),
-        Field::AlarmOnly(v) => form.alarm_only = v,
     }
 }
 #[cfg(test)]
