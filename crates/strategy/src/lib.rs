@@ -73,9 +73,8 @@ pub mod presets;
 mod region;
 pub mod runner;
 #[cfg(test)]
-mod scratch {
-    quantick_test_support::scratch!();
-}
+#[path = "lib_tests.rs"]
+mod scratch;
 pub mod script;
 mod signal_action;
 pub mod sound;
