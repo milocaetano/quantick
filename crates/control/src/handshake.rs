@@ -68,16 +68,9 @@ impl ProtocolVersionRange {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("protocol version range must be positive and ordered")]
 pub struct VersionRangeError;
-
-impl fmt::Display for VersionRangeError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("protocol version range must be positive and ordered")
-    }
-}
-
-impl std::error::Error for VersionRangeError {}
 
 #[derive(Clone, JsonSchema)]
 pub struct BearerToken(
@@ -172,16 +165,9 @@ impl<'de> Deserialize<'de> for BearerToken {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("bearer token must be canonical unpadded base64url for 32 bytes")]
 pub struct BearerTokenError;
-
-impl fmt::Display for BearerTokenError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("bearer token must be canonical unpadded base64url for 32 bytes")
-    }
-}
-
-impl std::error::Error for BearerTokenError {}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ProtocolLimits {

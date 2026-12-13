@@ -846,44 +846,23 @@ fn insert_unique<K: Ord + fmt::Debug, V>(
     Ok(())
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum RegistryError {
+    #[error("duplicate {kind} ID {id}")]
     Duplicate { kind: &'static str, id: String },
+    #[error("unknown {kind} `{id}`")]
     Unknown { kind: &'static str, id: String },
+    #[error("permission and profile registries are not finalized")]
     AuthorityNotFinalized,
+    #[error("permission and profile registries are already finalized")]
     AuthorityAlreadyFinalized,
+    #[error("invalid profile: {0}")]
     InvalidProfile(String),
+    #[error("invalid descriptor: {0}")]
     InvalidDescriptor(String),
-    Schema(SchemaError),
+    #[error(transparent)]
+    Schema(#[from] SchemaError),
 }
-
-impl From<SchemaError> for RegistryError {
-    fn from(error: SchemaError) -> Self {
-        Self::Schema(error)
-    }
-}
-
-impl fmt::Display for RegistryError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Duplicate { kind, id } => write!(formatter, "duplicate {kind} ID {id}"),
-            Self::Unknown { kind, id } => write!(formatter, "unknown {kind} `{id}`"),
-            Self::AuthorityNotFinalized => {
-                formatter.write_str("permission and profile registries are not finalized")
-            }
-            Self::AuthorityAlreadyFinalized => {
-                formatter.write_str("permission and profile registries are already finalized")
-            }
-            Self::InvalidProfile(message) => write!(formatter, "invalid profile: {message}"),
-            Self::InvalidDescriptor(message) => {
-                write!(formatter, "invalid descriptor: {message}")
-            }
-            Self::Schema(error) => error.fmt(formatter),
-        }
-    }
-}
-
-impl std::error::Error for RegistryError {}
 
 #[cfg(test)]
 #[path = "registry_tests.rs"]

@@ -1,7 +1,5 @@
 //! Validated descriptor for one explicitly enabled local application gateway.
 
-use std::fmt;
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -116,7 +114,8 @@ fn validate_label(kind: &str, value: &str) -> Result<(), DescriptorValidationErr
     Ok(())
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("{0}")]
 pub struct DescriptorValidationError(String);
 
 impl DescriptorValidationError {
@@ -128,14 +127,6 @@ impl DescriptorValidationError {
         Self(message)
     }
 }
-
-impl fmt::Display for DescriptorValidationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for DescriptorValidationError {}
 
 #[cfg(test)]
 #[path = "descriptor_tests.rs"]
