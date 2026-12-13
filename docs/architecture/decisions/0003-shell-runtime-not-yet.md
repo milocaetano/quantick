@@ -72,7 +72,8 @@ production files that name the toolkit included.
 | stores | 51 | 29 | `Tab`/`ChartPane` fields and the workspace runtime |
 | feed | 34 | 26 | `Tab` holds the feed link; `OHLCV_BASE_INTERVAL_MS`, `FeedGap` and `ReplayRequest` are read by surfaces |
 
-The first 14 rows are the types that painting itself reads. With the
+The first 14 rows are the types the surfaces read: their widgets, scene
+builders and report rows. With the
 `shell-runtime` edge added, those alone give at least **15** production
 dependencies. Keeping `control-handlers` and the `Tab`/`ChartPane` fields
 (`session`, `stores`, `feed`) gives about **19**.
@@ -107,7 +108,7 @@ and files are split item by item, and neither of those is a pure move.
 
 The dependency count cannot be met by moving code, and the line count is met
 only at the ceiling, by steps that break the pure-move rule. The dependency floor is set by what
-the painters read, not by wiring. Most of the test mass is egui frame tests of
+the surfaces read, not by wiring. Most of the test mass is egui frame tests of
 `QuantickApp`, and those stay with it whatever moves.
 
 ### What a move would cost
@@ -144,11 +145,12 @@ others), and the `ui-egui` → `shell-runtime` edge adds one.
     only"), applied by moving decision tests to their headless owners. That is a
     separate lane, measured by test lines removed from `app/tests`, not by a new
     crate.
-  - **Dependency count.** Most of it is painters reading domain types. ADR
-    0001's painter extraction, which turns egui painters into `ScenePrim`
-    builders inside their owners, is the lever that removes rows from the table
-    above (`engine`, `trading`, `strategy`, `indicators`, `layers`, `orderflow`).
-- If the orchestrator still wants a dependency drop, the next measurement to
-  take is which painters' domain reads could become `ui-model` view structs
-  built by the owner. That needs a per-surface count, and it is not part of this
-  note.
+  - **Dependency count.** Painting is not what holds it. ADR 0001's painter
+    extraction has largely landed (#1658–#1665, #1717): the direct-paint
+    ratchet is down to a signed budget of 316 egui painter calls in 63 files. The domain crates are named by widgets and surfaces, not by
+    painters: a ticket reads `EntryKind` and `Position`, the report rows read
+    `ClosedTrade`, and the indicator panel edits `InputSpec`.
+- If the orchestrator still wants the dependency count to drop, the lever is
+  view structs that the owner builds for each widget. That brings back the
+  mirror-type cost that parked chart_settings in ADR 0002, so a dropped row
+  costs lines, one surface family at a time.
