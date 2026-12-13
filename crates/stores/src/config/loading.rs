@@ -1,0 +1,233 @@
+//! Loading: config sources, load and startup-selection errors, and parsing with added symbols.
+
+use std::path::{Path, PathBuf};
+
+use super::{AppConfig, CONFIG_FILENAME, EMBEDDED_DEFAULT};
+use crate::symbols_file::AddedSymbols;
+
+/// Where a loaded [`AppConfig`] came from, for logging.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigSource {
+    /// An explicit path from the `QUANTICK_CONFIG` environment variable.
+    EnvPath(PathBuf),
+    /// The conventional [`CONFIG_FILENAME`] in the working directory.
+    WorkingDir(PathBuf),
+    Embedded,
+}
+
+impl std::fmt::Display for ConfigSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ConfigSource::EnvPath(p) => write!(f, "{} (QUANTICK_CONFIG)", p.display()),
+            ConfigSource::WorkingDir(p) => write!(f, "{}", p.display()),
+            ConfigSource::Embedded => write!(f, "<built-in default>"),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum ConfigError {
+    /// The file at the given path could not be read.
+    Read { path: PathBuf, message: String },
+    /// The TOML could not be parsed.
+    Parse {
+        source: ConfigSource,
+        message: String,
+    },
+    /// The parsed config failed validation.
+    Invalid {
+        source: ConfigSource,
+        message: String,
+    },
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ConfigError::Read { path, message } => {
+                write!(f, "cannot read config '{}': {message}", path.display())
+            }
+            ConfigError::Parse { source, message } => {
+                write!(f, "invalid TOML in config {source}: {message}")
+            }
+            ConfigError::Invalid { source, message } => {
+                write!(f, "config {source} is inconsistent: {message}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+/// A startup-only feed/symbol override does not resolve against the loaded
+/// catalog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartupSelectionError {
+    /// An environment variable could not be represented as UTF-8.
+    NonUnicode { variable: &'static str },
+    /// The requested feed id is absent from the loaded catalog.
+    FeedNotConfigured {
+        feed: String,
+        available: Vec<String>,
+    },
+    /// The requested symbol does not belong to the requested feed.
+    SymbolNotOffered {
+        feed: String,
+        symbol: String,
+        available: Vec<String>,
+    },
+}
+
+impl std::fmt::Display for StartupSelectionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StartupSelectionError::NonUnicode { variable } => {
+                write!(f, "{variable} is not valid Unicode")
+            }
+            StartupSelectionError::FeedNotConfigured { feed, available } => write!(
+                f,
+                "QUANTICK_DEFAULT_FEED='{feed}' is not a configured feed; available feeds: {}",
+                available.join(", ")
+            ),
+            StartupSelectionError::SymbolNotOffered {
+                feed,
+                symbol,
+                available,
+            } => write!(
+                f,
+                "QUANTICK_DEFAULT_SYMBOL='{symbol}' is not offered by feed '{feed}'; available symbols: {}",
+                available.join(", ")
+            ),
+        }
+    }
+}
+
+impl std::error::Error for StartupSelectionError {}
+
+/// Change only the startup feed/symbol selection. Atomic: neither default changes
+/// unless the pair resolves; a feed override alone keeps the configured symbol.
+///
+/// # Errors
+///
+/// Returns [`StartupSelectionError`] when the feed is absent or the symbol is
+/// not offered by that feed.
+pub fn apply_startup_selection(
+    config: &mut AppConfig,
+    feed_override: Option<&str>,
+    symbol_override: Option<&str>,
+) -> Result<(), StartupSelectionError> {
+    let feed = feed_override.map_or_else(|| config.default_feed.clone(), str::to_owned);
+    let symbol = symbol_override.map_or_else(|| config.default_symbol.clone(), str::to_owned);
+
+    let Some(feed_config) = config.feed(&feed) else {
+        return Err(StartupSelectionError::FeedNotConfigured {
+            feed,
+            available: config.feeds.iter().map(|item| item.id.clone()).collect(),
+        });
+    };
+    if !feed_config.symbols.contains(&symbol) {
+        return Err(StartupSelectionError::SymbolNotOffered {
+            feed,
+            symbol,
+            available: feed_config.symbols.clone(),
+        });
+    }
+
+    config.default_feed = feed;
+    config.default_symbol = symbol;
+    Ok(())
+}
+
+/// Parse `text`, fold in the user's added symbols, then validate (additions must
+/// pass the same checks).
+pub(super) fn parse(
+    text: &str,
+    source: ConfigSource,
+    added: &AddedSymbols,
+) -> Result<AppConfig, ConfigError> {
+    let mut config: AppConfig = toml::from_str(text).map_err(|e| ConfigError::Parse {
+        source: source.clone(),
+        message: e.to_string(),
+    })?;
+    config.merge_added_symbols(added);
+    config.validate().map_err(|message| ConfigError::Invalid {
+        source: source.clone(),
+        message: message.to_string(),
+    })?;
+    Ok(config)
+}
+
+/// Parse with the added symbols, falling back to the config alone (with a warning)
+/// when the additions make it invalid: an app-written file must never stop the app
+/// starting. A config invalid on its own is still a hard error.
+pub(super) fn parse_with_additions(
+    text: &str,
+    source: ConfigSource,
+    added: &AddedSymbols,
+    added_path: &Path,
+) -> Result<AppConfig, ConfigError> {
+    let merged = match parse(text, source.clone(), added) {
+        Ok(config) => return Ok(config),
+        Err(error) => error,
+    };
+    let clean = parse(text, source, &AddedSymbols::default())?;
+    tracing::warn!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "SYMBOL_CATALOG_REJECTED",
+        path = %added_path.display(),
+        entries = added.entries().map(|(_, symbols)| symbols.len()).sum::<usize>(),
+        feeds = added.entries().count(),
+        reason = %merged,
+        action = "start_without_added_symbols",
+        "the added-symbols file does not fit the current config; ignoring it"
+    );
+    Ok(clean)
+}
+
+/// Load the config from `explicit`, else `quantick.toml` in the working directory,
+/// else the embedded default.
+///
+/// # Errors
+///
+/// Returns [`ConfigError`] when a present external file cannot be read, parsed or
+/// validated. The embedded default is validated in tests.
+pub fn load_from(
+    explicit: Option<PathBuf>,
+    added_path: &Path,
+) -> Result<(AppConfig, ConfigSource), ConfigError> {
+    let (text, source) = read_config_source(explicit)?;
+    let config = parse_config_source(&text, &source, added_path)?;
+    Ok((config, source))
+}
+
+pub fn parse_config_source(
+    text: &str,
+    source: &ConfigSource,
+    added_path: &Path,
+) -> Result<AppConfig, ConfigError> {
+    let added = crate::symbols_file::load(added_path);
+    parse_with_additions(text, source.clone(), &added, added_path)
+}
+
+/// Resolve the launch document once so app-private sections reach only their owner.
+pub fn read_config_source(
+    explicit: Option<PathBuf>,
+) -> Result<(String, ConfigSource), ConfigError> {
+    let source = if let Some(path) = explicit {
+        ConfigSource::EnvPath(path)
+    } else if Path::new(CONFIG_FILENAME).is_file() {
+        ConfigSource::WorkingDir(CONFIG_FILENAME.into())
+    } else {
+        return Ok((EMBEDDED_DEFAULT.to_owned(), ConfigSource::Embedded));
+    };
+    let path = match &source {
+        ConfigSource::EnvPath(path) | ConfigSource::WorkingDir(path) => path,
+        ConfigSource::Embedded => return Ok((EMBEDDED_DEFAULT.to_owned(), source)),
+    };
+    let text = std::fs::read_to_string(path).map_err(|error| ConfigError::Read {
+        path: path.clone(),
+        message: error.to_string(),
+    })?;
+    Ok((text, source))
+}
