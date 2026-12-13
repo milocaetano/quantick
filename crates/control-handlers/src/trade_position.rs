@@ -84,8 +84,12 @@ fn entry(asked: Value, answer: &Value) -> Value {
     })
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for ClosePositionInput {
-    type Input = Self;
+/// Close one position, over [`ClosePositionInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct ClosePosition;
+
+impl<H: PaperHost + ?Sized> Call<H> for ClosePosition {
+    type Input = ClosePositionInput;
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec::journaled(
@@ -105,7 +109,7 @@ impl<H: PaperHost + ?Sized> Call<H> for ClosePositionInput {
     );
 
     fn run<A: JournalAccess>(
-        input: Self,
+        input: ClosePositionInput,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
@@ -119,8 +123,12 @@ impl<H: PaperHost + ?Sized> Call<H> for ClosePositionInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for ProtectInput {
-    type Input = Self;
+/// Protect one position, over [`ProtectInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct ProtectPosition;
+
+impl<H: PaperHost + ?Sized> Call<H> for ProtectPosition {
+    type Input = ProtectInput;
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec::journaled(
@@ -140,7 +148,7 @@ impl<H: PaperHost + ?Sized> Call<H> for ProtectInput {
     );
 
     fn run<A: JournalAccess>(
-        input: Self,
+        input: ProtectInput,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
@@ -154,8 +162,12 @@ impl<H: PaperHost + ?Sized> Call<H> for ProtectInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for CancelAllInput {
-    type Input = Self;
+/// Cancel every working order, over [`CancelAllInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct CancelAllOrders;
+
+impl<H: PaperHost + ?Sized> Call<H> for CancelAllOrders {
+    type Input = CancelAllInput;
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec::journaled(
@@ -177,7 +189,7 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelAllInput {
     );
 
     fn run<A: JournalAccess>(
-        input: Self,
+        input: CancelAllInput,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
@@ -197,9 +209,9 @@ where
     H: PaperHost + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<ClosePositionInput, _, _>(registry)?;
-    dock_call::<ProtectInput, _, _>(registry)?;
-    dock_call::<CancelAllInput, _, _>(registry)
+    dock_call::<ClosePosition, _, _>(registry)?;
+    dock_call::<ProtectPosition, _, _>(registry)?;
+    dock_call::<CancelAllOrders, _, _>(registry)
 }
 
 /// How a client reconciles an interrupted position call: from the paper
