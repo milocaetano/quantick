@@ -21,6 +21,7 @@ quantick-control = { path = "../control" }
 quantick-control-local = { path = "../control-local" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 # Scratch directories the tests own and remove.

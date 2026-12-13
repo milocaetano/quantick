@@ -507,11 +507,13 @@ pub fn drift(
 }
 
 /// Why the capability inventory could not be read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InventoryError {
     /// The crate does not sit where the workspace root is found from.
+    #[error("crates/operability sits two levels below the workspace root")]
     Layout,
     /// The inventory file cannot be read.
+    #[error("cannot read {path}: {reason}")]
     Unreadable {
         /// The inventory path.
         path: String,
@@ -519,25 +521,9 @@ pub enum InventoryError {
         reason: String,
     },
     /// The file holds no capability row; the path.
+    #[error("{0} carries no capability rows; the parse is broken, not the inventory")]
     Empty(String),
 }
-
-impl std::fmt::Display for InventoryError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Layout => {
-                f.write_str("crates/operability sits two levels below the workspace root")
-            }
-            Self::Unreadable { path, reason } => write!(f, "cannot read {path}: {reason}"),
-            Self::Empty(path) => write!(
-                f,
-                "{path} carries no capability rows; the parse is broken, not the inventory"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for InventoryError {}
 
 /// The capability identifiers the application registers.
 ///

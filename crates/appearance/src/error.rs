@@ -1,6 +1,7 @@
 //! Field-specific configuration errors.
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{field}: {message}")]
 pub struct ThemeError {
     pub field: String,
     pub message: String,
@@ -14,11 +15,3 @@ impl ThemeError {
         }
     }
 }
-
-impl std::fmt::Display for ThemeError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}: {}", self.field, self.message)
-    }
-}
-
-impl std::error::Error for ThemeError {}

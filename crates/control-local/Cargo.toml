@@ -13,6 +13,7 @@ quantick-control = { path = "../control" }
 # no path is ever invented when the platform reports none.
 dirs = { workspace = true }
 serde_json = { workspace = true }
+thiserror = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 # Verify descriptor ownership against the effective user on Unix platforms.

@@ -67,35 +67,28 @@ const DEFAULT_NAME_PREFIX: &str = "Layout ";
 pub struct LayoutId(pub u64);
 
 /// Why a layout edit was refused.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LayoutError {
     /// [`MAX_LAYOUTS`] already exist.
+    #[error("the workspace already holds the most layouts it can")]
     TooMany,
     /// No layout has that id.
+    #[error("no layout has that id")]
     Unknown,
     /// The last layout cannot be deleted: a strip with no tab has nothing to
     /// show and nowhere to put an indicator.
+    #[error("the last layout cannot be deleted")]
     Last,
     /// Another layout already has that name.
+    #[error("another layout already has that name")]
     Duplicate,
     /// Nothing was left of the name once it was cleaned.
+    #[error("a layout needs a name")]
     Empty,
     /// A drawing gesture is in flight; the indicator bands it addresses cannot
     /// be swapped under it.
+    #[error("finish the drawing gesture before switching layouts")]
     GestureInFlight,
-}
-
-impl std::fmt::Display for LayoutError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::TooMany => "the workspace already holds the most layouts it can",
-            Self::Unknown => "no layout has that id",
-            Self::Last => "the last layout cannot be deleted",
-            Self::Duplicate => "another layout already has that name",
-            Self::Empty => "a layout needs a name",
-            Self::GestureInFlight => "finish the drawing gesture before switching layouts",
-        })
-    }
 }
 
 /// One anchor, as the file keeps it.

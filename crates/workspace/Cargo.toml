@@ -11,6 +11,7 @@ serde = { workspace = true, features = ["derive"] }
 toml.workspace = true
 # A refused store write is logged where the window's log reads it.
 tracing.workspace = true
+thiserror = { workspace = true }
 
 [features]
 # The per-thread refusal a dependent crate's tests hold for one test.
