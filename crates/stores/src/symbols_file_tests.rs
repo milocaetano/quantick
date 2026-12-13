@@ -1,6 +1,6 @@
 //! The sidecar's additions reaching the catalogue on the next load.
 
-use super::tests::scratch;
+use super::symbols_file_inline_tests::scratch;
 use super::*;
 
 /// (b) The point of writing it: the next launch has it. Proven without
