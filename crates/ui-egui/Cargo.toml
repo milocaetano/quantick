@@ -87,6 +87,7 @@ tokio = { workspace = true }
 reqwest = { workspace = true }
 tracing = { workspace = true }
 eframe = { workspace = true }
+egui = { workspace = true }
 egui-phosphor = { workspace = true }
 
 [dev-dependencies]

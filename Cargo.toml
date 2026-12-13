@@ -95,6 +95,10 @@ eframe = { version = "0.38", default-features = false, features = [
     "clipboard",
     "links",
 ] }
+# Named only for a feature eframe does not forward: egui 0.37 put the
+# NotoEmoji and emoji-icon fallback fonts behind it, and without them the
+# strategy badge's `⚡` and the route sheet's `🔴`/`⭕` draw as boxes.
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 egui-phosphor = "0.15"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"

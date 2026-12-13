@@ -3545,6 +3545,7 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "eframe",
+ "egui",
  "egui-phosphor",
  "getrandom 0.3.4",
  "png",
