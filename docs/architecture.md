@@ -60,7 +60,8 @@ A feature is a new file plus one registration line, not edits spread through
 3. That goes through `ingest_live_trade_observed` and
    `ingest_live_trade_with_stages` (same file) to
    `TabMarket::execute_live_trade` (`crates/session/src/market.rs`), which runs
-   the stages in order: paper account (`PaperTrade`), every pane
+   the stages in the order `LiveTradePlan::stages()` gives
+   (`crates/chart-interaction/src/live_trade_plan.rs`): paper account (`PaperTrade`), every pane
    (`PaneTrades`, which also feeds the alert observer and queues strategy
    closes) and strategy alarms (`StrategyEvaluation`).
 4. Each pane folds the trade in `fold_pane`
@@ -70,9 +71,10 @@ A feature is a new file plus one registration line, not edits spread through
    (`crates/session/src/series.rs`) and sends each closed bar to the indicator
    worker as `IndicatorCommand::BarClosed`.
 5. `Series::ingest_live` calls `ChartState::ingest_live`
-   (`crates/chart/src/state.rs`), which pushes the trade through the engine's
-   `BarBuilder` (`crates/engine/src/builder.rs`). Chart and backtest share
-   these builders (`crates/backtest/src/bars.rs` uses `BUILTIN_BARS`).
+   (`crates/chart/src/state.rs`), which folds the print (`fold_print` in
+   `footprint_series.rs`) through the engine's `BarBuilder`
+   (`crates/engine/src/builder.rs`). Chart and backtest both build bars with
+   the engine's builders (`crates/backtest/src/bars.rs` uses `BUILTIN_BARS`).
 6. `ui-egui` paints the bars: the candle painter is
    `crates/ui-egui/src/pane/render_registry/candles.rs`, listed in `PACKAGES`
    in `render_registry/mod.rs`.
