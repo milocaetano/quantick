@@ -15,16 +15,9 @@ use crate::{
     limits::{CONTROL_CLIENT_NAME_MAX_BYTES, CONTROL_REASON_MAX_BYTES},
 };
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("{0}")]
 pub struct WireValueError(&'static str);
-
-impl fmt::Display for WireValueError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.0)
-    }
-}
-
-impl std::error::Error for WireValueError {}
 
 /// One run of opaque bytes on the wire: standard base64 with padding.
 ///

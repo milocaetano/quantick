@@ -2,7 +2,6 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fmt,
     sync::{Arc, Mutex, OnceLock, PoisonError},
 };
 
@@ -498,41 +497,21 @@ fn string_set(value: Option<&Value>) -> BTreeSet<String> {
         .collect()
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum SchemaError {
+    #[error("external schema reference is forbidden: {0}")]
     ExternalReference(String),
+    #[error("unsupported JSON Schema dialect: {0}")]
     UnsupportedDialect(String),
+    #[error("invalid JSON Schema: {0}")]
     InvalidSchema(String),
+    #[error("invalid example: {0}")]
     InvalidInstance(String),
+    #[error("schema version is invalid")]
     InvalidVersion,
+    #[error("breaking schema change requires a version bump: {}", .0.join("; "))]
     BreakingChangeWithoutVersionBump(Vec<String>),
 }
-
-impl fmt::Display for SchemaError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ExternalReference(reference) => {
-                write!(
-                    formatter,
-                    "external schema reference is forbidden: {reference}"
-                )
-            }
-            Self::UnsupportedDialect(dialect) => {
-                write!(formatter, "unsupported JSON Schema dialect: {dialect}")
-            }
-            Self::InvalidSchema(message) => write!(formatter, "invalid JSON Schema: {message}"),
-            Self::InvalidInstance(message) => write!(formatter, "invalid example: {message}"),
-            Self::InvalidVersion => formatter.write_str("schema version is invalid"),
-            Self::BreakingChangeWithoutVersionBump(reasons) => write!(
-                formatter,
-                "breaking schema change requires a version bump: {}",
-                reasons.join("; ")
-            ),
-        }
-    }
-}
-
-impl std::error::Error for SchemaError {}
 
 #[cfg(test)]
 #[path = "schema_tests.rs"]
