@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 quantick-engine = { path = "../engine" }
 rust_decimal = { workspace = true }
+thiserror = { workspace = true }
 
 # Only the NDJSON importer (an example, not the library) parses JSON.
 [dev-dependencies]

@@ -23,25 +23,14 @@ pub const BAR_HEADER: &str =
     "open_time,close_time,open,high,low,close,buy_volume,sell_volume,trade_count";
 
 /// An error encountered while parsing a trade fixture.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("trade fixture parse error on line {line}: {message}")]
 pub struct ParseError {
     /// 1-based line number in the source text.
     pub line: usize,
     /// What went wrong.
     pub message: String,
 }
-
-impl std::fmt::Display for ParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "trade fixture parse error on line {}: {}",
-            self.line, self.message
-        )
-    }
-}
-
-impl std::error::Error for ParseError {}
 
 /// Parse trades from CSV text; blank lines, `#` comments and a [`HEADER`] are skipped.
 /// # Errors

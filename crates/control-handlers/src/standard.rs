@@ -7,7 +7,6 @@
 //! catalog, schemas, inventory and retry matrix are checked here, headless,
 //! against the same registration the running application serves.
 
-use std::fmt;
 use std::sync::Arc;
 
 use quantick_control::registry::{CapabilityDescriptor, RegistryError};
@@ -208,28 +207,15 @@ pub fn retry_matrix_markdown<H: ?Sized + 'static, A>(
 }
 
 /// Why the standard contract could not be built or rendered.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ContractError {
     /// The retry matrix's rows and the registry disagree, one line each.
+    #[error("the retry matrix disagrees with the registry:\n  {}", .0.join("\n  "))]
     RetryMatrixDrift(Vec<String>),
     /// A registry or the observer contract refused: its name, then its reason.
+    #[error("{0}: {1}")]
     Registry(&'static str, String),
 }
-
-impl fmt::Display for ContractError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::RetryMatrixDrift(lines) => write!(
-                f,
-                "the retry matrix disagrees with the registry:\n  {}",
-                lines.join("\n  ")
-            ),
-            Self::Registry(which, error) => write!(f, "{which}: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for ContractError {}
 
 /// The contract an instance serves, built offline for a generator or a check.
 pub fn standard_contract<H, A, L>(
