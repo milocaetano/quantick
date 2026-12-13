@@ -1,7 +1,7 @@
 //! `indicator.native.*` through the fake window.
+use super::wire::{EditInput, EditResult};
 use super::*;
 use crate::test_support::FakeWindow;
-use crate::wire::native_indicator::{EditInput, EditResult};
 use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 

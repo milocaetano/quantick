@@ -2,28 +2,25 @@
 //!
 //! [`GUARDS`] is the list, and deliberately the only one: a file may not
 //! silently absorb a crate ([`size`]), code that never names the UI library
-//! may not pile up in the UI crate ([`ui_free`]), the instructions a session loads may
-//! not either ([`context`]), a crate's modules may not weld themselves into a
-//! cycle ([`cycle`]), everything written into a tracked file is English
-//! ([`language`]), sources are UTF-8 without a BOM and without welded doc
-//! comments ([`encoding`]), the generated indexes still say what the code
-//! says ([`generated`]), instruction links resolve ([`instruction_links`]),
-//! the UI crate may not grow in absolute lines ([`app_lines`]), no struct may
-//! gain a field past its recorded count ([`struct_width`]), no type in a large
-//! crate may spread its inherent impls over more files than the signed
-//! ceiling ([`impl_spread`]), the window may not reach further into the UI
-//! crate than its signed ceiling ([`window_reach`]), no file in the UI crate
-//! may paint through egui more directly than its signed count
-//! ([`direct_paint`]), no production file may gain a panic site or a string
-//! error past its signed count ([`panic_hygiene`]), no file may gain an inline
-//! test module past its signed count ([`test_modules`]), a crate with one
-//! consumer must be signed for ([`single_consumer`]),
-//! a test's temporary directory is minted by its
-//! crate's scratch module rather than spelled by hand ([`scratch`]), the
-//! crate graph runs one way ([`graph`]), everything below the shell
-//! layer stays headless ([`headless`]), the trader's files are written through the one
-//! durable helper ([`durable_write`]), and execution evidence stays out of
-//! Git ([`evidence`]).
+//! may not pile up in the UI crate ([`ui_free`]), the instructions a session
+//! loads may not either and their links resolve ([`context`]), a crate's
+//! modules may not weld themselves into a cycle ([`cycle`]), everything
+//! written into a tracked file is English ([`language`]), sources are UTF-8
+//! without a BOM and without welded doc comments ([`encoding`]), the generated
+//! indexes still say what the code says ([`generated`]), the UI crate may not
+//! grow in absolute lines ([`app_lines`]), no struct may gain a field past its
+//! recorded count and no type in a large crate may spread its inherent impls
+//! over more files than the signed ceiling ([`type_size`]), the window may not
+//! reach further into the UI crate than its signed ceiling ([`window_reach`]),
+//! no file in the UI crate may paint through egui more directly than its
+//! signed count ([`direct_paint`]), no production file may gain a panic site
+//! or a string error past its signed count ([`panic_hygiene`]), no file may
+//! gain an inline test module past its signed count ([`test_modules`]), a
+//! test's temporary directory is minted by its crate's scratch module rather
+//! than spelled by hand ([`scratch`]), the crate graph runs one way and a
+//! crate with one consumer is signed for ([`graph`]), everything below the
+//! shell layer stays headless ([`headless`]), the trader's files are written
+//! through the one durable helper ([`durable_write`]).
 //!
 //! Each is a rule `CLAUDE.md` states and each fails invisibly — fmt, clippy,
 //! build and the whole suite stay green while it is broken. Counting them
@@ -58,7 +55,6 @@
 //! was born inside.
 
 pub mod app_lines;
-pub mod blast_radius;
 pub mod context;
 pub mod cycle;
 pub mod delta;
@@ -66,15 +62,12 @@ pub mod direct_paint;
 pub mod durable_write;
 pub mod encoding;
 pub mod error;
-pub mod evidence;
 pub mod exemption;
 pub mod extension_boundary;
 pub mod fold;
 pub mod generated;
 pub mod graph;
 pub mod headless;
-pub mod impl_spread;
-pub mod instruction_links;
 pub mod language;
 pub mod panic_hygiene;
 pub mod ratchet;
@@ -82,12 +75,11 @@ pub mod report;
 pub mod scratch;
 #[cfg(test)]
 pub mod scratch_dir;
-pub mod single_consumer;
 pub mod size;
 #[cfg(test)]
 mod strategy_describe_tests;
-pub mod struct_width;
 pub mod test_modules;
+pub mod type_size;
 pub mod ui_free;
 pub mod window_reach;
 #[cfg(test)]
@@ -147,6 +139,13 @@ impl Finding {
     }
 }
 
+/// Every finding's line, joined: what the guards' unit tests assert against.
+#[cfg(test)]
+pub(crate) fn lines(findings: &[Finding]) -> String {
+    let lines: Vec<&str> = findings.iter().map(|f| f.line.as_str()).collect();
+    lines.join("\n")
+}
+
 /// Every distinct remedy across a set of findings, in the order the findings
 /// raised them, each appearing once.
 ///
@@ -172,6 +171,8 @@ pub fn remedies(findings: &[Finding]) -> Vec<&'static str> {
 /// in the binary tightens nothing, silently, which is the failure shape this
 /// crate exists to remove.
 pub struct Ratchet {
+    /// The ratchet's name in output and in `--report`'s `ratchet.<name>.*` rows.
+    pub name: &'static str,
     /// Lower every entry whose measurement has fallen, and the budget with
     /// them. One line per entry rewritten.
     pub tighten: fn(&Path) -> Result<Vec<String>, crate::error::GuardError>,
@@ -211,180 +212,169 @@ pub struct Guard {
     pub check: fn(&Path) -> Vec<Finding>,
     /// Every violation in one file, for the edit-time hook.
     pub check_file: fn(&Path, &str) -> Vec<Finding>,
-    /// Present only for a guard built on [`ratchet::Policy`]. `None` for the
-    /// scans — [`language`] and [`encoding`] have no numbers to lower.
-    pub ratchet: Option<Ratchet>,
+    /// One per [`ratchet::Policy`] the guard runs on ([`type_size`] has two).
+    /// Empty for the scans — [`language`] and [`encoding`] have nothing to lower.
+    pub ratchets: &'static [Ratchet],
 }
 
 /// Every guard this crate runs.
 pub const GUARDS: &[Guard] = &[
     Guard {
-        name: "instruction_links",
-        check: instruction_links::check,
-        check_file: instruction_links::check_file,
-        ratchet: None,
-    },
-    Guard {
         name: "extension-boundary",
         check: extension_boundary::check,
         check_file: extension_boundary::check_file,
-        ratchet: Some(Ratchet {
+        ratchets: &[Ratchet {
+            name: "extension-boundary",
             tighten: extension_boundary::tighten,
             policy: &extension_boundary::POLICY,
             measured: extension_boundary::measured,
-        }),
+        }],
     },
     Guard {
         name: "size",
         check: size::check,
         check_file: size::check_file,
-        ratchet: Some(Ratchet {
+        ratchets: &[Ratchet {
+            name: "size",
             tighten: size::tighten,
             policy: &size::POLICY,
             measured: size::measured,
-        }),
+        }],
     },
     Guard {
         name: "app-ui-free",
         check: ui_free::check,
         check_file: ui_free::check_file,
-        ratchet: Some(Ratchet {
+        ratchets: &[Ratchet {
+            name: "app-ui-free",
             tighten: ui_free::tighten,
             policy: &ui_free::POLICY,
             measured: ui_free::measured,
-        }),
+        }],
     },
     Guard {
         name: "app-lines",
         check: app_lines::check,
         check_file: app_lines::check_file,
-        ratchet: Some(Ratchet {
+        ratchets: &[Ratchet {
+            name: "app-lines",
             tighten: app_lines::tighten,
             policy: &app_lines::POLICY,
             measured: app_lines::measured,
-        }),
+        }],
     },
     Guard {
-        name: "struct-width",
-        check: struct_width::check,
-        check_file: struct_width::check_file,
-        ratchet: Some(Ratchet {
-            tighten: struct_width::tighten,
-            policy: &struct_width::POLICY,
-            measured: struct_width::measured,
-        }),
-    },
-    Guard {
-        name: "impl-spread",
-        check: impl_spread::check,
-        check_file: impl_spread::check_file,
-        ratchet: Some(Ratchet {
-            tighten: impl_spread::tighten,
-            policy: &impl_spread::POLICY,
-            measured: impl_spread::measured,
-        }),
+        name: "type-size",
+        check: type_size::check,
+        check_file: type_size::check_file,
+        ratchets: &[
+            Ratchet {
+                name: "struct-width",
+                tighten: type_size::fields::tighten,
+                policy: &type_size::fields::POLICY,
+                measured: type_size::fields::measured,
+            },
+            Ratchet {
+                name: "impl-spread",
+                tighten: type_size::spread::tighten,
+                policy: &type_size::spread::POLICY,
+                measured: type_size::spread::measured,
+            },
+        ],
     },
     Guard {
         name: "window-reach",
         check: window_reach::check,
         check_file: window_reach::check_file,
-        ratchet: Some(Ratchet {
+        ratchets: &[Ratchet {
+            name: "window-reach",
             tighten: window_reach::tighten,
             policy: &window_reach::POLICY,
             measured: window_reach::measured,
-        }),
+        }],
     },
     Guard {
         name: "direct-paint",
         check: direct_paint::check,
         check_file: direct_paint::check_file,
-        ratchet: Some(Ratchet {
+        ratchets: &[Ratchet {
+            name: "direct-paint",
             tighten: direct_paint::tighten,
             policy: &direct_paint::POLICY,
             measured: direct_paint::measured,
-        }),
+        }],
     },
     Guard {
         name: "panic-hygiene",
         check: panic_hygiene::check,
         check_file: panic_hygiene::check_file,
-        ratchet: Some(Ratchet {
+        ratchets: &[Ratchet {
+            name: "panic-hygiene",
             tighten: panic_hygiene::tighten,
             policy: &panic_hygiene::POLICY,
             measured: panic_hygiene::measured,
-        }),
+        }],
     },
     Guard {
         name: "test-modules",
         check: test_modules::check,
         check_file: test_modules::check_file,
-        ratchet: Some(Ratchet {
+        ratchets: &[Ratchet {
+            name: "test-modules",
             tighten: test_modules::tighten,
             policy: &test_modules::POLICY,
             measured: test_modules::measured,
-        }),
-    },
-    Guard {
-        // No ratchet: an exemption is signed or it is not, and a stale one
-        // is a finding, so the list can only shrink without an argument.
-        name: "single-consumer",
-        check: single_consumer::check,
-        check_file: single_consumer::check_file,
-        ratchet: None,
+        }],
     },
     Guard {
         name: "context",
         check: context::check,
         check_file: context::check_file,
-        ratchet: Some(Ratchet {
+        ratchets: &[Ratchet {
+            name: "context",
             tighten: context::tighten,
             policy: &context::POLICY,
             measured: context::measured,
-        }),
+        }],
     },
     Guard {
         name: "cycle",
         check: cycle::check,
         check_file: cycle::check_file,
-        ratchet: Some(Ratchet {
+        ratchets: &[Ratchet {
+            name: "cycle",
             tighten: cycle::tighten,
             policy: &cycle::POLICY,
             measured: cycle::measured,
-        }),
+        }],
     },
     Guard {
         name: "scratch",
         check: scratch::check,
         check_file: scratch::check_file,
-        ratchet: None,
-    },
-    Guard {
-        // No ratchet: the tree is clean from the commit that added it.
-        name: "evidence",
-        check: evidence::check,
-        check_file: evidence::check_file,
-        ratchet: None,
+        ratchets: &[],
     },
     Guard {
         name: "language",
         check: language::check,
         check_file: language::check_file,
-        ratchet: None,
+        ratchets: &[],
     },
     Guard {
         name: "encoding",
         check: encoding::check,
         check_file: encoding::check_file,
-        ratchet: None,
+        ratchets: &[],
     },
     Guard {
         // No ratchet: an edge either points the way the graph allows or it
         // does not, and a recorded count of reverse edges would be a number
-        // to negotiate with.
+        // to negotiate with. A single-consumer exemption is signed or it is
+        // not, and a stale one is a finding, so that list only shrinks too.
         name: "graph",
         check: graph::check,
         check_file: graph::check_file,
-        ratchet: None,
+        ratchets: &[],
     },
     Guard {
         // No ratchet, and deliberately: the tree is clean from the commit
@@ -394,7 +384,7 @@ pub const GUARDS: &[Guard] = &[
         name: "headless",
         check: headless::check,
         check_file: headless::check_file,
-        ratchet: None,
+        ratchets: &[],
     },
     Guard {
         // No ratchet, like `headless`: every raw write left is signed in
@@ -402,7 +392,7 @@ pub const GUARDS: &[Guard] = &[
         name: "durable-write",
         check: durable_write::check,
         check_file: durable_write::check_file,
-        ratchet: None,
+        ratchets: &[],
     },
     Guard {
         // No ratchet: a generated file has no number to lower. It either
@@ -411,6 +401,6 @@ pub const GUARDS: &[Guard] = &[
         name: "generated",
         check: generated::check,
         check_file: generated::check_file,
-        ratchet: None,
+        ratchets: &[],
     },
 ];

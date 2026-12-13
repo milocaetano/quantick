@@ -16,7 +16,7 @@
 //! - every struct or enum with a field holding either by reference.
 //!
 //! Production code is what [`production`] leaves: comments and literal
-//! contents blanked by the impl-spread lexer's mask, test files skipped, and
+//! contents blanked by the type-size lexer's mask, test files skipped, and
 //! only an *item* under a bare `#[cfg(test)]` blanked. That lexer's own test
 //! spans also swallow a `#[cfg(test)]` field or argument and whatever follows
 //! it, and treat `cfg(any(feature = "...", test))` as test-only; either would
@@ -32,9 +32,9 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::error::GuardError;
-use crate::impl_spread::lex;
 use crate::ratchet::{Policy, Unmeasured};
 use crate::size;
+use crate::type_size::lex;
 
 /// The one signed ceiling and its budget.
 pub const BASELINE_FILE: &str = "crates/guards/window-reach-baseline.txt";

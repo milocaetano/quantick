@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use quantick_guards::{
-    GUARDS, blast_radius, delta, error::GuardError, fold, ratchet, remedies, report, workspace_root,
+    GUARDS, delta, error::GuardError, fold, ratchet, remedies, report, workspace_root,
 };
 
 /// Turn whatever the caller typed into the workspace-relative spelling with
@@ -60,7 +60,7 @@ fn relative_to(root: &Path, argument: &str) -> Result<String, GuardError> {
 // invocation exiting 0 having done half of what was asked.
 const USAGE: &str = "\
 usage: quantick-guards [--base-root <path>] [--file <path>]
-       quantick-guards (--tighten [--fold] | --report | --blast-radius)
+       quantick-guards (--tighten [--fold] | --report)
 
   (no arguments)   run every guard over the repository
   --file <path>    run every guard over one workspace-relative path
@@ -72,17 +72,10 @@ usage: quantick-guards [--base-root <path>] [--file <path>]
   --report         print the repository's health numbers as a label<TAB>value
                    table; deterministic, so a diff between two runs is the
                    report of what changed between them
-  --blast-radius   read a unified diff on stdin and print, in the same
-                   label<TAB>value shape, the production lines it deposited
-                   into each pre-existing file the size guard tracks, largest
-                   first, with the totals under them. Pre-existing files are
-                   read from the working tree, which is the post-image the
-                   diff describes when it is piped straight from
-                   `git diff origin/main...HEAD`
 
-The four modes are alternatives; they cannot be combined.
-Exit code 1 means a guard found something. --report and --blast-radius exit 0:
-they measure, they do not judge. The one exception is a --report measurement
+The three modes are alternatives; they cannot be combined.
+Exit code 1 means a guard found something. --report exits 0:
+it measures, they do not judge. The one exception is a --report measurement
 that could not be taken: its row reads `failed`, the reason goes to stderr,
 and the exit code is 1.";
 
@@ -142,25 +135,6 @@ fn main() -> ExitCode {
             }
             ExitCode::FAILURE
         }
-        // Report-only for the same reason `--report` is, and it reads its
-        // subject from stdin rather than measuring the tree: the diff a
-        // reviewer wants the number for is often not the one checked out.
-        Some("--blast-radius") if args.len() == 1 => {
-            let mut diff = String::new();
-            if let Err(problem) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut diff) {
-                // A diff that could not be read is not an empty diff, and a
-                // table of zeroes is exactly what an empty diff prints. Say so
-                // on stderr and still exit 0: the mode judges nothing, and a
-                // reviewer who sees no table has been told why.
-                eprintln!("the diff could not be read from stdin: {problem}");
-                return ExitCode::SUCCESS;
-            }
-            print!(
-                "{}",
-                blast_radius::render(&blast_radius::measure(&root, &diff))
-            );
-            ExitCode::SUCCESS
-        }
         Some("--file") if args.len() == 2 => match relative_to(&root, &args[1]) {
             Ok(relative) => run_guards(&root, Some(relative), base.as_deref()),
             Err(problem) => {
@@ -175,7 +149,7 @@ fn main() -> ExitCode {
         // Everything left over is refused rather than ignored. Silently
         // dropping a trailing argument is how a caller ends up trusting a
         // clean exit for a run that never did what they asked.
-        Some(mode @ ("--file" | "--tighten" | "--report" | "--blast-radius")) => {
+        Some(mode @ ("--file" | "--tighten" | "--report")) => {
             // `--file` consumes the path beside it; the other two consume
             // nothing. Naming only what is actually unconsumed keeps the
             // message from accusing the caller of the argument they got right.
@@ -199,7 +173,7 @@ fn run_guards(root: &std::path::Path, only: Option<String>, base: Option<&Path>)
     let mut clean = true;
     for guard in GUARDS {
         let violations = match (base, &only) {
-            (Some(base), _) if delta::selected(guard.name) => delta::check(root, base, guard),
+            (Some(base), _) if delta::applies(guard) => delta::check(root, base, guard),
             (_, only) => match only {
                 Some(path) => (guard.check_file)(root, path),
                 None => (guard.check)(root),
@@ -236,13 +210,10 @@ fn run_guards(root: &std::path::Path, only: Option<String>, base: Option<&Path>)
 /// exactly the shape of surprise this flag exists to remove.
 fn tighten(root: &std::path::Path) -> ExitCode {
     let mut failed = false;
-    for guard in GUARDS {
-        let Some(ratchet) = &guard.ratchet else {
-            continue;
-        };
+    for ratchet in GUARDS.iter().flat_map(|guard| guard.ratchets) {
         failed |= tighten_one(
             root,
-            guard.name,
+            ratchet.name,
             (ratchet.tighten)(root),
             &ratchet.policy.raises_dir(),
             ratchet.policy.budget_slack,

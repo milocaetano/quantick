@@ -1,6 +1,6 @@
 //! What the crate manifests are required to say, checked against them.
 //!
-//! Two rules live here, and both guard against drift nobody notices.
+//! Three rules live here, and all guard against drift nobody notices.
 //!
 //! The dependency direction `CLAUDE.md` states. That line is the contract a
 //! reviewer cites to call a reverse edge a blocker, and nothing failed when it
@@ -14,6 +14,15 @@
 //! `tokio` was declared in seven places with four different feature sets
 //! either. It simply cost a reader all seven openings to learn whether they
 //! agreed.
+//!
+//! And a crate exactly one other crate links is signed for: a crate whose
+//! one consumer is `ui-egui` is `ui-egui` with a manifest, and backtest and
+//! the bot stay as far from it as before. It fails unless [`EXEMPTIONS_FILE`]
+//! carries a `<crate> <reason>` line, and an exemption for a crate that no
+//! longer has exactly one consumer is itself a finding. A consumer is a
+//! shipped dependency ([`consumers`]), so a test line cannot buy the
+//! exemption. A shell-layer crate ([`SHELL_LAYER`]) signs one line saying its
+//! second consumer is the next shell.
 //!
 //! # Why this is a guard and not an integration test
 //!
@@ -46,6 +55,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::Finding;
+use crate::exemption;
 
 /// Every crate's rank. A crate may depend by path, in any dependency table
 /// (dev, build and target ones included), only on a crate of a strictly lower
@@ -259,9 +269,31 @@ pub const REMEDY_LINTS: &str = "A crate does not inherit `[workspace.lints]`. Ad
      workspace, so `cargo clippy -p <crate>` can pass on code CI rejects — the whole failure the \
      lints table was introduced to end.";
 
-/// Every violation of the crate graph and of manifest hygiene.
+/// The signed single-consumer exemptions: `<crate> <reason>` per line.
+pub const EXEMPTIONS_FILE: &str = "crates/guards/single-consumer-exemptions.txt";
+
+/// What the guard asks for when a crate has one consumer and no exemption.
+pub const REMEDY_SINGLE_CONSUMER: &str = "A crate linked by exactly one other workspace crate is \
+    that crate with a manifest: it moved lines without drawing a boundary anything else can \
+    reuse. Give it a second shipped consumer (backtest, the bot, another domain crate), fold it \
+    back into its consumer, or sign for it with one `<crate> <reason>` line in \
+    crates/guards/single-consumer-exemptions.txt saying why one consumer is the design. A \
+    shell-layer crate (`SHELL_LAYER` in crates/guards/src/graph.rs) that only `ui-egui` links is \
+    that design, not a fold-back case: its second consumer is the next shell, so sign for it \
+    with that reason.";
+
+/// What the guard asks for when an exemption line is malformed or stale.
+pub const REMEDY_EXEMPTION: &str = "Every line in crates/guards/single-consumer-exemptions.txt is \
+    blank, a `#` comment, or `<crate> <reason>`: a directory under crates/ with exactly one \
+    shipped consumer, and why. An exemption for a crate that is gone, or no longer has exactly \
+    one consumer, permits nothing — delete the line.";
+
+/// Every violation of the crate graph and of manifest hygiene, and every
+/// unsigned single-consumer crate.
 pub fn check(root: &Path) -> Vec<Finding> {
-    check_against(root, APP_DEPENDENCY_CEILING)
+    let mut findings = check_against(root, APP_DEPENDENCY_CEILING);
+    findings.extend(unsigned_consumers(root));
+    findings
 }
 
 fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
@@ -281,8 +313,9 @@ fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
 
 /// The same checks narrowed to one file, for the edit-time hook.
 ///
-/// A manifest edit is the only way to move an edge, and `CLAUDE.md` is the
-/// only other file this guard reads — so those are the two paths that answer.
+/// A manifest edit is the only way to move an edge or a consumer, and
+/// `CLAUDE.md` and the exemptions are the only other files this guard reads —
+/// so those are the paths that answer.
 /// The whole-repo checks run either way: they are a few string comparisons over
 /// a dozen small files, and narrowing them would risk the hook and the scan
 /// disagreeing, which is the one thing a per-file mode must never do.
@@ -305,6 +338,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 fn in_scope(relative: &str) -> bool {
     relative == "CLAUDE.md"
         || relative == "Cargo.toml"
+        || relative == EXEMPTIONS_FILE
         || (relative.starts_with("crates/") && relative.ends_with("/Cargo.toml"))
 }
 
@@ -803,6 +837,59 @@ pub fn consumers(root: &Path) -> Vec<(String, Vec<String>)> {
             (target.name.clone(), by)
         })
         .collect()
+}
+
+/// Every crate with exactly one shipped consumer, with that consumer, sorted.
+/// [`crate::report`] prints it row by row: the list is the finding, and a
+/// crate signed for in the change that added it is named there, not only in
+/// the exemption file's diff.
+pub fn single_consumers(root: &Path) -> Vec<(String, String)> {
+    consumers(root)
+        .into_iter()
+        .filter_map(|(krate, by)| match by.as_slice() {
+            [only] => Some((krate, only.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every single-consumer crate without an exemption, and every exemption
+/// that is malformed or permits nothing. A malformed line is a finding and no
+/// exemption, so a typo can never widen the list.
+fn unsigned_consumers(root: &Path) -> Vec<Finding> {
+    let read = exemption::read(root, EXEMPTIONS_FILE, None, REMEDY_EXEMPTION, &|_| None);
+    let (exempt, mut findings) = match read {
+        Ok(read) => read,
+        Err(problem) => return vec![Finding::new(problem.to_string(), REMEDY_EXEMPTION)],
+    };
+    let consumers = consumers(root);
+    for (krate, by) in &consumers {
+        if let [only] = by.as_slice()
+            && !exempt.iter().any(|e| &e.key == krate)
+        {
+            findings.push(Finding::new(
+                format!("  crates/{krate}: its only consumer is `{only}`, and it is not exempt"),
+                REMEDY_SINGLE_CONSUMER,
+            ));
+        }
+    }
+    for exemption in &exempt {
+        let stale = match consumers.iter().find(|(krate, _)| krate == &exemption.key) {
+            None => Some("is not a crate under crates/".to_owned()),
+            Some((_, by)) if by.len() != 1 => Some(format!("has {} consumers", by.len())),
+            Some(_) => None,
+        };
+        if let Some(stale) = stale {
+            findings.push(Finding::new(
+                format!(
+                    "  {EXEMPTIONS_FILE}:{}: {} {stale} — delete the line",
+                    exemption.line, exemption.key
+                ),
+                REMEDY_EXEMPTION,
+            ));
+        }
+    }
+    findings
 }
 
 /// Every path edge the manifests declare, in any table, each once.

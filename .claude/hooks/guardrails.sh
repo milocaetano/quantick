@@ -65,15 +65,6 @@ IMPLEMENT_MARKER="code-review-ok"
 # predates the retired `mission` skill. A declaration naming another branch
 # is no declaration, so a reused worktree cannot inherit one.
 TIER_FILE_NAME="mission-tier"
-# How long the read-cost advisory may delay a command before it is dropped.
-# The calculator is fast on an ordinary branch - a third of a second - but it
-# walks every changed file's references, and the largest branch in the ledger,
-# 408 changed files, takes 24 seconds. That is a stall in front of `gh pr
-# create` for a line the pull request comment prints anyway, so past this
-# budget the advice is dropped like anything else the advisory cannot
-# determine in time. The budget is the whole advisory's, not each
-# interpreter's: see `read_cost_advisory`.
-READ_COST_ADVISORY_SECONDS=10
 # The one tier the file may hold. Anything else is no declaration at all.
 IMPLEMENT_TIER="implement"
 
@@ -926,77 +917,8 @@ pr_number() {
     printf '%s' "$number_words"
 }
 
-# --- the read-cost advisory -------------------------------------------------
-
-# Not a gate, and it lives inside `pr-gate` only because this is the moment a
-# branch is finished enough for the number to mean something.
-#
-# `docs/quality/read-cost/ledger.md` records what each merged pull request
-# asked a reader to hold, and carries the ceiling those rows produced: the
-# median of the feature branches, rounded to the thousand. A feature branch
-# over it hears about it once, here, while detaching a reference is still
-# cheap, and hears it as news. Nothing on this path can refuse anything.
-#
-# Silence answers everything it cannot determine - no interpreter, no
-# calculator in the worktree, no recorded ceiling, a measurement that fails, a
-# branch the ceiling was never about. That is not the file's fail-open rule
-# being stretched: advice that reports its own plumbing teaches its reader to
-# skip the line that matters.
-#
-# Each interpreter is tried until one *runs*, rather than until one exists.
-# On the Windows checkout this hook runs on, `python3` is on PATH as the
-# Microsoft Store alias: it resolves, prints "Python was not found" and exits
-# 49. Stopping at the first name found meant the trader's own machine — the
-# one machine this advice is for — silently never saw it.
-read_cost_advisory() {
-    advisory_script="$1/tools/read_cost/report.py"
-    [ -f "$advisory_script" ] || return 0
-    advisory_branch=$(git -C "$1" symbolic-ref --quiet --short HEAD 2>/dev/null) ||
-        return 0
-    # The interpreter is chosen before the measurement, not by attempting it.
-    # Choosing by attempt gave every interpreter its own budget: a branch that
-    # exhausted the first one was killed, read as "that interpreter did not
-    # run", and measured again under the second, so a 20-second cap delayed a
-    # command by 40.
-    advisory_python=
-    for advisory_candidate in python3 python; do
-        command -v "$advisory_candidate" >/dev/null 2>&1 || continue
-        "$advisory_candidate" -c "" >/dev/null 2>&1 || continue
-        advisory_python=$advisory_candidate
-        break
-    done
-    [ -n "$advisory_python" ] || return 0
-
-    advisory_limit=
-    command -v timeout >/dev/null 2>&1 &&
-        advisory_limit="timeout $READ_COST_ADVISORY_SECONDS"
-
-    $advisory_limit "$advisory_python" "$advisory_script" warn \
-        --repo "$1" --base "$2" --head HEAD \
-        --branch "$advisory_branch" 2>/dev/null
-    return 0
-}
-
-# Leave the gate without a decision, carrying whatever the advisory has to
-# say. `systemMessage` is what a person sees and `additionalContext` is what
-# the session reads; both hold the same sentence, and neither is a permission
-# decision, so the normal flow continues exactly as it did before.
-#
-# The measurement happens here, on the way past, rather than when the gate
-# starts. A denial says its own thing and the advice returns on the attempt
-# that passes, so measuring earlier would only put the calculator's seconds in
-# front of a command that was about to be refused anyway.
-#
-# An invalid review base is the gate's business, not the advisory's: with
-# nothing to measure against it simply says nothing.
+# Leave the gate without a decision, so the normal flow continues.
 pass_pr_gate() {
-    if pass_base=$(review_base "$1" 2>/dev/null); then
-        pass_note=$(read_cost_advisory "$1" "$pass_base")
-        if [ -n "$pass_note" ]; then
-            printf '{"systemMessage":%s,"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":%s}}\n' \
-                "$pass_note" "$pass_note"
-        fi
-    fi
     exit 0
 }
 

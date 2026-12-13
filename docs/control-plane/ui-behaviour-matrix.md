@@ -134,18 +134,6 @@ The three exclusion classes are closed:
 | `history.trades.cancel` | Stop loading history and keep what arrived | the loading History button, its menu's Cancel loading, or an Esc no draft, selection or armed tool wants | `feed.history.cancel` | — |
 | `history.trades.load` | Load the chart back by hours of trading or to a previous session's open | toolbar History button (repeats the last target) and its menu's targets | `feed.history.load` | — |
 | `history.venue_lead_in.toggle` | Put venue minute candles in front of bars cut by trades | window menu | `settings.set` | — |
-| `appearance.configuration` | Apply a complete appearance configuration | ⋮ › Settings › Display › Theme › Dark/Light; versioned TOML or builtin choice through the local control plane | `appearance.apply` | — |
-| `indicator.picker.open` | Open and search the indicator library | the ƒx glyph on each pane header, searchable centered modal | `indicator.picker.set` | — |
-| `appearance.dialog.toggle` | Open the chart settings on the Candles tab — candles, canvas, grid | Settings window, a double click on a candle | `chart.settings.set` | — |
-| `appearance.candle_presets` | Apply, save, delete or reset a candle preset | the chart settings window's Candles tab | `chart.settings.set` | — |
-| `indicator.hidden.toggle` | Hide an indicator's drawing without removing it | the eye on the legend row, and the indicator picker | `indicator.slot.set` | — |
-| `indicator.legend.collapse` | Fold the focused chart's indicator legend to its count | the legend's own chevron, window menu, Ctrl+L | `indicator.legend.collapse` | — |
-| `indicator.mouse_vertical_line.toggle` | Mirror price hover into one non-price indicator pane | right-click menu on an indicator pane | `indicator.mouse_vertical_line.set` | — |
-| `indicator.native.add` | Add a native indicator from the catalog | toolbar indicator picker | `indicator.native.edit` | — |
-| `indicator.native.remove` | Remove a native indicator | the legend row's close, and the indicator picker | `indicator.native.edit` | — |
-| `indicator.script.add` | Load a Pine script from the library | toolbar indicator picker | `indicator.script.attach` | — |
-| `indicator.script.remove` | Remove a script indicator | the legend row's close, and the indicator picker | `indicator.slot.set`, `indicator.script.detach` | — |
-| `indicator.settings.open` | Open an indicator's settings | the legend row's gear, and the indicator picker | `indicator.settings.open` | — |
 | `indicator.source.edit` | Read, copy and edit Pine source | Indicators > Scripts > View source; Pine source window | `indicator.library.edit` | — |
 | `strategy.describe` | Describe a strategy | Panels > Describe a strategy... | `strategy.describe.open`, `strategy.describe.read`, `strategy.describe.submit`, `strategy.describe.cancel`, `strategy.describe.save` | — |
 | `strategy.script.action.set` | Switch an armed script between ringing an alarm and placing paper orders | a script row's action chip in the Strategies tab: its order switch and Apply | `strategy.script.action.set` | — |
@@ -259,12 +247,24 @@ The three exclusion classes are closed:
 | `control.access.open` | Open the local agent access panel | Settings, Agent access, Manage clients… | — | `authority` — the panel is where the trader grants and revokes an operator's access. A capability that opened it would let a connection widen its own authority, which `docs/control-plane/observer-threat-model.md` exists to prevent |
 | `view.perf_readings.toggle` | Show fps, frame time and trade count on the status bar | Settings window | `settings.set` | — |
 | `view.timezone.set` | Change the timezone the time axis is labelled in | Settings window, Timezone | `settings.set` | — |
+| `appearance.configuration` | Apply a complete appearance configuration | ⋮ › Settings › Display › Theme › Dark/Light; versioned TOML or builtin choice through the local control plane | `appearance.apply` | — |
+| `appearance.dialog.toggle` | Open the chart settings on the Candles tab — candles, canvas, grid | Settings window, a double click on a candle | `chart.settings.set` | — |
+| `appearance.candle_presets` | Apply, save, delete or reset a candle preset | the chart settings window's Candles tab | `chart.settings.set` | — |
 | `drawing.rename` | Rename a drawing | the canvas right-click menu, drawing section | `annotate.drawing.set` | — |
 | `drawing.hide` | Hide or show one drawing without deleting it | the object context bar, Alt+H, the canvas right-click menu (drawing section and objects submenu), the object manager | `annotate.drawing.set` | — |
 | `drawing.lock` | Lock or unlock one drawing so a drag cannot move it | the object context bar's Lock button, Alt+L, the canvas right-click menu (drawing section and objects submenu), the object manager | `annotate.drawing.set` | — |
 | `drawing.bring_to_front` | Bring one drawing in front of the others | the canvas right-click menu's Front entry, the object manager | `annotate.drawing.set` | — |
 | `drawing.show_all` | Show every drawing on a chart again after hiding them all | the object manager's Show all; the tool rail's Show all drawings | `annotate.drawings.set_all` | — |
 | `drawing.unlock_all` | Unlock every drawing a chart owns | the object manager's Unlock all; the tool rail's Unlock all drawings | `annotate.drawings.set_all` | — |
+| `indicator.mouse_vertical_line.toggle` | Mirror price hover into one non-price indicator pane | right-click menu on an indicator pane | `indicator.mouse_vertical_line.set` | — |
+| `indicator.picker.open` | Open and search the indicator library | the ƒx glyph on each pane header, searchable centered modal | `indicator.picker.set` | — |
+| `indicator.hidden.toggle` | Hide an indicator's drawing without removing it | the eye on the legend row, and the indicator picker | `indicator.slot.set` | — |
+| `indicator.native.add` | Add a native indicator from the catalog | toolbar indicator picker | `indicator.native.edit` | — |
+| `indicator.native.remove` | Remove a native indicator | the legend row's close, and the indicator picker | `indicator.native.edit` | — |
+| `indicator.script.remove` | Remove a script indicator | the legend row's close, and the indicator picker | `indicator.slot.set`, `indicator.script.detach` | — |
+| `indicator.script.add` | Load a Pine script from the library | toolbar indicator picker | `indicator.script.attach` | — |
+| `indicator.legend.collapse` | Fold the focused chart's indicator legend to its count | the legend's own chevron, window menu, Ctrl+L | `indicator.legend.collapse` | — |
+| `indicator.settings.open` | Open an indicator's settings | the legend row's gear, and the indicator picker | `indicator.settings.open` | — |
 
 ## Appendix: sources the guard walks
 
@@ -355,10 +355,6 @@ declares nothing here is a guard failure.
 | `orderflow.bubbles.tick.set` | chart-only preset picker under the whole-look presets |
 | `orderflow.bubbles.preset.apply` | whole-look preset selection permits same-name reapplication |
 | `orderflow.bubbles.reset` | the reset button at the foot of the Bubbles settings |
-| `indicator.picker.open` | the glyph is a pane header widget, not an entry in the toolbar's action enum |
-| `appearance.candle_presets` | the Candles tab's preset row, save field and Reset are widgets, not registry entries |
-| `indicator.mouse_vertical_line.toggle` | the indicator pane's Mouse vertical line checkbox |
-| `indicator.native.remove` | the legend row close, which the toolbar enum sees only as `RemoveIndicator` |
 | `indicator.source.edit` | View source / Create editable copy / Save / source text editor |
 | `strategy.script.action.set` | the Strategies tab action chip order switch |
 | `strategy.script.order.protection` | the Strategies tab action chip stop and gain fields |
@@ -408,12 +404,16 @@ declares nothing here is a guard failure.
 | `workspace.manage.undo` | the Undo row is marks the dialog paints: toolbar.manage_workspaces.<workspace>.undo |
 | `workspace.colour.palette` | the popover is drawn from this model; its swatches are scene entries toolbar.workspace_menu.colour.<key> |
 | `workspace.colour.popover` | a press on the header swatch, a swatch, Custom…, Apply, Swap or Cancel; arrows, Enter and Esc in the popover |
+| `appearance.candle_presets` | the Candles tab's preset row, save field and Reset are widgets, not registry entries |
 | `drawing.rename` | the rename box inside the canvas right-click menu |
 | `drawing.hide` | Alt+H is read per frame by `app/drawing_controller/input.rs`; the Hide and Show buttons on the menu and manager rows are widgets, not hotkey registry entries |
 | `drawing.lock` | Alt+L (`KeyAct::ToggleLock`) is read per frame by `app/drawing_controller/input.rs`; the Lock buttons on the bar, menu and manager rows are widgets, not hotkey registry entries |
 | `drawing.bring_to_front` | the Front entry and the manager's row button are widgets, not registry entries |
 | `drawing.show_all` | a manager button and a rail button that lift the same hide-all |
 | `drawing.unlock_all` | a manager button and a rail button that clear the same locks |
+| `indicator.mouse_vertical_line.toggle` | the indicator pane's Mouse vertical line checkbox |
+| `indicator.picker.open` | the glyph is a pane header widget, not an entry in the toolbar's action enum |
+| `indicator.native.remove` | the legend row close, which the toolbar enum sees only as `RemoveIndicator` |
 
 ## Appendix: registry entries that are not behaviours
 
