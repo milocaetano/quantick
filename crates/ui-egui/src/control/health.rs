@@ -49,23 +49,5 @@ impl HealthTab for Tab {
 /// A tab lending its readings to the owner, on a fake window with no
 /// application behind it.
 #[cfg(test)]
-mod port_tests {
-    use super::*;
-    use crate::app::{TabsPort, control_host::tests::fake::FakeWindow};
-
-    #[test]
-    fn a_fresh_tab_lends_its_panes_and_no_tape_or_anomaly() {
-        let window = FakeWindow::new();
-        let reads = window.tab_reads();
-        let (_, tab) = reads.tabs().iter_with_ids().next().expect("one tab");
-        assert_eq!(tab.feed_integrity().anomalies.get(), 0);
-        assert_eq!(
-            (tab.arrival_latency_ms(), tab.latency_split()),
-            (None, None)
-        );
-        let mut panes = Vec::new();
-        tab.visit_panes(&mut |all| panes.extend(all.map(|pane| pane.pane_id)));
-        let ids: Vec<u64> = tab.panes().map(|(pane, _)| pane.id).collect();
-        assert_eq!(panes, ids);
-    }
-}
+#[path = "health_tests.rs"]
+mod port_tests;
