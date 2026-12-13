@@ -53,9 +53,8 @@ mod tools;
 mod update;
 
 #[cfg(test)]
-mod scratch {
-    quantick_test_support::scratch!();
-}
+#[path = "scratch_tests.rs"]
+mod scratch;
 
 pub use color::{RgbaExt, TRANSPARENT, WHITE, opaque, rgba_premultiplied, rgba_unmultiplied};
 pub use context::{AxisLevels, DrawContext, Handles, ValueUnit};
@@ -145,9 +144,8 @@ pub struct Px {
 
 /// The screen vocabulary every tool test reaches for, in one glob.
 #[cfg(test)]
-pub(crate) mod test_prelude {
-    pub(crate) use crate::{MarkScene, MarkShape, Px, PxRect, vec2};
-}
+#[path = "test_prelude_tests.rs"]
+pub(crate) mod test_prelude;
 
 mod identity;
 

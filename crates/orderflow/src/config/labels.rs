@@ -161,38 +161,8 @@ pub fn format_quantity_compact(quantity: Decimal) -> String {
 }
 
 #[cfg(test)]
-mod compact_tests {
-    use super::format_quantity_compact;
-    use rust_decimal::Decimal;
-
-    #[test]
-    fn compact_quantities_drop_the_decimal_from_ten_up() {
-        for (quantity, text) in [
-            (86_307, "86K"),
-            (184_000, "184K"),
-            (12_000, "12K"),
-            (8_640, "8.6K"),
-            (999, "999"),
-            (7, "7"),
-            (2_500_000, "2.5M"),
-        ] {
-            assert_eq!(format_quantity_compact(Decimal::from(quantity)), text);
-        }
-    }
-
-    #[test]
-    fn a_quantity_that_rounds_to_a_thousand_takes_the_next_suffix() {
-        for (quantity, text) in [
-            (999_499, "999K"),
-            (999_500, "1M"),
-            (999_999, "1M"),
-            (999_999_999_i64, "1B"),
-            (9_960, "10K"),
-        ] {
-            assert_eq!(format_quantity_compact(Decimal::from(quantity)), text);
-        }
-    }
-}
+#[path = "compact_tests.rs"]
+mod compact_tests;
 
 fn trim_decimal_zeros(value: &str) -> &str {
     if value.contains('.') {
@@ -227,74 +197,5 @@ pub fn bubble_label(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn labels_are_honest_and_compact() {
-        assert_eq!(
-            bubble_label(Decimal::from(1_250), 4, 0, true, true, "⊕"),
-            Some("1.25K · ×4".to_owned())
-        );
-        assert_eq!(format_quantity(Decimal::from(100)), "100");
-        assert_eq!(format_quantity(Decimal::ZERO), "0");
-        assert_eq!(bubble_label(Decimal::ONE, 1, 0, false, true, "⊕"), None);
-    }
-
-    fn quantity(text: &str) -> String {
-        format_quantity(text.parse().unwrap())
-    }
-
-    #[test]
-    fn a_positive_sub_unit_quantity_keeps_three_significant_figures() {
-        for (exact, label) in [
-            ("0.004", "0.004"),
-            ("0.0004", "0.0004"),
-            ("0.006", "0.006"),
-            ("0.05", "0.05"),
-            ("0.5", "0.5"),
-            ("0.00123456", "0.00123"),
-            ("0.1234", "0.123"),
-            ("0.000000001", "0.000000001"),
-            ("0.99999", "1"),
-            ("-0.004", "-0.004"),
-        ] {
-            assert_eq!(quantity(exact), label, "{exact}");
-        }
-    }
-
-    #[test]
-    fn unit_and_larger_quantities_keep_their_spelling() {
-        for (exact, label) in [
-            ("0", "0"),
-            ("1", "1"),
-            ("5", "5"),
-            ("120", "120"),
-            ("999", "999"),
-            ("1.234", "1.23"),
-            ("12.5", "12.5"),
-            ("1500", "1.5K"),
-            ("1000", "1K"),
-            ("12345", "12.3K"),
-            ("999000", "999K"),
-            ("1000000", "1M"),
-            ("2500000", "2.5M"),
-            ("1000000000", "1B"),
-            ("1250000000", "1.25B"),
-        ] {
-            assert_eq!(quantity(exact), label, "{exact}");
-        }
-    }
-
-    #[test]
-    fn a_fold_and_a_cluster_do_not_share_a_glyph() {
-        assert_eq!(
-            bubble_label(Decimal::from(20), 4, 0, true, true, "⊕"),
-            Some("20 · ×4".to_owned())
-        );
-        assert_eq!(
-            bubble_label(Decimal::from(20), 4, 4, true, true, "⊕"),
-            Some("20 · ⊕4".to_owned())
-        );
-    }
-}
+#[path = "labels_inline_tests.rs"]
+mod labels_inline_tests;
