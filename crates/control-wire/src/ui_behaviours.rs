@@ -3,10 +3,8 @@
 //! reviewer reads. Read [`quantick_operability`] for why the rows are written
 //! and the drift guard is mechanical.
 //!
-//! Adding a behaviour is a row in the family it belongs to: a file here, or
-//! the `BEHAVIOURS` of a handler module whose manifest row ends
-//! `ui: BEHAVIOURS`, which `quantick-control-handlers`' `ui_behaviour_matrix`
-//! joins after every file's rows in manifest order. The
+//! A new behaviour is a row in the `BEHAVIOURS` of the handler module whose
+//! call performs it (see the manifest's `ui:`); files here hold undocked rows. The
 //! guard tells you when a row is missing — it names the registry entry
 //! nothing claims — and it will not tell you what the row should say, because
 //! that is the decision the table exists to record: either a capability
@@ -35,7 +33,6 @@ macro_rules! excluded {
 mod chart;
 mod control;
 mod drawings;
-mod indicators;
 mod layers;
 mod replay;
 mod script_editor;
@@ -55,7 +52,6 @@ pub const FAMILIES: &[&[UiBehaviour]] = &[
     chart::CANVAS,
     layers::ROWS,
     chart::HISTORY,
-    indicators::ROWS,
     script_editor::ROWS,
     strategy_describe::ROWS,
     strategy_desk::ROWS,

@@ -6,7 +6,7 @@ use quantick_control::error::{ControlError, codes};
 use quantick_control_host::{admission::known_error, wire::PaneSideDto};
 
 use crate::lend::lent_host;
-use crate::wire::native_indicator as wire;
+use crate::native_indicator_wire as wire;
 use crate::wire::script_editor::{EditorResult, NumericValue, ScriptDocument, ScriptEditorAction};
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;

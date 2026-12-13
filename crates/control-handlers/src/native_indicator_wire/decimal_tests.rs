@@ -1,4 +1,4 @@
-use crate::native_indicator::{PlotStyle, Value};
+use super::super::{PlotStyle, Value};
 use serde_json::json;
 #[test]
 fn fractional_settings_round_trip_without_json_floats() {

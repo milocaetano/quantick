@@ -25,6 +25,8 @@ quantick-control-wire = { path = "../control-wire" }
 # The marks an annotation folds into, through the same update a click makes.
 quantick-drawings = { path = "../drawings" }
 quantick-engine = { path = "../engine" }
+# The native catalog and input specs the native indicator edit validates against.
+quantick-indicators = { path = "../indicators" }
 quantick-operability = { path = "../operability" }
 quantick-orderbook = { path = "../orderbook" }
 # The published book, health and heatmap setup the order-flow scopes read.

@@ -21,6 +21,7 @@ use quantick_control::{
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{authority::SCRIPT_MODULE_ID, journal::NewEvent};
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -116,6 +117,14 @@ fn journal<T: Serialize>(
     JournalAccess::record_event(access, NewEvent::by(SCRIPT_MODULE_ID, kind, actor, payload));
     Ok(())
 }
+
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "indicator.script.add",
+    title: "Load a Pine script from the library",
+    reach: "toolbar indicator picker",
+    keys: &[(Source::ToolbarAction, "AddScriptIndicator")],
+    mapping: Mapping::Capabilities(&["indicator.script.attach"]),
+}];
 
 #[cfg(test)]
 #[path = "script_tests.rs"]

@@ -28,6 +28,7 @@ use quantick_control_host::authority::{
     SCRIPT_MODULE_ID, Spec, TOOLRAIL_MODULE_ID, TRANSIENT, WINDOW_MODULE_ID,
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::dock::DockTab;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -432,6 +433,23 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
         ),
     ]
 }
+
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "indicator.legend.collapse",
+        title: "Fold the focused chart's indicator legend to its count",
+        reach: "the legend's own chevron, window menu, Ctrl+L",
+        keys: &[(Source::Hotkey, "LEGEND_SHORTCUT")],
+        mapping: Mapping::Capabilities(&["indicator.legend.collapse"]),
+    },
+    UiBehaviour {
+        id: "indicator.settings.open",
+        title: "Open an indicator's settings",
+        reach: "the legend row's gear, and the indicator picker",
+        keys: &[(Source::ToolbarAction, "OpenIndicatorSettings")],
+        mapping: Mapping::Capabilities(&["indicator.settings.open"]),
+    },
+];
 
 #[cfg(test)]
 #[path = "window_surface_tests.rs"]
