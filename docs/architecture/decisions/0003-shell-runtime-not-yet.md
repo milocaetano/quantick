@@ -147,7 +147,7 @@ others), and the `ui-egui` → `shell-runtime` edge adds one.
     crate.
   - **Dependency count.** Painting is not what holds it. ADR 0001's painter
     extraction has largely landed (#1658–#1665, #1717): the direct-paint
-    ratchet is down to a signed budget of 316 egui painter calls in 63 files. The domain crates are named by widgets and surfaces, not by
+    ratchet measures 10 egui painter calls, in 3 files. The domain crates are named by widgets and surfaces, not by
     painters: a ticket reads `EntryKind` and `Position`, the report rows read
     `ClosedTrade`, and the indicator panel edits `InputSpec`.
 - If the orchestrator still wants the dependency count to drop, the lever is
