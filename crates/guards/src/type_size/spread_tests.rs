@@ -1,16 +1,17 @@
 use super::*;
+use crate::lines;
 use crate::scratch_dir::ScratchDir;
 use std::fs;
 use std::path::PathBuf;
 
 // --- The lexer, against the shared corpus -------------------------------------
 //
-// `tests/fixtures/impl_spread/expected.tsv` holds the per-file counts, counted
+// `tests/fixtures/type_size/expected.tsv` holds the per-file counts, counted
 // by hand, so the lexer is pinned to one table rather than to a hand-copied
 // number.
 
 fn corpus() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/impl_spread")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/type_size")
 }
 
 #[test]
@@ -70,7 +71,7 @@ fn a_nested_crate_is_keyed_by_its_own_directory() {
 
 // --- Types keyed by module, against the shared module tree -----------------
 //
-// `tests/fixtures/impl_spread/spreads.tsv` holds the spreads of the crate
+// `tests/fixtures/type_size/spreads.tsv` holds the spreads of the crate
 // under `modules/`, counted by hand.
 
 #[test]
@@ -148,14 +149,6 @@ fn raise(root: &Path, text: &str) {
     fs::write(dir.join("feat-spread.txt"), text).expect("raise is writable");
 }
 
-fn lines(findings: &[Finding]) -> String {
-    findings
-        .iter()
-        .map(|f| f.line.as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 #[test]
 fn a_spread_at_the_ceiling_is_clean() {
     let root = tree(3, 3);
@@ -175,6 +168,11 @@ fn one_file_past_the_ceiling_fails_under_the_baseline_key_and_names_the_type() {
              big::Hub spans crates/big/src/part_0.rs, "
         ),
         "{found}"
+    );
+    let merged = lines(&crate::type_size::check(&root));
+    assert!(
+        merged.contains("impl-spread: 4 files"),
+        "type-size: {merged}"
     );
     raise(&root, "impl-spread +1\n!budget +1\n");
     assert!(check(&root).is_empty(), "{:?}", check(&root));

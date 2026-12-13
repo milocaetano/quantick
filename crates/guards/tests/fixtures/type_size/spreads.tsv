@@ -1,5 +1,5 @@
 # The type spreads of the module tree under modules/, counted by hand.
-# crates/guards/src/impl_spread/tests.rs checks the impl-spread guard against
+# crates/guards/src/type_size/spread_tests.rs checks the type-size guard against
 # it.
 #
 # crate<TAB>type<TAB>declaring file, or - when no impl resolved to one<TAB>files holding its inherent impls

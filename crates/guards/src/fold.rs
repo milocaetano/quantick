@@ -13,7 +13,7 @@ use crate::ratchet::Policy;
 pub fn run(root: &Path) -> Result<(), GuardError> {
     let pending = GUARDS
         .iter()
-        .filter_map(|guard| guard.ratchet.as_ref())
+        .flat_map(|guard| guard.ratchets)
         .map(|ratchet| prepare(root, ratchet.policy))
         .collect::<Result<Vec<_>, _>>()?;
     for (baseline, text, fragments) in pending {
@@ -40,7 +40,7 @@ fn prepare(root: &Path, policy: &Policy) -> Result<(String, String, Vec<String>)
     let mut text = String::new();
     for line in original
         .lines()
-        .filter(|line| line.trim_start().starts_with('#'))
+        .filter(|line| line.trim_start().starts_with('#') || crate::ratchet::foreign(line))
     {
         text.push_str(&format!("{line}\n"));
     }

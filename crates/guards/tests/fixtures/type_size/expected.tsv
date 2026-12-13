@@ -1,5 +1,5 @@
 # The production view of each fixture beside this file, counted by hand.
-# crates/guards/src/impl_spread/tests.rs checks the impl-spread guard's lexer
+# crates/guards/src/type_size/spread_tests.rs checks the type-size guard's lexer
 # against it, so a change to the definition breaks a test until this agrees.
 #
 # file<TAB>production lines<TAB>inherent impl types in source order, or -
