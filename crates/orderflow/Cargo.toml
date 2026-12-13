@@ -25,9 +25,9 @@ rust_decimal = { workspace = true }
 # `HeatmapConfig` and its parts are what the chart persists per pane, so the
 # derives live with the types, not with the file that writes them.
 serde = { workspace = true }
+thiserror = { workspace = true }
 # Log lines only; a facade with no clock or I/O of its own. Nothing below
 # `app` may read a wall clock, and nothing here does — see `README.md`.
-thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
