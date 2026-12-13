@@ -73,7 +73,7 @@ fn migration_preserves_state_and_effects() {
     unsaved.saved = None;
     assert_eq!(
         step(&mut state, unsaved, Some(PaneMenuItem::Remove), false),
-        Effects::Act(Some(CanvasAct::Remove {
+        Effects::Act(Some(CanvasCommand::Remove {
             slot: 0,
             confirm: true
         }))
@@ -102,7 +102,7 @@ fn pending_invalidates_without_leaking_escape_to_maximize() {
     assert_eq!(state.prompt(), None);
     assert_eq!(
         step(&mut state, changed, None, true),
-        Effects::Act(Some(CanvasAct::Restore { slot: 1 }))
+        Effects::Act(Some(CanvasCommand::Restore { slot: 1 }))
     );
     open(&mut state);
     let mut no_save = snapshot();
@@ -117,7 +117,7 @@ fn cancel_overrides_an_earlier_menu_act() {
     open(&mut state);
     assert_eq!(
         step(&mut state, snapshot(), Some(PaneMenuItem::Minimize), false),
-        Effects::Act(Some(CanvasAct::Minimize { slot: 0 }))
+        Effects::Act(Some(CanvasCommand::Minimize { slot: 0 }))
     );
     assert_eq!(
         answer(&mut state, Some(RemoveAnswer::Cancel), false),
@@ -171,7 +171,7 @@ fn pane_menu_pick_is_consumed_once_in_its_tab() {
     assert_eq!(state.menu_open(), None);
     Model::update(&mut state, Intent::Pick(0, PaneMenuItem::Minimize));
     assert!(state.has_pick());
-    assert_eq!(step(&mut state, snapshot(), None, false), Effects::Act(Some(CanvasAct::Minimize { slot: 0 })));
+    assert_eq!(step(&mut state, snapshot(), None, false), Effects::Act(Some(CanvasCommand::Minimize { slot: 0 })));
     assert!(!state.has_pick());
     assert_eq!(step(&mut state, snapshot(), None, false), Effects::Act(None));
     Model::update(&mut state, Intent::Pick(0, PaneMenuItem::Remove));

@@ -1,9 +1,8 @@
 //! Lend the canvas family its tab, saved workspace and presentation owners.
-use quantick_control::error::ControlError;
-use quantick_control_handlers::canvas::LayoutPickerResult;
-use quantick_control_handlers::canvas::{self, CanvasAct, Drawn, owner::CanvasOwner};
+use quantick_control_handlers::canvas::{LayoutPickerResult, owner::CanvasOwner};
 use quantick_control_handlers::widgets::WidgetError;
-use quantick_workspace::canvas::{CanvasRect, CanvasState, LayoutPreset};
+use quantick_workspace::canvas::{CanvasCommand, CanvasRect, CanvasRefusal, CanvasState};
+use quantick_workspace::canvas::{Drawn, LayoutPreset};
 use quantick_workspace::canvas_layout::recipe_canvas;
 
 use super::workspace_calls::WorkspaceCalls;
@@ -50,13 +49,13 @@ impl CanvasOwner for WorkspaceCalls<'_> {
     fn act(
         &mut self,
         saved: Option<&CanvasState>,
-        act: CanvasAct,
-    ) -> Result<(bool, Option<u32>), ControlError> {
+        command: CanvasCommand,
+    ) -> Result<(bool, Option<u32>), CanvasRefusal> {
         let tab = &mut self.runtime.active_tab_mut().canvas;
         let drawn = tab.drawn();
         let columns = tab.column_painted();
         tab.mirror_split(columns);
-        let acted = canvas::act(&mut tab.state, saved, drawn, act);
+        let acted = tab.state.execute(saved, drawn, command);
         tab.mirror_split(false);
         acted
     }

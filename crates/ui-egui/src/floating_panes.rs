@@ -11,8 +11,8 @@ use eframe::egui::{self, Rect, Sense, pos2, vec2};
 use quantick_appearance::chrome_scene::{FLOAT_OUTLINE_PX, float_frame};
 use quantick_ui_model::canvas_guides;
 use quantick_workspace::canvas::{
-    CanvasPoint, CanvasRect, CanvasState, DropOutcome, FloatGesture, MIN_FLOAT_SIZE, PaneSlot,
-    RESIZE_GRIP_PX, ResizeEdges,
+    CanvasPoint, CanvasRect, CanvasState, DropOutcome, DropTarget, FloatGesture, MIN_FLOAT_SIZE,
+    PaneSlot, RESIZE_GRIP_PX, ResizeEdges,
 };
 
 use crate::scene_painter::{self, FontMeasure, bounds};
@@ -35,7 +35,7 @@ pub(crate) struct FloatingPanes {
     pub(crate) dropped: Option<(PaneSlot, DropOutcome)>,
     pub(crate) windows: Vec<(PaneSlot, WindowEvents)>,
     /// Drop targets for the scene: identity, label, geometry, capability, selection.
-    pub(crate) drawn: Vec<(String, String, CanvasRect, &'static str, bool)>,
+    pub(crate) drawn: Vec<(String, String, CanvasRect, DropTarget, bool)>,
     /// The window's desktop origin, in points, and its scale, as last read.
     pub(crate) origin: (f32, f32),
     pub(crate) scale: f32,
@@ -163,7 +163,7 @@ pub(crate) fn preview(
         .filter(|held| matches!(held, FloatGesture::Move { .. }))
         .map(|held| held.slot());
     let pointer = floats.pointer(ctx).map(model_point);
-    let targets = quantick_control_handlers::canvas::drop_targets(
+    let targets = quantick_workspace::canvas::drop_targets(
         state,
         model_rect(canvas),
         held,
@@ -239,7 +239,7 @@ pub(crate) fn os_window(
             .zip(inner)
             .map(|(outer, inner)| (outer.min, inner.size()));
         let at = at.map(|(min, size)| CanvasRect::new(min.x, min.y, size.x, size.y));
-        let settled = at.and_then(|at| quantick_control_handlers::canvas::settled(at, seen, saved));
+        let settled = at.and_then(|at| quantick_workspace::canvas::settled(at, seen, saved));
         let scale = child.pixels_per_point();
         let moved = settled.map(|at| (at, monitor_of(at, scale)));
         WindowEvents { moved, closed }
