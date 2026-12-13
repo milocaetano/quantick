@@ -10,9 +10,6 @@ use quantick_drawings::{DrawingId, DrawingScope, DrawingTool, Drawings};
 use serde_json::Value;
 
 use quantick_operability::{Mapping, Source, UiBehaviour};
-
-/// The doors into this family's calls, joined into the UI behaviour matrix by
-/// its manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "drawing.scope.toggle",
     title: "Show one drawing on every timeframe of its layout, or keep it to its chart; \

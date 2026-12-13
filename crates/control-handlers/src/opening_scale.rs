@@ -59,9 +59,6 @@ fn answer<P: OpeningScalePort + ?Sized>(
 }
 
 use quantick_operability::{Mapping, Source, UiBehaviour};
-
-/// The doors into this family's calls, joined into the UI behaviour matrix by
-/// its manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "orderflow.tape.opening_scale.set",
     title: "Choose whether the first recorded burst sets Tape or FLOW region size references",

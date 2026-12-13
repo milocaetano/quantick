@@ -39,9 +39,6 @@ fn set<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
 }
 
 use quantick_operability::{Mapping, Source, UiBehaviour};
-
-/// The doors into this family's calls, joined into the UI behaviour matrix by
-/// its manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "orderflow.bubbles.save_changes.set",
     title: "Choose whether bubble changes are saved for the asset on screen",

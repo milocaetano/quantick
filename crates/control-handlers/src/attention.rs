@@ -240,9 +240,6 @@ where
 }
 
 use quantick_operability::{Mapping, Source, UiBehaviour};
-
-/// The doors into this family's calls, joined into the UI behaviour matrix by
-/// its manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "attention.mark.create",
     title: "Take a mark of what is under the pointer",

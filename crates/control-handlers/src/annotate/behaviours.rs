@@ -1,12 +1,12 @@
-//! The UI rows of the drawing tool rail and of the objects already on the
-//! chart, joined into the matrix by `annotate`'s manifest row.
-
+//! The drawing tool rail and objects on the chart, as UI rows.
 use quantick_operability::{ExclusionClass, Mapping, Source, UiBehaviour};
 
-/// A drawing tool the rail arms, for which no capability places the object.
-///
-/// Every other registered tool has an `annotate.*.create` capability; the
-/// freehand brush has none.
+const ARM_TOOL: Mapping = Mapping::Excluded {
+    class: ExclusionClass::PendingCapability,
+    reason: "arming a tool changes what the next click does, and no capability arms one. \
+             Tracked in issue 401",
+};
+
 const PENDING_DRAWING_TOOL: Mapping = Mapping::Excluded {
     class: ExclusionClass::PendingCapability,
     reason: "no `annotate.*` capability places a freehand stroke: the brush completes on \
@@ -24,33 +24,21 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             Source::Authored,
             "the Ctrl popup is a widget over the rail's favorites, not a registry entry",
         )],
-        mapping: Mapping::Excluded {
-            class: ExclusionClass::PendingCapability,
-            reason: "arming a tool changes what the next click does, and no capability arms one. \
-             Tracked in issue 401",
-        },
+        mapping: ARM_TOOL,
     },
     UiBehaviour {
         id: "tool.crosshair",
         title: "Arm the crosshair",
         reach: "tool rail",
         keys: &[(Source::RailTool, "Crosshair")],
-        mapping: Mapping::Excluded {
-            class: ExclusionClass::PendingCapability,
-            reason: "arming a tool changes what the next click does, and no capability arms one. \
-             Tracked in issue 401",
-        },
+        mapping: ARM_TOOL,
     },
     UiBehaviour {
         id: "tool.pointer",
         title: "Arm the pointer — pan, zoom, select and move",
         reach: "tool rail, Escape",
         keys: &[(Source::RailTool, "Pointer")],
-        mapping: Mapping::Excluded {
-            class: ExclusionClass::PendingCapability,
-            reason: "arming a tool changes what the next click does, and no capability arms one. \
-             Tracked in issue 401",
-        },
+        mapping: ARM_TOOL,
     },
     UiBehaviour {
         id: "tool.anchored-vwap",
