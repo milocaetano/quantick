@@ -171,9 +171,7 @@ pub fn remedies(findings: &[Finding]) -> Vec<&'static str> {
 /// in the binary tightens nothing, silently, which is the failure shape this
 /// crate exists to remove.
 pub struct Ratchet {
-    /// How the ratchet is named in output and in `--report`'s
-    /// `ratchet.<name>.*` rows: the guard's name, or for a guard with two
-    /// ratchets, each one's own.
+    /// The ratchet's name in output and in `--report`'s `ratchet.<name>.*` rows.
     pub name: &'static str,
     /// Lower every entry whose measurement has fallen, and the budget with
     /// them. One line per entry rewritten.
@@ -214,10 +212,8 @@ pub struct Guard {
     pub check: fn(&Path) -> Vec<Finding>,
     /// Every violation in one file, for the edit-time hook.
     pub check_file: fn(&Path, &str) -> Vec<Finding>,
-    /// One per [`ratchet::Policy`] the guard runs on, each with its own
-    /// baseline: [`type_size`] rations fields and impl spread separately so
-    /// neither pays for the other. Empty for the scans — [`language`] and
-    /// [`encoding`] have no numbers to lower.
+    /// One per [`ratchet::Policy`] the guard runs on ([`type_size`] has two).
+    /// Empty for the scans — [`language`] and [`encoding`] have nothing to lower.
     pub ratchets: &'static [Ratchet],
 }
 

@@ -610,88 +610,56 @@ fn a_crate_with_one_consumer_and_no_exemption_fails() {
     );
 }
 
+/// How exemptions and dependency tables decide, one row per case: what the
+/// `backtest` manifest adds, the exemption file, and every line that must be
+/// reported — none for a clean row. A dev-dependency cannot buy the second
+/// consumer; a target-specific one is shipped and can.
 #[test]
-fn a_signed_exemption_passes() {
-    let crates = consumer_graph();
-    let root = signed_workspace(&crates, "# note\nfeed the venue host\n");
-    assert!(
-        unsigned_consumers(root.path()).is_empty(),
-        "{:?}",
-        unsigned_consumers(root.path())
-    );
-}
-
-#[test]
-fn an_exemption_without_a_reason_permits_nothing() {
-    let crates = consumer_graph();
-    let root = signed_workspace(&crates, "feed\n");
-    let found = lines(&unsigned_consumers(root.path()));
-    assert!(found.contains(":1: exempts feed with no reason"), "{found}");
-    assert!(found.contains("crates/feed: its only consumer"), "{found}");
-}
-
-#[test]
-fn a_duplicate_exemption_is_a_finding() {
-    let crates = consumer_graph();
-    let root = signed_workspace(&crates, "feed a\nfeed b\n");
-    let found = lines(&unsigned_consumers(root.path()));
-    assert!(found.contains("already exempt on line 1"), "{found}");
-}
-
-/// Teeth the other way: an exemption the graph no longer needs.
-#[test]
-fn an_exemption_for_a_crate_that_gained_a_consumer_is_stale() {
-    let mut crates = consumer_graph();
-    crates[1].1 = uses(&["engine", "feed"]);
-    let root = signed_workspace(&crates, "feed the venue host\n");
-    let found = lines(&unsigned_consumers(root.path()));
-    assert!(
-        found.contains("feed has 2 consumers — delete the line"),
-        "{found}"
-    );
-}
-
-#[test]
-fn an_exemption_for_a_missing_crate_is_stale() {
-    let crates = consumer_graph();
-    let root = signed_workspace(&crates, "feed a\ngone b\n");
-    let found = lines(&unsigned_consumers(root.path()));
-    assert!(
-        found.contains("gone is not a crate under crates/"),
-        "{found}"
-    );
-}
-
-/// A test linking a crate is not a consumer: the dev-dependency cannot
-/// buy the second consumer.
-#[test]
-fn a_dev_dependency_is_not_a_consumer() {
-    let mut crates = consumer_graph();
-    crates[1].1 = format!(
-        "{}\n[dev-dependencies]\nquantick-feed = {{ path = \"../feed\" }}\n",
-        uses(&["engine"])
-    );
-    let root = signed_workspace(&crates, "");
-    let found = lines(&unsigned_consumers(root.path()));
-    assert!(
-        found.contains("crates/feed: its only consumer is `ui-egui`"),
-        "{found}"
-    );
-}
-
-#[test]
-fn a_target_specific_dependency_is_a_consumer() {
-    let mut crates = consumer_graph();
-    crates[1].1 = format!(
-        "{}\n[target.'cfg(windows)'.dependencies]\nquantick-feed = {{ path = \"../feed\" }}\n",
-        uses(&["engine"])
-    );
-    let root = signed_workspace(&crates, "");
-    assert!(
-        unsigned_consumers(root.path()).is_empty(),
-        "{:?}",
-        unsigned_consumers(root.path())
-    );
+fn exemptions_and_consumer_tables_decide_as_signed() {
+    let feed = edge("feed");
+    let dev = format!("\n[dev-dependencies]\n{feed}");
+    let target = format!("\n[target.'cfg(windows)'.dependencies]\n{feed}");
+    let only = "crates/feed: its only consumer is `ui-egui`";
+    let rows: [(&str, &str, &str, &[&str]); 7] = [
+        ("signed exemption", "", "# note\nfeed the venue host\n", &[]),
+        (
+            "no reason",
+            "",
+            "feed\n",
+            &[":1: exempts feed with no reason", only],
+        ),
+        (
+            "duplicate",
+            "",
+            "feed a\nfeed b\n",
+            &["already exempt on line 1"],
+        ),
+        (
+            "gained a consumer",
+            &feed,
+            "feed the venue host\n",
+            &["feed has 2 consumers — delete the line"],
+        ),
+        (
+            "missing crate",
+            "",
+            "feed a\ngone b\n",
+            &["gone is not a crate under crates/"],
+        ),
+        ("dev-dependency", &dev, "", &[only]),
+        ("target-specific dependency", &target, "", &[]),
+    ];
+    for (name, extra, exemptions, expected) in rows {
+        let mut crates = consumer_graph();
+        crates[1].1.push_str(extra);
+        let found = lines(&unsigned_consumers(
+            signed_workspace(&crates, exemptions).path(),
+        ));
+        assert_eq!(found.is_empty(), expected.is_empty(), "{name}: {found}");
+        for line in expected {
+            assert!(found.contains(line), "{name}: {found}");
+        }
+    }
 }
 
 #[test]

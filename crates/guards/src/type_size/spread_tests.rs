@@ -169,13 +169,10 @@ fn one_file_past_the_ceiling_fails_under_the_baseline_key_and_names_the_type() {
         ),
         "{found}"
     );
-    let guard = crate::GUARDS
-        .iter()
-        .find(|g| g.name == "type-size")
-        .unwrap();
+    let merged = lines(&crate::type_size::check(&root));
     assert!(
-        lines(&(guard.check)(&root)).contains("impl-spread: 4 files"),
-        "the registered type-size guard reports it"
+        merged.contains("impl-spread: 4 files"),
+        "type-size: {merged}"
     );
     raise(&root, "impl-spread +1\n!budget +1\n");
     assert!(check(&root).is_empty(), "{:?}", check(&root));

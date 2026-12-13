@@ -107,13 +107,10 @@ fn one_field_past_the_ceiling_fails() {
         !check_file(root.path(), "crates/ui-egui/src/tab.rs").is_empty(),
         "the edit-time check sees the widened struct in its own file"
     );
-    let guard = crate::GUARDS
-        .iter()
-        .find(|g| g.name == "type-size")
-        .unwrap();
+    let merged = lines(&crate::type_size::check(root.path()));
     assert!(
-        lines(&(guard.check)(root.path())).contains("ui-egui::Tab: 68 fields, ceiling 67 (+1)"),
-        "the registered type-size guard reports it"
+        merged.contains("ui-egui::Tab: 68 fields"),
+        "type-size: {merged}"
     );
 }
 

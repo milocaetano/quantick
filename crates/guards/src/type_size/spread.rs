@@ -73,7 +73,7 @@ use crate::error::GuardError;
 use crate::ratchet::{Baseline, Entry, Policy, Unmeasured};
 use crate::size;
 
-use super::lex;
+use super::{SOURCE, UNMEASURED_REMEDY, lex};
 
 /// The one signed ceiling and its budget.
 pub const BASELINE_FILE: &str = "crates/guards/impl-spread-baseline.txt";
@@ -85,9 +85,6 @@ pub const LABEL: &str = "impl-spread";
 /// Production lines a crate must exceed before its types are counted: the
 /// size at which one type can grow into a hub spread across many files.
 pub const QUALIFYING_LINES: usize = 20_000;
-
-/// The tree every crate is taken from.
-const SOURCE: &str = "crates/";
 
 /// The files that own their own directory's module.
 const MODULE_FILES: [&str; 3] = ["mod.rs", "lib.rs", "main.rs"];
@@ -112,11 +109,6 @@ pub const BUDGET_SLACK_REMEDY: &str = "The impl-spread ceiling fell and the !bud
 pub const BASELINE_REMEDY: &str = "crates/guards/impl-spread-baseline.txt could not be read as \
     data, so no spread was checked. Every line is blank, a `#` comment, the one \
     `!budget <count>` directive, or `impl-spread <files>`. Fix the line the finding names.";
-
-/// What the guard asks for when the tree could not be scanned whole.
-pub const UNMEASURED_REMEDY: &str = "The impl spreads could not be taken, so no type was checked: \
-    a path under crates/ could not be listed, read or decoded. Fix the path the finding names. \
-    Until then the guard is not reporting a clean tree; it is reporting that it could not look.";
 
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {

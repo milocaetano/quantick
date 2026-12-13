@@ -442,9 +442,8 @@ impl Policy {
         Ok(applied)
     }
 
-    /// Whether a finding is one of this ratchet's cleanups: an entry or the
-    /// budget to tighten, or a stale entry to drop. Told apart by the remedy
-    /// it carries, so a guard with two ratchets can settle each on its own.
+    /// Whether a finding is one of this ratchet's cleanups, told apart by the
+    /// remedy it carries so a guard's two ratchets settle each on its own.
     pub fn cleaned(&self, finding: &Finding) -> bool {
         finding.cleanup
             && (finding.remedy == self.remedy || finding.remedy == self.budget_slack_remedy)

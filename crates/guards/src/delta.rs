@@ -170,9 +170,8 @@ fn read(root: &Path, relative: &str) -> Result<Vec<u8>, GuardError> {
     fs::read(root.join(relative)).map_err(|error| GuardError::io(relative, error))
 }
 
-/// A baseline's lines without those another reader owns (`!shape`,
-/// `!exempt`): amending a shape or signing an exemption moves no number, so
-/// it is not a baseline edit this check must refuse. Every other byte counts.
+/// A baseline's lines without `!shape` and `!exempt` ones, which move no
+/// number. Every other byte counts.
 fn numbers(root: &Path, relative: &str) -> Result<Vec<String>, GuardError> {
     let text = String::from_utf8_lossy(&read(root, relative)?).into_owned();
     let kept = text.lines().filter(|line| !crate::ratchet::foreign(line));

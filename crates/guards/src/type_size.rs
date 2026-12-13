@@ -1,12 +1,7 @@
-//! How large one type may grow, rationed two ways under one guard.
-//!
-//! The size ratchet caps a file and cannot see a type, so a type that absorbs
-//! a subsystem grows past it in two shapes: it gains fields ([`fields`]: a
-//! struct with 30 or more fields carries a signed count), or it spreads its
-//! inherent impls over more files ([`spread`]: in a crate over 20,000
-//! production lines, no type's impls may span more files than one signed
-//! ceiling). Each measure keeps its own baseline, budget and `--tighten`, so
-//! neither can pay for the other's growth; [`check`] reports both.
+//! How large one type may grow, rationed two ways under one guard: its
+//! fields ([`fields`]) and the files its inherent impls span ([`spread`]).
+//! Each keeps its own baseline, budget and `--tighten`, so neither can pay
+//! for the other's growth; [`check`] reports both.
 
 pub mod fields;
 pub(crate) mod lex;
@@ -15,6 +10,15 @@ pub mod spread;
 use std::path::Path;
 
 use crate::Finding;
+
+/// The tree every struct and crate is taken from.
+const SOURCE: &str = "crates/";
+
+/// What the guard asks for when the tree could not be scanned whole.
+pub const UNMEASURED_REMEDY: &str = "The struct widths or impl spreads could not be taken, so no \
+    type was checked: a path under crates/ could not be listed, read or decoded. Fix the path the \
+    finding names. Until then the guard is not reporting a clean tree; it is reporting that it \
+    could not look.";
 
 /// Every field-count and impl-spread finding across the repository.
 pub fn check(root: &Path) -> Vec<Finding> {
