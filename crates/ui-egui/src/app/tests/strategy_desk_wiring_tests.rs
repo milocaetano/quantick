@@ -70,7 +70,7 @@ fn rail_pause_sends_the_desk_command() {
 /// The painted popup follows the real frame's speaker and TabRuntime routes.
 #[test]
 fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
-    use quantick_ui_model::strategy_popup::{Field, Intent, TextField};
+    use quantick_ui_model::strategy_popup::{Field, Intent};
     struct RefusingSpeaker(Arc<Mutex<Vec<crate::audio::Cue>>>);
     impl crate::audio::AlertSink for RefusingSpeaker {
         fn play(&mut self, cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
@@ -150,7 +150,7 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
     );
     app.surfaces
         .strategy_popup
-        .update(Intent::Edit(Field::Text(TextField::Quantity, "2".into())));
+        .update(Intent::Edit(Field::Text("quantity", "2".into())));
     // The host refusal also adds a row; measure the retry after it settles.
     run_frame(&mut app, &ctx);
     let painted = run_frame(&mut app, &ctx);
