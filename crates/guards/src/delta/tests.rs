@@ -251,10 +251,12 @@ fn a_directive_amendment_beside_a_raise_passes_but_a_number_edit_does_not() {
         fs::write(root.join(app_lines::BASELINE_FILE), text).unwrap();
     };
     signed(base.path(), "pub|struct |a : u8", 1000);
-    signed(head.path(), "pub|struct |a : u8|b : u8", 1000);
     fragment(head.path(), "branch.txt", "crates/ui-egui +1\n!budget +1\n");
-    let found = check(head.path(), base.path(), guard());
-    assert!(found.is_empty(), "{found:?}");
+    for shape in ["pub|struct |a : u8|b : u8", "x\n# #123: Root gains b"] {
+        signed(head.path(), shape, 1000);
+        let found = check(head.path(), base.path(), guard());
+        assert!(found.is_empty(), "{shape}: {found:?}");
+    }
     signed(head.path(), "pub|struct |a : u8|b : u8", 1001);
     let found = crate::lines(&check(head.path(), base.path(), guard()));
     assert!(

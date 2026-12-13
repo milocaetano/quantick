@@ -24,8 +24,7 @@ fn tree(files: &[(&str, String)], ceiling: usize, exemptions: &str) -> ScratchDi
     for (path, source) in files {
         write(&root, path, source);
     }
-    let text = exemptions.to_owned() + &baseline(ceiling, ceiling);
-    fs::write(root.join(BASELINE_FILE), text).expect("baseline is writable");
+    write_baseline(&root, ceiling, ceiling, exemptions);
     root
 }
 
@@ -35,12 +34,9 @@ fn write(root: &ScratchDir, path: &str, source: &str) {
     fs::write(path, source).expect("source is writable");
 }
 
-fn baseline(entry: usize, budget: usize) -> String {
-    format!("# fixture\n!budget {budget}\n{ENTRY} {entry}\n")
-}
-
-fn write_baseline(root: &ScratchDir, entry: usize, budget: usize) {
-    fs::write(root.join(BASELINE_FILE), baseline(entry, budget)).expect("baseline is writable");
+fn write_baseline(root: &ScratchDir, entry: usize, budget: usize, exemptions: &str) {
+    let text = format!("{exemptions}# fixture\n!budget {budget}\n{ENTRY} {entry}\n");
+    fs::write(root.join(BASELINE_FILE), text).expect("baseline is writable");
 }
 
 #[test]
@@ -379,7 +375,7 @@ fn a_missing_baseline_is_a_finding_and_no_measurement() {
 #[test]
 fn a_raise_nobody_paid_for_is_over_budget() {
     let root = tree(&[("free.rs", ui_free(14))], 10, "");
-    write_baseline(&root, 14, 10);
+    write_baseline(&root, 14, 10, "");
     let found = lines(&check(&root));
     assert!(
         found.contains("total is 14, over the !budget of 10"),
@@ -406,7 +402,7 @@ fn a_total_far_below_its_ceiling_asks_for_tighten_and_tighten_lowers_both() {
 #[test]
 fn a_budget_left_far_above_the_entry_asks_to_follow_it_down() {
     let root = tree(&[("free.rs", ui_free(10))], 10, "");
-    write_baseline(&root, 10, 10 + SLACK + 1);
+    write_baseline(&root, 10, 10 + SLACK + 1, "");
     let findings = check(&root);
     assert_eq!(findings.len(), 1, "{}", lines(&findings));
     assert_eq!(findings[0].remedy, BUDGET_SLACK_REMEDY);

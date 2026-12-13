@@ -170,12 +170,16 @@ fn read(root: &Path, relative: &str) -> Result<Vec<u8>, GuardError> {
     fs::read(root.join(relative)).map_err(|error| GuardError::io(relative, error))
 }
 
-/// A baseline's lines without `!shape` and `!exempt` ones, which move no
-/// number. Every other byte counts.
+/// A baseline's `!budget` and entry lines, as the ratchet parser reads them:
+/// comments, blanks, `!shape` and `!exempt` lines move no number.
 fn numbers(root: &Path, relative: &str) -> Result<Vec<String>, GuardError> {
     let text = String::from_utf8_lossy(&read(root, relative)?).into_owned();
     let kept = text.lines().filter(|line| !crate::ratchet::foreign(line));
-    Ok(kept.map(str::to_owned).collect())
+    let content = kept.map(|line| line.split('#').next().unwrap_or("").trim());
+    Ok(content
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect())
 }
 
 fn validate_fragments(
