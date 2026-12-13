@@ -99,27 +99,18 @@ const MAX_PAGES: u32 = 128;
 
 /// Something went wrong fetching candles. Transport-shaped, like the trade
 /// session's error next door.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CandleError {
     /// Connect, read, or write failure.
+    #[error("candle websocket error: {0}")]
     Transport(String),
     /// The venue answered, but not with a candle snapshot.
+    #[error("candle protocol error: {0}")]
     Protocol(String),
     /// No reply arrived within [`REPLY_TIMEOUT`].
+    #[error("candle request timed out")]
     Timeout,
 }
-
-impl std::fmt::Display for CandleError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Transport(error) => write!(f, "candle websocket error: {error}"),
-            Self::Protocol(error) => write!(f, "candle protocol error: {error}"),
-            Self::Timeout => f.write_str("candle request timed out"),
-        }
-    }
-}
-
-impl std::error::Error for CandleError {}
 
 /// One candle as Hyperliquid sends it.
 ///

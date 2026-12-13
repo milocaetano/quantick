@@ -1,4 +1,7 @@
 use super::*;
+use quantick_control::error::codes;
+
+use super::schema::describe_output_schema;
 
 /// Rearranging a canvas is not destructive, and the tool list has to say
 /// so. An unknown ceiling falls to the conservative catch-all, which marks

@@ -159,25 +159,13 @@ impl std::fmt::Display for WorkspaceRefusal {
 impl std::error::Error for WorkspaceRefusal {}
 
 /// Why a workspaces file was refused; its `Display` is the sentence a reader sees.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BookParseError {
+    #[error("{0}")]
     Malformed(String),
+    #[error("workspaces format version {0} (this build reads {ver})", ver = FORMAT_VERSION)]
     Version(u32),
 }
-
-impl std::fmt::Display for BookParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Malformed(message) => f.write_str(message),
-            Self::Version(found) => write!(
-                f,
-                "workspaces format version {found} (this build reads {FORMAT_VERSION})"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for BookParseError {}
 
 /// One tab's workspace and its own copy of the recipe.
 #[derive(Debug, Clone, PartialEq)]

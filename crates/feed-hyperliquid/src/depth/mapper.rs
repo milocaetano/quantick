@@ -32,13 +32,16 @@ pub struct BookStats {
 }
 
 /// A complete image that cannot be published honestly.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BookMapError {
     /// Image belongs to another coin.
+    #[error("expected {expected} book, got {got}")]
     Symbol { expected: String, got: String },
     /// Epoch timestamp is negative.
+    #[error("invalid book timestamp {0}")]
     Timestamp(i64),
     /// Venue time moved behind the last event published by this capture task.
+    #[error("book timestamp regressed to {got_ms} after {last_published_ms}")]
     TimestampRegression {
         /// Last factual timestamp published by the mapper.
         last_published_ms: i64,
@@ -46,6 +49,7 @@ pub enum BookMapError {
         got_ms: i64,
     },
     /// Level price is not positive decimal data.
+    #[error("invalid {side} price {value:?}")]
     Price {
         /// `bid` or `ask`.
         side: &'static str,
@@ -53,6 +57,7 @@ pub enum BookMapError {
         value: String,
     },
     /// Level size is not positive decimal data.
+    #[error("invalid {side} size {value:?}")]
     Size {
         /// `bid` or `ask`.
         side: &'static str,
@@ -60,6 +65,7 @@ pub enum BookMapError {
         value: String,
     },
     /// Image exceeded the documented public-book coverage.
+    #[error("{side} image has {got} levels; maximum is {max}")]
     LevelCount {
         /// `bid` or `ask`.
         side: &'static str,
@@ -69,31 +75,6 @@ pub enum BookMapError {
         max: usize,
     },
 }
-
-impl std::fmt::Display for BookMapError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Symbol { expected, got } => {
-                write!(f, "expected {expected} book, got {got}")
-            }
-            Self::Timestamp(value) => write!(f, "invalid book timestamp {value}"),
-            Self::TimestampRegression {
-                last_published_ms,
-                got_ms,
-            } => write!(
-                f,
-                "book timestamp regressed to {got_ms} after {last_published_ms}"
-            ),
-            Self::Price { side, value } => write!(f, "invalid {side} price {value:?}"),
-            Self::Size { side, value } => write!(f, "invalid {side} size {value:?}"),
-            Self::LevelCount { side, got, max } => {
-                write!(f, "{side} image has {got} levels; maximum is {max}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for BookMapError {}
 
 /// Stateful full-image differ for one selected coin.
 #[derive(Debug)]

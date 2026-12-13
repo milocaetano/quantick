@@ -1,4 +1,5 @@
 use super::*;
+use crate::loading::LoadingTracker;
 
 const FEED: &str = "Binance";
 

@@ -547,26 +547,15 @@ fn fingerprint(item: &SavedDrawing) -> u32 {
 }
 
 /// Why a market settings file was refused; its `Display` is the sentence a reader sees.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SettingsError {
     /// Not TOML of this shape.
+    #[error("{0}")]
     Malformed(String),
     /// A format version this build does not read.
+    #[error("market settings format version {0} (this build reads {ver})", ver = FORMAT_VERSION)]
     Version(u32),
 }
-
-impl std::fmt::Display for SettingsError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Malformed(message) => f.write_str(message),
-            Self::Version(found) => write!(
-                f,
-                "market settings format version {found} (this build reads {FORMAT_VERSION})"
-            ),
-        }
-    }
-}
-impl std::error::Error for SettingsError {}
 
 /// Read a market settings file, naming every mark it brought without a name.
 ///

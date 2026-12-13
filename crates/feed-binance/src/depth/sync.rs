@@ -68,13 +68,16 @@ pub enum SyncApplyOutcome {
 }
 
 /// An update that cannot be safely applied.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DepthApplyError {
     /// No snapshot has been installed.
+    #[error("a depth snapshot is required")]
     SnapshotRequired,
     /// A futures update omitted the mandatory previous-event link.
+    #[error("futures depth update has no previous update id")]
     MissingPreviousUpdate,
     /// A message from a different symbol reached this raw stream.
+    #[error("depth symbol mismatch: expected {expected}, got {got}")]
     SymbolMismatch {
         /// Configured symbol.
         expected: String,
@@ -82,6 +85,9 @@ pub enum DepthApplyError {
         got: String,
     },
     /// At least one update id was missed.
+    #[error(
+        "depth sequence gap: expected {expected_update_id}, got [{got_first_update_id}, {got_final_update_id}]"
+    )]
     Gap {
         /// Current local-book update id.
         current_update_id: u64,
@@ -93,34 +99,9 @@ pub enum DepthApplyError {
         got_final_update_id: u64,
     },
     /// The generic order-book rejected the snapshot or delta.
+    #[error("order-book error: {0}")]
     Book(BookError),
 }
-
-impl std::fmt::Display for DepthApplyError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::SnapshotRequired => write!(f, "a depth snapshot is required"),
-            Self::MissingPreviousUpdate => {
-                write!(f, "futures depth update has no previous update id")
-            }
-            Self::SymbolMismatch { expected, got } => {
-                write!(f, "depth symbol mismatch: expected {expected}, got {got}")
-            }
-            Self::Gap {
-                expected_update_id,
-                got_first_update_id,
-                got_final_update_id,
-                ..
-            } => write!(
-                f,
-                "depth sequence gap: expected {expected_update_id}, got [{got_first_update_id}, {got_final_update_id}]"
-            ),
-            Self::Book(error) => write!(f, "order-book error: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for DepthApplyError {}
 
 impl From<BookError> for DepthApplyError {
     fn from(error: BookError) -> Self {
