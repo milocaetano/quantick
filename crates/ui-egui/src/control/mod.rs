@@ -66,6 +66,7 @@ pub(crate) fn journal_test_event(index: usize) -> journal::NewEvent {
         payload: serde_json::json!({ "index": index }),
     }
 }
+#[cfg(test)]
 pub(crate) use annotate::annotated_side;
 #[cfg(test)]
 pub(crate) use gateway::RecordedActor;

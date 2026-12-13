@@ -1,7 +1,8 @@
 //! Canvas transactions over the tab and workspace owners, independent of painting.
-use super::{CanvasAct, CanvasHost, CanvasResult, ControlError, Drawn, LayoutPickerResult};
+use super::{CanvasHost, CanvasResult, ControlError, LayoutPickerResult, refused};
 use crate::widgets::WidgetError;
-use quantick_workspace::canvas::{CanvasRect, CanvasState, LayoutPreset};
+use quantick_workspace::canvas::{self, CanvasCommand, CanvasRect, CanvasRefusal, CanvasState};
+use quantick_workspace::canvas::{Drawn, LayoutPreset};
 
 /// The tab's model and the platform effects a canvas transaction can reach.
 pub trait CanvasOwner {
@@ -17,32 +18,32 @@ pub trait CanvasOwner {
     fn act(
         &mut self,
         saved: Option<&CanvasState>,
-        act: CanvasAct,
-    ) -> Result<(bool, Option<u32>), ControlError>;
+        command: CanvasCommand,
+    ) -> Result<(bool, Option<u32>), CanvasRefusal>;
     fn open_window_menu(&mut self) -> bool;
     fn picker_read(&self) -> LayoutPickerResult;
 }
 
 pub fn answer(
     host: &mut (impl CanvasOwner + ?Sized),
-    act: CanvasAct,
+    command: CanvasCommand,
 ) -> Result<CanvasResult, ControlError> {
     let saved = host.saved();
-    let act = super::placed_pop_out(
-        act,
+    let command = canvas::placed_pop_out(
+        command,
         (host.state(), host.drawn().area),
         host.origin(),
         |rect| host.monitor(rect),
     );
-    let (changed, slot) = if let CanvasAct::PickLayout { preset_id } = &act {
+    let (changed, slot) = if let CanvasCommand::PickLayout { preset_id } = &command {
         let before = host.state().clone();
-        host.pick_layout(super::pick_on(&before, preset_id)?);
+        host.pick_layout(canvas::pick_on(&before, preset_id).map_err(refused)?);
         (host.state() != &before, None)
-    } else if let Some(id) = super::surface_widget(&act) {
+    } else if let Some(id) = canvas::surface_widget(&command) {
         host.show_widget(id).map_err(crate::invalid)?;
         (true, None)
     } else {
-        host.act(saved.as_ref(), act)?
+        host.act(saved.as_ref(), command).map_err(refused)?
     };
     Ok(super::result(
         host.state(),
@@ -62,12 +63,12 @@ pub fn canvas_area(drawn: CanvasRect) -> CanvasRect {
     }
 }
 
-/// Consume scripted acts once, only after the canvas has drawn.
+/// Consume scripted commands once, only after the canvas has drawn.
 pub fn canvas_hooks(
     drawn: bool,
     hooked: &mut bool,
     inputs: impl FnOnce() -> (String, String),
-) -> (bool, Vec<CanvasAct>) {
+) -> (bool, Vec<CanvasCommand>) {
     if !drawn || std::mem::replace(hooked, true) {
         return (false, Vec::new());
     }
@@ -81,11 +82,11 @@ pub fn hold_from_hook(
     value: impl FnOnce() -> String,
     area: CanvasRect,
     pinned: bool,
-) -> Option<(quantick_workspace::canvas::FloatGesture, (f32, f32))> {
+) -> Option<(canvas::FloatGesture, (f32, f32))> {
     if pinned {
         return None;
     }
-    let (held, (x, y)) = super::held_by_hook(state, &value())?;
+    let (held, (x, y)) = canvas::held_by_hook(state, &value())?;
     Some((held, (area.x + x * area.w, area.y + y * area.h)))
 }
 

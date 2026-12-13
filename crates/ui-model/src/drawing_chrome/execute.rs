@@ -15,7 +15,8 @@ use quantick_alerts::delivery::AlertSink;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::presets::PresetStore;
 use quantick_drawings::{
-    DrawingEffect, DrawingId, DrawingIntent, DrawingTool, Duplicated, PresetContext,
+    ChartPoint, DrawingBand, DrawingEffect, DrawingId, DrawingIntent, DrawingTool, Duplicated,
+    NewDrawing, PresetContext,
 };
 use quantick_strategy::presets::StoredPreset;
 
@@ -57,6 +58,17 @@ pub trait DrawingDesk {
     /// Delete every object on the target pane; answers how many.
     fn delete_all_drawings(&mut self) -> usize;
     fn center_on_drawing(&mut self, index: usize);
+    /// Seed a draft on one pane; refused when its tab is gone or its drawing
+    /// scope is not ready.
+    fn seed_draft(
+        &mut self,
+        tab: u64,
+        side: PaneSide,
+        tool: DrawingTool,
+        band: &DrawingBand,
+        points: &[ChartPoint],
+        opening: NewDrawing,
+    ) -> bool;
     /// The strategies armed on `source`, each with its label.
     fn watching_strategies(&self, source: DrawingId) -> Vec<(StoredPreset, String)>;
     /// Arm `spec` on the drawing `copy`; `Err` says why the copy carries none.
