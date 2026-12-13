@@ -60,13 +60,6 @@ The three exclusion classes are closed:
 | `market.palette.remove` | Remove a market the trader added | Delete on a palette row the trader added | `catalog.remove` | — |
 | `tab.market.source.set` | Switch the active tab to another configured feed and symbol | the toolbar's market button, then Enter on a row of the palette in switch mode | `tab.market.set`, `feed.source.set` | — |
 | `tab.market.roll` | Roll the active tab to its next configured contract | the toolbar's market button, then the roll row of the palette in switch mode; the feed notice popup's Roll button on a contract the venue no longer lists, and the same Roll beside the status word and on the empty chart | `feed.contract.roll` | — |
-| `replay.browser.open` | Open the market replay browser | window menu, Ctrl+R | `replay.browser.open` | — |
-| `replay.close` | Leave replay and go back to the live tape | window menu, while a tab is replaying | `replay.close` | — |
-| `replay.transport.play_pause` | Play, pause or restart a replay | the transport bar's play, pause and back-to-start buttons; Space | `replay.transport.set` | — |
-| `replay.transport.speed` | Change how fast a replay plays | the transport bar's speed chips | `replay.transport.set` | — |
-| `replay.transport.seek` | Jump to a point of the replayed session | dragging or clicking the transport bar's seek track | `replay.transport.set` | — |
-| `replay.library.list` | See which sessions the replay folder holds | the replay browser's session list and its problems | `replay.library.list` | — |
-| `replay.format_help.open` | Read what a replay file has to look like | window menu, Help | `replay.format_help.open` | — |
 | `layout.tab.create` | Add a layout tab | layout strip +, window menu, Workspace, Layouts | `layout.tab.create` | — |
 | `layout.tab.delete` | Delete a layout tab | layout strip context menu, window menu, Workspace, Layouts | — | `ui_only_by_decision` — `crates/control-handlers/src/layout.rs` states it: `layout.tab.delete` is deliberately not registered, because deleting a layout destroys its indicator set and every drawing under it and no effect policy in the control contract allows a destructive capability yet. The trader deletes from the strip or the window menu |
 | `layout.tab.rename` | Rename a layout tab | layout strip double-click, window menu, Workspace, Layouts | `layout.tab.rename` | — |
@@ -103,32 +96,6 @@ The three exclusion classes are closed:
 | `canvas.pane.return` | Bring a chart from its own window back over the canvas | the chart window's ⋯ menu, Return to canvas; closing that window | `canvas.pane.return` | — |
 | `canvas.pane.resize` | Resize docked charts of a canvas layout | drag the divider between two docked charts of a layout the canvas tree lays out | `canvas.pane.resize` | — |
 | `canvas.seam.drag` | Fold a docked chart to its rail, or reopen it, by its seam | drag a seam of a layout the canvas tree lays out to the canvas edge, or a rail back | `canvas.seam.drag` | — |
-| `dock.tab.open` | Open a panel — session, trading, trades or strategies | window menu, Panels, the dock's own strip | `dock.tab.open` | — |
-| `dock.toggle` | Show or hide the panels dock | toolbar sidebar button, window menu, Ctrl+Shift+B | `dock.toggle` | — |
-| `layer.bubbles.toggle` | Switch the aggression bubbles on or off | trail capsule glyph, pane right-click layer menu, Ctrl+B | `layers.visibility.set` | — |
-| `layer.footprint.settings.open` | Open the footprint's settings window | right-click the capsule's footprint glyph; the pane's footprint menu | `chart.settings.set` | — |
-| `layer.candle_aggression.toggle` | Show discreet aggression dots over tick candles | pane right-click layer menu, off until switched on | `layers.visibility.set` | — |
-| `layer.footprint.toggle` | Switch the candle footprint on or off | pane capsule glyph, pane right-click layer menu, Ctrl+F | `layers.visibility.set` | — |
-| `layer.heatmap.toggle` | Switch the L2 depth map on or off | capsule glyph, pane right-click layer menu | `layers.visibility.set` | — |
-| `layer.live_strip.toggle` | Switch the live depth strip on or off | pane header glyph, pane right-click layer menu | `layers.visibility.set` | — |
-| `layer.tape_bubbles.toggle` | Switch the bubbles on the tape on or off | tape capsule glyph, pane right-click layer menu | `layers.visibility.set` | — |
-| `layer.tape_heatmap.toggle` | Switch the book on the tape on or off | tape capsule glyph, pane right-click layer menu | `layers.visibility.set` | — |
-| `layer.tape_only.toggle` | Give the tape its own canvas without candles | pane right-click layer menu; Bubbles settings, Tape only (hide trail) | `layers.visibility.set` | — |
-| `layer.native_tape.toggle` | Draw the tape at execution time and price beside the candles | pane right-click layer menu; Bubbles settings, Native tape (execution time and price) | `layers.visibility.set` | — |
-| `layer.tape_bbo_lines.toggle` | Draw the best bid and best ask as bold stepped lines on the tape | pane right-click layer menu; Bubbles settings, Best bid/ask lines | `layers.visibility.set` | — |
-| `orderflow.tape.fold.set` | Close the candles or the tape to a rail, or bring it back | drag the tape lane's divider to the left or right edge of the pane; click or drag the rail either single view keeps | `orderflow.tape.fold.set` | — |
-| `orderflow.tape.market_fold.set` | Fold the tape while the market is closed | the checkbox in the tape section of the Bubbles settings | `orderflow.tape.market_fold.set` | — |
-| `orderflow.settings.open` | Open the order-flow panel, on the L2 or the Bubbles section if one is named | the flow pane's gear and its right-click menu; window menu, Panels; a capsule glyph's right-click; Ctrl+Shift+O | `orderflow.settings.open` | — |
-| `orderflow.settings.close` | Close the order-flow panel | the panel's ×; the gear's left click; Ctrl+Shift+O | `orderflow.settings.close` | — |
-| `orderflow.settings.section.set` | Fold or open a section of the order-flow panel, for the asset on screen | a click on the section's header in the panel | `orderflow.settings.section.set` | — |
-| `orderflow.settings.lights.set` | Switch the order-flow pane's lights: white with a plum wall, or the dark island | the light bulb beside the gear on the flow pane's ORDER FLOW band, Light theme only | `orderflow.settings.lights.set` | — |
-| `orderflow.tape.view.set` | Show the trail and tape, the trail alone or the tape alone | pane header's Trail and Tape switches; Ctrl+Shift+R and Ctrl+Shift+T on a focused flow pane | `orderflow.tape.view.set` | — |
-| `orderflow.tape.opening_scale.set` | Choose whether the first recorded burst sets Tape or FLOW region size references | Bubbles settings for Tape; tick FLOW chart layers, Bubbles, Ignore first recorded burst in regional scale for the independent pane preference | `orderflow.tape.opening_scale.set` | — |
-| `orderflow.bubbles.save_changes.set` | Choose whether bubble changes are saved for the asset on screen | Bubbles settings, Save changes for this asset | `orderflow.bubbles.save_changes.set` | — |
-| `orderflow.bubbles.size.set` | Adjust Tape and tick-chart bubble size independently | drag a sample bubble on the flow pane's header; double-click it for 1x | `orderflow.bubbles.size.set` | — |
-| `orderflow.bubbles.tick.set` | Select tick-chart spheres for a config-mode asset independently of the tape | Bubbles settings, Tick chart spheres preset picker, Peak spheres checkbox and sphere opacity slider | `orderflow.bubbles.tick.set` | — |
-| `orderflow.bubbles.preset.apply` | Apply or reapply a named whole bubble look | Bubbles settings, whole-look preset picker | `orderflow.bubbles.preset.apply` | — |
-| `orderflow.bubbles.reset` | Reset the bubble look to the asset's factory preset | Bubbles settings, reset bubble visuals | `orderflow.bubbles.reset` | — |
 | `history.candles.load_older` | Fetch another span of older venue candles | toolbar history caret | — | `pending_capability` — no capability fetches older venue candles; trade history loads through feed.history.load. Tracked in issue 401 |
 | `history.progressive.toggle` | Build venue history backwards a week at a time, or in one request | window menu | `settings.set` | — |
 | `history.trades.cancel` | Stop loading history and keep what arrived | the loading History button, its menu's Cancel loading, or an Esc no draft, selection or armed tool wants | `feed.history.cancel` | — |
@@ -138,9 +105,14 @@ The three exclusion classes are closed:
 | `feed.reload` | Throw the timeline away and rebuild the chart | the feed notice popup | `feed.reload` | — |
 | `feed.connection_state` | Read what the chart says about its feed, book, trades and current job | the flow header's chip and slot, the connection overlay, the status word | — | `ui_only_by_decision` — nothing to perform: the state is readable as `connection` on the `feed.status` scope, and the recovery it offers is `feed.reconnect` and `feed.reload` |
 | `feed.deal_recording.set` | Record the venue's deal counter, stop, load a recorded day, or show the pane as trades bars | the REC control beside the symbol and its popover; the Settings window's `Record deals by default` row | `feed.deal_recording.set`, `layout.pane.set_bar_spec` | — |
-| `toolrail.dock.set` | Park the drawing rail on the left, top or bottom edge | window menu, Panels, and dragging the rail grip | `toolrail.dock.set` | — |
-| `toolrail.visible.toggle` | Show or hide the drawing rail | window menu | `toolrail.visible.toggle` | — |
-| `toolrail.magnet.toggle` | Snap drawing anchors to the candle's open, high, low or close | tool rail magnet button; the rail's More menu on its narrowest stage | `annotate.magnet.set` | — |
+| `window.menu.open` | Open the window menu | the kebab button on the title strip, F10 | — | `ui_only_by_decision` — the menu holds rows, and every row names its own behaviour; an operator calls those directly, and a transient popup is not state worth driving |
+| `settings.open` | Open the Settings window on a section | window menu, Ctrl+Comma, the status-bar clock; the Agent on pill opens the section a call is refused | `settings.open` | — |
+| `window.help.open` | Read a help page: keyboard shortcuts, workspaces, the version | window menu, Help | `window.open` | — |
+| `window.command_palette.open` | Open the command palette | window menu, disabled until the market palette ships | — | `ui_only_by_decision` — not built: the row is greyed out and says so, and nothing runs behind it |
+| `control.access.open` | Open the local agent access panel | Settings, Agent access, Manage clients… | — | `authority` — the panel is where the trader grants and revokes an operator's access. A capability that opened it would let a connection widen its own authority, which `docs/control-plane/observer-threat-model.md` exists to prevent |
+| `view.perf_readings.toggle` | Show fps, frame time and trade count on the status bar | Settings window | `settings.set` | — |
+| `view.timezone.set` | Change the timezone the time axis is labelled in | Settings window, Timezone | `settings.set` | — |
+| `alerts.list` | List local alerts and manage their definitions, monitoring and history | window menu, Alerts… | `alerts.open`, `alerts.list`, `alerts.read`, `alerts.create`, `alerts.edit`, `alerts.delete`, `alerts.pause`, `alerts.resume`, `alerts.rearm`, `alerts.history` | — |
 | `toolrail.favorites.popup` | Pick a starred drawing tool from the popup Ctrl opens beside the pointer | hold Ctrl alone over the chart | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.crosshair` | Arm the crosshair | tool rail | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.pointer` | Arm the pointer — pan, zoom, select and move | tool rail, Escape | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
@@ -168,9 +140,6 @@ The three exclusion classes are closed:
 | `tool.trend-line` | Arm the trend line | tool rail, family flyout, canvas right-click | `annotate.trend_line.create` | — |
 | `tool.triangle` | Arm the triangle | tool rail, family flyout, canvas right-click | `annotate.triangle.create` | — |
 | `tool.vertical-line` | Arm the vertical line | tool rail, family flyout, canvas right-click | `annotate.vertical_line.create` | — |
-| `drawing.text.properties` | Edit a note's words, font, size, color, background, border and wrapping | inline editor, text properties tab and size slider | `annotate.text.set` | — |
-| `drawing.text.repeat` | Place another independent note in the selected style | the text properties bar T button | `annotate.text.repeat` | — |
-| `attention.mark.create` | Take a mark of what is under the pointer | Ctrl+M | `attention.mark.create` | — |
 | `drawing.remove` | Delete a drawing | the object context bar, the canvas right-click menu (drawing section and objects submenu), the object manager, Delete | `annotate.remove` | — |
 | `drawing.duplicate` | Copy a drawing: duplicate it in place, or copy it and paste it on any chart | the object context bar's Duplicate button, Ctrl+D; on the focused pane, Ctrl+C then Ctrl+V or any native copy and paste (Windows: Ctrl+Insert, Shift+Insert) | — | `pending_capability` — no capability copies an object; `annotate.*` places four shapes afresh, so an operator re-creates a copy rather than duplicating one. Tracked in issue 401 |
 | `drawing.quick_range_profile` | Measure a range with a right-drag and turn it into a volume profile | a secondary-button drag on the price band with the Pointer tool, then the range's action bar; a chart click or Escape dismisses the temporary range | `annotate.fixed_range_profile.create` | — |
@@ -183,20 +152,17 @@ The three exclusion classes are closed:
 | `drawing.quick_range_long_position` | Measure a range with a right-drag and turn it into a long position plan | a secondary-button drag on the price band with the Pointer tool, then the range's Long position action; the drag's start is the entry and its end the stop (below) or the target (above) | `annotate.long_position.create` | — |
 | `drawing.quick_range_short_position` | Measure a range with a right-drag and turn it into a short position plan | a secondary-button drag on the price band with the Pointer tool, then the range's Short position action; the drag's start is the entry and its end the stop (above) or the target (below) | `annotate.short_position.create` | — |
 | `drawing.select_and_move` | Select a drawing and drag it, or one of its handles | primary click and drag on the canvas | — | `pending_capability` — an object can be placed and removed by capability and not moved, so an operator corrects a level by deleting and replacing it. Tracked in issue 401 |
-| `drawing.magnet.toggle` | Snap one drawing to the candle's open, high, low or close, whatever the rail says | the object context bar's magnet button, beside Lock | `annotate.drawing_magnet.set` | — |
-| `drawing.scope.toggle` | Show one drawing on every timeframe of its layout, or keep it to its chart; and on every layout of its market | the object context bar's sharing button, beside Hide, and the inspector's Show on all timeframes and All windows checkboxes | `annotate.drawing_scope.set` | — |
 | `drawing.clear_all` | Delete every drawing on a chart, behind a count-bearing confirmation | the canvas right-click menu's clear objects entry; the object manager's Delete all | — | `pending_capability` — the annotate tier never discards work done by hand: `annotate.remove` refuses an object the trader drew, so an operator removes its own marks one by one. Tracked in issue 401 |
-| `window.menu.open` | Open the window menu | the kebab button on the title strip, F10 | — | `ui_only_by_decision` — the menu holds rows, and every row names its own behaviour; an operator calls those directly, and a transient popup is not state worth driving |
-| `settings.open` | Open the Settings window on a section | window menu, Ctrl+Comma, the status-bar clock; the Agent on pill opens the section a call is refused | `settings.open` | — |
-| `window.help.open` | Read a help page: keyboard shortcuts, workspaces, the version | window menu, Help | `window.open` | — |
-| `window.command_palette.open` | Open the command palette | window menu, disabled until the market palette ships | — | `ui_only_by_decision` — not built: the row is greyed out and says so, and nothing runs behind it |
-| `control.access.open` | Open the local agent access panel | Settings, Agent access, Manage clients… | — | `authority` — the panel is where the trader grants and revokes an operator's access. A capability that opened it would let a connection widen its own authority, which `docs/control-plane/observer-threat-model.md` exists to prevent |
-| `view.perf_readings.toggle` | Show fps, frame time and trade count on the status bar | Settings window | `settings.set` | — |
-| `view.timezone.set` | Change the timezone the time axis is labelled in | Settings window, Timezone | `settings.set` | — |
-| `alerts.list` | List local alerts and manage their definitions, monitoring and history | window menu, Alerts… | `alerts.open`, `alerts.list`, `alerts.read`, `alerts.create`, `alerts.edit`, `alerts.delete`, `alerts.pause`, `alerts.resume`, `alerts.rearm`, `alerts.history` | — |
 | `appearance.configuration` | Apply a complete appearance configuration | ⋮ › Settings › Display › Theme › Dark/Light; versioned TOML or builtin choice through the local control plane | `appearance.apply` | — |
+| `attention.mark.create` | Take a mark of what is under the pointer | Ctrl+M | `attention.mark.create` | — |
+| `orderflow.bubbles.tick.set` | Select tick-chart spheres for a config-mode asset independently of the tape | Bubbles settings, Tick chart spheres preset picker, Peak spheres checkbox and sphere opacity slider | `orderflow.bubbles.tick.set` | — |
+| `orderflow.bubbles.preset.apply` | Apply or reapply a named whole bubble look | Bubbles settings, whole-look preset picker | `orderflow.bubbles.preset.apply` | — |
+| `orderflow.bubbles.reset` | Reset the bubble look to the asset's factory preset | Bubbles settings, reset bubble visuals | `orderflow.bubbles.reset` | — |
+| `orderflow.bubbles.save_changes.set` | Choose whether bubble changes are saved for the asset on screen | Bubbles settings, Save changes for this asset | `orderflow.bubbles.save_changes.set` | — |
+| `orderflow.bubbles.size.set` | Adjust Tape and tick-chart bubble size independently | drag a sample bubble on the flow pane's header; double-click it for 1x | `orderflow.bubbles.size.set` | — |
 | `appearance.dialog.toggle` | Open the chart settings on the Candles tab — candles, canvas, grid | Settings window, a double click on a candle | `chart.settings.set` | — |
 | `appearance.candle_presets` | Apply, save, delete or reset a candle preset | the chart settings window's Candles tab | `chart.settings.set` | — |
+| `layer.footprint.settings.open` | Open the footprint's settings window | right-click the capsule's footprint glyph; the pane's footprint menu | `chart.settings.set` | — |
 | `desk.export` | Write the whole cockpit to a file | window menu, Desk, Export desk to file… | `desk.export` | — |
 | `desk.import` | Open a cockpit from a file | window menu, Desk, Import desk from file… | `desk.import` | — |
 | `workspace.recent.open` | Reopen a cockpit file opened before | window menu, Desk, Open recent | — | `authority` — `docs/control-plane/observer-threat-model.md` section 6 refuses reading an arbitrary file and exporting data to an arbitrary path. The trader's own file dialog is the ceiling's other side, not a gap in it |
@@ -204,12 +170,17 @@ The three exclusion classes are closed:
 | `desk.save` | Remember this arrangement as what quantick opens on | window menu, Save desk, Ctrl+Shift+S | `desk.save` | — |
 | `desk.reopen_on_launch.set` | Keep the arrangement automatically when the window closes | window menu, Desk | `desk.reopen_on_launch.set` | — |
 | `desk.forget` | Forget the saved workspace and open on the configured default | window menu, Desk, Reset startup desk | `desk.forget` | — |
+| `toolrail.magnet.toggle` | Snap drawing anchors to the candle's open, high, low or close | tool rail magnet button; the rail's More menu on its narrowest stage | `annotate.magnet.set` | — |
+| `drawing.magnet.toggle` | Snap one drawing to the candle's open, high, low or close, whatever the rail says | the object context bar's magnet button, beside Lock | `annotate.drawing_magnet.set` | — |
 | `drawing.rename` | Rename a drawing | the canvas right-click menu, drawing section | `annotate.drawing.set` | — |
 | `drawing.hide` | Hide or show one drawing without deleting it | the object context bar, Alt+H, the canvas right-click menu (drawing section and objects submenu), the object manager | `annotate.drawing.set` | — |
 | `drawing.lock` | Lock or unlock one drawing so a drag cannot move it | the object context bar's Lock button, Alt+L, the canvas right-click menu (drawing section and objects submenu), the object manager | `annotate.drawing.set` | — |
 | `drawing.bring_to_front` | Bring one drawing in front of the others | the canvas right-click menu's Front entry, the object manager | `annotate.drawing.set` | — |
 | `drawing.show_all` | Show every drawing on a chart again after hiding them all | the object manager's Show all; the tool rail's Show all drawings | `annotate.drawings.set_all` | — |
 | `drawing.unlock_all` | Unlock every drawing a chart owns | the object manager's Unlock all; the tool rail's Unlock all drawings | `annotate.drawings.set_all` | — |
+| `drawing.scope.toggle` | Show one drawing on every timeframe of its layout, or keep it to its chart; and on every layout of its market | the object context bar's sharing button, beside Hide, and the inspector's Show on all timeframes and All windows checkboxes | `annotate.drawing_scope.set` | — |
+| `drawing.text.properties` | Edit a note's words, font, size, color, background, border and wrapping | inline editor, text properties tab and size slider | `annotate.text.set` | — |
+| `drawing.text.repeat` | Place another independent note in the selected style | the text properties bar T button | `annotate.text.repeat` | — |
 | `indicator.mouse_vertical_line.toggle` | Mirror price hover into one non-price indicator pane | right-click menu on an indicator pane | `indicator.mouse_vertical_line.set` | — |
 | `indicator.picker.open` | Open and search the indicator library | the ƒx glyph on each pane header, searchable centered modal | `indicator.picker.set` | — |
 | `trade.journal.filter` | Filter the trades ledger by source, dates, #tags or session name | the Trades tab's filter row | `session.journal.set` | — |
@@ -217,16 +188,38 @@ The three exclusion classes are closed:
 | `trade.journal.session.fold` | Fold a trading session shut inside its day, or open it | a session row's caret in the Trades tab | `session.journal.set` | — |
 | `trade.journal.session.rename` | Name a trading session | a session row's menu in the Trades tab, F2 over the ledger | `session.journal.set` | — |
 | `trade.journal.trade.tag` | Tag a closed trade | the Trades tab's tag strip for the selected trade, # over the ledger | `session.journal.set` | — |
+| `layer.bubbles.toggle` | Switch the aggression bubbles on or off | trail capsule glyph, pane right-click layer menu, Ctrl+B | `layers.visibility.set` | — |
+| `layer.candle_aggression.toggle` | Show discreet aggression dots over tick candles | pane right-click layer menu, off until switched on | `layers.visibility.set` | — |
+| `layer.footprint.toggle` | Switch the candle footprint on or off | pane capsule glyph, pane right-click layer menu, Ctrl+F | `layers.visibility.set` | — |
+| `layer.heatmap.toggle` | Switch the L2 depth map on or off | capsule glyph, pane right-click layer menu | `layers.visibility.set` | — |
+| `layer.live_strip.toggle` | Switch the live depth strip on or off | pane header glyph, pane right-click layer menu | `layers.visibility.set` | — |
+| `layer.tape_bubbles.toggle` | Switch the bubbles on the tape on or off | tape capsule glyph, pane right-click layer menu | `layers.visibility.set` | — |
+| `layer.tape_heatmap.toggle` | Switch the book on the tape on or off | tape capsule glyph, pane right-click layer menu | `layers.visibility.set` | — |
+| `layer.tape_only.toggle` | Give the tape its own canvas without candles | pane right-click layer menu; Bubbles settings, Tape only (hide trail) | `layers.visibility.set` | — |
+| `layer.native_tape.toggle` | Draw the tape at execution time and price beside the candles | pane right-click layer menu; Bubbles settings, Native tape (execution time and price) | `layers.visibility.set` | — |
+| `layer.tape_bbo_lines.toggle` | Draw the best bid and best ask as bold stepped lines on the tape | pane right-click layer menu; Bubbles settings, Best bid/ask lines | `layers.visibility.set` | — |
 | `indicator.hidden.toggle` | Hide an indicator's drawing without removing it | the eye on the legend row, and the indicator picker | `indicator.slot.set` | — |
 | `indicator.native.add` | Add a native indicator from the catalog | toolbar indicator picker | `indicator.native.edit` | — |
 | `indicator.native.remove` | Remove a native indicator | the legend row's close, and the indicator picker | `indicator.native.edit` | — |
 | `indicator.script.remove` | Remove a script indicator | the legend row's close, and the indicator picker | `indicator.slot.set`, `indicator.script.detach` | — |
+| `orderflow.tape.opening_scale.set` | Choose whether the first recorded burst sets Tape or FLOW region size references | Bubbles settings for Tape; tick FLOW chart layers, Bubbles, Ignore first recorded burst in regional scale for the independent pane preference | `orderflow.tape.opening_scale.set` | — |
+| `orderflow.settings.open` | Open the order-flow panel, on the L2 or the Bubbles section if one is named | the flow pane's gear and its right-click menu; window menu, Panels; a capsule glyph's right-click; Ctrl+Shift+O | `orderflow.settings.open` | — |
+| `orderflow.settings.close` | Close the order-flow panel | the panel's ×; the gear's left click; Ctrl+Shift+O | `orderflow.settings.close` | — |
+| `orderflow.settings.section.set` | Fold or open a section of the order-flow panel, for the asset on screen | a click on the section's header in the panel | `orderflow.settings.section.set` | — |
+| `orderflow.settings.lights.set` | Switch the order-flow pane's lights: white with a plum wall, or the dark island | the light bulb beside the gear on the flow pane's ORDER FLOW band, Light theme only | `orderflow.settings.lights.set` | — |
+| `replay.transport.play_pause` | Play, pause or restart a replay | the transport bar's play, pause and back-to-start buttons; Space | `replay.transport.set` | — |
+| `replay.transport.speed` | Change how fast a replay plays | the transport bar's speed chips | `replay.transport.set` | — |
+| `replay.transport.seek` | Jump to a point of the replayed session | dragging or clicking the transport bar's seek track | `replay.transport.set` | — |
+| `replay.library.list` | See which sessions the replay folder holds | the replay browser's session list and its problems | `replay.library.list` | — |
 | `indicator.script.add` | Load a Pine script from the library | toolbar indicator picker | `indicator.script.attach` | — |
 | `indicator.source.edit` | Read, copy and edit Pine source | Indicators > Scripts > View source; Pine source window | `indicator.library.edit` | — |
 | `strategy.describe` | Describe a strategy | Panels > Describe a strategy... | `strategy.describe.open`, `strategy.describe.read`, `strategy.describe.submit`, `strategy.describe.cancel`, `strategy.describe.save` | — |
 | `strategy.script.action.set` | Switch an armed script between ringing an alarm and placing paper orders | a script row's action chip in the Strategies tab: its order switch and Apply | `strategy.script.action.set` | — |
 | `strategy.script.order.protection` | Set how far a script order's stop and gain sit from its entry | a script row's action chip in the Strategies tab: its stop and gain fields | `strategy.script.action.set` | — |
 | `strategy.script.order.quantity` | Size a script's orders: a fixed contract count or the ticket's quantity | a script row's action chip in the Strategies tab: its ticket switch and quantity | `strategy.script.action.set` | — |
+| `orderflow.tape.fold.set` | Close the candles or the tape to a rail, or bring it back | drag the tape lane's divider to the left or right edge of the pane; click or drag the rail either single view keeps | `orderflow.tape.fold.set` | — |
+| `orderflow.tape.market_fold.set` | Fold the tape while the market is closed | the checkbox in the tape section of the Bubbles settings | `orderflow.tape.market_fold.set` | — |
+| `orderflow.tape.view.set` | Show the trail and tape, the trail alone or the tape alone | pane header's Trail and Tape switches; Ctrl+Shift+R and Ctrl+Shift+T on a focused flow pane | `orderflow.tape.view.set` | — |
 | `trade.aim.bracket` | Send an entry with its stop and target attached | the ticket's bracket fields, and the aim on the chart | `trade.order.bracket` | — |
 | `trade.instrument.money.set` | Declare what one point of an instrument is worth | the Trading panel's instrument section | `trade.instrument.set_money` | — |
 | `trade.market.buy` | Buy at market, simulated | toolbar trade group, Trading panel, Shift+B | `trade.order.place` | — |
@@ -248,6 +241,13 @@ The three exclusion classes are closed:
 | `trade.position.close_half` | Close half the open position at the next print | the Trading panel's position card | `trade.position.close` | — |
 | `indicator.legend.collapse` | Fold the focused chart's indicator legend to its count | the legend's own chevron, window menu, Ctrl+L | `indicator.legend.collapse` | — |
 | `indicator.settings.open` | Open an indicator's settings | the legend row's gear, and the indicator picker | `indicator.settings.open` | — |
+| `toolrail.dock.set` | Park the drawing rail on the left, top or bottom edge | window menu, Panels, and dragging the rail grip | `toolrail.dock.set` | — |
+| `toolrail.visible.toggle` | Show or hide the drawing rail | window menu | `toolrail.visible.toggle` | — |
+| `dock.tab.open` | Open a panel — session, trading, trades or strategies | window menu, Panels, the dock's own strip | `dock.tab.open` | — |
+| `dock.toggle` | Show or hide the panels dock | toolbar sidebar button, window menu, Ctrl+Shift+B | `dock.toggle` | — |
+| `replay.browser.open` | Open the market replay browser | window menu, Ctrl+R | `replay.browser.open` | — |
+| `replay.close` | Leave replay and go back to the live tape | window menu, while a tab is replaying | `replay.close` | — |
+| `replay.format_help.open` | Read what a replay file has to look like | window menu, Help | `replay.format_help.open` | — |
 | `tab.workspace.set` | Put a tab on a saved workspace | the capsule's workspace name, Ctrl+Shift+O | `tab.workspace.set` | — |
 | `workspace.save_to` | Save a tab's edits to its workspace | the capsule's floppy, its workspace menu, window menu, Save to, Ctrl+S | `workspace.save_to` | — |
 | `workspace.revert` | Discard a tab's unsaved layout edits, back to its workspace as saved | the capsule's revert arrow, right of the floppy, while the tab holds edits | `workspace.revert` | — |
@@ -309,10 +309,6 @@ declares nothing here is a guard failure.
 | `market.palette.add` | the no-match row is drawn from the headless market list |
 | `market.palette.remove` | the row is drawn from the headless market list |
 | `tab.market.roll` | the roll row is drawn from the headless market list, not an action enum |
-| `replay.transport.play_pause` | transport bar buttons and the Space key the replay bar reads directly, not entries in an action enum |
-| `replay.transport.speed` | speed chips the replay bar draws from the clock's speed list |
-| `replay.transport.seek` | a pointer gesture on the seek track the replay bar handles directly |
-| `replay.library.list` | rows of the replay browser's panel, not entries in an action enum |
 | `chart.drawings.autosave.set` | the chart menu's SetDrawingAutosave intent |
 | `chart.bars.set_spec` | the bar-kind and size controls are pane header widgets, not entries in an action enum |
 | `chart.pan` | a pointer drag the canvas handles directly; no registry names it |
@@ -339,27 +335,8 @@ declares nothing here is a guard failure.
 | `canvas.pane.return` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
 | `canvas.pane.resize` | a drag on a seam the canvas model's `tree_seams` lists |
 | `canvas.seam.drag` | a drag on a seam or rail, as workspace.summary lists each tab's canvas.seams |
-| `layer.footprint.settings.open` | a capsule glyph's right click and the pane menu's entry, not entries in the toolbar's action enum |
-| `layer.candle_aggression.toggle` | the per-pane candle aggression layer is opt-in and has no glyph on a capsule or header |
-| `layer.tape_only.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |
-| `layer.native_tape.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |
-| `layer.tape_bbo_lines.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |
-| `orderflow.tape.fold.set` | the tape lane's divider and rail the pane handles directly |
-| `orderflow.tape.market_fold.set` | the per-asset checkbox in the Bubbles settings is not a pane header control |
-| `orderflow.settings.close` | the panel's close button is drawn by the panel, not a pane header entry |
-| `orderflow.settings.section.set` | the panel's collapsible headers are drawn by the panel, not a pane header entry |
-| `orderflow.settings.lights.set` | the bulb is drawn by the flow pane's band, beside the gear, not a registry entry |
-| `orderflow.tape.opening_scale.set` | opening-scale preferences are checkboxes inside the volume-dot settings and the tick FLOW Bubbles layer menu |
-| `orderflow.bubbles.save_changes.set` | the per-asset save switch is a checkbox under the bubble preset picker |
-| `orderflow.bubbles.size.set` | independent sample bubbles appear while their bubble display is active |
-| `orderflow.bubbles.tick.set` | chart-only preset picker under the whole-look presets |
-| `orderflow.bubbles.preset.apply` | whole-look preset selection permits same-name reapplication |
-| `orderflow.bubbles.reset` | the reset button at the foot of the Bubbles settings |
 | `feed.connection_state` | a readout painted from one state, with no control of its own |
-| `toolrail.magnet.toggle` | the rail's magnet button and its More menu entry are widgets, not registry entries |
 | `toolrail.favorites.popup` | the Ctrl popup is a widget over the rail's favorites, not a registry entry |
-| `drawing.text.properties` | the text properties widgets |
-| `drawing.text.repeat` | the text properties bar repeat button |
 | `drawing.remove` | the object context bar, the canvas right-click menu and the object manager rows, resolved per click |
 | `drawing.duplicate` | the Duplicate button, Ctrl+D and the native copy and paste events are read per frame by `app/drawing_input.rs` and the context bar, not entries in a hotkey registry |
 | `drawing.quick_range_profile` | a secondary-button drag read per frame by `pane/quick_range.rs`, and the action bar `surfaces/drawing_chrome/quick_range.rs` lays out over it; neither is an entry in a registry the drift guard walks |
@@ -372,16 +349,25 @@ declares nothing here is a guard failure.
 | `drawing.quick_range_long_position` | the quick-range action bar places the registered long position tool on the leg's two anchors; the other leg follows the default risk/reward (risk 1 : reward N, 1:1 out of the box) |
 | `drawing.quick_range_short_position` | the quick-range action bar places the registered short position tool on the leg's two anchors; the other leg follows the default risk/reward (risk 1 : reward N, 1:1 out of the box) |
 | `drawing.select_and_move` | a primary click and drag on the canvas |
-| `drawing.magnet.toggle` | the context bar's magnet button is a widget, not a registry entry |
-| `drawing.scope.toggle` | the context bar's sharing button and the inspector checkboxes are widgets, not registry entries |
 | `drawing.clear_all` | a menu entry and a manager button that ask the same question |
+| `orderflow.bubbles.tick.set` | chart-only preset picker under the whole-look presets |
+| `orderflow.bubbles.preset.apply` | whole-look preset selection permits same-name reapplication |
+| `orderflow.bubbles.reset` | the reset button at the foot of the Bubbles settings |
+| `orderflow.bubbles.save_changes.set` | the per-asset save switch is a checkbox under the bubble preset picker |
+| `orderflow.bubbles.size.set` | independent sample bubbles appear while their bubble display is active |
 | `appearance.candle_presets` | the Candles tab's preset row, save field and Reset are widgets, not registry entries |
+| `layer.footprint.settings.open` | a capsule glyph's right click and the pane menu's entry, not entries in the toolbar's action enum |
+| `toolrail.magnet.toggle` | the rail's magnet button and its More menu entry are widgets, not registry entries |
+| `drawing.magnet.toggle` | the context bar's magnet button is a widget, not a registry entry |
 | `drawing.rename` | the rename box inside the canvas right-click menu |
 | `drawing.hide` | Alt+H is read per frame by `app/drawing_controller/input.rs`; the Hide and Show buttons on the menu and manager rows are widgets, not hotkey registry entries |
 | `drawing.lock` | Alt+L (`KeyAct::ToggleLock`) is read per frame by `app/drawing_controller/input.rs`; the Lock buttons on the bar, menu and manager rows are widgets, not hotkey registry entries |
 | `drawing.bring_to_front` | the Front entry and the manager's row button are widgets, not registry entries |
 | `drawing.show_all` | a manager button and a rail button that lift the same hide-all |
 | `drawing.unlock_all` | a manager button and a rail button that clear the same locks |
+| `drawing.scope.toggle` | the context bar's sharing button and the inspector checkboxes are widgets, not registry entries |
+| `drawing.text.properties` | the text properties widgets |
+| `drawing.text.repeat` | the text properties bar repeat button |
 | `indicator.mouse_vertical_line.toggle` | the indicator pane's Mouse vertical line checkbox |
 | `indicator.picker.open` | the glyph is a pane header widget, not an entry in the toolbar's action enum |
 | `trade.journal.filter` | the Trades tab source pills, date picker and search box |
@@ -389,11 +375,25 @@ declares nothing here is a guard failure.
 | `trade.journal.session.fold` | the Trades tab session row caret |
 | `trade.journal.session.rename` | the Trades tab session menu and F2 over the ledger |
 | `trade.journal.trade.tag` | the Trades tab tag strip and # over the ledger |
+| `layer.candle_aggression.toggle` | the per-pane candle aggression layer is opt-in and has no glyph on a capsule or header |
+| `layer.tape_only.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |
+| `layer.native_tape.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |
+| `layer.tape_bbo_lines.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |
 | `indicator.native.remove` | the legend row close, which the toolbar enum sees only as `RemoveIndicator` |
+| `orderflow.tape.opening_scale.set` | opening-scale preferences are checkboxes inside the volume-dot settings and the tick FLOW Bubbles layer menu |
+| `orderflow.settings.close` | the panel's close button is drawn by the panel, not a pane header entry |
+| `orderflow.settings.section.set` | the panel's collapsible headers are drawn by the panel, not a pane header entry |
+| `orderflow.settings.lights.set` | the bulb is drawn by the flow pane's band, beside the gear, not a registry entry |
+| `replay.transport.play_pause` | transport bar buttons and the Space key the replay bar reads directly, not entries in an action enum |
+| `replay.transport.speed` | speed chips the replay bar draws from the clock's speed list |
+| `replay.transport.seek` | a pointer gesture on the seek track the replay bar handles directly |
+| `replay.library.list` | rows of the replay browser's panel, not entries in an action enum |
 | `indicator.source.edit` | View source / Create editable copy / Save / source text editor |
 | `strategy.script.action.set` | the Strategies tab action chip order switch |
 | `strategy.script.order.protection` | the Strategies tab action chip stop and gain fields |
 | `strategy.script.order.quantity` | the Strategies tab action chip quantity field |
+| `orderflow.tape.fold.set` | the tape lane's divider and rail the pane handles directly |
+| `orderflow.tape.market_fold.set` | the per-asset checkbox in the Bubbles settings is not a pane header control |
 | `trade.aim.bracket` | the ticket bracket fields and the aim on the chart |
 | `trade.instrument.money.set` | the Trading panel instrument section |
 | `trade.order.place_at_price` | the canvas right-click menu trade section, resolved per click |

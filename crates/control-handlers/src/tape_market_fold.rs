@@ -39,6 +39,18 @@ fn answer<P: FlowConfigPane + ?Sized>(
     crate::call::answer(&input.result(changed))
 }
 
+use quantick_operability::{Mapping, Source, UiBehaviour};
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "orderflow.tape.market_fold.set",
+    title: "Fold the tape while the market is closed",
+    reach: "the checkbox in the tape section of the Bubbles settings",
+    keys: &[(
+        Source::Authored,
+        "the per-asset checkbox in the Bubbles settings is not a pane header control",
+    )],
+    mapping: Mapping::Capabilities(&["orderflow.tape.market_fold.set"]),
+}];
+
 #[cfg(test)]
 #[path = "tape_market_fold_tests.rs"]
 mod tape_market_fold_tests;

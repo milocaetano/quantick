@@ -32,9 +32,6 @@ macro_rules! excluded {
 
 mod chart;
 mod control;
-mod drawings;
-mod layers;
-mod replay;
 
 /// Every family's rows, in the order the matrix renders them.
 ///
@@ -42,13 +39,9 @@ mod replay;
 /// rather than one: where a row is declared cannot move a line of the document.
 pub const FAMILIES: &[&[UiBehaviour]] = &[
     control::WINDOW_AND_TABS,
-    replay::ROWS,
     control::LAYOUT_TABS,
     chart::CANVAS,
-    layers::ROWS,
     chart::HISTORY,
     control::FEED_RECOVERY,
-    drawings::TOOL_RAIL,
-    drawings::OBJECTS,
     control::CHROME,
 ];
