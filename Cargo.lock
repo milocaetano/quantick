@@ -2961,6 +2961,7 @@ dependencies = [
  "quantick-test-support",
  "quantick-trading",
  "rust_decimal",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -3091,6 +3092,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -3143,6 +3145,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "smallvec",
+ "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",
 ]
@@ -3234,6 +3237,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
  "tokio",
  "tracing",
 ]
@@ -3331,6 +3335,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",
 ]
@@ -3349,6 +3354,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",
 ]
@@ -3409,6 +3415,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
+ "thiserror 2.0.19",
  "tracing",
 ]
 
@@ -3419,6 +3426,7 @@ dependencies = [
  "quantick-engine",
  "quantick-trading",
  "rust_decimal",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -3429,6 +3437,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",
 ]
@@ -3471,6 +3480,7 @@ dependencies = [
  "quantick-workspace",
  "rust_decimal",
  "serde",
+ "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",
 ]
@@ -3487,6 +3497,7 @@ dependencies = [
  "rust_decimal",
  "schemars",
  "serde",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -3534,6 +3545,7 @@ dependencies = [
  "rust_decimal",
  "serde_json",
  "smallvec",
+ "thiserror 2.0.19",
  "tokio",
  "toml 0.8.20",
  "tracing",
@@ -3574,6 +3586,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
+ "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",
 ]

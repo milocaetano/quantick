@@ -6,15 +6,19 @@
 use std::fmt;
 
 /// Why a paper call failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PaperError {
     /// A typed value breaks the rule of its field; carries the rule's wording.
+    #[error("{0}")]
     Invalid(String),
     /// A document (catalogue, rates, state, rules file) does not read.
+    #[error("{0}")]
     Unreadable(String),
     /// The current state forbids the call (nothing to restore, locked).
+    #[error("{0}")]
     Refused(String),
     /// A file system call failed; the message is the operating system's.
+    #[error("{0}")]
     Io(String),
 }
 
@@ -48,11 +52,3 @@ impl PaperError {
         }
     }
 }
-
-impl fmt::Display for PaperError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.message())
-    }
-}
-
-impl std::error::Error for PaperError {}

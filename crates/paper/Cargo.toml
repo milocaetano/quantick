@@ -22,6 +22,7 @@ rust_decimal = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 # The sidecar is a versioned TOML document.
+thiserror = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
 

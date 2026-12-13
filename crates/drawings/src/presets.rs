@@ -139,27 +139,15 @@ pub fn validate(text: &str) -> Result<(), PresetFileError> {
 }
 
 /// Why a text is not a drawing-presets file this build reads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PresetFileError {
     /// The text does not parse; carries the parser's reason.
+    #[error("{0}")]
     Unparsable(String),
     /// The file's format version is not the one this build reads.
+    #[error("drawing-presets format version {0} (this build reads {STORE_FORMAT_VERSION})")]
     Version(u32),
 }
-
-impl std::fmt::Display for PresetFileError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Unparsable(reason) => f.write_str(reason),
-            Self::Version(found) => write!(
-                f,
-                "drawing-presets format version {found} (this build reads {STORE_FORMAT_VERSION})"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for PresetFileError {}
 
 /// The app-side [`PresetHost`]: an in-memory copy of the preset file that
 /// writes itself back after every mutation (never on the frame path).

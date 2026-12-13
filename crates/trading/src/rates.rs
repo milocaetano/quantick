@@ -37,9 +37,10 @@ pub struct RatePair {
 }
 
 /// Why a rates file did not read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RatesError {
     /// A line is not `day,from,to,rate` with real values.
+    #[error("line {number}: expected day,from,to,rate, got {text:?}")]
     BadLine {
         /// One-based line number in the file.
         number: usize,
@@ -47,18 +48,6 @@ pub enum RatesError {
         text: String,
     },
 }
-
-impl std::fmt::Display for RatesError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::BadLine { number, text } => {
-                write!(f, "line {number}: expected day,from,to,rate, got {text:?}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for RatesError {}
 
 /// Every stored rate, by pair and civil day.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
