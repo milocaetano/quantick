@@ -1,0 +1,20 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/ui-egui/src/app/paper_wiring/panel_effects.rs -1
+crates/ui-egui/src/control/feed.rs -1
+crates/ui-egui/src/control/health.rs -1
+crates/ui-egui/src/drawings/tool_tabs.rs -1
+crates/ui-egui/src/indicator_guide.rs -1
+crates/ui-egui/src/indicators/mod.rs -1
+crates/ui-egui/src/main.rs -1
+crates/ui-egui/src/orderflow_view/settings/preview.rs -1
+crates/ui-egui/src/pane/render_registry/mod.rs -1
+crates/ui-egui/src/surfaces/drawing_chrome/inspector.rs -1
+crates/ui-egui/src/surfaces/drawing_chrome/manager.rs -1
+crates/ui-egui/src/surfaces/drawing_chrome/quick_range/launch.rs -1
+crates/ui-egui/src/surfaces/indicator_picker.rs -1
+crates/ui-egui/src/surfaces/indicator_preview.rs -1
+crates/ui-egui/src/surfaces/market_palette.rs -1
+crates/ui-egui/src/theme.rs -1
+crates/ui-egui/src/toolbar/capsule.rs -1
+crates/ui-egui/src/toolbar/layout_popover.rs -1
+!budget -18
