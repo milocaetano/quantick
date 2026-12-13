@@ -18,7 +18,6 @@ use super::control_host::ControlWindow;
 use super::{FrameCalls as _, GatewayPort as _, resolve_drawing_response};
 use crate::strategy_desk;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
-use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, ViewContext};
 use quantick_chart_interaction::frame_plan::REPAINT_INTERVAL;
 use quantick_chart_interaction::frame_plan::StageScope;
 use quantick_chart_interaction::frame_tail_plan::{FrameTailPlan, FrameTailStage};
@@ -219,7 +218,7 @@ impl QuantickApp {
             FrameStage::WindowHousekeeping => self.window_housekeeping(now, ctx),
             FrameStage::TabKeys => self.tab_keys_stage(ctx, scratch),
             FrameStage::MarketKeys => self.handle_market_keys(ctx, now),
-            FrameStage::MenuBar => self.draw_menu_bar_stage(ui),
+            FrameStage::MenuBar => self.draw_menu_bar(ui),
             FrameStage::HomeToolbar => super::home_wiring::stand_in_for_toolbar(self),
             FrameStage::Toolbar => super::chrome::toolbar::draw(self, ui),
             FrameStage::IndicatorSurfaces => self.service_indicator_requests(),
@@ -275,18 +274,6 @@ impl QuantickApp {
         let surface = &mut self.chrome.title_bar.surface;
         super::home_wiring::observe_market(&self.runtime.tabs, surface);
         self.handle_tab_keys(ctx);
-    }
-
-    fn draw_menu_bar_stage(&mut self, ui: &mut egui::Ui) {
-        let ctx = &ui.ctx().clone();
-        self.draw_menu_bar(ui);
-        self.surfaces.draw_slot_unscoped_with_env(
-            quantick_ui_model::Slot::MenuDialogs,
-            &mut ViewContext { ctx, ui: None },
-            Some(&mut BorrowedSurfaceEnv::Access(AccessPanelEnv {
-                access: self.control.control_access.as_mut(),
-            })),
-        );
     }
 
     fn draw_drawing_rail_stage(&mut self, ui: &mut egui::Ui) {

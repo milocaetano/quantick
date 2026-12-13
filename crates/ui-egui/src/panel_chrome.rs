@@ -4,7 +4,7 @@
 //! captions. The order-flow settings panel and the TRADES · SIM dock both
 //! call these, so the two cannot drift apart.
 
-use eframe::egui;
+use eframe::egui::{self, CornerRadius};
 use quantick_appearance::panel_chrome::band_scene::{self, BandState};
 use quantick_appearance::panel_chrome::{
     self as chrome, BLOCK_EDGE_PX, BLOCK_PAD_PX, BLOCK_RADIUS_PX, CAPTION_GAP_PX, CAPTION_SIZE,
@@ -81,35 +81,29 @@ fn plate<R>(
 /// plate's ink, framed by it, and the band's fill under the pointer.
 pub(crate) fn title_plate<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let reach = [PANEL_MARGIN_X_PX, PANEL_MARGIN_Y_PX, 0.0];
-    plate(
-        ui,
-        chrome::TITLE_PLATE,
-        reach,
-        egui::CornerRadius::ZERO,
-        |ui| {
-            let palette = theme::get(ui.ctx());
-            let ink = *palette.get(chrome::TITLE_PLATE.ink);
-            let widgets = &mut ui.visuals_mut().widgets;
-            for look in [
-                &mut widgets.inactive,
-                &mut widgets.hovered,
-                &mut widgets.active,
-            ] {
-                look.fg_stroke.color = ink;
-                look.bg_stroke = egui::Stroke::new(BLOCK_EDGE_PX, ink);
-            }
-            widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
-            widgets.hovered.weak_bg_fill = *palette.get(chrome::BAND.fill);
-            add(ui)
-        },
-    )
+    plate(ui, chrome::TITLE_PLATE, reach, CornerRadius::ZERO, |ui| {
+        let palette = theme::get(ui.ctx());
+        let ink = *palette.get(chrome::TITLE_PLATE.ink);
+        let widgets = &mut ui.visuals_mut().widgets;
+        for look in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+        ] {
+            look.fg_stroke.color = ink;
+            look.bg_stroke = egui::Stroke::new(BLOCK_EDGE_PX, ink);
+        }
+        widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+        widgets.hovered.weak_bg_fill = *palette.get(chrome::BAND.fill);
+        add(ui)
+    })
 }
 
 /// The panel's filter bar, across its sides, with the block edge's rule
 /// under it.
 pub(crate) fn filter_bar<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let reach = [PANEL_MARGIN_X_PX, 0.0, 0.0];
-    let inner = plate(ui, chrome::FILTER_BAR, reach, egui::CornerRadius::ZERO, add);
+    let inner = plate(ui, chrome::FILTER_BAR, reach, CornerRadius::ZERO, add);
     let rect = ui.min_rect().expand2(egui::vec2(PANEL_MARGIN_X_PX, 0.0));
     rule(
         ui,
@@ -123,7 +117,7 @@ pub(crate) fn filter_bar<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -
 /// The panel's footer plate, across its sides.
 pub(crate) fn panel_footer<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let reach = [PANEL_MARGIN_X_PX, 0.0, 0.0];
-    plate(ui, chrome::FOOTER, reach, egui::CornerRadius::ZERO, add)
+    plate(ui, chrome::FOOTER, reach, CornerRadius::ZERO, add)
 }
 
 /// A block's footer plate: the last thing in a [`band`]'s body, reaching

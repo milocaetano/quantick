@@ -9,8 +9,8 @@
 use super::GatewayPort;
 use super::arrangement_adapter::StripAsk;
 use crate::orderflow_panel as panel;
-use crate::surfaces::MarketPaletteSurface;
 use crate::surfaces::toast;
+use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, ViewContext};
 use crate::{chart_layers::shortcuts, tabstrip::TabAction, timezone::TzOffset};
 use eframe::egui;
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
@@ -289,6 +289,13 @@ impl QuantickApp {
         for command in commands {
             apply_menu_command_on(self, ctx, command);
         }
+        self.surfaces.draw_slot_unscoped_with_env(
+            quantick_ui_model::Slot::MenuDialogs,
+            &mut ViewContext { ctx, ui: None },
+            Some(&mut BorrowedSurfaceEnv::Access(AccessPanelEnv {
+                access: self.control.control_access.as_mut(),
+            })),
+        );
     }
 }
 

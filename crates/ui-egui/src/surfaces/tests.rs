@@ -383,18 +383,20 @@ fn early_edge_panels_dispatch_in_order_before_rail_and_dock() {
         },
         |ctx| {
             effects.extend(
-                registry
-                    .draw_slot_unscoped(Slot::EarlyEdgePanels, &mut ViewContext { ctx, ui: None })
-                    .model_effects,
+                crate::panel_test_support::in_root(ctx, |target| {
+                    registry.draw_slot_unscoped(Slot::EarlyEdgePanels, target)
+                })
+                .model_effects,
             );
             assert!(
                 registry.chrome_edge_first.view.painted.is_none(),
                 "the drawing rail stage has not run"
             );
             effects.extend(
-                registry
-                    .draw_slot_unscoped(Slot::EdgePanels, &mut ViewContext { ctx, ui: None })
-                    .model_effects,
+                crate::panel_test_support::in_root(ctx, |target| {
+                    registry.draw_slot_unscoped(Slot::EdgePanels, target)
+                })
+                .model_effects,
             );
             dock = egui::Panel::right("probe-dock")
                 .frame(egui::Frame::NONE)

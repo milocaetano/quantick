@@ -182,7 +182,7 @@ pub(crate) fn draw(
                     let told = (chip.id, chip_bounds, squeeze.for_tab(selected), corner);
                     drawn.tab_ids.push(told);
                 }
-                let hovered = response.hovered() || close.hovered();
+                let hovered = response.hovered() || close_hot;
                 let pointer = (hovered, response.has_focus() || close.has_focus());
                 let lit = paint_tab_surface(ui, root, surface, (sheet, corner), selected, pointer);
                 // Lit whenever its sheet is (body, × or focus); a shown × covers its end.

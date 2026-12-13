@@ -111,3 +111,13 @@ pub(crate) fn panel_room(ctx: &egui::Context) -> egui::Rect {
 fn room_id(ctx: &egui::Context) -> egui::Id {
     egui::Id::unique(("panel_room", ctx.viewport_id()))
 }
+
+/// The outer size of a window whose content 0.29 sized to `content`
+/// (default 340 by 420): 0.38 sizes the outer rect, title bar and frame included.
+pub(crate) fn window_size(ctx: &egui::Context, content: egui::Vec2) -> egui::Vec2 {
+    let style = ctx.global_style();
+    let heading =
+        ctx.fonts_mut(|fonts| fonts.row_height(&egui::TextStyle::Heading.resolve(&style)));
+    let title = egui::vec2(0.0, heading + style.spacing.window_margin.sum().y);
+    content + egui::Frame::window(&style).total_margin().sum() + title
+}

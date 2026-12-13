@@ -62,8 +62,14 @@ fn the_corner_answers_a_hover_without_being_opened() {
         .headline;
 
     let at = chip.center();
+    // egui 0.38 dates the pointer's last movement from every move event,
+    // the first one included: the hover waits out the tooltip delay.
     run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
-    let output = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
+    let delay = ctx.global_style().interaction.tooltip_delay;
+    for _ in 0..(delay / ctx.input(|input| input.predicted_dt)).ceil() as usize {
+        run_frame(&mut app, &ctx);
+    }
+    let output = run_frame(&mut app, &ctx);
     assert!(
         painted_text(&output).iter().any(|text| text == &headline),
         "the hover has to carry the reason: {headline}"

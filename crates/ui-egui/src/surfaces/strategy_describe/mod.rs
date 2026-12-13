@@ -100,7 +100,7 @@ impl super::View<Model> for View {
             .id(egui::Id::unique(self.id()))
             .open(&mut open)
             .order(egui::Order::Foreground)
-            .default_width(460.0)
+            .default_size(crate::popup::window_size(ctx, egui::vec2(460.0, 420.0)))
             .resizable(true)
             .show(ctx, |ui| {
                 if let Some(chart) = state.context() {

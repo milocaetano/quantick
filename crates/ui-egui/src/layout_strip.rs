@@ -173,7 +173,9 @@ fn draw_rename_box(
         .font(egui::TextStyle::Body)
         .hint_text("Layout name");
     let response = ui.add(edit);
-    if !response.has_focus() && !response.lost_focus() {
+    // 0.29's loss: 0.38 reports one for two passes, which would end a box reopened next pass.
+    let lost = response.lost_focus() && ui.memory(|m| m.had_focus_last_frame(response.id));
+    if !response.has_focus() && !lost {
         response.request_focus();
     }
     // Consumed, not read: a key the box answered must not fall through to
@@ -185,11 +187,11 @@ fn draw_rename_box(
     if response.changed() {
         session.update(Intent::Edit(draft.clone()));
     }
-    if escape || enter || response.lost_focus() {
+    if escape || enter || lost {
         session.update(Intent::Finish {
             escaped: escape,
             enter,
-            lost_focus: response.lost_focus(),
+            lost_focus: lost,
         });
     }
 }

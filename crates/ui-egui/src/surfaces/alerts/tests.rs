@@ -383,8 +383,11 @@ fn alert_editor_displays_exact_threshold() {
                 }
             })
             .collect();
+        // 0.38's DragValue paints its prefix and number as separate atoms.
         assert!(
-            labels.contains(&format!("Value {value}").as_str()),
+            labels
+                .windows(2)
+                .any(|pair| pair == ["Value ", value.to_string().as_str()]),
             "{labels:?}"
         );
         assert!(labels.contains(&"Replay · trades.csv · TEST · tick:100"));

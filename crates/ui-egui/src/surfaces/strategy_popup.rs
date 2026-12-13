@@ -117,6 +117,7 @@ fn paint_popup(session: &mut Session<'_>, ctx: &egui::Context) {
     let max_body =
         (ctx.content_rect().height() * ARM_DIALOG_BODY_SCREEN_FRACTION).max(ARM_DIALOG_MIN_BODY_PT);
     egui::Window::new("Arm strategy")
+        .default_size(crate::popup::window_size(ctx, egui::vec2(340.0, 420.0)))
         .collapsible(false)
         .resizable(false)
         .open(&mut open)

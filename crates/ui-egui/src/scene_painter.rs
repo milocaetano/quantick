@@ -5,9 +5,11 @@
 
 use std::sync::Arc;
 
-use eframe::egui::epaint::{RectShape, Vertex, WHITE_UV};
+use eframe::egui::epaint::{CornerRadiusF32, RectShape, Vertex, WHITE_UV};
 use eframe::egui::layers::ShapeIdx;
-use eframe::egui::{self, Align2, Color32, Galley, Painter, Pos2, Rect, Shape, pos2, vec2};
+use eframe::egui::{
+    self, Align2, Color32, Galley, Painter, Pos2, Rect, Shape, StrokeKind, pos2, vec2,
+};
 use quantick_appearance::FontRole;
 use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::scene::{self, Align, Ink, ScenePrim, Stroke, TextMeasure};
@@ -216,7 +218,7 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
             RectShape::filled(rect(*bounds), *radius, color(palette, *ink)).into()
         }
         ScenePrim::EndsRect(bounds, [top, bottom], ink) => {
-            let rounding = egui::epaint::CornerRadiusF32 {
+            let rounding = CornerRadiusF32 {
                 nw: *top,
                 ne: *top,
                 sw: *bottom,
@@ -224,15 +226,11 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
             };
             RectShape::filled(rect(*bounds), rounding, color(palette, *ink)).into()
         }
-        ScenePrim::RectStroke(bounds, radius, line) => RectShape::stroke(
-            rect(*bounds),
-            *radius,
-            stroke(line),
-            egui::StrokeKind::Middle,
-        )
-        .into(),
+        ScenePrim::RectStroke(bounds, radius, line) => {
+            RectShape::stroke(rect(*bounds), *radius, stroke(line), StrokeKind::Middle).into()
+        }
         ScenePrim::Plate(bounds, [nw, ne, sw, se], ink, edge) => {
-            let rounding = egui::epaint::CornerRadiusF32 {
+            let rounding = CornerRadiusF32 {
                 nw: *nw,
                 ne: *ne,
                 sw: *sw,
@@ -244,7 +242,7 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
                 rounding,
                 color(palette, *ink),
                 edge,
-                egui::StrokeKind::Middle,
+                StrokeKind::Middle,
             )
             .into()
         }
@@ -269,11 +267,11 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
             *radius,
             color(palette, *ink),
             stroke(line),
-            egui::StrokeKind::Middle,
+            StrokeKind::Middle,
         )
         .into(),
         ScenePrim::CornerRect(bounds, [nw, ne, sw, se], ink) => {
-            let rounding = egui::epaint::CornerRadiusF32 {
+            let rounding = CornerRadiusF32 {
                 nw: *nw,
                 ne: *ne,
                 sw: *sw,

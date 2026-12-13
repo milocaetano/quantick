@@ -781,7 +781,7 @@ impl ChartPane {
         // button only, so it shares no gesture with the pan, the zoom or the
         // drawing tools — a pan that ends anywhere never opens it.
         if menu || chart.context_menu_opened() {
-            crate::menus::context_menu(&chart, |ui| match menu {
+            crate::menus::context_menu(chart, |ui| match menu {
                 true => self.draw_layer_menu(ui, chrome),
                 false => ui.close(),
             });

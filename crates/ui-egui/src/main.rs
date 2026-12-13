@@ -62,6 +62,7 @@ mod menus;
 mod pane_menu;
 mod panel_chrome;
 #[cfg(test)]
+#[path = "panel_test_support_tests.rs"]
 mod panel_test_support;
 mod paper_account;
 mod paper_calendar;

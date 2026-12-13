@@ -266,6 +266,8 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
             std::fs::create_dir(&path).unwrap();
         }
         let ctx = egui::Context::default();
+        // The app's rows: 0.38's bare defaults are taller and scroll the bank away.
+        crate::theme::apply(&ctx);
         let mut surface = surface();
         surface.view.bank = presets::StrategyBank::load_from(path.clone());
         open(&mut surface);

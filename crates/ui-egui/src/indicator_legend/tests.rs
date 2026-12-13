@@ -61,6 +61,8 @@ fn painted_folded(ctx: &egui::Context, views: &IndicatorViews, collapsed: bool) 
 #[test]
 fn the_predicted_stack_height_covers_what_the_legend_actually_draws() {
     let ctx = egui::Context::default();
+    // The app's 18-point rows; 0.38's bare default grew to 20.
+    crate::theme::apply(&ctx);
     let chart = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
     for collapsed in [false, true] {
         assert_eq!(

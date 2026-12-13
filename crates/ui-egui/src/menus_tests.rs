@@ -19,10 +19,14 @@ fn pass(
     let mut rects = (egui::Rect::NOTHING, None);
     let _ = ctx.test_pass(input, |ctx| {
         ctx.root_ui(|ui| {
-            let shown = button(ui, egui::Button::new("Symbols"), |ui| {
-                ui.checkbox(on, "BTCUSDT").rect
+            // Off the screen's edge, which would push the menu right.
+            ui.horizontal(|ui| {
+                ui.add_space(40.0);
+                let shown = button(ui, egui::Button::new("Symbols"), |ui| {
+                    ui.checkbox(on, "BTCUSDT").rect
+                });
+                rects = (shown.response.rect, shown.inner);
             });
-            rects = (shown.response.rect, shown.inner);
         });
     });
     rects

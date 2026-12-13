@@ -183,14 +183,17 @@ fn market_windows_positioned_children_recover_visibility_after_repeated_backend_
         assert_visible(&app);
         assert_eq!(identities(&app), before);
     }
+    // egui 0.29's `ViewportBuilder::patch` compared `visible` with `active`,
+    // so a sibling's stale hidden builder re-hid a shown child; 0.38 compares
+    // it with `visible` and sends no such command.
     assert!(
-        replay.borrow().windows.values().any(|window| {
-            window
+        replay.borrow().windows.values().all(|window| {
+            !window
                 .visibility
                 .windows(2)
                 .any(|pair| pair == [true, false])
         }),
-        "an earlier sibling reapplies a later child's stale hidden builder before its next paint"
+        "no stale hidden builder re-hides a shown child"
     );
     ctx.set_embed_viewports(true);
     egui::Context::set_immediate_viewport_renderer(|_, _| {

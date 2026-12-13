@@ -551,7 +551,7 @@ impl RowList<'_, '_> {
         let Some(session) = meta.session else {
             return;
         };
-        crate::menus::context_menu(&row, |ui| {
+        crate::menus::context_menu(row, |ui| {
             let tags = ReportRequest::tags(session, meta.tags);
             report_buttons(ui, tags, &mut presses.input.session);
             if ui.button("Tag…").clicked() {

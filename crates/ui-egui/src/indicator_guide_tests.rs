@@ -27,7 +27,7 @@ fn the_guide_resolves_in_the_pane_surface_palette_not_the_axes() {
         .shapes
         .iter()
         .map(|clipped| match &clipped.shape {
-            egui::Shape::LineSegment { stroke, .. } => stroke.color.clone(),
+            egui::Shape::LineSegment { stroke, .. } => stroke.color,
             other => panic!("the guide paints only dashes, not {other:?}"),
         })
         .collect();

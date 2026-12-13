@@ -484,11 +484,13 @@ fn fixed_native_size_control_edits_the_drawn_reference_and_preserves_grouping() 
                 .iter()
                 .any(|(label, _)| label.starts_with("dot full size qty"))
         );
-        let control = text
+        // 0.38's DragValue paints its prefix and number as separate atoms.
+        let at = text
             .iter()
-            .find(|(label, _)| label.starts_with("Tape full size qty"))
+            .position(|(label, _)| label.starts_with("Tape full size qty"))
             .expect("the effective Tape reference is editable");
-        assert!(control.0.contains('8'));
+        let control = &text[at];
+        assert!(text[at + 1].0.contains('8'));
         let pos = control.1.center();
         for pressed in [true, false] {
             let _ = paint(

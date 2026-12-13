@@ -201,7 +201,7 @@ fn keyboard_shortcuts_remain_available_outside_the_focused_chat_edit() {
     run_frame(&mut app, &ctx);
     let field = egui::Id::unique("strategy_describe").with("message");
     ctx.memory_mut(|memory| memory.request_focus(field));
-    let output = run_frame_with_events(
+    run_frame_with_events(
         &mut app,
         &ctx,
         vec![
@@ -209,6 +209,8 @@ fn keyboard_shortcuts_remain_available_outside_the_focused_chat_edit() {
             key_press(egui::Key::F10),
         ],
     );
+    // egui 0.38's edit still paints its hint on the pass its first text arrives.
+    let output = run_frame(&mut app, &ctx);
     assert!(painted_text_center(&output, "Ring at close").is_some());
     assert!(
         !app.chrome.window_menu.open,

@@ -2070,6 +2070,12 @@ fn giving_the_placement_back_is_saved_as_well() {
     let popup = ctx
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("still open");
+    // egui 0.34 (#7817) pairs a click with the last one anywhere: wait until
+    // the clicks that opened the popup can no longer make this a triple.
+    let seconds = ctx.options(|options| 2.0 * options.input_options.max_double_click_delay);
+    for _ in 0..(seconds / f64::from(ctx.input(|input| input.predicted_dt))).ceil() as usize {
+        run_frame(&mut app, &ctx);
+    }
     let grip = egui::pos2(popup.left() + 60.0, popup.top() + 14.0);
     run_frame_with_events(
         &mut app,
