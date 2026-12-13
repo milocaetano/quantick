@@ -46,7 +46,7 @@ While editing, `cargo check -p <crate>` and `cargo test -p <crate> <filter>` are
 
 Lint levels live in `[workspace.lints]` in the root `Cargo.toml`, so a warning is an error everywhere. Fix a lint that fires instead of allowing it. If it truly cannot be fixed, record it in that table with a reason and a link to the follow-up.
 
-CI also runs `sh .claude/hooks/guardrails_test.sh`, `python3 tools/mt5/test_export_session.py`, `python3 bridge/mt5/tests/test_*.py`, `ruff check --select F` over `tools/mt5/` and `bridge/mt5/`, and `cargo deny check bans licenses` when `Cargo.lock` changes. Run what your change touches, and follow a PR with `gh pr checks <n> --watch`.
+CI also runs `sh .claude/hooks/guardrails_test.sh`, `python3 tools/mt5/test_export_session.py`, `python3 bridge/mt5/tests/test_*.py`, `ruff check --select F` over `tools/mt5/` and `bridge/mt5/`, and `cargo deny check bans licenses advisories`. Run what your change touches, and follow a PR with `gh pr checks <n> --watch`.
 
 To bring your branch up to date, run `sh tools/merge_main.sh`; it also regenerates generated files that would otherwise need a hand merge. `sh tools/verify.sh` runs the repository checks, the affected tests and the PR's CI, then prints one verdict.
 
