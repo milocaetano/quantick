@@ -101,64 +101,10 @@ The three exclusion classes are closed:
 | `history.trades.cancel` | Stop loading history and keep what arrived | the loading History button, its menu's Cancel loading, or an Esc no draft, selection or armed tool wants | `feed.history.cancel` | — |
 | `history.trades.load` | Load the chart back by hours of trading or to a previous session's open | toolbar History button (repeats the last target) and its menu's targets | `feed.history.load` | — |
 | `history.venue_lead_in.toggle` | Put venue minute candles in front of bars cut by trades | window menu | `settings.set` | — |
-| `indicator.source.edit` | Read, copy and edit Pine source | Indicators > Scripts > View source; Pine source window | `indicator.library.edit` | — |
-| `strategy.describe` | Describe a strategy | Panels > Describe a strategy... | `strategy.describe.open`, `strategy.describe.read`, `strategy.describe.submit`, `strategy.describe.cancel`, `strategy.describe.save` | — |
-| `strategy.script.action.set` | Switch an armed script between ringing an alarm and placing paper orders | a script row's action chip in the Strategies tab: its order switch and Apply | `strategy.script.action.set` | — |
-| `strategy.script.order.protection` | Set how far a script order's stop and gain sit from its entry | a script row's action chip in the Strategies tab: its stop and gain fields | `strategy.script.action.set` | — |
-| `strategy.script.order.quantity` | Size a script's orders: a fixed contract count or the ticket's quantity | a script row's action chip in the Strategies tab: its ticket switch and quantity | `strategy.script.action.set` | — |
-| `trade.account.route` | Choose where orders go: the simulator or the broker account | the Trading panel's Account selector, the toolbar's orders notice | `trade.account.select` | — |
-| `trade.aim.bracket` | Send an entry with its stop and target attached | the ticket's bracket fields, and the aim on the chart | `trade.order.bracket` | — |
-| `trade.instrument.money.set` | Declare what one point of an instrument is worth | the Trading panel's instrument section | `trade.instrument.set_money` | — |
-| `trade.journal.filter` | Filter the trades ledger by source, dates, #tags or session name | the Trades tab's filter row | `session.journal.set` | — |
-| `trade.journal.session.delete` | Delete a saved trading session behind an inline confirm | a session row's menu in the Trades tab, Del over the ledger | `session.journal.delete` | — |
-| `trade.journal.session.fold` | Fold a trading session shut inside its day, or open it | a session row's caret in the Trades tab | `session.journal.set` | — |
-| `trade.journal.session.rename` | Name a trading session | a session row's menu in the Trades tab, F2 over the ledger | `session.journal.set` | — |
-| `trade.journal.trade.tag` | Tag a closed trade | the Trades tab's tag strip for the selected trade, # over the ledger | `session.journal.set` | — |
-| `trade.lock.day.read` | See the day against the trading lock: loss used, size allowed, pause, why locked | the toolbar's day signal and the day card it opens, the entry buttons' padlock | `trade.lock.read` | — |
-| `trade.lock.rules.edit` | Choose the trading lock's rules, from the next session | window menu, Panels; the day card's button; the price axis menu's day-lock section; the Discipline window's Save; the unreadable rules banner's Open lock settings | `trade.lock.set` | — |
-| `trade.lock.rules.restore` | Put back the trading lock's last rules while its rules file does not read | the banner that stands while the rules file does not read: Restore last rules | `trade.lock.restore_last_good` | — |
-| `trade.market.buy` | Buy at market, simulated | toolbar trade group, Trading panel, Shift+B | `trade.order.place` | — |
-| `trade.market.sell` | Sell at market, simulated | toolbar trade group, Trading panel, Shift+S | `trade.order.place` | — |
-| `trade.order.place_at_price` | Rest an order at the price under the pointer | the canvas right-click menu's trade section | `trade.order.place` | — |
-| `trade.orders.cancel_all` | Cancel every working order without trading | Trading panel, Shift+X | `trade.order.cancel_all` | — |
-| `trade.position.breakeven` | Move the position's stop to its entry while in profit | the Trading panel's position card | `trade.position.protect` | — |
-| `trade.position.bracket` | Set or remove the open position's stop and target | the Trading panel's position card SL and TP rows | `trade.position.protect` | — |
-| `trade.position.close` | Exit the open position at the next print | toolbar trade group, Trading panel | `trade.position.close` | — |
-| `trade.position.close_half` | Close half the open position at the next print | the Trading panel's position card | `trade.position.close` | — |
-| `trade.position.flatten` | Close the position and cancel every working order | Trading panel, Shift+F | `trade.position.flatten` | — |
-| `trade.position.reverse` | Reverse the simulated position | toolbar trade group, Trading panel, Shift+R | `trade.position.reverse` | — |
-| `trade.ticket.risk.set` | Say what one trade may lose | the Trading panel's risk section | `trade.risk.set` | — |
-| `trade.ticket.ruler.set` | Walk the projected stop and target out from the aim | the ruler wheel on the chart's aim | `trade.ruler.set` | — |
-| `trade.ticket.strategy.select` | Choose the ticket's exit ladder | the Trading panel's strategy selector | `trade.strategy.select` | — |
 | `feed.reconnect` | Respawn the transport and keep the timeline | the feed notice popup; the connection overlay's Reconnect; the status bar's Reconnect while the chart holds bars | `feed.reconnect` | — |
 | `feed.reload` | Throw the timeline away and rebuild the chart | the feed notice popup | `feed.reload` | — |
 | `feed.connection_state` | Read what the chart says about its feed, book, trades and current job | the flow header's chip and slot, the connection overlay, the status word | — | `ui_only_by_decision` — nothing to perform: the state is readable as `connection` on the `feed.status` scope, and the recovery it offers is `feed.reconnect` and `feed.reload` |
 | `feed.deal_recording.set` | Record the venue's deal counter, stop, load a recorded day, or show the pane as trades bars | the REC control beside the symbol and its popover; the Settings window's `Record deals by default` row | `feed.deal_recording.set`, `layout.pane.set_bar_spec` | — |
-| `alerts.list` | List local alerts and manage their definitions, monitoring and history | window menu, Alerts… | `alerts.open`, `alerts.list`, `alerts.read`, `alerts.create`, `alerts.edit`, `alerts.delete`, `alerts.pause`, `alerts.resume`, `alerts.rearm`, `alerts.history` | — |
-| `desk.export` | Write the whole cockpit to a file | window menu, Desk, Export desk to file… | `desk.export` | — |
-| `desk.import` | Open a cockpit from a file | window menu, Desk, Import desk from file… | `desk.import` | — |
-| `workspace.recent.open` | Reopen a cockpit file opened before | window menu, Desk, Open recent | — | `authority` — `docs/control-plane/observer-threat-model.md` section 6 refuses reading an arbitrary file and exporting data to an arbitrary path. The trader's own file dialog is the ceiling's other side, not a gap in it |
-| `workspace.reveal` | Open the folder the cockpit is kept in | window menu, Desk, Show where it is saved | — | `authority` — `docs/control-plane/observer-threat-model.md` section 6 refuses starting a terminal or any other process, and this entry hands the path to the system file manager |
-| `desk.save` | Remember this arrangement as what quantick opens on | window menu, Save desk, Ctrl+Shift+S | `desk.save` | — |
-| `desk.reopen_on_launch.set` | Keep the arrangement automatically when the window closes | window menu, Desk | `desk.reopen_on_launch.set` | — |
-| `desk.forget` | Forget the saved workspace and open on the configured default | window menu, Desk, Reset startup desk | `desk.forget` | — |
-| `tab.workspace.set` | Put a tab on a saved workspace | the capsule's workspace name, Ctrl+Shift+O | `tab.workspace.set` | — |
-| `workspace.save_to` | Save a tab's edits to its workspace | the capsule's floppy, its workspace menu, window menu, Save to, Ctrl+S | `workspace.save_to` | — |
-| `workspace.revert` | Discard a tab's unsaved layout edits, back to its workspace as saved | the capsule's revert arrow, right of the floppy, while the tab holds edits | `workspace.revert` | — |
-| `workspace.revert.undo` | Bring back the edits a revert dropped, until a save or a switch | the capsule's restore arrow, in the revert's slot after a revert | `workspace.revert.undo` | — |
-| `workspace.save_as` | Save a tab as a new workspace | window menu, Workspace, Save as new, or the capsule's workspace menu, Save as…: its dialog suggests a name and holds the palette on the next free colour | `workspace.dialog.open`, `workspace.save_as` | — |
-| `workspace.new` | Make a new, empty workspace for a tab | the capsule's workspace menu, New workspace…, or Manage workspaces' footer: its dialog suggests a name and holds the palette on the next free colour | `workspace.dialog.open`, `workspace.new` | — |
-| `workspace.autosave.set` | Turn auto save layout changes on or off | the capsule's workspace menu, Auto save | `workspace.autosave.set` | — |
-| `workspace.rename` | Rename a workspace | window menu, Workspace, Rename, the capsule's workspace menu, Rename…, or inline in a Manage workspaces row (pencil, F2 or a double click) | `workspace.rename` | — |
-| `workspace.colour.set` | Give a workspace a colour, swapping with its holder only when asked | the capsule's workspace menu, the header swatch, or a row's chip in Manage workspaces | `workspace.colour.set` | — |
-| `workspace.list` | List the workspaces and the tabs using each | window menu, Workspace, whose list names each workspace | `workspace.list` | — |
-| `workspace.manage` | Open Manage workspaces: every workspace with its colour, name, tab count, rename and delete | window menu, Workspace, Manage workspaces…, or the capsule's workspace menu | `workspace.dialog.open`, `workspace.list` | — |
-| `workspace.manage.colour` | Recolour any workspace from its Manage row, swapping with the holder when asked | Manage workspaces, a row's colour chip or C on the chosen row | `workspace.colour.set`, `workspace.colour.palette` | — |
-| `workspace.manage.rename` | Rename a workspace in its Manage row: Enter saves, Esc cancels | Manage workspaces, a row's pencil, F2 on the chosen row, or a double click on the name | `workspace.rename` | — |
-| `workspace.manage.delete` | Delete a workspace, confirmed in its row naming the tabs that go back to Default | Manage workspaces, a row's trash or Del on the chosen row, then Delete or Enter | `workspace.delete` | — |
-| `workspace.manage.undo` | Undo a workspace delete for 10 seconds: the workspace, its colour and its tabs | Manage workspaces, the deleted row's Undo or Ctrl+Z | `workspace.delete.undo` | — |
-| `workspace.colour.palette` | Read a workspace's palette: the presets, who holds each, the last custom colour | the capsule's workspace menu, the header swatch's popover | `workspace.colour.palette` | — |
-| `workspace.colour.popover` | Open the colour popover, pick a swatch, type a Custom colour and answer the swap question | the capsule's workspace menu, the header swatch | `workspace.colour.popover` | — |
 | `window.menu.open` | Open the window menu | the kebab button on the title strip, F10 | — | `ui_only_by_decision` — the menu holds rows, and every row names its own behaviour; an operator calls those directly, and a transient popup is not state worth driving |
 | `settings.open` | Open the Settings window on a section | window menu, Ctrl+Comma, the status-bar clock; the Agent on pill opens the section a call is refused | `settings.open` | — |
 | `window.help.open` | Read a help page: keyboard shortcuts, workspaces, the version | window menu, Help | `window.open` | — |
@@ -166,6 +112,7 @@ The three exclusion classes are closed:
 | `control.access.open` | Open the local agent access panel | Settings, Agent access, Manage clients… | — | `authority` — the panel is where the trader grants and revokes an operator's access. A capability that opened it would let a connection widen its own authority, which `docs/control-plane/observer-threat-model.md` exists to prevent |
 | `view.perf_readings.toggle` | Show fps, frame time and trade count on the status bar | Settings window | `settings.set` | — |
 | `view.timezone.set` | Change the timezone the time axis is labelled in | Settings window, Timezone | `settings.set` | — |
+| `alerts.list` | List local alerts and manage their definitions, monitoring and history | window menu, Alerts… | `alerts.open`, `alerts.list`, `alerts.read`, `alerts.create`, `alerts.edit`, `alerts.delete`, `alerts.pause`, `alerts.resume`, `alerts.rearm`, `alerts.history` | — |
 | `toolrail.favorites.popup` | Pick a starred drawing tool from the popup Ctrl opens beside the pointer | hold Ctrl alone over the chart | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.crosshair` | Arm the crosshair | tool rail | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.pointer` | Arm the pointer — pan, zoom, select and move | tool rail, Escape | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
@@ -216,6 +163,13 @@ The three exclusion classes are closed:
 | `appearance.dialog.toggle` | Open the chart settings on the Candles tab — candles, canvas, grid | Settings window, a double click on a candle | `chart.settings.set` | — |
 | `appearance.candle_presets` | Apply, save, delete or reset a candle preset | the chart settings window's Candles tab | `chart.settings.set` | — |
 | `layer.footprint.settings.open` | Open the footprint's settings window | right-click the capsule's footprint glyph; the pane's footprint menu | `chart.settings.set` | — |
+| `desk.export` | Write the whole cockpit to a file | window menu, Desk, Export desk to file… | `desk.export` | — |
+| `desk.import` | Open a cockpit from a file | window menu, Desk, Import desk from file… | `desk.import` | — |
+| `workspace.recent.open` | Reopen a cockpit file opened before | window menu, Desk, Open recent | — | `authority` — `docs/control-plane/observer-threat-model.md` section 6 refuses reading an arbitrary file and exporting data to an arbitrary path. The trader's own file dialog is the ceiling's other side, not a gap in it |
+| `workspace.reveal` | Open the folder the cockpit is kept in | window menu, Desk, Show where it is saved | — | `authority` — `docs/control-plane/observer-threat-model.md` section 6 refuses starting a terminal or any other process, and this entry hands the path to the system file manager |
+| `desk.save` | Remember this arrangement as what quantick opens on | window menu, Save desk, Ctrl+Shift+S | `desk.save` | — |
+| `desk.reopen_on_launch.set` | Keep the arrangement automatically when the window closes | window menu, Desk | `desk.reopen_on_launch.set` | — |
+| `desk.forget` | Forget the saved workspace and open on the configured default | window menu, Desk, Reset startup desk | `desk.forget` | — |
 | `toolrail.magnet.toggle` | Snap drawing anchors to the candle's open, high, low or close | tool rail magnet button; the rail's More menu on its narrowest stage | `annotate.magnet.set` | — |
 | `drawing.magnet.toggle` | Snap one drawing to the candle's open, high, low or close, whatever the rail says | the object context bar's magnet button, beside Lock | `annotate.drawing_magnet.set` | — |
 | `drawing.rename` | Rename a drawing | the canvas right-click menu, drawing section | `annotate.drawing.set` | — |
@@ -229,6 +183,11 @@ The three exclusion classes are closed:
 | `drawing.text.repeat` | Place another independent note in the selected style | the text properties bar T button | `annotate.text.repeat` | — |
 | `indicator.mouse_vertical_line.toggle` | Mirror price hover into one non-price indicator pane | right-click menu on an indicator pane | `indicator.mouse_vertical_line.set` | — |
 | `indicator.picker.open` | Open and search the indicator library | the ƒx glyph on each pane header, searchable centered modal | `indicator.picker.set` | — |
+| `trade.journal.filter` | Filter the trades ledger by source, dates, #tags or session name | the Trades tab's filter row | `session.journal.set` | — |
+| `trade.journal.session.delete` | Delete a saved trading session behind an inline confirm | a session row's menu in the Trades tab, Del over the ledger | `session.journal.delete` | — |
+| `trade.journal.session.fold` | Fold a trading session shut inside its day, or open it | a session row's caret in the Trades tab | `session.journal.set` | — |
+| `trade.journal.session.rename` | Name a trading session | a session row's menu in the Trades tab, F2 over the ledger | `session.journal.set` | — |
+| `trade.journal.trade.tag` | Tag a closed trade | the Trades tab's tag strip for the selected trade, # over the ledger | `session.journal.set` | — |
 | `layer.bubbles.toggle` | Switch the aggression bubbles on or off | trail capsule glyph, pane right-click layer menu, Ctrl+B | `layers.visibility.set` | — |
 | `layer.candle_aggression.toggle` | Show discreet aggression dots over tick candles | pane right-click layer menu, off until switched on | `layers.visibility.set` | — |
 | `layer.footprint.toggle` | Switch the candle footprint on or off | pane capsule glyph, pane right-click layer menu, Ctrl+F | `layers.visibility.set` | — |
@@ -253,9 +212,33 @@ The three exclusion classes are closed:
 | `replay.transport.seek` | Jump to a point of the replayed session | dragging or clicking the transport bar's seek track | `replay.transport.set` | — |
 | `replay.library.list` | See which sessions the replay folder holds | the replay browser's session list and its problems | `replay.library.list` | — |
 | `indicator.script.add` | Load a Pine script from the library | toolbar indicator picker | `indicator.script.attach` | — |
+| `indicator.source.edit` | Read, copy and edit Pine source | Indicators > Scripts > View source; Pine source window | `indicator.library.edit` | — |
+| `strategy.describe` | Describe a strategy | Panels > Describe a strategy... | `strategy.describe.open`, `strategy.describe.read`, `strategy.describe.submit`, `strategy.describe.cancel`, `strategy.describe.save` | — |
+| `strategy.script.action.set` | Switch an armed script between ringing an alarm and placing paper orders | a script row's action chip in the Strategies tab: its order switch and Apply | `strategy.script.action.set` | — |
+| `strategy.script.order.protection` | Set how far a script order's stop and gain sit from its entry | a script row's action chip in the Strategies tab: its stop and gain fields | `strategy.script.action.set` | — |
+| `strategy.script.order.quantity` | Size a script's orders: a fixed contract count or the ticket's quantity | a script row's action chip in the Strategies tab: its ticket switch and quantity | `strategy.script.action.set` | — |
 | `orderflow.tape.fold.set` | Close the candles or the tape to a rail, or bring it back | drag the tape lane's divider to the left or right edge of the pane; click or drag the rail either single view keeps | `orderflow.tape.fold.set` | — |
 | `orderflow.tape.market_fold.set` | Fold the tape while the market is closed | the checkbox in the tape section of the Bubbles settings | `orderflow.tape.market_fold.set` | — |
 | `orderflow.tape.view.set` | Show the trail and tape, the trail alone or the tape alone | pane header's Trail and Tape switches; Ctrl+Shift+R and Ctrl+Shift+T on a focused flow pane | `orderflow.tape.view.set` | — |
+| `trade.aim.bracket` | Send an entry with its stop and target attached | the ticket's bracket fields, and the aim on the chart | `trade.order.bracket` | — |
+| `trade.instrument.money.set` | Declare what one point of an instrument is worth | the Trading panel's instrument section | `trade.instrument.set_money` | — |
+| `trade.market.buy` | Buy at market, simulated | toolbar trade group, Trading panel, Shift+B | `trade.order.place` | — |
+| `trade.market.sell` | Sell at market, simulated | toolbar trade group, Trading panel, Shift+S | `trade.order.place` | — |
+| `trade.order.place_at_price` | Rest an order at the price under the pointer | the canvas right-click menu's trade section | `trade.order.place` | — |
+| `trade.position.flatten` | Close the position and cancel every working order | Trading panel, Shift+F | `trade.position.flatten` | — |
+| `trade.position.reverse` | Reverse the simulated position | toolbar trade group, Trading panel, Shift+R | `trade.position.reverse` | — |
+| `trade.ticket.risk.set` | Say what one trade may lose | the Trading panel's risk section | `trade.risk.set` | — |
+| `trade.ticket.ruler.set` | Walk the projected stop and target out from the aim | the ruler wheel on the chart's aim | `trade.ruler.set` | — |
+| `trade.ticket.strategy.select` | Choose the ticket's exit ladder | the Trading panel's strategy selector | `trade.strategy.select` | — |
+| `trade.account.route` | Choose where orders go: the simulator or the broker account | the Trading panel's Account selector, the toolbar's orders notice | `trade.account.select` | — |
+| `trade.lock.day.read` | See the day against the trading lock: loss used, size allowed, pause, why locked | the toolbar's day signal and the day card it opens, the entry buttons' padlock | `trade.lock.read` | — |
+| `trade.lock.rules.edit` | Choose the trading lock's rules, from the next session | window menu, Panels; the day card's button; the price axis menu's day-lock section; the Discipline window's Save; the unreadable rules banner's Open lock settings | `trade.lock.set` | — |
+| `trade.lock.rules.restore` | Put back the trading lock's last rules while its rules file does not read | the banner that stands while the rules file does not read: Restore last rules | `trade.lock.restore_last_good` | — |
+| `trade.orders.cancel_all` | Cancel every working order without trading | Trading panel, Shift+X | `trade.order.cancel_all` | — |
+| `trade.position.breakeven` | Move the position's stop to its entry while in profit | the Trading panel's position card | `trade.position.protect` | — |
+| `trade.position.bracket` | Set or remove the open position's stop and target | the Trading panel's position card SL and TP rows | `trade.position.protect` | — |
+| `trade.position.close` | Exit the open position at the next print | toolbar trade group, Trading panel | `trade.position.close` | — |
+| `trade.position.close_half` | Close half the open position at the next print | the Trading panel's position card | `trade.position.close` | — |
 | `indicator.legend.collapse` | Fold the focused chart's indicator legend to its count | the legend's own chevron, window menu, Ctrl+L | `indicator.legend.collapse` | — |
 | `indicator.settings.open` | Open an indicator's settings | the legend row's gear, and the indicator picker | `indicator.settings.open` | — |
 | `toolrail.dock.set` | Park the drawing rail on the left, top or bottom edge | window menu, Panels, and dragging the rail grip | `toolrail.dock.set` | — |
@@ -265,6 +248,23 @@ The three exclusion classes are closed:
 | `replay.browser.open` | Open the market replay browser | window menu, Ctrl+R | `replay.browser.open` | — |
 | `replay.close` | Leave replay and go back to the live tape | window menu, while a tab is replaying | `replay.close` | — |
 | `replay.format_help.open` | Read what a replay file has to look like | window menu, Help | `replay.format_help.open` | — |
+| `tab.workspace.set` | Put a tab on a saved workspace | the capsule's workspace name, Ctrl+Shift+O | `tab.workspace.set` | — |
+| `workspace.save_to` | Save a tab's edits to its workspace | the capsule's floppy, its workspace menu, window menu, Save to, Ctrl+S | `workspace.save_to` | — |
+| `workspace.revert` | Discard a tab's unsaved layout edits, back to its workspace as saved | the capsule's revert arrow, right of the floppy, while the tab holds edits | `workspace.revert` | — |
+| `workspace.revert.undo` | Bring back the edits a revert dropped, until a save or a switch | the capsule's restore arrow, in the revert's slot after a revert | `workspace.revert.undo` | — |
+| `workspace.save_as` | Save a tab as a new workspace | window menu, Workspace, Save as new, or the capsule's workspace menu, Save as…: its dialog suggests a name and holds the palette on the next free colour | `workspace.dialog.open`, `workspace.save_as` | — |
+| `workspace.new` | Make a new, empty workspace for a tab | the capsule's workspace menu, New workspace…, or Manage workspaces' footer: its dialog suggests a name and holds the palette on the next free colour | `workspace.dialog.open`, `workspace.new` | — |
+| `workspace.autosave.set` | Turn auto save layout changes on or off | the capsule's workspace menu, Auto save | `workspace.autosave.set` | — |
+| `workspace.rename` | Rename a workspace | window menu, Workspace, Rename, the capsule's workspace menu, Rename…, or inline in a Manage workspaces row (pencil, F2 or a double click) | `workspace.rename` | — |
+| `workspace.colour.set` | Give a workspace a colour, swapping with its holder only when asked | the capsule's workspace menu, the header swatch, or a row's chip in Manage workspaces | `workspace.colour.set` | — |
+| `workspace.list` | List the workspaces and the tabs using each | window menu, Workspace, whose list names each workspace | `workspace.list` | — |
+| `workspace.manage` | Open Manage workspaces: every workspace with its colour, name, tab count, rename and delete | window menu, Workspace, Manage workspaces…, or the capsule's workspace menu | `workspace.dialog.open`, `workspace.list` | — |
+| `workspace.manage.colour` | Recolour any workspace from its Manage row, swapping with the holder when asked | Manage workspaces, a row's colour chip or C on the chosen row | `workspace.colour.set`, `workspace.colour.palette` | — |
+| `workspace.manage.rename` | Rename a workspace in its Manage row: Enter saves, Esc cancels | Manage workspaces, a row's pencil, F2 on the chosen row, or a double click on the name | `workspace.rename` | — |
+| `workspace.manage.delete` | Delete a workspace, confirmed in its row naming the tabs that go back to Default | Manage workspaces, a row's trash or Del on the chosen row, then Delete or Enter | `workspace.delete` | — |
+| `workspace.manage.undo` | Undo a workspace delete for 10 seconds: the workspace, its colour and its tabs | Manage workspaces, the deleted row's Undo or Ctrl+Z | `workspace.delete.undo` | — |
+| `workspace.colour.palette` | Read a workspace's palette: the presets, who holds each, the last custom colour | the capsule's workspace menu, the header swatch's popover | `workspace.colour.palette` | — |
+| `workspace.colour.popover` | Open the colour popover, pick a swatch, type a Custom colour and answer the swap question | the capsule's workspace menu, the header swatch | `workspace.colour.popover` | — |
 
 ## Appendix: sources the guard walks
 
@@ -335,36 +335,7 @@ declares nothing here is a guard failure.
 | `canvas.pane.return` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
 | `canvas.pane.resize` | a drag on a seam the canvas model's `tree_seams` lists |
 | `canvas.seam.drag` | a drag on a seam or rail, as workspace.summary lists each tab's canvas.seams |
-| `indicator.source.edit` | View source / Create editable copy / Save / source text editor |
-| `strategy.script.action.set` | the Strategies tab action chip order switch |
-| `strategy.script.order.protection` | the Strategies tab action chip stop and gain fields |
-| `strategy.script.order.quantity` | the Strategies tab action chip quantity field |
-| `trade.account.route` | the Trading panel Account selector |
-| `trade.aim.bracket` | the ticket bracket fields and the aim on the chart |
-| `trade.instrument.money.set` | the Trading panel instrument section |
-| `trade.journal.filter` | the Trades tab source pills, date picker and search box |
-| `trade.journal.session.delete` | the Trades tab session menu and Del over the ledger |
-| `trade.journal.session.fold` | the Trades tab session row caret |
-| `trade.journal.session.rename` | the Trades tab session menu and F2 over the ledger |
-| `trade.journal.trade.tag` | the Trades tab tag strip and # over the ledger |
-| `trade.lock.day.read` | the toolbar day signal and its card, painted from the read |
-| `trade.lock.rules.restore` | the unreadable rules banner's Restore last rules |
-| `trade.order.place_at_price` | the canvas right-click menu trade section, resolved per click |
-| `trade.position.breakeven` | the position card Breakeven button |
-| `trade.position.bracket` | the position card SL and TP rows, their Set and clear buttons |
-| `trade.position.close_half` | the position card Close 50% button |
-| `trade.ticket.risk.set` | the Trading panel risk field |
-| `trade.ticket.ruler.set` | the ruler wheel on the chart aim |
-| `trade.ticket.strategy.select` | the Trading panel strategy selector |
 | `feed.connection_state` | a readout painted from one state, with no control of its own |
-| `workspace.save_as` | the dialog's name field, palette and Save are marks the dialog paints: listed in the scene as toolbar.name_dialog.colour.<key> |
-| `workspace.colour.set` | the header swatch's popover is marks the workspace menu paints: each swatch, Apply and Swap is listed in the scene as toolbar.workspace_menu.colour.<key> |
-| `workspace.manage.colour` | the chip and the palette under the row are marks the dialog paints: listed in the scene as toolbar.manage_workspaces.<workspace>.chip and toolbar.manage_workspaces.<workspace>.colour.<key> |
-| `workspace.manage.rename` | the pencil and the field are marks the dialog paints: toolbar.manage_workspaces.<workspace>.rename and .name |
-| `workspace.manage.delete` | the trash, Delete and Keep are marks the dialog paints: toolbar.manage_workspaces.<workspace>.delete, .confirm and .keep |
-| `workspace.manage.undo` | the Undo row is marks the dialog paints: toolbar.manage_workspaces.<workspace>.undo |
-| `workspace.colour.palette` | the popover is drawn from this model; its swatches are scene entries toolbar.workspace_menu.colour.<key> |
-| `workspace.colour.popover` | a press on the header swatch, a swatch, Custom…, Apply, Swap or Cancel; arrows, Enter and Esc in the popover |
 | `toolrail.favorites.popup` | the Ctrl popup is a widget over the rail's favorites, not a registry entry |
 | `drawing.remove` | the object context bar, the canvas right-click menu and the object manager rows, resolved per click |
 | `drawing.duplicate` | the Duplicate button, Ctrl+D and the native copy and paste events are read per frame by `app/drawing_input.rs` and the context bar, not entries in a hotkey registry |
@@ -399,6 +370,11 @@ declares nothing here is a guard failure.
 | `drawing.text.repeat` | the text properties bar repeat button |
 | `indicator.mouse_vertical_line.toggle` | the indicator pane's Mouse vertical line checkbox |
 | `indicator.picker.open` | the glyph is a pane header widget, not an entry in the toolbar's action enum |
+| `trade.journal.filter` | the Trades tab source pills, date picker and search box |
+| `trade.journal.session.delete` | the Trades tab session menu and Del over the ledger |
+| `trade.journal.session.fold` | the Trades tab session row caret |
+| `trade.journal.session.rename` | the Trades tab session menu and F2 over the ledger |
+| `trade.journal.trade.tag` | the Trades tab tag strip and # over the ledger |
 | `layer.candle_aggression.toggle` | the per-pane candle aggression layer is opt-in and has no glyph on a capsule or header |
 | `layer.tape_only.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |
 | `layer.native_tape.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |
@@ -412,8 +388,32 @@ declares nothing here is a guard failure.
 | `replay.transport.speed` | speed chips the replay bar draws from the clock's speed list |
 | `replay.transport.seek` | a pointer gesture on the seek track the replay bar handles directly |
 | `replay.library.list` | rows of the replay browser's panel, not entries in an action enum |
+| `indicator.source.edit` | View source / Create editable copy / Save / source text editor |
+| `strategy.script.action.set` | the Strategies tab action chip order switch |
+| `strategy.script.order.protection` | the Strategies tab action chip stop and gain fields |
+| `strategy.script.order.quantity` | the Strategies tab action chip quantity field |
 | `orderflow.tape.fold.set` | the tape lane's divider and rail the pane handles directly |
 | `orderflow.tape.market_fold.set` | the per-asset checkbox in the Bubbles settings is not a pane header control |
+| `trade.aim.bracket` | the ticket bracket fields and the aim on the chart |
+| `trade.instrument.money.set` | the Trading panel instrument section |
+| `trade.order.place_at_price` | the canvas right-click menu trade section, resolved per click |
+| `trade.ticket.risk.set` | the Trading panel risk field |
+| `trade.ticket.ruler.set` | the ruler wheel on the chart aim |
+| `trade.ticket.strategy.select` | the Trading panel strategy selector |
+| `trade.account.route` | the Trading panel Account selector |
+| `trade.lock.day.read` | the toolbar day signal and its card, painted from the read |
+| `trade.lock.rules.restore` | the unreadable rules banner's Restore last rules |
+| `trade.position.breakeven` | the position card Breakeven button |
+| `trade.position.bracket` | the position card SL and TP rows, their Set and clear buttons |
+| `trade.position.close_half` | the position card Close 50% button |
+| `workspace.save_as` | the dialog's name field, palette and Save are marks the dialog paints: listed in the scene as toolbar.name_dialog.colour.<key> |
+| `workspace.colour.set` | the header swatch's popover is marks the workspace menu paints: each swatch, Apply and Swap is listed in the scene as toolbar.workspace_menu.colour.<key> |
+| `workspace.manage.colour` | the chip and the palette under the row are marks the dialog paints: listed in the scene as toolbar.manage_workspaces.<workspace>.chip and toolbar.manage_workspaces.<workspace>.colour.<key> |
+| `workspace.manage.rename` | the pencil and the field are marks the dialog paints: toolbar.manage_workspaces.<workspace>.rename and .name |
+| `workspace.manage.delete` | the trash, Delete and Keep are marks the dialog paints: toolbar.manage_workspaces.<workspace>.delete, .confirm and .keep |
+| `workspace.manage.undo` | the Undo row is marks the dialog paints: toolbar.manage_workspaces.<workspace>.undo |
+| `workspace.colour.palette` | the popover is drawn from this model; its swatches are scene entries toolbar.workspace_menu.colour.<key> |
+| `workspace.colour.popover` | a press on the header swatch, a swatch, Custom…, Apply, Swap or Cancel; arrows, Enter and Esc in the popover |
 
 ## Appendix: registry entries that are not behaviours
 

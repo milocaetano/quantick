@@ -25,6 +25,7 @@ use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{READ, STRATEGY_MODULE_ID, Spec, TRADE_PERMISSION_ID};
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::script_strategies::SignalAction;
 use quantick_session::strategy_desk::{
     self as desk, Asset, DeskAction, DeskLink, DeskOutcome, DeskTab, InstanceRef,
@@ -988,3 +989,37 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
 #[cfg(test)]
 #[path = "strategy_desk_tests.rs"]
 pub(crate) mod tests;
+
+/// The UI behaviours these calls perform, joined into the matrix by the manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "strategy.script.action.set",
+        title: "Switch an armed script between ringing an alarm and placing paper orders",
+        reach: "a script row's action chip in the Strategies tab: its order switch and Apply",
+        keys: &[(
+            Source::Authored,
+            "the Strategies tab action chip order switch",
+        )],
+        mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
+    },
+    UiBehaviour {
+        id: "strategy.script.order.protection",
+        title: "Set how far a script order's stop and gain sit from its entry",
+        reach: "a script row's action chip in the Strategies tab: its stop and gain fields",
+        keys: &[(
+            Source::Authored,
+            "the Strategies tab action chip stop and gain fields",
+        )],
+        mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
+    },
+    UiBehaviour {
+        id: "strategy.script.order.quantity",
+        title: "Size a script's orders: a fixed contract count or the ticket's quantity",
+        reach: "a script row's action chip in the Strategies tab: its ticket switch and quantity",
+        keys: &[(
+            Source::Authored,
+            "the Strategies tab action chip quantity field",
+        )],
+        mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
+    },
+];

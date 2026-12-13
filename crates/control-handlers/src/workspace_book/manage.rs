@@ -5,12 +5,12 @@
 //! `quantick_session::manage_workspaces`'s, the time arrives in the intent
 //! (the window's frame) or with the call (`requested_at_unix_ms`).
 
-use crate::wire::window_menu as text;
-use crate::wire::workspace_manage::{
+use super::manage_wire::{
     WORKSPACE_DIALOG_OPENED_EVENT_KIND, WORKSPACE_RESTORED_EVENT_KIND, WorkspaceDeleteUndoInput,
     WorkspaceDeleteUndoResult, WorkspaceDialog, WorkspaceDialogOpenInput,
     WorkspaceDialogOpenResult,
 };
+use crate::wire::window_menu as text;
 use quantick_control::error::ControlError;
 use quantick_control::wire::{ActorContext, WireU64};
 use quantick_session::colour_popover::ColourIntent;

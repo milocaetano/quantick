@@ -6,7 +6,7 @@ use super::{arrangement_host::ArrangementHost, indicator_manager::IndicatorState
 use crate::surfaces::Surfaces;
 use crate::workspace_store::LayoutStore;
 use quantick_control_handlers::indicator_host::IndicatorRefusal;
-use quantick_control_handlers::wire::script_editor::NumericValue;
+use quantick_control_handlers::script_editor_wire::NumericValue;
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction, ScriptLibraryPort};
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::script_editor::{Effect, Intent};
