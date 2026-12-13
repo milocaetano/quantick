@@ -311,7 +311,7 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 
 ## Documentation
 
-[docs/README.md](docs/README.md) indexes the documentation: the control-plane contract, the Pine dialect, the liquidity map, market replay and the design records. [AGENTS.md](AGENTS.md) is the entry point for an AI agent.
+[docs/README.md](docs/README.md) indexes the documentation: the control-plane contract, the Pine dialect, the liquidity map, market replay and the design records. [AGENTS.md](AGENTS.md) is the entry point for an AI agent. A new maintainer starts at [docs/handover.md](docs/handover.md).
 
 - Where does a feature go? [docs/architecture.md](docs/architecture.md) is the one-page map, with the file to edit for an indicator.
 - New contributor? [docs/START_HERE.md](docs/START_HERE.md) is the short path.

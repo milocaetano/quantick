@@ -18,6 +18,7 @@ You do not need to read the process documents to send a good pull request. Skip
   you made something smaller, `cargo run -p quantick-guards -- --tighten`
   records the new number for you.
 - **Where a feature goes.** [architecture.md](architecture.md) is the one-page map.
+- **Taking over the repository.** [handover.md](handover.md): build, test, the five usual breakages and who owns each gate.
 - **Where the rules live.** Design rules: [CLAUDE.md](../CLAUDE.md)'s first two
   sections. Crate sizes: [architecture/sizes.md](architecture/sizes.md). Checks
   and branches: [CONTRIBUTING.md](../CONTRIBUTING.md).
