@@ -87,7 +87,7 @@ a replay is a feed source, upstream of the chart. No consumer clones the whole
 tape.
 
 `ChartState`'s field type is a reviewed amendment of its declared shape in
-`crates/guards/extension-shapes-baseline.txt`; its root production lines fell
+`crates/guards/extension-roots-baseline.txt`; its root production lines fell
 from 429 to 426 and the cap was tightened with them.
 
 ## Output identity
