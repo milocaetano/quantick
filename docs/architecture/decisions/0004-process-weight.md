@@ -1,7 +1,8 @@
 # ADR 0004: process weight, what to keep, merge or drop
 
-- Status: proposed, 2026-12-13. The trader decides; no guard or CI job changes
-  until this is accepted.
+- Status: accepted in part, 2026-12-13. The trader accepted the safe subset:
+  drop the telemetry and merge the duplicates. `app_lines` stays, and the
+  sunsets are not adopted. See "Accepted subset" below.
 - Measured at: `origin/main` `5d2dda253`.
 
 ## Context
@@ -85,6 +86,28 @@ as each crate reaches zero.
 | `affected_crates.py` | nothing; it scopes tests to the crates touched | yes | n/a (it saves runner time) | 471 | keep |
 | `supply-chain` (cargo-deny advisories, fuzz) | vulnerable or banned dependencies | scheduled | — | 0 | keep |
 
+## Accepted subset
+
+The trader accepted two of the proposed steps and nothing else:
+
+1. **Drop the telemetry.** Delete `blast_radius`, `evidence` (replaced by
+   `.gitignore` lines), the `read-cost` and `read-cost-ledger` jobs, the
+   `edit-loop` workflow, and the Python, baselines, hook advisory and docs
+   that only they use. The tools are deleted, not kept for hand runs.
+2. **Merge the duplicates.** `single_consumer` into `graph`,
+   `instruction_links` into `context`, `impl_spread` with `struct_width`,
+   the two `extension_boundary` baselines, and `ui-free-exemptions.txt` into
+   the `ui-free` baseline. Each merged guard must still fail every case either
+   old guard failed.
+
+Not adopted:
+
+- `app_lines` stays, with its baseline, its job and its docs.
+- `size`, `test_modules` and `direct_paint` keep their baseline files.
+- No other guard is weakened, and no ratchet is raised.
+
+The proposal below is kept as written, for the record.
+
 ## Decision (proposed)
 
 **Drop**:
@@ -109,7 +132,7 @@ as each crate reaches zero.
 
 **Keep** everything else.
 
-## Measured outcome if adopted
+## Measured outcome if fully adopted
 
 | Measure | Today | After | Change |
 |---|---|---|---|
@@ -138,7 +161,7 @@ off-the-shelf linter checks those. The visible cut is in what a contributor
 meets: one fewer signature per feature PR, 7 fewer baseline files, and no
 telemetry jobs on a PR.
 
-## Order, if accepted
+## Order, as proposed
 
 Each step is one PR with net ≤ 0 lines, and each reverts cleanly.
 
