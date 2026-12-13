@@ -27,7 +27,7 @@ Ask only blocking decisions, at most three short questions a round; never repeat
 2. Resolve `references/execute.md` from this installed skill's directory.
    Verify existence without reading it; record its absolute path.
 3. Save to the requested location if repository permissions allow it.
-   Otherwise use the ignored, hook-exempt `<repo>/.claude/GOAL.md` when unused; if occupied, use a unique file outside the repository.
+   Otherwise use the ignored, hook-exempt `<repo>/.claude/GOAL.md` when unused; else a unique file outside the repo.
    Never overwrite an unrelated goal or write a tracked plan into the protected main checkout.
 
 ```md
