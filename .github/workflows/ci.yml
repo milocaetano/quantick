@@ -478,17 +478,16 @@ jobs:
         # somebody remembers to widen this line. `tools/heatmap-lab/` arrived
         # that way.
         run: pipx run ruff check --select F tools/ bridge/mt5/
-      - name: Supply chain (bans, licenses)
-        # Deliberately not `advisories`. These two checks are pure functions of
-        # the committed `Cargo.lock`: they can only change when a commit
-        # changes the dependency graph, so they belong on the pull request,
-        # where a red means this branch did something. `advisories` reads the
-        # RustSec database, which moves on its own and would redden a change
-        # that never touched the dependency — it runs on a schedule instead,
-        # in `supply-chain.yml`. `deny.toml` owns the policy both read.
+      - name: Supply chain (bans, licenses, advisories)
+        # `bans` and `licenses` are pure functions of the committed `Cargo.lock`.
+        # `advisories` reads the RustSec database, which moves on its own, so a
+        # PR can go red for a dependency it never touched; that cost is accepted
+        # so a PR that brings a vulnerable dependency cannot merge. The daily run
+        # in `supply-chain.yml` stays for new advisories against unchanged code.
+        # `deny.toml` owns the policy both read.
         uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
         with:
-          command: check bans licenses
+          command: check bans licenses advisories
       - uses: ./.github/actions/rust-setup
         with:
           # The job that builds the whole workspace is the job that saves the
