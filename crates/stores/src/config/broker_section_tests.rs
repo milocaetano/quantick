@@ -1,5 +1,6 @@
 //! The `[broker.metatrader]` section as the config file reads it.
 
+use super::loading::parse;
 use super::*;
 
 #[test]

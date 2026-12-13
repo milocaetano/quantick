@@ -171,6 +171,32 @@ fn closing_a_position_journals_a_round_trip_on_any_venue() {
     }
 }
 
+/// The same netting fills book the same position and round trips on both
+/// venues: open, average in, reduce, reverse through zero, close flat.
+#[test]
+fn netting_fills_book_the_same_round_trips_on_any_venue() {
+    let fills = [
+        (Side::Buy, 2, 100),
+        (Side::Buy, 1, 106),
+        (Side::Sell, 1, 112),
+        (Side::Sell, 4, 95),
+        (Side::Buy, 2, 99),
+    ];
+    let [(_, mut sim), (_, mut fake)] = both();
+    for venue in [&mut sim, &mut fake] {
+        venue.seed(&print_at(0, dec(100), 0));
+        for (at, (side, quantity, price)) in (1_u64..).zip(fills) {
+            venue.submit(OrderIntent::market(side, dec(quantity)));
+            let ms = i64::try_from(at).unwrap_or(0) * 1_000;
+            venue.on_trade(&print_at(at, dec(price), ms));
+        }
+    }
+    assert_eq!(sim.closed_trades().len(), 3, "reduce, reversal, close");
+    assert_eq!(sim.closed_trades(), fake.closed_trades());
+    assert_eq!(sim.position(), fake.position());
+    assert_eq!(sim.realized_points(), fake.realized_points());
+}
+
 /// A refusal is an event, not an error return — so a caller that renders
 /// events renders the reason, and cannot forget to.
 #[test]

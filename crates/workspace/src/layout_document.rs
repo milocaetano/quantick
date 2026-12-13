@@ -67,35 +67,28 @@ const DEFAULT_NAME_PREFIX: &str = "Layout ";
 pub struct LayoutId(pub u64);
 
 /// Why a layout edit was refused.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LayoutError {
     /// [`MAX_LAYOUTS`] already exist.
+    #[error("the workspace already holds the most layouts it can")]
     TooMany,
     /// No layout has that id.
+    #[error("no layout has that id")]
     Unknown,
     /// The last layout cannot be deleted: a strip with no tab has nothing to
     /// show and nowhere to put an indicator.
+    #[error("the last layout cannot be deleted")]
     Last,
     /// Another layout already has that name.
+    #[error("another layout already has that name")]
     Duplicate,
     /// Nothing was left of the name once it was cleaned.
+    #[error("a layout needs a name")]
     Empty,
     /// A drawing gesture is in flight; the indicator bands it addresses cannot
     /// be swapped under it.
+    #[error("finish the drawing gesture before switching layouts")]
     GestureInFlight,
-}
-
-impl std::fmt::Display for LayoutError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::TooMany => "the workspace already holds the most layouts it can",
-            Self::Unknown => "no layout has that id",
-            Self::Last => "the last layout cannot be deleted",
-            Self::Duplicate => "another layout already has that name",
-            Self::Empty => "a layout needs a name",
-            Self::GestureInFlight => "finish the drawing gesture before switching layouts",
-        })
-    }
 }
 
 /// One anchor, as the file keeps it.
@@ -635,34 +628,24 @@ pub fn clean_name(name: &str) -> Option<String> {
 }
 
 /// Why a layouts file was refused; its `Display` is the sentence a reader sees.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {
     /// Not TOML of the layouts shape.
+    #[error("{0}")]
     Malformed(String),
     /// A format version this build does not read.
+    #[error("layouts format version {0} (this build reads {ver})", ver = FORMAT_VERSION)]
     Version(u32),
     /// No layout at all.
+    #[error("a layouts file holds at least one layout")]
     Empty,
     /// The active id names no layout in the file.
+    #[error("the active layout is not in the file")]
     MissingActive,
     /// A layout id at or past the file's id counter.
+    #[error("a layout id is past the file's id counter")]
     IdPastCounter,
 }
-impl std::fmt::Display for ParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Malformed(message) => f.write_str(message),
-            Self::Version(found) => write!(
-                f,
-                "layouts format version {found} (this build reads {FORMAT_VERSION})"
-            ),
-            Self::Empty => f.write_str("a layouts file holds at least one layout"),
-            Self::MissingActive => f.write_str("the active layout is not in the file"),
-            Self::IdPastCounter => f.write_str("a layout id is past the file's id counter"),
-        }
-    }
-}
-impl std::error::Error for ParseError {}
 
 pub fn parse(text: &str) -> Result<LayoutBook, ParseError> {
     let book: LayoutBook =

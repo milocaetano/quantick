@@ -22,16 +22,9 @@ mod replay;
 use quantick_engine::{BarKind, BarSpec, fixture, golden};
 
 /// Why the CLI refused to run; printed after `quantick-cli: ` with exit code 2.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
 struct CliError(String);
-
-impl std::fmt::Display for CliError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for CliError {}
 
 fn refuse(message: impl Into<String>) -> CliError {
     CliError(message.into())

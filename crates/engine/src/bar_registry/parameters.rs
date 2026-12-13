@@ -60,65 +60,38 @@ pub struct ChoiceDescriptor {
     pub requirements: InputRequirements,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BarConfigurationError {
+    #[error("'{text}' is not a kind:parameter bar spec")]
     NotKindParameter { text: String },
+    #[error("unknown bar kind '{kind}'")]
     UnknownKind { kind: String },
+    #[error("unknown bar parameter '{parameter}'")]
     UnknownParameter { parameter: String },
+    #[error("{kind} bars need a positive whole number, got '{parameter}'")]
     InvalidCount { kind: String, parameter: String },
+    #[error("{kind} bars need a positive number, got '{parameter}'")]
     InvalidNumber { kind: String, parameter: String },
+    #[error("{kind} bars need at least {minimum}")]
     BelowMinimum { kind: String, minimum: String },
+    #[error("unknown bar parameter choice '{choice}'")]
     UnknownChoice { choice: String },
+    #[error("'{parameter}' is not a time interval, like '1m' or '30s'")]
     InvalidInterval { parameter: String },
+    #[error(
+        "time interval '{parameter}' is outside {}..={} and is not 1mo..={}mo",
+        fmt_time_interval(MIN_TIME_INTERVAL_MS),
+        fmt_time_interval(MAX_TIME_INTERVAL_MS),
+        MAX_CALENDAR_MONTHS
+    )]
     IntervalOutOfRange { ms: i64, parameter: String },
+    #[error("duplicate bar registration '{kind}'")]
     DuplicateKind { kind: String },
+    #[error("bar kind '{kind}' has no legacy BarSpec representation")]
     LegacyKindUnavailable { kind: String },
+    #[error("invalid bar definition '{kind}': {reason}")]
     InvalidDefinition { kind: String, reason: &'static str },
 }
-
-impl std::fmt::Display for BarConfigurationError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotKindParameter { text } => {
-                write!(f, "'{text}' is not a kind:parameter bar spec")
-            }
-            Self::UnknownKind { kind } => write!(f, "unknown bar kind '{kind}'"),
-            Self::UnknownParameter { parameter } => {
-                write!(f, "unknown bar parameter '{parameter}'")
-            }
-            Self::InvalidCount { kind, parameter } => write!(
-                f,
-                "{kind} bars need a positive whole number, got '{parameter}'"
-            ),
-            Self::InvalidNumber { kind, parameter } => {
-                write!(f, "{kind} bars need a positive number, got '{parameter}'")
-            }
-            Self::BelowMinimum { kind, minimum } => {
-                write!(f, "{kind} bars need at least {minimum}")
-            }
-            Self::UnknownChoice { choice } => write!(f, "unknown bar parameter choice '{choice}'"),
-            Self::InvalidInterval { parameter } => write!(
-                f,
-                "'{parameter}' is not a time interval, like '1m' or '30s'"
-            ),
-            Self::IntervalOutOfRange { parameter, .. } => write!(
-                f,
-                "time interval '{parameter}' is outside {}..={} and is not 1mo..={}mo",
-                fmt_time_interval(MIN_TIME_INTERVAL_MS),
-                fmt_time_interval(MAX_TIME_INTERVAL_MS),
-                MAX_CALENDAR_MONTHS,
-            ),
-            Self::DuplicateKind { kind } => write!(f, "duplicate bar registration '{kind}'"),
-            Self::LegacyKindUnavailable { kind } => {
-                write!(f, "bar kind '{kind}' has no legacy BarSpec representation")
-            }
-            Self::InvalidDefinition { kind, reason } => {
-                write!(f, "invalid bar definition '{kind}': {reason}")
-            }
-        }
-    }
-}
-impl std::error::Error for BarConfigurationError {}
 
 pub const MIN_TIME_INTERVAL_MS: i64 = 100;
 /// The longest *fixed* interval: four weeks. Longer bars are calendar months

@@ -178,20 +178,23 @@ impl BarSpec {
 
 /// Why a `kind:parameter` string is not a [`BarSpec`]; the variant is the machine-readable
 /// reason and `Display` the sentence a person reads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BarSpecError {
     /// No `kind:parameter` shape at all.
+    #[error("'{text}' is not a kind:parameter bar spec, like 'time:1m'")]
     NotKindParameter {
         /// The whole text, as given.
         text: String,
     },
     /// A kind this vocabulary does not have.
+    #[error("unknown bar kind '{kind}'; one of tick, volume, dollar, time, imbalance, trades")]
     UnknownKind {
         /// The kind as given, trimmed.
         kind: String,
     },
     /// A counted kind (tick, trades) whose parameter is not a positive whole
     /// number.
+    #[error("{} bars need a positive whole number, got '{param}'", .kind.label())]
     NotPositiveCount {
         /// Which kind was asked for.
         kind: BarKind,
@@ -200,6 +203,7 @@ pub enum BarSpecError {
     },
     /// A measured kind (volume, dollar) whose parameter is not a positive
     /// number.
+    #[error("{} bars need a positive number, got '{param}'", .kind.label())]
     NotPositiveNumber {
         /// Which kind was asked for.
         kind: BarKind,
@@ -207,22 +211,32 @@ pub enum BarSpecError {
         param: String,
     },
     /// An imbalance unit other than trades, volume or dollar.
+    #[error("unknown imbalance unit '{unit}'; one of trades, volume, dollar")]
     UnknownImbalanceUnit {
         /// The unit as given, trimmed.
         unit: String,
     },
     /// An imbalance target that is not a positive whole number of trades.
+    #[error("imbalance bars need a positive whole trade target, got '{target}'")]
     NotPositiveTarget {
         /// The target as given, trimmed.
         target: String,
     },
     /// A time parameter that is not a positive duration in the vocabulary
     /// [`fmt_time_interval`] speaks.
+    #[error("'{text}' is not a time interval, like '1m' or '30s'")]
     NotAnInterval {
         /// The parameter as given, trimmed.
         text: String,
     },
     /// A duration outside [`MIN_TIME_INTERVAL_MS`]..=[`MAX_TIME_INTERVAL_MS`].
+    #[error(
+        "time interval '{param}' is outside {}..={} and is not 1mo..={}mo — the \
+         domain both time-bar controls accept",
+        fmt_time_interval(MIN_TIME_INTERVAL_MS),
+        fmt_time_interval(MAX_TIME_INTERVAL_MS),
+        crate::time_bucket::MAX_CALENDAR_MONTHS
+    )]
     IntervalOutOfRange {
         /// The duration it parsed to.
         ms: i64,
@@ -230,54 +244,6 @@ pub enum BarSpecError {
         param: String,
     },
 }
-
-impl std::fmt::Display for BarSpecError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotKindParameter { text } => {
-                write!(
-                    f,
-                    "'{text}' is not a kind:parameter bar spec, like 'time:1m'"
-                )
-            }
-            Self::UnknownKind { kind } => write!(
-                f,
-                "unknown bar kind '{kind}'; one of tick, volume, dollar, time, imbalance, trades"
-            ),
-            Self::NotPositiveCount { kind, param } => write!(
-                f,
-                "{} bars need a positive whole number, got '{param}'",
-                kind.label()
-            ),
-            Self::NotPositiveNumber { kind, param } => write!(
-                f,
-                "{} bars need a positive number, got '{param}'",
-                kind.label()
-            ),
-            Self::UnknownImbalanceUnit { unit } => write!(
-                f,
-                "unknown imbalance unit '{unit}'; one of trades, volume, dollar"
-            ),
-            Self::NotPositiveTarget { target } => write!(
-                f,
-                "imbalance bars need a positive whole trade target, got '{target}'"
-            ),
-            Self::NotAnInterval { text } => {
-                write!(f, "'{text}' is not a time interval, like '1m' or '30s'")
-            }
-            Self::IntervalOutOfRange { param, .. } => write!(
-                f,
-                "time interval '{param}' is outside {}..={} and is not 1mo..={}mo — the \
-                 domain both time-bar controls accept",
-                fmt_time_interval(MIN_TIME_INTERVAL_MS),
-                fmt_time_interval(MAX_TIME_INTERVAL_MS),
-                crate::time_bucket::MAX_CALENDAR_MONTHS,
-            ),
-        }
-    }
-}
-
-impl std::error::Error for BarSpecError {}
 
 impl AsRef<str> for BarKind {
     fn as_ref(&self) -> &str {

@@ -7,7 +7,6 @@
 //! that fails that check is an issue, never a candidate.
 
 use std::{
-    fmt,
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -1201,7 +1200,8 @@ fn well_known_sid(kind: i32) -> Result<Vec<u8>, DiscoveryError> {
     Ok(bytes)
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("{0}")]
 pub struct DiscoveryError(String);
 
 impl DiscoveryError {
@@ -1217,14 +1217,6 @@ impl DiscoveryError {
         Self(format!("{action} failed: {error}"))
     }
 }
-
-impl fmt::Display for DiscoveryError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for DiscoveryError {}
 
 #[cfg(all(test, windows))]
 mod windows_tests;

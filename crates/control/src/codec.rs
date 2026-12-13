@@ -1,6 +1,6 @@
 //! Length-prefixed JSON framing with pre-allocation and structural limits.
 
-use std::{fmt, io, io::Read, io::Write};
+use std::{io, io::Read, io::Write};
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -490,80 +490,38 @@ impl Write for LimitedWriter {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum CodecError {
+    #[error("codec limits exceed the reviewed control contract")]
     InvalidLimits,
     /// The reader's timeout elapsed before any byte of the next frame arrived:
     /// an idle peer, not a broken frame. Only a reader with a timeout set can
     /// observe this.
+    #[error("no frame arrived before the read timeout")]
     IdleTimeout,
+    #[error("control frame header is truncated")]
     TruncatedHeader,
-    PayloadTooLarge {
-        declared: usize,
-        limit: usize,
-    },
-    TruncatedPayload {
-        declared: usize,
-        available: usize,
-    },
+    #[error("declared payload is {declared} bytes; limit is {limit}")]
+    PayloadTooLarge { declared: usize, limit: usize },
+    #[error("declared payload is {declared} bytes but only {available} are available")]
+    TruncatedPayload { declared: usize, available: usize },
+    #[error("frame has {0} trailing bytes")]
     TrailingBytes(usize),
-    JsonTooDeep {
-        depth: usize,
-        max_depth: usize,
-    },
-    StringTooLarge {
-        bytes: usize,
-        limit: usize,
-    },
+    #[error("JSON depth {depth} exceeds limit {max_depth}")]
+    JsonTooDeep { depth: usize, max_depth: usize },
+    #[error("JSON string is {bytes} bytes; limit is {limit}")]
+    StringTooLarge { bytes: usize, limit: usize },
+    #[error("floating-point JSON numbers are forbidden")]
     FloatingPointNumber,
+    #[error("external request contains a reserved actor field")]
     ReservedActorField,
+    #[error("invalid JSON: {0}")]
     Json(String),
+    #[error("invalid envelope: {0}")]
     Envelope(String),
+    #[error("frame I/O failed: {0}")]
     Io(String),
 }
-
-impl fmt::Display for CodecError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::IdleTimeout => formatter.write_str("no frame arrived before the read timeout"),
-            Self::InvalidLimits => {
-                formatter.write_str("codec limits exceed the reviewed control contract")
-            }
-            Self::TruncatedHeader => formatter.write_str("control frame header is truncated"),
-            Self::PayloadTooLarge { declared, limit } => {
-                write!(
-                    formatter,
-                    "declared payload is {declared} bytes; limit is {limit}"
-                )
-            }
-            Self::TruncatedPayload {
-                declared,
-                available,
-            } => write!(
-                formatter,
-                "declared payload is {declared} bytes but only {available} are available"
-            ),
-            Self::TrailingBytes(bytes) => write!(formatter, "frame has {bytes} trailing bytes"),
-            Self::JsonTooDeep { depth, max_depth } => {
-                write!(formatter, "JSON depth {depth} exceeds limit {max_depth}")
-            }
-            Self::StringTooLarge { bytes, limit } => {
-                write!(formatter, "JSON string is {bytes} bytes; limit is {limit}")
-            }
-            Self::FloatingPointNumber => {
-                formatter.write_str("floating-point JSON numbers are forbidden")
-            }
-            Self::ReservedActorField => {
-                formatter.write_str("external request contains a reserved actor field")
-            }
-            Self::Json(message) => write!(formatter, "invalid JSON: {message}"),
-            Self::Envelope(message) => write!(formatter, "invalid envelope: {message}"),
-            Self::Io(message) => write!(formatter, "frame I/O failed: {message}"),
-        }
-    }
-}
-
-impl std::error::Error for CodecError {}
 
 #[cfg(test)]
 #[path = "codec_tests.rs"]

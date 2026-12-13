@@ -101,35 +101,19 @@ pub enum DealRecordingAction {
 }
 
 /// A recorder operation refused before it could deliver its requested state.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DealRecordingError {
+    #[error("the recorder is not configured for this market yet")]
     NotConfigured,
+    #[error("this source declares no deal counter; nothing to record")]
     CounterUnavailable,
+    #[error("no recorded day exists at index {0}")]
     UnknownDay(usize),
+    #[error("{0} is the day being recorded; its readings are already on the chart")]
     ActiveDay(String),
+    #[error("{0}")]
     Storage(String),
 }
-
-impl std::fmt::Display for DealRecordingError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotConfigured => {
-                f.write_str("the recorder is not configured for this market yet")
-            }
-            Self::CounterUnavailable => {
-                f.write_str("this source declares no deal counter; nothing to record")
-            }
-            Self::UnknownDay(index) => write!(f, "no recorded day exists at index {index}"),
-            Self::ActiveDay(day) => write!(
-                f,
-                "{day} is the day being recorded; its readings are already on the chart"
-            ),
-            Self::Storage(message) => f.write_str(message),
-        }
-    }
-}
-
-impl std::error::Error for DealRecordingError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecState {

@@ -20,6 +20,7 @@ quantick-session = { path = "../session" }
 quantick-stores = { path = "../stores" }
 rust_decimal = { workspace = true }
 serde_json = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 # The fake window another crate's tests drive; the feature is never on a normal edge.

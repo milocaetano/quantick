@@ -13,7 +13,6 @@
 use std::{
     any::Any,
     collections::{BTreeMap, BTreeSet},
-    fmt,
     sync::Arc,
 };
 
@@ -439,26 +438,17 @@ pub struct SerializedScope {
     pub value: Value,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum ProjectionRegistryError {
+    #[error("duplicate projection module `{0}`")]
     DuplicateModule(ModuleId),
+    #[error("duplicate snapshot scope `{0}`")]
     DuplicateScope(SnapshotScopeId),
+    #[error("unknown projection module `{0}`")]
     UnknownModule(ModuleId),
+    #[error("{0}")]
     InvalidDescriptor(String),
 }
-
-impl fmt::Display for ProjectionRegistryError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::DuplicateModule(id) => write!(formatter, "duplicate projection module `{id}`"),
-            Self::DuplicateScope(id) => write!(formatter, "duplicate snapshot scope `{id}`"),
-            Self::UnknownModule(id) => write!(formatter, "unknown projection module `{id}`"),
-            Self::InvalidDescriptor(message) => formatter.write_str(message),
-        }
-    }
-}
-
-impl std::error::Error for ProjectionRegistryError {}
 
 #[cfg(test)]
 #[path = "projection_tests.rs"]

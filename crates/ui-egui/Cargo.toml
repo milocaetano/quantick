@@ -82,6 +82,7 @@ getrandom = { workspace = true }
 # hand-rolled one.
 serde_json = { workspace = true }
 smallvec = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
 reqwest = { workspace = true }
 tracing = { workspace = true }

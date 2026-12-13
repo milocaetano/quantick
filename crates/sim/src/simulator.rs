@@ -4,10 +4,14 @@ use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
 use quantick_trading::{
-    Bracket, CancelReason, ClosedTrade, Command, EntryKind, ExitPart, ExitReason, Fill, FillCosts,
-    FillRole, OcoId, Order, OrderId, OrderRole, Position, RejectReason, TradeOrigin, VenueEvent,
-    signed_points,
+    Book, CancelReason, ClosedTrade, Command, EntryKind, ExitReason, Fill, FillCosts, FillRole,
+    Order, Position, TradeOrigin, VenueEvent,
 };
+
+#[path = "simulator_commands.rs"]
+mod commands;
+#[path = "simulator_fills.rs"]
+mod fills;
 
 /// A market action waiting for the next print.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,11 +47,9 @@ pub struct Simulator {
     queue: Vec<QueuedAction>,
     /// Resting limit/stop entries, in placement order.
     resting: Vec<Order>,
-    position: Option<Position>,
-    closed: Vec<ClosedTrade>,
-    realized_points: Decimal,
-    /// What each fill costs beyond its print; free by default.
-    costs: FillCosts,
+    /// The position and its round trips, and what each fill costs beyond
+    /// its print (free by default).
+    book: Book,
     /// Who the entries placed from now on are for. Unrecorded until a host
     /// says: a backtest's strategy is nobody's hand, and its trades say so.
     origin: Option<TradeOrigin>,
@@ -68,10 +70,9 @@ impl Simulator {
     /// A simulator whose fills pay `costs`.
     #[must_use]
     pub fn with_costs(costs: FillCosts) -> Self {
-        Self {
-            costs,
-            ..Self::default()
-        }
+        let mut sim = Self::default();
+        sim.book.set_costs(costs);
+        sim
     }
 
     /// Price fills from the next print on with `costs`, for
@@ -79,7 +80,7 @@ impl Simulator {
     /// A trade already open closes under the new costs: they apply where a
     /// fill happens.
     pub(crate) fn set_costs(&mut self, costs: FillCosts) {
-        self.costs = costs;
+        self.book.set_costs(costs);
     }
 
     /// Update the mark from history without ever filling against it —
@@ -108,7 +109,13 @@ impl Simulator {
 
     #[must_use]
     pub fn position(&self) -> Option<&Position> {
-        self.position.as_ref()
+        self.book.position()
+    }
+
+    /// The position bookkeeping the reads are answered from.
+    #[must_use]
+    pub fn book(&self) -> &Book {
+        &self.book
     }
 
     /// Resting limit/stop entries, in placement order.
@@ -126,13 +133,13 @@ impl Simulator {
     /// Every round trip completed this session, oldest first.
     #[must_use]
     pub fn closed_trades(&self) -> &[ClosedTrade] {
-        &self.closed
+        self.book.closed_trades()
     }
 
     /// Sum of closed-trade profits after fees, in points.
     #[must_use]
     pub fn realized_points(&self) -> Decimal {
-        self.realized_points
+        self.book.realized_points()
     }
 
     /// Apply a user command. Refusals come back as a single
@@ -155,7 +162,7 @@ impl Simulator {
         // 1) Position brackets, armed on prints before this one. The stop
         //    is checked first; validation keeps stop < take profit apart,
         //    so one print can never satisfy both.
-        if let Some(position) = &self.position {
+        if let Some(position) = self.book.position() {
             let stop_hit = position.stop_loss.is_some_and(|level| match position.side {
                 Side::Buy => price <= level,
                 Side::Sell => price >= level,
@@ -163,12 +170,12 @@ impl Simulator {
             let exit_side = position.side.opposite();
             let target = position
                 .take_profit
-                .filter(|level| self.costs.limit_reached(exit_side, *level, price));
+                .filter(|level| self.book.costs().limit_reached(exit_side, *level, price));
             if stop_hit {
                 // A stop is a market order once touched: it fills at the
                 // print, so a gap fills honestly worse than the trigger.
                 self.exit_position(
-                    self.costs.slipped(exit_side, price),
+                    self.book.costs().slipped(exit_side, price),
                     trade,
                     ExitReason::StopLoss,
                     FillRole::StopLoss,
@@ -197,13 +204,13 @@ impl Simulator {
         for action in std::mem::take(&mut self.queue) {
             match action {
                 QueuedAction::Entry(order) => {
-                    let at = self.costs.slipped(order.side, price);
+                    let at = self.book.costs().slipped(order.side, price);
                     self.fill_entry_at(&order, at, trade, &mut events);
                 }
                 QueuedAction::Close => {
-                    if let Some(side) = self.position.as_ref().map(|open| open.side.opposite()) {
+                    if let Some(side) = self.book.position().map(|open| open.side.opposite()) {
                         self.exit_position(
-                            self.costs.slipped(side, price),
+                            self.book.costs().slipped(side, price),
                             trade,
                             ExitReason::Manual,
                             FillRole::Close,
@@ -212,8 +219,8 @@ impl Simulator {
                     }
                 }
                 QueuedAction::ClosePartial { quantity } => {
-                    if let Some(side) = self.position.as_ref().map(|open| open.side.opposite()) {
-                        let at = self.costs.slipped(side, price);
+                    if let Some(side) = self.book.position().map(|open| open.side.opposite()) {
+                        let at = self.book.costs().slipped(side, price);
                         self.close_partial_at(quantity, at, trade, &mut events);
                     }
                 }
@@ -251,14 +258,14 @@ impl Simulator {
                 continue;
             }
             let fill_at = match (order.kind, order.side) {
-                (EntryKind::Limit, side) if self.costs.limit_reached(side, level, price) => {
+                (EntryKind::Limit, side) if self.book.costs().limit_reached(side, level, price) => {
                     Some(level)
                 }
                 (EntryKind::Stop, Side::Buy) if price >= level => {
-                    Some(self.costs.slipped(Side::Buy, price))
+                    Some(self.book.costs().slipped(Side::Buy, price))
                 }
                 (EntryKind::Stop, Side::Sell) if price <= level => {
-                    Some(self.costs.slipped(Side::Sell, price))
+                    Some(self.book.costs().slipped(Side::Sell, price))
                 }
                 _ => None,
             };
@@ -267,7 +274,7 @@ impl Simulator {
                 // position stands down at that moment — never before it
                 // (the position may close first), never after (filling
                 // would trade against a position its owner never saw).
-                Some(_) if order.flat_only && self.position.is_some() => {
+                Some(_) if order.flat_only && self.book.position().is_some() => {
                     events.push(VenueEvent::Cancelled {
                         order,
                         reason: CancelReason::AccountOccupied,
@@ -285,15 +292,13 @@ impl Simulator {
 
         // No protective leg outlives the position it protects: an orphan
         // would exit a position nobody holds on some later print.
-        if self.position.is_none() {
+        if self.book.position().is_none() {
             self.sweep_protective(CancelReason::PositionClosed, &mut events);
         }
 
         // 4) The mark updates last; a position that survived the print has
         //    been exposed to its price, which the excursions must remember.
-        if let Some(position) = self.position.as_mut() {
-            position.observe(price);
-        }
+        self.book.observe(price);
         self.mark = Some(Mark {
             timestamp_ms: trade.timestamp_ms,
             agg_id: trade.agg_id,
@@ -324,879 +329,24 @@ impl Simulator {
         }
         // A position can only exist after a print, so the mark is present
         // whenever the position is.
-        if let (Some(position), Some(mark)) = (self.position.take(), self.mark) {
+        if let (Some(position), Some(mark)) = (self.book.position(), self.mark) {
             // A forced flatten is a market close like any other.
-            let at = self.costs.slipped(position.side.opposite(), mark.price);
-            events.push(VenueEvent::Filled(Fill {
+            let side = position.side.opposite();
+            let fill = Fill {
                 timestamp_ms: mark.timestamp_ms,
                 agg_id: mark.agg_id,
-                side: position.side.opposite(),
-                price: at,
+                side,
+                price: self.book.costs().slipped(side, mark.price),
                 quantity: position.quantity,
                 role: FillRole::Reset,
-            }));
-            self.record_close(
-                &position,
-                position.quantity,
-                at,
-                mark.timestamp_ms,
-                mark.agg_id,
-                ExitReason::Reset,
-                &mut events,
-            );
+            };
+            self.book_exit(fill, ExitReason::Reset, &mut events);
         }
+        // Nothing open outlives the timeline, mark or no mark.
+        self.book.set_position(None);
         self.mark = None;
         events
     }
-
-    fn dispatch(&mut self, command: Command) -> Result<Vec<VenueEvent>, RejectReason> {
-        match command {
-            Command::PlaceMarket {
-                side,
-                quantity,
-                bracket,
-            } => {
-                let mark = self.mark.ok_or(RejectReason::NoMarketPrice)?;
-                require_positive_quantity(quantity)?;
-                validate_bracket(side, mark.price, bracket)?;
-                let order = self.make_order(
-                    side,
-                    EntryKind::Market,
-                    None,
-                    quantity,
-                    bracket,
-                    None,
-                    false,
-                    mark.timestamp_ms,
-                );
-                let placed = VenueEvent::Placed(order.clone());
-                self.queue.push(QueuedAction::Entry(Box::new(order)));
-                Ok(vec![placed])
-            }
-            Command::PlaceLimit {
-                side,
-                quantity,
-                price,
-                bracket,
-                cancel_at,
-                flat_only,
-            } => {
-                let mark = self.mark.ok_or(RejectReason::NoMarketPrice)?;
-                require_positive_quantity(quantity)?;
-                require_positive_price(price)?;
-                validate_limit_side(side, price, mark.price)?;
-                validate_bracket(side, price, bracket)?;
-                if let Some(cancel) = cancel_at {
-                    require_positive_price(cancel)?;
-                    validate_cancel_at_side(side, cancel, mark.price)?;
-                }
-                let order = self.make_order(
-                    side,
-                    EntryKind::Limit,
-                    Some(price),
-                    quantity,
-                    bracket,
-                    cancel_at,
-                    flat_only,
-                    mark.timestamp_ms,
-                );
-                let placed = VenueEvent::Placed(order.clone());
-                self.resting.push(order);
-                Ok(vec![placed])
-            }
-            Command::PlaceStop {
-                side,
-                quantity,
-                trigger,
-                bracket,
-            } => {
-                let mark = self.mark.ok_or(RejectReason::NoMarketPrice)?;
-                require_positive_quantity(quantity)?;
-                require_positive_price(trigger)?;
-                validate_stop_side(side, trigger, mark.price)?;
-                validate_bracket(side, trigger, bracket)?;
-                let order = self.make_order(
-                    side,
-                    EntryKind::Stop,
-                    Some(trigger),
-                    quantity,
-                    bracket,
-                    None,
-                    false,
-                    mark.timestamp_ms,
-                );
-                let placed = VenueEvent::Placed(order.clone());
-                self.resting.push(order);
-                Ok(vec![placed])
-            }
-            Command::ModifyOrder { id, price } => {
-                let mark = self.mark.ok_or(RejectReason::NoMarketPrice)?;
-                require_positive_price(price)?;
-                let Some(order) = self.resting.iter_mut().find(|order| order.id == id) else {
-                    return Err(RejectReason::UnknownOrder(id));
-                };
-                match order.kind {
-                    EntryKind::Limit => validate_limit_side(order.side, price, mark.price)?,
-                    EntryKind::Stop => validate_stop_side(order.side, price, mark.price)?,
-                    // Market orders never rest, so they cannot be here.
-                    EntryKind::Market => return Err(RejectReason::UnknownOrder(id)),
-                }
-                validate_bracket(order.side, price, order.bracket)?;
-                order.price = Some(price);
-                Ok(vec![VenueEvent::Updated(order.clone())])
-            }
-            Command::SetOrderBracket { id, bracket } => {
-                let Some(order) = self.resting.iter_mut().find(|order| order.id == id) else {
-                    return Err(RejectReason::UnknownOrder(id));
-                };
-                // A resting order always carries a price — only a market
-                // order is priceless, and a market order never rests. The
-                // `else` is the unreachable arm written out rather than
-                // unwrapped, so an impossible state refuses instead of
-                // panicking a live session.
-                let Some(reference) = order.price else {
-                    return Err(RejectReason::UnknownOrder(id));
-                };
-                validate_bracket(order.side, reference, bracket)?;
-                order.bracket = bracket;
-                Ok(vec![VenueEvent::Updated(order.clone())])
-            }
-            Command::CancelOrder { id } => {
-                if let Some(index) = self.resting.iter().position(|order| order.id == id) {
-                    let order = self.resting.remove(index);
-                    return Ok(vec![VenueEvent::Cancelled {
-                        order,
-                        reason: CancelReason::User,
-                    }]);
-                }
-                let queued = self.queue.iter().position(
-                    |action| matches!(action, QueuedAction::Entry(order) if order.id == id),
-                );
-                if let Some(index) = queued
-                    && let QueuedAction::Entry(order) = self.queue.remove(index)
-                {
-                    return Ok(vec![VenueEvent::Cancelled {
-                        order: *order,
-                        reason: CancelReason::User,
-                    }]);
-                }
-                Err(RejectReason::UnknownOrder(id))
-            }
-            Command::SetBracket {
-                stop_loss,
-                take_profit,
-            } => {
-                let mark = self.mark.ok_or(RejectReason::NoMarketPrice)?;
-                let Some(position) = self.position.as_mut() else {
-                    return Err(RejectReason::NoPosition);
-                };
-                validate_bracket(
-                    position.side,
-                    mark.price,
-                    Bracket::whole(stop_loss, take_profit),
-                )?;
-                position.stop_loss = stop_loss;
-                position.take_profit = take_profit;
-                // Replacing the protection replaces all of it. A ladder left
-                // armed beside a new whole-position pair would protect the
-                // same quantity twice, and whichever fired first would
-                // surprise a trader who believed they had just said what
-                // protects this position.
-                let mut events = Vec::new();
-                self.sweep_protective(CancelReason::BracketReplaced, &mut events);
-                events.push(VenueEvent::BracketSet {
-                    stop_loss,
-                    take_profit,
-                });
-                Ok(events)
-            }
-            Command::ClosePosition => {
-                if self.position.is_none() {
-                    return Err(RejectReason::NoPosition);
-                }
-                self.queue.push(QueuedAction::Close);
-                Ok(Vec::new())
-            }
-            Command::ClosePartial { quantity } => {
-                require_positive_quantity(quantity)?;
-                if self.position.is_none() {
-                    return Err(RejectReason::NoPosition);
-                }
-                self.queue.push(QueuedAction::ClosePartial { quantity });
-                Ok(Vec::new())
-            }
-            Command::Flatten => {
-                let mut events = Vec::new();
-                for action in std::mem::take(&mut self.queue) {
-                    if let QueuedAction::Entry(order) = action {
-                        events.push(VenueEvent::Cancelled {
-                            order: *order,
-                            reason: CancelReason::Flatten,
-                        });
-                    }
-                }
-                for order in std::mem::take(&mut self.resting) {
-                    events.push(VenueEvent::Cancelled {
-                        order,
-                        reason: CancelReason::Flatten,
-                    });
-                }
-                if self.position.is_some() {
-                    self.queue.push(QueuedAction::Close);
-                }
-                Ok(events)
-            }
-        }
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one order has one natural field list; bundling it into a struct would name nothing"
-    )]
-    fn make_order(
-        &mut self,
-        side: Side,
-        kind: EntryKind,
-        price: Option<Decimal>,
-        quantity: Decimal,
-        bracket: Bracket,
-        cancel_at: Option<Decimal>,
-        flat_only: bool,
-        placed_ms: i64,
-    ) -> Order {
-        self.next_id += 1;
-        Order {
-            id: OrderId(self.next_id),
-            side,
-            kind,
-            price,
-            quantity,
-            bracket,
-            cancel_at,
-            flat_only,
-            placed_ms,
-            role: OrderRole::Entry,
-            oco: None,
-            reduce_only: false,
-            origin: self.origin.clone(),
-        }
-    }
-
-    /// One protective leg of a ladder part, resting on the reducing side.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one leg has one natural field list; bundling it into a struct would name nothing"
-    )]
-    fn make_leg(
-        &mut self,
-        side: Side,
-        kind: EntryKind,
-        price: Decimal,
-        quantity: Decimal,
-        role: OrderRole,
-        oco: OcoId,
-        placed_ms: i64,
-    ) -> Order {
-        self.next_id += 1;
-        Order {
-            id: OrderId(self.next_id),
-            side,
-            kind,
-            price: Some(price),
-            quantity,
-            bracket: Bracket::none(),
-            cancel_at: None,
-            flat_only: false,
-            placed_ms,
-            role,
-            oco: Some(oco),
-            reduce_only: true,
-            // A leg protects the position, so it is the position's.
-            origin: self
-                .position
-                .as_ref()
-                .and_then(|position| position.origin.clone()),
-        }
-    }
-
-    /// Turn a filled entry's ladder into working protective legs.
-    ///
-    /// Only a ladder gets legs. A plain whole-fill bracket arms the
-    /// position's own pair, which is what the port reports and what every
-    /// venue already models - splitting it into orders would change an
-    /// answer nothing asked to change.
-    ///
-    /// Each part becomes an OCO pair on the reducing side: a take profit
-    /// resting at its level and a stop armed at its own, sharing one
-    /// [`OcoId`] so whichever fills first removes the other.
-    fn install_protection(
-        &mut self,
-        side: Side,
-        filled_quantity: Decimal,
-        placed_ms: i64,
-        bracket: Bracket,
-        events: &mut Vec<VenueEvent>,
-    ) {
-        if !bracket.is_laddered() {
-            return;
-        }
-        let reducing = side.opposite();
-        for part in bracket.fitted_parts(filled_quantity) {
-            let Some(quantity) = part.quantity else {
-                continue;
-            };
-            self.next_oco += 1;
-            let oco = OcoId(self.next_oco);
-            if let Some(level) = part.take_profit {
-                let leg = self.make_leg(
-                    reducing,
-                    EntryKind::Limit,
-                    level,
-                    quantity,
-                    OrderRole::TakeProfit,
-                    oco,
-                    placed_ms,
-                );
-                events.push(VenueEvent::Placed(leg.clone()));
-                self.resting.push(leg);
-            }
-            if let Some(level) = part.stop_loss {
-                let leg = self.make_leg(
-                    reducing,
-                    EntryKind::Stop,
-                    level,
-                    quantity,
-                    OrderRole::StopLoss,
-                    oco,
-                    placed_ms,
-                );
-                events.push(VenueEvent::Placed(leg.clone()));
-                self.resting.push(leg);
-            }
-        }
-    }
-
-    /// Fire every protective leg this print reaches, in placement order.
-    ///
-    /// A leg reduces the position by its own quantity - clamped to what is
-    /// actually still open, because a hand close may have got there first -
-    /// and cancels the sibling it shares an OCO group with. Parts the print
-    /// did not reach carry on untouched: that is the whole point of a
-    /// ladder.
-    ///
-    /// The scan restarts after each fill. An OCO cancellation removes a
-    /// sibling from anywhere in the list, and a cursor walking past that is
-    /// how a leg gets silently skipped; a ladder is at most four pairs long,
-    /// so the rescan costs nothing a per-trade path would notice.
-    fn fire_protective_legs(
-        &mut self,
-        price: Decimal,
-        print: &Trade,
-        events: &mut Vec<VenueEvent>,
-    ) {
-        while self.position.is_some() {
-            let Some(index) = self.resting.iter().position(|order| {
-                order.is_protective()
-                    && order.price.is_some_and(|level| {
-                        leg_reached(&self.costs, order.role, order.side, level, price)
-                    })
-            }) else {
-                return;
-            };
-            let leg = self.resting.remove(index);
-            // A stop is a market order once touched and fills at the print,
-            // so a gap fills honestly worse than the trigger; a take profit
-            // is a resting limit and fills at its own level.
-            let level = leg.price.unwrap_or(price);
-            let (at, reason, role) = match leg.role {
-                OrderRole::StopLoss => (
-                    self.costs.slipped(leg.side, price),
-                    ExitReason::StopLoss,
-                    FillRole::StopLoss,
-                ),
-                _ => (level, ExitReason::TakeProfit, FillRole::TakeProfit),
-            };
-            self.close_quantity_at(leg.quantity, at, print, reason, role, events);
-            if let Some(oco) = leg.oco {
-                self.cancel_oco_sibling(oco, events);
-            }
-        }
-    }
-
-    /// Remove the other leg of `oco`: its part is closed, and a lone
-    /// survivor would exit a quantity that is no longer open.
-    fn cancel_oco_sibling(&mut self, oco: OcoId, events: &mut Vec<VenueEvent>) {
-        if let Some(index) = self
-            .resting
-            .iter()
-            .position(|order| order.is_protective() && order.oco == Some(oco))
-        {
-            let order = self.resting.remove(index);
-            events.push(VenueEvent::Cancelled {
-                order,
-                reason: CancelReason::OcoFilled,
-            });
-        }
-    }
-
-    /// Cancel every protective leg, saying why. User entries are untouched:
-    /// an order waiting for its own moment is not protection.
-    fn sweep_protective(&mut self, reason: CancelReason, events: &mut Vec<VenueEvent>) {
-        let mut index = 0;
-        while index < self.resting.len() {
-            if self.resting[index].is_protective() {
-                let order = self.resting.remove(index);
-                events.push(VenueEvent::Cancelled { order, reason });
-            } else {
-                index += 1;
-            }
-        }
-    }
-
-    /// Keep only the attached protective prices the fill has not strictly
-    /// outrun. A market (or stop) order validates its bracket against the
-    /// mark it was placed at, but fills at a later print — a level the
-    /// tape ran *past* in between would exit on the very next print with a
-    /// lying label (`take_profit` on a loss, `stop_loss` on a profit), so
-    /// it is dropped and reported; the user re-places it from the fill
-    /// they actually got. A level exactly at the fill is kept: it exits at
-    /// zero points, an honest break-even, not a lie.
-    fn admissible_bracket(
-        side: Side,
-        at: Decimal,
-        bracket: Bracket,
-        events: &mut Vec<VenueEvent>,
-    ) -> Bracket {
-        let parts: Vec<ExitPart> = bracket
-            .parts()
-            .map(|part| Self::admissible_part(side, at, *part, events))
-            .filter(|part| !part.is_empty())
-            .collect();
-        Bracket::ladder(&parts).unwrap_or_else(|_| Bracket::none())
-    }
-
-    /// One part of a ladder, with the levels the fill has already outrun
-    /// dropped and reported. See [`Self::admissible_bracket`].
-    fn admissible_part(
-        side: Side,
-        at: Decimal,
-        part: ExitPart,
-        events: &mut Vec<VenueEvent>,
-    ) -> ExitPart {
-        let mut kept = part;
-        if let Some(level) = kept.stop_loss {
-            let lying = match side {
-                Side::Buy => level > at,
-                Side::Sell => level < at,
-            };
-            if lying {
-                events.push(VenueEvent::BracketDropped {
-                    reason: RejectReason::StopLossOnWrongSide(side),
-                });
-                kept.stop_loss = None;
-            }
-        }
-        if let Some(level) = kept.take_profit {
-            let lying = match side {
-                Side::Buy => level < at,
-                Side::Sell => level > at,
-            };
-            if lying {
-                events.push(VenueEvent::BracketDropped {
-                    reason: RejectReason::TakeProfitOnWrongSide(side),
-                });
-                kept.take_profit = None;
-            }
-        }
-        kept
-    }
-
-    /// Execute an entry order at `at` against the print that caused it,
-    /// netting against any opposite position.
-    fn fill_entry_at(
-        &mut self,
-        order: &Order,
-        at: Decimal,
-        print: &Trade,
-        events: &mut Vec<VenueEvent>,
-    ) {
-        events.push(VenueEvent::Filled(Fill {
-            timestamp_ms: print.timestamp_ms,
-            agg_id: print.agg_id,
-            side: order.side,
-            price: at,
-            quantity: order.quantity,
-            role: FillRole::Entry(order.id),
-        }));
-        // Re-check the attached levels against the real fill: a limit's
-        // reference *is* its fill price so nothing changes for it, but a
-        // market/stop order may have been outrun by the tape.
-        let bracket = Self::admissible_bracket(order.side, at, order.bracket, events);
-        match self.position.take() {
-            None => {
-                self.position = Some(opened_position(order, order.quantity, at, print, bracket));
-                self.install_protection(
-                    order.side,
-                    order.quantity,
-                    print.timestamp_ms,
-                    bracket,
-                    events,
-                );
-            }
-            Some(mut position) if position.side == order.side => {
-                // Average in. The newest entry's bracket wins where it sets
-                // a side; sides it leaves unset keep their level.
-                let total = position.quantity.saturating_add(order.quantity);
-                let weighted = position
-                    .avg_price
-                    .saturating_mul(position.quantity)
-                    .saturating_add(at.saturating_mul(order.quantity));
-                if total > Decimal::ZERO {
-                    position.avg_price = weighted / total;
-                }
-                position.quantity = total;
-                position.observe(at);
-                if bracket.stop_loss().is_some() {
-                    position.stop_loss = bracket.stop_loss();
-                }
-                if bracket.take_profit().is_some() {
-                    position.take_profit = bracket.take_profit();
-                }
-                let total_open = position.quantity;
-                self.position = Some(position);
-                // A bracketed add re-protects the whole position: a ladder's
-                // parts are slices of one entry, and old legs left beside
-                // new ones would protect some quantity twice and some not at
-                // all. An add carrying no ladder leaves the legs alone.
-                if bracket.is_laddered() {
-                    self.sweep_protective(CancelReason::BracketReplaced, events);
-                    self.install_protection(
-                        order.side,
-                        total_open,
-                        print.timestamp_ms,
-                        bracket,
-                        events,
-                    );
-                }
-            }
-            Some(mut position) => {
-                // Netting: the opposite entry closes quantity first, then
-                // opens the remainder as a new position. No exit fill of its
-                // own — the entry execution above covers both legs.
-                let close_quantity = position.quantity.min(order.quantity);
-                self.record_close(
-                    &position,
-                    close_quantity,
-                    at,
-                    print.timestamp_ms,
-                    print.agg_id,
-                    ExitReason::Reversal,
-                    events,
-                );
-                if position.quantity > close_quantity {
-                    // Part of the old position survives, and so does its
-                    // protection: the legs still reduce the right side, and
-                    // each clamps to what is open when it fires.
-                    position.quantity = position.quantity.saturating_sub(close_quantity);
-                    position.observe(at);
-                    self.position = Some(position);
-                } else {
-                    // The old position is gone and its protection goes with
-                    // it: legs that reduced a long are the wrong side of the
-                    // short now opening, and left working they would exit it
-                    // at a price nothing armed for.
-                    self.sweep_protective(CancelReason::PositionClosed, events);
-                    let remainder = order.quantity.saturating_sub(close_quantity);
-                    if remainder > Decimal::ZERO {
-                        self.position = Some(opened_position(order, remainder, at, print, bracket));
-                        self.install_protection(
-                            order.side,
-                            remainder,
-                            print.timestamp_ms,
-                            bracket,
-                            events,
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    /// Exit the whole position at `at` against the print that caused it.
-    fn exit_position(
-        &mut self,
-        at: Decimal,
-        print: &Trade,
-        reason: ExitReason,
-        role: FillRole,
-        events: &mut Vec<VenueEvent>,
-    ) {
-        let Some(position) = self.position.take() else {
-            return;
-        };
-        events.push(VenueEvent::Filled(Fill {
-            timestamp_ms: print.timestamp_ms,
-            agg_id: print.agg_id,
-            side: position.side.opposite(),
-            price: at,
-            quantity: position.quantity,
-            role,
-        }));
-        self.record_close(
-            &position,
-            position.quantity,
-            at,
-            print.timestamp_ms,
-            print.agg_id,
-            reason,
-            events,
-        );
-    }
-
-    /// Close up to `quantity` of the position at `at` against the print that
-    /// caused it, keeping the remainder (average entry, protective prices
-    /// and opening time untouched). Dissolves when there is no position.
-    fn close_partial_at(
-        &mut self,
-        quantity: Decimal,
-        at: Decimal,
-        print: &Trade,
-        events: &mut Vec<VenueEvent>,
-    ) {
-        self.close_quantity_at(
-            quantity,
-            at,
-            print,
-            ExitReason::Manual,
-            FillRole::Close,
-            events,
-        );
-    }
-
-    /// The one path out of a position: reduce it by up to `quantity` at
-    /// `at`, book the closed trade, and keep whatever remains with its
-    /// average entry and opening time untouched.
-    ///
-    /// A ladder's leg, a hand close and a flatten all run through here, so a
-    /// rung and a button can never disagree about what closing means.
-    /// Dissolves quietly when there is no position: a queued close whose
-    /// position a stop already took has nothing left to do.
-    fn close_quantity_at(
-        &mut self,
-        quantity: Decimal,
-        at: Decimal,
-        print: &Trade,
-        reason: ExitReason,
-        role: FillRole,
-        events: &mut Vec<VenueEvent>,
-    ) {
-        let Some(mut position) = self.position.take() else {
-            return;
-        };
-        let close_quantity = position.quantity.min(quantity);
-        events.push(VenueEvent::Filled(Fill {
-            timestamp_ms: print.timestamp_ms,
-            agg_id: print.agg_id,
-            side: position.side.opposite(),
-            price: at,
-            quantity: close_quantity,
-            role,
-        }));
-        self.record_close(
-            &position,
-            close_quantity,
-            at,
-            print.timestamp_ms,
-            print.agg_id,
-            reason,
-            events,
-        );
-        if position.quantity > close_quantity {
-            position.quantity = position.quantity.saturating_sub(close_quantity);
-            position.observe(at);
-            self.position = Some(position);
-        }
-    }
-
-    /// Record `close_quantity` of `position` exiting at `at`: the
-    /// [`ClosedTrade`] with its excursion and tape-audit fields, the
-    /// realized-points total, and the `Closed` event. The caller owns the
-    /// fill event and whatever remains of the position.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one exit has one natural argument list; bundling it into a struct would name nothing"
-    )]
-    fn record_close(
-        &mut self,
-        position: &Position,
-        close_quantity: Decimal,
-        at: Decimal,
-        closed_ms: i64,
-        exit_agg_id: u64,
-        reason: ExitReason,
-        events: &mut Vec<VenueEvent>,
-    ) {
-        let (adverse, favorable) = position.excursions(at);
-        let closed = ClosedTrade {
-            side: position.side,
-            quantity: close_quantity,
-            entry_price: position.avg_price,
-            exit_price: at,
-            opened_ms: position.opened_ms,
-            closed_ms,
-            pnl_points: signed_points(position.side, position.avg_price, at, close_quantity),
-            exit_reason: reason,
-            entry_agg_id: Some(position.opened_agg_id),
-            exit_agg_id: Some(exit_agg_id),
-            mae_points: Some(adverse.saturating_mul(close_quantity)),
-            mfe_points: Some(favorable.saturating_mul(close_quantity)),
-            fees_points: self
-                .costs
-                .round_trip_fees(position.avg_price, at, close_quantity),
-            origin: position.origin.clone(),
-        };
-        self.realized_points = self.realized_points.saturating_add(closed.net_points());
-        events.push(VenueEvent::Closed {
-            trade: closed.clone(),
-            broker_account: None,
-        });
-        self.closed.push(closed);
-    }
-}
-
-/// A brand-new position opened by `order`'s fill at `at`: its exposure range
-/// starts at the fill price, its audit trail at the causing print, and its
-/// origin is the order's.
-fn opened_position(
-    order: &Order,
-    quantity: Decimal,
-    at: Decimal,
-    print: &Trade,
-    bracket: Bracket,
-) -> Position {
-    Position {
-        side: order.side,
-        quantity,
-        avg_price: at,
-        opened_ms: print.timestamp_ms,
-        opened_agg_id: print.agg_id,
-        low_price: at,
-        high_price: at,
-        // The single-pair view the port reports. A ladder has several stops
-        // and no single one of them is true, so it answers `None` here and
-        // the legs in `working_orders` carry the truth instead.
-        stop_loss: bracket.stop_loss(),
-        take_profit: bracket.take_profit(),
-        origin: order.origin.clone(),
-    }
-}
-
-/// True when `price` reaches a protective leg resting at `level`.
-///
-/// The leg's own side is the reducing one - a sell protects a long - so the
-/// direction a stop is reached from is the opposite of the direction a take
-/// profit is reached from. A take profit is a resting limit, so the limit
-/// rule in `costs` decides it.
-fn leg_reached(
-    costs: &FillCosts,
-    role: OrderRole,
-    side: Side,
-    level: Decimal,
-    price: Decimal,
-) -> bool {
-    match (role, side) {
-        (OrderRole::StopLoss, Side::Sell) => price <= level,
-        (OrderRole::StopLoss, Side::Buy) => price >= level,
-        (OrderRole::TakeProfit, side) => costs.limit_reached(side, level, price),
-        (OrderRole::Entry, _) => false,
-    }
-}
-
-fn require_positive_quantity(quantity: Decimal) -> Result<(), RejectReason> {
-    if quantity > Decimal::ZERO {
-        Ok(())
-    } else {
-        Err(RejectReason::QuantityNotPositive)
-    }
-}
-
-fn require_positive_price(price: Decimal) -> Result<(), RejectReason> {
-    if price > Decimal::ZERO {
-        Ok(())
-    } else {
-        Err(RejectReason::PriceNotPositive)
-    }
-}
-
-/// A limit must rest away from the market: a buy below it, a sell above it.
-fn validate_limit_side(side: Side, price: Decimal, mark: Decimal) -> Result<(), RejectReason> {
-    let rests = match side {
-        Side::Buy => price < mark,
-        Side::Sell => price > mark,
-    };
-    if rests {
-        Ok(())
-    } else {
-        Err(RejectReason::LimitOnWrongSide(side))
-    }
-}
-
-/// A limit's cancel-at level must sit on the far side of the market from
-/// the limit price — above it for a buy (which rests below), below it for a
-/// sell. That keeps the two levels on opposite sides of every future print,
-/// so no single print can both fill and cancel the order.
-fn validate_cancel_at_side(side: Side, cancel: Decimal, mark: Decimal) -> Result<(), RejectReason> {
-    let far_side = match side {
-        Side::Buy => cancel > mark,
-        Side::Sell => cancel < mark,
-    };
-    if far_side {
-        Ok(())
-    } else {
-        Err(RejectReason::CancelAtOnWrongSide(side))
-    }
-}
-
-/// A stop must arm beyond the market: a buy above it, a sell below it.
-fn validate_stop_side(side: Side, trigger: Decimal, mark: Decimal) -> Result<(), RejectReason> {
-    let arms = match side {
-        Side::Buy => trigger > mark,
-        Side::Sell => trigger < mark,
-    };
-    if arms {
-        Ok(())
-    } else {
-        Err(RejectReason::StopOnWrongSide(side))
-    }
-}
-
-/// Protective prices must sit on the correct side of the reference (the
-/// entry's own price, or the mark for market orders and open positions):
-/// the stop on the losing side, the take profit on the winning side.
-fn validate_bracket(side: Side, reference: Decimal, bracket: Bracket) -> Result<(), RejectReason> {
-    for part in bracket.parts() {
-        if let Some(level) = part.stop_loss {
-            require_positive_price(level)?;
-            let protective = match side {
-                Side::Buy => level < reference,
-                Side::Sell => level > reference,
-            };
-            if !protective {
-                return Err(RejectReason::StopLossOnWrongSide(side));
-            }
-        }
-        if let Some(level) = part.take_profit {
-            require_positive_price(level)?;
-            let winning = match side {
-                Side::Buy => level > reference,
-                Side::Sell => level < reference,
-            };
-            if !winning {
-                return Err(RejectReason::TakeProfitOnWrongSide(side));
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

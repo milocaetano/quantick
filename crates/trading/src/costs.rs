@@ -25,25 +25,16 @@ pub enum Commission {
 }
 
 /// Why a [`FillCosts`] cannot be built.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CostsError {
     /// A commission below zero would pay the trader to trade.
+    #[error("a commission must not be negative")]
     NegativeCommission,
     /// Slippage or conservative limits measure in ticks, and no positive
     /// tick size was given.
+    #[error("slippage and conservative limit fills need a positive tick size")]
     MissingTick,
 }
-
-impl std::fmt::Display for CostsError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::NegativeCommission => "a commission must not be negative",
-            Self::MissingTick => "slippage and conservative limit fills need a positive tick size",
-        })
-    }
-}
-
-impl std::error::Error for CostsError {}
 
 /// One instrument's fill costs. Built only through [`FillCosts::new`], so a
 /// value in hand is always consistent: slippage and conservative limits

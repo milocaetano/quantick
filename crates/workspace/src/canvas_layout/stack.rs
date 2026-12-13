@@ -60,21 +60,14 @@ pub struct ContextPairResult {
     pub changed: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ContextResizeError {
+    #[error("the current context stack must be visible and drawn before resizing")]
     NotDrawn,
+    #[error("the named panes are not an adjacent upper/lower context pair")]
     NotAdjacent,
+    #[error("the requested divider coordinate must be finite")]
     InvalidCoordinate,
-}
-
-impl std::fmt::Display for ContextResizeError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::NotDrawn => "the current context stack must be visible and drawn before resizing",
-            Self::NotAdjacent => "the named panes are not an adjacent upper/lower context pair",
-            Self::InvalidCoordinate => "the requested divider coordinate must be finite",
-        })
-    }
 }
 
 impl ContextStack {

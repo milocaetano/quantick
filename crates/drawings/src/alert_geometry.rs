@@ -99,40 +99,31 @@ pub fn check_arm(
 }
 
 /// Why a drawing cannot carry a strategy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ArmError {
     /// The drawing no longer exists.
+    #[error("the drawing is gone")]
     Gone,
     /// The drawing is not a two-point rectangle on the price band.
+    #[error("only price-band rectangles carry strategies")]
     NotPriceRectangle,
     /// The drawing belongs to another market or lost its series.
+    #[error(
+        "this drawing belongs to another market or lost its series — redraw the \
+             region here first"
+    )]
     ForeignMarket,
     /// The drawing, or every drawing, is hidden.
+    #[error("unhide the drawing first — an armed region stays visible")]
     Hidden,
     /// The region ends before the next bar.
+    #[error(
+        "the region ends before the next bar, so nothing can ever fire — \
+             stretch it past the right edge, or turn on \"extend right\" in its \
+             Region settings"
+    )]
     NeverFires,
 }
-
-impl std::fmt::Display for ArmError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Gone => "the drawing is gone",
-            Self::NotPriceRectangle => "only price-band rectangles carry strategies",
-            Self::ForeignMarket => {
-                "this drawing belongs to another market or lost its series — redraw the \
-                 region here first"
-            }
-            Self::Hidden => "unhide the drawing first — an armed region stays visible",
-            Self::NeverFires => {
-                "the region ends before the next bar, so nothing can ever fire — \
-                 stretch it past the right edge, or turn on \"extend right\" in its \
-                 Region settings"
-            }
-        })
-    }
-}
-
-impl std::error::Error for ArmError {}
 
 #[cfg(test)]
 #[path = "alert_geometry_tests.rs"]

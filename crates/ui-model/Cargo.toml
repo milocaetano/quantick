@@ -14,6 +14,7 @@ scenario-harness = []
 drawing-harness = []
 
 [dependencies]
+thiserror = { workspace = true }
 tracing.workspace = true
 quantick-layers = { path = "../layers" }
 # The worker threads a pane core is generic over, named where a pane is read.

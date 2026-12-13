@@ -190,39 +190,25 @@ impl Default for HistoryReach {
 }
 
 /// Why a target's text was not understood.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ReachParseError {
     /// Nothing was given.
+    #[error("no reach given; a reach is `hours:N` or `sessions:N`")]
     Empty,
     /// The part before `:` is neither `hours` nor `sessions`.
+    #[error("unknown reach `{0}`; a reach is `hours:N` or `sessions:N`")]
     UnknownKind(String),
     /// The count is not a whole number.
+    #[error("`{0}` is not a whole number; a reach is `hours:N` or `sessions:N`")]
     BadCount(String),
     /// The count is outside `1..=max`.
+    #[error("{kind}:{count} is outside 1..={max}")]
     OutOfRange {
         kind: &'static str,
         count: u32,
         max: u32,
     },
 }
-
-impl std::fmt::Display for ReachParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        const GRAMMAR: &str = "a reach is `hours:N` or `sessions:N`";
-        match self {
-            Self::Empty => write!(f, "no reach given; {GRAMMAR}"),
-            Self::UnknownKind(kind) => write!(f, "unknown reach `{kind}`; {GRAMMAR}"),
-            Self::BadCount(count) => {
-                write!(f, "`{count}` is not a whole number; {GRAMMAR}")
-            }
-            Self::OutOfRange { kind, count, max } => {
-                write!(f, "{kind}:{count} is outside 1..={max}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for ReachParseError {}
 
 impl HistoryReach {
     /// The menu's one-click actions, in the order it offers them.

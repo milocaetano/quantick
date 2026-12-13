@@ -6,7 +6,6 @@
 
 use quantick_control::id::static_id;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 
 use quantick_control::id::{PermissionId, ProfileId};
 
@@ -17,21 +16,12 @@ use crate::authority::{
 };
 
 /// Why a grant of scopes is refused.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GrantError {
     /// A token that is neither a shorthand nor a registered permission ID.
+    #[error("`{0}` is not a registered scope")]
     UnknownScope(String),
 }
-
-impl fmt::Display for GrantError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnknownScope(id) => write!(f, "`{id}` is not a registered scope"),
-        }
-    }
-}
-
-impl std::error::Error for GrantError {}
 
 /// The scopes `scopes` grants, out of the `selectable` permissions.
 ///

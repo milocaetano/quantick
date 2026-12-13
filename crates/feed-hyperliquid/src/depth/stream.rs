@@ -15,17 +15,22 @@ use super::wire::{BookMessage, parse_book_message};
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Why one L2 generation ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DepthSessionError {
     /// UI receiver was dropped.
+    #[error("depth consumer closed")]
     ConsumerClosed,
     /// Connect, read, or write failure.
+    #[error("depth websocket error: {0}")]
     Transport(String),
     /// Server ended the connection.
+    #[error("depth websocket closed{}", .reason.as_deref().map_or_else(String::new, |reason| format!(": {reason}")))]
     ServerClosed { reason: Option<String> },
     /// Malformed WebSocket envelope/image.
+    #[error("depth payload decode error: {0}")]
     Decode(String),
     /// Valid JSON carried unusable book data.
+    #[error("depth image mapping error: {0}")]
     Map(BookMapError),
 }
 
@@ -42,26 +47,6 @@ impl DepthSessionError {
         }
     }
 }
-
-impl std::fmt::Display for DepthSessionError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::ConsumerClosed => f.write_str("depth consumer closed"),
-            Self::Transport(error) => write!(f, "depth websocket error: {error}"),
-            Self::ServerClosed { reason } => write!(
-                f,
-                "depth websocket closed{}",
-                reason
-                    .as_deref()
-                    .map_or_else(String::new, |reason| format!(": {reason}"))
-            ),
-            Self::Decode(error) => write!(f, "depth payload decode error: {error}"),
-            Self::Map(error) => write!(f, "depth image mapping error: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for DepthSessionError {}
 
 /// Connect, subscribe, and publish one generation until continuity ends.
 ///

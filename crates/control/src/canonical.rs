@@ -1,24 +1,15 @@
 //! Quantick Canonical JSON version 1 and SHA-256 digests.
 
-use std::fmt;
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum CanonicalJsonError {
+    #[error("floating-point JSON numbers are forbidden")]
     FloatingPointNumber,
 }
-
-impl fmt::Display for CanonicalJsonError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("floating-point JSON numbers are forbidden")
-    }
-}
-
-impl std::error::Error for CanonicalJsonError {}
 
 pub fn canonical_json(value: &Value) -> Result<String, CanonicalJsonError> {
     let mut output = String::new();
@@ -94,16 +85,9 @@ impl<'de> Deserialize<'de> for Sha256Digest {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("digest must be sha256 followed by 64 lowercase hexadecimal digits")]
 pub struct DigestValidationError;
-
-impl fmt::Display for DigestValidationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("digest must be sha256 followed by 64 lowercase hexadecimal digits")
-    }
-}
-
-impl std::error::Error for DigestValidationError {}
 
 fn write_value(value: &Value, output: &mut String) -> Result<(), CanonicalJsonError> {
     match value {

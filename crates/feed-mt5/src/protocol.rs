@@ -593,21 +593,12 @@ pub struct Heartbeat {
 }
 
 /// Why a line could not become a [`BridgeMsg`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {
     /// Not valid JSON, or JSON that doesn't match any message shape.
+    #[error("malformed bridge message: {0}")]
     Malformed(String),
 }
-
-impl std::fmt::Display for ParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ParseError::Malformed(m) => write!(f, "malformed bridge message: {m}"),
-        }
-    }
-}
-
-impl std::error::Error for ParseError {}
 
 /// Decode one NDJSON line into a [`BridgeMsg`].
 ///

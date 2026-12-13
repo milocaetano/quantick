@@ -12,6 +12,7 @@ rust_decimal = { workspace = true }
 # Bit-exact cross-platform transcendentals; the ONLY permitted call path for
 # pow/exp/ln/log10 (see src/fmath.rs and the grep-guard test).
 libm = { workspace = true }
+thiserror = { workspace = true }
 
 [features]
 # A native that exists only so the docking port can be driven end to end by a

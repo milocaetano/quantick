@@ -3,16 +3,17 @@
 //! Display reproduces the message the trader, the control plane or a log
 //! reads, so a caller that shows it needs no translation.
 
-use std::fmt;
-
 /// Why a model call or a host call it drives failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ModelError {
     /// The input breaks a rule of the model; carries the rule's wording.
+    #[error("{0}")]
     Invalid(String),
     /// The host (a store, the shell, a worker) failed the request.
+    #[error("{0}")]
     Host(String),
     /// A wire body did not build or parse; carries the reason.
+    #[error("{0}")]
     Protocol(String),
 }
 
@@ -42,14 +43,6 @@ impl ModelError {
         }
     }
 }
-
-impl fmt::Display for ModelError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.message())
-    }
-}
-
-impl std::error::Error for ModelError {}
 
 impl From<quantick_stores::StoreError> for ModelError {
     fn from(error: quantick_stores::StoreError) -> Self {
