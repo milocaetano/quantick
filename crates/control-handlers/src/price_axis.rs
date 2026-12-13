@@ -6,6 +6,7 @@ use crate::wire::price_axis::{PriceAxisInput, PriceAxisResult};
 use crate::wire::tape_view::{TapeViewInput, TapeViewResult};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::authority::spec_descriptor;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::Value;
 
 use crate::addressed_pane::AddressedPanePort;
@@ -82,6 +83,64 @@ fn set_tape<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
         tape,
     })
 }
+
+/// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "chart.pan",
+        title: "Drag the chart horizontally through history",
+        reach: "horizontal primary drag on the canvas",
+        keys: &[(
+            Source::Authored,
+            "a pointer drag the canvas handles directly; no registry names it",
+        )],
+        mapping: Mapping::Excluded {
+            class: quantick_operability::ExclusionClass::PendingCapability,
+            reason: "`chart.window.read` reports the visible time window; no capability pans that \
+             window. Price framing has its own capability below. Tracked in issue 401",
+        },
+    },
+    UiBehaviour {
+        id: "chart.price_axis.set",
+        title: "Set a pane's price range or resume automatic fitting",
+        reach: "drag or wheel on the price axis; double-click it to reset",
+        keys: &[(
+            Source::Authored,
+            "price-axis gestures update the pane's PriceView directly",
+        )],
+        mapping: Mapping::Capabilities(&["chart.price_axis.set"]),
+    },
+    UiBehaviour {
+        id: "chart.price_tag.progress.set",
+        title: "Show or hide the forming bar's progress on the last-price tag",
+        reach: "the price axis menu's first row, per market",
+        keys: &[(
+            Source::Authored,
+            "a checkbox in the price axis context menu, not an entry in an action enum",
+        )],
+        mapping: Mapping::Capabilities(&["chart.price_tag.progress.set"]),
+    },
+    UiBehaviour {
+        id: "chart.price_axis.flip_on_drag.set",
+        title: "Let a pane's price-axis drag flip the chart, or only zoom",
+        reach: "the price axis menu's Flip on drag row, per pane",
+        keys: &[(
+            Source::Authored,
+            "a checkbox in the price axis context menu, not an entry in an action enum",
+        )],
+        mapping: Mapping::Capabilities(&["chart.price_axis.flip_on_drag.set"]),
+    },
+    UiBehaviour {
+        id: "chart.lock_mark.set",
+        title: "Draw the trading lock's price-axis marks as ticks or dashed lines, with or without break-even",
+        reach: "the price axis menu's day-lock section, while a mark stands",
+        keys: &[(
+            Source::Authored,
+            "rows in the price axis context menu, not an entry in an action enum",
+        )],
+        mapping: Mapping::Capabilities(&["session.lock_mark.set"]),
+    },
+];
 
 #[cfg(test)]
 #[path = "price_axis_tests.rs"]

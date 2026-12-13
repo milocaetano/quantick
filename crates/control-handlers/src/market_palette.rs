@@ -23,6 +23,7 @@ use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{MARKET_MODULE_ID, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_stores::market_list::{
     COMMAND_PREFIX, MarketListing, MarketRow, MarketSnapshot, MarketStatus, OpenChoice,
     PaletteIntent, SwitchTarget, VenueKind, focus_target, focus_toast, list_markets, open_toast,
@@ -447,6 +448,50 @@ fn listed_row(row: &MarketRow) -> MarketListRow {
         context_bars: row.context_bars.clone(),
     }
 }
+
+/// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "tab.market.open",
+        title: "Open the Open a market palette",
+        reach: "tab strip +, Ctrl+T, Home's Open a market",
+        keys: &[
+            (Source::TabAction, "New"),
+            (Source::Hotkey, "NEW_TAB_SHORTCUT"),
+        ],
+        mapping: Mapping::Capabilities(&["market.palette.open"]),
+    },
+    UiBehaviour {
+        id: "market.palette.choose",
+        title: "Open or focus the market chosen in the palette",
+        reach: "Enter or Ctrl+Enter on a palette row, with its Bars and Workspace selectors",
+        keys: &[(
+            Source::Authored,
+            "palette rows are drawn from the headless market list, not an action enum",
+        )],
+        mapping: Mapping::Capabilities(&["market.open"]),
+    },
+    UiBehaviour {
+        id: "market.palette.add",
+        title: "Add a symbol to a venue and open it",
+        reach: "Enter on a palette no-match row",
+        keys: &[(
+            Source::Authored,
+            "the no-match row is drawn from the headless market list",
+        )],
+        mapping: Mapping::Capabilities(&["catalog.add", "market.open"]),
+    },
+    UiBehaviour {
+        id: "market.palette.remove",
+        title: "Remove a market the trader added",
+        reach: "Delete on a palette row the trader added",
+        keys: &[(
+            Source::Authored,
+            "the row is drawn from the headless market list",
+        )],
+        mapping: Mapping::Capabilities(&["catalog.remove"]),
+    },
+];
 
 #[cfg(test)]
 #[path = "market_palette_tests.rs"]

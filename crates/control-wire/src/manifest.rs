@@ -31,15 +31,15 @@ macro_rules! control_families {
             bubble_preset { wire: [catalog, readbacks], handlers: [pub bubble_preset], actions: [register_tick, register] }
             bubble_save { wire: [readbacks], handlers: [pub bubble_save], actions: [register] }
             bubble_scale { wire: [catalog, readbacks], handlers: [pub bubble_scale], actions: [register] }
-            canvas { wire: [handler_catalog_readbacks: canvas], handlers: [pub canvas], actions: [register] }
+            canvas { wire: [handler_catalog_readbacks: canvas], handlers: [pub canvas], actions: [register], ui: BEHAVIOURS }
             chart { wire: [], handlers: [pub chart], actions: [] }
             chart_context { wire: none, handlers: [pub chart_context], actions: [register] }
             chart_layer { wire: none, handlers: [pub chart_layer], actions: [] }
             chart_settings { wire: [catalog, readbacks], handlers: [pub chart_settings], actions: [register], ui: BEHAVIOURS }
             connection { wire: none, handlers: [pub connection], actions: [] }
-            contract_roll { wire: [], handlers: [pub contract_roll], actions: [register] }
+            contract_roll { wire: [], handlers: [pub contract_roll], actions: [register], ui: BEHAVIOURS }
             deal_recorder { wire: none, handlers: [pub deal_recorder], actions: [] }
-            deal_recording { wire: [], handlers: [pub deal_recording], actions: [register] }
+            deal_recording { wire: [], handlers: [pub deal_recording], actions: [register], ui: BEHAVIOURS }
             desk { wire: [handler_catalog_readbacks: desk], handlers: [pub desk], actions: [register] }
             drawing_autosave { wire: [catalog, readbacks], handlers: [pub drawing_autosave], actions: [register] }
             drawing_magnet { wire: [readbacks], handlers: [pub drawing_magnet], actions: [register] }
@@ -49,12 +49,12 @@ macro_rules! control_families {
             drawing_text { wire: [readbacks], handlers: [pub drawing_text], actions: [register] }
             evidence { wire: [], handlers: [], actions: [] }
             families { wire: none, handlers: [], actions: [] }
-            feed_source { wire: [handler_catalog_readbacks: feed_source], handlers: [pub feed_source], actions: [register] }
+            feed_source { wire: [handler_catalog_readbacks: feed_source], handlers: [pub feed_source], actions: [register], ui: BEHAVIOURS }
             feed_status { wire: none, handlers: [pub feed_status], actions: [] }
             flow_door { wire: none, handlers: [pub flow_door], actions: [] }
             health { wire: [], handlers: [pub health], actions: [] }
-            history { wire: [readbacks], handlers: [pub history], actions: [register] }
-            home_tab { wire: [readbacks], handlers: [pub home_tab], actions: [register] }
+            history { wire: [readbacks], handlers: [pub history], actions: [register], ui: BEHAVIOURS }
+            home_tab { wire: [readbacks], handlers: [pub home_tab], actions: [register], ui: BEHAVIOURS }
             indicator_guide { wire: [readbacks], handlers: [pub indicator_guide], actions: [register], ui: BEHAVIOURS }
             indicator_host { wire: none, handlers: [pub indicator_host], actions: [] }
             indicator_picker { wire: [catalog, readbacks], handlers: [pub indicator_picker], actions: [register], ui: BEHAVIOURS }
@@ -63,13 +63,13 @@ macro_rules! control_families {
             launch_calls { wire: [], handlers: [], actions: [] }
             launch_values { wire: [], handlers: [], actions: [] }
             layers { wire: [readbacks], handlers: [pub layers], actions: [register] }
-            layout { wire: [handler_readbacks: layout], handlers: [pub layout], actions: [register] }
-            market_palette { wire: [readbacks], handlers: [pub market_palette], actions: [register] }
+            layout { wire: [handler_readbacks: layout], handlers: [pub layout], actions: [register], ui: BEHAVIOURS }
+            market_palette { wire: [readbacks], handlers: [pub market_palette], actions: [register], ui: BEHAVIOURS }
             market_switch { wire: none, handlers: [pub market_switch], actions: [] }
             market_tab { wire: none, handlers: [pub market_tab], actions: [] }
-            market_windows { wire: [handler_catalog_readbacks: market_windows], handlers: [pub market_windows], actions: [register] }
+            market_windows { wire: [handler_catalog_readbacks: market_windows], handlers: [pub market_windows], actions: [register], ui: BEHAVIOURS }
             native_indicator { wire: [handler_readbacks: native_indicator_wire], handlers: [pub native_indicator, pub native_indicator_wire], actions: [register], ui: BEHAVIOURS }
-            native_window { wire: [catalog, readbacks], handlers: [pub native_window], actions: [register] }
+            native_window { wire: [catalog, readbacks], handlers: [pub native_window], actions: [register], ui: BEHAVIOURS }
             notify { wire: [readbacks], handlers: [pub notify], actions: [register] }
             observer { wire: none, handlers: [pub observer], actions: [] }
             opening_scale { wire: [catalog, readbacks], handlers: [pub opening_scale], actions: [register] }
@@ -78,7 +78,7 @@ macro_rules! control_families {
             pane_marks { wire: none, handlers: [pub pane_marks], actions: [] }
             pane_menu { wire: [handler_catalog_readbacks: pane_menu], handlers: [pub pane_menu], actions: [register] }
             pnl_display { wire: [readbacks], handlers: [pub pnl_display], actions: [register] }
-            price_axis { wire: [catalog, readbacks], handlers: [pub price_axis], actions: [register] }
+            price_axis { wire: [catalog, readbacks], handlers: [pub price_axis], actions: [register], ui: BEHAVIOURS }
             price_axis_flip { wire: [catalog, readbacks], handlers: [], actions: [] }
             price_tag_progress { wire: [catalog, readbacks], handlers: [], actions: [] }
             readback { wire: [], handlers: [], actions: [] }
@@ -94,7 +94,7 @@ macro_rules! control_families {
             semantic { wire: none, handlers: [pub semantic], actions: [] }
             session { wire: [catalog], handlers: [pub session], actions: [] }
             session_reports { wire: [catalog, readbacks], handlers: [pub session_reports], actions: [register] }
-            settings { wire: none, handlers: [pub settings], actions: [] }
+            settings { wire: none, handlers: [pub settings], actions: [], ui: BEHAVIOURS }
             settings_sections { wire: [], handlers: [], actions: [] }
             standard { wire: none, handlers: [pub standard], actions: [] }
             strategy_describe { wire: [handler_catalog_readbacks: strategy_describe], handlers: [pub strategy_describe], actions: [] }
@@ -103,10 +103,10 @@ macro_rules! control_families {
             tape_fold { wire: [readbacks], handlers: [pub tape_fold], actions: [register] }
             tape_market_fold { wire: [readbacks], handlers: [pub tape_market_fold], actions: [] }
             tape_view { wire: [catalog, readbacks], handlers: [], actions: [] }
-            tape_view_set { wire: [readbacks], handlers: [pub tape_view_set], actions: [register] }
+            tape_view_set { wire: [readbacks], handlers: [pub tape_view_set], actions: [register], ui: BEHAVIOURS }
             tick_bubbles { wire: [readbacks], handlers: [], actions: [] }
             ticket_money { wire: none, handlers: [pub ticket_money], actions: [] }
-            time_axis { wire: [readbacks], handlers: [pub time_axis], actions: [register] }
+            time_axis { wire: [readbacks], handlers: [pub time_axis], actions: [register], ui: BEHAVIOURS }
             trace_replay { wire: [], handlers: [], actions: [] }
             trade { wire: [handler_readbacks: trade], handlers: [pub trade], actions: [register] }
             trade_account { wire: [handler_readbacks: trade_account], handlers: [pub trade_account], actions: [] }

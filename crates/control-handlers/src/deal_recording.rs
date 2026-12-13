@@ -23,6 +23,7 @@ use quantick_control::{
     wire::{ActorContext, WireU64},
 };
 use quantick_control_host::authority::spec_descriptor;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecState, RecordingView};
 
 use serde_json::Value;
@@ -178,6 +179,25 @@ pub fn recording_error(error: DealRefusal) -> ControlError {
         retryable,
     )
 }
+
+/// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "feed.deal_recording.set",
+    title: "Record the venue's deal counter, stop, load a recorded day, or show the pane as \
+                trades bars",
+    reach: "the REC control beside the symbol and its popover; the Settings window's \
+                `Record deals by default` row",
+    // The call's `record_by_default` is the same choice as the Settings row.
+    keys: &[
+        (Source::ToolbarAction, "DealRecording"),
+        (Source::MenuEntry, "Record deals by default"),
+    ],
+    // `ShowAsTrades` is the popover's shortcut to the `trades` rule, the
+    // same recut `layout.pane.set_bar_spec` drives; `OpenFolder` reveals
+    // the recording directory in the OS file browser, a hand-only
+    // convenience whose path `feed.status` reports as `file`.
+    mapping: Mapping::Capabilities(&["feed.deal_recording.set", "layout.pane.set_bar_spec"]),
+}];
 
 #[cfg(test)]
 #[path = "deal_recording_tests.rs"]
