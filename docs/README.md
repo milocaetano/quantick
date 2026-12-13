@@ -1,5 +1,7 @@
 # Documentation index
 
+New to the code? [`architecture.md`](architecture.md) is the one-page map: layers, where a feature goes, how a trade flows.
+
 The documents in this tree, grouped by what they are for. Design records
 state their own status in their first lines. **No document here tells you what
 has shipped** — for that, ask the code: the registry under

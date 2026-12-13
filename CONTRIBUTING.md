@@ -16,7 +16,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-A longer walkthrough, the crate map and a glossary are in [docs/development.md](docs/development.md). Running several builds at once? See [docs/dev-machine.md](docs/dev-machine.md).
+New here? Start with the one-page [docs/architecture.md](docs/architecture.md). A longer walkthrough, the crate map and a glossary are in [docs/development.md](docs/development.md). Running several builds at once? See [docs/dev-machine.md](docs/dev-machine.md).
 
 ## Making a change
 
