@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 
 fn run_bar(locked: bool, events: Vec<egui::Event>) -> (ActionBarIntent, Vec<String>) {
     let ctx = egui::Context::default();

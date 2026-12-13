@@ -118,7 +118,12 @@ impl PaperArbitration<'_> {
         let paper_scroll = pointer_position
             .filter(|position| !over_chrome && aim_area.contains(*position))
             .map_or(0.0, |_| {
-                ui.input(|input| wheel_travel(crate::widgets::raw_scroll_delta(input).x, crate::widgets::raw_scroll_delta(input).y))
+                ui.input(|input| {
+                    wheel_travel(
+                        crate::widgets::raw_scroll_delta(input).x,
+                        crate::widgets::raw_scroll_delta(input).y,
+                    )
+                })
             });
         let paper_gesture = if chrome.paper_takes_input && !tool_armed {
             chrome.paper.handle_chart_input(&ChartInput {

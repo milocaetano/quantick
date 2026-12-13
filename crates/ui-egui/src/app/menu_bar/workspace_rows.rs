@@ -123,7 +123,8 @@ fn filter(ctx: &egui::Context, id: egui::Id, shown: Rect, menu: &mut WorkspaceMe
     let border = model::CHIP_MENU_BORDER_PT;
     let words = marks::filter_text(shown.width() - 2.0 * border);
     let at = shown.min + vec2(border, border + marks::HEAD_PT);
-    let edit = egui::TextEdit::singleline(&mut menu.filter).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)));
+    let edit = egui::TextEdit::singleline(&mut menu.filter)
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)));
     let edit = edit.desired_width(words.w);
     let edit = edit.hint_text(cells::FILTER_PLACEHOLDER);
     let area = egui::Area::new(id.with("filter")).order(egui::Order::Tooltip);
@@ -269,7 +270,8 @@ const RADIUS: f32 = model::CHIP_MENU_RADIUS_PT;
 /// keyboard; whether Enter left it.
 fn field_at(ui: &mut egui::Ui, (text, select): (&mut String, &mut bool), painted: &mut Painted) {
     let id = ui.make_persistent_id("workspace_sheet_field");
-    let edit = egui::TextEdit::singleline(text).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)));
+    let edit = egui::TextEdit::singleline(text)
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)));
     let mut out = edit.id(id).show(ui);
     if std::mem::take(select) {
         let end = CCursor::new(out.galley.text().chars().count());
@@ -295,7 +297,8 @@ pub(super) fn palette_at(
     if let Some(f) = pop.field {
         let mut field = ui.new_child(egui::UiBuilder::new().max_rect(place(origin, f)));
         field.visuals_mut().text_cursor.stroke.color = ink(Some(Token::TextPrimary));
-        let edit = egui::TextEdit::singleline(&mut state.hex).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)));
+        let edit = egui::TextEdit::singleline(&mut state.hex)
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)));
         field.add(edit).request_focus();
     }
     asked

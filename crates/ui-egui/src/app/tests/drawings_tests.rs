@@ -755,7 +755,8 @@ fn the_drawing_section_of_the_menu_acts_on_the_clicked_object() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+                    egui::CentralPanel::default()
+                        .show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
                 },
             );
         });

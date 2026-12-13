@@ -656,12 +656,9 @@ fn assert_candle_parts_beneath_regions(
                 if points[0].x == points[1].x
                     && history.contains(points[0])
                     && history.contains(points[1])
-                    && colors.iter().any(|paint| {
-                        paint
-                            .wick
-                            .map(color)
-                            == Some(stroke.color)
-                    }) =>
+                    && colors
+                        .iter()
+                        .any(|paint| paint.wick.map(color) == Some(stroke.color)) =>
             {
                 Some(2)
             }

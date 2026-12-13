@@ -99,7 +99,8 @@ pub(crate) fn draw(
     }
     // The header row on top of a `BODY` body, so a read before the first
     // paint lays out what the window then shows.
-    let header = ctx.global_style().spacing.interact_size.y + ctx.global_style().spacing.item_spacing.y;
+    let header =
+        ctx.global_style().spacing.interact_size.y + ctx.global_style().spacing.item_spacing.y;
     let palette = crate::theme::get(ctx);
     let ink = |on: bool| {
         *palette.get(if on {

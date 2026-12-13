@@ -1,6 +1,6 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::bare_canvas::app_with_history;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 /// The chip is the popup's only door, in both directions — the rule the
 /// trader asked for after a card that opened itself every morning.
 #[test]
@@ -634,7 +634,10 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
     });
     let _ = text_ctx.run_pass(
         egui::RawInput {
-            events: vec![egui::Event::ModifiersChanged(egui::Modifiers::COMMAND), key_press_with(egui::Key::A, egui::Modifiers::COMMAND)],
+            events: vec![
+                egui::Event::ModifiersChanged(egui::Modifiers::COMMAND),
+                key_press_with(egui::Key::A, egui::Modifiers::COMMAND),
+            ],
             ..Default::default()
         },
         |ctx| {
@@ -674,10 +677,14 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
             });
         },
     );
-    let copied_text = copied.platform_output.commands.iter().find_map(|command| match command {
-        egui::OutputCommand::CopyText(text) => Some(text.as_str()),
-        _ => None,
-    });
+    let copied_text = copied
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.as_str()),
+            _ => None,
+        });
     assert_eq!(copied_text, Some("chart title"));
 
     let _ = text_ctx.run_pass(

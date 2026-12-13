@@ -534,20 +534,17 @@ fn flow_passes_tessellate_apart_from_the_candles() {
         let white = output
             .textures_delta
             .set
-            .iter()
-            .find(|(id, _)| *id == texel);
-        let Some((
-            _,
-            egui::epaint::ImageDelta {
-                image: egui::ImageData::Color(white),
-                ..
-            },
-        )) = white
+            .get(&texel)
+            .and_then(|deltas| deltas.first());
+        let Some(egui::epaint::ImageDelta {
+            image: egui::ImageData::Color(white),
+            ..
+        }) = white
         else {
             panic!("FLOW's texel is uploaded as a colour image");
         };
         assert_eq!(
-            (white.size, white.pixels.as_slice()),
+            (white.resolution(), white.pixels()),
             ([1, 1], &[egui::Color32::WHITE][..])
         );
     }
@@ -556,7 +553,9 @@ fn flow_passes_tessellate_apart_from_the_candles() {
         .into_iter()
         .map(|primitive| match primitive.primitive {
             egui::epaint::Primitive::Mesh(mesh) => mesh,
-            egui::epaint::Primitive::Callback(_) => unreachable!("FLOW paints meshes"),
+            egui::epaint::Primitive::Callback(_) | egui::epaint::Primitive::Clear(_) => {
+                unreachable!("FLOW paints meshes")
+            }
         })
         .collect();
     let candles: Vec<_> = (0..primitives.len())
@@ -654,7 +653,9 @@ fn the_cached_drawing_paints_what_the_per_frame_path_painted() {
                     .iter()
                     .map(|triangle| triangle.map(|index| mesh.vertices[index as usize]))
                     .collect::<Vec<_>>(),
-                egui::epaint::Primitive::Callback(_) => unreachable!("FLOW paints meshes"),
+                egui::epaint::Primitive::Callback(_) | egui::epaint::Primitive::Clear(_) => {
+                    unreachable!("FLOW paints meshes")
+                }
             })
             .collect::<Vec<_>>()
     };

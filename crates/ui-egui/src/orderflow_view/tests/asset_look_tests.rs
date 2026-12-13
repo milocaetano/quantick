@@ -1,8 +1,8 @@
 //! The sphere picker's wording, painted from a view bound to its asset. The
 //! look's rules are the pane core's tests.
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use crate::bubble_presets::{BubblePresetFile, PresetSource, embedded};
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
 
 fn from_document(document: BubblePresetFile) -> OrderflowView {

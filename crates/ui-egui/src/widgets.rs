@@ -281,7 +281,11 @@ impl<'a> IconButton<'a> {
 /// Paint `prompt` centred over a scrim, above every overlay (a drawing's bar
 /// too), buttons right, Enter's in the accent; Esc and Enter press theirs.
 pub fn ask(ctx: &egui::Context, prompt: &quantick_session::prompt::Prompt) -> Option<usize> {
-    let (id, screen, mut chosen) = (egui::Id::unique(prompt.id.as_str()), ctx.content_rect(), None);
+    let (id, screen, mut chosen) = (
+        egui::Id::unique(prompt.id.as_str()),
+        ctx.content_rect(),
+        None,
+    );
     let palette = theme::get(ctx);
     let scrim = egui::Area::new(id.with("scrim")).order(egui::Order::Tooltip);
     scrim.fixed_pos(screen.min).show(ctx, |ui| {
@@ -305,8 +309,8 @@ pub fn ask(ctx: &egui::Context, prompt: &quantick_session::prompt::Prompt) -> Op
             let (font, gap) = (egui::TextStyle::Button.resolve(ui.style()), ui.spacing());
             let pad = gap.button_padding.x * 2.0 + gap.item_spacing.x;
             let wide = |label: &String| {
-                let galley =
-                    ui.fonts_mut(|f| f.layout_no_wrap(label.clone(), font.clone(), palette.accent()));
+                let galley = ui
+                    .fonts_mut(|f| f.layout_no_wrap(label.clone(), font.clone(), palette.accent()));
                 galley.size().x + pad
             };
             let width = prompt.buttons.iter().map(wide).sum::<f32>();

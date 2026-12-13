@@ -37,9 +37,10 @@ pub(crate) fn install_fonts(fonts: &mut egui::FontDefinitions) {
             egui::FontFamily::Monospace,
         ),
     ] {
-        fonts
-            .font_data
-            .insert(name.into(), std::sync::Arc::new(egui::FontData::from_static(data)));
+        fonts.font_data.insert(
+            name.into(),
+            std::sync::Arc::new(egui::FontData::from_static(data)),
+        );
         let mut faces = vec![name.into()];
         faces.extend(fonts.families[&fallback].iter().cloned());
         fonts

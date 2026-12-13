@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use quantick_orderflow::{BubbleSizeReference, BubbleStyle, ConsumptionMark};
 

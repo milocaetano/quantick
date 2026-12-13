@@ -111,7 +111,9 @@ impl ControlAccess {
         let viewport = ctx.viewport_id();
         // Taken whether or not a capture is armed: 0.29's screenshot event
         // lived one pass, and a stale image must not answer a later request.
-        let shot = ctx.data_mut(|data| data.remove_temp::<Option<Shot>>(shot_id())).flatten();
+        let shot = ctx
+            .data_mut(|data| data.remove_temp::<Option<Shot>>(shot_id()))
+            .flatten();
         if !self.captures.frames.armed(window) {
             return;
         }

@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use eframe::egui;
 
 fn native_frame(

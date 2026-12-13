@@ -74,8 +74,9 @@ fn enlarged_populated_report_footer_is_reached_by_wheel_input() {
             .iter()
             .any(|event| matches!(event, egui::Event::MouseWheel { .. }))
         {
-            let rows = ctx
-                .data(|data| data.get_temp::<egui::Rect>(egui::Id::unique("report_trade_viewport")));
+            let rows = ctx.data(|data| {
+                data.get_temp::<egui::Rect>(egui::Id::unique("report_trade_viewport"))
+            });
             // A stage can end early when its target scrolls out of view.
             // Check where each ordinary wheel landed, independent of that count.
             if input.events.iter().any(|event| matches!(event, egui::Event::PointerMoved(at)

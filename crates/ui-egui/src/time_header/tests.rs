@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 
 /// A strip too narrow for the bars control cuts it: the indicators button
 /// after it stays whole, or a hand could not reach it.

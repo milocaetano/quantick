@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 
 /// Every string one frame painted, so a test can ask what reached the
 /// screen rather than what the builder was handed.

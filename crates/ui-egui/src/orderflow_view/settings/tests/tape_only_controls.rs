@@ -1,7 +1,7 @@
 //! The settings surface must describe the projection currently being painted.
 
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::{BubbleSizeReference, LaneWindow};
 
@@ -166,7 +166,7 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
             .char_range()
             .unwrap()
             .sorted_cursors();
-        assert_eq!((range[0].index, range[1].index), (0, 8));
+        assert_eq!((range[0].index.0, range[1].index.0), (0, 8));
         ctx.memory_mut(|memory| memory.surrender_focus(id));
         for pressed in [true, false] {
             draw(

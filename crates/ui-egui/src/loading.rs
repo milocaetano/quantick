@@ -107,7 +107,8 @@ fn logo_prim(
     let ((alpha, side), still) = (logo_alpha(), reduced_motion());
     let (pass, size) = (ctx.cumulative_pass_nr(), rect.size().into());
     let (mesh, next) = ctx.data_mut(|data| {
-        let run = data.get_temp_mut_or_default::<LogoRun>(egui::Id::unique(("connection_logo", tab)));
+        let run =
+            data.get_temp_mut_or_default::<LogoRun>(egui::Id::unique(("connection_logo", tab)));
         let (poses, next) = run.frame(size, symbol_seed(symbol), (alpha, *side), now, pass, still);
         let origin = rect.min.into();
         let mesh = quantick_chart::logo_shatter::mesh(poses, origin, &palette.loading_logo);
@@ -165,7 +166,11 @@ pub fn draw_overlay(
             egui::pos2(control.hit.left, control.hit.top),
             egui::pos2(control.hit.right, control.hit.bottom),
         );
-        let response = ui.interact(hit, ui.scope_id().with("overlay_reconnect"), egui::Sense::click());
+        let response = ui.interact(
+            hit,
+            ui.scope_id().with("overlay_reconnect"),
+            egui::Sense::click(),
+        );
         if response.hovered() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }

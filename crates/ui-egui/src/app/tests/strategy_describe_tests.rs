@@ -302,7 +302,9 @@ fn sibling_presentation_keeps_pending_work_and_transferring_the_tab_rebinds_its_
         };
         input.viewports.entry(id).or_default();
         let now = frame_instant(&ctx);
-        ctx.run_pass(input, |ctx| ctx.root_ui(|ui| native_windows::paint(app, ui, window, now)))
+        ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|ui| native_windows::paint(app, ui, window, now))
+        })
     };
     paint(&mut app, child, vec![]);
     let dialog = paint(&mut app, child, vec![]);

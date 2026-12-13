@@ -7,9 +7,7 @@ use std::sync::Arc;
 
 use eframe::egui::epaint::{RectShape, Vertex, WHITE_UV};
 use eframe::egui::layers::ShapeIdx;
-use eframe::egui::{
-    self, Align2, Color32, Galley, Painter, Pos2, Rect, Shape, pos2, vec2,
-};
+use eframe::egui::{self, Align2, Color32, Galley, Painter, Pos2, Rect, Shape, pos2, vec2};
 use quantick_appearance::FontRole;
 use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::scene::{self, Align, Ink, ScenePrim, Stroke, TextMeasure};
@@ -226,9 +224,13 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
             };
             RectShape::filled(rect(*bounds), rounding, color(palette, *ink)).into()
         }
-        ScenePrim::RectStroke(bounds, radius, line) => {
-            RectShape::stroke(rect(*bounds), *radius, stroke(line), egui::StrokeKind::Middle).into()
-        }
+        ScenePrim::RectStroke(bounds, radius, line) => RectShape::stroke(
+            rect(*bounds),
+            *radius,
+            stroke(line),
+            egui::StrokeKind::Middle,
+        )
+        .into(),
         ScenePrim::Plate(bounds, [nw, ne, sw, se], ink, edge) => {
             let rounding = egui::epaint::CornerRadiusF32 {
                 nw: *nw,
@@ -237,7 +239,14 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
                 se: *se,
             };
             let edge = edge.as_ref().map_or(egui::Stroke::NONE, stroke);
-            RectShape::new(rect(*bounds), rounding, color(palette, *ink), edge, egui::StrokeKind::Middle).into()
+            RectShape::new(
+                rect(*bounds),
+                rounding,
+                color(palette, *ink),
+                edge,
+                egui::StrokeKind::Middle,
+            )
+            .into()
         }
         ScenePrim::Polygon(at, ink) => {
             Shape::convex_polygon(points(at), color(palette, *ink), egui::Stroke::NONE)
@@ -255,9 +264,14 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         ScenePrim::Ring(centre, radius, line) => {
             Shape::circle_stroke(at(*centre), *radius, stroke(line))
         }
-        ScenePrim::OutlinedRect(bounds, radius, ink, line) => {
-            RectShape::new(rect(*bounds), *radius, color(palette, *ink), stroke(line), egui::StrokeKind::Middle).into()
-        }
+        ScenePrim::OutlinedRect(bounds, radius, ink, line) => RectShape::new(
+            rect(*bounds),
+            *radius,
+            color(palette, *ink),
+            stroke(line),
+            egui::StrokeKind::Middle,
+        )
+        .into(),
         ScenePrim::CornerRect(bounds, [nw, ne, sw, se], ink) => {
             let rounding = egui::epaint::CornerRadiusF32 {
                 nw: *nw,

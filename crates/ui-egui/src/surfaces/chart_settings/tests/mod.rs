@@ -176,7 +176,7 @@ fn actual_preset_owners_accept_selection_save_duplicates_and_reject_disabled_inp
                     .char_range()
                     .unwrap()
                     .sorted_cursors();
-                assert_eq!((selection[0].index, selection[1].index), (0, 8));
+                assert_eq!((selection[0].index.0, selection[1].index.0), (0, 8));
                 let palette = crate::theme::get(&ctx);
                 if !palette.resolved.dark {
                     use quantick_appearance::{PremultipliedRgba, contrast};

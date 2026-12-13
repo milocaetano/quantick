@@ -40,7 +40,8 @@ fn the_status_bar_lays_out_against_a_real_context() {
                         ..Default::default()
                     },
                     |ctx| {
-                        let response = ctx.root_ui(|ui| draw(ui, &model, tz, &StatusLead::default()));
+                        let response =
+                            ctx.root_ui(|ui| draw(ui, &model, tz, &StatusLead::default()));
                         assert_eq!(
                             response,
                             StatusResponse::default(),

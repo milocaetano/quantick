@@ -1,6 +1,6 @@
 //! Native siblings share an egui Context but must retain their own panel bounds.
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 
 pub(super) fn model(replaying: bool) -> StatusModel {
     StatusModel {

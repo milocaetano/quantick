@@ -74,94 +74,98 @@ pub(crate) fn draw(
     let has_style = !plots.is_empty();
     let muted = palette.text_muted();
     let window = egui::Window::new(format!("Settings — {}", dialog.title));
-    crate::popup::centred(window, egui::Id::unique(("indicator-settings", slot_id)), ctx)
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .show(ctx, |ui| {
-            if has_style {
-                ui.horizontal(|ui| {
-                    for tab in [SettingsTab::Inputs, SettingsTab::Style] {
-                        let label = match tab {
-                            SettingsTab::Inputs => "Inputs",
-                            SettingsTab::Style => "Style",
-                        };
-                        if ui
-                            .selectable_label(
-                                session
-                                    .state()
-                                    .dialog()
-                                    .is_some_and(|dialog| dialog.tab == tab),
-                                label,
-                            )
-                            .clicked()
-                        {
-                            session.update(Intent::SelectTab(tab));
-                        }
+    crate::popup::centred(
+        window,
+        egui::Id::unique(("indicator-settings", slot_id)),
+        ctx,
+    )
+    .open(&mut open)
+    .collapsible(false)
+    .resizable(false)
+    .show(ctx, |ui| {
+        if has_style {
+            ui.horizontal(|ui| {
+                for tab in [SettingsTab::Inputs, SettingsTab::Style] {
+                    let label = match tab {
+                        SettingsTab::Inputs => "Inputs",
+                        SettingsTab::Style => "Style",
+                    };
+                    if ui
+                        .selectable_label(
+                            session
+                                .state()
+                                .dialog()
+                                .is_some_and(|dialog| dialog.tab == tab),
+                            label,
+                        )
+                        .clicked()
+                    {
+                        session.update(Intent::SelectTab(tab));
                     }
-                });
-                ui.separator();
-            }
+                }
+            });
+            ui.separator();
+        }
+        if session
+            .state()
+            .dialog()
+            .is_some_and(|dialog| dialog.tab == SettingsTab::Style)
+        {
+            style_changed = draw_style(ui, plots, style);
+            draw_buttons(ui, previewed, &mut outcome);
+            return;
+        }
+        if let Some(names) = presets {
+            let Some(dialog) = session.state().dialog() else {
+                return;
+            };
+            let mut name = dialog.preset_name_draft.clone();
+            let label = &dialog.preset_label;
+            preset_row(ui, slot_id, names, label, &mut name, &mut outcome);
             if session
                 .state()
                 .dialog()
-                .is_some_and(|dialog| dialog.tab == SettingsTab::Style)
+                .is_some_and(|dialog| name != dialog.preset_name_draft)
             {
-                style_changed = draw_style(ui, plots, style);
-                draw_buttons(ui, previewed, &mut outcome);
-                return;
+                session.update(Intent::EditPresetName(name));
             }
-            if let Some(names) = presets {
-                let Some(dialog) = session.state().dialog() else {
-                    return;
-                };
-                let mut name = dialog.preset_name_draft.clone();
-                let label = &dialog.preset_label;
-                preset_row(ui, slot_id, names, label, &mut name, &mut outcome);
-                if session
-                    .state()
-                    .dialog()
-                    .is_some_and(|dialog| name != dialog.preset_name_draft)
-                {
-                    session.update(Intent::EditPresetName(name));
-                }
-                ui.separator();
-            }
-            let order = row_order(specs);
-            egui::Grid::new("indicator-settings-grid")
-                .num_columns(2)
-                .spacing([12.0, 8.0])
-                .show(ui, |ui| {
-                    let mut current_section: Option<&str> = None;
-                    for &index in &order {
-                        let spec = &specs[index];
-                        let (section, label) = split_section(spec.title());
-                        if !section.is_empty() && current_section != Some(section) {
-                            current_section = Some(section);
-                            ui.label(egui::RichText::new(section).strong().color(muted));
-                            ui.label("");
-                            ui.end_row();
-                        }
-                        let Some(dialog) = session.state().dialog() else {
-                            break;
-                        };
-                        let mut value = dialog.draft[index].clone();
-                        changed |= input_row(ui, spec, &mut value, &dialog.committed[index], label);
-                        if session
-                            .state()
-                            .dialog()
-                            .is_some_and(|dialog| value != dialog.draft[index])
-                        {
-                            session.update(Intent::EditInput { index, value });
-                        }
+            ui.separator();
+        }
+        let order = row_order(specs);
+        egui::Grid::new("indicator-settings-grid")
+            .num_columns(2)
+            .spacing([12.0, 8.0])
+            .show(ui, |ui| {
+                let mut current_section: Option<&str> = None;
+                for &index in &order {
+                    let spec = &specs[index];
+                    let (section, label) = split_section(spec.title());
+                    if !section.is_empty() && current_section != Some(section) {
+                        current_section = Some(section);
+                        ui.label(egui::RichText::new(section).strong().color(muted));
+                        ui.label("");
                         ui.end_row();
                     }
-                });
-            if specs.is_empty() {
-                ui.label(egui::RichText::new("this indicator declares no settings").color(muted));
-            }
-            draw_buttons(ui, previewed, &mut outcome);
-        });
+                    let Some(dialog) = session.state().dialog() else {
+                        break;
+                    };
+                    let mut value = dialog.draft[index].clone();
+                    changed |= input_row(ui, spec, &mut value, &dialog.committed[index], label);
+                    if session
+                        .state()
+                        .dialog()
+                        .is_some_and(|dialog| value != dialog.draft[index])
+                    {
+                        session.update(Intent::EditInput { index, value });
+                    }
+                    ui.end_row();
+                }
+            });
+        if specs.is_empty() {
+            ui.label(egui::RichText::new("this indicator declares no settings").color(muted));
+        }
+        draw_buttons(ui, previewed, &mut outcome);
+    });
     Intent::FinishPaint {
         changed,
         style_changed,

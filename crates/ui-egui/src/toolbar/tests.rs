@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 
 fn test_capsule() -> quantick_ui_model::chrome_toolbar::Capsule {
     quantick_ui_model::chrome_toolbar::Capsule {
@@ -62,7 +62,9 @@ fn trade_actions_keep_readable_labels() {
             assert!(actions.is_empty());
             if state == 2 {
                 let id = ctx
-                    .data(|data| data.get_temp::<egui::Id>(egui::Id::unique("toolbar_buy_response")))
+                    .data(|data| {
+                        data.get_temp::<egui::Id>(egui::Id::unique("toolbar_buy_response"))
+                    })
                     .unwrap();
                 assert_eq!(
                     ctx.memory(|memory| memory.has_focus(id)),

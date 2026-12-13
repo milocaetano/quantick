@@ -72,7 +72,7 @@ impl NativeViewportOutputReplay {
         }
     }
 
-    fn output(&mut self, output: egui::ViewportIdMap<egui::ViewportOutput>) {
+    fn output(&mut self, output: egui::OrderedViewportIdMap<egui::ViewportOutput>) {
         // Match eframe 0.29's handle_viewport_output: patch every builder,
         // then apply its deferred patch commands before explicit commands.
         for (id, output) in output {

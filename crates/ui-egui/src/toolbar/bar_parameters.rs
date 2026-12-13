@@ -22,10 +22,7 @@ pub(crate) fn draw_kinds(
         };
         let item = ui.add_enabled(
             reason.is_none(),
-            egui::Button::selectable(
-                selection.selected_id() == definition.id,
-                definition.label(),
-            ),
+            egui::Button::selectable(selection.selected_id() == definition.id, definition.label()),
         );
         if item.clicked() {
             selected = Some(definition.id);

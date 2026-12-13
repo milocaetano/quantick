@@ -19,12 +19,14 @@ fn native_frame(
     // This fixture deliberately binds one view to an arbitrary native ID;
     // exercise the placement-aware stages without the root viewport scheduler.
     ctx.run_pass(input, |ctx| {
-        ctx.root_ui(|ui| app.draw_frame_stage_test_order(
-            ui,
-            now,
-            &mut quantick_feed::spawn_live,
-            super::super::frame::FramePlan::stages(),
-        ))
+        ctx.root_ui(|ui| {
+            app.draw_frame_stage_test_order(
+                ui,
+                now,
+                &mut quantick_feed::spawn_live,
+                super::super::frame::FramePlan::stages(),
+            )
+        })
     })
 }
 

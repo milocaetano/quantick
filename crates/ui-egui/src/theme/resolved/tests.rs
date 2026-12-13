@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 #[test]
 fn first_sync_installs_text_roles_even_after_an_early_palette_read() {
     let ctx = egui::Context::default();
@@ -90,7 +90,10 @@ fn typography_updates_preserve_icon_font_definitions() {
         .unwrap();
     sync(&ctx, &state);
     assert!(!Arc::ptr_eq(&original, &get(&ctx)));
-    assert_eq!(ctx.global_style().text_styles[&egui::TextStyle::Body].size, 13.5);
+    assert_eq!(
+        ctx.global_style().text_styles[&egui::TextStyle::Body].size,
+        13.5
+    );
     // No set_fonts call is made by the adapter; this named fallback remains registered.
     let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |ui| {

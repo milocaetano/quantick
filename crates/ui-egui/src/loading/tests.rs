@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 
 /// The overlay's control when no roll is on offer: the popup's own word.
 const RECONNECT_LABEL: &str = "Reconnect";

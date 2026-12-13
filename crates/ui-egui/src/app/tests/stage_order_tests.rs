@@ -327,12 +327,14 @@ fn staged_frame_at(
             ..Default::default()
         },
         |ctx| {
-            ctx.root_ui(|ui| app.draw_frame_stage_test_order(
-                ui,
-                now,
-                &mut quantick_feed::spawn_live,
-                order.iter().copied(),
-            ));
+            ctx.root_ui(|ui| {
+                app.draw_frame_stage_test_order(
+                    ui,
+                    now,
+                    &mut quantick_feed::spawn_live,
+                    order.iter().copied(),
+                )
+            });
         },
     )
 }
@@ -815,12 +817,14 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
                 ..Default::default()
             },
             |ctx| {
-                ctx.root_ui(|ui| app.draw_frame_stage_test_order(
-                    ui,
-                    Instant::now(),
-                    &mut |_, _, _, _| panic!("Dock does not spawn a feed"),
-                    [FrameStage::Dock],
-                ));
+                ctx.root_ui(|ui| {
+                    app.draw_frame_stage_test_order(
+                        ui,
+                        Instant::now(),
+                        &mut |_, _, _, _| panic!("Dock does not spawn a feed"),
+                        [FrameStage::Dock],
+                    )
+                });
             },
         )
     }

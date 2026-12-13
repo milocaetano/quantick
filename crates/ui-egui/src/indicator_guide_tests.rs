@@ -31,9 +31,5 @@ fn the_guide_resolves_in_the_pane_surface_palette_not_the_axes() {
         })
         .collect();
     assert!(!colours.is_empty());
-    assert!(
-        colours
-            .iter()
-            .all(|colour| *colour == faded(&surface))
-    );
+    assert!(colours.iter().all(|colour| *colour == faded(&surface)));
 }

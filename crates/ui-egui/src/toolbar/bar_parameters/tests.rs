@@ -1,6 +1,6 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use crate::bar_extension_fixture as seventh_bar;
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarRegistry};
 use quantick_engine::{fixture, golden};
 

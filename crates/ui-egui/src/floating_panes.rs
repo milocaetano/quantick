@@ -187,7 +187,10 @@ pub(crate) fn preview(
     let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("canvas_drop"));
     let slot = held.drop_preview(state, area, window, at);
     let guides = canvas_guides::guides(state, area, held.slot(), at);
-    let (dark, typography) = (ctx.global_style().visuals.dark_mode, &palette.resolved.typography);
+    let (dark, typography) = (
+        ctx.global_style().visuals.dark_mode,
+        &palette.resolved.typography,
+    );
     let measure = FontMeasure(ctx, &palette);
     let prims = canvas_guides::drop_scene(&guides, area, slot, dark, typography, &measure);
     scene_painter::paint(

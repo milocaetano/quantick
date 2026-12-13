@@ -71,9 +71,9 @@ pub(crate) use annotate::annotated_side;
 #[cfg(test)]
 pub(crate) use gateway::RecordedActor;
 #[cfg(test)]
-pub(crate) use gateway::deliver_screenshot;
-#[cfg(test)]
 pub(crate) use gateway::ServedRequest;
+#[cfg(test)]
+pub(crate) use gateway::deliver_screenshot;
 pub(crate) use gateway::{ActionOrigin, ControlAccess, MARK_SHORTCUT};
 pub(crate) use notify::AgentPopup;
 pub(crate) use types::{PaneSideDto, pane_side_dto};

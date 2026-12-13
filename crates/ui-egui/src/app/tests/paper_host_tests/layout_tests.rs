@@ -1,6 +1,6 @@
 //! Render the actual ticket and ledger with complete financial facts.
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use crate::paper_chrome::position_word;
 use eframe::egui;
 

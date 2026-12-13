@@ -2,8 +2,8 @@
 //! window, and on the flow pane the gear's panel opened on its L2 or bubbles
 //! section, by a real click on the drawn menu.
 
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use crate::surfaces::chart_settings::ChartSettingsTab;
 use crate::ui_state::PanelSection;
 
@@ -18,7 +18,8 @@ fn menu_frame(app: &mut QuantickApp, ctx: &egui::Context, events: Vec<egui::Even
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+                egui::CentralPanel::default()
+                    .show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
             },
         );
     });

@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 
 /// The unit chips write one field and nothing else: a unit-only change
 /// is a whole spec change, and the same two settle frames every selector
@@ -300,7 +300,8 @@ fn a_right_click_on_the_tape_configures_the_tape_without_losing_the_chart() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+                    egui::CentralPanel::default()
+                        .show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
                 },
             );
         });

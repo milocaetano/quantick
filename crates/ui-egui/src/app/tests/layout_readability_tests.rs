@@ -96,7 +96,8 @@ fn layout_readability_combined() {
                         .or_default()
                         .native_pixels_per_point = Some(scale);
                     let now = frame_instant(&ctx);
-                    output = Some(ctx.run_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now))));
+                    output =
+                        Some(ctx.run_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now))));
                 }
                 let output = output.unwrap();
                 let pnl_shape = output
@@ -312,7 +313,9 @@ fn drawing_text_and_forms_remain_readable_inspector() {
                             .or_default()
                             .native_pixels_per_point = Some(scale);
                         let now = frame_instant(&ctx);
-                        output = Some(ctx.run_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now))));
+                        output = Some(
+                            ctx.run_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now))),
+                        );
                     }
                     let output = output.unwrap();
                     let (clipped, text) = output

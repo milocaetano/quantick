@@ -29,24 +29,28 @@ fn frame(
         |ctx| {
             if late {
                 use quantick_chart_interaction::frame_tail_plan::FrameTailStage::*;
-                ctx.root_ui(|ui| app.draw_frame_test_order(
-                    ui,
-                    now,
-                    spawn,
-                    [
-                        SettlePaperPanels,
-                        DrawPaperReport,
-                        ApplyNoticeAction,
-                        PublishFeedPopup,
-                    ],
-                ));
+                ctx.root_ui(|ui| {
+                    app.draw_frame_test_order(
+                        ui,
+                        now,
+                        spawn,
+                        [
+                            SettlePaperPanels,
+                            DrawPaperReport,
+                            ApplyNoticeAction,
+                            PublishFeedPopup,
+                        ],
+                    )
+                });
             } else {
-                ctx.root_ui(|ui| app.draw_frame_test_order(
-                    ui,
-                    now,
-                    spawn,
-                    quantick_chart_interaction::frame_tail_plan::FrameTailPlan::stages(),
-                ));
+                ctx.root_ui(|ui| {
+                    app.draw_frame_test_order(
+                        ui,
+                        now,
+                        spawn,
+                        quantick_chart_interaction::frame_tail_plan::FrameTailPlan::stages(),
+                    )
+                });
             }
         },
     )

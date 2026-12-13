@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_feed::{FeedNotice, stall::Stall};
 
 /// A feed with nothing of its own to say, so the stall is the whole story.

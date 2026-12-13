@@ -657,12 +657,14 @@ fn script_editor_survives_workspace_layout_frame_stages() {
     let now = Instant::now();
     let run = |app: &mut QuantickApp, now| {
         let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
-            ctx.root_ui(|ui| app.draw_frame_stage_test_order(
-                ui,
-                now,
-                &mut quantick_feed::spawn_live,
-                [super::frame::FrameStage::Surfaces],
-            ));
+            ctx.root_ui(|ui| {
+                app.draw_frame_stage_test_order(
+                    ui,
+                    now,
+                    &mut quantick_feed::spawn_live,
+                    [super::frame::FrameStage::Surfaces],
+                )
+            });
         });
     };
     run(&mut app, now);

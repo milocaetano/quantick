@@ -1,6 +1,6 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use crate::drawings::StyleColor32;
+use crate::panel_test_support::ShowInRoot as _;
 
 /// A test app whose chart-layers file is `path`, with the feed's other ends
 /// kept open beside it.
@@ -377,7 +377,8 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+                    egui::CentralPanel::default()
+                        .show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
                 },
             )
         })

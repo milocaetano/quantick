@@ -47,7 +47,10 @@ fn plate<R>(
     egui::Frame::NONE
         .fill(*palette.get(surface.fill))
         .corner_radius(rounding)
-        .inner_margin(egui::epaint::MarginF32::symmetric(PLATE_PAD_X_PX, PLATE_PAD_Y_PX))
+        .inner_margin(egui::epaint::MarginF32::symmetric(
+            PLATE_PAD_X_PX,
+            PLATE_PAD_Y_PX,
+        ))
         .outer_margin(bleed)
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -61,22 +64,28 @@ fn plate<R>(
 /// plate's ink, framed by it, and the band's fill under the pointer.
 pub(crate) fn title_plate<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let reach = [PANEL_MARGIN_X_PX, PANEL_MARGIN_Y_PX, 0.0];
-    plate(ui, chrome::TITLE_PLATE, reach, egui::CornerRadius::ZERO, |ui| {
-        let palette = theme::get(ui.ctx());
-        let ink = *palette.get(chrome::TITLE_PLATE.ink);
-        let widgets = &mut ui.visuals_mut().widgets;
-        for look in [
-            &mut widgets.inactive,
-            &mut widgets.hovered,
-            &mut widgets.active,
-        ] {
-            look.fg_stroke.color = ink;
-            look.bg_stroke = egui::Stroke::new(BLOCK_EDGE_PX, ink);
-        }
-        widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
-        widgets.hovered.weak_bg_fill = *palette.get(chrome::BAND.fill);
-        add(ui)
-    })
+    plate(
+        ui,
+        chrome::TITLE_PLATE,
+        reach,
+        egui::CornerRadius::ZERO,
+        |ui| {
+            let palette = theme::get(ui.ctx());
+            let ink = *palette.get(chrome::TITLE_PLATE.ink);
+            let widgets = &mut ui.visuals_mut().widgets;
+            for look in [
+                &mut widgets.inactive,
+                &mut widgets.hovered,
+                &mut widgets.active,
+            ] {
+                look.fg_stroke.color = ink;
+                look.bg_stroke = egui::Stroke::new(BLOCK_EDGE_PX, ink);
+            }
+            widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+            widgets.hovered.weak_bg_fill = *palette.get(chrome::BAND.fill);
+            add(ui)
+        },
+    )
 }
 
 /// The panel's filter bar, across its sides, with the block edge's rule

@@ -104,7 +104,10 @@ pub(crate) fn floating_frame(palette: &crate::theme::Palette) -> egui::Frame {
             spread: 0,
             color: palette.float_shadow(),
         })
-        .inner_margin(egui::epaint::MarginF32::symmetric(BAR_PAD_X_PX, BAR_PAD_Y_PX))
+        .inner_margin(egui::epaint::MarginF32::symmetric(
+            BAR_PAD_X_PX,
+            BAR_PAD_Y_PX,
+        ))
 }
 
 /// [`quantick_drawings::bar_placement::place`], in egui's types.

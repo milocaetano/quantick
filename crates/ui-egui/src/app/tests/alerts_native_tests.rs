@@ -433,7 +433,9 @@ fn a_search_that_hides_every_alert_does_not_claim_there_are_none() {
     for _ in 0..3 {
         let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
             surface.draw(ctx, &env);
-            ctx.root_ui(|ui| crate::surfaces::alerts::draw_manager_panel(&mut surface, ui, &book, None, None));
+            ctx.root_ui(|ui| {
+                crate::surfaces::alerts::draw_manager_panel(&mut surface, ui, &book, None, None)
+            });
         });
         labels = output
             .shapes

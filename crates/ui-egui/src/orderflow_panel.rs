@@ -106,7 +106,8 @@ pub(crate) fn draw(
                 });
         });
     let left = shown.response.rect.left();
-    let moved = ui.input(|i| i.pointer.any_down() || crate::widgets::raw_scroll_delta(i) != egui::Vec2::ZERO);
+    let moved = ui
+        .input(|i| i.pointer.any_down() || crate::widgets::raw_scroll_delta(i) != egui::Vec2::ZERO);
     view.settings_panel
         .hand_moved(moved && ui.rect_contains_pointer(shown.response.rect));
     view.settings_panel

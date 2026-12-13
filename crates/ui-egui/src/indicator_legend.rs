@@ -163,7 +163,11 @@ fn draw_puck(
             })
             .response;
         if ui
-            .interact(puck.rect, ui.scope_id().with("legend-puck"), egui::Sense::click())
+            .interact(
+                puck.rect,
+                ui.scope_id().with("legend-puck"),
+                egui::Sense::click(),
+            )
             // Lazy: the summary is a string per folded indicator plus a join,
             // and the eager form would build all of it every frame the legend
             // is shut, for a tooltip shown on almost none of them. This is the

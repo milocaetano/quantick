@@ -167,7 +167,9 @@ fn native_resize_is_disabled_for_maximized_minimized_and_fullscreen_viewports() 
                 viewport.maximized = Some(state == "maximized");
                 viewport.minimized = Some(state == "minimized");
                 viewport.fullscreen = Some(state == "fullscreen");
-                let output = ctx.run_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, frame_instant(ctx))));
+                let output = ctx.run_pass(input, |ctx| {
+                    ctx.root_ui(|ui| app.draw_frame(ui, frame_instant(ctx)))
+                });
                 assert!(resize_commands(&output).is_empty(), "{state} at {at:?}");
             }
         }

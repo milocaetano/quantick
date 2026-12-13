@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_workspace::market_list::PaletteIntent;
 
 /// Test probes reading the typed host effects a response carries.

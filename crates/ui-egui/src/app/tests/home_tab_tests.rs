@@ -385,7 +385,7 @@ fn the_q_texture_is_premultiplied_in_srgb() {
         assert!(
             (got - want).abs() <= 1,
             "{got} for {want}: {:?}",
-            image.pixels[index]
+            image.pixels()[index]
         );
     }
 }
@@ -445,7 +445,7 @@ fn the_home_tab_has_no_shape_and_glows_while_shown_and_half_on_hover() {
 }
 
 /// The untextured mesh centred inside `home`: the glow behind the Q.
-fn glow_mesh(output: &egui::FullOutput, home: egui::Rect) -> Option<egui::Mesh> {
+fn glow_mesh(output: &egui::FullOutput, home: egui::Rect) -> Option<std::sync::Arc<egui::Mesh>> {
     flat_shapes(output)
         .into_iter()
         .find_map(|shape| match shape {
@@ -1110,7 +1110,10 @@ fn the_logo_is_its_own_q_only_scaled_or_plate_dropped_on_whole_pixels_at_every_z
             .expect("the logo is painted");
         let manager = ctx.tex_manager();
         let manager = manager.read();
-        let size = manager.meta(texture).expect("the logo is loaded").resolution;
+        let size = manager
+            .meta(texture)
+            .expect("the logo is loaded")
+            .resolution;
         assert_eq!(size, [256, 256], "assets/logo-q.png at {zoom}x");
         assert_plain_q(&output, &format!("{zoom}x"));
         let ppp = ctx.pixels_per_point();

@@ -41,7 +41,9 @@ pub fn draw(
     let ours = |r: Rect| model::Rect::new(r.left(), r.top(), r.width(), r.height());
     let spot = model::place_under(ours(button), ours(ctx.content_rect()));
     let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(model::BORDER_PT);
-    let frame = frame.fill(rgba(picker.ground)).corner_radius(model::RADIUS_PT);
+    let frame = frame
+        .fill(rgba(picker.ground))
+        .corner_radius(model::RADIUS_PT);
     let frame = frame.stroke((model::BORDER_PT, rgba(picker.edge)));
     let (mut drawn, mut over, at) = (Drawn::default(), None, egui::pos2(spot.x, spot.y));
     let (id, scroll) = (egui::Id::unique(ID), egui::ScrollArea::vertical());

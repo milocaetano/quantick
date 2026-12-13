@@ -1,9 +1,9 @@
 //! Every pane's header line names its own bars, view, layers, sizes and
 //! indicators, and changes them, wherever focus sits.
 
-use crate::panel_test_support::ShowInRoot as _;
 use super::candle_aggression::context_fixture;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use crate::state::BarSpec;
 use crate::ui_state::PanelSection;
 use quantick_chart::pane_header::{BubbleSample, HeaderControl, LayerToggle};
@@ -2606,9 +2606,7 @@ fn the_band_reads_mark_rule_keys_and_gear_in_both_themes() {
             shapes
                 .iter()
                 .filter_map(move |shape| match shape {
-                    egui::Shape::LineSegment { points, stroke }
-                        if stroke.color == colour =>
-                    {
+                    egui::Shape::LineSegment { points, stroke } if stroke.color == colour => {
                         Some(*points)
                     }
                     _ => None,
@@ -2781,10 +2779,7 @@ fn the_window_list_closes_when_its_selector_goes() {
     let selector = flow_control(&app, HeaderControl::TapeWindow);
     click_chart(&mut app, &ctx, selector.center());
     run_frame(&mut app, &ctx);
-    assert!(
-        egui::Popup::is_any_open(&ctx),
-        "the list opened"
-    );
+    assert!(egui::Popup::is_any_open(&ctx), "the list opened");
     app.active_tab_mut()
         .tape_mut()
         .set_lane_view(LaneView::CandlesOnly);
@@ -2803,10 +2798,7 @@ fn the_window_list_closes_when_its_pane_or_its_tab_goes() {
         let selector = flow_control(app, HeaderControl::TapeWindow);
         click_chart(app, &ctx, selector.center());
         run_frame(app, &ctx);
-        assert!(
-            egui::Popup::is_any_open(&ctx),
-            "the list opened"
-        );
+        assert!(egui::Popup::is_any_open(&ctx), "the list opened");
     };
     open(&mut app);
     assert!(app.active_tab_mut().canvas.fold(true, true));

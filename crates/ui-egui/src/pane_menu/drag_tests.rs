@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_workspace::canvas::{CanvasRect, PaneKind, preset};
 
 fn pointer(at: egui::Pos2, pressed: bool) -> egui::Event {

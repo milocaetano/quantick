@@ -1,5 +1,5 @@
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 
 #[test]
 fn light_pnl_ink_preserves_dark_palette_on_profitable_stop() {

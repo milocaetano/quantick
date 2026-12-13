@@ -222,7 +222,9 @@ pub(super) fn run_frame_sized(
 ) -> egui::FullOutput {
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), size)),
-        events: std::iter::once(egui::Event::ModifiersChanged(modifiers)).chain(events).collect(),
+        events: std::iter::once(egui::Event::ModifiersChanged(modifiers))
+            .chain(events)
+            .collect(),
         ..Default::default()
     };
     let now = frame_instant(ctx);
@@ -478,9 +480,7 @@ pub(super) fn key_release_with(key: egui::Key, modifiers: egui::Modifiers) -> eg
 /// colour reached the screen (or, negated, that a hidden object did not).
 pub(super) fn painted_line_with_color(output: &egui::FullOutput, color: egui::Color32) -> bool {
     output.shapes.iter().any(|clipped| match &clipped.shape {
-        egui::Shape::LineSegment { stroke, .. } => {
-            stroke.color == color
-        }
+        egui::Shape::LineSegment { stroke, .. } => stroke.color == color,
         _ => false,
     })
 }

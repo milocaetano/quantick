@@ -1,6 +1,6 @@
 //! Native input wiring: each report menu button carries the clicked row's scope.
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_paper::report::ledger_rows::SessionHead;
 use quantick_paper::report::ledger_state::SessionPress;
 use quantick_paper::report::scope::{ReportOrigin, ReportRequest};

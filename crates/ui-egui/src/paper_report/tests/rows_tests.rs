@@ -30,7 +30,7 @@ fn the_rows_resolve_in_the_window_palette_not_the_axes() {
         .iter()
         .find_map(|clipped| match &clipped.shape {
             // The plate is the one rounded box; the panel's ground is square.
-            egui::Shape::Rect(rect) if rect.corner_radius.nw > 0.0 => Some(rect.fill),
+            egui::Shape::Rect(rect) if rect.corner_radius.nw > 0 => Some(rect.fill),
             _ => None,
         });
     assert_eq!(

@@ -58,6 +58,8 @@ mod pane;
 use surfaces::{pane_header, toolrail};
 mod pane_menu;
 mod panel_chrome;
+#[cfg(test)]
+mod panel_test_support;
 mod paper_account;
 mod paper_calendar;
 mod paper_chrome;
@@ -66,8 +68,6 @@ mod paper_hud;
 mod paper_report;
 mod paper_state;
 mod paper_trading;
-#[cfg(test)]
-mod panel_test_support;
 mod plot_area;
 mod popup;
 mod replay_get_data;
