@@ -24,37 +24,24 @@ struct Filter {
 }
 
 /// Why an exchangeInfo body yields no usable price step.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(super) enum PriceStepError {
     /// The body is not JSON of the expected shape, or the tick is not a number.
+    #[error("{0}")]
     Malformed(String),
     /// The body lists no instrument of that symbol.
+    #[error("exchangeInfo has no instrument {0}")]
     NoInstrument(String),
     /// The instrument carries no `PRICE_FILTER`.
+    #[error("exchangeInfo has no PRICE_FILTER for {0}")]
     NoPriceFilter(String),
     /// The `PRICE_FILTER` has no `tickSize`.
+    #[error("PRICE_FILTER has no tickSize")]
     NoTickSize,
     /// The `tickSize` is zero or negative; carries the text.
+    #[error("PRICE_FILTER tickSize must be positive: {0}")]
     NotPositive(String),
 }
-
-impl std::fmt::Display for PriceStepError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Malformed(reason) => f.write_str(reason),
-            Self::NoInstrument(symbol) => write!(f, "exchangeInfo has no instrument {symbol}"),
-            Self::NoPriceFilter(symbol) => {
-                write!(f, "exchangeInfo has no PRICE_FILTER for {symbol}")
-            }
-            Self::NoTickSize => f.write_str("PRICE_FILTER has no tickSize"),
-            Self::NotPositive(value) => {
-                write!(f, "PRICE_FILTER tickSize must be positive: {value}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for PriceStepError {}
 
 pub(super) fn price_step(body: &str, symbol: &str) -> Result<Decimal, PriceStepError> {
     let info: ExchangeInfo =

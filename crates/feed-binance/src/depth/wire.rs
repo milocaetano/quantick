@@ -99,11 +99,13 @@ impl DepthUpdate {
 }
 
 /// A malformed Binance depth payload.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DepthWireError {
     /// The JSON shape did not match the Binance contract.
+    #[error("invalid depth JSON: {0}")]
     Json(String),
     /// A price was not a decimal.
+    #[error("invalid {side} price at index {index}: {value:?}")]
     InvalidPrice {
         /// `"bid"` or `"ask"`.
         side: &'static str,
@@ -113,6 +115,7 @@ pub enum DepthWireError {
         value: String,
     },
     /// A quantity was not a decimal.
+    #[error("invalid {side} quantity at index {index}: {value:?}")]
     InvalidQuantity {
         /// `"bid"` or `"ask"`.
         side: &'static str,
@@ -122,6 +125,7 @@ pub enum DepthWireError {
         value: String,
     },
     /// Prices must be strictly positive.
+    #[error("non-positive {side} price at index {index}: {value}")]
     NonPositivePrice {
         /// `"bid"` or `"ask"`.
         side: &'static str,
@@ -131,6 +135,7 @@ pub enum DepthWireError {
         value: Decimal,
     },
     /// Quantities are absolute and may be zero, but never negative.
+    #[error("negative {side} quantity at index {index}: {value}")]
     NegativeQuantity {
         /// `"bid"` or `"ask"`.
         side: &'static str,
@@ -140,6 +145,7 @@ pub enum DepthWireError {
         value: Decimal,
     },
     /// `U` must not be greater than `u`.
+    #[error("invalid depth update range: first {first_update_id} is after final {final_update_id}")]
     InvalidUpdateRange {
         /// First update id (`U`).
         first_update_id: u64,
@@ -147,35 +153,6 @@ pub enum DepthWireError {
         final_update_id: u64,
     },
 }
-
-impl std::fmt::Display for DepthWireError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Json(error) => write!(f, "invalid depth JSON: {error}"),
-            Self::InvalidPrice { side, index, value } => {
-                write!(f, "invalid {side} price at index {index}: {value:?}")
-            }
-            Self::InvalidQuantity { side, index, value } => {
-                write!(f, "invalid {side} quantity at index {index}: {value:?}")
-            }
-            Self::NonPositivePrice { side, index, value } => {
-                write!(f, "non-positive {side} price at index {index}: {value}")
-            }
-            Self::NegativeQuantity { side, index, value } => {
-                write!(f, "negative {side} quantity at index {index}: {value}")
-            }
-            Self::InvalidUpdateRange {
-                first_update_id,
-                final_update_id,
-            } => write!(
-                f,
-                "invalid depth update range: first {first_update_id} is after final {final_update_id}"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for DepthWireError {}
 
 #[derive(Debug, Deserialize)]
 struct RawSnapshot {

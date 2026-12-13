@@ -3192,6 +3192,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -3210,6 +3211,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -3565,6 +3567,7 @@ version = "0.1.0"
 dependencies = [
  "quantick-test-support",
  "serde",
+ "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",
 ]
