@@ -14,7 +14,6 @@ use quantick_appearance::{PremultipliedRgba, ResolvedTheme, Token, contrast::con
 use quantick_control_handlers::wire::workspace_colour::WORKSPACE_COLOUR_POPOVER_CAPABILITY_ID as POPOVER;
 use quantick_control_handlers::workspace_book::WORKSPACE_COLOUR_SET_CAPABILITY_ID as SET;
 use quantick_control_handlers::workspace_book::cell_menu::{CellRow, RowColour, RowKind};
-use quantick_control_handlers::workspace_book::colour_popover::{question, settle, shown_hsv};
 use quantick_session::colour_popover::{ColourIntent, ColourPopover, KeyAct, Keys};
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_stores::workspaces::palette::{
@@ -425,8 +424,8 @@ fn popover_of(
     dark: bool,
     measure: crate::workspace_menu::Measure<'_>,
 ) -> Popover {
-    settle(model, state, dark); // A freed question is left; the picker keeps its colour.
-    if let Some(question) = question(model, state) {
+    state.settle(model, dark); // A freed question is left; the picker keeps its colour.
+    if let Some(question) = state.question(model) {
         return asked(model, &question, state.focus, dark, measure);
     }
     let mut marks = grid(model, state, dark, measure);
@@ -524,7 +523,7 @@ fn custom(
     marks
         .pieces
         .push(Piece::plain(rule.at, vec![Mark::Box(rule)]));
-    let [hue, saturation, value] = shown_hsv(state);
+    let [hue, saturation, value] = state.shown_hsv();
     let square = area(PAD, top + 12.0, WIDTH_PT - 2.0 * PAD, SQUARE_H);
     let mut shades = Vec::new();
     for strip in 0..STRIPS {

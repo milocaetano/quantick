@@ -20,10 +20,9 @@ use quantick_control_handlers::workspace_book as calls;
 use quantick_control_handlers::workspace_book::cell_menu::{
     CellRow, RowColour, RowKind, described,
 };
-use quantick_control_handlers::workspace_book::manage::chosen;
 use quantick_session::colour_popover::ColourIntent;
 use quantick_session::manage_workspaces::{ManageDialog, ManageIntent};
-use quantick_session::workspace_menu::{NameDialog, NameDialogMode, WorkspaceCommand};
+use quantick_session::workspace_menu::{NameDialog, NameDialogMode, WorkspaceCommand, chosen};
 use quantick_stores::workspaces::palette::{Pick, choosing, said};
 use quantick_stores::workspaces::{
     DEFAULT_WORKSPACE, WorkspaceBook, WorkspaceColour, parse_typed_hex,
