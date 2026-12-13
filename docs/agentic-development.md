@@ -64,7 +64,7 @@ to `main`, plus five steps the workspace cannot see: the guardrails' own
 test script, `ruff check --select F` over the Python under `tools/mt5/` and
 `bridge/mt5/`, the session exporter's tests, the MT5 bridge's paging
 tests — whose own comment records that without that step a revert ships
-green — and `cargo deny check bans licenses`. A PR with red CI is never
+green — and `cargo deny check bans licenses advisories`. A PR with red CI is never
 merged.
 
 The clippy line carries no `-D warnings`, and used to. The levels moved into
