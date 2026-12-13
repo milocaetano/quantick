@@ -50,7 +50,8 @@ fn draw(
         return response;
     }
 
-    egui::Panel::right(egui::Id::unique((ctx.viewport_id(), "dock_strip")))
+    let strip = egui::Id::unique((ctx.viewport_id(), "dock_strip"));
+    let shown = egui::Panel::right(strip)
         .exact_size(TAB_STRIP_WIDTH)
         .resizable(false)
         .frame(
@@ -107,6 +108,7 @@ fn draw(
                 }
             }
         });
+    crate::dock::note_panel(ctx, strip, shown.response.rect);
 
     if let Some(tab) = dock.state().tab() {
         let mut open_ticket = false;
@@ -174,6 +176,7 @@ fn draw(
                     },
                 }
             });
+        crate::dock::note_panel(ctx, id, panel.response.rect);
         dock.update(Intent::RememberWidth {
             tab,
             width: panel.response.rect.width(),

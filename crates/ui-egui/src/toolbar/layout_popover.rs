@@ -40,7 +40,8 @@ pub fn draw(
 ) -> (Drawn, Seen) {
     let ours = |r: Rect| model::Rect::new(r.left(), r.top(), r.width(), r.height());
     let spot = model::place_under(ours(button), ours(ctx.content_rect()));
-    let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(model::BORDER_PT);
+    // egui 0.31 lays the border inside the frame: it is the whole margin.
+    let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(0);
     let frame = frame
         .fill(rgba(picker.ground))
         .corner_radius(model::RADIUS_PT);

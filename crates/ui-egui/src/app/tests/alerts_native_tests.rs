@@ -543,12 +543,12 @@ fn alerts_manager_owns_delete_keys_in_its_viewport() {
                 app.surfaces.dock.toggle_visible();
             }
             run_frame(&mut app, &ctx);
-            let panel = egui::containers::panel::PanelState::load(
+            let panel = crate::dock::panel_rect(
                 &ctx,
                 egui::Id::unique((egui::ViewportId::ROOT, "alerts_manager_panel")),
             )
             .expect("the manager has a viewport-owned panel");
-            let manager = panel.outer_rect.center();
+            let manager = panel.center();
             run_frame_with_events(
                 &mut app,
                 &ctx,

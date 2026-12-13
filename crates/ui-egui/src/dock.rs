@@ -26,6 +26,17 @@ pub fn holds_pointer(dock: &State, ctx: &egui::Context, alerts_open: bool) -> bo
     ]
     .into_iter()
     .flatten()
-    .filter_map(|id| egui::containers::panel::PanelState::load(ctx, id))
-    .any(|panel| panel.outer_rect.contains(pointer))
+    .filter_map(|id| panel_rect(ctx, id))
+    .any(|rect| rect.contains(pointer))
+}
+
+/// Note where the panel `id` was laid out. egui 0.38 keys a panel's state by
+/// its parent `Ui`, not by its id, so [`holds_pointer`] reads this instead.
+pub(crate) fn note_panel(ctx: &egui::Context, id: egui::Id, rect: egui::Rect) {
+    ctx.data_mut(|data| data.insert_temp(id.with("laid_out"), rect));
+}
+
+/// Where the panel `id` was last laid out, outer edge, if it ever was.
+pub(crate) fn panel_rect(ctx: &egui::Context, id: egui::Id) -> Option<egui::Rect> {
+    ctx.data(|data| data.get_temp(id.with("laid_out")))
 }

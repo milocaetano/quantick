@@ -205,9 +205,8 @@ mod cases {
             "dock_body",
             DockTab::Session.index(),
         ));
-        let rect = egui::containers::panel::PanelState::load(&ctx, id)
-            .unwrap()
-            .outer_rect;
+        let rect = crate::dock::panel_rect(&ctx, id)
+            .unwrap();
         assert_eq!(
             registry.dock.model_state.width(DockTab::Session),
             rect.width()
@@ -261,18 +260,10 @@ mod cases {
                 for _ in 0..2 {
                     panel_frame(&mut registry, &mut paper, &ctx, viewport, vec![]);
                 }
-                let strip = egui::containers::panel::PanelState::load(
-                    &ctx,
-                    egui::Id::unique((viewport, "dock_strip")),
-                )
-                .unwrap()
-                .outer_rect;
-                let body = egui::containers::panel::PanelState::load(
-                    &ctx,
-                    egui::Id::unique((viewport, "dock_body", tab.index())),
-                )
-                .unwrap()
-                .outer_rect;
+                let strip = crate::dock::panel_rect(&ctx, egui::Id::unique((viewport, "dock_strip")))
+                .unwrap();
+                let body = crate::dock::panel_rect(&ctx, egui::Id::unique((viewport, "dock_body", tab.index())))
+                .unwrap();
                 assert_eq!(strip.width(), TAB_STRIP_WIDTH);
                 assert_eq!(body.right(), strip.left());
                 for (position, expected) in [

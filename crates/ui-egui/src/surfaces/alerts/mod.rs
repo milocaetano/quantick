@@ -150,7 +150,8 @@ pub(crate) fn draw_manager_panel(
             let width = 340.0_f32
                 .min(ui.available_rect_before_wrap().width() * 0.55)
                 .max(180.0);
-            egui::Panel::right(egui::Id::unique((ctx.viewport_id(), "alerts_manager_panel")))
+            let id = egui::Id::unique((ctx.viewport_id(), "alerts_manager_panel"));
+            let shown = egui::Panel::right(id)
                 .resizable(true)
                 .default_size(width)
                 .size_range(180.0..=width)
@@ -167,6 +168,7 @@ pub(crate) fn draw_manager_panel(
                         manager::draw_manager(ui, state, book, context, &mut intents);
                     }
                 });
+            crate::dock::note_panel(ctx, id, shown.response.rect);
             for intent in intents {
                 session.update(intent);
             }
