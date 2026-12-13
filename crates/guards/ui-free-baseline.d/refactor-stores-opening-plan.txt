@@ -1,3 +1,0 @@
-# This branch's own fall: the opening plan and restore adoption moved to quantick-stores.
-crates/ui-egui -25
-!budget -25

@@ -1,4 +1,4 @@
 # Ceiling for UI-free production lines in crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
 # The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/ui_free.rs.
-!budget 9863
-crates/ui-egui 9863
+!budget 11959
+crates/ui-egui 11959

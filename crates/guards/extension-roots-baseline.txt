@@ -1,5 +1,5 @@
 # Implementation-line caps for the ChartState and QuantickApp root types.
 # The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/extension_boundary.rs.
-!budget 1472
+!budget 1437
 ChartState 543
-QuantickApp 929
+QuantickApp 894
