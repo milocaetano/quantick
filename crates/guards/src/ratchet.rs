@@ -46,6 +46,27 @@ use crate::error::GuardError;
 /// somebody reflows the file.
 pub const BUDGET_DIRECTIVE: &str = "!budget";
 
+/// Lines another reader of the same baseline owns, which the ratchet parser
+/// leaves to it: [`crate::extension_boundary`]'s `!shape` declarations and
+/// [`crate::ui_free`]'s `!exempt` signatures. Only these two, so a typo still
+/// fails as a malformed entry rather than vanishing.
+pub const SHAPE_DIRECTIVE: &str = "!shape";
+pub const EXEMPT_DIRECTIVE: &str = "!exempt";
+
+/// What follows `name` on a baseline line opening with it and whitespace.
+pub fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+    let rest = line.trim_start().strip_prefix(name)?;
+    rest.starts_with(char::is_whitespace)
+        .then(|| rest.trim_start())
+}
+
+/// Whether a baseline line opens with [`SHAPE_DIRECTIVE`] or [`EXEMPT_DIRECTIVE`].
+pub fn foreign(line: &str) -> bool {
+    [SHAPE_DIRECTIVE, EXEMPT_DIRECTIVE]
+        .iter()
+        .any(|name| directive(line, name).is_some())
+}
+
 /// What a baseline's raises directory is called, in place of the baseline's
 /// `.txt`: `app-lines-baseline.txt` takes its raises from
 /// `app-lines-baseline.d/`.
@@ -226,7 +247,7 @@ impl Policy {
         let mut budget: Option<Budget> = None;
         for (line, raw) in text.lines().enumerate() {
             let content = raw.split('#').next().unwrap_or("").trim();
-            if content.is_empty() {
+            if content.is_empty() || foreign(raw) {
                 continue;
             }
             if let Some(rest) = content.strip_prefix(BUDGET_DIRECTIVE) {
@@ -419,6 +440,13 @@ impl Policy {
         // file's ceiling can go without an edit to the baseline.
         entries.retain(|entry| entry.ceiling > 0);
         Ok(applied)
+    }
+
+    /// Whether a finding is one of this ratchet's cleanups, told apart by the
+    /// remedy it carries so a guard's two ratchets settle each on its own.
+    pub fn cleaned(&self, finding: &Finding) -> bool {
+        finding.cleanup
+            && (finding.remedy == self.remedy || finding.remedy == self.budget_slack_remedy)
     }
 
     /// A baseline that would not parse, worded as the finding an author acts

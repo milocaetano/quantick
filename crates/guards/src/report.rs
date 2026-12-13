@@ -37,7 +37,8 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use crate::{GUARDS, graph, headless, single_consumer, size, struct_width, ui_free};
+use crate::type_size::fields;
+use crate::{GUARDS, graph, headless, size, ui_free};
 
 /// How many of the largest production files the report names.
 ///
@@ -135,7 +136,7 @@ pub fn render(root: &Path) -> Rendered {
     row(&mut out, "graph.edges", graph::edges(root));
     row(&mut out, "graph.max_depth", graph::max_depth(root));
     // The count, then the list: which crates have one consumer, and who.
-    let single = single_consumer::single_consumers(root);
+    let single = graph::single_consumers(root);
     row(&mut out, "graph.single_consumer", single.len());
     for (krate, consumer) in &single {
         row(&mut out, format!("single_consumer.{krate}"), consumer);
@@ -247,11 +248,8 @@ fn wide_structs_section(out: &mut String, scanned: &Scan) {
 /// extension-boundary scan, the one value that looks best (#365).
 fn ratchets_section(out: &mut String, root: &Path) -> Vec<String> {
     let mut failures = Vec::new();
-    for guard in GUARDS {
-        let Some(ratchet) = &guard.ratchet else {
-            continue;
-        };
-        let name = guard.name;
+    for ratchet in GUARDS.iter().flat_map(|guard| guard.ratchets) {
+        let name = ratchet.name;
         match ratchet.policy.baseline(root) {
             Ok(baseline) => {
                 match &baseline.budget {
@@ -329,7 +327,7 @@ impl Scan {
             }
             if let Some(name) = crate_of(path) {
                 scan.wide_structs.extend(
-                    struct_width::wide_structs(&production)
+                    fields::wide_structs(&production)
                         .into_iter()
                         .map(|(struct_name, fields)| (format!("{name}::{struct_name}"), fields)),
                 );

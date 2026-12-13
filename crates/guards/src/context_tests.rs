@@ -3,7 +3,7 @@ use crate::workspace_root;
 
 #[test]
 fn the_repository_is_within_its_context_budget() {
-    let findings = check(&workspace_root());
+    let findings = rations(&workspace_root());
     assert!(
         findings.is_empty(),
         "context ratchet:\n{}",
@@ -47,12 +47,12 @@ fn relocated_contracts_still_spend_budget_but_goal_evidence_does_not() {
     assert!(!tracked("docs/workflow-old/delivery.md"));
     assert!(!tracked("docs/history/campaign/integration.md"));
     assert!(
-        check(&root)
+        rations(&root)
             .iter()
             .any(|f| f.line.contains("the tracked total is 25000"))
     );
     fs::write(root.join("docs/workflow/delivery.md"), "x".repeat(10_001)).unwrap();
-    assert!(!check_file(&root, "docs/workflow/delivery.md").is_empty());
+    assert!(!rations_file(&root, "docs/workflow/delivery.md").is_empty());
 }
 
 #[test]
@@ -104,9 +104,9 @@ fn every_measured_file_has_a_size() {
 #[test]
 fn check_file_agrees_with_the_scan_about_every_tracked_file() {
     let root = workspace_root();
-    let whole = check(&root);
+    let whole = rations(&root);
     for (path, _) in measure(&root).counts {
-        let single = check_file(&root, &path);
+        let single = rations_file(&root, &path);
         // Anchored on the finding's own `"  {path}: "` prefix rather than
         // matched as a substring: one tracked path being a substring of
         // another would otherwise attribute the wrong file's violation,
@@ -145,14 +145,14 @@ fn an_entry_inside_a_directory_the_walk_could_not_list_is_not_stale() {
 
 #[test]
 fn an_untracked_path_is_silent_rather_than_clean() {
-    assert!(check_file(&workspace_root(), "crates/ui-egui/src/app.rs").is_empty());
+    assert!(rations_file(&workspace_root(), "crates/ui-egui/src/app.rs").is_empty());
 }
 
 #[test]
 fn the_baseline_is_checked_by_the_hook_that_sees_it_edited() {
     // The budget verdict is the whole reason the baseline is answerable
     // at all: it is the file a raise is written into.
-    let findings = check_file(&workspace_root(), BASELINE_FILE);
+    let findings = rations_file(&workspace_root(), BASELINE_FILE);
     assert!(findings.is_empty(), "{findings:?}");
 }
 
@@ -164,7 +164,7 @@ fn splitting_a_tracked_file_into_sub_threshold_pieces_buys_nothing() {
     // and the recorded total falls by 10,000. Nothing a session loads
     // moved, and the guard must say so.
     let root = scratch("split-bypass", 12_000, 10_000, 22_000);
-    assert!(check(&root).is_empty(), "the scratch tree starts clean");
+    assert!(rations(&root).is_empty(), "the scratch tree starts clean");
 
     let one = root.join("docs/workflow/one.md");
     fs::write(&one, "x".repeat(2_000)).expect("scratch contract is writable");
@@ -183,7 +183,7 @@ fn splitting_a_tracked_file_into_sub_threshold_pieces_buys_nothing() {
     )
     .expect("scratch baseline is writable");
 
-    let findings = check(&root);
+    let findings = rations(&root);
     assert!(
         findings
             .iter()
@@ -248,7 +248,7 @@ fn a_sentence_added_to_a_context_file_is_absorbed_rather_than_a_finding() {
     // headroom, a one-word addition fails the suite and forces a baseline
     // commit — which is how a guard gets switched off.
     let root = scratch("headroom", 12_000, 10_000, 22_000);
-    assert!(check(&root).is_empty(), "the scratch tree starts clean");
+    assert!(rations(&root).is_empty(), "the scratch tree starts clean");
 
     // Grown in a file with no ceiling, so only the budget can answer —
     // a file over its own entry is the per-file ratchet's business, and
@@ -256,13 +256,13 @@ fn a_sentence_added_to_a_context_file_is_absorbed_rather_than_a_finding() {
     let note = root.join("docs/workflow/note.md");
     fs::write(&note, "x".repeat(300)).expect("scratch contract is writable");
     assert!(
-        check(&root).is_empty(),
+        rations(&root).is_empty(),
         "300 bytes must be absorbed, not filed"
     );
 
     // And the budget still bites on real growth.
     fs::write(&note, "x".repeat(3_000)).expect("scratch contract is writable");
-    assert!(!check(&root).is_empty(), "3,000 bytes is not churn");
+    assert!(!rations(&root).is_empty(), "3,000 bytes is not churn");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -299,19 +299,19 @@ fn a_new_skill_is_charged_to_its_own_ceiling_and_not_to_the_budget() {
     fs::write(skill.join("SKILL.md"), "x".repeat(2_000)).expect("scratch skill is writable");
     fs::write(skill.join("references/detail.md"), "x".repeat(7_000))
         .expect("scratch reference is writable");
-    let findings = check(&root);
+    let findings = rations(&root);
     assert!(findings.is_empty(), "{findings:?}");
 
     fs::write(skill.join("references/detail.md"), "x".repeat(9_000))
         .expect("scratch reference is writable");
-    let findings = check(&root);
+    let findings = rations(&root);
     assert_eq!(findings.len(), 1, "{findings:?}");
     assert!(
         findings[0].line.starts_with("  .claude/skills/three/: "),
         "the skill's own unit answers, not the budget: {findings:?}"
     );
     assert_eq!(
-        check_file(&root, ".claude/skills/three/references/detail.md"),
+        rations_file(&root, ".claude/skills/three/references/detail.md"),
         findings,
         "the hook judges a skill file as its whole skill"
     );
@@ -332,12 +332,12 @@ fn splitting_a_skill_into_references_buys_nothing() {
         format!("{baseline}.claude/skills/big/ 12000\n"),
     )
     .expect("scratch baseline is writable");
-    assert!(check(&root).is_empty(), "the scratch tree starts clean");
+    assert!(rations(&root).is_empty(), "the scratch tree starts clean");
 
     fs::write(skill.join("SKILL.md"), "x".repeat(2_000)).expect("scratch skill is writable");
     fs::write(skill.join("references/detail.md"), "x".repeat(10_500))
         .expect("scratch reference is writable");
-    let findings = check(&root);
+    let findings = rations(&root);
     assert!(
         findings
             .iter()
@@ -402,14 +402,14 @@ fn scratch(
 fn check_file_agrees_with_the_scan_about_the_baseline() {
     let root = scratch("budget-agree", 12_000, 11_000, 20_000);
     let prefix = format!("  {BASELINE_FILE}:");
-    let from_scan: Vec<Finding> = check(&root)
+    let from_scan: Vec<Finding> = rations(&root)
         .into_iter()
         .filter(|f| f.line.starts_with(&prefix))
         .collect();
 
     assert_eq!(from_scan.len(), 1, "the scratch tree is over budget");
     assert_eq!(
-        check_file(&root, BASELINE_FILE),
+        rations_file(&root, BASELINE_FILE),
         from_scan,
         "the hook and the suite disagree about the baseline"
     );
@@ -421,7 +421,7 @@ fn check_file_agrees_with_the_scan_about_the_baseline() {
 #[test]
 fn a_raise_paid_for_by_a_cut_elsewhere_is_allowed() {
     let root = scratch("budget-paid", 12_000, 10_000, 22_000);
-    let findings = check(&root);
+    let findings = rations(&root);
     assert!(findings.is_empty(), "{findings:?}");
     let _ = fs::remove_dir_all(&root);
 }

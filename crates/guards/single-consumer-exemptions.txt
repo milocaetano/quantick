@@ -1,5 +1,5 @@
 # Crates with exactly one consumer, signed for: `<crate> <reason>`, no count.
-# The rule is in crates/guards/src/single_consumer.rs.
+# The rule is in crates/guards/src/graph.rs.
 
 feed consumed by `ui-egui` only; it is the one crate below `ui-egui` allowed runtimes, threads and the wall clock, and isolating that exception is its reason to exist. Open: `backtest` reads recorded sessions through `replay`, not through the feed host.
 gateway consumed by `ui-egui` only; the loopback control listener, its connection threads and its clock, kept out of the window crate the way `feed` keeps the venues' runtimes out of it. One consumer is the design: only the window opens the door an agent connects through, and `mcp` dials it through `control-local`, never links it.
