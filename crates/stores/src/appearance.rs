@@ -13,22 +13,13 @@ pub const DEFAULT_SOURCE: &str = quantick_appearance::DARK;
 
 pub const THEME_FILE: &str = "appearance.toml";
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum AppearanceError {
+    #[error("{0}")]
     Invalid(ThemeError),
+    #[error("theme file: {0}")]
     Io(std::io::Error),
 }
-
-impl std::fmt::Display for AppearanceError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Invalid(error) => write!(formatter, "{error}"),
-            Self::Io(error) => write!(formatter, "theme file: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for AppearanceError {}
 
 fn read_source(path: &Path) -> std::io::Result<String> {
     let mut source = String::new();

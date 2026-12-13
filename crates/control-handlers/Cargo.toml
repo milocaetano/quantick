@@ -51,6 +51,7 @@ rust_decimal = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 # The simulated venue's trade history the session-report tests read.

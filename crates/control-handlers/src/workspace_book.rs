@@ -32,7 +32,6 @@ use crate::JournalAccess;
 use crate::lend::lent_host;
 use crate::owner_fault::OwnerFault;
 use crate::tabs::TabDirectory;
-use std::fmt;
 
 mod calls;
 pub mod cell_menu;
@@ -50,13 +49,16 @@ pub(crate) fn unavailable() -> ControlError {
 }
 
 /// Why a write of the workspaces or the desk did not reach the disk.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PersistError {
     /// The window lends no workspace book to write.
+    #[error("the workspaces are unavailable")]
     WorkspacesUnavailable,
     /// The window lends no desk to write.
+    #[error("the desk is unavailable")]
     DeskUnavailable,
     /// The write was attempted and failed, in the writer's words.
+    #[error("{0}")]
     Failed(OwnerFault),
 }
 
@@ -67,18 +69,6 @@ impl PersistError {
         Self::Failed(OwnerFault::new(sentence))
     }
 }
-
-impl fmt::Display for PersistError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::WorkspacesUnavailable => f.write_str("the workspaces are unavailable"),
-            Self::DeskUnavailable => f.write_str("the desk is unavailable"),
-            Self::Failed(fault) => fault.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for PersistError {}
 
 /// The workspace book and the tabs its calls address: what the window lends
 /// these calls. The defaults answer for a host without a book.
