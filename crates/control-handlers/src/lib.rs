@@ -45,6 +45,8 @@ pub mod local_invoke;
 pub mod owner_fault;
 mod spec_text;
 pub mod ui_behaviour_matrix;
+#[cfg(test)]
+mod behaviour_names_tests;
 pub mod window_act;
 pub use quantick_control_wire as wire;
 

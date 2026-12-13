@@ -270,19 +270,3 @@ fn a_panel_row_reads_selected_while_the_open_panel_shows_its_section() {
 fn exit_is_not_a_row() {
     assert!(ROWS.iter().all(|row| !row.label.contains("Exit")));
 }
-
-#[test]
-fn every_row_names_a_behaviour_of_the_table() {
-    use crate::ui_behaviours::FAMILIES;
-    for row in ROWS {
-        assert!(
-            FAMILIES
-                .iter()
-                .flat_map(|rows| rows.iter())
-                .any(|known| known.id == row.behaviour),
-            "{} names {}",
-            row.label,
-            row.behaviour
-        );
-    }
-}
