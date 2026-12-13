@@ -1,0 +1,84 @@
+## open long 2
+event Placed(Order { id: OrderId(1), side: Buy, kind: Market, price: None, quantity: 2, bracket: Bracket { parts: [Some(ExitPart { quantity: None, stop_loss: Some(90), take_profit: Some(130) }), None, None, None] }, cancel_at: None, flat_only: false, placed_ms: 1000, role: Entry, oco: None, reduce_only: false, origin: Some(Agent("parity")) })
+event Filled(Fill { timestamp_ms: 2000, agg_id: 2, side: Buy, price: 102, quantity: 2, role: Entry(OrderId(1)) })
+position Some(Position { side: Buy, quantity: 2, avg_price: 102, opened_ms: 2000, opened_agg_id: 2, low_price: 101, high_price: 102, stop_loss: Some(90), take_profit: Some(130), origin: Some(Agent("parity")) })
+realized 0
+## long exposed to 95
+position Some(Position { side: Buy, quantity: 2, avg_price: 102, opened_ms: 2000, opened_agg_id: 2, low_price: 95, high_price: 102, stop_loss: Some(90), take_profit: Some(130), origin: Some(Agent("parity")) })
+realized 0
+## add long 1
+event Placed(Order { id: OrderId(2), side: Buy, kind: Market, price: None, quantity: 1, bracket: Bracket { parts: [Some(ExitPart { quantity: None, stop_loss: None, take_profit: Some(140) }), None, None, None] }, cancel_at: None, flat_only: false, placed_ms: 3000, role: Entry, oco: None, reduce_only: false, origin: Some(Agent("parity")) })
+event Filled(Fill { timestamp_ms: 4000, agg_id: 4, side: Buy, price: 105, quantity: 1, role: Entry(OrderId(2)) })
+position Some(Position { side: Buy, quantity: 3, avg_price: 103, opened_ms: 2000, opened_agg_id: 2, low_price: 95, high_price: 105, stop_loss: Some(90), take_profit: Some(140), origin: Some(Agent("parity")) })
+realized 0
+## close part 1
+event Filled(Fill { timestamp_ms: 5000, agg_id: 5, side: Sell, price: 109, quantity: 1, role: Close })
+event Closed { trade: ClosedTrade { side: Buy, quantity: 1, entry_price: 103, exit_price: 109, opened_ms: 2000, closed_ms: 5000, pnl_points: 6, exit_reason: Manual, entry_agg_id: Some(2), exit_agg_id: Some(5), mae_points: Some(8), mfe_points: Some(6), fees_points: 2, origin: Some(Agent("parity")) }, broker_account: None }
+position Some(Position { side: Buy, quantity: 2, avg_price: 103, opened_ms: 2000, opened_agg_id: 2, low_price: 95, high_price: 110, stop_loss: Some(90), take_profit: Some(140), origin: Some(Agent("parity")) })
+closed ClosedTrade { side: Buy, quantity: 1, entry_price: 103, exit_price: 109, opened_ms: 2000, closed_ms: 5000, pnl_points: 6, exit_reason: Manual, entry_agg_id: Some(2), exit_agg_id: Some(5), mae_points: Some(8), mfe_points: Some(6), fees_points: 2, origin: Some(Agent("parity")) }
+realized 4
+## sell 1 keeps part
+event Placed(Order { id: OrderId(3), side: Sell, kind: Market, price: None, quantity: 1, bracket: Bracket { parts: [None, None, None, None] }, cancel_at: None, flat_only: false, placed_ms: 5000, role: Entry, oco: None, reduce_only: false, origin: Some(Agent("parity")) })
+event Filled(Fill { timestamp_ms: 6000, agg_id: 6, side: Sell, price: 112, quantity: 1, role: Entry(OrderId(3)) })
+event Closed { trade: ClosedTrade { side: Buy, quantity: 1, entry_price: 103, exit_price: 112, opened_ms: 2000, closed_ms: 6000, pnl_points: 9, exit_reason: Reversal, entry_agg_id: Some(2), exit_agg_id: Some(6), mae_points: Some(8), mfe_points: Some(9), fees_points: 2, origin: Some(Agent("parity")) }, broker_account: None }
+position Some(Position { side: Buy, quantity: 1, avg_price: 103, opened_ms: 2000, opened_agg_id: 2, low_price: 95, high_price: 113, stop_loss: Some(90), take_profit: Some(140), origin: Some(Agent("parity")) })
+closed ClosedTrade { side: Buy, quantity: 1, entry_price: 103, exit_price: 112, opened_ms: 2000, closed_ms: 6000, pnl_points: 9, exit_reason: Reversal, entry_agg_id: Some(2), exit_agg_id: Some(6), mae_points: Some(8), mfe_points: Some(9), fees_points: 2, origin: Some(Agent("parity")) }
+realized 11
+## reverse to short 2
+event Placed(Order { id: OrderId(4), side: Sell, kind: Market, price: None, quantity: 3, bracket: Bracket { parts: [Some(ExitPart { quantity: None, stop_loss: Some(125), take_profit: Some(90) }), None, None, None] }, cancel_at: None, flat_only: false, placed_ms: 6000, role: Entry, oco: None, reduce_only: false, origin: Some(Agent("parity")) })
+event Filled(Fill { timestamp_ms: 7000, agg_id: 7, side: Sell, price: 106, quantity: 3, role: Entry(OrderId(4)) })
+event Closed { trade: ClosedTrade { side: Buy, quantity: 1, entry_price: 103, exit_price: 106, opened_ms: 2000, closed_ms: 7000, pnl_points: 3, exit_reason: Reversal, entry_agg_id: Some(2), exit_agg_id: Some(7), mae_points: Some(8), mfe_points: Some(10), fees_points: 2, origin: Some(Agent("parity")) }, broker_account: None }
+position Some(Position { side: Sell, quantity: 2, avg_price: 106, opened_ms: 7000, opened_agg_id: 7, low_price: 106, high_price: 107, stop_loss: Some(125), take_profit: Some(90), origin: Some(Agent("parity")) })
+closed ClosedTrade { side: Buy, quantity: 1, entry_price: 103, exit_price: 106, opened_ms: 2000, closed_ms: 7000, pnl_points: 3, exit_reason: Reversal, entry_agg_id: Some(2), exit_agg_id: Some(7), mae_points: Some(8), mfe_points: Some(10), fees_points: 2, origin: Some(Agent("parity")) }
+realized 12
+## short exposed to 112
+position Some(Position { side: Sell, quantity: 2, avg_price: 106, opened_ms: 7000, opened_agg_id: 7, low_price: 106, high_price: 112, stop_loss: Some(125), take_profit: Some(90), origin: Some(Agent("parity")) })
+realized 12
+## add short 1
+event Placed(Order { id: OrderId(5), side: Sell, kind: Market, price: None, quantity: 1, bracket: Bracket { parts: [None, None, None, None] }, cancel_at: None, flat_only: false, placed_ms: 8000, role: Entry, oco: None, reduce_only: false, origin: Some(Agent("parity")) })
+event Filled(Fill { timestamp_ms: 9000, agg_id: 9, side: Sell, price: 108, quantity: 1, role: Entry(OrderId(5)) })
+position Some(Position { side: Sell, quantity: 3, avg_price: 106.66666666666666666666666667, opened_ms: 7000, opened_agg_id: 7, low_price: 106, high_price: 112, stop_loss: Some(125), take_profit: Some(90), origin: Some(Agent("parity")) })
+realized 12
+## close all
+event Filled(Fill { timestamp_ms: 10000, agg_id: 10, side: Buy, price: 101, quantity: 3, role: Close })
+event Closed { trade: ClosedTrade { side: Sell, quantity: 3, entry_price: 106.66666666666666666666666667, exit_price: 101, opened_ms: 7000, closed_ms: 10000, pnl_points: 17.00000000000000000000000001, exit_reason: Manual, entry_agg_id: Some(7), exit_agg_id: Some(10), mae_points: Some(15.99999999999999999999999999), mfe_points: Some(17.00000000000000000000000001), fees_points: 6, origin: Some(Agent("parity")) }, broker_account: None }
+position None
+closed ClosedTrade { side: Sell, quantity: 3, entry_price: 106.66666666666666666666666667, exit_price: 101, opened_ms: 7000, closed_ms: 10000, pnl_points: 17.00000000000000000000000001, exit_reason: Manual, entry_agg_id: Some(7), exit_agg_id: Some(10), mae_points: Some(15.99999999999999999999999999), mfe_points: Some(17.00000000000000000000000001), fees_points: 6, origin: Some(Agent("parity")) }
+realized 23.00000000000000000000000001
+## open long 2 again
+event Placed(Order { id: OrderId(6), side: Buy, kind: Market, price: None, quantity: 2, bracket: Bracket { parts: [None, None, None, None] }, cancel_at: None, flat_only: false, placed_ms: 10000, role: Entry, oco: None, reduce_only: false, origin: Some(Agent("parity")) })
+event Filled(Fill { timestamp_ms: 11000, agg_id: 11, side: Buy, price: 101, quantity: 2, role: Entry(OrderId(6)) })
+position Some(Position { side: Buy, quantity: 2, avg_price: 101, opened_ms: 11000, opened_agg_id: 11, low_price: 100, high_price: 101, stop_loss: None, take_profit: None, origin: Some(Agent("parity")) })
+realized 23.00000000000000000000000001
+## reverse to flat
+event Placed(Order { id: OrderId(7), side: Sell, kind: Market, price: None, quantity: 2, bracket: Bracket { parts: [None, None, None, None] }, cancel_at: None, flat_only: false, placed_ms: 11000, role: Entry, oco: None, reduce_only: false, origin: Some(Agent("parity")) })
+event Filled(Fill { timestamp_ms: 12000, agg_id: 12, side: Sell, price: 102, quantity: 2, role: Entry(OrderId(7)) })
+event Closed { trade: ClosedTrade { side: Buy, quantity: 2, entry_price: 101, exit_price: 102, opened_ms: 11000, closed_ms: 12000, pnl_points: 2, exit_reason: Reversal, entry_agg_id: Some(11), exit_agg_id: Some(12), mae_points: Some(2), mfe_points: Some(2), fees_points: 4, origin: Some(Agent("parity")) }, broker_account: None }
+position None
+closed ClosedTrade { side: Buy, quantity: 2, entry_price: 101, exit_price: 102, opened_ms: 11000, closed_ms: 12000, pnl_points: 2, exit_reason: Reversal, entry_agg_id: Some(11), exit_agg_id: Some(12), mae_points: Some(2), mfe_points: Some(2), fees_points: 4, origin: Some(Agent("parity")) }
+realized 21.00000000000000000000000001
+## open short 1 stopped
+event Placed(Order { id: OrderId(8), side: Sell, kind: Market, price: None, quantity: 1, bracket: Bracket { parts: [Some(ExitPart { quantity: None, stop_loss: Some(110), take_profit: None }), None, None, None] }, cancel_at: None, flat_only: false, placed_ms: 12000, role: Entry, oco: None, reduce_only: false, origin: Some(Agent("parity")) })
+event Filled(Fill { timestamp_ms: 13000, agg_id: 13, side: Sell, price: 99, quantity: 1, role: Entry(OrderId(8)) })
+position Some(Position { side: Sell, quantity: 1, avg_price: 99, opened_ms: 13000, opened_agg_id: 13, low_price: 99, high_price: 100, stop_loss: Some(110), take_profit: None, origin: Some(Agent("parity")) })
+realized 21.00000000000000000000000001
+## stop print
+event Filled(Fill { timestamp_ms: 14000, agg_id: 14, side: Buy, price: 112, quantity: 1, role: StopLoss })
+event Closed { trade: ClosedTrade { side: Sell, quantity: 1, entry_price: 99, exit_price: 112, opened_ms: 13000, closed_ms: 14000, pnl_points: -13, exit_reason: StopLoss, entry_agg_id: Some(13), exit_agg_id: Some(14), mae_points: Some(13), mfe_points: Some(0), fees_points: 2, origin: Some(Agent("parity")) }, broker_account: None }
+position None
+closed ClosedTrade { side: Sell, quantity: 1, entry_price: 99, exit_price: 112, opened_ms: 13000, closed_ms: 14000, pnl_points: -13, exit_reason: StopLoss, entry_agg_id: Some(13), exit_agg_id: Some(14), mae_points: Some(13), mfe_points: Some(0), fees_points: 2, origin: Some(Agent("parity")) }
+realized 6.00000000000000000000000001
+## reset
+position None
+realized 6.00000000000000000000000001
+## open long 1 after reset
+event Placed(Order { id: OrderId(9), side: Buy, kind: Market, price: None, quantity: 1, bracket: Bracket { parts: [None, None, None, None] }, cancel_at: None, flat_only: false, placed_ms: 15000, role: Entry, oco: None, reduce_only: false, origin: Some(Agent("parity")) })
+event Filled(Fill { timestamp_ms: 16000, agg_id: 16, side: Buy, price: 103, quantity: 1, role: Entry(OrderId(9)) })
+position Some(Position { side: Buy, quantity: 1, avg_price: 103, opened_ms: 16000, opened_agg_id: 16, low_price: 102, high_price: 103, stop_loss: None, take_profit: None, origin: Some(Agent("parity")) })
+realized 6.00000000000000000000000001
+## reset open long
+event Filled(Fill { timestamp_ms: 16000, agg_id: 16, side: Sell, price: 101, quantity: 1, role: Reset })
+event Closed { trade: ClosedTrade { side: Buy, quantity: 1, entry_price: 103, exit_price: 101, opened_ms: 16000, closed_ms: 16000, pnl_points: -2, exit_reason: Reset, entry_agg_id: Some(16), exit_agg_id: Some(16), mae_points: Some(2), mfe_points: Some(0), fees_points: 2, origin: Some(Agent("parity")) }, broker_account: None }
+position None
+closed ClosedTrade { side: Buy, quantity: 1, entry_price: 103, exit_price: 101, opened_ms: 16000, closed_ms: 16000, pnl_points: -2, exit_reason: Reset, entry_agg_id: Some(16), exit_agg_id: Some(16), mae_points: Some(2), mfe_points: Some(0), fees_points: 2, origin: Some(Agent("parity")) }
+realized 2.00000000000000000000000001
