@@ -450,6 +450,38 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["indicator.settings.open"]),
     },
     UiBehaviour {
+        id: "window.menu.open",
+        title: "Open the window menu",
+        reach: "the kebab button on the title strip, F10",
+        keys: &[(Source::Hotkey, "WINDOW_MENU_SHORTCUT")],
+        mapping: Mapping::Excluded {
+            class: quantick_operability::ExclusionClass::UiOnlyByDecision,
+            reason: "the menu holds rows, and every row names its own behaviour; an operator calls \
+             those directly, and a transient popup is not state worth driving",
+        },
+    },
+    UiBehaviour {
+        id: "window.help.open",
+        title: "Read a help page: keyboard shortcuts, workspaces, the version",
+        reach: "window menu, Help",
+        keys: &[
+            (Source::MenuEntry, "Keyboard shortcuts…"),
+            (Source::MenuEntry, "About workspaces…"),
+            (Source::MenuEntry, "About quantick"),
+        ],
+        mapping: Mapping::Capabilities(&["window.open"]),
+    },
+    UiBehaviour {
+        id: "window.command_palette.open",
+        title: "Open the command palette",
+        reach: "window menu, disabled until the market palette ships",
+        keys: &[(Source::MenuEntry, "Command palette…")],
+        mapping: Mapping::Excluded {
+            class: quantick_operability::ExclusionClass::UiOnlyByDecision,
+            reason: "not built: the row is greyed out and says so, and nothing runs behind it",
+        },
+    },
+    UiBehaviour {
         id: "toolrail.dock.set",
         title: "Park the drawing rail on the left, top or bottom edge",
         reach: "window menu, Panels, and dragging the rail grip",

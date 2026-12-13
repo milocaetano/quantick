@@ -8,6 +8,7 @@
 use crate::wire::settings_sections::SettingsSection;
 use quantick_control::error::ControlError;
 use quantick_engine::civil::TzOffset;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_stores::appearance::Builtin;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -137,3 +138,61 @@ pub fn offered_zone(minutes: i32) -> Result<TzOffset, ControlError> {
          from -720 to 840 minutes east of UTC"
     )))
 }
+
+/// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "history.progressive.toggle",
+        title: "Build venue history backwards a week at a time, or in one request",
+        reach: "window menu",
+        keys: &[(Source::MenuEntry, "Progressive venue history")],
+        mapping: Mapping::Capabilities(&["settings.set"]),
+    },
+    UiBehaviour {
+        id: "history.venue_lead_in.toggle",
+        title: "Put venue minute candles in front of bars cut by trades",
+        reach: "window menu",
+        keys: &[(Source::MenuEntry, "Venue candles on charts cut by trades")],
+        mapping: Mapping::Capabilities(&["settings.set"]),
+    },
+    UiBehaviour {
+        id: "settings.open",
+        title: "Open the Settings window on a section",
+        reach: "window menu, Ctrl+Comma, the status-bar clock; the Agent on pill opens the \
+                section a call is refused",
+        keys: &[
+            (Source::Hotkey, "SETTINGS_SHORTCUT"),
+            (Source::MenuEntry, "Settings…"),
+        ],
+        mapping: Mapping::Capabilities(&["settings.open"]),
+    },
+    UiBehaviour {
+        id: "control.access.open",
+        title: "Open the local agent access panel",
+        reach: "Settings, Agent access, Manage clients…",
+        keys: &[
+            (Source::MenuEntry, "Manage clients…"),
+            (Source::MenuEntry, "Local agent access"),
+        ],
+        mapping: Mapping::Excluded {
+            class: quantick_operability::ExclusionClass::Authority,
+            reason: "the panel is where the trader grants and revokes an operator's access. A \
+             capability that opened it would let a connection widen its own authority, which \
+             `docs/control-plane/observer-threat-model.md` exists to prevent",
+        },
+    },
+    UiBehaviour {
+        id: "view.perf_readings.toggle",
+        title: "Show fps, frame time and trade count on the status bar",
+        reach: "Settings window",
+        keys: &[(Source::MenuEntry, "Perf readings")],
+        mapping: Mapping::Capabilities(&["settings.set"]),
+    },
+    UiBehaviour {
+        id: "view.timezone.set",
+        title: "Change the timezone the time axis is labelled in",
+        reach: "Settings window, Timezone",
+        keys: &[(Source::MenuEntry, "Timezone")],
+        mapping: Mapping::Capabilities(&["settings.set"]),
+    },
+];

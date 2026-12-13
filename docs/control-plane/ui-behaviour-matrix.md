@@ -43,75 +43,6 @@ The three exclusion classes are closed:
 
 | Behaviour | What it does | Reach | Capability | Exclusion |
 | --- | --- | --- | --- | --- |
-| `layout.window.state.set` | Set native window presentation | title-strip minimize and maximize controls; double-click free title-strip space | `layout.window.state.set` | — |
-| `home.show` | Show the Home tab | first tab of the market title strip, Ctrl+1, Ctrl+Shift+H | `home.show` | — |
-| `home.leave` | Leave the Home tab | the active market's chip, Ctrl+Tab and Ctrl+Shift+Tab while Home shows | `home.leave` | — |
-| `window.move` | Move or resize the native window | free title-strip drag space and native window edges; scene tab_strip.drag names the drag surface | `layout.window.placement.set` | — |
-| `window.snap` | Snap the native window | Windows+Left/Right and the operating system's native window snapping | — | `ui_only_by_decision` — Windows snapping remains an OS gesture; layout.window.placement.set requests an explicit bounded rectangle and does not invoke shell snapping |
-| `app.exit` | Close the application | the window's own close button | — | `authority` — `docs/control-plane/observer-threat-model.md` section 6 refuses starting or stopping Quantick, a terminal, a broker or any other process. A capability that closes the final window would end every other capability's session; layout.window.close instead preserves tabs in a sibling and refuses final-window exit |
-| `tab.market.activate` | Switch to another market tab | market title strip and its overflow menu; Ctrl+Tab and Ctrl+Shift+Tab | `layout.market_tab.select` | — |
-| `tab.market.transfer` | Reorder, detach or attach a market tab | drag a market chip within its strip, outside it, or onto another exposed window strip | `layout.market_tab.reorder`, `layout.market_tab.detach`, `layout.market_tab.attach` | — |
-| `tab.market.drag.cancel` | Cancel a staged market-tab drag | Escape while dragging a market chip | `layout.market_tab.drag.begin`, `layout.market_tab.drag.cancel` | — |
-| `window.close_preserving_tabs` | Close one native window and retain every market in a sibling | native window close while sibling windows exist | `layout.window.close` | — |
-| `tab.market.close` | Close the active market tab | tab strip chip, Ctrl+W | `tab.close` | — |
-| `tab.market.open` | Open the Open a market palette | tab strip +, Ctrl+T, Home's Open a market | `market.palette.open` | — |
-| `market.palette.choose` | Open or focus the market chosen in the palette | Enter or Ctrl+Enter on a palette row, with its Bars and Workspace selectors | `market.open` | — |
-| `market.palette.add` | Add a symbol to a venue and open it | Enter on a palette no-match row | `catalog.add`, `market.open` | — |
-| `market.palette.remove` | Remove a market the trader added | Delete on a palette row the trader added | `catalog.remove` | — |
-| `tab.market.source.set` | Switch the active tab to another configured feed and symbol | the toolbar's market button, then Enter on a row of the palette in switch mode | `tab.market.set`, `feed.source.set` | — |
-| `tab.market.roll` | Roll the active tab to its next configured contract | the toolbar's market button, then the roll row of the palette in switch mode; the feed notice popup's Roll button on a contract the venue no longer lists, and the same Roll beside the status word and on the empty chart | `feed.contract.roll` | — |
-| `layout.tab.create` | Add a layout tab | layout strip +, window menu, Workspace, Layouts | `layout.tab.create` | — |
-| `layout.tab.delete` | Delete a layout tab | layout strip context menu, window menu, Workspace, Layouts | — | `ui_only_by_decision` — `crates/control-handlers/src/layout.rs` states it: `layout.tab.delete` is deliberately not registered, because deleting a layout destroys its indicator set and every drawing under it and no effect policy in the control contract allows a destructive capability yet. The trader deletes from the strip or the window menu |
-| `layout.tab.rename` | Rename a layout tab | layout strip double-click, window menu, Workspace, Layouts | `layout.tab.rename` | — |
-| `layout.tab.rename.cancel` | Abandon a rename in progress | Escape, or clicking away from the strip's rename box | — | `ui_only_by_decision` — `layout.tab.rename` is atomic: a caller sends the new name or sends nothing, so there is no half-finished rename for it to abandon. The begin/cancel pair is the in-place editor's own state and has no remote counterpart by construction |
-| `layout.tab.switch` | Show another layout on the focused chart | layout strip, window menu, Workspace, Layouts, Alt+1 … Alt+9 | `layout.tab.switch` | — |
-| `chart.drawings.autosave.set` | Save drawing changes independently of workspace configuration | Save drawing checkbox in the chart context menu | `chart.drawings.autosave.set` | — |
-| `chart.bars.set_spec` | Change what one bar is — kind and size | each pane header's bars control, typing a number over the chart | `layout.pane.set_bar_spec`, `layout.pane.set_interval` | — |
-| `chart.pan` | Drag the chart horizontally through history | horizontal primary drag on the canvas | — | `pending_capability` — `chart.window.read` reports the visible time window; no capability pans that window. Price framing has its own capability below. Tracked in issue 401 |
-| `chart.price_axis.set` | Set a pane's price range or resume automatic fitting | drag or wheel on the price axis; double-click it to reset | `chart.price_axis.set` | — |
-| `chart.price_tag.progress.set` | Show or hide the forming bar's progress on the last-price tag | the price axis menu's first row, per market | `chart.price_tag.progress.set` | — |
-| `chart.price_axis.flip_on_drag.set` | Let a pane's price-axis drag flip the chart, or only zoom | the price axis menu's Flip on drag row, per pane | `chart.price_axis.flip_on_drag.set` | — |
-| `chart.lock_mark.set` | Draw the trading lock's price-axis marks as ticks or dashed lines, with or without break-even | the price axis menu's day-lock section, while a mark stands | `session.lock_mark.set` | — |
-| `chart.time_axis.reset` | Reset a time axis to where it opened, or the candles to live with the last price centred | double-click the candles' time strip, or the tape's; double-click open canvas to centre the live price, triple-click it to zoom in too | `chart.time_axis.reset` | — |
-| `chart.tape.pan` | Drag the tape beside the candles through time and price | primary or middle drag over the native tape; double-click it to return to live | `chart.tape_view.set`, `chart.price_axis.set` | — |
-| `chart.tape.zoom` | Zoom the tape's time window in or out | wheel over the native tape; drag or wheel on its time strip; its window menu | `chart.tape_view.set` | — |
-| `chart.tape.window` | Choose how much market time the tape shows | the window selector in the tape's header and its window menu, both the call with `file` set | `chart.tape_view.set` | — |
-| `chart.zoom` | Zoom the chart's time window in or out | wheel on the canvas; drag on the time axis | — | `pending_capability` — `chart.window.read` reports the time window; no capability changes its zoom. Price-axis zoom has its own capability above. Tracked in issue 401 |
-| `layout.context.collapse` | Put the context charts away, or bring them back | window menu, Ctrl+0 | `layout.pane.collapse`, `layout.pane.expand` | — |
-| `layout.flow.collapse` | Put the flow chart away, or bring it back | drag the vertical canvas divider toward the right edge or drag its rail left | `layout.flow.collapse`, `layout.flow.expand` | — |
-| `layout.pane.focus` | Make another chart the focused one | click anywhere on a chart | `layout.focus.set` | — |
-| `layout.pane.move` | Move a context chart up or down the column | window menu, Workspace, Move chart, and the drag the menu entry exists to replace | `layout.pane.move` | — |
-| `layout.pane.resize` | Resize columns or adjacent context charts | drag the horizontal or vertical divider between two charts | `layout.pane.resize`, `layout.pane.resize_pair` | — |
-| `layout.preset.apply` | Switch the canvas to another arrangement | the capsule's layout popover (arrows, Enter, Ctrl+Z back), window menu, Workspace, Layout, Ctrl+Shift+1 … Ctrl+Shift+9 | `layout.preset.apply`, `canvas.layout.pick`, `canvas.layout.picker` | — |
-| `canvas.window_menu.open` | Open the window menu from the toolbar's list door | the toolbar's list door at its left end | `canvas.window_menu.open` | — |
-| `canvas.pane.minimize` | Fold a chart to a strip at its edge | a chart header's ⋯ menu, Minimize; the remove dialog's Minimize instead | `canvas.pane.minimize` | — |
-| `canvas.pane.maximize` | Fill the canvas with one chart | a chart header's ⋯ menu, Maximize | `canvas.pane.maximize` | — |
-| `canvas.pane.restore` | Bring a folded or maximized chart back to its place | a folded chart's » restore, the ⋯ menu's Restore size, Esc while a chart fills the canvas | `canvas.pane.restore` | — |
-| `canvas.pane.remove` | Remove a chart from the canvas, asking first when the save holds it | a chart header's ⋯ menu, Remove chart, then the dialog's Remove | `canvas.pane.remove` | — |
-| `canvas.widget.add` | Add a chart or a widget to the canvas | the toolbar's + left of the capsule, then a row of ADD TO CANVAS | `canvas.widget.add` | — |
-| `canvas.pane.float` | Float a docked chart, or move or resize a floating one over the canvas | a chart's non-control title bar or ⋯ dragged; its ⋯ → Float; a floating chart's edge dragged to resize | `canvas.pane.float` | — |
-| `canvas.pane.dock` | Dock a floating chart into the layout at a canvas edge, beside a docked chart, or in a docked chart's place | drag a chart's title bar onto a canvas edge or a hovered pane's directional guide; Swap exchanges positions; the highlighted preview shows the result; also ⋯ → Dock left/right/top/bottom | `canvas.pane.dock` | — |
-| `canvas.pane.park` | Park a floating chart in a canvas corner | a chart's title bar dragged onto a canvas corner marked Park | `canvas.pane.park` | — |
-| `canvas.pane.pop_out` | Open a chart in its own OS window | a chart's ⋯ → Open in new window; a title-bar drag past the window edge; drag a pop-out title bar to reposition it | `canvas.pane.pop_out` | — |
-| `canvas.pane.return` | Bring a chart from its own window back over the canvas | the chart window's ⋯ menu, Return to canvas; closing that window | `canvas.pane.return` | — |
-| `canvas.pane.resize` | Resize docked charts of a canvas layout | drag the divider between two docked charts of a layout the canvas tree lays out | `canvas.pane.resize` | — |
-| `canvas.seam.drag` | Fold a docked chart to its rail, or reopen it, by its seam | drag a seam of a layout the canvas tree lays out to the canvas edge, or a rail back | `canvas.seam.drag` | — |
-| `history.candles.load_older` | Fetch another span of older venue candles | toolbar history caret | — | `pending_capability` — no capability fetches older venue candles; trade history loads through feed.history.load. Tracked in issue 401 |
-| `history.progressive.toggle` | Build venue history backwards a week at a time, or in one request | window menu | `settings.set` | — |
-| `history.trades.cancel` | Stop loading history and keep what arrived | the loading History button, its menu's Cancel loading, or an Esc no draft, selection or armed tool wants | `feed.history.cancel` | — |
-| `history.trades.load` | Load the chart back by hours of trading or to a previous session's open | toolbar History button (repeats the last target) and its menu's targets | `feed.history.load` | — |
-| `history.venue_lead_in.toggle` | Put venue minute candles in front of bars cut by trades | window menu | `settings.set` | — |
-| `feed.reconnect` | Respawn the transport and keep the timeline | the feed notice popup; the connection overlay's Reconnect; the status bar's Reconnect while the chart holds bars | `feed.reconnect` | — |
-| `feed.reload` | Throw the timeline away and rebuild the chart | the feed notice popup | `feed.reload` | — |
-| `feed.connection_state` | Read what the chart says about its feed, book, trades and current job | the flow header's chip and slot, the connection overlay, the status word | — | `ui_only_by_decision` — nothing to perform: the state is readable as `connection` on the `feed.status` scope, and the recovery it offers is `feed.reconnect` and `feed.reload` |
-| `feed.deal_recording.set` | Record the venue's deal counter, stop, load a recorded day, or show the pane as trades bars | the REC control beside the symbol and its popover; the Settings window's `Record deals by default` row | `feed.deal_recording.set`, `layout.pane.set_bar_spec` | — |
-| `window.menu.open` | Open the window menu | the kebab button on the title strip, F10 | — | `ui_only_by_decision` — the menu holds rows, and every row names its own behaviour; an operator calls those directly, and a transient popup is not state worth driving |
-| `settings.open` | Open the Settings window on a section | window menu, Ctrl+Comma, the status-bar clock; the Agent on pill opens the section a call is refused | `settings.open` | — |
-| `window.help.open` | Read a help page: keyboard shortcuts, workspaces, the version | window menu, Help | `window.open` | — |
-| `window.command_palette.open` | Open the command palette | window menu, disabled until the market palette ships | — | `ui_only_by_decision` — not built: the row is greyed out and says so, and nothing runs behind it |
-| `control.access.open` | Open the local agent access panel | Settings, Agent access, Manage clients… | — | `authority` — the panel is where the trader grants and revokes an operator's access. A capability that opened it would let a connection widen its own authority, which `docs/control-plane/observer-threat-model.md` exists to prevent |
-| `view.perf_readings.toggle` | Show fps, frame time and trade count on the status bar | Settings window | `settings.set` | — |
-| `view.timezone.set` | Change the timezone the time axis is labelled in | Settings window, Timezone | `settings.set` | — |
 | `alerts.list` | List local alerts and manage their definitions, monitoring and history | window menu, Alerts… | `alerts.open`, `alerts.list`, `alerts.read`, `alerts.create`, `alerts.edit`, `alerts.delete`, `alerts.pause`, `alerts.resume`, `alerts.rearm`, `alerts.history` | — |
 | `toolrail.favorites.popup` | Pick a starred drawing tool from the popup Ctrl opens beside the pointer | hold Ctrl alone over the chart | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.crosshair` | Arm the crosshair | tool rail | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
@@ -160,9 +91,25 @@ The three exclusion classes are closed:
 | `orderflow.bubbles.reset` | Reset the bubble look to the asset's factory preset | Bubbles settings, reset bubble visuals | `orderflow.bubbles.reset` | — |
 | `orderflow.bubbles.save_changes.set` | Choose whether bubble changes are saved for the asset on screen | Bubbles settings, Save changes for this asset | `orderflow.bubbles.save_changes.set` | — |
 | `orderflow.bubbles.size.set` | Adjust Tape and tick-chart bubble size independently | drag a sample bubble on the flow pane's header; double-click it for 1x | `orderflow.bubbles.size.set` | — |
+| `canvas.window_menu.open` | Open the window menu from the toolbar's list door | the toolbar's list door at its left end | `canvas.window_menu.open` | — |
+| `canvas.pane.minimize` | Fold a chart to a strip at its edge | a chart header's ⋯ menu, Minimize; the remove dialog's Minimize instead | `canvas.pane.minimize` | — |
+| `canvas.pane.maximize` | Fill the canvas with one chart | a chart header's ⋯ menu, Maximize | `canvas.pane.maximize` | — |
+| `canvas.pane.restore` | Bring a folded or maximized chart back to its place | a folded chart's » restore, the ⋯ menu's Restore size, Esc while a chart fills the canvas | `canvas.pane.restore` | — |
+| `canvas.pane.remove` | Remove a chart from the canvas, asking first when the save holds it | a chart header's ⋯ menu, Remove chart, then the dialog's Remove | `canvas.pane.remove` | — |
+| `canvas.widget.add` | Add a chart or a widget to the canvas | the toolbar's + left of the capsule, then a row of ADD TO CANVAS | `canvas.widget.add` | — |
+| `canvas.pane.float` | Float a docked chart, or move or resize a floating one over the canvas | a chart's non-control title bar or ⋯ dragged; its ⋯ → Float; a floating chart's edge dragged to resize | `canvas.pane.float` | — |
+| `canvas.pane.dock` | Dock a floating chart into the layout at a canvas edge, beside a docked chart, or in a docked chart's place | drag a chart's title bar onto a canvas edge or a hovered pane's directional guide; Swap exchanges positions; the highlighted preview shows the result; also ⋯ → Dock left/right/top/bottom | `canvas.pane.dock` | — |
+| `canvas.pane.park` | Park a floating chart in a canvas corner | a chart's title bar dragged onto a canvas corner marked Park | `canvas.pane.park` | — |
+| `canvas.pane.pop_out` | Open a chart in its own OS window | a chart's ⋯ → Open in new window; a title-bar drag past the window edge; drag a pop-out title bar to reposition it | `canvas.pane.pop_out` | — |
+| `canvas.pane.return` | Bring a chart from its own window back over the canvas | the chart window's ⋯ menu, Return to canvas; closing that window | `canvas.pane.return` | — |
+| `canvas.pane.resize` | Resize docked charts of a canvas layout | drag the divider between two docked charts of a layout the canvas tree lays out | `canvas.pane.resize` | — |
+| `canvas.seam.drag` | Fold a docked chart to its rail, or reopen it, by its seam | drag a seam of a layout the canvas tree lays out to the canvas edge, or a rail back | `canvas.seam.drag` | — |
 | `appearance.dialog.toggle` | Open the chart settings on the Candles tab — candles, canvas, grid | Settings window, a double click on a candle | `chart.settings.set` | — |
 | `appearance.candle_presets` | Apply, save, delete or reset a candle preset | the chart settings window's Candles tab | `chart.settings.set` | — |
+| `chart.drawings.autosave.set` | Save drawing changes independently of workspace configuration | Save drawing checkbox in the chart context menu | `chart.drawings.autosave.set` | — |
 | `layer.footprint.settings.open` | Open the footprint's settings window | right-click the capsule's footprint glyph; the pane's footprint menu | `chart.settings.set` | — |
+| `tab.market.roll` | Roll the active tab to its next configured contract | the toolbar's market button, then the roll row of the palette in switch mode; the feed notice popup's Roll button on a contract the venue no longer lists, and the same Roll beside the status word and on the empty chart | `feed.contract.roll` | — |
+| `feed.deal_recording.set` | Record the venue's deal counter, stop, load a recorded day, or show the pane as trades bars | the REC control beside the symbol and its popover; the Settings window's `Record deals by default` row | `feed.deal_recording.set`, `layout.pane.set_bar_spec` | — |
 | `desk.export` | Write the whole cockpit to a file | window menu, Desk, Export desk to file… | `desk.export` | — |
 | `desk.import` | Open a cockpit from a file | window menu, Desk, Import desk from file… | `desk.import` | — |
 | `workspace.recent.open` | Reopen a cockpit file opened before | window menu, Desk, Open recent | — | `authority` — `docs/control-plane/observer-threat-model.md` section 6 refuses reading an arbitrary file and exporting data to an arbitrary path. The trader's own file dialog is the ceiling's other side, not a gap in it |
@@ -181,6 +128,15 @@ The three exclusion classes are closed:
 | `drawing.scope.toggle` | Show one drawing on every timeframe of its layout, or keep it to its chart; and on every layout of its market | the object context bar's sharing button, beside Hide, and the inspector's Show on all timeframes and All windows checkboxes | `annotate.drawing_scope.set` | — |
 | `drawing.text.properties` | Edit a note's words, font, size, color, background, border and wrapping | inline editor, text properties tab and size slider | `annotate.text.set` | — |
 | `drawing.text.repeat` | Place another independent note in the selected style | the text properties bar T button | `annotate.text.repeat` | — |
+| `tab.market.source.set` | Switch the active tab to another configured feed and symbol | the toolbar's market button, then Enter on a row of the palette in switch mode | `tab.market.set`, `feed.source.set` | — |
+| `feed.reconnect` | Respawn the transport and keep the timeline | the feed notice popup; the connection overlay's Reconnect; the status bar's Reconnect while the chart holds bars | `feed.reconnect` | — |
+| `feed.reload` | Throw the timeline away and rebuild the chart | the feed notice popup | `feed.reload` | — |
+| `feed.connection_state` | Read what the chart says about its feed, book, trades and current job | the flow header's chip and slot, the connection overlay, the status word | — | `ui_only_by_decision` — nothing to perform: the state is readable as `connection` on the `feed.status` scope, and the recovery it offers is `feed.reconnect` and `feed.reload` |
+| `history.candles.load_older` | Fetch another span of older venue candles | toolbar history caret | — | `pending_capability` — no capability fetches older venue candles; trade history loads through feed.history.load. Tracked in issue 401 |
+| `history.trades.cancel` | Stop loading history and keep what arrived | the loading History button, its menu's Cancel loading, or an Esc no draft, selection or armed tool wants | `feed.history.cancel` | — |
+| `history.trades.load` | Load the chart back by hours of trading or to a previous session's open | toolbar History button (repeats the last target) and its menu's targets | `feed.history.load` | — |
+| `home.show` | Show the Home tab | first tab of the market title strip, Ctrl+1, Ctrl+Shift+H | `home.show` | — |
+| `home.leave` | Leave the Home tab | the active market's chip, Ctrl+Tab and Ctrl+Shift+Tab while Home shows | `home.leave` | — |
 | `indicator.mouse_vertical_line.toggle` | Mirror price hover into one non-price indicator pane | right-click menu on an indicator pane | `indicator.mouse_vertical_line.set` | — |
 | `indicator.picker.open` | Open and search the indicator library | the ƒx glyph on each pane header, searchable centered modal | `indicator.picker.set` | — |
 | `trade.journal.filter` | Filter the trades ledger by source, dates, #tags or session name | the Trades tab's filter row | `session.journal.set` | — |
@@ -198,21 +154,57 @@ The three exclusion classes are closed:
 | `layer.tape_only.toggle` | Give the tape its own canvas without candles | pane right-click layer menu; Bubbles settings, Tape only (hide trail) | `layers.visibility.set` | — |
 | `layer.native_tape.toggle` | Draw the tape at execution time and price beside the candles | pane right-click layer menu; Bubbles settings, Native tape (execution time and price) | `layers.visibility.set` | — |
 | `layer.tape_bbo_lines.toggle` | Draw the best bid and best ask as bold stepped lines on the tape | pane right-click layer menu; Bubbles settings, Best bid/ask lines | `layers.visibility.set` | — |
+| `chart.bars.set_spec` | Change what one bar is — kind and size | each pane header's bars control, typing a number over the chart | `layout.pane.set_bar_spec`, `layout.pane.set_interval` | — |
+| `layout.context.collapse` | Put the context charts away, or bring them back | window menu, Ctrl+0 | `layout.pane.collapse`, `layout.pane.expand` | — |
+| `layout.flow.collapse` | Put the flow chart away, or bring it back | drag the vertical canvas divider toward the right edge or drag its rail left | `layout.flow.collapse`, `layout.flow.expand` | — |
+| `layout.pane.focus` | Make another chart the focused one | click anywhere on a chart | `layout.focus.set` | — |
+| `layout.pane.move` | Move a context chart up or down the column | window menu, Workspace, Move chart, and the drag the menu entry exists to replace | `layout.pane.move` | — |
+| `layout.pane.resize` | Resize columns or adjacent context charts | drag the horizontal or vertical divider between two charts | `layout.pane.resize`, `layout.pane.resize_pair` | — |
+| `layout.preset.apply` | Switch the canvas to another arrangement | the capsule's layout popover (arrows, Enter, Ctrl+Z back), window menu, Workspace, Layout, Ctrl+Shift+1 … Ctrl+Shift+9 | `layout.preset.apply`, `canvas.layout.pick`, `canvas.layout.picker` | — |
+| `layout.tab.create` | Add a layout tab | layout strip +, window menu, Workspace, Layouts | `layout.tab.create` | — |
+| `layout.tab.delete` | Delete a layout tab | layout strip context menu, window menu, Workspace, Layouts | — | `ui_only_by_decision` — `crates/control-handlers/src/layout.rs` states it: `layout.tab.delete` is deliberately not registered, because deleting a layout destroys its indicator set and every drawing under it and no effect policy in the control contract allows a destructive capability yet. The trader deletes from the strip or the window menu |
+| `layout.tab.rename` | Rename a layout tab | layout strip double-click, window menu, Workspace, Layouts | `layout.tab.rename` | — |
+| `layout.tab.rename.cancel` | Abandon a rename in progress | Escape, or clicking away from the strip's rename box | — | `ui_only_by_decision` — `layout.tab.rename` is atomic: a caller sends the new name or sends nothing, so there is no half-finished rename for it to abandon. The begin/cancel pair is the in-place editor's own state and has no remote counterpart by construction |
+| `layout.tab.switch` | Show another layout on the focused chart | layout strip, window menu, Workspace, Layouts, Alt+1 … Alt+9 | `layout.tab.switch` | — |
+| `tab.market.open` | Open the Open a market palette | tab strip +, Ctrl+T, Home's Open a market | `market.palette.open` | — |
+| `market.palette.choose` | Open or focus the market chosen in the palette | Enter or Ctrl+Enter on a palette row, with its Bars and Workspace selectors | `market.open` | — |
+| `market.palette.add` | Add a symbol to a venue and open it | Enter on a palette no-match row | `catalog.add`, `market.open` | — |
+| `market.palette.remove` | Remove a market the trader added | Delete on a palette row the trader added | `catalog.remove` | — |
+| `window.move` | Move or resize the native window | free title-strip drag space and native window edges; scene tab_strip.drag names the drag surface | `layout.window.placement.set` | — |
+| `tab.market.activate` | Switch to another market tab | market title strip and its overflow menu; Ctrl+Tab and Ctrl+Shift+Tab | `layout.market_tab.select` | — |
+| `tab.market.transfer` | Reorder, detach or attach a market tab | drag a market chip within its strip, outside it, or onto another exposed window strip | `layout.market_tab.reorder`, `layout.market_tab.detach`, `layout.market_tab.attach` | — |
+| `tab.market.drag.cancel` | Cancel a staged market-tab drag | Escape while dragging a market chip | `layout.market_tab.drag.begin`, `layout.market_tab.drag.cancel` | — |
+| `window.close_preserving_tabs` | Close one native window and retain every market in a sibling | native window close while sibling windows exist | `layout.window.close` | — |
+| `tab.market.close` | Close the active market tab | tab strip chip, Ctrl+W | `tab.close` | — |
 | `indicator.hidden.toggle` | Hide an indicator's drawing without removing it | the eye on the legend row, and the indicator picker | `indicator.slot.set` | — |
 | `indicator.native.add` | Add a native indicator from the catalog | toolbar indicator picker | `indicator.native.edit` | — |
 | `indicator.native.remove` | Remove a native indicator | the legend row's close, and the indicator picker | `indicator.native.edit` | — |
 | `indicator.script.remove` | Remove a script indicator | the legend row's close, and the indicator picker | `indicator.slot.set`, `indicator.script.detach` | — |
+| `layout.window.state.set` | Set native window presentation | title-strip minimize and maximize controls; double-click free title-strip space | `layout.window.state.set` | — |
+| `window.snap` | Snap the native window | Windows+Left/Right and the operating system's native window snapping | — | `ui_only_by_decision` — Windows snapping remains an OS gesture; layout.window.placement.set requests an explicit bounded rectangle and does not invoke shell snapping |
+| `app.exit` | Close the application | the window's own close button | — | `authority` — `docs/control-plane/observer-threat-model.md` section 6 refuses starting or stopping Quantick, a terminal, a broker or any other process. A capability that closes the final window would end every other capability's session; layout.window.close instead preserves tabs in a sibling and refuses final-window exit |
 | `orderflow.tape.opening_scale.set` | Choose whether the first recorded burst sets Tape or FLOW region size references | Bubbles settings for Tape; tick FLOW chart layers, Bubbles, Ignore first recorded burst in regional scale for the independent pane preference | `orderflow.tape.opening_scale.set` | — |
 | `orderflow.settings.open` | Open the order-flow panel, on the L2 or the Bubbles section if one is named | the flow pane's gear and its right-click menu; window menu, Panels; a capsule glyph's right-click; Ctrl+Shift+O | `orderflow.settings.open` | — |
 | `orderflow.settings.close` | Close the order-flow panel | the panel's ×; the gear's left click; Ctrl+Shift+O | `orderflow.settings.close` | — |
 | `orderflow.settings.section.set` | Fold or open a section of the order-flow panel, for the asset on screen | a click on the section's header in the panel | `orderflow.settings.section.set` | — |
 | `orderflow.settings.lights.set` | Switch the order-flow pane's lights: white with a plum wall, or the dark island | the light bulb beside the gear on the flow pane's ORDER FLOW band, Light theme only | `orderflow.settings.lights.set` | — |
+| `chart.pan` | Drag the chart horizontally through history | horizontal primary drag on the canvas | — | `pending_capability` — `chart.window.read` reports the visible time window; no capability pans that window. Price framing has its own capability below. Tracked in issue 401 |
+| `chart.price_axis.set` | Set a pane's price range or resume automatic fitting | drag or wheel on the price axis; double-click it to reset | `chart.price_axis.set` | — |
+| `chart.price_tag.progress.set` | Show or hide the forming bar's progress on the last-price tag | the price axis menu's first row, per market | `chart.price_tag.progress.set` | — |
+| `chart.price_axis.flip_on_drag.set` | Let a pane's price-axis drag flip the chart, or only zoom | the price axis menu's Flip on drag row, per pane | `chart.price_axis.flip_on_drag.set` | — |
+| `chart.lock_mark.set` | Draw the trading lock's price-axis marks as ticks or dashed lines, with or without break-even | the price axis menu's day-lock section, while a mark stands | `session.lock_mark.set` | — |
 | `replay.transport.play_pause` | Play, pause or restart a replay | the transport bar's play, pause and back-to-start buttons; Space | `replay.transport.set` | — |
 | `replay.transport.speed` | Change how fast a replay plays | the transport bar's speed chips | `replay.transport.set` | — |
 | `replay.transport.seek` | Jump to a point of the replayed session | dragging or clicking the transport bar's seek track | `replay.transport.set` | — |
 | `replay.library.list` | See which sessions the replay folder holds | the replay browser's session list and its problems | `replay.library.list` | — |
 | `indicator.script.add` | Load a Pine script from the library | toolbar indicator picker | `indicator.script.attach` | — |
 | `indicator.source.edit` | Read, copy and edit Pine source | Indicators > Scripts > View source; Pine source window | `indicator.library.edit` | — |
+| `history.progressive.toggle` | Build venue history backwards a week at a time, or in one request | window menu | `settings.set` | — |
+| `history.venue_lead_in.toggle` | Put venue minute candles in front of bars cut by trades | window menu | `settings.set` | — |
+| `settings.open` | Open the Settings window on a section | window menu, Ctrl+Comma, the status-bar clock; the Agent on pill opens the section a call is refused | `settings.open` | — |
+| `control.access.open` | Open the local agent access panel | Settings, Agent access, Manage clients… | — | `authority` — the panel is where the trader grants and revokes an operator's access. A capability that opened it would let a connection widen its own authority, which `docs/control-plane/observer-threat-model.md` exists to prevent |
+| `view.perf_readings.toggle` | Show fps, frame time and trade count on the status bar | Settings window | `settings.set` | — |
+| `view.timezone.set` | Change the timezone the time axis is labelled in | Settings window, Timezone | `settings.set` | — |
 | `strategy.describe` | Describe a strategy | Panels > Describe a strategy... | `strategy.describe.open`, `strategy.describe.read`, `strategy.describe.submit`, `strategy.describe.cancel`, `strategy.describe.save` | — |
 | `strategy.script.action.set` | Switch an armed script between ringing an alarm and placing paper orders | a script row's action chip in the Strategies tab: its order switch and Apply | `strategy.script.action.set` | — |
 | `strategy.script.order.protection` | Set how far a script order's stop and gain sit from its entry | a script row's action chip in the Strategies tab: its stop and gain fields | `strategy.script.action.set` | — |
@@ -220,6 +212,11 @@ The three exclusion classes are closed:
 | `orderflow.tape.fold.set` | Close the candles or the tape to a rail, or bring it back | drag the tape lane's divider to the left or right edge of the pane; click or drag the rail either single view keeps | `orderflow.tape.fold.set` | — |
 | `orderflow.tape.market_fold.set` | Fold the tape while the market is closed | the checkbox in the tape section of the Bubbles settings | `orderflow.tape.market_fold.set` | — |
 | `orderflow.tape.view.set` | Show the trail and tape, the trail alone or the tape alone | pane header's Trail and Tape switches; Ctrl+Shift+R and Ctrl+Shift+T on a focused flow pane | `orderflow.tape.view.set` | — |
+| `chart.tape.pan` | Drag the tape beside the candles through time and price | primary or middle drag over the native tape; double-click it to return to live | `chart.tape_view.set`, `chart.price_axis.set` | — |
+| `chart.tape.zoom` | Zoom the tape's time window in or out | wheel over the native tape; drag or wheel on its time strip; its window menu | `chart.tape_view.set` | — |
+| `chart.tape.window` | Choose how much market time the tape shows | the window selector in the tape's header and its window menu, both the call with `file` set | `chart.tape_view.set` | — |
+| `chart.time_axis.reset` | Reset a time axis to where it opened, or the candles to live with the last price centred | double-click the candles' time strip, or the tape's; double-click open canvas to centre the live price, triple-click it to zoom in too | `chart.time_axis.reset` | — |
+| `chart.zoom` | Zoom the chart's time window in or out | wheel on the canvas; drag on the time axis | — | `pending_capability` — `chart.window.read` reports the time window; no capability changes its zoom. Price-axis zoom has its own capability above. Tracked in issue 401 |
 | `trade.aim.bracket` | Send an entry with its stop and target attached | the ticket's bracket fields, and the aim on the chart | `trade.order.bracket` | — |
 | `trade.instrument.money.set` | Declare what one point of an instrument is worth | the Trading panel's instrument section | `trade.instrument.set_money` | — |
 | `trade.market.buy` | Buy at market, simulated | toolbar trade group, Trading panel, Shift+B | `trade.order.place` | — |
@@ -241,6 +238,9 @@ The three exclusion classes are closed:
 | `trade.position.close_half` | Close half the open position at the next print | the Trading panel's position card | `trade.position.close` | — |
 | `indicator.legend.collapse` | Fold the focused chart's indicator legend to its count | the legend's own chevron, window menu, Ctrl+L | `indicator.legend.collapse` | — |
 | `indicator.settings.open` | Open an indicator's settings | the legend row's gear, and the indicator picker | `indicator.settings.open` | — |
+| `window.menu.open` | Open the window menu | the kebab button on the title strip, F10 | — | `ui_only_by_decision` — the menu holds rows, and every row names its own behaviour; an operator calls those directly, and a transient popup is not state worth driving |
+| `window.help.open` | Read a help page: keyboard shortcuts, workspaces, the version | window menu, Help | `window.open` | — |
+| `window.command_palette.open` | Open the command palette | window menu, disabled until the market palette ships | — | `ui_only_by_decision` — not built: the row is greyed out and says so, and nothing runs behind it |
 | `toolrail.dock.set` | Park the drawing rail on the left, top or bottom edge | window menu, Panels, and dragging the rail grip | `toolrail.dock.set` | — |
 | `toolrail.visible.toggle` | Show or hide the drawing rail | window menu | `toolrail.visible.toggle` | — |
 | `dock.tab.open` | Open a panel — session, trading, trades or strategies | window menu, Panels, the dock's own strip | `dock.tab.open` | — |
@@ -297,45 +297,6 @@ declares nothing here is a guard failure.
 
 | Behaviour | Why nothing registers it |
 | --- | --- |
-| `layout.window.state.set` | native title-strip minimize/maximize buttons and free-space double-click |
-| `home.leave` | market chip click and tab cycling while Home shows |
-| `window.move` | native title-strip drag and window-edge resize gestures |
-| `window.snap` | native Windows snapping |
-| `app.exit` | native window close button |
-| `tab.market.transfer` | native market-tab drag and insertion marker |
-| `tab.market.drag.cancel` | native market-tab staged gesture and Escape |
-| `window.close_preserving_tabs` | native close-to-survivor lifecycle |
-| `market.palette.choose` | palette rows are drawn from the headless market list, not an action enum |
-| `market.palette.add` | the no-match row is drawn from the headless market list |
-| `market.palette.remove` | the row is drawn from the headless market list |
-| `tab.market.roll` | the roll row is drawn from the headless market list, not an action enum |
-| `chart.drawings.autosave.set` | the chart menu's SetDrawingAutosave intent |
-| `chart.bars.set_spec` | the bar-kind and size controls are pane header widgets, not entries in an action enum |
-| `chart.pan` | a pointer drag the canvas handles directly; no registry names it |
-| `chart.price_axis.set` | price-axis gestures update the pane's PriceView directly |
-| `chart.price_tag.progress.set` | a checkbox in the price axis context menu, not an entry in an action enum |
-| `chart.price_axis.flip_on_drag.set` | a checkbox in the price axis context menu, not an entry in an action enum |
-| `chart.lock_mark.set` | rows in the price axis context menu, not an entry in an action enum |
-| `chart.time_axis.reset` | a time-strip or canvas double- or triple-click the canvas handles directly |
-| `chart.tape.pan` | a pointer drag over the tape the canvas handles directly; no registry names it |
-| `chart.tape.zoom` | a wheel over the tape and its time strip the canvas handles directly |
-| `chart.tape.window` | a selector in the tape's header the canvas handles directly; no key names it. A pick files the window as the asset's, which is `chart.tape_view.set` with `file`; without `file` the call navigates as the wheel does |
-| `chart.zoom` | a wheel and an axis drag the canvas handles directly; no registry names it |
-| `layout.flow.collapse` | the right-side canvas rail and divider |
-| `layout.pane.focus` | a click anywhere on a pane; the focus follows it without a named control |
-| `layout.pane.resize` | a drag on the divider between two panes |
-| `canvas.pane.minimize` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
-| `canvas.pane.maximize` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
-| `canvas.pane.restore` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
-| `canvas.pane.remove` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
-| `canvas.pane.float` | the grip of a floating chart or the ⋯ of a docked one, a drag whose drop the canvas model's `drop_target` decides |
-| `canvas.pane.dock` | the grip of a floating chart or the ⋯ of a docked one, a drag whose drop the canvas model's `drop_target` decides |
-| `canvas.pane.park` | the grip of a floating chart or the ⋯ of a docked one, a drag whose drop the canvas model's `drop_target` decides |
-| `canvas.pane.pop_out` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
-| `canvas.pane.return` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
-| `canvas.pane.resize` | a drag on a seam the canvas model's `tree_seams` lists |
-| `canvas.seam.drag` | a drag on a seam or rail, as workspace.summary lists each tab's canvas.seams |
-| `feed.connection_state` | a readout painted from one state, with no control of its own |
 | `toolrail.favorites.popup` | the Ctrl popup is a widget over the rail's favorites, not a registry entry |
 | `drawing.remove` | the object context bar, the canvas right-click menu and the object manager rows, resolved per click |
 | `drawing.duplicate` | the Duplicate button, Ctrl+D and the native copy and paste events are read per frame by `app/drawing_input.rs` and the context bar, not entries in a hotkey registry |
@@ -355,8 +316,21 @@ declares nothing here is a guard failure.
 | `orderflow.bubbles.reset` | the reset button at the foot of the Bubbles settings |
 | `orderflow.bubbles.save_changes.set` | the per-asset save switch is a checkbox under the bubble preset picker |
 | `orderflow.bubbles.size.set` | independent sample bubbles appear while their bubble display is active |
+| `canvas.pane.minimize` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
+| `canvas.pane.maximize` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
+| `canvas.pane.restore` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
+| `canvas.pane.remove` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
+| `canvas.pane.float` | the grip of a floating chart or the ⋯ of a docked one, a drag whose drop the canvas model's `drop_target` decides |
+| `canvas.pane.dock` | the grip of a floating chart or the ⋯ of a docked one, a drag whose drop the canvas model's `drop_target` decides |
+| `canvas.pane.park` | the grip of a floating chart or the ⋯ of a docked one, a drag whose drop the canvas model's `drop_target` decides |
+| `canvas.pane.pop_out` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
+| `canvas.pane.return` | a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum |
+| `canvas.pane.resize` | a drag on a seam the canvas model's `tree_seams` lists |
+| `canvas.seam.drag` | a drag on a seam or rail, as workspace.summary lists each tab's canvas.seams |
 | `appearance.candle_presets` | the Candles tab's preset row, save field and Reset are widgets, not registry entries |
+| `chart.drawings.autosave.set` | the chart menu's SetDrawingAutosave intent |
 | `layer.footprint.settings.open` | a capsule glyph's right click and the pane menu's entry, not entries in the toolbar's action enum |
+| `tab.market.roll` | the roll row is drawn from the headless market list, not an action enum |
 | `toolrail.magnet.toggle` | the rail's magnet button and its More menu entry are widgets, not registry entries |
 | `drawing.magnet.toggle` | the context bar's magnet button is a widget, not a registry entry |
 | `drawing.rename` | the rename box inside the canvas right-click menu |
@@ -368,6 +342,8 @@ declares nothing here is a guard failure.
 | `drawing.scope.toggle` | the context bar's sharing button and the inspector checkboxes are widgets, not registry entries |
 | `drawing.text.properties` | the text properties widgets |
 | `drawing.text.repeat` | the text properties bar repeat button |
+| `feed.connection_state` | a readout painted from one state, with no control of its own |
+| `home.leave` | market chip click and tab cycling while Home shows |
 | `indicator.mouse_vertical_line.toggle` | the indicator pane's Mouse vertical line checkbox |
 | `indicator.picker.open` | the glyph is a pane header widget, not an entry in the toolbar's action enum |
 | `trade.journal.filter` | the Trades tab source pills, date picker and search box |
@@ -379,11 +355,30 @@ declares nothing here is a guard failure.
 | `layer.tape_only.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |
 | `layer.native_tape.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |
 | `layer.tape_bbo_lines.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |
+| `chart.bars.set_spec` | the bar-kind and size controls are pane header widgets, not entries in an action enum |
+| `layout.flow.collapse` | the right-side canvas rail and divider |
+| `layout.pane.focus` | a click anywhere on a pane; the focus follows it without a named control |
+| `layout.pane.resize` | a drag on the divider between two panes |
+| `market.palette.choose` | palette rows are drawn from the headless market list, not an action enum |
+| `market.palette.add` | the no-match row is drawn from the headless market list |
+| `market.palette.remove` | the row is drawn from the headless market list |
+| `window.move` | native title-strip drag and window-edge resize gestures |
+| `tab.market.transfer` | native market-tab drag and insertion marker |
+| `tab.market.drag.cancel` | native market-tab staged gesture and Escape |
+| `window.close_preserving_tabs` | native close-to-survivor lifecycle |
 | `indicator.native.remove` | the legend row close, which the toolbar enum sees only as `RemoveIndicator` |
+| `layout.window.state.set` | native title-strip minimize/maximize buttons and free-space double-click |
+| `window.snap` | native Windows snapping |
+| `app.exit` | native window close button |
 | `orderflow.tape.opening_scale.set` | opening-scale preferences are checkboxes inside the volume-dot settings and the tick FLOW Bubbles layer menu |
 | `orderflow.settings.close` | the panel's close button is drawn by the panel, not a pane header entry |
 | `orderflow.settings.section.set` | the panel's collapsible headers are drawn by the panel, not a pane header entry |
 | `orderflow.settings.lights.set` | the bulb is drawn by the flow pane's band, beside the gear, not a registry entry |
+| `chart.pan` | a pointer drag the canvas handles directly; no registry names it |
+| `chart.price_axis.set` | price-axis gestures update the pane's PriceView directly |
+| `chart.price_tag.progress.set` | a checkbox in the price axis context menu, not an entry in an action enum |
+| `chart.price_axis.flip_on_drag.set` | a checkbox in the price axis context menu, not an entry in an action enum |
+| `chart.lock_mark.set` | rows in the price axis context menu, not an entry in an action enum |
 | `replay.transport.play_pause` | transport bar buttons and the Space key the replay bar reads directly, not entries in an action enum |
 | `replay.transport.speed` | speed chips the replay bar draws from the clock's speed list |
 | `replay.transport.seek` | a pointer gesture on the seek track the replay bar handles directly |
@@ -394,6 +389,11 @@ declares nothing here is a guard failure.
 | `strategy.script.order.quantity` | the Strategies tab action chip quantity field |
 | `orderflow.tape.fold.set` | the tape lane's divider and rail the pane handles directly |
 | `orderflow.tape.market_fold.set` | the per-asset checkbox in the Bubbles settings is not a pane header control |
+| `chart.tape.pan` | a pointer drag over the tape the canvas handles directly; no registry names it |
+| `chart.tape.zoom` | a wheel over the tape and its time strip the canvas handles directly |
+| `chart.tape.window` | a selector in the tape's header the canvas handles directly; no key names it. A pick files the window as the asset's, which is `chart.tape_view.set` with `file`; without `file` the call navigates as the wheel does |
+| `chart.time_axis.reset` | a time-strip or canvas double- or triple-click the canvas handles directly |
+| `chart.zoom` | a wheel and an axis drag the canvas handles directly; no registry names it |
 | `trade.aim.bracket` | the ticket bracket fields and the aim on the chart |
 | `trade.instrument.money.set` | the Trading panel instrument section |
 | `trade.order.place_at_price` | the canvas right-click menu trade section, resolved per click |
