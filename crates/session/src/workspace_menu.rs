@@ -7,6 +7,8 @@ use crate::close_queue::{CloseAnswer, CloseQueue, CloseScope};
 use crate::colour_popover::{ColourIntent, ColourPopover};
 pub use crate::manage_workspaces::{DeleteClick, ManageDialog, ManageIntent};
 use crate::switch_prompt::{SwitchAnswer, SwitchPrompt};
+use quantick_stores::workspaces::{WorkspaceBook, WorkspaceColour, parse_typed_hex};
+use quantick_workspace::workspace_book::DEFAULT_WORKSPACE;
 
 /// What a workspace row or the dialog asked the window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -365,6 +367,49 @@ impl WorkspaceMenuState {
         });
     }
 
+    /// Open a create dialog where `command` asks for one: Save as, New, or a
+    /// Save of a tab on `Default`, which saves only as a new workspace,
+    /// pressed or answering a close or switch prompt (which it cancels).
+    /// Answers whether one opened, for its name and colour to be filled.
+    pub fn open_create(
+        &mut self,
+        command: &WorkspaceCommand,
+        tab: u64,
+        book: Option<&WorkspaceBook>,
+    ) -> bool {
+        let on_default = |workspace: &str| workspace == DEFAULT_WORKSPACE;
+        let answered = match command {
+            WorkspaceCommand::AnswerClose(CloseAnswer::Save) => self
+                .close
+                .question()
+                .filter(|asked| on_default(&asked.workspace))
+                .map(|asked| asked.tab),
+            WorkspaceCommand::AnswerSwitch(SwitchAnswer::Save) => self
+                .switch
+                .question()
+                .filter(|asked| on_default(&asked.workspace))
+                .map(|asked| asked.tab),
+            _ => None,
+        };
+        if let Some(asked) = answered {
+            self.close.answer(CloseAnswer::Cancel);
+            self.switch.answer(SwitchAnswer::Cancel);
+            self.open_save_as(asked);
+            return true;
+        }
+        match command {
+            WorkspaceCommand::BeginNew => self.open_new(tab),
+            WorkspaceCommand::BeginSaveAs => self.open_save_as(tab),
+            WorkspaceCommand::SaveTo
+                if book.is_some_and(|book| on_default(book.tab_workspace(tab))) =>
+            {
+                self.open_save_as(tab);
+            }
+            _ => return false,
+        }
+        true
+    }
+
     pub fn open_save_as(&mut self, tab: u64) {
         self.open_dialog(tab, NameDialogMode::SaveAsNew, String::new());
     }
@@ -396,6 +441,15 @@ impl WorkspaceMenuState {
     pub fn close_dialog(&mut self) {
         self.dialog = None;
     }
+}
+
+/// New uses its live custom draft. Save as uses the last applied swatch.
+#[must_use]
+pub fn chosen(dialog: &NameDialog) -> Option<WorkspaceColour> {
+    if dialog.mode == NameDialogMode::New && dialog.palette.custom {
+        return parse_typed_hex(&dialog.palette.hex).map(WorkspaceColour::Custom);
+    }
+    WorkspaceColour::parse(dialog.colour.as_deref()?)
 }
 
 /// The cell's menu's width, in points (designer B): fixed, so nothing in

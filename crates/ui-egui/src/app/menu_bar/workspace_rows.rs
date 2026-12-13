@@ -10,7 +10,6 @@ use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, Color32, Key, Modifiers, Rect, RichText, Sense, TextWrapMode, vec2};
 use quantick_appearance::Token;
 use quantick_control_handlers::workspace_book::cell_menu::{self as cells, CellMenuCache, CellRow};
-use quantick_control_handlers::workspace_book::colour_popover;
 use quantick_session::colour_popover::{ColourIntent, ColourPopover, Key as PopoverKey};
 use quantick_session::workspace_menu::{self as model, MenuBounds};
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
@@ -156,7 +155,7 @@ fn colour_popover(
     let area = egui::Area::new(egui::Id::new("colour_popover")).order(egui::Order::Tooltip);
     let area = area.fixed_pos((swatch.left_bottom() + vec2(0.0, palette::DROP_PT)).round());
     let model = quantick_stores::workspaces::palette::palette(book, workspace);
-    model.inspect(|model| colour_popover::settle(model, state, dark)); // Kept frame to frame.
+    model.inspect(|model| state.settle(model, dark)); // Kept frame to frame.
     let held = state.clone();
     let view = |m: &dyn Fn(&str, f32) -> f32| {
         let pop = palette::popover(book, workspace, &mut held.clone(), dark, m);

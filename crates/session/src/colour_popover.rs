@@ -2,7 +2,10 @@
 //! its pixels and its colours: which face it shows (the grid, Custom open
 //! under it, or the swap question in its place), the focus the keys move and
 //! what a key does. Colours travel as the words a call takes (`sky`,
-//! `#3A7BD5`); what a pick does is decided where the book is seen.
+//! `#3A7BD5`); a pick is applied where the book is written.
+
+use quantick_stores::workspaces::palette::{Palette, Pick, SwapQuestion};
+use quantick_stores::workspaces::{WorkspaceColour, hex, hsv_rgb, parse_typed_hex, rgb_hsv};
 
 /// What a press in the popover asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,6 +160,60 @@ impl ColourPopover {
         }
     }
 
+    /// Where the picker stands: the field's colour while it holds a valid one
+    /// the picker does not already stand on, else the last valid colour.
+    #[must_use]
+    pub fn shown_hsv(&self) -> [f32; 3] {
+        match (parse_typed_hex(&self.hex), self.hsv) {
+            (Some(rgb), Some(hsv)) if hsv_rgb(hsv) == rgb => hsv,
+            (Some(rgb), _) => rgb_hsv(rgb),
+            (None, hsv) => hsv.unwrap_or_default(),
+        }
+    }
+
+    /// Bring the popover in step with the book and its field, wherever it is
+    /// read: a question whose colour is no longer held is left for the grid,
+    /// and the picker keeps the last valid colour (the current one as `dark`
+    /// paints it, before any).
+    pub fn settle(&mut self, model: &Palette, dark: bool) {
+        self.leave_freed(model);
+        let known = parse_typed_hex(&self.hex).is_some() || self.hsv.is_some();
+        let current = rgb_hsv(model.current.rgb(dark));
+        self.hsv = Some(if known { self.shown_hsv() } else { current });
+    }
+
+    /// Leave a question whose colour is no longer held, for the grid.
+    pub fn leave_freed(&mut self, model: &Palette) {
+        if self.asked.is_some() && self.question(model).is_none() {
+            self.back();
+        }
+    }
+
+    /// The swap question standing in the popover.
+    #[must_use]
+    pub fn question(&self, model: &Palette) -> Option<SwapQuestion> {
+        let word = self.asked.as_deref()?;
+        match model.pick(named(model, word)?, word.starts_with('#')) {
+            Pick::Ask(question) => Some(question),
+            _ => None,
+        }
+    }
+
+    /// A press on the hue strip (`hue`) or the square (`square`), in
+    /// thousandths: the picker moves there and the field follows.
+    pub fn pressed(&mut self, hue: Option<u16>, square: Option<(u16, u16)>) -> Option<String> {
+        let share = |at: u16| f32::from(at.min(1000)) / 1000.0;
+        let mut hsv = self.shown_hsv();
+        if let Some(at) = hue {
+            hsv[0] = share(at);
+        }
+        if let Some((x, y)) = square {
+            (hsv[1], hsv[2]) = (share(x), 1.0 - share(y));
+        }
+        (self.hsv, self.hex) = (Some(hsv), hex(hsv_rgb(hsv)));
+        None
+    }
+
     /// A frame's keys over `cells` grid cells, `current` the workspace's own
     /// swatch: Esc cancels the question, else closes; the question answers
     /// only what Tab reached;
@@ -213,6 +270,13 @@ fn step(at: usize, key: Key, cells: usize) -> usize {
         Key::Down if row + 1 < rows => to(row + 1),
         _ => at,
     }
+}
+
+/// The colour a swatch's or the question's word names: a swatch key, a
+/// preset's name or a hex.
+pub fn named(model: &Palette, word: &str) -> Option<WorkspaceColour> {
+    let swatch = model.swatch(word).map(|swatch| swatch.colour);
+    swatch.or_else(|| WorkspaceColour::parse(word))
 }
 
 #[cfg(test)]
