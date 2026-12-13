@@ -286,32 +286,21 @@ pub(crate) fn unknown_hooks<'a>(
 pub(crate) const PROSE_PATH: &str = "docs/ui-harness/hook-prose.md";
 
 /// Why the hook registry cannot be rendered.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(crate) enum RegistryError {
     /// The build compiles only part of the registry.
+    #[error(
+        "this build compiles only part of the hook registry; run \
+                 `cargo run -p quantick-ui-egui --features harness -- --dump-hook-registry`"
+    )]
     PartialBuild,
     /// The crate is not two levels below the workspace root.
+    #[error("crates/ui-egui sits two levels below the workspace root")]
     NoWorkspaceRoot,
     /// The authored half could not be read; carries the system's reason.
+    #[error("{PROSE_PATH}: {0}")]
     Prose(String),
 }
-
-impl std::fmt::Display for RegistryError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::PartialBuild => f.write_str(
-                "this build compiles only part of the hook registry; run \
-                 `cargo run -p quantick-ui-egui --features harness -- --dump-hook-registry`",
-            ),
-            Self::NoWorkspaceRoot => {
-                f.write_str("crates/ui-egui sits two levels below the workspace root")
-            }
-            Self::Prose(reason) => write!(f, "{PROSE_PATH}: {reason}"),
-        }
-    }
-}
-
-impl std::error::Error for RegistryError {}
 
 /// Render `.claude/skills/ui-harness/references/hook-registry.md`.
 ///

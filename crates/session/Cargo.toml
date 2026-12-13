@@ -37,6 +37,7 @@ schemars = { workspace = true }
 serde = { workspace = true }
 # The pane stack's per-pane lists, bounded by the canvas (`pane_stack`).
 smallvec = { workspace = true }
+thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [features]

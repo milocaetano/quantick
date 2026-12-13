@@ -22,6 +22,7 @@ quantick-workspace = { path = "../workspace" }
 rust_decimal.workspace = true
 serde = { workspace = true, features = ["derive"] }
 smallvec.workspace = true
+thiserror = { workspace = true }
 toml.workspace = true
 tracing.workspace = true
 

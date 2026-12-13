@@ -7,8 +7,6 @@
 //! legacy enum API; the CLI uses [`parse_configuration`]. This module owns only
 //! the harness boundary: missing deal-counter data is refused, never invented.
 
-use std::fmt;
-
 use quantick_engine::bar_registry::{
     BUILTIN_BARS, BarConfiguration, BarConfigurationError, BarRegistry,
 };
@@ -16,39 +14,19 @@ use quantick_engine::bar_selection::BarInputAvailability;
 pub use quantick_engine::{BarSpec, BarSpecError};
 
 /// Why a spec the vocabulary accepts cannot be run here.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SpecError {
     /// Not a spec at all; the vocabulary's own reason, whose `Display` names
     /// what was expected.
-    Unparsable(BarSpecError),
+    #[error("{0}")]
+    Unparsable(#[source] BarSpecError),
     /// A deal-count (`trades:N`) spec. It cuts on the venue's deal counter,
     /// which no exported session or replay tape carries yet, so there is
     /// nothing to cut it on — refused for that reason, never approximated by a
     /// tick count.
+    #[error("{} counts the venue's deal counter, which no exported session carries \
+                 yet; the chart cuts it live and from its own recording", .0.to_config_string())]
     NeedsDealCounter(BarSpec),
-}
-
-impl fmt::Display for SpecError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unparsable(reason) => reason.fmt(f),
-            Self::NeedsDealCounter(spec) => write!(
-                f,
-                "{} counts the venue's deal counter, which no exported session carries \
-                 yet; the chart cuts it live and from its own recording",
-                spec.to_config_string()
-            ),
-        }
-    }
-}
-
-impl std::error::Error for SpecError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unparsable(reason) => Some(reason),
-            Self::NeedsDealCounter(_) => None,
-        }
-    }
 }
 
 /// Parse a `kind:parameter` spec this harness can run.
@@ -70,25 +48,13 @@ pub fn parse_runnable(text: &str) -> Result<BarSpec, SpecError> {
 }
 
 /// Refusals for the open registry API. The closed legacy error remains unchanged.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RunnableConfigurationError {
+    #[error("{0}")]
     Invalid(BarConfigurationError),
+    #[error("{} counts the venue's deal counter, which no exported session carries yet; the chart cuts it live and from its own recording", .0.to_config_string())]
     NeedsDealCounter(BarConfiguration),
 }
-impl fmt::Display for RunnableConfigurationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Invalid(error) => error.fmt(f),
-            Self::NeedsDealCounter(config) => write!(
-                f,
-                "{} counts the venue's deal counter, which no exported session carries yet; the chart cuts it live and from its own recording",
-                config.to_config_string()
-            ),
-        }
-    }
-}
-impl std::error::Error for RunnableConfigurationError {}
-
 /// Resolve a runnable definition without passing through the legacy enum.
 pub fn parse_with_registry(
     registry: &BarRegistry,

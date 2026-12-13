@@ -186,10 +186,11 @@ pub enum Mt5Event {
 }
 
 /// A fatal server error (the non-fatal ones are events/logs).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Mt5Error {
     /// Could not bind the listen address (typically: port already in use by
     /// another quantick instance).
+    #[error("cannot listen on {addr} for the MT5 bridge: {message}")]
     Bind {
         /// The address we tried.
         addr: String,
@@ -197,18 +198,6 @@ pub enum Mt5Error {
         message: String,
     },
 }
-
-impl std::fmt::Display for Mt5Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Mt5Error::Bind { addr, message } => {
-                write!(f, "cannot listen on {addr} for the MT5 bridge: {message}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for Mt5Error {}
 
 /// Why one bridge connection ended.
 pub(super) enum ConnEnd {

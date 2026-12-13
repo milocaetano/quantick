@@ -10,6 +10,7 @@ publish.workspace = true
 quantick-engine = { path = "../engine" }
 quantick-trading = { path = "../trading" }
 rust_decimal = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 # `quantick_trading::fake`, the second venue the port tests run against.

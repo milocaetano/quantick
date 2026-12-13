@@ -160,27 +160,33 @@ pub struct GroupingReset {
 }
 
 /// Failure to preserve an honest history.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum HistoryError {
     /// Snapshot/delta rejected by the deterministic order-book core.
+    #[error("order-book update rejected: {0}")]
     Book(BookError),
     /// A delta arrived before a synchronized snapshot.
+    #[error("depth delta received before snapshot sync")]
     NotSynchronized,
     /// Exchange timestamps must not go backwards within the book stream.
+    #[error("book timestamp went backwards: {got_ms} after {last_ms}")]
     BackwardsTimestamp {
         /// Last accepted book timestamp.
         last_ms: i64,
         got_ms: i64,
     },
     /// Every replacement snapshot must use a strictly newer generation.
+    #[error("book generation must advance beyond {previous}, got {got}")]
     GenerationNotAdvanced {
         /// Last installed generation.
         previous: u64,
         got: u64,
     },
     /// Price bucket width must be strictly positive.
+    #[error("price grouping must be positive, got {0}")]
     InvalidPriceGrouping(Decimal),
     /// A normal config update attempted to reinterpret existing price buckets.
+    #[error("price grouping change from {current} to {requested} requires an explicit reset")]
     PriceGroupingResetRequired {
         /// Bucket width currently used by retained runs.
         current: Decimal,
@@ -188,33 +194,6 @@ pub enum HistoryError {
         requested: Decimal,
     },
 }
-
-impl std::fmt::Display for HistoryError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Book(error) => write!(f, "order-book update rejected: {error}"),
-            Self::NotSynchronized => write!(f, "depth delta received before snapshot sync"),
-            Self::BackwardsTimestamp { last_ms, got_ms } => {
-                write!(f, "book timestamp went backwards: {got_ms} after {last_ms}")
-            }
-            Self::GenerationNotAdvanced { previous, got } => {
-                write!(
-                    f,
-                    "book generation must advance beyond {previous}, got {got}"
-                )
-            }
-            Self::InvalidPriceGrouping(grouping) => {
-                write!(f, "price grouping must be positive, got {grouping}")
-            }
-            Self::PriceGroupingResetRequired { current, requested } => write!(
-                f,
-                "price grouping change from {current} to {requested} requires an explicit reset"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for HistoryError {}
 
 impl From<BookError> for HistoryError {
     fn from(value: BookError) -> Self {

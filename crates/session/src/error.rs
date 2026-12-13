@@ -3,23 +3,26 @@
 //! Display reproduces the sentence the trader, the log or the control plane
 //! reads, so a caller that shows it needs no translation.
 
-use std::fmt;
-
 use quantick_paper::PaperError;
 
 /// Why a session call failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SessionError {
     /// A wire input states no command; carries the sentence a caller corrects.
+    #[error("{0}")]
     Input(String),
     /// A strategy or script cannot be armed; carries why.
+    #[error("{0}")]
     Arm(String),
     /// The region of the chart the strategy rides refuses it.
+    #[error("{0}")]
     Region(String),
     /// The strategy desk's fixed refusal: no such instance, still watching.
+    #[error("{0}")]
     Desk(&'static str),
     /// The paper account or its desk refuses.
-    Paper(PaperError),
+    #[error("{0}")]
+    Paper(#[from] PaperError),
 }
 
 impl SessionError {
@@ -43,30 +46,5 @@ impl SessionError {
 impl From<&'static str> for SessionError {
     fn from(sentence: &'static str) -> Self {
         Self::Desk(sentence)
-    }
-}
-
-impl From<PaperError> for SessionError {
-    fn from(error: PaperError) -> Self {
-        Self::Paper(error)
-    }
-}
-
-impl fmt::Display for SessionError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Input(text) | Self::Arm(text) | Self::Region(text) => f.write_str(text),
-            Self::Desk(text) => f.write_str(text),
-            Self::Paper(error) => error.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for SessionError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Paper(error) => Some(error),
-            _ => None,
-        }
     }
 }

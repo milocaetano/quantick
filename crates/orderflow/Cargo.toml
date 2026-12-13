@@ -27,6 +27,7 @@ rust_decimal = { workspace = true }
 serde = { workspace = true }
 # Log lines only; a facade with no clock or I/O of its own. Nothing below
 # `app` may read a wall clock, and nothing here does — see `README.md`.
+thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
