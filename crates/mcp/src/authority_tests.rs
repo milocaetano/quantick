@@ -23,7 +23,7 @@ fn strategy_description_scope_is_requested_only_by_writing_profiles() {
 
 #[test]
 fn recovery_requires_both_explicit_cockpit_opt_in_and_the_window_grant() {
-    let catalog: serde_json::Value = serde_json::from_str(super::tests::CATALOG).unwrap();
+    let catalog: serde_json::Value = serde_json::from_str(super::main_tests::CATALOG).unwrap();
     let mut registry = ControlRegistry::default();
     for permission in catalog["permissions"].as_array().unwrap() {
         registry
@@ -122,7 +122,7 @@ fn parsing_recovery_is_cockpit_only_for_serving_and_setup() {
 
 #[test]
 fn alert_delete_scope_opt_in() {
-    let catalog: serde_json::Value = serde_json::from_str(super::tests::CATALOG).unwrap();
+    let catalog: serde_json::Value = serde_json::from_str(super::main_tests::CATALOG).unwrap();
     let mut registry = ControlRegistry::default();
     for permission in catalog["permissions"].as_array().unwrap() {
         registry
@@ -259,7 +259,7 @@ fn alert_delete_scope_opt_in() {
 
 #[test]
 fn indicators_require_both_explicit_cockpit_opt_in_and_the_window_grant() {
-    let catalog: serde_json::Value = serde_json::from_str(super::tests::CATALOG).unwrap();
+    let catalog: serde_json::Value = serde_json::from_str(super::main_tests::CATALOG).unwrap();
     let mut registry = ControlRegistry::default();
     for permission in catalog["permissions"].as_array().unwrap() {
         registry
@@ -377,7 +377,7 @@ fn indicator_opt_in_advertises_sensitive_effects_without_raising_other_profiles(
 
 #[test]
 fn alerts_and_indicator_permissions_survive_sync() {
-    let catalog: serde_json::Value = serde_json::from_str(super::tests::CATALOG).unwrap();
+    let catalog: serde_json::Value = serde_json::from_str(super::main_tests::CATALOG).unwrap();
     let mut registry = ControlRegistry::default();
     for permission in catalog["permissions"].as_array().unwrap() {
         registry
