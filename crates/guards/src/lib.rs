@@ -22,8 +22,7 @@
 //! crate's scratch module rather than spelled by hand ([`scratch`]), the
 //! crate graph runs one way ([`graph`]), everything below the shell
 //! layer stays headless ([`headless`]), the trader's files are written through the one
-//! durable helper ([`durable_write`]), and execution evidence stays out of
-//! Git ([`evidence`]).
+//! durable helper ([`durable_write`]).
 //!
 //! Each is a rule `CLAUDE.md` states and each fails invisibly — fmt, clippy,
 //! build and the whole suite stay green while it is broken. Counting them
@@ -58,7 +57,6 @@
 //! was born inside.
 
 pub mod app_lines;
-pub mod blast_radius;
 pub mod context;
 pub mod cycle;
 pub mod delta;
@@ -66,7 +64,6 @@ pub mod direct_paint;
 pub mod durable_write;
 pub mod encoding;
 pub mod error;
-pub mod evidence;
 pub mod exemption;
 pub mod extension_boundary;
 pub mod fold;
@@ -356,13 +353,6 @@ pub const GUARDS: &[Guard] = &[
         name: "scratch",
         check: scratch::check,
         check_file: scratch::check_file,
-        ratchet: None,
-    },
-    Guard {
-        // No ratchet: the tree is clean from the commit that added it.
-        name: "evidence",
-        check: evidence::check,
-        check_file: evidence::check_file,
         ratchet: None,
     },
     Guard {

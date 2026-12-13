@@ -85,7 +85,7 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_required_jobs_are_every_gated_job(self):
         self.assertEqual("gate", REQUIRED[0])
-        self.assertEqual(set(REQUIRED) | {"classify", "fast", "rust-skip", "read-cost", "read-cost-ledger", "ci-ok"},
+        self.assertEqual(set(REQUIRED) | {"classify", "fast", "rust-skip", "ci-ok"},
                          set(JOB_BODIES))
         self.assertIn("RUST_SKIP_CHECK='rust-skip'", FULL)
 

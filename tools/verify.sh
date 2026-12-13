@@ -82,10 +82,10 @@ if [ "$local_stages" = 1 ]; then
 fi
 
 # Jobs .github/workflows/ci.yml skips on a ready PR by design: `fast` runs on
-# drafts, `read-cost-ledger` on pushes, `rust-skip` only when `gate` skips the
+# drafts, `rust-skip` only when `gate` skips the
 # build. Any other skipped check is not green, unless `rust-skip` passed:
 # then `gate` found nothing to build and the build jobs skip by design.
-ALTERNATE_JOBS="fast|read-cost-ledger|rust-skip"
+ALTERNATE_JOBS="fast|rust-skip"
 
 check_states() {
     gh pr checks --json name,bucket --jq '.[] | "\(.bucket) \(.name)"' 2>>"$logs/ci.log"

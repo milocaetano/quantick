@@ -13,7 +13,7 @@ trust in its `/hooks` screen
 | Mode | Event | Acts on | Effect |
 | --- | --- | --- | --- |
 | `worktree-guard` | `PreToolUse` | `Edit`, `Write`, `NotebookEdit`, `apply_patch` | Denies the write when it lands in the main checkout while that checkout is on `main`. |
-| `pr-gate` | `PreToolUse` | `Bash`, `exec_command` | Denies a non-draft `gh pr create`, `gh pr ready` and `gh pr merge` until a current `code-review-ok` matches the exact change; draft creation is ungated, except on an `implement` branch. Ready and merge also name the PR number and want full CI at the exact head. It also prints the read-cost advisory below, never as part of the gate. |
+| `pr-gate` | `PreToolUse` | `Bash`, `exec_command` | Denies a non-draft `gh pr create`, `gh pr ready` and `gh pr merge` until a current `code-review-ok` matches the exact change; draft creation is ungated, except on an `implement` branch. Ready and merge also name the PR number and want full CI at the exact head. |
 | `commit-reminder` | `PostToolUse` | `Bash` | Cannot block (the commit already landed). After a `git commit` on a branch ahead of `origin/main`, says the gate is coming: a draft opens freely, and leaving draft wants `code-review-ok` (an `implement` branch owes it before any PR). |
 | `guard-watch` | `PostToolUse` | `Edit`, `Write`, `apply_patch` | Cannot block. Runs the already-built `target/debug/quantick-guards --file` over each file just written, never cargo, and reports what the repository guards found. Silent when nothing was found, when the binary has not been built, or when the file is outside a repository. |
 | `review-verdict` | `PostToolUse`, `SubagentStop` | `SubagentHandback` | Cannot block. Records `code-review-ok` from a review subagent's `REVIEW-VERDICT` line; see the `implement` tier. Claude Code only. |
@@ -74,7 +74,6 @@ Python suites.
 | Draft flipped to ready | `gate`, then the nine full jobs, unless `gate` finds them already green at this head |
 | Push to a ready PR, push to `main` | `gate`, then the nine full jobs |
 | Any of these on a prose-only pull request | `gate`, then `rust-skip` |
-| An unrelated label | `read-cost`; every other job posts skipped |
 
 **The verdict.** `full_ci.sh verify <worktree> [<sha>]` is the one definition.
 It reads the check runs GitHub Actions posted for the exact commit, drops
@@ -118,14 +117,6 @@ shell or interpreter (`echo … | sh`, `python -c`) is caught only by the
 flattened scan. The markers are workflow evidence, not a security boundary; GitHub's
 protections own enforcement. `worktree-guard` likewise does not see writes
 driven from a shell.
-
-## The read-cost advisory
-
-When a `feat/` or `fix/` branch's read cost (`tools/read_cost/report.py`)
-exceeds the ceiling in `docs/quality/read-cost/ledger.md`, `pr-gate` prints
-it and the largest files pulled in by reference alone, as advice, never a
-permission decision; anything undetermined within 10 seconds is silent. CI
-posts the same number as a sticky PR comment; feature PRs owe no ledger row.
 
 ## Fail-open by design
 

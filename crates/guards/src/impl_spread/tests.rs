@@ -3,18 +3,18 @@ use crate::scratch_dir::ScratchDir;
 use std::fs;
 use std::path::PathBuf;
 
-// --- The port of `measure.py`, against the shared corpus ---------------------
+// --- The lexer, against the shared corpus -------------------------------------
 //
-// `tests/fixtures/impl_spread/expected.tsv` holds the per-file counts
-// `measure.py` gives the corpus, so the port is pinned to one table rather
-// than to a hand-copied number.
+// `tests/fixtures/impl_spread/expected.tsv` holds the per-file counts, counted
+// by hand, so the lexer is pinned to one table rather than to a hand-copied
+// number.
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/impl_spread")
 }
 
 #[test]
-fn the_shared_corpus_measures_as_the_script_counts_it() {
+fn the_shared_corpus_measures_as_counted_by_hand() {
     let dir = corpus();
     let table = fs::read_to_string(dir.join("expected.tsv")).expect("the corpus table is readable");
     let rows: Vec<&str> = table
@@ -44,7 +44,7 @@ fn the_shared_corpus_measures_as_the_script_counts_it() {
 }
 
 #[test]
-fn test_files_are_the_scripts_test_files() {
+fn test_files_are_tests_directories_and_sidecars() {
     assert!(lex::is_test_file("crates/ui-egui/tests/flow.rs"));
     assert!(lex::is_test_file("crates/ui-egui/src/pane/tests.rs"));
     assert!(lex::is_test_file("crates/ui-egui/src/view_tests.rs"));
