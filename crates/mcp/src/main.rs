@@ -136,9 +136,10 @@ enum Command {
 }
 
 /// Why the command line was refused; Display is the line printed before the usage.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 enum UsageError {
     /// A flag or value the command line cannot carry; the sentence names it.
+    #[error("{0}")]
     Refused(String),
 }
 
@@ -147,16 +148,6 @@ impl UsageError {
         Self::Refused(reason.into())
     }
 }
-
-impl std::fmt::Display for UsageError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Refused(reason) => f.write_str(reason),
-        }
-    }
-}
-
-impl std::error::Error for UsageError {}
 
 fn parse_args(args: &[String]) -> Result<Command, UsageError> {
     let mut rest = args.iter().map(String::as_str).peekable();

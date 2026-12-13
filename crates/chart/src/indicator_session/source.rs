@@ -2,27 +2,16 @@ use crate::indicator_session::{InputsRebound, SessionEffects};
 use quantick_indicators::{Indicator, InputValue, native::native};
 
 /// Why an indicator could not be built behind a slot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BuildError {
     /// The catalog id names no native this build ships.
+    #[error("`{0}` is not a native indicator this build ships")]
     UnknownNative(String),
     /// The script does not compile: the full human rendering, every problem
     /// with its file:line:col and stable code.
+    #[error("{0}")]
     Script(String),
 }
-
-impl std::fmt::Display for BuildError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::UnknownNative(id) => {
-                write!(f, "`{id}` is not a native indicator this build ships")
-            }
-            Self::Script(rendered) => f.write_str(rendered),
-        }
-    }
-}
-
-impl std::error::Error for BuildError {}
 
 /// What to instantiate behind a slot.
 #[derive(Debug, Clone)]

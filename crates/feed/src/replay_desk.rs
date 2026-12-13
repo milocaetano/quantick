@@ -819,9 +819,10 @@ impl GetDataPanel {
 }
 
 /// Why a session load ended without a session.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LoadError {
     /// The file could not be read; the reason and what to change.
+    #[error("{message}\n{advice}")]
     Unreadable {
         /// What went wrong, naming the file.
         message: String,
@@ -829,19 +830,9 @@ pub enum LoadError {
         advice: String,
     },
     /// The worker went away before it answered.
+    #[error("the loader stopped before finishing")]
     LoaderStopped,
 }
-
-impl std::fmt::Display for LoadError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Unreadable { message, advice } => write!(f, "{message}\n{advice}"),
-            Self::LoaderStopped => f.write_str("the loader stopped before finishing"),
-        }
-    }
-}
-
-impl std::error::Error for LoadError {}
 
 /// One recorded session being read off disk, away from the frame.
 ///

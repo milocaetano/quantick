@@ -3,17 +3,18 @@
 //! Display is the sentence the panel or the log shows, so a caller that shows
 //! it needs no translation.
 
-use std::fmt;
-
 /// Why the gateway, its seat or the process identity could not be set up.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GatewayError {
     /// A request the current state or the configured limits refuse.
+    #[error("{0}")]
     Invalid(String),
     /// The operating system could not supply entropy; carries its message.
+    #[error("{0}")]
     Entropy(String),
     /// A socket, a descriptor or another local resource failed; the whole
     /// sentence says which and that access remains off.
+    #[error("{0}")]
     Unavailable(String),
 }
 
@@ -28,15 +29,3 @@ impl GatewayError {
         Self::Unavailable(reason.into())
     }
 }
-
-impl fmt::Display for GatewayError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Invalid(message) | Self::Entropy(message) | Self::Unavailable(message) => {
-                f.write_str(message)
-            }
-        }
-    }
-}
-
-impl std::error::Error for GatewayError {}

@@ -25,6 +25,7 @@ quantick-workspace = { path = "../workspace" }
 rust_decimal = { workspace = true }
 # The indicator worker's log lines; a facade with no clock or I/O of its own.
 tracing = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 # The scene testkit: the fixed text measure and the prim dump.

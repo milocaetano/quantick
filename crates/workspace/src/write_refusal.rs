@@ -14,24 +14,16 @@ use std::sync::OnceLock;
 /// at launch that this build does not read. Typed, so a caller tells a
 /// refusal from an I/O failure and a reader lists the names rather than
 /// parsing a sentence.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "saving is off: {} set, which this build does not read \
+     (capture hooks need a --features harness build)",
+    .hooks.join(", ")
+)]
 pub struct WritesRefused {
     /// The unread names, sorted and unique.
     pub hooks: Vec<String>,
 }
-
-impl std::fmt::Display for WritesRefused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "saving is off: {} set, which this build does not read \
-             (capture hooks need a --features harness build)",
-            self.hooks.join(", ")
-        )
-    }
-}
-
-impl std::error::Error for WritesRefused {}
 
 impl From<WritesRefused> for String {
     fn from(refused: WritesRefused) -> Self {
