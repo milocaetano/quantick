@@ -232,8 +232,9 @@ fn alarm_controls(ui: &mut egui::Ui, session: &mut Session<'_>) {
     }
 }
 fn when_rows(session: &mut Session<'_>, ui: &mut egui::Ui, shares_available: bool) {
-    let was_share = is_on(session, "alarm_when");
-    let mut share = was_share;
+    // A click always writes, so it also repairs a token that does not read.
+    let mut share = is_on(session, "alarm_when");
+    let mut clicked = false;
     ui.horizontal(|ui| {
         ui.label("when:");
         if ui
@@ -241,14 +242,14 @@ fn when_rows(session: &mut Session<'_>, ui: &mut egui::Ui, shares_available: boo
             .on_hover_text("the same instant the strategy itself judges")
             .clicked()
         {
-            share = false;
+            (share, clicked) = (false, true);
         }
         let share_button = ui.add_enabled(
             shares_available,
             egui::SelectableLabel::new(share, "part-way through the bar"),
         );
         if share_button.clicked() {
-            share = true;
+            (share, clicked) = (true, true);
         }
         if !shares_available {
             share_button.on_hover_text(
@@ -257,7 +258,7 @@ fn when_rows(session: &mut Session<'_>, ui: &mut egui::Ui, shares_available: boo
             );
         }
     });
-    if share != was_share {
+    if clicked {
         session.update(Intent::Edit(Field::AlarmWhen(share)));
     }
     if share {
@@ -273,8 +274,9 @@ fn when_rows(session: &mut Session<'_>, ui: &mut egui::Ui, shares_available: boo
     }
 }
 fn repeat_row(session: &mut Session<'_>, ui: &mut egui::Ui) {
-    let was_cooldown = is_on(session, "alarm_repeat");
-    let mut cooldown = was_cooldown;
+    // A click always writes, so it also repairs a token that does not read.
+    let mut cooldown = is_on(session, "alarm_repeat");
+    let mut clicked = false;
     ui.horizontal(|ui| {
         ui.label("repeat:");
         if ui
@@ -282,12 +284,12 @@ fn repeat_row(session: &mut Session<'_>, ui: &mut egui::Ui) {
             .on_hover_text("one sound per bar, however many prints agree")
             .clicked()
         {
-            cooldown = false;
+            (cooldown, clicked) = (false, true);
         }
         if ui.selectable_label(cooldown, "every").clicked() {
-            cooldown = true;
+            (cooldown, clicked) = (true, true);
         }
-        if cooldown != was_cooldown {
+        if clicked {
             session.update(Intent::Edit(Field::Switch("alarm_repeat", cooldown)));
         }
         if cooldown {
