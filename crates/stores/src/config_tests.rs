@@ -1,3 +1,4 @@
+use super::loading::{parse, parse_with_additions};
 use super::*;
 
 /// Every shipped feed names its tab code; a feed without one tags its
