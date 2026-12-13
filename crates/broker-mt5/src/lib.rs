@@ -41,7 +41,7 @@
 //! [`VenueNotice::ResetLeftOpen`]: quantick_trading::VenueNotice::ResetLeftOpen
 //! [`VenueNotice::OutcomeUnknown`]: quantick_trading::VenueNotice::OutcomeUnknown
 
-// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+// Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod account;

@@ -1,17 +1,5 @@
-# Signed exceptions to the durable-write rule.
-#
-# `crates/guards/src/durable_write.rs` fails a raw file write in the
-# production source of `stores`, `paper`, `workspace` and `ui-egui`: the trader's
-# files are replaced through `quantick_workspace::durable_file` (in `stores`,
-# through `atomic_write`, which gates it first). A remaining call is
-# legitimate only with a reason written here.
-#
-#   <workspace-relative path> <call> <reason>
-#
-# The call is spelled exactly as `RAW_WRITES` names it. Lines beginning with
-# `#` are comments. An entry naming a call the file no longer makes is itself
-# a finding: delete the line. There is no recorded count; each entry is an
-# argument somebody has to make again to add the next one.
+# Signed raw file writes in stores, paper, workspace and ui-egui: `<path> <call> <reason>`, no count.
+# The rule is in crates/guards/src/durable_write.rs.
 
 # The helper itself.
 crates/workspace/src/durable_file.rs File::create `write_synced` is the one create-write-sync every durable write goes through.

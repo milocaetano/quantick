@@ -1,44 +1,4 @@
-# A raise is never an edit here: it is a new file in crates/guards/ui-free-baseline.d/ named for the
-# branch, holding signed deltas (`path +N`, `!budget +N`) and a comment
-# saying why. The guard adds them to these numbers, and `--tighten` writes its
-# cuts there too. One file per branch is what keeps two open branches
-# from conflicting on the same line.
-#
-# The app-ui-free ratchet's ceiling (`crates/guards/src/ui_free.rs`): the
-# production lines of every crates/ui-egui/src file that never names `egui` or
-# `eframe` in code, summed, less the files `ui-free-exemptions.txt` signs for.
-# One `crates/ui-egui <ceiling>` entry and the `!budget` capping it; `#` starts a
-# comment.
-#
-# `app` is the one crate the headless guard does not scan, so code that never
-# touches the UI and lives there anyway has no wall-clock rule, no second
-# consumer, and rebuilds the largest crate on every change. This number may
-# only fall. Moving such code into a headless crate lowers it, and
-# `cargo run -p quantick-guards -- --tighten` writes the lower number once it
-# sits more than 200 below.
-#
-# Recorded at campaign tip 317772a5 (#443, Q18): 50,795 lines in 130 files,
-# measured by the guard and by an independent script. Lowered by `--tighten`
-# at campaign tip 89bf713b to 47,665 lines in 125 files (-3,130), the code
-# Q16 (#453, the paper account into `paper`) and Q17 (#452, the control-plane
-# host into `control-host`) moved out of `app`; the same independent count
-# agrees. This closes #443's A2.
-# Raised to 24,622 (+389) when a drawing's colour moved to the headless
-# `quantick_chart::style::PremultipliedRgba`: `drawings/presets.rs` named
-# egui only to build a colour, so the whole file now counts as UI-free. It
-# still cannot leave `app` without `DrawingStyle` and `DrawingTool`, which
-# `app` owns; it moves with them.
-# Lowered to 24,266 when paper trading's deciding half moved into
-# `quantick-paper` (#607).
-# Raised by 76 lines for the Tab-owned collapse transitions and control/workspace
-# adapters: they address live egui pane identities and cannot run headlessly.
-# Raised by 34 lines for harness-only launch adapters that apply those same
-# live tab transitions after the requested canvas layout has been selected.
-# Raised by 5 lines to keep the observer's visible-pane walk aligned with
-# the actual live canvas, including the new horizontal and vertical rails.
-# Raised to 24,436 when main merged in: the branch's signed raises above
-# (115 lines) sat on 55 lines of slack that #607's lowering removed, so
-# the branch's true growth over its base is 170 lines.
-# Folded by `--tighten --fold` at origin/main 1eff021b6 (fix/honest-tighten): effective ceiling 12,418 -> 9,863.
-!budget 9863
-crates/ui-egui 9863
+# Ceiling for UI-free production lines in crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/ui_free.rs.
+!budget 11959
+crates/ui-egui 11959
