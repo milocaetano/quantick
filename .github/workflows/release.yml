@@ -1,0 +1,44 @@
+name: Release
+
+# Only a pushed tag `v*` runs this. It never runs on a pull request or on main,
+# so it adds no PR-time job. It builds the Windows binary with the toolchain
+# `rust-toolchain.toml` pins, the same one every CI job uses, and leaves a DRAFT
+# release: a human reviews the assets and publishes it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/rust-setup
+        with:
+          desktop-deps: "false"
+          cache-key: windows
+          verbose-toolchain: "true"
+      - name: Build
+        run: cargo build --release --locked -p quantick-ui-egui
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "quantick-$env:TAG-windows-x86_64"
+          New-Item -ItemType Directory -Path $name | Out-Null
+          Copy-Item target/release/quantick-app.exe $name/
+          Copy-Item crates/ui-egui/config $name/config -Recurse
+          Copy-Item LICENSE, README.md $name/
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Set-Content -Encoding ascii "$name.zip.sha256"
+          "ASSET=$name.zip" | Add-Content $env:GITHUB_ENV
+      - name: Draft release
+        shell: pwsh
+        run: gh release create "$env:TAG" "$env:ASSET" "$env:ASSET.sha256" --draft --title "$env:TAG" --generate-notes --verify-tag
