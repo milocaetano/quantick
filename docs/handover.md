@@ -21,7 +21,6 @@ checkout, unless marked **Windows**, **MT5** or **Linux/macOS**.
 | Supply chain | `cargo deny check bans licenses advisories` (needs `cargo install cargo-deny`) |
 | Fuzz one target | `cargo install cargo-fuzz`, then `cargo +nightly fuzz run pine_parse` (**Linux/macOS**; targets in [fuzz/README.md](../fuzz/README.md)) |
 | Set up a parallel-build machine | **Windows**: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev_machine/setup.ps1 -Check` ([dev-machine.md](dev-machine.md)) |
-| Verify a branch end to end | `sh tools/verify.sh --no-ci` (guards and affected tests), then without the flag to watch the PR's CI |
 
 **Release.** There is no release pipeline: no release workflow in
 `.github/workflows/`, no tags, no prebuilt binaries ([README](../README.md#quick-start)).
