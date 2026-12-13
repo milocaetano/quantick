@@ -27,6 +27,11 @@ mod position;
 mod presets;
 #[path = "drawing_chrome/quick_range.rs"]
 pub mod quick_range;
+#[path = "drawing_chrome/route.rs"]
+pub mod route;
+#[cfg(test)]
+#[path = "drawing_chrome/route_tests.rs"]
+mod route_tests;
 #[path = "drawing_chrome/scenario.rs"]
 pub mod scenario;
 #[path = "drawing_chrome/scene.rs"]

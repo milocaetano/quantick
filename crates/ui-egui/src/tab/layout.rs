@@ -59,8 +59,8 @@ impl TabCanvas {
             self.last_canvas,
         ))
     }
-    pub(crate) fn drawn(&self) -> quantick_control_handlers::canvas::Drawn {
-        quantick_control_handlers::canvas::Drawn {
+    pub(crate) fn drawn(&self) -> quantick_workspace::canvas::Drawn {
+        quantick_workspace::canvas::Drawn {
             area: self.area(),
             columns: self.column_painted(),
         }

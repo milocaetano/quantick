@@ -50,6 +50,17 @@ impl DrawingDesk for Desk {
         self.drawings.delete_all()
     }
     fn center_on_drawing(&mut self, _index: usize) {}
+    fn seed_draft(
+        &mut self,
+        _tab: u64,
+        _side: PaneSide,
+        tool: DrawingTool,
+        band: &DrawingBand,
+        points: &[ChartPoint],
+        opening: NewDrawing,
+    ) -> bool {
+        self.drawings.seed_draft(tool, band, points, opening)
+    }
     fn watching_strategies(&self, _source: DrawingId) -> Vec<(StoredPreset, String)> {
         self.watching.clone()
     }

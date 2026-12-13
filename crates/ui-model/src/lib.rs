@@ -40,6 +40,8 @@ pub mod strategy_describe_contract;
 pub mod strategy_desk;
 pub mod tab_lifetime;
 pub mod tab_record;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testkit;
 #[cfg(test)]
 mod windows_tests;
 pub mod workspace_menu;

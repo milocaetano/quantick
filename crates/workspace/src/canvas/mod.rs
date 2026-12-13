@@ -16,9 +16,11 @@
 //! - [`seams`]: the seams between docked panes and the resize they share.
 //! - [`rail`]: the rail a dragged-shut pane folds to, and the drag itself.
 //! - [`columns`]: the column painter's folds, focus on a switch and its reach.
+//! - [`command`]: one canvas command and the rules that apply it.
 
 pub mod bands;
 pub mod columns;
+pub mod command;
 pub mod drag;
 pub mod drop;
 pub mod menu;
@@ -36,6 +38,10 @@ pub use bands::{
     seat_slot, shown_seats, signal, slot_seat, tree_bands,
 };
 pub use columns::{ColumnDrag, ColumnHold, column_drag, revealed};
+pub use command::{
+    CanvasCommand, Drawn, PRIMARY_MONITOR, confirmed, drop_act, drop_targets, held_by_hook, lifted,
+    menu_step, moved, pick_on, placed_pop_out, settled, surface_widget, window_act,
+};
 pub use drag::{
     DOCK_HINT, DropOutcome, FloatGesture, LIFT_PX, MIN_FLOAT_SIZE, RESIZE_GRIP_PX, ResizeEdges,
     open_panes,
@@ -73,6 +79,8 @@ pub use widgets::{WIDGETS, WidgetSpec, widget};
 mod bands_tests;
 #[cfg(test)]
 mod columns_tests;
+#[cfg(test)]
+mod command_tests;
 #[cfg(test)]
 mod drag_tests;
 #[cfg(test)]

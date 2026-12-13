@@ -294,7 +294,7 @@ fn pop_out_and_return_round_trip() {
     let gone = add_chart(&mut app, &ctx);
     let out = CanvasRect::new(3000.0, 200.0, 640.0, 420.0);
     let tab = app.active_tab_mut();
-    let primary = quantick_control_handlers::canvas::PRIMARY_MONITOR;
+    let primary = quantick_workspace::canvas::PRIMARY_MONITOR;
     tab.canvas.state.pop_out(slot, primary, out).unwrap();
     tab.canvas
         .state

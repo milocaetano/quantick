@@ -197,23 +197,6 @@ impl<'a> DrawingAccess<'a> {
         }
         let _ = tab.pane_mut(focused).drawings.paste(drawing, offset);
     }
-    /// Seed a draft on one pane; refused when its tab is gone or its
-    /// drawing scope is not ready.
-    pub(super) fn seed_draft(
-        &mut self,
-        tab: u64,
-        side: PaneSide,
-        tool: drawings::DrawingTool,
-        band: &drawings::DrawingBand,
-        points: &[drawings::ChartPoint],
-        opening: drawings::NewDrawing,
-    ) -> bool {
-        let Some(tab) = self.tabs.by_id_mut(tab) else {
-            return false;
-        };
-        let pane = tab.pane_mut(side);
-        pane.layout.drawing_scope_ready() && pane.drawings.seed_draft(tool, band, points, opening)
-    }
     pub(crate) fn remove_authored(&mut self) -> usize {
         let mut removed = 0;
         for tab in self.tabs.iter_mut() {
@@ -354,6 +337,21 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
                 pane.model.viewport.center_on_bar(mid, chart.width(), slots);
             }
         }
+    }
+    fn seed_draft(
+        &mut self,
+        tab: u64,
+        side: PaneSide,
+        tool: drawings::DrawingTool,
+        band: &drawings::DrawingBand,
+        points: &[drawings::ChartPoint],
+        opening: drawings::NewDrawing,
+    ) -> bool {
+        let Some(tab) = self.tabs.by_id_mut(tab) else {
+            return false;
+        };
+        let pane = tab.pane_mut(side);
+        pane.layout.drawing_scope_ready() && pane.drawings.seed_draft(tool, band, points, opening)
     }
     fn watching_strategies(
         &self,

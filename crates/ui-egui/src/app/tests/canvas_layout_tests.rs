@@ -581,8 +581,9 @@ fn slow_drag(app: &mut QuantickApp, ctx: &egui::Context, from: egui::Pos2, to: e
 /// on its way to the edge.
 #[test]
 fn a_column_drag_fold_reopens_by_call_where_it_stood() {
-    use quantick_control_handlers::canvas::{CanvasAct, CanvasHost};
+    use quantick_control_handlers::canvas::CanvasHost;
     use quantick_control_handlers::layout::LayoutTab as _;
+    use quantick_workspace::canvas::CanvasCommand;
     let ctx = egui::Context::default();
     let (mut app, flow, whole) = flow_layout("time+flow", &ctx);
     assert!(
@@ -599,7 +600,7 @@ fn a_column_drag_fold_reopens_by_call_where_it_stood() {
     );
     let restored = app
         .as_window()
-        .act_on_canvas(CanvasAct::Restore { slot: flow });
+        .act_on_canvas(CanvasCommand::Restore { slot: flow });
     assert!(
         restored.expect("the call takes it").changed,
         "the call opens it"
