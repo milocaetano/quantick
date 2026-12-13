@@ -579,8 +579,25 @@ jobs:
             | diff - crates/cli/tests/fixtures/replay_tick3_golden.csv
           cargo run -q -p quantick-cli -- control chart.summary crates/cli/tests/fixtures/session.csv tick:3 \
             | diff - crates/cli/tests/fixtures/control_chart_summary_golden.json
-      - name: Fuzz targets check
-        run: cargo check --manifest-path fuzz/Cargo.toml
+      - name: Install nightly Rust and cargo-fuzz
+        # Nightly is installed, not made the default: `rust-toolchain.toml`
+        # outranks the default, so only `cargo +nightly` reaches it.
+        run: rustup toolchain install nightly --profile minimal
+      - name: Cache cargo-fuzz
+        id: cargo-fuzz
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/cargo-fuzz
+          key: cargo-fuzz-${{ runner.os }}-v1
+      - if: steps.cargo-fuzz.outputs.cache-hit != 'true'
+        run: cargo install cargo-fuzz --locked
+      - name: Fuzz smoke run
+        # Each target really executes, for 20 s; the long daily runs are in
+        # `supply-chain.yml`.
+        run: |
+          for t in pine_parse feed_binance_decode feed_hyperliquid_decode feed_mt5_decode; do
+            cargo +nightly fuzz run "$t" --fuzz-dir fuzz -- -max_total_time=20
+          done
 
   # `cargo test --workspace` was 263s of the 508s `ci` took, and it is one
   # command: nothing inside `ci` could overlap with it, and everything else in
