@@ -125,45 +125,9 @@ const TRAIL_MIN_HALF_HEIGHT_PX: f32 = 1.5;
 const TRAIL_MAX_HALF_HEIGHT_PX: f32 = 9.0;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bubble_marks_scale_with_size_and_matched_share() {
-        let bubbles = BubbleStyle::default();
-        // The front grows with the radius, and never collapses to nothing on
-        // the smallest bubble.
-        assert!(front_half_length(10.0, &bubbles) > front_half_length(2.0, &bubbles));
-        assert!(front_half_length(0.0, &bubbles) >= FRONT_END_PADDING_PX);
-        // A sweep haloes brighter than a routine print, and alpha stays legal.
-        assert!(halo_alpha(1.0, &bubbles) > halo_alpha(0.0, &bubbles));
-        assert!(halo_alpha(1.0, &bubbles) <= 1.0);
-        assert_eq!(
-            halo_alpha(0.0, &bubbles),
-            bubbles.halo_strength,
-            "an unsized print gets the plain halo"
-        );
-        assert!(
-            halo_alpha(f32::NAN, &bubbles).is_finite(),
-            "a non-finite size must not poison the alpha"
-        );
-        // The ring brightens with the share of the print that matched, from a
-        // floor that keeps a nibble visible.
-        assert!(impact_ring_alpha(1.0) > impact_ring_alpha(0.0));
-        assert!(impact_ring_alpha(0.0) >= IMPACT_RING_BASE_ALPHA);
-        assert!(impact_ring_alpha(1.0) <= 1.0);
-    }
-}
+#[path = "dressing_inline_tests.rs"]
+mod dressing_inline_tests;
 
 #[cfg(test)]
-mod lit_halo_tests {
-    use super::*;
-
-    #[test]
-    fn a_lit_halo_is_about_three_pixels_on_an_ordinary_bubble_and_bounded() {
-        assert_eq!(lit_halo_width(12.0), 3.0);
-        assert_eq!(lit_halo_width(2.0), 1.5);
-        assert_eq!(lit_halo_width(40.0), 3.5);
-        assert!(lit_halo_width(12.0) > separator_ring_width(12.0));
-    }
-}
+#[path = "lit_halo_tests.rs"]
+mod lit_halo_tests;

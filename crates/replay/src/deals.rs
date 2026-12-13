@@ -290,18 +290,8 @@ pub fn scan_days(folder: &Path, cache: &mut DayCache) -> Vec<RecordedDealDay> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::scratch::ScratchDir;
-
-    #[test]
-    fn a_broken_file_is_refused_below_the_application() {
-        let scratch = ScratchDir::new("broken-deals");
-        let path = scratch.write("broken.deals", "not a deal recording\n");
-        let error = read_file(&path).unwrap_err();
-        assert!(error.to_string().contains("line 1"), "{error}");
-    }
-}
+#[path = "deals_inline_tests.rs"]
+mod deals_inline_tests;
 
 /// `2301455` as `2 301 455`.
 #[must_use]
@@ -324,13 +314,5 @@ pub fn grouped(value: u64, separator: char) -> String {
 }
 
 #[cfg(test)]
-mod naming_tests {
-    use super::*;
-
-    #[test]
-    fn counts_group_their_thousands() {
-        assert_eq!(thousands(0), "0");
-        assert_eq!(thousands(999), "999");
-        assert_eq!(thousands(2_301_455), "2 301 455");
-    }
-}
+#[path = "naming_tests.rs"]
+mod naming_tests;
