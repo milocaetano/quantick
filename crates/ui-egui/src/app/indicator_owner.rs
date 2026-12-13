@@ -12,7 +12,7 @@ use quantick_control_handlers::indicator_host::{
     ScriptEditorPort, ScriptsPort,
 };
 use quantick_control_handlers::native_indicator_wire as wire;
-use quantick_control_handlers::wire::script_editor::{EditorResult, NumericValue};
+use quantick_control_handlers::script_editor_wire::{EditorResult, NumericValue};
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction};

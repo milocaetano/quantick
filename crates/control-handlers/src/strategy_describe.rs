@@ -12,6 +12,7 @@ use quantick_control::{
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::{actions::ReplayTrace, authority as auth};
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -343,3 +344,18 @@ pub fn documents() -> Vec<(&'static str, Value)> {
         schema_document::<Status>("strategy-describe-result-v1.schema.json"),
     ]
 }
+
+/// The UI behaviours these calls perform, joined into the matrix by the manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "strategy.describe",
+    title: "Describe a strategy",
+    reach: "Panels > Describe a strategy...",
+    keys: &[(Source::MenuEntry, "Describe a strategy...")],
+    mapping: Mapping::Capabilities(&[
+        "strategy.describe.open",
+        "strategy.describe.read",
+        "strategy.describe.submit",
+        "strategy.describe.cancel",
+        "strategy.describe.save",
+    ]),
+}];

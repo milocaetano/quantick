@@ -35,11 +35,6 @@ mod control;
 mod drawings;
 mod layers;
 mod replay;
-mod script_editor;
-mod strategy_describe;
-mod strategy_desk;
-mod trading;
-mod workspace;
 
 /// Every family's rows, in the order the matrix renders them.
 ///
@@ -52,15 +47,8 @@ pub const FAMILIES: &[&[UiBehaviour]] = &[
     chart::CANVAS,
     layers::ROWS,
     chart::HISTORY,
-    script_editor::ROWS,
-    strategy_describe::ROWS,
-    strategy_desk::ROWS,
-    trading::ROWS,
     control::FEED_RECOVERY,
     drawings::TOOL_RAIL,
     drawings::OBJECTS,
-    workspace::DESK,
-    workspace::BOOK,
-    workspace::MANAGE,
     control::CHROME,
 ];
