@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 fn frame(ctx: &egui::Context, size: egui::Vec2, run: impl FnMut(&egui::Context)) {
@@ -16,7 +17,7 @@ fn show(ctx: &egui::Context, height: f32, toolbar: bool, dragged: Option<egui::P
     if toolbar {
         egui::Panel::top("toolbar")
             .exact_size(100.0)
-            .show(ctx, |_| {});
+            .show_in_root(ctx, |_| {});
     }
     let mut window = centred(egui::Window::new("Settings"), egui::Id::unique(ID), ctx);
     if let Some(at) = dragged {

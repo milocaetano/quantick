@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::bare_canvas::app_with_history;
 use super::*;
 /// The chip is the popup's only door, in both directions — the rule the
@@ -625,16 +626,15 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
     let text_id = egui::Id::unique("native-clipboard-text-field");
     let mut text = "chart title".to_owned();
 
-    let _ = text_ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = text_ctx.run_pass(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             ui.add(egui::TextEdit::singleline(&mut text).id(text_id))
                 .request_focus();
         });
     });
-    let _ = text_ctx.run(
+    let _ = text_ctx.run_pass(
         egui::RawInput {
-            events: vec![key_press_with(egui::Key::A, egui::Modifiers::COMMAND)],
-            modifiers: egui::Modifiers::COMMAND,
+            events: vec![egui::Event::ModifiersChanged(egui::Modifiers::COMMAND), key_press_with(egui::Key::A, egui::Modifiers::COMMAND)],
             ..Default::default()
         },
         |ctx| {
@@ -648,12 +648,12 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
                     Instant::now(),
                     false,
                 );
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 ui.add(egui::TextEdit::singleline(&mut text).id(text_id));
             });
         },
     );
-    let copied = text_ctx.run(
+    let copied = text_ctx.run_pass(
         egui::RawInput {
             events: vec![egui::Event::Copy],
             ..Default::default()
@@ -669,14 +669,18 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
                     Instant::now(),
                     false,
                 );
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 ui.add(egui::TextEdit::singleline(&mut text).id(text_id));
             });
         },
     );
-    assert_eq!(copied.platform_output.copied_text, "chart title");
+    let copied_text = copied.platform_output.commands.iter().find_map(|command| match command {
+        egui::OutputCommand::CopyText(text) => Some(text.as_str()),
+        _ => None,
+    });
+    assert_eq!(copied_text, Some("chart title"));
 
-    let _ = text_ctx.run(
+    let _ = text_ctx.run_pass(
         egui::RawInput {
             events: vec![egui::Event::Paste("replacement".to_owned())],
             ..Default::default()
@@ -692,7 +696,7 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
                     Instant::now(),
                     false,
                 );
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 ui.add(egui::TextEdit::singleline(&mut text).id(text_id));
             });
         },

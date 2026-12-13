@@ -354,6 +354,8 @@ pub(crate) fn raw_scroll_delta(input: &egui::InputState) -> egui::Vec2 {
     let mut total = egui::Vec2::ZERO;
     for event in &input.events {
         if let egui::Event::MouseWheel {
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
             unit,
             delta,
             modifiers,

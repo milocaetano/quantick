@@ -1,6 +1,7 @@
 //! Every pane's header line names its own bars, view, layers, sizes and
 //! indicators, and changes them, wherever focus sits.
 
+use crate::panel_test_support::ShowInRoot as _;
 use super::candle_aggression::context_fixture;
 use super::*;
 use crate::state::BarSpec;
@@ -112,7 +113,7 @@ fn stacked_panes_each_own_their_menu_and_focus_never_moves() {
         .collect();
     let opened: Vec<bool> = ids
         .iter()
-        .map(|id| egui::Popup::is_id_open(ctx, crate::pane_header::menu_id(*id)))
+        .map(|id| egui::Popup::is_id_open(&ctx, crate::pane_header::menu_id(*id)))
         .collect();
     assert_eq!(opened, [false, true, false]);
 
@@ -764,6 +765,8 @@ fn a_wheel_over_the_header_is_private_and_the_chart_below_it_still_zooms() {
             vec![
                 egui::Event::PointerMoved(at),
                 egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, 80.0),
                     modifiers: egui::Modifiers::NONE,
@@ -1126,6 +1129,8 @@ fn an_indicator_pane_gesture_in_tape_only_leaves_the_candles_following_live() {
         vec![
             egui::Event::PointerMoved(start),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 240.0),
                 modifiers: egui::Modifiers::default(),
@@ -1272,7 +1277,7 @@ fn a_narrow_pane_keeps_its_indicators_glyph_in_reach() {
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     let side = crate::pane_header::SideHeader {
                         which: quantick_chart::pane_header::CapsuleSide::Candles,
                         salt: 7,
@@ -1655,7 +1660,7 @@ fn run_frame_every(app: &mut QuantickApp, ctx: &egui::Context, dt: f32) {
         ..Default::default()
     };
     let now = frame_instant(ctx);
-    let _ = ctx.run_pass(input, |ctx| app.draw_frame(ctx, now));
+    let _ = ctx.run_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
 }
 
 /// Where the Bubbles header rests once scrolled to the top, under the layout
@@ -1744,6 +1749,8 @@ fn a_wheel_over_the_panel_ends_a_landing() {
         &mut app,
         &ctx,
         vec![egui::Event::MouseWheel {
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, 120.0),
             modifiers: egui::Modifiers::NONE,
@@ -2321,7 +2328,7 @@ fn the_headers_paint_no_wrapper_behind_their_icons() {
     let output = run_frame(&mut app, &ctx);
     fn rects(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
         match shape {
-            egui::Shape::Rect(rect) => found.push(*rect),
+            egui::Shape::Rect(rect) => found.push(rect.clone()),
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| rects(shape, found)),
             _ => {}
         }
@@ -2600,7 +2607,7 @@ fn the_band_reads_mark_rule_keys_and_gear_in_both_themes() {
                 .iter()
                 .filter_map(move |shape| match shape {
                     egui::Shape::LineSegment { points, stroke }
-                        if stroke.color == egui::epaint::ColorMode::Solid(colour) =>
+                        if stroke.color == colour =>
                     {
                         Some(*points)
                     }
@@ -2775,14 +2782,14 @@ fn the_window_list_closes_when_its_selector_goes() {
     click_chart(&mut app, &ctx, selector.center());
     run_frame(&mut app, &ctx);
     assert!(
-        egui::Popup::is_any_open(ctx),
+        egui::Popup::is_any_open(&ctx),
         "the list opened"
     );
     app.active_tab_mut()
         .tape_mut()
         .set_lane_view(LaneView::CandlesOnly);
     run_frame(&mut app, &ctx);
-    assert!(!egui::Popup::is_any_open(ctx));
+    assert!(!egui::Popup::is_any_open(&ctx));
 }
 
 /// The list open, the flow pane collapses, then another tab takes the canvas: the
@@ -2797,14 +2804,14 @@ fn the_window_list_closes_when_its_pane_or_its_tab_goes() {
         click_chart(app, &ctx, selector.center());
         run_frame(app, &ctx);
         assert!(
-            egui::Popup::is_any_open(ctx),
+            egui::Popup::is_any_open(&ctx),
             "the list opened"
         );
     };
     open(&mut app);
     assert!(app.active_tab_mut().canvas.fold(true, true));
     run_frame(&mut app, &ctx);
-    assert!(!egui::Popup::is_any_open(ctx), "collapsed");
+    assert!(!egui::Popup::is_any_open(&ctx), "collapsed");
     app.active_tab_mut().canvas.fold(true, false);
     open(&mut app);
     let first = app.runtime.tabs.active_index();
@@ -2813,7 +2820,7 @@ fn the_window_list_closes_when_its_pane_or_its_tab_goes() {
     app.runtime.tabs.select(app.runtime.tabs.len() - 1);
     assert_ne!(app.runtime.tabs.active_index(), first);
     run_frame(&mut app, &ctx);
-    assert!(!egui::Popup::is_any_open(ctx), "another tab");
+    assert!(!egui::Popup::is_any_open(&ctx), "another tab");
 }
 
 /// Once two panes share the canvas the focused one, flow or time, wears a

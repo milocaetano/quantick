@@ -226,7 +226,7 @@ fn tear_off(ctx: &egui::Context, window: WindowId, size: egui::Vec2, root_tab: u
         info.native_pixels_per_point = Some(1.0);
         info.inner_rect = Some(screen);
         info.focused = Some(viewport.ids.this == id);
-        let output = ctx.run_pass(input, |ctx| (viewport.viewport_ui_cb)(ctx));
+        let output = ctx.run_pass(input, |ctx| ctx.root_ui(|ui| (viewport.viewport_ui_cb)(ui)));
         if viewport.ids.this == id {
             *seen.borrow_mut() = fills(&output);
         }

@@ -9,6 +9,7 @@
 // widens no visibility in production code, and the `use super::*` below is
 // the line the module already had inline.
 
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use crate::drawings::DRAWING_TOOLS;
 use crate::drawings::Drawings;
@@ -115,8 +116,7 @@ fn egui_modifiers_reach_the_shortcut_chord() {
             modifiers,
         };
         let input = egui::RawInput {
-            events: vec![event],
-            modifiers,
+            events: vec![egui::Event::ModifiersChanged(modifiers), event],
             ..Default::default()
         };
         let _ = ctx.run_pass(input, |ctx| rail.handle_keys(ctx));
@@ -455,8 +455,7 @@ fn holding_ctrl_offers_the_favorites_at_the_pointer() {
         let input = egui::RawInput {
             screen_rect: Some(screen),
             time: Some(time),
-            modifiers,
-            events,
+            events: std::iter::once(egui::Event::ModifiersChanged(modifiers)).chain(events).collect(),
             ..Default::default()
         };
         let mut manager_open = false;
@@ -671,7 +670,7 @@ fn central_rect_with_rail(screen: egui::Rect, dock: ToolboxDock, visible: bool) 
     let mut manager_open = false;
     let _ = ctx.run_pass(input, |ctx| {
         rail.draw(ctx, &mut drawings, &mut manager_open);
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             central = ui.max_rect();
         });
     });
@@ -915,6 +914,8 @@ fn the_wheel_scrolls_the_band() {
             vec![
                 egui::Event::PointerMoved(over),
                 egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -40.0),
                     modifiers: egui::Modifiers::NONE,
@@ -1057,7 +1058,7 @@ fn top_rail_has_no_unpainted_gutter() {
                         },
                         |ctx| {
                             rail.draw(ctx, &mut drawings, &mut false);
-                            remaining = ctx.available_rect();
+                            remaining = ctx.root_ui(|ui| ui.available_rect_before_wrap());
                         },
                     );
                     if dock == ToolboxDock::Top {

@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 #[test]
@@ -23,7 +24,7 @@ fn light_pnl_ink_preserves_dark_palette_on_profitable_stop() {
         theme::sync(&ctx, &appearance);
         let palette = theme::get(&ctx);
         let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 BracketLeg {
                     stop: true,
                     word: "SL",

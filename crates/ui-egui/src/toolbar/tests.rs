@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 fn test_capsule() -> quantick_ui_model::chrome_toolbar::Capsule {
@@ -55,7 +56,7 @@ fn trade_actions_keep_readable_labels() {
                 },
                 |ctx| {
                     egui::CentralPanel::default()
-                        .show(ctx, |ui| draw_trade(ui, &flat_trade(ready), &mut actions));
+                        .show_in_root(ctx, |ui| draw_trade(ui, &flat_trade(ready), &mut actions));
                 },
             );
             assert!(actions.is_empty());
@@ -276,7 +277,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                         discipline: None,
                     },
                 };
-                let actions = draw(ctx, &mut model);
+                let actions = ctx.root_ui(|ui| draw(ui, &mut model));
                 assert!(actions.is_empty(), "no clicks, no actions");
             });
         }
@@ -330,7 +331,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                     discipline: None,
                 },
             };
-            let actions = draw(ctx, &mut model);
+            let actions = ctx.root_ui(|ui| draw(ui, &mut model));
             assert!(actions.is_empty(), "no clicks, no actions");
         });
     }
@@ -436,7 +437,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                     discipline: None,
                 },
             };
-            let actions = draw(ctx, &mut model);
+            let actions = ctx.root_ui(|ui| draw(ui, &mut model));
             assert!(actions.is_empty(), "no clicks, no actions");
         });
         shapes = output.shapes;
@@ -471,7 +472,7 @@ fn paint_trade(paper: &PaperTradeModel) -> (TradeRects, Vec<(String, bool)>) {
     let mut shapes = Vec::new();
     for _ in 0..2 {
         let output = ctx.run_pass(input(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 // Left to right, as in the toolbar's left run.
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
                     let mut actions = Vec::new();
@@ -661,7 +662,7 @@ fn click_trade(paper: &PaperTradeModel, at: egui::Pos2) -> Vec<ToolbarAction> {
             ..Default::default()
         };
         let _ = ctx.run_pass(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let row = egui::Layout::left_to_right(egui::Align::Min);
                 ui.with_layout(row, |ui| draw_trade(ui, paper, &mut actions));
             });

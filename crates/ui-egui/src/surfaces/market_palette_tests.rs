@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use quantick_workspace::market_list::{
     CatalogMarket, MarketSnapshot, PaletteIntent, Venue, VenueKind,
@@ -60,11 +61,11 @@ fn frame(
         ..Default::default()
     };
     let output = ctx.run_pass(input, |ctx| {
-        egui::Panel::top("strip").show(ctx, |ui| {
+        egui::Panel::top("strip").show_in_root(ctx, |ui| {
             let tab = ui.button("BTCUSDT tab");
             strip_pressed = tab.clicked() || tab.is_pointer_button_down_on();
         });
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             let chart = ui.add_sized(ui.available_size(), egui::Button::new("chart"));
             chart_pressed = chart.clicked() || chart.is_pointer_button_down_on();
         });
@@ -178,7 +179,7 @@ fn market_footer_fits_long_queries() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         ui.set_width(width);
                         adapter.with_updates(
                             |_| {},
@@ -403,7 +404,7 @@ fn the_key_hints_use_glyphs_the_window_fonts_have() {
     });
     let shown = settle(&mut surface, &ctx);
     let font = FontId::proportional(12.0);
-    let has = |text: &str| ctx.fonts(|fonts| fonts.has_glyphs(&font, text));
+    let has = |text: &str| ctx.fonts_mut(|fonts| fonts.has_glyphs(&font, text));
     assert!(!has("\u{21b5}"), "the control: that glyph is missing");
     for hint in [
         format!("Ctrl {RETURN} background"),

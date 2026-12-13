@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::theme;
 use crate::toolrail::ToolRailExt as _;
@@ -590,7 +591,7 @@ fn drive_navigation_asking(
         ..egui::RawInput::default()
     };
     let _ = ctx.run_pass(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             let mut chrome = PaneChrome {
                 market: &mut quantick_stores::market_settings::MarketSettingsStore::beside(
                     std::path::Path::new("fixture.toml"),

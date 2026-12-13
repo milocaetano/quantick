@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use quantick_orderflow::{BubbleSizeReference, BubbleStyle, ConsumptionMark};
@@ -25,7 +26,7 @@ fn the_bubble_tab_lays_out_every_control() {
     let mut view = OrderflowView::new("BTCUSDT");
     let frame = |view: &mut OrderflowView| {
         ctx.run_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 view.draw_bubbles_tab(ui, true);
                 view.draw_l2_tab(ui);
             });
@@ -78,7 +79,7 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
     }
     let ctx = egui::Context::default();
     // No open animation: the lane section's body paints the frame it opens.
-    ctx.style_mut(|style| style.animation_time = 0.0);
+    ctx.global_style_mut(|style| style.animation_time = 0.0);
     let mut view = OrderflowView::new("BTCUSDT");
     // The bubble controls are disabled while the layer is off.
     view.config.show_aggressions = true;
@@ -94,7 +95,7 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
             ..Default::default()
         };
         ctx.run_pass(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 view.draw_bubbles_tab(ui, true);
             });
         })
@@ -542,10 +543,7 @@ fn the_lane_boundary_resolves_in_the_pane_surface_palette_not_the_axes() {
         .shapes
         .iter()
         .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::LineSegment { stroke, .. } => match stroke.color {
-                egui::epaint::ColorMode::Solid(color) => Some(color),
-                egui::epaint::ColorMode::UV(_) => None,
-            },
+            egui::Shape::LineSegment { stroke, .. } => Some(stroke.color),
             _ => None,
         })
         .collect();

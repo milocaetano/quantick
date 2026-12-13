@@ -83,7 +83,7 @@ fn painted_alarm_section_consumes_only_the_deferred_picker_it_reaches() {
         !surface.model_state.sound_picker_pending(),
         "alarm-off section consumes before its early return"
     );
-    assert!(!egui::Popup::is_any_open(ctx));
+    assert!(!egui::Popup::is_any_open(&ctx));
     surface.update(Intent::Cancel);
     open(&mut surface);
     surface.update(Intent::Edit(Field::Alarm(true)));
@@ -94,7 +94,7 @@ fn painted_alarm_section_consumes_only_the_deferred_picker_it_reaches() {
         );
     }
     assert!(
-        !egui::Popup::is_any_open(ctx),
+        !egui::Popup::is_any_open(&ctx),
         "later opening does not inherit the consumed picker"
     );
 }

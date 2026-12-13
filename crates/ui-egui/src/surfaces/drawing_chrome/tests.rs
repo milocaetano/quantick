@@ -65,7 +65,12 @@ fn catalog_passes_commit_original_inline_target_once_before_queued_menu() {
                         effects.merge(ask);
                     }
                 },
-                |view, session| view.paint_pass(session.reborrow(), ctx, &env, None, floating),
+                |view, session| match floating {
+                    true => view.paint_pass(session.reborrow(), ctx, &env, None, None),
+                    false => ctx.root_ui(|ui| {
+                        view.paint_pass(session.reborrow(), ctx, &env, None, Some(ui));
+                    }),
+                },
             );
         }
     });
@@ -135,7 +140,7 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
                 Slot::DrawingChrome,
                 |_| {},
                 |view, session| {
-                    view.paint_pass(session.reborrow(), ctx, env, None, true);
+                    view.paint_pass(session.reborrow(), ctx, env, None, None);
                 },
             );
         });
@@ -158,7 +163,7 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
         egui::Id::unique((ctx.viewport_id(), "drawing_inspector_panel")),
     )
     .expect("the registered inspector reserves its native panel geometry");
-    assert!(panel.rect.width() >= INSPECTOR_MIN_WIDTH_PX);
+    assert!(panel.outer_rect.width() >= INSPECTOR_MIN_WIDTH_PX);
     // The unchanged floating pass reads the very state the borrowed pass updated.
     floating(&mut surfaces, &env);
     assert!(surfaces.drawing_chrome.inspector_pinned());

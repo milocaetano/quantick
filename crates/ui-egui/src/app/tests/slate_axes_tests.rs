@@ -128,7 +128,7 @@ fn slate_crosshair_keeps_plot_lines_and_light_axis_tags_separate() {
             egui::Shape::LineSegment { points, stroke }
                 if points[0].x == point.x
                     && points[1].x == point.x
-                    && stroke.color == egui::epaint::ColorMode::Solid(surface.text_faint()) =>
+                    && stroke.color == surface.text_faint() =>
             {
                 plot_line = true;
             }

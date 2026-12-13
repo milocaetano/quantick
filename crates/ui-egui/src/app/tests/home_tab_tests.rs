@@ -350,7 +350,7 @@ fn home_widget(ctx: &egui::Context, home: egui::Rect) -> egui::Id {
             .into_iter()
             .flat_map(|pass| pass.widgets.layers().flat_map(|(_, rects)| rects.iter()));
         widgets
-            .find(|widget| widget.sense.focusable && widget.rect == home)
+            .find(|widget| widget.sense.is_focusable() && widget.rect == home)
             .map(|widget| widget.id)
     })
     .expect("the Home tab is a focusable widget")
@@ -380,7 +380,7 @@ fn the_q_texture_is_premultiplied_in_srgb() {
     });
     let index = light.expect("the left half's #E6EEF6 at 0.647");
     assert!(index % 256 < 128, "a texel of the left half");
-    let got = image.pixels[index].to_array().map(i32::from);
+    let got = image.pixels()[index].to_array().map(i32::from);
     for (got, want) in got.into_iter().zip([149, 154, 159, 165]) {
         assert!(
             (got - want).abs() <= 1,
@@ -1110,7 +1110,7 @@ fn the_logo_is_its_own_q_only_scaled_or_plate_dropped_on_whole_pixels_at_every_z
             .expect("the logo is painted");
         let manager = ctx.tex_manager();
         let manager = manager.read();
-        let size = manager.meta(texture).expect("the logo is loaded").size;
+        let size = manager.meta(texture).expect("the logo is loaded").resolution;
         assert_eq!(size, [256, 256], "assets/logo-q.png at {zoom}x");
         assert_plain_q(&output, &format!("{zoom}x"));
         let ppp = ctx.pixels_per_point();
@@ -1143,7 +1143,7 @@ fn home_strip(source: &str, ppp: f32) -> (egui::Rect, String, [usize; 2], f32) {
         .expect("loaded")
         .clone();
     let uan = painted_text(&output, "uan").pos.x;
-    (mesh.calc_bounds(), meta.name, meta.size, uan)
+    (mesh.calc_bounds(), meta.name, meta.resolution, uan)
 }
 
 /// Light paints Dark's own Q, from the same raster, in the same box, beside

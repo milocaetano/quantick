@@ -5,6 +5,7 @@ pub(crate) use cases::{
 };
 #[cfg(test)]
 mod cases {
+    use crate::panel_test_support::ShowInRoot as _;
     use super::super::*;
     use crate::dock::holds_pointer;
     use crate::paper_trading::PaperTrading;
@@ -127,7 +128,7 @@ mod cases {
                 &mut ViewContext { ctx, ui: None },
                 Some(&mut env),
             );
-            egui::CentralPanel::default().show(ctx, |_| {});
+            egui::CentralPanel::default().show_in_root(ctx, |_| {});
         });
         (response, output)
     }
@@ -205,7 +206,7 @@ mod cases {
         ));
         let rect = egui::containers::panel::PanelState::load(&ctx, id)
             .unwrap()
-            .rect;
+            .outer_rect;
         assert_eq!(
             registry.dock.model_state.width(DockTab::Session),
             rect.width()
@@ -264,13 +265,13 @@ mod cases {
                     egui::Id::unique((viewport, "dock_strip")),
                 )
                 .unwrap()
-                .rect;
+                .outer_rect;
                 let body = egui::containers::panel::PanelState::load(
                     &ctx,
                     egui::Id::unique((viewport, "dock_body", tab.index())),
                 )
                 .unwrap()
-                .rect;
+                .outer_rect;
                 assert_eq!(strip.width(), TAB_STRIP_WIDTH);
                 assert_eq!(body.right(), strip.left());
                 for (position, expected) in [

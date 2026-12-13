@@ -1,4 +1,5 @@
 //! Test-only edge panel registered through the shared catalog.
+use crate::panel_test_support::ShowInRoot as _;
 use eframe::egui;
 use quantick_ui_model::chrome_early_first::{Effects, Intent, Model, State};
 #[derive(Default)]
@@ -25,7 +26,7 @@ impl crate::surfaces::View<Model> for View {
                 .exact_size(37.0)
                 .resizable(false)
                 .frame(egui::Frame::NONE)
-                .show(target.context(), |_| {})
+                .show_in_root(target.context(), |_| {})
                 .response
                 .rect,
         );

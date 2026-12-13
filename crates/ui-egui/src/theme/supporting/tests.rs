@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use quantick_appearance::{Appearance, PremultipliedRgba, color::RgbaExt, contrast};
 
@@ -37,7 +38,7 @@ fn light_supporting_text_preserves_state_hierarchy() {
                 .or_default()
                 .native_pixels_per_point = Some(scale);
             let output = ctx.run_pass(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     let text = supporting_text(ui, "Ctrl+S");
                     ui.add(
                         egui::Button::new("Save")

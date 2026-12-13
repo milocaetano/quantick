@@ -625,7 +625,7 @@ fn replay_keeps_the_recorded_symbol_out_of_the_live_feed_snap() {
 
     let ctx = egui::Context::default();
     let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
-        crate::app::chrome::toolbar::draw(&mut app, ctx)
+        ctx.root_ui(|ui| crate::app::chrome::toolbar::draw(&mut app, ui))
     });
     assert_eq!(
         app.active_tab().core.symbol,

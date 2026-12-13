@@ -1407,8 +1407,7 @@ fn drawing_owner_cleanup_case(operation: &str) {
         };
         let _ = ctx.run_pass(
             egui::RawInput {
-                events: vec![key_press_with(key, egui::Modifiers::COMMAND)],
-                modifiers: egui::Modifiers::COMMAND,
+                events: vec![egui::Event::ModifiersChanged(egui::Modifiers::COMMAND), key_press_with(key, egui::Modifiers::COMMAND)],
                 ..Default::default()
             },
             |ctx| {
@@ -1479,7 +1478,7 @@ fn aim_echo_ys(output: &egui::FullOutput, pane: egui::Rect) -> Vec<f32> {
                 }
             }
             egui::Shape::LineSegment { points, stroke }
-                if stroke.color == egui::epaint::ColorMode::Solid(color)
+                if stroke.color == color
                     && points[0].y == points[1].y
                     && points.iter().all(|point| pane.x_range().contains(point.x)) =>
             {

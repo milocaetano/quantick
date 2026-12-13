@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 fn run_bar(locked: bool, events: Vec<egui::Event>) -> (ActionBarIntent, Vec<String>) {
@@ -12,7 +13,7 @@ fn run_bar(locked: bool, events: Vec<egui::Event>) -> (ActionBarIntent, Vec<Stri
         ..Default::default()
     };
     let output = ctx.run_pass(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             intent = draw(ui, locked);
         });
     });

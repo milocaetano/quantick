@@ -2,6 +2,7 @@
 //! report window paints, not the axes'. Placement and colour per theme are
 //! pinned by `quantick_paper::report::row_scene`'s goldens.
 
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_appearance::{Appearance, LIGHT};
 
 use super::super::rows::draw_more_row;
@@ -22,14 +23,14 @@ fn the_rows_resolve_in_the_window_palette_not_the_axes() {
     );
     let _scope = theme::scope(&ctx, surface.clone());
     let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| _ = draw_more_row(ui, 40));
+        egui::CentralPanel::default().show_in_root(ctx, |ui| _ = draw_more_row(ui, 40));
     });
     let plate = output
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
             // The plate is the one rounded box; the panel's ground is square.
-            egui::Shape::Rect(rect) if rect.rounding.nw > 0.0 => Some(rect.fill),
+            egui::Shape::Rect(rect) if rect.corner_radius.nw > 0.0 => Some(rect.fill),
             _ => None,
         });
     assert_eq!(

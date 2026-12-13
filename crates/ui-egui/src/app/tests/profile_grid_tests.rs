@@ -147,7 +147,7 @@ fn collapsed_flow_adopts_published_grid_before_context_profiles_draw() {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, TEST_WINDOW)),
             ..Default::default()
         },
-        |ctx| app.draw_frame(ctx, now),
+        |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)),
     );
     assert!(app.active_tab().pane(PaneSide::Flow).frame.area.is_none());
     assert_eq!(app.health.last_summary, now);

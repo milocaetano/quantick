@@ -1,4 +1,5 @@
 //! Native siblings share an egui Context but must retain their own panel bounds.
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 pub(super) fn model(replaying: bool) -> StatusModel {
@@ -50,9 +51,9 @@ fn paint(
         .native_pixels_per_point = Some(1.5);
     let mut canvas = egui::Rect::NOTHING;
     let output = ctx.run_pass(input, |ctx| {
-        draw(ctx, model, TzOffset::default(), &StatusLead::default());
+        ctx.root_ui(|ui| draw(ui, model, TzOffset::default(), &StatusLead::default()));
         canvas = egui::CentralPanel::default()
-            .show(ctx, |_| {})
+            .show_in_root(ctx, |_| {})
             .response
             .rect;
     });

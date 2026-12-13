@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use crate::style::ChartStyle;
 use crate::surfaces::Surface;
 use crate::surfaces::chart_settings::*;
@@ -76,7 +77,7 @@ fn preset_frame(
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 ui.add_enabled_ui(enabled, |ui| {
                     tab.draw(ui, env);
                 });
@@ -174,7 +175,7 @@ fn actual_preset_owners_accept_selection_save_duplicates_and_reject_disabled_inp
                     .cursor
                     .char_range()
                     .unwrap()
-                    .sorted();
+                    .sorted_cursors();
                 assert_eq!((selection[0].index, selection[1].index), (0, 8));
                 let palette = crate::theme::get(&ctx);
                 if !palette.resolved.dark {
@@ -278,6 +279,8 @@ fn settings_persistence_endpoints_are_reachable_through_the_real_scroll_area() {
                             // Settings windows open centred (`crate::popup`).
                             egui::Event::PointerMoved(egui::pos2(width / 2.0, 390.0)),
                             egui::Event::MouseWheel {
+                                phase: egui::TouchPhase::Move,
+                                source: egui::MouseWheelSource::Unknown,
                                 unit: egui::MouseWheelUnit::Point,
                                 delta: egui::vec2(0.0, -120.0),
                                 modifiers: egui::Modifiers::NONE,
@@ -347,7 +350,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                         .or_default()
                         .native_pixels_per_point = Some(scale);
                     let output = ctx.run_pass(input, |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
                             tab.draw(ui, &env);
                         });
                     });

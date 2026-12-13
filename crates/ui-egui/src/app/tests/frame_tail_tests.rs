@@ -29,8 +29,8 @@ fn frame(
         |ctx| {
             if late {
                 use quantick_chart_interaction::frame_tail_plan::FrameTailStage::*;
-                app.draw_frame_test_order(
-                    ctx,
+                ctx.root_ui(|ui| app.draw_frame_test_order(
+                    ui,
                     now,
                     spawn,
                     [
@@ -39,14 +39,14 @@ fn frame(
                         ApplyNoticeAction,
                         PublishFeedPopup,
                     ],
-                );
+                ));
             } else {
-                app.draw_frame_test_order(
-                    ctx,
+                ctx.root_ui(|ui| app.draw_frame_test_order(
+                    ui,
                     now,
                     spawn,
                     quantick_chart_interaction::frame_tail_plan::FrameTailPlan::stages(),
-                );
+                ));
             }
         },
     )

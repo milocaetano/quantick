@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use crate::theme;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_layers::OrderflowSwitch;
@@ -754,7 +755,7 @@ fn the_drawing_section_of_the_menu_acts_on_the_clicked_object() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
                 },
             );
         });
@@ -868,7 +869,7 @@ fn a_rebuilt_timeline_does_not_stack_old_marks_on_its_edge() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         let area = ui.available_rect_before_wrap();
                         pane.draw_chart(ui.painter(), area, chrome);
                     });
@@ -3180,6 +3181,8 @@ fn the_fib_inspector_mounts_its_level_editor_tab() {
             vec![
                 egui::Event::PointerMoved(over),
                 egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -120.0),
                     modifiers: egui::Modifiers::NONE,
@@ -4507,6 +4510,8 @@ fn an_armed_tool_leaves_the_chart_navigable() {
         vec![
             egui::Event::PointerMoved(over),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 120.0),
                 modifiers: egui::Modifiers::NONE,
@@ -4535,6 +4540,8 @@ fn an_armed_tool_leaves_the_chart_navigable() {
         vec![
             egui::Event::PointerMoved(over_candles),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 120.0),
                 modifiers: egui::Modifiers::NONE,
@@ -4600,7 +4607,7 @@ fn manager_rows_reach_the_marks_they_name_through_the_headless_router() {
             ..Default::default()
         };
         let _ = ctx.run_pass(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 for row in &rows {
                     out.push(crate::surfaces::drawing_chrome::object_row::object_row(
                         ui, row,

@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 /// A star clicked is a star kept, on the frame it was clicked. Waiting for
@@ -165,7 +166,7 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
     let drawings = &mut tab.flow_pane.drawings;
     super::super::frame::settle_rail_effects(response, drawings, &mut app.surfaces.drawing_chrome);
     let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |_| {
+        egui::CentralPanel::default().show_in_root(ctx, |_| {
             assert!(
                 !drawings.all_hidden(),
                 "queued hide/show settles before canvas"

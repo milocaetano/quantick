@@ -119,6 +119,8 @@ fn double_clicking_the_tape_strip_resets_the_lane_window_only() {
         vec![
             egui::Event::PointerMoved(at),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 240.0),
                 modifiers: egui::Modifiers::NONE,

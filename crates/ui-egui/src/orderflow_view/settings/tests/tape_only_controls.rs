@@ -1,5 +1,6 @@
 //! The settings surface must describe the projection currently being painted.
 
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::{BubbleSizeReference, LaneWindow};
@@ -64,7 +65,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
                             let chart = ui.max_rect();
                             crate::orderflow_panel::draw(&mut tab, ui, chart, &mut folds);
                         });
@@ -108,7 +109,7 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         ui.add_enabled_ui(enabled, |ui| {
                             _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui, false))
                         });
@@ -164,7 +165,7 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
             .cursor
             .char_range()
             .unwrap()
-            .sorted();
+            .sorted_cursors();
         assert_eq!((range[0].index, range[1].index), (0, 8));
         ctx.memory_mut(|memory| memory.surrender_focus(id));
         for pressed in [true, false] {
@@ -219,7 +220,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui, false))
                     });
                 },
@@ -269,7 +270,7 @@ fn paint(view: &mut OrderflowView, ctx: &egui::Context, events: Vec<egui::Event>
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 _ = view.edit_panel(|panel| draw_bubble_controls(panel, ui))
             });
         },
@@ -283,7 +284,7 @@ fn paint(view: &mut OrderflowView, ctx: &egui::Context, events: Vec<egui::Event>
 
 fn open_controls(view: &mut OrderflowView) -> (egui::Context, PaintedText) {
     let ctx = egui::Context::default();
-    ctx.style_mut(|style| {
+    ctx.global_style_mut(|style| {
         style.animation_time = 0.0;
         style.interaction.tooltip_delay = 0.0;
         style.interaction.show_tooltips_only_when_still = false;

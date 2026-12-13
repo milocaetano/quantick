@@ -2,6 +2,7 @@
 //! confirmed "clear objects…", applied through the drawing controller on the
 //! chart the right-click named.
 
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 const SCREEN: egui::Rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(500.0, 700.0));
@@ -44,7 +45,7 @@ fn input(events: Vec<egui::Event>) -> egui::RawInput {
 fn rows_frame(app: &mut QuantickApp, ctx: &egui::Context, events: Vec<egui::Event>) {
     with_flow_pane(app, |pane, chrome| {
         let _ = ctx.run_pass(input(events), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let ask = pane.context_menu.draw_object_rows(
                     ui,
                     &pane.core.drawings,
@@ -74,7 +75,7 @@ fn click_row(app: &mut QuantickApp, menu: &egui::Context, index: usize, label: &
 fn menu_frame(app: &mut QuantickApp, ctx: &egui::Context, events: Vec<egui::Event>) {
     with_flow_pane(app, |pane, chrome| {
         let _ = ctx.run_pass(input(events), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+            egui::CentralPanel::default().show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
         });
     });
 }

@@ -66,6 +66,8 @@ mod paper_hud;
 mod paper_report;
 mod paper_state;
 mod paper_trading;
+#[cfg(test)]
+mod panel_test_support;
 mod plot_area;
 mod popup;
 mod replay_get_data;

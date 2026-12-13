@@ -444,6 +444,7 @@ fn floor_experiments(ctx: &egui::Context, drawing: &FlowDrawing, ticks: u64) {
     let clip = |shape| egui::epaint::ClippedShape {
         clip_rect: HISTORY,
         shape,
+        transform_after_tessellation: egui::emath::TSTransform::IDENTITY,
     };
     let whole = drawing.meshes();
     let parts: Vec<&egui::Mesh> = drawing

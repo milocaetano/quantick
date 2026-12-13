@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use crate::drawings::StyleColor32;
 
@@ -376,7 +377,7 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
                 },
             )
         })
@@ -654,7 +655,7 @@ fn a_hidden_layer_paints_nothing() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         let area = ui.available_rect_before_wrap();
                         pane.hover_pos = Some(area.center());
                         pane.draw_chart(ui.painter(), area, chrome);
@@ -735,7 +736,7 @@ fn the_trade_paint_layer_switch_stops_the_marks() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         let area = ui.available_rect_before_wrap();
                         pane.draw_chart(ui.painter(), area, chrome);
                     });
@@ -806,7 +807,7 @@ fn only_the_secondary_button_opens_the_layer_menu() {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
                             let area = ui.available_rect_before_wrap();
                             pane.handle_navigation(ui, area, chrome);
                         });
@@ -819,7 +820,7 @@ fn only_the_secondary_button_opens_the_layer_menu() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         let area = ui.available_rect_before_wrap();
                         pane.handle_navigation(ui, area, chrome);
                     });
@@ -860,7 +861,7 @@ fn arming_a_tool_unhides_the_layer_it_draws_on() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         let area = ui.available_rect_before_wrap();
                         pane.handle_navigation(ui, area, chrome);
                     });

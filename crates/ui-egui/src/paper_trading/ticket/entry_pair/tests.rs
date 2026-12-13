@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 #[test]
@@ -49,7 +50,7 @@ fn trade_actions_keep_readable_labels() {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
                             press = entry_pair(ui, &ticket, ready);
                         });
                     },
@@ -130,7 +131,7 @@ fn trade_actions_keep_readable_labels() {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
                             clicked = entry_pair(ui, &ticket, ready);
                         });
                     },

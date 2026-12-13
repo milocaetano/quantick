@@ -100,8 +100,7 @@ fn letters_and_modified_digits_leave_it_closed() {
     assert!(!surface.is_open());
     let _ = ctx.run_pass(
         egui::RawInput {
-            events: vec![egui::Event::Text("1".into())],
-            modifiers: egui::Modifiers::CTRL,
+            events: vec![egui::Event::ModifiersChanged(egui::Modifiers::CTRL), egui::Event::Text("1".into())],
             ..Default::default()
         },
         |ctx| {

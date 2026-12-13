@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use quantick_feed::{FeedNotice, stall::Stall};
 
@@ -108,7 +109,7 @@ fn every_popup_offers_both_ways_out() {
         FeedNotice::attention("MetaTrader does not list WINQ26", "Add it to Market Watch."),
     ];
     let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(900.0, 600.0));
             for notice in &notices {
                 for stall in [None, Some(&stall)] {
@@ -154,7 +155,7 @@ fn both_surfaces_lay_out_against_a_real_context() {
     for notice in &notices {
         for _ in 0..2 {
             let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     let area =
                         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(900.0, 600.0));
                     let report = report(notice, None).expect("something to say");
@@ -189,7 +190,7 @@ fn both_buttons_report_a_real_click() {
         let mut target = egui::Rect::NOTHING;
         let mut expected = NoticeAction::None;
         let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let action = popup_at(ui, area, &report);
                 assert_eq!(action, NoticeAction::None, "nothing was pressed yet");
                 let geometry = geometry_in(ui.painter(), area, &report);
@@ -229,7 +230,7 @@ fn both_buttons_report_a_real_click() {
         };
         let mut action = NoticeAction::None;
         let _ = ctx.run_pass(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 action = popup_at(ui, area, &report);
             });
         });
@@ -259,7 +260,7 @@ fn a_long_instruction_stays_inside_a_narrow_popup() {
     // second one was drawn over the chart outside the popup.
     for chart_width in [900.0_f32, 420.0, 300.0, 180.0, 120.0, 90.0] {
         let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let area =
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(chart_width, 600.0));
                 let geometry = geometry_in(ui.painter(), area, &report);
@@ -274,7 +275,7 @@ fn a_long_instruction_stays_inside_a_narrow_popup() {
                 let palette = theme::get(ui.ctx());
                 let wrap_width = |text: &str, size: f32| {
                     ui.ctx()
-                        .fonts(|f| {
+                        .fonts_mut(|f| {
                             f.layout(
                                 text.to_owned(),
                                 palette.body_font(size),
@@ -335,7 +336,7 @@ fn the_popup_stays_inside_the_chart_it_explains() {
         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(240.0, 300.0)),
     ];
     let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             for chart in charts {
                 for stall in [None, Some(&stall)] {
                     let report = report(&notice, stall).expect("something to say");
@@ -362,7 +363,7 @@ fn a_narrow_chart_does_not_overflow_the_popup() {
     let notice = FeedNotice::attention("headline", "step");
     let report = report(&notice, None).expect("a named reason speaks");
     let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(200.0, 150.0));
             assert_eq!(popup_at(ui, area, &report), NoticeAction::None);
             // The popup is clamped to the chart, and its buttons with it.

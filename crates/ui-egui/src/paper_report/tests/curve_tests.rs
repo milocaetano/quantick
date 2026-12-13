@@ -2,6 +2,7 @@
 //! report window paints, not the axes'. Placement and colour per theme are
 //! pinned by `quantick_paper::report::curve_scene`'s goldens.
 
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_appearance::{Appearance, LIGHT};
 use quantick_paper::report::{LoadedHistory, ReportPeriod};
 
@@ -41,7 +42,7 @@ fn the_curve_resolves_in_the_window_palette_not_the_axes() {
     );
     let _scope = theme::scope(&ctx, surface.clone());
     let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| draw_equity_curve(ui, &view, 160.0));
+        egui::CentralPanel::default().show_in_root(ctx, |ui| draw_equity_curve(ui, &view, 160.0));
     });
     let line = output
         .shapes

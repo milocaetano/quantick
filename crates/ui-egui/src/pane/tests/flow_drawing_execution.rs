@@ -620,6 +620,7 @@ fn the_cached_drawing_paints_what_the_per_frame_path_painted() {
         let clipped = |shape| egui::epaint::ClippedShape {
             clip_rect: history,
             shape,
+            transform_after_tessellation: egui::emath::TSTransform::IDENTITY,
         };
         for pass in [false, true] {
             let index = usize::from(pass);

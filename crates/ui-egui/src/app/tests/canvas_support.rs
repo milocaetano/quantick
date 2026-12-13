@@ -222,12 +222,11 @@ pub(super) fn run_frame_sized(
 ) -> egui::FullOutput {
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), size)),
-        events,
-        modifiers,
+        events: std::iter::once(egui::Event::ModifiersChanged(modifiers)).chain(events).collect(),
         ..Default::default()
     };
     let now = frame_instant(ctx);
-    ctx.run_pass(input, |ctx| app.draw_frame(ctx, now))
+    ctx.run_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)))
 }
 
 /// A press-drag-release in a window of `size`.
@@ -480,7 +479,7 @@ pub(super) fn key_release_with(key: egui::Key, modifiers: egui::Modifiers) -> eg
 pub(super) fn painted_line_with_color(output: &egui::FullOutput, color: egui::Color32) -> bool {
     output.shapes.iter().any(|clipped| match &clipped.shape {
         egui::Shape::LineSegment { stroke, .. } => {
-            stroke.color == egui::epaint::ColorMode::Solid(color)
+            stroke.color == color
         }
         _ => false,
     })
@@ -539,7 +538,7 @@ pub(super) fn close_requested_frame(app: &mut QuantickApp, ctx: &egui::Context) 
         .events
         .push(egui::ViewportEvent::Close);
     let now = frame_instant(ctx);
-    let _ = ctx.run_pass(input, |ctx| app.draw_frame(ctx, now));
+    let _ = ctx.run_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
 }
 
 /// Put the pointer over `slot` of the flow pane, the way the cursor tests

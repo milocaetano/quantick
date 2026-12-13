@@ -34,6 +34,6 @@ fn the_guide_resolves_in_the_pane_surface_palette_not_the_axes() {
     assert!(
         colours
             .iter()
-            .all(|colour| *colour == egui::epaint::ColorMode::Solid(faded(&surface)))
+            .all(|colour| *colour == faded(&surface))
     );
 }

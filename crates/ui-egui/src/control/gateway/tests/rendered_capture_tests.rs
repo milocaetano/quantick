@@ -13,13 +13,13 @@ fn render_mailbox_is_bounded_targeted_and_revocable_before_gpu_readback() {
         sender,
     };
     capture.publish([2, 3], 1.5, || {
-        egui::ColorImage::new([2, 3], egui::Color32::RED)
+        egui::ColorImage::filled([2, 3], egui::Color32::RED)
     });
     capture.publish([2, 3], 1.5, || panic!("full mailbox must not read pixels"));
     let frame = receiver.try_recv().unwrap();
     assert_eq!(frame.window, window);
     assert_eq!(frame.pixels_per_point, 1.5);
-    assert_eq!(frame.image.size, [2, 3]);
+    assert_eq!(frame.image.resolution(), [2, 3]);
     frames.clear();
     capture.publish([2, 3], 1.5, || panic!("revoked paint must not read pixels"));
     assert!(receiver.is_empty());

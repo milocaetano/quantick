@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 /// The overlay's control when no roll is on offer: the popup's own word.
@@ -25,7 +26,7 @@ fn the_chart_loading_and_a_menu_paint_in_the_named_order() {
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 ui.painter().rect_filled(screen, 0.0, CHART);
                 let _ = draw_overlay(ui, screen, "X", &words(false), RECONNECT_LABEL, (0, 1));
                 let slot = Slot {
@@ -101,7 +102,7 @@ fn the_overlay_control_answers_a_real_press() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         answer = draw_overlay(
                             ui,
                             ui.max_rect(),

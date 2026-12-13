@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use quantick_workspace::market_list::PaletteIntent;
 
@@ -70,7 +71,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
                 );
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
+                    .show_in_root(ctx, |ui| {
                         canvas = ui.max_rect();
                     });
             },
@@ -139,7 +140,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
             egui::Id::unique((ctx.viewport_id(), "dock_body", 0usize)),
         )
         .expect("real Dock row runs between the paper probes")
-        .rect;
+        .outer_rect;
         let first = registry.borrowed_first.view.painted.unwrap();
         let second = registry.borrowed_second.view.painted.unwrap();
         assert_eq!(
@@ -261,7 +262,7 @@ fn edge_panels_dock_in_catalog_order_before_canvas() {
                 registry.draw_slot_unscoped(Slot::EdgePanels, &mut ViewContext { ctx, ui: None });
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
+                .show_in_root(ctx, |ui| {
                     canvas = ui.max_rect();
                 });
         },
@@ -321,7 +322,7 @@ fn edge_panels_dock_in_catalog_order_before_canvas() {
                 registry.draw_slot_unscoped(Slot::EdgePanels, &mut ViewContext { ctx, ui: None });
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
+                .show_in_root(ctx, |ui| {
                     canvas = ui.max_rect();
                 });
         },
@@ -397,12 +398,12 @@ fn early_edge_panels_dispatch_in_order_before_rail_and_dock() {
             );
             dock = egui::Panel::right("probe-dock")
                 .frame(egui::Frame::NONE)
-                .show(ctx, |_| {})
+                .show_in_root(ctx, |_| {})
                 .response
                 .rect;
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
+                .show_in_root(ctx, |ui| {
                     canvas = ui.max_rect();
                 });
         },
@@ -420,7 +421,7 @@ fn early_edge_panels_dispatch_in_order_before_rail_and_dock() {
         egui::Id::unique((ctx.viewport_id(), "drawing_toolbox_left")),
     )
     .expect("the real registered drawing rail reserves its panel")
-    .rect;
+    .outer_rect;
     assert_eq!(drawing_rail.left(), first.right());
     assert_eq!(drawing_rail.top(), second.bottom());
     assert_eq!(
@@ -466,7 +467,7 @@ fn scoped_catalog_keeps_panes_independent_and_reclaims_removed_owners() {
     registry.first.scoped(10).1.enabled = true;
     registry.first.scoped(10).1.intent = Some((5, 17));
     let _ = ctx.run_pass(Default::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             let target = &mut ViewContext { ctx, ui: Some(ui) };
             assert!(
                 !registry
@@ -532,7 +533,7 @@ fn registered_view_routes_intents() {
                 "other slots cannot consume an intent"
             );
         }
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             effects = registry.draw_slot(
                 quantick_ui_model::Slot::Toolbar,
                 &mut ViewContext { ctx, ui: Some(ui) },
@@ -546,7 +547,7 @@ fn registered_view_routes_intents() {
     assert_eq!(registry.first.model_state, 0);
     assert!(effects.undo_drawing());
     let _ = ctx.run_pass(Default::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             assert!(
                 !registry
                     .draw_slot(

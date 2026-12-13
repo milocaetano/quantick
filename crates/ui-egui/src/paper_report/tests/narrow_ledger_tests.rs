@@ -1,6 +1,7 @@
 //! The trades ledger docked at its narrowest: every line keeps its result
 //! whole and no two pieces of text paint over each other.
 
+use crate::panel_test_support::ShowInRoot as _;
 use eframe::egui;
 use quantick_engine::Side;
 use quantick_paper::pnl::PnlReader;
@@ -66,7 +67,7 @@ fn painted_text_with_theme(
     let output = ctx.run_pass(input, |ctx| {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ctx, |ui| draw(ui));
+            .show_in_root(ctx, |ui| draw(ui));
     });
     let mut texts = Vec::new();
     for clipped in &output.shapes {
@@ -221,7 +222,7 @@ fn painted_rows(width: f32, draw: impl FnMut(&mut egui::Ui)) -> Vec<(String, usi
         ..Default::default()
     };
     let output = ctx.run_pass(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| draw(ui));
+        egui::CentralPanel::default().show_in_root(ctx, |ui| draw(ui));
     });
     let mut out = Vec::new();
     for clipped in &output.shapes {
@@ -608,7 +609,7 @@ fn measured_report_warm_frames_only_format_visible_rows() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         draw_trade_list(
                             ui,
                             state.adapter.model_state.report_view().as_ref().unwrap(),

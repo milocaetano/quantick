@@ -86,7 +86,7 @@ fn nothing_the_fib_icons_paint_reaches_the_letter_beside_it() {
                 FIB_EXTENSION_LETTER,
             ),
         ] {
-            let galley = ctx.fonts(|fonts| {
+            let galley = ctx.fonts_mut(|fonts| {
                 fonts.layout_no_wrap(
                     letter.text.to_owned(),
                     egui::FontId::proportional(box_px * letter.height),

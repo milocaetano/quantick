@@ -47,7 +47,7 @@ fn menu_frame_over(
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     let strategies = chrome.strategies.pane(pane.id);
                     let (menu, model, view) = pane.menu_parts(
                         chrome.capabilities,

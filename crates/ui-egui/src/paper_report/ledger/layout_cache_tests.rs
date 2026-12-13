@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use rust_decimal::Decimal;
 
@@ -55,7 +56,7 @@ fn measured_ledger_warm_frames_only_visit_the_viewport() {
                 .unwrap()
                 .native_pixels_per_point = Some(scale);
             let _ = ctx.run_pass(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     RowList {
                         layout_key: egui::Id::unique(revision),
                         rows: &rows,

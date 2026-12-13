@@ -659,8 +659,8 @@ fn assert_candle_parts_beneath_regions(
                     && colors.iter().any(|paint| {
                         paint
                             .wick
-                            .map(|rgba| egui::epaint::ColorMode::Solid(color(rgba)))
-                            == Some(stroke.color.clone())
+                            .map(color)
+                            == Some(stroke.color)
                     }) =>
             {
                 Some(2)

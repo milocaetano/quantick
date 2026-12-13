@@ -111,7 +111,7 @@ impl ControlAccess {
         let viewport = ctx.viewport_id();
         // Taken whether or not a capture is armed: 0.29's screenshot event
         // lived one pass, and a stale image must not answer a later request.
-        let shot = ctx.data_mut(|data| data.remove_temp::<Option<Arc<egui::ColorImage>>>(shot_id(viewport)));
+        let shot = ctx.data_mut(|data| data.remove_temp::<Option<Shot>>(shot_id())).flatten();
         if !self.captures.frames.armed(window) {
             return;
         }
@@ -120,7 +120,8 @@ impl ControlAccess {
             .frames
             .scene(window)
             .map_or(ctx.pixels_per_point(), |painted| painted.pixels_per_point);
-        let taken = shot.flatten().map(|image| RawScreenshot {
+        let shot = shot.filter(|(from, _)| *from == viewport);
+        let taken = shot.map(|(_, image)| RawScreenshot {
             window_id: Some(window),
             source_window_id: Some(window),
             width_px: u32::try_from(image.resolution()[0]).unwrap_or(0),
@@ -437,18 +438,31 @@ impl CaptureService {
     }
 }
 
+/// A viewport's pixels as its renderer read them back.
+type Shot = (egui::ViewportId, Arc<egui::ColorImage>);
+
 /// Ask `viewport` for its pixels. egui 0.38 answers through a callback after
 /// the paint, not as an input event; the image waits in the context for the
-/// next pass's [`ControlAccess::harvest_screenshot`], as 0.29's event did.
+/// next pass's [`ControlAccess::harvest_screenshot`], which takes it whichever
+/// viewport that pass paints, as 0.29's one-pass event was.
 fn request_screenshot(ctx: &egui::Context, viewport: egui::ViewportId) {
     let sink = ctx.clone();
     let answer = egui::ScreenshotCallback::new(move |image| {
-        sink.data_mut(|data| data.insert_temp(shot_id(viewport), Some(image)));
+        deliver_screenshot(&sink, viewport, image);
         sink.request_repaint_of(viewport);
     });
     ctx.send_viewport_cmd_to(viewport, egui::ViewportCommand::Screenshot(answer));
 }
 
-fn shot_id(viewport: egui::ViewportId) -> egui::Id {
-    egui::Id::unique(("control_screenshot", viewport))
+/// Leave `viewport`'s pixels for the next pass to harvest.
+pub(crate) fn deliver_screenshot(
+    ctx: &egui::Context,
+    viewport: egui::ViewportId,
+    image: Arc<egui::ColorImage>,
+) {
+    ctx.data_mut(|data| data.insert_temp::<Option<Shot>>(shot_id(), Some((viewport, image))));
+}
+
+fn shot_id() -> egui::Id {
+    egui::Id::unique("control_screenshot")
 }

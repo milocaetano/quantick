@@ -66,9 +66,7 @@ pub(super) fn arm_drawing_from_toolbox(
 /// Count the line segments painted in the drawing colour — how many
 /// strokes of *this* object are on screen, across every pane.
 pub(super) fn drawing_strokes(output: &egui::FullOutput) -> usize {
-    let color = egui::epaint::ColorMode::Solid(crate::drawings::to_color32(
-        crate::drawings::DEFAULT_DRAWING_COLOR,
-    ));
+    let color = crate::drawings::to_color32(crate::drawings::DEFAULT_DRAWING_COLOR);
     output
         .shapes
         .iter()

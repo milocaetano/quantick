@@ -40,7 +40,7 @@ fn the_status_bar_lays_out_against_a_real_context() {
                         ..Default::default()
                     },
                     |ctx| {
-                        let response = draw(ctx, &model, tz, &StatusLead::default());
+                        let response = ctx.root_ui(|ui| draw(ui, &model, tz, &StatusLead::default()));
                         assert_eq!(
                             response,
                             StatusResponse::default(),
@@ -137,7 +137,7 @@ fn painted_text(ctx: &egui::Context, model: &StatusModel) -> String {
     let mut painted = String::new();
     for _ in 0..2 {
         let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
-            let _ = draw(ctx, model, TzOffset::default(), &StatusLead::default());
+            let _ = ctx.root_ui(|ui| draw(ui, model, TzOffset::default(), &StatusLead::default()));
         });
         painted.clear();
         for shape in output.shapes {

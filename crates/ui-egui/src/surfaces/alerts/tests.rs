@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::super::Surface as _;
 use super::*;
 use quantick_alerts::{
@@ -256,12 +257,12 @@ fn alert_storage_error_never_renders_an_empty_manager() {
         };
         for _ in 0..2 {
             let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
-                draw_manager_panel(&mut surface, ctx, &book, env.alert_error, None);
+                ctx.root_ui(|ui| draw_manager_panel(&mut surface, ui, &book, env.alert_error, None));
             });
         }
         let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
             assert!(
-                draw_manager_panel(&mut surface, ctx, &book, env.alert_error, None)
+                ctx.root_ui(|ui| draw_manager_panel(&mut surface, ui, &book, env.alert_error, None))
                     .late().alerts
                     .is_none()
             );
@@ -286,7 +287,7 @@ fn alert_storage_error_never_renders_an_empty_manager() {
         ..SurfaceEnv::quiet(std::time::Instant::now())
     };
     let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
-        draw_manager_panel(&mut surface, ctx, &book, env.alert_error, None);
+        ctx.root_ui(|ui| draw_manager_panel(&mut surface, ui, &book, env.alert_error, None));
     });
     assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().starts_with("No alerts."))));
 }
@@ -365,7 +366,7 @@ fn alert_editor_displays_exact_threshold() {
         let mut copy = draft(&surface).clone();
         let ctx = egui::Context::default();
         let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let failure = env.alert_failure;
                 editor::draw_editor(ui, &mut copy, None, &book, failure, &mut Vec::new());
             });
@@ -428,7 +429,7 @@ fn alert_manager_actions_match_status() {
         let ctx = egui::Context::default();
         let mut actual = None;
         let mut paint = |ctx: &egui::Context| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 actual = manager::status_action(ui, status, id, expected_revision);
             });
         };
@@ -488,9 +489,9 @@ fn alerts_parity_surface_harness() {
                         ..Default::default()
                     },
                     |ctx| {
-                        draw_manager_panel(&mut surface, ctx, &book, None, Some(&context));
+                        ctx.root_ui(|ui| draw_manager_panel(&mut surface, ui, &book, None, Some(&context)));
                         assert!(
-                            ctx.available_rect().width() >= size.x * 0.4,
+                            ctx.root_ui(|ui| ui.available_rect_before_wrap()).width() >= size.x * 0.4,
                             "manager reserves readable chart space"
                         );
                     },

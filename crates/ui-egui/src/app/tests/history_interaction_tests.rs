@@ -40,6 +40,8 @@ fn input_and_an_unfinished_drawing_survive_publication_on_every_pane() {
             vec![
                 egui::Event::PointerMoved(at),
                 egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, 80.0),
                     modifiers: egui::Modifiers::NONE,
@@ -209,6 +211,8 @@ fn history_wait_keeps_chart_drag_zoom_price_and_drawing_input_available() {
             vec![
                 egui::Event::PointerMoved(start),
                 egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, 80.0),
                     modifiers: egui::Modifiers::NONE,

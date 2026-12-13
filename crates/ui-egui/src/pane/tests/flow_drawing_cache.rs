@@ -396,12 +396,12 @@ fn cache_holds_only_weak_source_ownership_and_evicts_unused_geometry() {
     );
     assert!(entry._source.upgrade().is_none());
     drop(entry);
-    cache.evice_cache();
+    cache.evict_cache();
     assert!(
         retained.upgrade().is_some(),
         "used geometry survives the current frame"
     );
-    cache.evice_cache();
+    cache.evict_cache();
     assert!(
         retained.upgrade().is_none(),
         "unused geometry leaves with the next frame"
@@ -438,7 +438,7 @@ fn sector_mesh_uses_only_white_uv_and_survives_font_atlas_growth() {
             .iter()
             .all(|vertex| vertex.uv == egui::epaint::WHITE_UV)
     );
-    let before_size = ctx.fonts(|fonts| fonts.font_image_size());
+    let before_size = ctx.fonts(|fonts| fonts.texture_atlas().size());
     ctx.fonts(|fonts| {
         let text: String = ('!'..='~').collect();
         let _ = fonts.layout_no_wrap(
@@ -447,7 +447,7 @@ fn sector_mesh_uses_only_white_uv_and_survives_font_atlas_growth() {
             egui::Color32::WHITE,
         );
     });
-    assert_ne!(ctx.fonts(|fonts| fonts.font_image_size()), before_size);
+    assert_ne!(ctx.fonts(|fonts| fonts.texture_atlas().size()), before_size);
     let (after, after_shapes) = paint(&ctx, key(&frame));
     assert!(Arc::ptr_eq(&entry, &after));
     assert_eq!(before_shapes, after_shapes);

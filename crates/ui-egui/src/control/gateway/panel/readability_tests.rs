@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use eframe::egui;
 
@@ -306,6 +307,8 @@ fn permission_guidance_and_locked_endpoint_are_reachable_by_wheel() {
                         // The panel opens centred (`crate::popup`).
                         egui::Event::PointerMoved(egui::pos2(width / 2.0, 390.0)),
                         egui::Event::MouseWheel {
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Unknown,
                             unit: egui::MouseWheelUnit::Point,
                             delta: egui::vec2(0.0, -120.0),
                             modifiers: egui::Modifiers::NONE,
@@ -386,7 +389,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                         |_, session| {
                             session.update(Intent::Observe(access.panel_facts()));
                             egui::CentralPanel::default()
-                                .show(ctx, |ui| access.draw_panel_body(ui, session));
+                                .show_in_root(ctx, |ui| access.draw_panel_body(ui, session));
                         },
                     );
                 },
@@ -410,7 +413,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
             }
             assert_eq!(paragraphs, 3);
             let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     draw_scope_section(ui, &access.contract, access.seat.scopes(), false, |_| true);
                 });
             });

@@ -43,7 +43,7 @@ fn light_pnl_ink_preserves_dark_palette() {
         "the calculation remains byte-for-byte complete"
     );
     for section in job.sections {
-        let word = job.text[section.byte_range].trim();
+        let word = job.text[section.byte_range.start.0..section.byte_range.end.0].trim();
         let expected = match word {
             "+24.77" => points_color(&light, Decimal::ONE),
             "-49.54" => points_color(&light, -Decimal::ONE),

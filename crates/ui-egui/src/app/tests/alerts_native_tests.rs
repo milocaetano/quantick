@@ -433,7 +433,7 @@ fn a_search_that_hides_every_alert_does_not_claim_there_are_none() {
     for _ in 0..3 {
         let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
             surface.draw(ctx, &env);
-            crate::surfaces::alerts::draw_manager_panel(&mut surface, ctx, &book, None, None);
+            ctx.root_ui(|ui| crate::surfaces::alerts::draw_manager_panel(&mut surface, ui, &book, None, None));
         });
         labels = output
             .shapes
@@ -545,7 +545,7 @@ fn alerts_manager_owns_delete_keys_in_its_viewport() {
                 egui::Id::unique((egui::ViewportId::ROOT, "alerts_manager_panel")),
             )
             .expect("the manager has a viewport-owned panel");
-            let manager = panel.rect.center();
+            let manager = panel.outer_rect.center();
             run_frame_with_events(
                 &mut app,
                 &ctx,

@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 /// Every string one frame painted, so a test can ask what reached the
@@ -54,7 +55,7 @@ fn a_vector_icon_paints_the_letter_it_was_given() {
     let ctx = egui::Context::default();
     let draw = |with_letter: Option<crate::drawings::IconLetter>| {
         ctx.run_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 IconButton::new("", TOOLRAIL_ICON)
                     .vector_icon(strokes, &[], with_letter)
                     .show(ui);

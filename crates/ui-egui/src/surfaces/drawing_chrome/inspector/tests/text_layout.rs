@@ -67,8 +67,8 @@ fn inspect_long_text(pinned: bool) {
                         },
                         |ctx| {
                             let width = if pinned {
-                                draw_pinned(&mut chrome, ctx, &env);
-                                screen.width() - ctx.available_rect().width()
+                                ctx.root_ui(|ui| draw_pinned(&mut chrome, ui, &env));
+                                screen.width() - ctx.root_ui(|ui| ui.available_rect_before_wrap()).width()
                             } else {
                                 draw_floating(&mut chrome, ctx, &env);
                                 chrome.view.inspector.size.unwrap().x

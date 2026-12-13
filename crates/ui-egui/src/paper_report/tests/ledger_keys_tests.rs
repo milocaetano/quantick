@@ -2,6 +2,7 @@
 // and answers Esc only while it holds the keyboard, an edit whose row is
 // gone is gone too, and the tag strip never widens the dock.
 
+use crate::panel_test_support::ShowInRoot as _;
 use eframe::egui;
 use quantick_paper::report::ledger_state::SessionPress;
 use quantick_paper::report::session_edit::JournalEdit;
@@ -82,11 +83,11 @@ fn frame(ctx: &egui::Context, paper: &mut PaperTrading, events: Vec<egui::Event>
             .resizable(true)
             .default_size(320.0)
             .size_range(crate::dock::DOCK_MIN_WIDTH..=crate::dock::DOCK_MAX_WIDTH)
-            .show(ctx, |ui| shown.action = paper.draw_trades_tab(ui, UTC, &[]));
-        egui::CentralPanel::default().show(ctx, |_| {});
+            .show_in_root(ctx, |ui| shown.action = paper.draw_trades_tab(ui, UTC, &[]));
+        egui::CentralPanel::default().show_in_root(ctx, |_| {});
     });
     shown.width = egui::containers::panel::PanelState::load(ctx, egui::Id::unique(PANEL))
-        .map_or(0.0, |panel| panel.rect.width());
+        .map_or(0.0, |panel| panel.outer_rect.width());
     shown
 }
 

@@ -1,4 +1,5 @@
 //! Native input wiring: each report menu button carries the clicked row's scope.
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use quantick_paper::report::ledger_rows::SessionHead;
 use quantick_paper::report::ledger_state::SessionPress;
@@ -38,7 +39,7 @@ fn frame(
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 press = draw(ui);
             });
         },

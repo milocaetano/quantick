@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 #[test]
@@ -24,7 +25,7 @@ fn trade_actions_keep_readable_labels() {
                 |ctx| {
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
+                        .show_in_root(ctx, |ui| {
                             assert!(!draw_strategy_rows(ui, &mut paper.account, Some(0)));
                         });
                 },

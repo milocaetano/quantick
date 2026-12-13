@@ -251,8 +251,7 @@ fn shift_click_in_the_dates_popover_picks_a_span_and_an_outside_press_closes_it(
                     egui::Pos2::ZERO,
                     egui::vec2(900.0, 850.0),
                 )),
-                modifiers,
-                events,
+                events: std::iter::once(egui::Event::ModifiersChanged(modifiers)).chain(events).collect(),
                 ..Default::default()
             },
             |ctx| {

@@ -1,3 +1,4 @@
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 
 /// The unit chips write one field and nothing else: a unit-only change
@@ -299,7 +300,7 @@ fn a_right_click_on_the_tape_configures_the_tape_without_losing_the_chart() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
                 },
             );
         });
@@ -459,6 +460,8 @@ fn the_canvas_wheel_reverses_the_footprint_on_the_first_outward_step() {
         vec![
             egui::Event::PointerMoved(egui::pos2(700.0, 450.0)),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, delta),
                 modifiers: egui::Modifiers::NONE,

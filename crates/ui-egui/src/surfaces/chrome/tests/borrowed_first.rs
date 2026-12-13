@@ -1,4 +1,5 @@
 //! A real catalog row borrowing the same owner as its independent peer.
+use crate::panel_test_support::ShowInRoot as _;
 use crate::surfaces::{BorrowedSurfaceEnv, SurfaceEnv, SurfaceResponse, ViewContext};
 use eframe::egui;
 use quantick_ui_model::borrowed_first::{Effects, Intent, Model, State};
@@ -51,7 +52,7 @@ impl crate::surfaces::View<Model> for View {
                 .exact_size(37.0)
                 .resizable(false)
                 .frame(egui::Frame::NONE)
-                .show(target.context(), |_| {})
+                .show_in_root(target.context(), |_| {})
                 .response
                 .rect,
         );

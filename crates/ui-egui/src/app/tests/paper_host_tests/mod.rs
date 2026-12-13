@@ -348,7 +348,7 @@ fn the_overlay_resolves_in_the_pane_surface_palette() {
             _ => None,
         })
         .collect();
-    let accent = egui::epaint::ColorMode::Solid(surface.accent());
+    let accent = surface.accent();
     assert!(
         !lines.is_empty() && lines.iter().all(|color| *color == accent),
         "{lines:?}"

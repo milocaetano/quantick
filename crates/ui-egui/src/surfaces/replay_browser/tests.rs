@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod lifecycle {
+    use crate::panel_test_support::ShowInRoot as _;
     use super::super::*;
     use crate::surfaces::View as _;
     use quantick_feed::replay_download::{
@@ -72,7 +73,7 @@ mod lifecycle {
                     .expect("registered early pass");
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| canvas = ui.max_rect());
+                    .show_in_root(ctx, |ui| canvas = ui.max_rect());
             },
         );
         (response, output, canvas)
