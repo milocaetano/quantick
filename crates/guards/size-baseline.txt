@@ -1,3 +1,3 @@
-# No exceptions: every production file is at most 1,500 lines, and the budget is 0.
+# No exceptions are signed: every production file is at most 1,500 lines (the `!budget` line states the total).
 # Raises are signed deltas in size-baseline.d/; the rule is in crates/guards/src/size.rs.
 !budget 0

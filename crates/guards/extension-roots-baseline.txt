@@ -1,5 +1,5 @@
-# Implementation-line caps for two root types: ChartState 543 and QuantickApp 929, budget 1472.
-# Raises are signed deltas in extension-roots-baseline.d/; the rule is in crates/guards/src/extension_boundary.rs.
+# Implementation-line caps for the ChartState and QuantickApp root types.
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/extension_boundary.rs.
 !budget 1472
 ChartState 543
 QuantickApp 929

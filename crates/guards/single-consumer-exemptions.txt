@@ -1,4 +1,4 @@
-# Crates with exactly one consumer, signed for: 9 entries, `<crate> <reason>`, no count.
+# Crates with exactly one consumer, signed for: `<crate> <reason>`, no count.
 # The rule is in crates/guards/src/single_consumer.rs.
 
 feed consumed by `ui-egui` only; it is the one crate below `ui-egui` allowed runtimes, threads and the wall clock, and isolating that exception is its reason to exist. Open: `backtest` reads recorded sessions through `replay`, not through the feed host.

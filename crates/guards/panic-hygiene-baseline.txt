@@ -1,5 +1,5 @@
-# Panic and stringly-error sites per production file: 375 files, 1008 sites in total.
-# Raises are signed deltas in panic-hygiene-baseline.d/; the rule is in crates/guards/src/panic_hygiene.rs.
+# Panic and stringly-error sites per production file.
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/panic_hygiene.rs.
 !budget 1008
 
 crates/alerts/src/book_lifecycle.rs 2

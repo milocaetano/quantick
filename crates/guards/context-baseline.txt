@@ -1,5 +1,5 @@
-# Byte ceilings for the instruction files an agent session loads: 4 entries and a 15,172-byte budget.
-# Raises are signed deltas in context-baseline.d/; the rule is in crates/guards/src/context.rs.
+# Byte ceilings for the instruction files a session loads; the `!budget` caps what every session pays whichever skill runs.
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/context.rs.
 !budget 15172
 .claude/skills/implement/ 10769
 .claude/skills/ui-harness/ 83237

@@ -1,4 +1,4 @@
-# Signed raw file writes in stores, paper, workspace and ui-egui: 17 entries, `<path> <call> <reason>`, no count.
+# Signed raw file writes in stores, paper, workspace and ui-egui: `<path> <call> <reason>`, no count.
 # The rule is in crates/guards/src/durable_write.rs.
 
 # The helper itself.

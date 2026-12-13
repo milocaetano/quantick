@@ -1,4 +1,4 @@
-# One ceiling: window-reach 68, the production items that reach the window type in crates/ui-egui/src.
-# Raises are signed deltas in window-reach-baseline.d/; the rule is in crates/guards/src/window_reach.rs.
+# One ceiling: the production items that reach the window type in crates/ui-egui/src.
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/window_reach.rs.
 !budget 68
 window-reach 68

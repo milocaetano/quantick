@@ -1,4 +1,4 @@
-# Ceiling for UI-free production lines in crates/ui-egui: one entry, `crates/ui-egui 9863`, and its budget.
-# Raises are signed deltas in ui-free-baseline.d/; the rule is in crates/guards/src/ui_free.rs.
+# Ceiling for UI-free production lines in crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/ui_free.rs.
 !budget 9863
 crates/ui-egui 9863

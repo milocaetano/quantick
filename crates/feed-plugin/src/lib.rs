@@ -7,7 +7,7 @@
 //! depends strictly downward on `quantick-engine`, `quantick-orderbook`, and
 //! `quantick-sources`.
 
-// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+// Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod error;

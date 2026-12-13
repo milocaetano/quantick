@@ -1,5 +1,5 @@
-# Module-cycle ceilings per crate: 3 recorded cycles (ui-egui, control, trading), budget 3; any other crate is capped at zero.
-# Each entry carries the reason it still exists; the rule is in crates/guards/src/cycle.rs.
+# Module-cycle ceilings per crate; a crate not listed is capped at zero.
+# Each entry carries the reason it still exists; the `!budget` line plus the `*.d/` fragments give the effective number. Rule: crates/guards/src/cycle.rs.
 
 # `app.rs` defines `QuantickApp`, which every control-plane call operates on;
 # `QuantickApp` draws `surfaces`; and `surfaces/agent_popup.rs` reaches back

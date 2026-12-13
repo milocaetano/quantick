@@ -10,7 +10,7 @@
 //! stops a second venue from either inventing its own dialect or forcing the
 //! app to depend on an unrelated exchange's crate.
 
-// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+// Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![forbid(unsafe_code)]
 

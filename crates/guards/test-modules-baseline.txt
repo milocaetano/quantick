@@ -1,5 +1,5 @@
-# Inline `#[cfg(test)] mod` bodies per production file: 472 files, budget 472.
-# Raises are signed deltas in test-modules-baseline.d/; the rule is in crates/guards/src/test_modules.rs.
+# Inline `#[cfg(test)] mod` bodies per production file.
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/test_modules.rs.
 !budget 472
 crates/alerts/src/book.rs 1
 crates/alerts/src/book_editor.rs 1

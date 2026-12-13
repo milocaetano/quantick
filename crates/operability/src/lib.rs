@@ -63,7 +63,7 @@
 //! bounded per-print window the feed link records into on every live print
 //! and the health diagnostics read, told the time.
 
-// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+// Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod hooks;

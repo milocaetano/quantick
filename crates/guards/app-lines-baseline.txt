@@ -1,4 +1,4 @@
-# Ceiling for the production lines of crates/ui-egui: one entry, `crates/ui-egui 76181`, and its budget.
-# Raises are signed deltas in app-lines-baseline.d/; the rule is in crates/guards/src/app_lines.rs.
+# Ceiling for the production lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/app_lines.rs.
 !budget 76181
 crates/ui-egui 76181

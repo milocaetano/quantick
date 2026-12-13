@@ -28,7 +28,7 @@
 //! rejected, so recorders may add columns without breaking older readers. Depth
 //! (L2) is absent from version 1: it belongs in a sibling file per session.
 
-// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+// Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod clock;

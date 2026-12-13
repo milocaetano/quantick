@@ -1,5 +1,5 @@
-# Field counts of the 9 structs with 30 or more fields, budget 266.
-# Raises are signed deltas in struct-width-baseline.d/; the rule is in crates/guards/src/struct_width.rs.
+# Field-count ceilings for the wide structs (30 or more fields when recorded).
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/struct_width.rs.
 !budget 266
 ui-egui::ChartPane 13
 ui-egui::Tab 23

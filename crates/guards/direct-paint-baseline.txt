@@ -1,5 +1,5 @@
-# Direct egui painter calls per file under crates/ui-egui/src: 63 files, 316 calls in total.
-# Raises are signed deltas in direct-paint-baseline.d/; the rule is in crates/guards/src/direct_paint.rs.
+# Direct egui painter calls per file under crates/ui-egui/src.
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/direct_paint.rs.
 !budget 316
 crates/ui-egui/src/add_widget.rs 7
 crates/ui-egui/src/app/menu_bar/workspace_rows.rs 10
