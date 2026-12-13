@@ -4,8 +4,7 @@ use crate::indicator_host::{IndicatorControlHost, IndicatorRefusal, NativePort};
 use crate::native_indicator_wire as wire;
 use crate::tabs::JournalAccess;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
-use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
+use quantick_control_host::{actions::ActionRegistry, authority::spec_descriptor};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::Value;
 

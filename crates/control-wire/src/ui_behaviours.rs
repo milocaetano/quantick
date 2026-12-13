@@ -4,8 +4,7 @@
 //! and the drift guard is mechanical.
 //!
 //! A new behaviour is a row in the `BEHAVIOURS` of the handler module whose
-//! call performs it (the manifest's `ui: BEHAVIOURS`, joined after these files
-//! in manifest order); the files here hold rows not yet docked there. The
+//! call performs it (see the manifest's `ui:`); files here hold undocked rows. The
 //! guard tells you when a row is missing — it names the registry entry
 //! nothing claims — and it will not tell you what the row should say, because
 //! that is the decision the table exists to record: either a capability
