@@ -11,7 +11,7 @@
 //! documents and readbacks. Empty bindings opt out;
 //! runtime-argument actions such as strategy_describe are registered by the host.
 //! A trailing `ui: BEHAVIOURS` joins the handler module's `BEHAVIOURS` rows
-//! into the UI behaviour matrix, after the rows `wire::ui_behaviours` keeps.
+//! into the UI behaviour matrix.
 
 /// Pass the complete table and optional arguments to a local consumer macro.
 /// Bindings are tokens, never dependencies from this crate into the host.
@@ -112,7 +112,6 @@ macro_rules! control_families {
             trade_account { wire: [handler_readbacks: trade_account], handlers: [pub trade_account], actions: [], ui: BEHAVIOURS }
             trade_lock { wire: [handler_readbacks: trade_lock], handlers: [pub trade_lock], actions: [], ui: BEHAVIOURS }
             trade_position { wire: [handler_readbacks: trade_position], handlers: [pub trade_position], actions: [register], ui: BEHAVIOURS }
-            ui_behaviours { wire: [], handlers: [], actions: [] }
             widget { wire: [catalog, readbacks], handlers: [], actions: [] }
             widgets { wire: none, handlers: [pub widgets], actions: [register] }
             window_menu { wire: [], handlers: [], actions: [] }
