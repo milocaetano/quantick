@@ -1,11 +1,11 @@
 # Goal: validated PR
-Follow repo permissions, hooks, `CLAUDE.md` and `CONTRIBUTING.md`.
 
 **Level:** the higher of the plan's `Review:` and this floor: `high` for hooks, guards, auth, orders/trading, concurrency, public contracts or >600 changed lines outside `schemas/`; `low` for non-behavioral docs/config/tests or a local <=150-line change with no contract change; otherwise `medium`.
-Estimate it before building; raise it when risk or the diff crosses a floor.
+Estimate it before building; raise it as risk grows.
 
-**Context cap:** review runs in the code-review interface's agents, checks and CI in background `sh tools/verify.sh`.
-Past ~50 build or repair tool calls since the last commit or handoff, commit a green seam (WIP if needed), append done/next to the plan and continue in a fresh `Agent` given plan path, worktree, SHA, level and next action, never the conversation; it returns SHA and check results.
+**Turns:** batch 3-5 slices or greps per call (`sh tools/peek.sh path:start-end ...`, parallel calls), never one small read a turn; wide "where is X" searches go to one fresh `haiku` locator agent returning only `path:line`.
+Review runs in the code-review interface's agents, checks and CI in one background `sh tools/verify.sh`.
+Past ~150k context tokens or ~50 build or repair calls since the last commit or handoff, with work left, commit a green seam (WIP if needed), append done/next to the plan and continue in a fresh `Agent` given plan path, worktree, SHA, level and next action, never the conversation; it returns SHA and check results.
 
 1. **Isolate:** verify the pinned base, target, remote and CI.
    The base must contain each `After:` PR's merge, not be its branch; else stop `BLOCKED`.
@@ -47,11 +47,11 @@ Past ~50 build or repair tool calls since the last commit or handoff, commit a g
    Code only blockers and deletions it names; every other finding is one Decisions line, and an architecture one (boundary, mirror, misplaced test, missing call, ratchet raise) also links an issue.
    At most two review rounds, counted in the PR.
    After the second, confirm fixes with one `low` delta review outside the budget.
-   A follow-up review checks the prior report, the delta and affected findings; changed base/scope or uncertain evidence requires a full current review.
    Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` A hook records `code-review-ok` from it; never write it (Codex: the user runs pr-gate's command).
    If pr-gate still denies, stop at once with `BLOCKED` and the denial.
 6. **PR and delivery:** before the first PR or handoff, read sibling `pr-context.md` once.
    Push and open one non-draft PR with `--base <target>`, or update the existing one.
    Never merge by hand or force-push; into `main`, enable head-pinned auto-merge after handoff.
-   Verify all required CI on the current remote HEAD and provider merge revision where applicable; only a passed check is green.
+   After a push, start one background CI watch (`sh tools/verify.sh --ci-only` or `gh pr checks <n> --watch`) and end the turn; never sleep, `until` loops or repeated `gh run view`.
+   Only a passed check on the current remote HEAD and provider merge revision is green.
    Report the full PR URL, SHA, review level/reason and test/CI/performance evidence; else a concrete `BLOCKED` cause.
