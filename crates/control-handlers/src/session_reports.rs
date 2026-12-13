@@ -16,15 +16,12 @@ use quantick_engine::civil::{CivilDate, TzOffset, parse_iso_date};
 use quantick_paper::pnl::PnlPick;
 use quantick_paper::rates::Currency;
 use quantick_paper::report::{
-    ReportPeriod,
-    calendar::{DaySet, MAX_LISTED_DAYS},
-    journals,
+    calendar::MAX_LISTED_DAYS,
     merge::{MAX_LISTED, MergeReadout, Unconvertible},
-    parse_period,
     scope::{self, ReportOrigin, ReportRequest},
     session_edit::SessionEditError,
     sessions::SessionKey,
-    snapshot::{ReportChange, ReportReadout},
+    snapshot::{ReportEdit, ReportReadout, ReportRefusal, apply},
 };
 use quantick_session::paper::SharedChange;
 use serde_json::{Value, json};
@@ -65,125 +62,80 @@ fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
         input,
         ReportInput::Sources { sources: None } | ReportInput::Inspect {}
     );
-    let mut picked = None;
-    let output = match input {
-        ReportInput::Sources { sources } => {
-            if sources.as_ref().is_some_and(|sources| sources.len() > 5) {
-                return Err(ControlError::invalid_request(
-                    "at most five source selectors are allowed",
-                ));
-            }
-            let sources = sources.map(|sources| {
-                sources.into_iter().fold(
-                    quantick_paper::report::SourceSelection::default(),
-                    |selection, source| {
-                        selection.union(crate::journal_sessions::source_filter(source))
-                    },
-                )
-            });
-            report(desk, "sources", sources.map(ReportChange::Sources), tz)?
-        }
-        ReportInput::Inspect {} => report(desk, "inspect", None, tz)?,
-        ReportInput::Symbols { symbols } => {
-            let known = journals::symbols(&dir);
-            if let Some(unknown) = symbols.iter().find(|symbol| !known.contains(symbol)) {
-                let mut error = invalid("unknown_symbol", &format!("no journal holds {unknown}"));
-                error.context.details = Some(json!({"code": "unknown_symbol", "symbols": known}));
-                return Err(error);
-            }
-            let change = ReportChange::Symbols(symbols.into_iter().collect());
-            report(desk, "symbols", Some(change), tz)?
-        }
-        ReportInput::Merge { currency: None } => {
-            report(desk, "merge", Some(ReportChange::Merge(None)), tz)?
-        }
-        ReportInput::Merge {
-            currency: Some(code),
-        } => {
-            let before = desk.report_change(None, tz).merge.request;
-            let currency = Currency::new(&code);
-            let view = desk.report_change(Some(ReportChange::Merge(currency.clone())), tz);
-            let Some(currency) =
-                currency.filter(|currency| view.merge.currencies.contains(currency))
-            else {
-                desk.report_change(Some(ReportChange::Merge(before)), tz);
-                let offered: Vec<&str> = view.merge.currencies.iter().map(Currency::code).collect();
-                let mut error = invalid("invalid_currency", &format!("{code} is not on offer"));
-                error.context.details =
-                    Some(json!({"code": "invalid_currency", "currencies": offered}));
-                return Err(error);
-            };
-            desk.account_mut()
-                .pick_pnl(PnlPick::MergeCurrency(currency.clone()));
-            picked = Some(currency);
-            readout(view, "merge", tz)
-        }
-        ReportInput::Days { days } => {
-            let days = DaySet::parse_list(&days)
-                .map_err(|error| invalid("invalid_dates", &error.to_string()))?;
-            report(desk, "days", Some(ReportChange::Days(days)), tz)?
-        }
-        ReportInput::ClearDates {} => report(
-            desk,
-            "clear_dates",
-            Some(ReportChange::Days(DaySet::default())),
-            tz,
-        )?,
-        ReportInput::Period { period } => {
-            let period = (period.len() <= 16)
-                .then(|| {
-                    ReportPeriod::PILLS
-                        .into_iter()
-                        .find(|preset| preset.label().eq_ignore_ascii_case(&period))
-                        .or_else(|| parse_period(&period).map(ReportPeriod::Custom))
-                })
-                .flatten()
-                .ok_or_else(|| {
-                    invalid(
-                        "invalid_period",
-                        "Choose a report preset or a positive duration.",
+    let mut picked = false;
+    let output = 'output: {
+        let (action, edit) = match input {
+            ReportInput::Sources { sources } => {
+                if sources.as_ref().is_some_and(|sources| sources.len() > 5) {
+                    return Err(ControlError::invalid_request(
+                        "at most five source selectors are allowed",
+                    ));
+                }
+                let sources = sources.map(|sources| {
+                    sources.into_iter().fold(
+                        quantick_paper::report::SourceSelection::default(),
+                        |selection, source| {
+                            selection.union(crate::journal_sessions::source_filter(source))
+                        },
                     )
-                })?;
-            report(desk, "period", Some(ReportChange::Period(period)), tz)?
-        }
-        ReportInput::Ordinary {} => {
-            desk.reset_report();
-            let symbol = desk.account().symbol();
-            ReportOutput::Ordinary {
-                action: "ordinary".to_owned(),
-                title: "Sim live, all time".to_owned(),
-                symbol: (!symbol.is_empty()).then(|| symbol.to_owned()),
+                });
+                (
+                    "sources",
+                    sources.map_or(ReportEdit::Inspect, ReportEdit::Sources),
+                )
             }
+            ReportInput::Inspect {} => ("inspect", ReportEdit::Inspect),
+            ReportInput::Symbols { symbols } => ("symbols", ReportEdit::Symbols(symbols)),
+            ReportInput::Merge { currency } => ("merge", ReportEdit::Merge(currency)),
+            ReportInput::Days { days } => ("days", ReportEdit::Days(days)),
+            ReportInput::ClearDates {} => ("clear_dates", ReportEdit::Days(Vec::new())),
+            ReportInput::Period { period } => ("period", ReportEdit::Period(period)),
+            ReportInput::Ordinary {} => {
+                desk.reset_report();
+                let symbol = desk.account().symbol();
+                break 'output ReportOutput::Ordinary {
+                    action: "ordinary".to_owned(),
+                    title: "Sim live, all time".to_owned(),
+                    symbol: (!symbol.is_empty()).then(|| symbol.to_owned()),
+                };
+            }
+            ReportInput::Session { session } => {
+                let request = ReportRequest::Session {
+                    session: key(session)?,
+                    day: None,
+                };
+                break 'output scoped(desk, &dir, tz, request)?;
+            }
+            ReportInput::Day { session, day } => {
+                let request = ReportRequest::Session {
+                    session: key(session)?,
+                    day: Some(civil_day(&day)?),
+                };
+                break 'output scoped(desk, &dir, tz, request)?;
+            }
+            ReportInput::WholeDay { origin, day } => {
+                let request = ReportRequest::Day {
+                    origin: report_origin(origin),
+                    day: civil_day(&day)?,
+                };
+                break 'output scoped(desk, &dir, tz, request)?;
+            }
+            ReportInput::Tag { origin, tag } => {
+                let origin = report_origin(origin);
+                let request = ReportRequest::Tag { origin, tag };
+                break 'output scoped(desk, &dir, tz, request)?;
+            }
+        };
+        let merge_pick = matches!(edit, ReportEdit::Merge(Some(_)));
+        let view = apply(edit, &dir, |change| desk.report_change(change, tz)).map_err(refused)?;
+        if merge_pick && let Some(currency) = view.merge.request.clone() {
+            desk.account_mut()
+                .pick_pnl(PnlPick::MergeCurrency(currency));
+            picked = true;
         }
-        ReportInput::Session { session } => {
-            let session = key(session)?;
-            scoped(
-                desk,
-                &dir,
-                tz,
-                ReportRequest::Session { session, day: None },
-            )?
-        }
-        ReportInput::Day { session, day } => {
-            let request = ReportRequest::Session {
-                session: key(session)?,
-                day: Some(civil_day(&day)?),
-            };
-            scoped(desk, &dir, tz, request)?
-        }
-        ReportInput::WholeDay { origin, day } => {
-            let request = ReportRequest::Day {
-                origin: report_origin(origin),
-                day: civil_day(&day)?,
-            };
-            scoped(desk, &dir, tz, request)?
-        }
-        ReportInput::Tag { origin, tag } => {
-            let origin = report_origin(origin);
-            scoped(desk, &dir, tz, ReportRequest::Tag { origin, tag })?
-        }
+        readout(view, action, tz)
     };
-    if picked.is_some() {
+    if picked {
         // Merge all's next default, saved and fanned out like the ticket's switch.
         owner.persist(SharedChange::RiskSettings);
     }
@@ -205,13 +157,19 @@ fn invalid(code: &str, message: &str) -> ControlError {
     error
 }
 
-fn report(
-    desk: &mut dyn crate::trade::TradeDesk,
-    action: &str,
-    change: Option<ReportChange>,
-    tz: TzOffset,
-) -> Result<ReportOutput, ControlError> {
-    Ok(readout(desk.report_change(change, tz), action, tz))
+fn refused(refusal: ReportRefusal) -> ControlError {
+    let mut error = invalid(refusal.code(), &refusal.to_string());
+    error.context.details = match refusal {
+        ReportRefusal::UnknownSymbol { known, .. } => {
+            Some(json!({"code": "unknown_symbol", "symbols": known}))
+        }
+        ReportRefusal::InvalidCurrency { offered, .. } => {
+            let offered: Vec<&str> = offered.iter().map(Currency::code).collect();
+            Some(json!({"code": "invalid_currency", "currencies": offered}))
+        }
+        ReportRefusal::InvalidDates(_) | ReportRefusal::InvalidPeriod => error.context.details,
+    };
+    error
 }
 
 fn readout(view: ReportReadout, action: &str, tz: TzOffset) -> ReportOutput {

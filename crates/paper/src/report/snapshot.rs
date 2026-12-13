@@ -1,7 +1,8 @@
 //! Renderer-independent readback of a filtered performance report.
-use super::calendar::DaySet;
+use super::calendar::{DayListError, DaySet};
 use super::{HistoryRow, ReportPeriod, ReportView, SourceSelection};
 use crate::format::PositionSummary;
+use crate::rates::Currency;
 use quantick_sim::PerformanceReport;
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
@@ -26,10 +27,118 @@ pub enum ReportChange {
     /// The symbols the report reads; empty reads them all.
     Symbols(std::collections::BTreeSet<String>),
     /// Merge every curve into one currency; `None` reads per asset.
-    Merge(Option<quantick_trading::Currency>),
+    Merge(Option<Currency>),
+}
+
+/// A report edit as a caller words it. [`apply`] checks it against the journal
+/// and the report it would cut, so every surface refuses the same edits.
+pub enum ReportEdit {
+    /// Read the report back without changing it.
+    Inspect,
+    Sources(SourceSelection),
+    /// ISO days set outright; none clears them.
+    Days(Vec<String>),
+    /// A pill label in any case, or a typed span such as `2d`.
+    Period(String),
+    /// Symbol folders some journal holds; none reads them all.
+    Symbols(Vec<String>),
+    /// A currency code on offer to merge in; `None` reads per asset.
+    Merge(Option<String>),
+}
+
+/// Why [`apply`] refused an edit; the report is left as it was.
+#[derive(Debug)]
+pub enum ReportRefusal {
+    InvalidDates(DayListError),
+    InvalidPeriod,
+    UnknownSymbol {
+        symbol: String,
+        known: Vec<String>,
+    },
+    InvalidCurrency {
+        code: String,
+        offered: Vec<Currency>,
+    },
+}
+
+impl ReportRefusal {
+    /// The stable code a caller branches on.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidDates(_) => "invalid_dates",
+            Self::InvalidPeriod => "invalid_period",
+            Self::UnknownSymbol { .. } => "unknown_symbol",
+            Self::InvalidCurrency { .. } => "invalid_currency",
+        }
+    }
+}
+
+impl std::fmt::Display for ReportRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidDates(error) => error.fmt(f),
+            Self::InvalidPeriod => f.write_str("Choose a report preset or a positive duration."),
+            Self::UnknownSymbol { symbol, .. } => write!(f, "no journal holds {symbol}"),
+            Self::InvalidCurrency { code, .. } => write!(f, "{code} is not on offer"),
+        }
+    }
+}
+
+/// The longest period text read; a longer one is refused unread.
+const MAX_PERIOD_LEN: usize = 16;
+
+/// Check `edit` against the journal folder `dir` and run it through `change`,
+/// the host's report (`None` only reads it back). A merge is tried on the cut
+/// itself, since only that knows the currencies on offer, and undone if refused.
+pub fn apply(
+    edit: ReportEdit,
+    dir: &Path,
+    mut change: impl FnMut(Option<ReportChange>) -> ReportReadout,
+) -> Result<ReportReadout, ReportRefusal> {
+    let change_to = match edit {
+        ReportEdit::Inspect => None,
+        ReportEdit::Sources(sources) => Some(ReportChange::Sources(sources)),
+        ReportEdit::Days(days) => Some(ReportChange::Days(
+            DaySet::parse_list(&days).map_err(ReportRefusal::InvalidDates)?,
+        )),
+        ReportEdit::Period(text) => {
+            let period = (text.len() <= MAX_PERIOD_LEN)
+                .then(|| {
+                    ReportPeriod::PILLS
+                        .into_iter()
+                        .find(|preset| preset.label().eq_ignore_ascii_case(&text))
+                        .or_else(|| super::parse_period(&text).map(ReportPeriod::Custom))
+                })
+                .flatten()
+                .ok_or(ReportRefusal::InvalidPeriod)?;
+            Some(ReportChange::Period(period))
+        }
+        ReportEdit::Symbols(symbols) => {
+            let known = super::journals::symbols(dir);
+            if let Some(symbol) = symbols.iter().find(|symbol| !known.contains(symbol)) {
+                let symbol = symbol.clone();
+                return Err(ReportRefusal::UnknownSymbol { symbol, known });
+            }
+            Some(ReportChange::Symbols(symbols.into_iter().collect()))
+        }
+        ReportEdit::Merge(None) => Some(ReportChange::Merge(None)),
+        ReportEdit::Merge(Some(code)) => {
+            let before = change(None).merge.request;
+            let currency = Currency::new(&code);
+            let view = change(Some(ReportChange::Merge(currency.clone())));
+            if currency.is_some_and(|currency| view.merge.currencies.contains(&currency)) {
+                return Ok(view);
+            }
+            change(Some(ReportChange::Merge(before)));
+            let offered = view.merge.currencies;
+            return Err(ReportRefusal::InvalidCurrency { code, offered });
+        }
+    };
+    Ok(change(change_to))
 }
 
 /// Owned inspection of the current report without exposing its trade rows.
+#[derive(Default)]
 pub struct ReportReadout {
     /// The picked days in force; empty when the period is.
     pub days: DaySet,
@@ -135,3 +244,7 @@ impl<'a> ReportEnv<'a> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "snapshot_tests.rs"]
+mod snapshot_tests;

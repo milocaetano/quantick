@@ -3,6 +3,7 @@ use crate::test_support::{FakeAccess, FakeWindow, PaperDesk};
 use crate::trade::{PaperOwner, TradeDesk};
 use quantick_control_host::authority::spec_descriptor;
 use quantick_engine::civil::TzOffset;
+use quantick_paper::report::calendar::DaySet;
 use quantick_paper::report::session_edit::{JournalEdit, JournalEditOutcome, JournalScope};
 
 #[test]
