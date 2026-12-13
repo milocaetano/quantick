@@ -133,13 +133,10 @@ impl Harness {
             let rect = match menu.target() {
                 "Window" => window.filter(|rect| self.menu_button_settled(rect.center())),
                 "History" => history,
-                target => ctx.data_mut(|data| {
-                    data.remove_temp::<Option<egui::Rect>>(egui::Id::unique((
-                        "scripted_menu",
-                        target,
-                    )))
-                    .flatten()
-                }),
+                target => {
+                    let id = egui::Id::unique(("scripted_menu", target));
+                    ctx.data_mut(|data| data.remove_temp::<Option<egui::Rect>>(id).flatten())
+                }
             };
             rect.map(|rect| {
                 let position = rect.center();

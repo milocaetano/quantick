@@ -166,11 +166,8 @@ pub fn draw_overlay(
             egui::pos2(control.hit.left, control.hit.top),
             egui::pos2(control.hit.right, control.hit.bottom),
         );
-        let response = ui.interact(
-            hit,
-            ui.scope_id().with("overlay_reconnect"),
-            egui::Sense::click(),
-        );
+        let id = ui.scope_id().with("overlay_reconnect");
+        let response = ui.interact(hit, id, egui::Sense::click());
         if response.hovered() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
