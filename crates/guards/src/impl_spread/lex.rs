@@ -1,18 +1,13 @@
-//! The production view `tools/edit_loop/lexer.py` takes of a Rust file,
-//! ported function for function so the ratchet and that script count the
-//! same thing.
+//! The production view the impl-spread ratchet takes of a Rust file: a lexer
+//! that blanks comments and literal contents, then blanks every
+//! `#[cfg(test)]` item by brace matching.
 //!
-//! The script defines `crate.<name>.impl_spread`, and the read-cost and
-//! edit-loop tools load it as their frozen production lexer, so its
-//! definition is the one to match: a lexer that blanks comments and literal
-//! contents, then blanks every `#[cfg(test)]` item by brace matching. That is
-//! not [`crate::size::production_source`], whose line rule keeps comments and
-//! blank lines and sees only a column-0 `#[cfg(test)]`; reusing it would make
-//! the guard and the script disagree on the same tree, which is the divergence
-//! this port exists to rule out. Each function names the Python one it
-//! mirrors, and works on `char`s because the script indexes code points;
-//! [`declarations`] alone has no Python twin, since only the guard keys a
-//! type by its declaring file.
+//! That is not [`crate::size::production_source`], whose line rule keeps
+//! comments and blank lines and sees only a column-0 `#[cfg(test)]`; the
+//! ratchet's recorded ceilings were measured with this definition, so
+//! swapping it would move every number. Each function is named after the
+//! step it performs and works on `char`s, the unit the recorded counts were
+//! taken in; [`declarations`] keys a type by its declaring file.
 
 use std::collections::BTreeSet;
 
@@ -165,9 +160,9 @@ fn without_mut_and_dyn(text: &[char]) -> Vec<char> {
 }
 
 /// `strip_leading_generics`: the header after a leading `<...>`, or the
-/// header unchanged when it does not open with one. Like the script, it takes
-/// the `>` of a `->` in a bound for a closing bracket; the fix waits for an
-/// edit-loop recalibration, because measure.py is frozen.
+/// header unchanged when it does not open with one. It takes the `>` of a `->`
+/// in a bound for a closing bracket; fixing that would move recorded ceilings,
+/// so it waits for a change that re-measures them.
 fn strip_leading_generics(header: &[char]) -> &[char] {
     let start = header
         .iter()
@@ -389,7 +384,7 @@ fn test_spans(code: &[char]) -> Vec<(usize, usize)> {
                 break;
             }
             // An attribute that never closes does not compile; stop there
-            // rather than loop as the script would.
+            // rather than loop.
             let Some(close) = find(code, ']', item) else {
                 break;
             };
