@@ -2933,6 +2933,7 @@ name = "quantick-appearance"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "thiserror 2.0.19",
  "toml 0.8.20",
 ]
 
@@ -2994,6 +2995,7 @@ dependencies = [
  "quantick-workspace",
  "rust_decimal",
  "serde_json",
+ "thiserror 2.0.19",
  "tracing",
 ]
 
@@ -3023,6 +3025,7 @@ dependencies = [
  "quantick-stores",
  "rust_decimal",
  "serde_json",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -3099,6 +3102,7 @@ dependencies = [
  "quantick-control",
  "quantick-test-support",
  "serde_json",
+ "thiserror 2.0.19",
  "windows-sys 0.61.2",
 ]
 
@@ -3175,6 +3179,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -3245,6 +3250,7 @@ dependencies = [
  "serde",
  "serde_json",
  "subtle",
+ "thiserror 2.0.19",
  "tokio",
  "tracing",
 ]
@@ -3261,6 +3267,7 @@ dependencies = [
  "quantick-control-local",
  "quantick-gateway",
  "serde_json",
+ "thiserror 2.0.19",
  "tracing",
 ]
 
@@ -3275,6 +3282,7 @@ dependencies = [
  "libm",
  "quantick-engine",
  "rust_decimal",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -3294,11 +3302,15 @@ dependencies = [
  "quantick-test-support",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
 name = "quantick-operability"
 version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.19",
+]
 
 [[package]]
 name = "quantick-orderbook"

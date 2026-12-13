@@ -61,25 +61,14 @@ impl Ctx<'_> {
 }
 
 /// A runtime evaluation failure; it disables only the indicator that raised it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("indicator error at bar {bar_index}: {message}")]
 pub struct EvalError {
     /// Index of the bar being evaluated when the failure happened.
     pub bar_index: usize,
     /// Human-readable description (scripts: rendered from the spanned error).
     pub message: String,
 }
-
-impl std::fmt::Display for EvalError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "indicator error at bar {}: {}",
-            self.bar_index, self.message
-        )
-    }
-}
-
-impl std::error::Error for EvalError {}
 
 /// One alarm a commit run raised (a script's `alertcondition` that held on
 /// the bar that closed). Preview runs never raise one.

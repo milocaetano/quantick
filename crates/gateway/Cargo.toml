@@ -27,6 +27,7 @@ crossbeam-channel = { workspace = true }
 getrandom = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 # The socket-rule tests start a run in a private descriptor directory and

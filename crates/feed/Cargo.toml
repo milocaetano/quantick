@@ -51,6 +51,7 @@ tracing-subscriber = { workspace = true }
 # Locating the bridge's own installation under the user's data folder. The
 # clock-cache directory is *not* found this way — the application hands it in.
 dirs = { workspace = true }
+thiserror = { workspace = true }
 
 [lints]
 workspace = true
