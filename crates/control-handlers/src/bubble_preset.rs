@@ -219,6 +219,33 @@ fn tick_tuning(
     Ok(tuning)
 }
 
+use quantick_operability::{Mapping, Source, UiBehaviour};
+
+/// The doors into this family's calls, joined into the UI behaviour matrix by
+/// its manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "orderflow.bubbles.preset.apply",
+        title: "Apply or reapply a named whole bubble look",
+        reach: "Bubbles settings, whole-look preset picker",
+        keys: &[(
+            Source::Authored,
+            "whole-look preset selection permits same-name reapplication",
+        )],
+        mapping: Mapping::Capabilities(&["orderflow.bubbles.preset.apply"]),
+    },
+    UiBehaviour {
+        id: "orderflow.bubbles.reset",
+        title: "Reset the bubble look to the asset's factory preset",
+        reach: "Bubbles settings, reset bubble visuals",
+        keys: &[(
+            Source::Authored,
+            "the reset button at the foot of the Bubbles settings",
+        )],
+        mapping: Mapping::Capabilities(&["orderflow.bubbles.reset"]),
+    },
+];
+
 #[cfg(test)]
 #[path = "bubble_preset_tests.rs"]
 mod tests;

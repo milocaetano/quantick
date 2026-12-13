@@ -470,6 +470,50 @@ pub const READBACKS: &[Readback] = &[
     .replays_stateful(),
 ];
 
+use quantick_operability::{Mapping, Source, UiBehaviour};
+
+/// The doors into this family's calls, joined into the UI behaviour matrix by
+/// its manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "orderflow.settings.open",
+        title: "Open the order-flow panel, on the L2 or the Bubbles section if one is named",
+        reach: "the flow pane's gear and its right-click menu; window menu, Panels; a capsule glyph's right-click; Ctrl+Shift+O",
+        keys: &[(Source::Hotkey, "ORDERFLOW_SETTINGS_SHORTCUT")],
+        mapping: Mapping::Capabilities(&["orderflow.settings.open"]),
+    },
+    UiBehaviour {
+        id: "orderflow.settings.close",
+        title: "Close the order-flow panel",
+        reach: "the panel's ×; the gear's left click; Ctrl+Shift+O",
+        keys: &[(
+            Source::Authored,
+            "the panel's close button is drawn by the panel, not a pane header entry",
+        )],
+        mapping: Mapping::Capabilities(&["orderflow.settings.close"]),
+    },
+    UiBehaviour {
+        id: "orderflow.settings.section.set",
+        title: "Fold or open a section of the order-flow panel, for the asset on screen",
+        reach: "a click on the section's header in the panel",
+        keys: &[(
+            Source::Authored,
+            "the panel's collapsible headers are drawn by the panel, not a pane header entry",
+        )],
+        mapping: Mapping::Capabilities(&["orderflow.settings.section.set"]),
+    },
+    UiBehaviour {
+        id: "orderflow.settings.lights.set",
+        title: "Switch the order-flow pane's lights: white with a plum wall, or the dark island",
+        reach: "the light bulb beside the gear on the flow pane's ORDER FLOW band, Light theme only",
+        keys: &[(
+            Source::Authored,
+            "the bulb is drawn by the flow pane's band, beside the gear, not a registry entry",
+        )],
+        mapping: Mapping::Capabilities(&["orderflow.settings.lights.set"]),
+    },
+];
+
 #[cfg(test)]
 #[path = "orderflow_settings_tests.rs"]
 mod orderflow_settings_tests;

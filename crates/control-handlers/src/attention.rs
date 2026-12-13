@@ -239,6 +239,18 @@ where
     )
 }
 
+use quantick_operability::{Mapping, Source, UiBehaviour};
+
+/// The doors into this family's calls, joined into the UI behaviour matrix by
+/// its manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "attention.mark.create",
+    title: "Take a mark of what is under the pointer",
+    reach: "Ctrl+M",
+    keys: &[(Source::Hotkey, "MARK_SHORTCUT")],
+    mapping: Mapping::Capabilities(&["attention.mark.create"]),
+}];
+
 #[cfg(test)]
 #[path = "attention_tests.rs"]
 mod attention_tests;

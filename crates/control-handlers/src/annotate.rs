@@ -1193,6 +1193,9 @@ fn permission_denied(message: impl AsRef<str>) -> ControlError {
     known_error(codes::PERMISSION_DENIED, message, false)
 }
 
+mod behaviours;
+pub use behaviours::BEHAVIOURS;
+
 #[cfg(test)]
 #[path = "annotate_tests.rs"]
 mod annotate_tests;

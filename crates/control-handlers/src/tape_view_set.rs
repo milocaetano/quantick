@@ -41,6 +41,21 @@ fn answer<P: FlowConfigPane + ?Sized>(
     crate::call::answer(&input.result(changed))
 }
 
+use quantick_operability::{Mapping, Source, UiBehaviour};
+
+/// The doors into this family's calls, joined into the UI behaviour matrix by
+/// its manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "orderflow.tape.view.set",
+    title: "Show the trail and tape, the trail alone or the tape alone",
+    reach: "pane header's Trail and Tape switches; Ctrl+Shift+R and Ctrl+Shift+T on a focused flow pane",
+    keys: &[
+        (Source::Hotkey, "TAPE_VIEW_SHORTCUT"),
+        (Source::Hotkey, "TRAIL_VIEW_SHORTCUT"),
+    ],
+    mapping: Mapping::Capabilities(&["orderflow.tape.view.set"]),
+}];
+
 #[cfg(test)]
 #[path = "tape_view_set_tests.rs"]
 mod tape_view_set_tests;

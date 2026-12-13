@@ -32,9 +32,6 @@ macro_rules! excluded {
 
 mod chart;
 mod control;
-mod drawings;
-mod layers;
-mod replay;
 mod script_editor;
 mod strategy_describe;
 mod strategy_desk;
@@ -47,18 +44,14 @@ mod workspace;
 /// rather than one: where a row is declared cannot move a line of the document.
 pub const FAMILIES: &[&[UiBehaviour]] = &[
     control::WINDOW_AND_TABS,
-    replay::ROWS,
     control::LAYOUT_TABS,
     chart::CANVAS,
-    layers::ROWS,
     chart::HISTORY,
     script_editor::ROWS,
     strategy_describe::ROWS,
     strategy_desk::ROWS,
     trading::ROWS,
     control::FEED_RECOVERY,
-    drawings::TOOL_RAIL,
-    drawings::OBJECTS,
     workspace::DESK,
     workspace::BOOK,
     workspace::MANAGE,

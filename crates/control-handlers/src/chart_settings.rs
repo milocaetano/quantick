@@ -319,6 +319,16 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         )],
         mapping: Mapping::Capabilities(&["chart.settings.set"]),
     },
+    UiBehaviour {
+        id: "layer.footprint.settings.open",
+        title: "Open the footprint's settings window",
+        reach: "right-click the capsule's footprint glyph; the pane's footprint menu",
+        keys: &[(
+            Source::Authored,
+            "a capsule glyph's right click and the pane menu's entry, not entries in the toolbar's action enum",
+        )],
+        mapping: Mapping::Capabilities(&["chart.settings.set"]),
+    },
 ];
 
 #[cfg(test)]

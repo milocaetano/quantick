@@ -12,6 +12,7 @@
 //!
 //! Rate class: a human or an agent rehearsing a session. Never per trade.
 
+pub mod wire;
 use crate::ids::Invariant as _;
 use std::path::{Path, PathBuf};
 
@@ -31,16 +32,16 @@ use quantick_replay::clock::{MAX_SPEED, MIN_SPEED, ReplayControl};
 use quantick_replay::library::{self, Library, MAX_DEPTH, MAX_FOLDER_NAMES, MAX_SCANNED_ENTRIES};
 use serde_json::json;
 
+use self::wire::{
+    LIBRARY_LIST_CAPABILITY_ID, LibraryListInput, LibraryListResult, LibraryProblem,
+    LibrarySession, MAX_LISTED_PROBLEMS, MAX_LISTED_SESSIONS, TRANSPORT_SET_CAPABILITY_ID,
+    TransportAction, TransportSetInput, TransportSetResult,
+};
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::lent_host;
 use crate::spec_text::spec_text;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
-use crate::wire::replay::{
-    LIBRARY_LIST_CAPABILITY_ID, LibraryListInput, LibraryListResult, LibraryProblem,
-    LibrarySession, MAX_LISTED_PROBLEMS, MAX_LISTED_SESSIONS, TRANSPORT_SET_CAPABILITY_ID,
-    TransportAction, TransportSetInput, TransportSetResult,
-};
 use crate::wire::session::RATIO_DECIMAL_PLACES;
 
 /// The details code of a transport call on a tab playing no recording.
@@ -293,6 +294,53 @@ pub fn listing(library: &Library) -> LibraryListResult {
         scan_truncated: library.is_truncated(),
     }
 }
+
+use quantick_operability::{Mapping, Source, UiBehaviour};
+
+/// The doors into this family's calls, joined into the UI behaviour matrix by
+/// its manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "replay.transport.play_pause",
+        title: "Play, pause or restart a replay",
+        reach: "the transport bar's play, pause and back-to-start buttons; Space",
+        keys: &[(
+            Source::Authored,
+            "transport bar buttons and the Space key the replay bar reads directly, not entries in an action enum",
+        )],
+        mapping: Mapping::Capabilities(&["replay.transport.set"]),
+    },
+    UiBehaviour {
+        id: "replay.transport.speed",
+        title: "Change how fast a replay plays",
+        reach: "the transport bar's speed chips",
+        keys: &[(
+            Source::Authored,
+            "speed chips the replay bar draws from the clock's speed list",
+        )],
+        mapping: Mapping::Capabilities(&["replay.transport.set"]),
+    },
+    UiBehaviour {
+        id: "replay.transport.seek",
+        title: "Jump to a point of the replayed session",
+        reach: "dragging or clicking the transport bar's seek track",
+        keys: &[(
+            Source::Authored,
+            "a pointer gesture on the seek track the replay bar handles directly",
+        )],
+        mapping: Mapping::Capabilities(&["replay.transport.set"]),
+    },
+    UiBehaviour {
+        id: "replay.library.list",
+        title: "See which sessions the replay folder holds",
+        reach: "the replay browser's session list and its problems",
+        keys: &[(
+            Source::Authored,
+            "rows of the replay browser's panel, not entries in an action enum",
+        )],
+        mapping: Mapping::Capabilities(&["replay.library.list"]),
+    },
+];
 
 #[cfg(test)]
 #[path = "replay_tests.rs"]

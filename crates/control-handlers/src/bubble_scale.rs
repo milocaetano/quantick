@@ -170,6 +170,21 @@ fn answer<P: BubbleScalePort + ?Sized>(
     crate::call::answer(&input.result(kept, changed)?)
 }
 
+use quantick_operability::{Mapping, Source, UiBehaviour};
+
+/// The doors into this family's calls, joined into the UI behaviour matrix by
+/// its manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "orderflow.bubbles.size.set",
+    title: "Adjust Tape and tick-chart bubble size independently",
+    reach: "drag a sample bubble on the flow pane's header; double-click it for 1x",
+    keys: &[(
+        Source::Authored,
+        "independent sample bubbles appear while their bubble display is active",
+    )],
+    mapping: Mapping::Capabilities(&["orderflow.bubbles.size.set"]),
+}];
+
 #[cfg(test)]
 #[path = "bubble_scale_tests.rs"]
 mod bubble_scale_tests;

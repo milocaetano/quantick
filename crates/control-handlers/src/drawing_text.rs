@@ -3,7 +3,7 @@ use crate::JournalAccess;
 use crate::annotate::{AnnotateHost, AnnotateOwner, AnnotatedPane, annotation_author};
 use crate::call::{journal_answer, parse};
 use crate::ids::Invariant as _;
-pub use crate::wire::drawing_text::*;
+pub mod wire;
 use quantick_control::{
     annotation::{ANNOTATE_MODULE_ID, parse_price},
     error::ControlError,
@@ -15,6 +15,7 @@ use quantick_drawings::{
     ChartPoint, DrawingAuthor, DrawingEffect, DrawingId, DrawingIntent, DrawingTool, FontFamily,
     Placement, TextPayload, text::TextAppearance, update,
 };
+pub use wire::*;
 
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
@@ -238,3 +239,24 @@ fn result(
         changed,
     })
 }
+
+use quantick_operability::{Mapping, Source, UiBehaviour};
+
+/// The doors into this family's calls, joined into the UI behaviour matrix by
+/// its manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "drawing.text.properties",
+        title: "Edit a note's words, font, size, color, background, border and wrapping",
+        reach: "inline editor, text properties tab and size slider",
+        keys: &[(Source::Authored, "the text properties widgets")],
+        mapping: Mapping::Capabilities(&["annotate.text.set"]),
+    },
+    UiBehaviour {
+        id: "drawing.text.repeat",
+        title: "Place another independent note in the selected style",
+        reach: "the text properties bar T button",
+        keys: &[(Source::Authored, "the text properties bar repeat button")],
+        mapping: Mapping::Capabilities(&["annotate.text.repeat"]),
+    },
+];

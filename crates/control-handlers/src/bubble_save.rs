@@ -38,6 +38,21 @@ fn set<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
     answer(&input.result(asset, switch))
 }
 
+use quantick_operability::{Mapping, Source, UiBehaviour};
+
+/// The doors into this family's calls, joined into the UI behaviour matrix by
+/// its manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "orderflow.bubbles.save_changes.set",
+    title: "Choose whether bubble changes are saved for the asset on screen",
+    reach: "Bubbles settings, Save changes for this asset",
+    keys: &[(
+        Source::Authored,
+        "the per-asset save switch is a checkbox under the bubble preset picker",
+    )],
+    mapping: Mapping::Capabilities(&["orderflow.bubbles.save_changes.set"]),
+}];
+
 #[cfg(test)]
 #[path = "bubble_save_tests.rs"]
 mod tests;
