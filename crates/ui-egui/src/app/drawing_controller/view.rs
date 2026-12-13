@@ -219,7 +219,7 @@ impl DrawingControllerAccess<'_> {
                     }
                 }
             },
-            |view, session| view.paint_pass(session.reborrow(), ctx, &env, current, true),
+            |view, session| view.paint_pass(session.reborrow(), ctx, &env, current, None),
         );
         asks
     }

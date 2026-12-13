@@ -22,7 +22,7 @@ pub(crate) fn menu(response: &egui::Response, enabled: bool) -> Option<bool> {
         let mut checked = enabled;
         if ui.checkbox(&mut checked, LABEL).changed() {
             next = Some(checked);
-            ui.close_menu();
+            ui.close();
         }
     });
     next

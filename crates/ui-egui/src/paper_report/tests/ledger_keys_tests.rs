@@ -76,16 +76,16 @@ fn frame(ctx: &egui::Context, paper: &mut PaperTrading, events: Vec<egui::Event>
         ..Default::default()
     };
     let mut shown = Frame::default();
-    let _ = ctx.run(input, |ctx| {
+    let _ = ctx.run_pass(input, |ctx| {
         shown.keyboard_held = ctx.memory(|memory| memory.focused().is_some());
-        egui::SidePanel::right(PANEL)
+        egui::Panel::right(PANEL)
             .resizable(true)
-            .default_width(320.0)
-            .width_range(crate::dock::DOCK_MIN_WIDTH..=crate::dock::DOCK_MAX_WIDTH)
+            .default_size(320.0)
+            .size_range(crate::dock::DOCK_MIN_WIDTH..=crate::dock::DOCK_MAX_WIDTH)
             .show(ctx, |ui| shown.action = paper.draw_trades_tab(ui, UTC, &[]));
         egui::CentralPanel::default().show(ctx, |_| {});
     });
-    shown.width = egui::containers::panel::PanelState::load(ctx, egui::Id::new(PANEL))
+    shown.width = egui::containers::panel::PanelState::load(ctx, egui::Id::unique(PANEL))
         .map_or(0.0, |panel| panel.rect.width());
     shown
 }

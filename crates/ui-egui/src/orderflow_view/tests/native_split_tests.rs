@@ -147,7 +147,7 @@ fn drawn_on(
     let mut viewport = Viewport::new();
     viewport.set_px_per_bar(px_per_bar);
     let ctx = egui::Context::default();
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
         view.draw_aggressions(
             &ctx.layer_painter(egui::LayerId::background()),
             rect,

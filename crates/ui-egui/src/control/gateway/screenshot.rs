@@ -108,38 +108,29 @@ impl ControlAccess {
     /// Called inside the matching native viewport before its new paint changes geometry.
     pub(crate) fn harvest_screenshot(&mut self, app: &mut ControlWindow, ctx: &egui::Context) {
         let window = WireU64::new(app.tab_reads().tabs().windows().presented().0);
+        let viewport = ctx.viewport_id();
+        // Taken whether or not a capture is armed: 0.29's screenshot event
+        // lived one pass, and a stale image must not answer a later request.
+        let shot = ctx.data_mut(|data| data.remove_temp::<Option<Arc<egui::ColorImage>>>(shot_id(viewport)));
         if !self.captures.frames.armed(window) {
             return;
         }
-        let viewport = ctx.viewport_id();
         let scale = self
             .captures
             .frames
             .scene(window)
             .map_or(ctx.pixels_per_point(), |painted| painted.pixels_per_point);
-        let taken = ctx.input(|input| {
-            input.events.iter().find_map(|event| match event {
-                egui::Event::Screenshot {
-                    viewport_id, image, ..
-                } if *viewport_id == viewport => {
-                    let image = Arc::clone(image);
-                    Some(RawScreenshot {
-                        window_id: Some(window),
-                        source_window_id: Some(window),
-                        width_px: u32::try_from(image.size[0]).unwrap_or(0),
-                        height_px: u32::try_from(image.size[1]).unwrap_or(0),
-                        pixels_per_point: scale,
-                        rgba: super::evidence::ScreenshotPixels::new(move || {
-                            image
-                                .pixels
-                                .iter()
-                                .flat_map(egui::Color32::to_srgba_unmultiplied)
-                                .collect()
-                        }),
-                    })
-                }
-                _ => None,
-            })
+        let taken = shot.flatten().map(|image| RawScreenshot {
+            window_id: Some(window),
+            source_window_id: Some(window),
+            width_px: u32::try_from(image.resolution()[0]).unwrap_or(0),
+            height_px: u32::try_from(image.resolution()[1]).unwrap_or(0),
+            pixels_per_point: scale,
+            rgba: super::evidence::ScreenshotPixels::new(move || {
+                (image.pixels().iter())
+                    .flat_map(egui::Color32::to_srgba_unmultiplied)
+                    .collect()
+            }),
         });
         if let Some(raw) = taken {
             self.accept_screenshot(app, window, window, raw);
@@ -205,7 +196,7 @@ impl ControlAccess {
         }) && !self.captures.frames.has_image(root)
             && self.captures.frames.rearm(root)
         {
-            _ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Screenshot);
+            request_screenshot(_ctx, egui::ViewportId::ROOT);
         }
         served
     }
@@ -290,7 +281,7 @@ impl ControlAccess {
             },
         );
         if window.get() == 0 {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
+            request_screenshot(ctx, ctx.viewport_id());
         } else {
             self.captures.queue_rendered_capture(ctx, window, ticket);
         }
@@ -385,7 +376,7 @@ impl RenderCapture {
             return;
         }
         let image = Arc::new(read());
-        if image.size != [size[0] as usize, size[1] as usize] || !self.ticket.is_active() {
+        if image.resolution() != [size[0] as usize, size[1] as usize] || !self.ticket.is_active() {
             return;
         }
         let _ = self.sender.try_send(RenderedFrame {
@@ -405,13 +396,13 @@ impl CaptureService {
         };
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Debug,
-            egui::Id::new("native_capture_final_paint"),
+            egui::Id::unique("native_capture_final_paint"),
         ));
         // Appended after all target drawing; Debug is egui's last paint order.
         // Explicitly place this final layer above any debug layers already drawn.
         ctx.move_to_top(painter.layer_id());
         painter.add(egui::PaintCallback {
-            rect: ctx.screen_rect(),
+            rect: ctx.content_rect(),
             callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |info, painter| {
                 capture.publish(info.screen_size_px, info.pixels_per_point, || {
                     painter.read_screen_rgba(info.screen_size_px)
@@ -426,13 +417,11 @@ impl CaptureService {
             let raw = RawScreenshot {
                 window_id: Some(target),
                 source_window_id: Some(target),
-                width_px: u32::try_from(image.size[0]).unwrap_or(0),
-                height_px: u32::try_from(image.size[1]).unwrap_or(0),
+                width_px: u32::try_from(image.resolution()[0]).unwrap_or(0),
+                height_px: u32::try_from(image.resolution()[1]).unwrap_or(0),
                 pixels_per_point: frame.pixels_per_point,
                 rgba: super::evidence::ScreenshotPixels::new(move || {
-                    image
-                        .pixels
-                        .iter()
+                    (image.pixels().iter())
                         .flat_map(egui::Color32::to_srgba_unmultiplied)
                         .collect()
                 }),
@@ -446,4 +435,20 @@ impl CaptureService {
             }
         }
     }
+}
+
+/// Ask `viewport` for its pixels. egui 0.38 answers through a callback after
+/// the paint, not as an input event; the image waits in the context for the
+/// next pass's [`ControlAccess::harvest_screenshot`], as 0.29's event did.
+fn request_screenshot(ctx: &egui::Context, viewport: egui::ViewportId) {
+    let sink = ctx.clone();
+    let answer = egui::ScreenshotCallback::new(move |image| {
+        sink.data_mut(|data| data.insert_temp(shot_id(viewport), Some(image)));
+        sink.request_repaint_of(viewport);
+    });
+    ctx.send_viewport_cmd_to(viewport, egui::ViewportCommand::Screenshot(answer));
+}
+
+fn shot_id(viewport: egui::ViewportId) -> egui::Id {
+    egui::Id::unique(("control_screenshot", viewport))
 }

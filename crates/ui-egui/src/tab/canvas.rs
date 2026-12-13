@@ -960,7 +960,7 @@ impl Tab {
         let response = ui
             .interact(
                 hit,
-                egui::Id::new(("canvas_divider", tab_id)),
+                egui::Id::unique(("canvas_divider", tab_id)),
                 egui::Sense::drag(),
             )
             .on_hover_text(&words);
@@ -1007,7 +1007,7 @@ impl Tab {
         // next tab's the moment Ctrl+Tab switches under a held button.
         let handle = ui.interact(
             divider.expand2(egui::vec2(CANVAS_DIVIDER_HANDLE_PX, 0.0)),
-            egui::Id::new(("canvas_divider", tab_id)),
+            egui::Id::unique(("canvas_divider", tab_id)),
             egui::Sense::drag(),
         );
         if handle.hovered() || handle.dragged() {
@@ -1050,7 +1050,7 @@ impl Tab {
                             CANVAS_DIVIDER_HANDLE_PX
                         },
                     )),
-                    egui::Id::new((
+                    egui::Id::unique((
                         "context_divider",
                         tab_id,
                         self.time_panes[index].id,

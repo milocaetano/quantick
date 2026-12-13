@@ -18,7 +18,7 @@ fn frame_with_entries(
     entries: &[ActiveEntry],
 ) -> (egui::FullOutput, SurfaceResponse) {
     let mut response = SurfaceResponse::default();
-    let output = ctx.run(
+    let output = ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
             events,
@@ -49,7 +49,7 @@ fn registered_hook_opens_before_paint_and_captures_the_next_frame() {
     let ctx = egui::Context::default();
     let mut registry = crate::surfaces::Surfaces::default();
     crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_INDICATOR_PICKER", "1")]));
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
         registry.capture_keyboard(ctx);
         assert!(
             registry
@@ -67,7 +67,7 @@ fn registered_hook_opens_before_paint_and_captures_the_next_frame() {
         assert!(!registry.indicator_picker.model_state.focus_requested);
     });
     crate::hooks::captured::set_on_this_thread(None);
-    let _ = ctx.run(
+    let _ = ctx.run_pass(
         egui::RawInput {
             events: vec![egui::Event::Text("ema".into())],
             ..Default::default()
@@ -80,7 +80,7 @@ fn registered_hook_opens_before_paint_and_captures_the_next_frame() {
     );
     assert_eq!(registry.indicator_picker.model_state.picker.query, "ema");
     registry.indicator_picker.update(Intent::Close);
-    let _ = ctx.run(
+    let _ = ctx.run_pass(
         egui::RawInput {
             events: vec![egui::Event::Text("free".into())],
             ..Default::default()

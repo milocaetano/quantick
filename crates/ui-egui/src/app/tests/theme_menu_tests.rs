@@ -16,7 +16,7 @@ fn drive(app: &mut QuantickApp, ctx: &egui::Context, token: &str) -> Vec<String>
         };
         eframe::App::raw_input_hook(app, ctx, &mut input);
         let now = frame_instant(ctx);
-        let output = ctx.run(input, |ctx| app.draw_frame(ctx, now));
+        let output = ctx.run_pass(input, |ctx| app.draw_frame(ctx, now));
         text = painted_text(&output);
     }
     text

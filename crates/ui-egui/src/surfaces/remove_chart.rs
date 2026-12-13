@@ -39,8 +39,8 @@ pub(crate) fn draw(
     doomed: egui::Rect,
     menus: &mut PaneMenus,
 ) -> Option<Intent> {
-    let screen = ctx.screen_rect();
-    egui::Area::new(egui::Id::new("remove_chart_scrim"))
+    let screen = ctx.content_rect();
+    egui::Area::new(egui::Id::unique("remove_chart_scrim"))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
@@ -58,14 +58,14 @@ pub(crate) fn draw(
         screen.center().x,
         screen.top() + screen.height() * TOP_SHARE,
     );
-    egui::Area::new(egui::Id::new("remove_chart_dialog"))
+    egui::Area::new(egui::Id::unique("remove_chart_dialog"))
         .order(egui::Order::Foreground)
         .fixed_pos(at)
         .pivot(egui::Align2::CENTER_CENTER)
         .show(ctx, |ui| {
             ctx.move_to_top(ui.layer_id());
             let palette = theme::get(ctx);
-            let frame = egui::Frame::popup(ui.style()).rounding(8.0);
+            let frame = egui::Frame::popup(ui.style()).corner_radius(8.0);
             frame.inner_margin(PADDING_PX).show(ui, |ui| {
                 ui.set_width(WIDTH_PX - 2.0 * PADDING_PX);
                 ui.horizontal(|ui| {
@@ -112,7 +112,7 @@ fn button(ui: &mut egui::Ui, choice: RemoveAnswer, menus: &mut PaneMenus) -> boo
     };
     let widget = widget
         .min_size(egui::vec2(0.0, BUTTON_HEIGHT_PX))
-        .rounding(4.0);
+        .corner_radius(4.0);
     let response = ui.add(widget);
     let id = format!("remove_chart.{}", choice.id());
     menus.publish(id, choice.label(), response.rect, answer_capability(choice));

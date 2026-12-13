@@ -63,9 +63,9 @@ fn painted_text_with_theme(
         )),
         ..Default::default()
     };
-    let output = ctx.run(input, |ctx| {
+    let output = ctx.run_pass(input, |ctx| {
         egui::CentralPanel::default()
-            .frame(egui::Frame::none())
+            .frame(egui::Frame::NONE)
             .show(ctx, |ui| draw(ui));
     });
     let mut texts = Vec::new();
@@ -220,7 +220,7 @@ fn painted_rows(width: f32, draw: impl FnMut(&mut egui::Ui)) -> Vec<(String, usi
         )),
         ..Default::default()
     };
-    let output = ctx.run(input, |ctx| {
+    let output = ctx.run_pass(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| draw(ui));
     });
     let mut out = Vec::new();
@@ -599,7 +599,7 @@ fn measured_report_warm_frames_only_format_visible_rows() {
         state.ensure_report_view(TzOffset::new(0), PnlReader::plain());
         for frame in 0..4 {
             FORMATTED_ROWS.with(|value| value.set(0));
-            let _ = ctx.run(
+            let _ = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,

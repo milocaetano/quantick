@@ -8,7 +8,7 @@ fn native_frame(
     events: Vec<egui::Event>,
     facts: Option<Facts>,
 ) -> egui::FullOutput {
-    ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -197,7 +197,7 @@ impl ControlAccess {
         let title = native_text(&output, "Local agent access").unwrap();
         let rect = ctx.memory(|memory| {
             memory
-                .area_rect(egui::Id::new("control_access_panel"))
+                .area_rect(egui::Id::unique("control_access_panel"))
                 .unwrap()
         });
         // egui's native titlebar puts the square close control on this diagonal.
@@ -314,7 +314,7 @@ fn permission_guidance_and_locked_endpoint_are_reachable_by_wheel() {
                 } else {
                     vec![]
                 };
-                let output = ctx.run(
+                let output = ctx.run_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -372,7 +372,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
             let mut access = ControlAccess::new();
             let original = access.seat.scopes().clone();
             let mut panel = crate::surfaces::Surfaces::default().access_panel;
-            let output = ctx.run(
+            let output = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -409,7 +409,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                 }
             }
             assert_eq!(paragraphs, 3);
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     draw_scope_section(ui, &access.contract, access.seat.scopes(), false, |_| true);
                 });

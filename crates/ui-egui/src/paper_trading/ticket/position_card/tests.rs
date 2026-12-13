@@ -22,7 +22,7 @@ fn light_pnl_ink_preserves_dark_palette_on_profitable_stop() {
         }
         theme::sync(&ctx, &appearance);
         let palette = theme::get(&ctx);
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 BracketLeg {
                     stop: true,

@@ -23,7 +23,7 @@ fn menu_dialogs_paint_in_catalog_order_after_menu() {
     let mut host = crate::control::ControlAccess::new();
     // Inactive and active panels must preserve the independent row order.
     for (pass, open, has_host) in [(1, false, true), (2, true, false), (3, true, true)] {
-        let _ = ctx.run(Default::default(), |ctx| {
+        let _ = ctx.run_pass(Default::default(), |ctx| {
             surfaces.access_panel.update(if open {
                 quantick_ui_model::access_panel::Intent::Open
             } else {
@@ -70,7 +70,7 @@ fn menu_dialogs_paint_in_catalog_order_after_menu() {
             assert_eq!(surfaces.access_panel.model_state.open, open);
             assert_eq!(
                 ctx.memory(|memory| memory
-                    .area_rect(eframe::egui::Id::new("control_access_panel"))
+                    .area_rect(eframe::egui::Id::unique("control_access_panel"))
                     .is_some()),
                 open && has_host,
                 "the real panel is painted between the independent catalog rows"

@@ -20,11 +20,11 @@ impl crate::surfaces::View<Model> for View {
             return None;
         }
         self.painted = Some(
-            egui::SidePanel::left(self.id())
-                .min_width(0.0)
-                .exact_width(37.0)
+            egui::Panel::left(self.id())
+                .min_size(0.0)
+                .exact_size(37.0)
                 .resizable(false)
-                .frame(egui::Frame::none())
+                .frame(egui::Frame::NONE)
                 .show(target.context(), |_| {})
                 .response
                 .rect,

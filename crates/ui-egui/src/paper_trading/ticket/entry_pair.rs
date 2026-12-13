@@ -109,7 +109,7 @@ fn entry_button(
         .stroke(egui::Stroke::NONE)
     }
     .wrap_mode(egui::TextWrapMode::Wrap)
-    .rounding(egui::Rounding::same(3.0))
+    .corner_radius(egui::CornerRadius::same(3))
     .min_size(egui::vec2(width, 34.0));
     let response = ui
         .add_enabled_ui(enabled, |ui| ui.add_sized([width, 34.0], button))
@@ -125,7 +125,7 @@ fn entry_button(
     }
     #[cfg(test)]
     if side == Side::Buy {
-        ui.data_mut(|data| data.insert_temp(egui::Id::new("ticket_buy_response"), response.id));
+        ui.data_mut(|data| data.insert_temp(egui::Id::unique("ticket_buy_response"), response.id));
     }
     if !response.clicked() {
         return None;

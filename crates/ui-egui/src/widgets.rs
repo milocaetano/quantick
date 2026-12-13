@@ -281,7 +281,7 @@ impl<'a> IconButton<'a> {
 /// Paint `prompt` centred over a scrim, above every overlay (a drawing's bar
 /// too), buttons right, Enter's in the accent; Esc and Enter press theirs.
 pub fn ask(ctx: &egui::Context, prompt: &quantick_session::prompt::Prompt) -> Option<usize> {
-    let (id, screen, mut chosen) = (egui::Id::new(prompt.id.as_str()), ctx.screen_rect(), None);
+    let (id, screen, mut chosen) = (egui::Id::unique(prompt.id.as_str()), ctx.content_rect(), None);
     let palette = theme::get(ctx);
     let scrim = egui::Area::new(id.with("scrim")).order(egui::Order::Tooltip);
     scrim.fixed_pos(screen.min).show(ctx, |ui| {
@@ -306,7 +306,7 @@ pub fn ask(ctx: &egui::Context, prompt: &quantick_session::prompt::Prompt) -> Op
             let pad = gap.button_padding.x * 2.0 + gap.item_spacing.x;
             let wide = |label: &String| {
                 let galley =
-                    ui.fonts(|f| f.layout_no_wrap(label.clone(), font.clone(), palette.accent()));
+                    ui.fonts_mut(|f| f.layout_no_wrap(label.clone(), font.clone(), palette.accent()));
                 galley.size().x + pad
             };
             let width = prompt.buttons.iter().map(wide).sum::<f32>();
@@ -346,3 +346,31 @@ pub fn accent_button(palette: &theme::Palette, label: &str) -> egui::Button<'sta
 
 #[cfg(test)]
 mod tests;
+
+/// The wheel travel this frame in points, before egui's smoothing: what
+/// egui 0.29 published as `InputState::raw_scroll_delta` and 0.38 dropped.
+/// Line steps use egui's default 40 points; Shift turns travel horizontal.
+pub(crate) fn raw_scroll_delta(input: &egui::InputState) -> egui::Vec2 {
+    let mut total = egui::Vec2::ZERO;
+    for event in &input.events {
+        if let egui::Event::MouseWheel {
+            unit,
+            delta,
+            modifiers,
+            ..
+        } = event
+        {
+            let delta = match unit {
+                egui::MouseWheelUnit::Point => *delta,
+                egui::MouseWheelUnit::Line => 40.0 * *delta,
+                egui::MouseWheelUnit::Page => input.content_rect().height() * *delta,
+            };
+            total += if modifiers.shift {
+                egui::vec2(delta.x + delta.y, 0.0)
+            } else {
+                delta
+            };
+        }
+    }
+    total
+}

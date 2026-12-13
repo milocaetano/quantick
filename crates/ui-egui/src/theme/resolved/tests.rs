@@ -12,7 +12,7 @@ fn first_sync_installs_text_roles_even_after_an_early_palette_read() {
     });
     sync(&ctx, &Appearance::default());
     assert_eq!(
-        ctx.style().text_styles[&egui::TextStyle::Body],
+        ctx.global_style().text_styles[&egui::TextStyle::Body],
         early.font(FontRole::Body)
     );
 }
@@ -25,7 +25,7 @@ fn configured_painter_fonts_and_axis_reservations_grow_together() {
     sync(&ctx, &state);
     let dark = get(&ctx);
     let mut original_width = 0.0;
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
         original_width = ctx.fonts(|fonts| {
             fonts
                 .layout_no_wrap(
@@ -42,7 +42,7 @@ fn configured_painter_fonts_and_axis_reservations_grow_together() {
         .unwrap();
     sync(&ctx, &state);
     let large = get(&ctx);
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
         let width = ctx.fonts(|fonts| {
             fonts
                 .layout_no_wrap(
@@ -89,12 +89,12 @@ fn typography_updates_preserve_icon_font_definitions() {
         .unwrap();
     sync(&ctx, &state);
     assert!(!Arc::ptr_eq(&original, &get(&ctx)));
-    assert_eq!(ctx.style().text_styles[&egui::TextStyle::Body].size, 13.5);
+    assert_eq!(ctx.global_style().text_styles[&egui::TextStyle::Body].size, 13.5);
     // No set_fonts call is made by the adapter; this named fallback remains registered.
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.label(egui_phosphor::regular::GEAR);
-            let font = &ctx.style().text_styles[&egui::TextStyle::Body];
+            let font = &ctx.global_style().text_styles[&egui::TextStyle::Body];
             assert_eq!(font.family, egui::FontFamily::Monospace);
             ctx.fonts(|fonts| {
                 assert!(fonts.has_glyphs(font, egui_phosphor::regular::GEAR));

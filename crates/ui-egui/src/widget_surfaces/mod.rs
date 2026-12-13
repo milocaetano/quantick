@@ -99,7 +99,7 @@ pub(crate) fn draw(
     }
     // The header row on top of a `BODY` body, so a read before the first
     // paint lays out what the window then shows.
-    let header = ctx.style().spacing.interact_size.y + ctx.style().spacing.item_spacing.y;
+    let header = ctx.global_style().spacing.interact_size.y + ctx.global_style().spacing.item_spacing.y;
     let palette = crate::theme::get(ctx);
     let ink = |on: bool| {
         *palette.get(if on {
@@ -125,7 +125,7 @@ pub(crate) fn draw(
             let scene = surfaces.deck.scene(spec, &feed, size);
             let mut shown = true;
             egui::Window::new(spec.title)
-                .id(egui::Id::new(("widget", id)))
+                .id(egui::Id::unique(("widget", id)))
                 .title_bar(false)
                 .default_pos(corner)
                 .default_size(egui::vec2(BODY.0, BODY.1 + header))

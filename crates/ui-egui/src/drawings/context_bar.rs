@@ -94,17 +94,17 @@ pub(crate) fn single_action_bar_size() -> egui::Vec2 {
 
 /// The shared floating context-bar frame.
 pub(crate) fn floating_frame(palette: &crate::theme::Palette) -> egui::Frame {
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(palette.chrome())
         .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-        .rounding(egui::Rounding::same(CORNER_RADIUS_PX))
+        .corner_radius(egui::CornerRadius::same(CORNER_RADIUS_PX as u8))
         .shadow(egui::epaint::Shadow {
-            offset: egui::vec2(0.0, 2.0),
-            blur: 12.0,
-            spread: 0.0,
+            offset: [0, 2],
+            blur: 12,
+            spread: 0,
             color: palette.float_shadow(),
         })
-        .inner_margin(egui::Margin::symmetric(BAR_PAD_X_PX, BAR_PAD_Y_PX))
+        .inner_margin(egui::epaint::MarginF32::symmetric(BAR_PAD_X_PX, BAR_PAD_Y_PX))
 }
 
 /// [`quantick_drawings::bar_placement::place`], in egui's types.
@@ -221,14 +221,14 @@ pub fn show(
             .pointer_latest_pos()
             .is_some_and(|pointer| rect.expand(WAKE_RADIUS_PX).contains(pointer));
     let opacity = ctx.animate_value_with_time(
-        egui::Id::new("drawing_context_bar_opacity"),
+        egui::Id::unique("drawing_context_bar_opacity"),
         if awake { 1.0 } else { IDLE_OPACITY },
         FADE_SECONDS,
     );
 
     let frame = floating_frame(&palette);
 
-    egui::Area::new(egui::Id::new("drawing_context_bar"))
+    egui::Area::new(egui::Id::unique("drawing_context_bar"))
         .order(egui::Order::Foreground)
         .fixed_pos(position)
         .interactable(true)
@@ -497,7 +497,7 @@ fn popover_position(
 /// id costs a frame of egui's invisible sizing pass where the trader clicked.
 fn popover_id(popover: Popover, fill: bool, custom: bool) -> egui::Id {
     let color = matches!(popover, Popover::Color);
-    egui::Id::new((
+    egui::Id::unique((
         "drawing_context_bar_popover",
         popover,
         fill && color,
@@ -744,7 +744,7 @@ fn draw_ratio_popover(ui: &mut egui::Ui, object: &BarFacts, intent: &mut BarAsk)
         return;
     };
     for row in face.ratio.iter().flat_map(|menu| &menu.rows) {
-        let label = egui::SelectableLabel::new(row.checked, row.label.as_str());
+        let label = egui::Button::selectable(row.checked, row.label.as_str());
         // A lock keeps the prices: the presets move the target.
         if ui
             .add_enabled(row.pick.is_some() && !object.locked, label)

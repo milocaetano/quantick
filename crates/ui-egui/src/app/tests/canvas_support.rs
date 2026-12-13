@@ -227,7 +227,7 @@ pub(super) fn run_frame_sized(
         ..Default::default()
     };
     let now = frame_instant(ctx);
-    ctx.run(input, |ctx| app.draw_frame(ctx, now))
+    ctx.run_pass(input, |ctx| app.draw_frame(ctx, now))
 }
 
 /// A press-drag-release in a window of `size`.
@@ -539,7 +539,7 @@ pub(super) fn close_requested_frame(app: &mut QuantickApp, ctx: &egui::Context) 
         .events
         .push(egui::ViewportEvent::Close);
     let now = frame_instant(ctx);
-    let _ = ctx.run(input, |ctx| app.draw_frame(ctx, now));
+    let _ = ctx.run_pass(input, |ctx| app.draw_frame(ctx, now));
 }
 
 /// Put the pointer over `slot` of the flow pane, the way the cursor tests

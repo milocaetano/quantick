@@ -29,7 +29,7 @@ fn trade_actions_keep_readable_labels() {
                 }
             });
             let mut actions = Vec::new();
-            let output = ctx.run(
+            let output = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -61,7 +61,7 @@ fn trade_actions_keep_readable_labels() {
             assert!(actions.is_empty());
             if state == 2 {
                 let id = ctx
-                    .data(|data| data.get_temp::<egui::Id>(egui::Id::new("toolbar_buy_response")))
+                    .data(|data| data.get_temp::<egui::Id>(egui::Id::unique("toolbar_buy_response")))
                     .unwrap();
                 assert_eq!(
                     ctx.memory(|memory| memory.has_focus(id)),
@@ -232,7 +232,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
     let mut history_menu_rect = None;
     for replaying in [false, true] {
         for _ in 0..2 {
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
                 let mut capsule_rects = capsule::CapsuleRects::default();
                 let mut model = ToolbarModel {
                     window_menu: WindowMenuDoor {
@@ -291,7 +291,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
     let ctx = egui::Context::default();
     let mut history_menu_rect = None;
     for _ in 0..2 {
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
             let mut capsule_rects = capsule::CapsuleRects::default();
             let mut model = ToolbarModel {
                 window_menu: WindowMenuDoor {
@@ -395,7 +395,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
     };
     let mut shapes = Vec::new();
     for _ in 0..2 {
-        let output = ctx.run(input(), |ctx| {
+        let output = ctx.run_pass(input(), |ctx| {
             let mut capsule_rects = capsule::CapsuleRects::default();
             let mut model = ToolbarModel {
                 window_menu: WindowMenuDoor {
@@ -470,7 +470,7 @@ fn paint_trade(paper: &PaperTradeModel) -> (TradeRects, Vec<(String, bool)>) {
     };
     let mut shapes = Vec::new();
     for _ in 0..2 {
-        let output = ctx.run(input(), |ctx| {
+        let output = ctx.run_pass(input(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 // Left to right, as in the toolbar's left run.
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
@@ -660,7 +660,7 @@ fn click_trade(paper: &PaperTradeModel, at: egui::Pos2) -> Vec<ToolbarAction> {
             events,
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| {
+        let _ = ctx.run_pass(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let row = egui::Layout::left_to_right(egui::Align::Min);
                 ui.with_layout(row, |ui| draw_trade(ui, paper, &mut actions));

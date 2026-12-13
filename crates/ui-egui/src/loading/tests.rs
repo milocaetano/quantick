@@ -19,7 +19,7 @@ fn the_chart_loading_and_a_menu_paint_in_the_named_order() {
     const MENU: egui::Color32 = egui::Color32::from_rgb(4, 5, 6);
     let ctx = egui::Context::default();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 800.0));
-    let output = ctx.run(
+    let output = ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(screen),
             ..Default::default()
@@ -35,7 +35,7 @@ fn the_chart_loading_and_a_menu_paint_in_the_named_order() {
                 };
                 draw_slot(ui, screen.right(), screen, &slot, None);
             });
-            let menu = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("menu"));
+            let menu = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("menu"));
             ctx.layer_painter(menu).rect_filled(screen, 0.0, MENU);
         },
     );
@@ -94,7 +94,7 @@ fn the_overlay_control_answers_a_real_press() {
         crate::theme::sync(&ctx, &appearance);
         let frame = |events: Vec<egui::Event>| {
             let mut answer = (None, false);
-            let _ = ctx.run(
+            let _ = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     events,

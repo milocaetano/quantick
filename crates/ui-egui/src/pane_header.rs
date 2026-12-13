@@ -84,7 +84,7 @@ pub fn indicators_button(
     );
     let center = egui::pos2(left + size.x / 2.0, strip.center().y);
     let rect = egui::Rect::from_center_size(center, size);
-    let id = ui.id().with(("pane_indicators", salt));
+    let id = ui.scope_id().with(("pane_indicators", salt));
     let response = ui.interact(rect, id, egui::Sense::click());
     #[cfg(test)]
     ui.ctx()
@@ -207,7 +207,7 @@ fn lights_bulb(
     painted: &mut PaintedControls,
     intent: &mut Option<Intent>,
 ) {
-    let id = ui.id().with(("pane_lights_bulb", salt));
+    let id = ui.scope_id().with(("pane_lights_bulb", salt));
     let glyph = [icons::LIGHTBULB, icons::LIGHTBULB_FILAMENT][usize::from(on)];
     let lit = on.then_some(Token::FlowBulbLit);
     let control = HeaderControl::Settings(PanelControl::Lights);
@@ -357,7 +357,7 @@ fn side_plate(
     let rect = egui::Rect::from_center_size(center, size);
     let prims = header_scene::side_plate(boxed(rect), which);
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
-    let id = ui.id().with(("flow_side_plate", salt, which as u8));
+    let id = ui.scope_id().with(("flow_side_plate", salt, which as u8));
     ui.interact(rect, id, egui::Sense::hover())
 }
 
@@ -373,9 +373,9 @@ fn window_selector(
 ) {
     let palette = theme::get(ui.ctx());
     let measure = FontMeasure(ui.ctx(), &palette);
-    let id = ui.id().with(("flow_tape_window", salt));
+    let id = ui.scope_id().with(("flow_tape_window", salt));
     let response = ui.interact(rect, id, egui::Sense::click());
-    let popup = egui::Id::new(("flow_tape_window_list", salt));
+    let popup = egui::Id::unique(("flow_tape_window_list", salt));
     let prims = header_scene::window_selector(
         boxed(rect),
         response.hovered(),
@@ -388,15 +388,15 @@ fn window_selector(
     record(ui, HeaderControl::TapeWindow, rect, painted);
     let response = response.on_hover_text(WINDOW_SELECTOR_HINT);
     if response.clicked() {
-        ui.memory_mut(|memory| memory.toggle_popup(popup));
+        egui::Popup::toggle_id(ui.ctx(), popup);
     }
     // egui holds one popup open at a time: note it was drawn while it is this one.
-    if ui.memory(|memory| memory.is_popup_open(popup)) {
+    if egui::Popup::is_id_open(ui.ctx(), popup) {
         let pass = ui.ctx().cumulative_pass_nr();
         ui.ctx()
             .data_mut(|data| data.insert_temp(seen_id(), (popup, pass)));
     }
-    egui::popup_below_widget(
+    crate::popup::below_widget(
         ui,
         popup,
         &response,
@@ -409,7 +409,7 @@ fn window_selector(
                     .clicked()
                 {
                     *intent = Some(Intent::WindowPick(index));
-                    ui.memory_mut(egui::Memory::close_popup);
+                    egui::Popup::close_all(ui.ctx());
                 }
             }
         },
@@ -418,7 +418,7 @@ fn window_selector(
 
 /// Where a window selector whose list is open notes that list and the pass it drew in.
 fn seen_id() -> egui::Id {
-    egui::Id::new("flow_tape_window_seen")
+    egui::Id::unique("flow_tape_window_seen")
 }
 
 /// Close the window list when its selector was not drawn this pass, whatever hid
@@ -429,7 +429,7 @@ pub fn close_unseen_window_list(ctx: &egui::Context) {
     let seen = ctx.data(|data| data.get_temp::<(egui::Id, u64)>(seen_id()));
     let pass = ctx.cumulative_pass_nr();
     if let Some((popup, _)) = seen.filter(|(_, at)| *at != pass) {
-        ctx.memory_mut(|memory| memory.is_popup_open(popup).then(|| memory.close_popup()));
+        egui::Popup::close_id(ctx, popup);
     }
 }
 
@@ -468,7 +468,7 @@ fn settings_gear(
     painted: &mut PaintedControls,
     intent: &mut Option<Intent>,
 ) {
-    let id = ui.id().with(("pane_settings_gear", salt));
+    let id = ui.scope_id().with(("pane_settings_gear", salt));
     let control = HeaderControl::Settings(PanelControl::Gear);
     let response = bare_key(ui, (rect, id), (icons::GEAR, open, None), control, painted);
     if response.clicked() {
@@ -484,7 +484,7 @@ fn settings_gear(
                 *intent = Some(Intent::Request(HeaderIntent::OpenLayerSettings(
                     section_layer(section),
                 )));
-                ui.close_menu();
+                ui.close();
             }
         }
     });
@@ -523,7 +523,7 @@ fn clipped_child(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     clip: egui::Rect,
-    salt: impl std::hash::Hash,
+    salt: impl std::hash::Hash + std::fmt::Debug,
 ) -> egui::Ui {
     let mut child = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(rect));
     child.set_clip_rect(clip.intersect(ui.clip_rect()));
@@ -583,7 +583,7 @@ fn sample(
     model: &State,
 ) {
     let palette = theme::get(ui.ctx());
-    let id = ui.id().with(("pane_header_sample", salt, which as u8));
+    let id = ui.scope_id().with(("pane_header_sample", salt, which as u8));
     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
     if response.hovered() || response.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
@@ -654,7 +654,7 @@ pub fn layer_glyph(
     intent: &mut Option<Intent>,
 ) {
     let palette = theme::get(ui.ctx());
-    let id = ui.id().with(("pane_layer_glyph", salt, glyph.toggle as u8));
+    let id = ui.scope_id().with(("pane_layer_glyph", salt, glyph.toggle as u8));
     let response = ui.interact(rect, id, egui::Sense::click());
     if response.clicked() || response.secondary_clicked() {
         *intent = Some(Intent::Layer {
@@ -719,7 +719,7 @@ fn side_segment(
     intent: &mut Option<Intent>,
 ) {
     let palette = theme::get(ui.ctx());
-    let id = ui.id().with(("side", salt, segment.side as u8));
+    let id = ui.scope_id().with(("side", salt, segment.side as u8));
     let response = ui.interact(rect, id, egui::Sense::click());
     if response.clicked() {
         *intent = Some(Intent::Side(segment.side));
@@ -823,9 +823,9 @@ pub fn bars_control(
     ui.ctx()
         .data_mut(|data| data.insert_temp(popup, control.rect));
     if control.clicked() {
-        ui.memory_mut(|memory| memory.toggle_popup(popup));
+        egui::Popup::toggle_id(ui.ctx(), popup);
     }
-    egui::popup_below_widget(
+    crate::popup::below_widget(
         ui,
         popup,
         &control,
@@ -841,13 +841,13 @@ pub fn bars_control(
 
 /// The popup id of the bars menu of the pane keyed by `salt`.
 pub(crate) fn menu_id(salt: u64) -> egui::Id {
-    egui::Id::new(("pane_bars_menu", salt))
+    egui::Id::unique(("pane_bars_menu", salt))
 }
 
 /// Where the tests read back the indicators button of the pane keyed by `salt`.
 #[cfg(test)]
 pub(crate) fn indicators_id(salt: u64) -> egui::Id {
-    egui::Id::new(("pane_indicators_rect", salt))
+    egui::Id::unique(("pane_indicators_rect", salt))
 }
 
 /// UI mechanics for the catalog's pane-scoped header model.

@@ -124,7 +124,7 @@ pub(crate) fn draw(
             );
             response.widget_info(|| {
                 egui::WidgetInfo::selected(
-                    egui::WidgetType::Button,
+                    egui::Role::Button,
                     ui.is_enabled(),
                     selected,
                     &chip.label,
@@ -197,7 +197,7 @@ pub(crate) fn draw(
     if fit.visible.len() < chips.len() {
         let overflow = ui.push_id("market_overflow", |ui| {
             let dots = egui::Button::new(egui::RichText::new("...").size(17.0)).frame(false);
-            egui::menu::menu_custom_button(ui, dots, |ui| {
+            egui::containers::menu::MenuButton::from_button(dots).ui(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(320.0)
                     .show(ui, |ui| {
@@ -214,13 +214,13 @@ pub(crate) fn draw(
                                 .clicked()
                             {
                                 action = Some(TabAction::Activate(index));
-                                ui.close_menu();
+                                ui.close();
                             }
                         }
                     });
             })
         });
-        let bounds = overflow.inner.response.rect.intersect(ui.clip_rect());
+        let bounds = overflow.inner.0.rect.intersect(ui.clip_rect());
         drawn.overflow = bounds.is_positive().then_some(bounds);
     }
     let add = ui
@@ -247,7 +247,7 @@ fn face_scale(palette: &Palette) -> f32 {
 
 /// One line of text in `font`.
 fn laid(ui: &egui::Ui, text: &str, font: egui::FontId) -> Arc<egui::Galley> {
-    ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER))
+    ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER))
 }
 
 /// The tab's face inside `body` ([`scene::face`]), in the strip's palette.
@@ -277,7 +277,7 @@ fn home_label(ui: &egui::Ui) -> HomeLabel {
     let mut format = egui::TextFormat::simple(font, egui::Color32::PLACEHOLDER);
     format.extra_letter_spacing = -0.02 * HOME_TEXT_PX;
     let job = |part: &str| egui::text::LayoutJob::single_section(part.into(), format.clone());
-    ui.fonts(|f| ["uan", "tick"].map(|part| f.layout_job(job(part))))
+    ui.fonts_mut(|f| ["uan", "tick"].map(|part| f.layout_job(job(part))))
 }
 
 /// The first tab: the Q and "uantick" centred on one line, or the Q alone and
@@ -295,7 +295,7 @@ fn draw_home_tab(
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(width, CHIP_HEIGHT), egui::Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), active, "Home")
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), active, "Home")
     });
     let response = response.on_hover_text("Home · Ctrl+1");
     let bounds = rect.intersect(ui.clip_rect());
@@ -309,7 +309,7 @@ fn draw_home_tab(
         None => rect.center().x,
     };
     let q = egui::Rect::from_center_size(egui::pos2(q_x, rect.center().y), HOME_Q);
-    let q = ui.painter().round_rect_to_pixels(q); // One grid for the Q and its text.
+    let q = egui::emath::GuiRounding::round_to_pixels(q, ui.pixels_per_point()); // One grid for the Q and its text.
     if let Some(strength) = home_glow_strength(active, response.hovered()) {
         let glow = premultiplied(*palette.get(Token::HomeGlow));
         let glow = scene::home_glow(q.center().into(), glow, strength);

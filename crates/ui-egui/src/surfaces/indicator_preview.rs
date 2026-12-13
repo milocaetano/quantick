@@ -65,7 +65,7 @@ impl super::View<Model> for View {
         // A label-only layer introduces no pointer hit-test rectangle.
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Middle,
-            egui::Id::new(self.id()),
+            egui::Id::unique(self.id()),
         ));
         let prims = quantick_appearance::chrome_scene::preview_watermark(
             crate::scene_painter::boxed(rect),

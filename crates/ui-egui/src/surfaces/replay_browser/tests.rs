@@ -44,7 +44,7 @@ mod lifecycle {
     ) -> (SurfaceResponse, egui::FullOutput, egui::Rect) {
         let mut response = SurfaceResponse::default();
         let mut canvas = egui::Rect::NOTHING;
-        let output = ctx.run(
+        let output = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -71,7 +71,7 @@ mod lifecycle {
                     )
                     .expect("registered early pass");
                 egui::CentralPanel::default()
-                    .frame(egui::Frame::none())
+                    .frame(egui::Frame::NONE)
                     .show(ctx, |ui| canvas = ui.max_rect());
             },
         );
@@ -360,7 +360,7 @@ mod lifecycle {
             "menu entry settles its scan before returning"
         );
         let mut response = SurfaceResponse::default();
-        let output = ctx.run(Default::default(), |ctx| {
+        let output = ctx.run_pass(Default::default(), |ctx| {
             response = registry
                 .draw_slot_unscoped(Slot::EarlyEdgePanels, &mut ViewContext { ctx, ui: None });
         });

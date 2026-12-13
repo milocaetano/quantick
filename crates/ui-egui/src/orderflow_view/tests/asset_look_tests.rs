@@ -35,7 +35,7 @@ fn bound_to(store: &SharedAssetBubbles, market: (&str, &str)) -> OrderflowView {
 fn the_sphere_picker_follows_the_tick_sphere_rule() {
     let texts = |view: &mut OrderflowView, tick_chart: bool| -> String {
         let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 view.draw_bubbles_tab(ui, tick_chart);
             });

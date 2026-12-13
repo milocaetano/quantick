@@ -28,7 +28,7 @@ fn frame(
     events: Vec<egui::Event>,
 ) -> (Option<SessionPress>, Vec<(String, egui::Pos2)>) {
     let mut press = None;
-    let output = ctx.run(
+    let output = ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,

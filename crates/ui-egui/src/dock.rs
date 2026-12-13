@@ -17,15 +17,15 @@ pub fn holds_pointer(dock: &State, ctx: &egui::Context, alerts_open: bool) -> bo
     let body = dock
         .tab()
         .filter(|_| dock.visible())
-        .map(|tab| egui::Id::new((viewport, "dock_body", tab.index())));
+        .map(|tab| egui::Id::unique((viewport, "dock_body", tab.index())));
     [
         dock.visible()
-            .then(|| egui::Id::new((viewport, "dock_strip"))),
+            .then(|| egui::Id::unique((viewport, "dock_strip"))),
         body,
-        alerts_open.then(|| egui::Id::new((viewport, "alerts_manager_panel"))),
+        alerts_open.then(|| egui::Id::unique((viewport, "alerts_manager_panel"))),
     ]
     .into_iter()
     .flatten()
     .filter_map(|id| egui::containers::panel::PanelState::load(ctx, id))
-    .any(|panel| panel.rect.contains(pointer))
+    .any(|panel| panel.outer_rect.contains(pointer))
 }

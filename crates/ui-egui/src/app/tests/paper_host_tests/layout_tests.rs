@@ -110,9 +110,9 @@ fn paper_values_and_actions_fit_narrow_panels() {
                                 .get_mut(&egui::ViewportId::ROOT)
                                 .unwrap()
                                 .native_pixels_per_point = Some(scale);
-                            let output = ctx.run(input, |ctx| {
+                            let output = ctx.run_pass(input, |ctx| {
                                 egui::CentralPanel::default()
-                                    .frame(egui::Frame::none())
+                                    .frame(egui::Frame::NONE)
                                     .show(ctx, |ui| {
                                         if ledger {
                                             paper.draw_trades_tab(ui, TzOffset::new(0), &[]);
@@ -195,7 +195,7 @@ fn paper_values_and_actions_fit_narrow_panels_report_action_scrolls_into_view() 
                     },
                 ];
             }
-            let output = ctx.run(input, |ctx| {
+            let output = ctx.run_pass(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, true])

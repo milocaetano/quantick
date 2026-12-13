@@ -34,7 +34,7 @@ pub(super) fn render(
                             }
                         }
                         if *close {
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                     Some(response)
@@ -57,7 +57,7 @@ pub(super) fn render(
                     if response.changed() {
                         out.push(choice.clone());
                         if matches!(choice, MenuIntent::SetPriceInverted(_)) {
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                     Some(response)
@@ -75,7 +75,7 @@ pub(super) fn render(
                         if !matches!(entry.trace, Trace::Object { .. })
                             && !matches!(choice, Some(MenuIntent::ObjectsAsk(_)))
                         {
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                     Some(response)

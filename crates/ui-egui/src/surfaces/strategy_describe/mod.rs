@@ -48,7 +48,7 @@ impl super::View<Model> for View {
         };
         if ctx.viewport_id() != self.viewport
             || self.hidden == Some(state.status.revision)
-            || !ctx.memory(|memory| memory.has_focus(egui::Id::new(self.id()).with(field)))
+            || !ctx.memory(|memory| memory.has_focus(egui::Id::unique(self.id()).with(field)))
         {
             return;
         }
@@ -97,7 +97,7 @@ impl super::View<Model> for View {
             });
         }
         egui::Window::new("Describe a strategy")
-            .id(egui::Id::new(self.id()))
+            .id(egui::Id::unique(self.id()))
             .open(&mut open)
             .order(egui::Order::Foreground)
             .default_width(460.0)
@@ -154,7 +154,7 @@ impl super::View<Model> for View {
                     Phase::Ready | Phase::Question => {
                         ui.add(
                             egui::TextEdit::multiline(&mut self.text)
-                                .id(egui::Id::new("strategy_describe").with("message"))
+                                .id(egui::Id::unique("strategy_describe").with("message"))
                                 .desired_rows(3)
                                 .hint_text("Describe the conditions for your alarm")
                                 .char_limit(MAX_TEXT_BYTES),
@@ -180,7 +180,7 @@ impl super::View<Model> for View {
                         ui.label("Strategy file name");
                         ui.add(
                             egui::TextEdit::singleline(&mut self.name)
-                                .id(egui::Id::new("strategy_describe").with("filename"))
+                                .id(egui::Id::unique("strategy_describe").with("filename"))
                                 .hint_text("my-alarm.pine")
                                 .char_limit(128),
                         );

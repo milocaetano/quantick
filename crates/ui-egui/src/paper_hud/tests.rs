@@ -24,7 +24,7 @@ fn the_hud_paints_the_position_and_only_the_position() {
     let painted = |paper: &mut PaperTrading| {
         let mut text = String::new();
         for _ in 0..2 {
-            let output = ctx.run(egui::RawInput::default(), |ctx| {
+            let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
                 draw(ctx, chart, paper, &scale);
             });
             text.clear();

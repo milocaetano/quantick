@@ -11,7 +11,7 @@ fn run_bar(locked: bool, events: Vec<egui::Event>) -> (ActionBarIntent, Vec<Stri
         events,
         ..Default::default()
     };
-    let output = ctx.run(input, |ctx| {
+    let output = ctx.run_pass(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             intent = draw(ui, locked);
         });

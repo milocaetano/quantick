@@ -15,7 +15,7 @@ fn the_capture_hook_reads_the_stated_input_not_the_environment() {
     ] {
         crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_TOAST", value)]));
         let mut registry = super::super::Surfaces::default();
-        let _ = ctx.run(Default::default(), |ctx| {
+        let _ = ctx.run_pass(Default::default(), |ctx| {
             assert_eq!(
                 registry.draw_all(ctx, &env(now)),
                 SurfaceResponse::default()
@@ -26,14 +26,14 @@ fn the_capture_hook_reads_the_stated_input_not_the_environment() {
         assert_eq!(registry.toast.view.undo_rect().is_some(), undo);
         // The first Area pass measures layout; its hook/state assertions above
         // still precede the first visible paint. Keep time fixed for that paint.
-        let output = ctx.run(Default::default(), |ctx| {
+        let output = ctx.run_pass(Default::default(), |ctx| {
             assert_eq!(
                 registry.draw_all(ctx, &env(now)),
                 SurfaceResponse::default()
             );
         });
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == message)));
-        let _ = ctx.run(Default::default(), |ctx| {
+        let _ = ctx.run_pass(Default::default(), |ctx| {
             registry.draw_all(ctx, &env(now + Duration::from_secs(8)));
         });
         assert_eq!(
@@ -60,14 +60,14 @@ fn only_an_undoable_act_paints_the_button() {
 
     let mut plain = new();
     note(&mut plain, "Drawings cleared.", now);
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.run_pass(Default::default(), |ctx| {
         plain.draw(ctx, &env(now));
     });
     assert!(plain.view.undo_rect().is_none());
 
     let mut undoable = new();
     note_with_undo(&mut undoable, "Trend line deleted.", now);
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.run_pass(Default::default(), |ctx| {
         undoable.draw(ctx, &env(now));
     });
     assert!(undoable.view.undo_rect().is_some());
@@ -80,7 +80,7 @@ fn an_untouched_toast_asks_the_host_for_nothing() {
     let mut surface = new();
     note_with_undo(&mut surface, "Trend line deleted.", now);
     let mut response = SurfaceResponse::default();
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.run_pass(Default::default(), |ctx| {
         response = surface.draw(ctx, &env(now));
     });
     assert_eq!(response, SurfaceResponse::default());

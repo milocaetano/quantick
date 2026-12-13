@@ -206,7 +206,7 @@ pub(super) fn canvas_point_clear_of_inspector(
 ) -> egui::Pos2 {
     run_frame(app, ctx);
     let clear = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .filter(|rect| rect.y_range().contains(y))
         .map_or(400.0, |rect| rect.right() + 40.0);
     egui::pos2(clear, y)
@@ -241,7 +241,7 @@ pub(super) fn park_the_popup(
 ) -> egui::Pos2 {
     open_inspector(app, ctx);
     let popup = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the properties popup is open");
     // Left of the trailing icons, which is the grip a trader gets.
     let grip = egui::pos2(popup.left() + 60.0, popup.top() + 14.0);
@@ -307,7 +307,7 @@ pub(super) fn select_and_open_popup(
         Some(index),
         "on the object this call selected"
     );
-    ctx.memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+    ctx.memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the properties popup is open")
         .min
 }

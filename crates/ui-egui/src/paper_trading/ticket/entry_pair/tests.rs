@@ -24,7 +24,7 @@ fn trade_actions_keep_readable_labels() {
                     }
                 });
                 let mut press = None;
-                let output = ctx.run(
+                let output = ctx.run_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -58,7 +58,7 @@ fn trade_actions_keep_readable_labels() {
                 if state == 2 {
                     let id = ctx
                         .data(|data| {
-                            data.get_temp::<egui::Id>(egui::Id::new("ticket_buy_response"))
+                            data.get_temp::<egui::Id>(egui::Id::unique("ticket_buy_response"))
                         })
                         .unwrap();
                     assert_eq!(
@@ -112,7 +112,7 @@ fn trade_actions_keep_readable_labels() {
             }
             let mut clicked = None;
             for pressed in [true, false] {
-                let _ = ctx.run(
+                let _ = ctx.run_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,

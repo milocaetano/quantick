@@ -36,18 +36,18 @@ impl Paint<'_, '_> {
         }
         let mut open = true;
         let mut toggle_list = false;
-        let style = ctx.style();
+        let style = ctx.global_style();
         let title = egui::TextStyle::Heading.resolve(&style);
         let title_height = ctx
-            .fonts(|fonts| fonts.row_height(&title))
+            .fonts_mut(|fonts| fonts.row_height(&title))
             .max(style.spacing.interact_size.y);
         let frame = egui::Frame::window(&style);
-        let max_height = (ctx.available_rect().height()
+        let max_height = (crate::popup::panel_room(ctx).height()
             - title_height
             - frame.total_margin().sum().y
             - frame.inner_margin.sum().y)
             .max(0.0);
-        let id = egui::Id::new("Simulated performance");
+        let id = egui::Id::unique("Simulated performance");
         crate::popup::centred(egui::Window::new("Trading performance"), id, ctx)
             .open(&mut open)
             .collapsible(false)
@@ -349,7 +349,7 @@ impl Paint<'_, '_> {
     }
 
     fn popover(&mut self, ui: &mut egui::Ui, from: egui::Rect, today: CivilDate) -> egui::Response {
-        egui::Area::new(egui::Id::new("paper_report_dates_popover"))
+        egui::Area::new(egui::Id::unique("paper_report_dates_popover"))
             .order(egui::Order::Foreground)
             .fixed_pos(from.left_bottom() + egui::vec2(0.0, 4.0))
             .show(ui.ctx(), |ui| {

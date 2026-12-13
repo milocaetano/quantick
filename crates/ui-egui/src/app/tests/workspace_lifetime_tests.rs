@@ -18,7 +18,7 @@ fn native_frame(
     let now = frame_instant(ctx);
     // This fixture deliberately binds one view to an arbitrary native ID;
     // exercise the placement-aware stages without the root viewport scheduler.
-    ctx.run(input, |ctx| {
+    ctx.run_pass(input, |ctx| {
         app.draw_frame_stage_test_order(
             ctx,
             now,

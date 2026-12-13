@@ -431,7 +431,7 @@ fn a_search_that_hides_every_alert_does_not_claim_there_are_none() {
     let ctx = egui::Context::default();
     let mut labels = Vec::new();
     for _ in 0..3 {
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
             surface.draw(ctx, &env);
             crate::surfaces::alerts::draw_manager_panel(&mut surface, ctx, &book, None, None);
         });
@@ -479,7 +479,7 @@ fn tab_keeps_the_focused_control_visible_in_a_short_alert_editor() {
             events,
             ..Default::default()
         };
-        ctx.run(input, |ctx| {
+        ctx.run_pass(input, |ctx| {
             surface.draw(ctx, &env);
         })
     };
@@ -542,7 +542,7 @@ fn alerts_manager_owns_delete_keys_in_its_viewport() {
             run_frame(&mut app, &ctx);
             let panel = egui::containers::panel::PanelState::load(
                 &ctx,
-                egui::Id::new((egui::ViewportId::ROOT, "alerts_manager_panel")),
+                egui::Id::unique((egui::ViewportId::ROOT, "alerts_manager_panel")),
             )
             .expect("the manager has a viewport-owned panel");
             let manager = panel.rect.center();
@@ -566,7 +566,7 @@ fn alerts_manager_owns_delete_keys_in_its_viewport() {
                 ..Default::default()
             };
             input.viewports.entry(other).or_default();
-            let _ = ctx.run(input, |ctx| {
+            let _ = ctx.run_pass(input, |ctx| {
                 assert!(
                     !crate::dock::holds_pointer(&app.surfaces.dock.model_state, ctx, true),
                     "the other viewport cannot inherit this manager's rectangle"

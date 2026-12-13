@@ -1097,7 +1097,7 @@ fn the_cell_menu_in_a_torn_off_window_acts_on_that_windows_tab() {
     assert_eq!(app.runtime.tabs.active_id(), second);
     let cell = egui::Rect::from_min_size(egui::pos2(10.0, 700.0), egui::vec2(90.0, 20.0));
     let ctx = egui::Context::default();
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
         crate::app::menu_bar::workspace_cell(&mut app, ctx, Some(cell), true);
     });
     let menu = &app.chrome.window_menu.tab_workspace;
@@ -2213,7 +2213,7 @@ fn open_workspace_submenu(
     run_frame(app, ctx);
     let output = run_frame(app, ctx);
     let pane = |level: usize| {
-        let id = egui::Id::new(("window_menu_pane", level));
+        let id = egui::Id::unique(("window_menu_pane", level));
         ctx.memory(|memory| memory.area_rect(id)).expect("a pane")
     };
     (pane(0), pane(1), output)
@@ -2257,7 +2257,7 @@ fn the_window_menu_covers_its_workspace_submenu_and_lists_nine_whole() {
         let top = ctx.layer_id_at(overlap.center()).expect("a layer");
         let menu_layer = egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new(("window_menu_pane", 0)),
+            egui::Id::unique(("window_menu_pane", 0)),
         );
         assert_eq!(top, menu_layer, "the submenu draws over the menu");
     }

@@ -50,7 +50,7 @@ impl ChartPane {
                 travel.map_or(egui::Vec2::ZERO, |(now, from)| now - from),
                 p.middle_down(),
                 p.delta(),
-                i.raw_scroll_delta.y,
+                crate::widgets::raw_scroll_delta(i).y,
                 p.any_click(),
             )
         });

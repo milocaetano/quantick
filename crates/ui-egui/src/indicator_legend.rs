@@ -63,17 +63,17 @@ pub(crate) fn draw(
     if views.is_empty() {
         return (actions, None);
     }
-    let drawn = egui::Area::new(egui::Id::new(("indicator_legend", pane_id)))
+    let drawn = egui::Area::new(egui::Id::unique(("indicator_legend", pane_id)))
         .fixed_pos(chart_rect.left_top() + egui::vec2(LEGEND_MARGIN_PX, LEGEND_MARGIN_PX))
         .order(egui::Order::Middle)
         .show(ctx, |ui| {
             // The HUD's card grammar, quieter: sunken fill, hairline border,
             // no rail — the rows' own colour dots carry the identity.
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(palette.inset())
                 .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                .rounding(egui::Rounding::same(4.0))
-                .inner_margin(egui::Margin::symmetric(8.0, FRAME_PADDING_Y_PX))
+                .corner_radius(egui::CornerRadius::same(4))
+                .inner_margin(egui::epaint::MarginF32::symmetric(8.0, FRAME_PADDING_Y_PX))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(6.0, ROW_SPACING_PX);
                     if collapsed {
@@ -163,7 +163,7 @@ fn draw_puck(
             })
             .response;
         if ui
-            .interact(puck.rect, ui.id().with("legend-puck"), egui::Sense::click())
+            .interact(puck.rect, ui.scope_id().with("legend-puck"), egui::Sense::click())
             // Lazy: the summary is a string per folded indicator plus a join,
             // and the eager form would build all of it every frame the legend
             // is shut, for a tooltip shown on almost none of them. This is the
@@ -340,7 +340,7 @@ fn draw_row(
         if ui
             .interact(
                 identity.rect,
-                ui.id().with(("legend-row", view.slot.0)),
+                ui.scope_id().with(("legend-row", view.slot.0)),
                 egui::Sense::click(),
             )
             .on_hover_ui(|ui| {

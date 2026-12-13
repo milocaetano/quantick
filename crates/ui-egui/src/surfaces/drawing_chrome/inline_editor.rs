@@ -131,19 +131,19 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
                 egui::Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3])
             })
     };
-    let inner = egui::Area::new(egui::Id::new(INLINE_TEXT_AREA_ID))
+    let inner = egui::Area::new(egui::Id::unique(INLINE_TEXT_AREA_ID))
         .order(egui::Order::Foreground)
         .fixed_pos(bounds.min)
         .constrain(false)
         .show(ctx, |ui| {
             ui.set_clip_rect(chart);
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(background)
                 .stroke(egui::Stroke::new(1.0_f32, palette.accent()))
-                .inner_margin(egui::Margin::same(pad))
+                .inner_margin(egui::Margin::from(pad))
                 .show(ui, |ui| {
-                    let mut layouter = |ui: &egui::Ui, text: &str, _width: f32| {
-                        crate::drawings::text::layout(ui.ctx(), text, format, color)
+                    let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _width: f32| {
+                        crate::drawings::text::layout(ui.ctx(), text.as_str(), format, color)
                     };
                     let response = ui.add(
                         egui::TextEdit::multiline(&mut buffer)
@@ -153,7 +153,7 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
                             .hint_text(INLINE_TEXT_HINT)
                             .desired_rows(1)
                             .margin(0.0)
-                            .frame(false)
+                            .frame(egui::Frame::NONE)
                             .desired_width(
                                 format
                                     .appearance

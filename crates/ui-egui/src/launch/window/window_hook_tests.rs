@@ -14,7 +14,7 @@ fn a_requested_size_wins_over_the_saved_one_and_maximize_waits_for_a_frame() {
     let mut window = launch.window.into_window_state();
     let ctx = egui::Context::default();
     for expected in [1, 0] {
-        let output = ctx.run(egui::RawInput::default(), |ctx| window.apply(ctx));
+        let output = ctx.run_pass(egui::RawInput::default(), |ctx| window.apply(ctx));
         let count = output
             .viewport_output
             .values()

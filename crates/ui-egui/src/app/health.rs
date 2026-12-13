@@ -134,7 +134,7 @@ fn read_geometry(ctx: &egui::Context, surface: Option<&ClientProbe>) -> WindowGe
     let zoom = ctx.zoom_factor();
     let client = surface.and_then(ClientProbe::client_size_px);
     let (screen, scale, native_scale) = ctx.input(|input| {
-        let size = input.screen_rect.size();
+        let size = input.content_rect().size();
         let native_scale = input.viewport().native_pixels_per_point;
         ([size.x, size.y], input.pixels_per_point(), native_scale)
     });

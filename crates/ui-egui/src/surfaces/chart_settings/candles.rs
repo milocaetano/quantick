@@ -54,7 +54,7 @@ pub(crate) fn draw(
             label.context_menu(|ui| {
                 if ui.button("Delete").clicked() {
                     session.update(Intent::DeleteCandle(name.clone()));
-                    ui.close_menu();
+                    ui.close();
                 }
             });
         }

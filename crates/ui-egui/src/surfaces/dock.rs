@@ -40,24 +40,25 @@ pub fn tab_icon(tab: DockTab) -> &'static str {
 /// Draw the strip and, when a tab is open, its body panel.
 fn draw(
     dock: &mut UpdateSession<'_, Model>,
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     env: &mut PaperPanelEnv<'_>,
 ) -> PaperPanelEffects {
+    let ctx = &ui.ctx().clone();
     let palette = theme::get(ctx);
     let mut response = PaperPanelEffects::default();
     if !dock.state().visible() {
         return response;
     }
 
-    egui::SidePanel::right(egui::Id::new((ctx.viewport_id(), "dock_strip")))
-        .exact_width(TAB_STRIP_WIDTH)
+    egui::Panel::right(egui::Id::unique((ctx.viewport_id(), "dock_strip")))
+        .exact_size(TAB_STRIP_WIDTH)
         .resizable(false)
         .frame(
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(palette.chrome())
-                .inner_margin(egui::Margin::symmetric(3.0, 8.0)),
+                .inner_margin(egui::Margin::symmetric(3, 8)),
         )
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             response.open_alerts = IconButton::new(icons::BELL, RAIL_ICON)
                 .strong()
@@ -110,19 +111,19 @@ fn draw(
     if let Some(tab) = dock.state().tab() {
         let mut open_ticket = false;
         let mut collapse = false;
-        let id = egui::Id::new((ctx.viewport_id(), "dock_body", tab.index()));
-        let panel = egui::SidePanel::right(id)
+        let id = egui::Id::unique((ctx.viewport_id(), "dock_body", tab.index()));
+        let panel = egui::Panel::right(id)
             .resizable(true)
-            .default_width(dock.state().width(tab))
-            .width_range(DOCK_MIN_WIDTH..=DOCK_MAX_WIDTH)
+            .default_size(dock.state().width(tab))
+            .size_range(DOCK_MIN_WIDTH..=DOCK_MAX_WIDTH)
             .frame(if tab == DockTab::Trades {
                 crate::panel_chrome::ground(ctx)
             } else {
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(palette.chrome())
-                    .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+                    .inner_margin(egui::Margin::symmetric(10, 8))
             })
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let mut export = false;
                 let title = env.facts.route.filter(|_| tab == DockTab::Trading);
                 draw_tab_header(ui, (tab, title), &mut collapse, |ui| {
@@ -293,7 +294,10 @@ impl super::View<Model> for View {
         if slot != Slot::LateEdgePanels {
             return SurfaceResponse::default();
         }
-        let paper = draw(session, target.context(), env);
+        let Some(ui) = target.ui.as_deref_mut() else {
+            return SurfaceResponse::default();
+        };
+        let paper = draw(session, ui, env);
         paper_effects(paper)
     }
 }

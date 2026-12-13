@@ -68,11 +68,11 @@ pub(crate) fn draw(
     let landing = view.settings_panel.take_request(symbol, folds);
     let mut close = false;
     let mut restart_capture = false;
-    let shown = egui::SidePanel::right(egui::Id::new(("orderflow_panel", id)))
-        .default_width(view.settings_panel.width())
-        .width_range(PANEL_MIN_WIDTH_PX..=PANEL_MAX_WIDTH_PX)
+    let shown = egui::Panel::right(egui::Id::unique(("orderflow_panel", id)))
+        .default_size(view.settings_panel.width())
+        .size_range(PANEL_MIN_WIDTH_PX..=PANEL_MAX_WIDTH_PX)
         .frame(panel_chrome::ground(ui.ctx()))
-        .show_inside(&mut seat, |ui| {
+        .show(&mut seat, |ui| {
             close = title_line(ui, symbol, painted);
             ui.add_space(BLOCK_GAP_PX);
             let (top, gap) = (ui.cursor().top(), ui.spacing().item_spacing.y);
@@ -106,7 +106,7 @@ pub(crate) fn draw(
                 });
         });
     let left = shown.response.rect.left();
-    let moved = ui.input(|i| i.pointer.any_down() || i.raw_scroll_delta != egui::Vec2::ZERO);
+    let moved = ui.input(|i| i.pointer.any_down() || crate::widgets::raw_scroll_delta(i) != egui::Vec2::ZERO);
     view.settings_panel
         .hand_moved(moved && ui.rect_contains_pointer(shown.response.rect));
     view.settings_panel

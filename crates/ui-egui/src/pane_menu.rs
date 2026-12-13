@@ -53,7 +53,7 @@ impl PaneMenus {
         } else {
             strip
         };
-        let id = ui.id().with(("pane_title_drag", slot));
+        let id = ui.scope_id().with(("pane_title_drag", slot));
         let response = ui.interact(hit, id, Sense::click_and_drag());
         if ui.input(|i| i.pointer.primary_pressed() || !i.pointer.primary_down()) {
             let hits = ui
@@ -62,7 +62,7 @@ impl PaneMenus {
             let blocked = hits.into_iter().filter(|hit| *hit != id).any(|hit| {
                 ui.ctx().read_response(hit).is_some_and(|r| {
                     r.layer_id == ui.layer_id()
-                        && r.sense.click
+                        && r.sense.senses_click()
                         && r.rect.height() <= strip.height()
                         && r.rect.intersects(strip)
                 })
@@ -144,7 +144,7 @@ pub(crate) fn button(
     let side = PANE_MENU_BUTTON_PX.min(strip.height());
     let centre = egui::pos2(strip.right() - side / 2.0 - DOOR_INSET_PX, strip.center().y);
     let rect = Rect::from_center_size(centre, vec2(side, side));
-    let id = ui.id().with(("pane_menu", slot));
+    let id = ui.scope_id().with(("pane_menu", slot));
     let response = ui.interact(rect, id, Sense::click_and_drag());
     if response.clicked() {
         session.update(Intent::ToggleMenu(slot));
@@ -176,14 +176,14 @@ fn hang(
     session: &mut UpdateSession<'_, Model>,
 ) {
     let palette = theme::get(ctx);
-    let shown = egui::Area::new(egui::Id::new(("pane_menu_rows", slot)))
+    let shown = egui::Area::new(egui::Id::unique(("pane_menu_rows", slot)))
         .order(egui::Order::Foreground)
         .fixed_pos(door.right_bottom() + vec2(0.0, 4.0))
         .pivot(Align2::RIGHT_TOP)
         .show(ctx, |ui| {
             let frame = egui::Frame::popup(ui.style());
             frame
-                .inner_margin(egui::Margin::symmetric(4.0, 6.0))
+                .inner_margin(egui::Margin::symmetric(4, 6))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let rows = pane_menu(state, slot);
@@ -265,7 +265,7 @@ pub(crate) fn strip(
     let palette = theme::get(ui.ctx());
     let painter = ui.painter_at(rect);
     let side = rect.width().min(rect.height());
-    let id = ui.id().with(("pane_strip", slot));
+    let id = ui.scope_id().with(("pane_strip", slot));
     let response = ui.interact(rect, id, Sense::click());
     let font_scale =
         palette.body_font(pane_menu_scene::STRIP_NAME_PX).size / pane_menu_scene::STRIP_NAME_PX;

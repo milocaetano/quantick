@@ -61,7 +61,7 @@ pub(crate) fn take_view_press(ctx: &egui::Context, shortcut: egui::KeyboardShort
         input.consume_shortcut(&shortcut);
         fresh
     });
-    fresh && !ctx.wants_keyboard_input()
+    fresh && !ctx.egui_wants_keyboard_input()
 }
 
 pub(crate) fn binding(layer: ChartLayer) -> Option<egui::KeyboardShortcut> {

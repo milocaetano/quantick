@@ -164,7 +164,7 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
         .runtime_mut(app.runtime.tabs.active_index());
     let drawings = &mut tab.flow_pane.drawings;
     super::super::frame::settle_rail_effects(response, drawings, &mut app.surfaces.drawing_chrome);
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |_| {
             assert!(
                 !drawings.all_hidden(),

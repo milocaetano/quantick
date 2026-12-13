@@ -119,7 +119,7 @@ fn egui_modifiers_reach_the_shortcut_chord() {
             modifiers,
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| rail.handle_keys(ctx));
+        let _ = ctx.run_pass(input, |ctx| rail.handle_keys(ctx));
         rail.tool().drawing_tool().map(DrawingTool::id)
     };
     assert_eq!(
@@ -232,7 +232,7 @@ fn rail_frame_with(
         ..Default::default()
     };
     let mut manager_open = false;
-    let _ = ctx.run(input, |ctx| rail.draw(ctx, drawings, &mut manager_open));
+    let _ = ctx.run_pass(input, |ctx| rail.draw(ctx, drawings, &mut manager_open));
 }
 
 fn click_at(
@@ -460,7 +460,7 @@ fn holding_ctrl_offers_the_favorites_at_the_pointer() {
             ..Default::default()
         };
         let mut manager_open = false;
-        let _ = ctx.run(input, |ctx| {
+        let _ = ctx.run_pass(input, |ctx| {
             rail.draw(ctx, &mut drawings, &mut manager_open)
         });
     };
@@ -529,7 +529,7 @@ fn holding_the_pencil_key_picks_it_once() {
             }],
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| rail.handle_keys(ctx));
+        let _ = ctx.run_pass(input, |ctx| rail.handle_keys(ctx));
     }
     assert_eq!(rail.tool().id(), "brush");
 }
@@ -669,7 +669,7 @@ fn central_rect_with_rail(screen: egui::Rect, dock: ToolboxDock, visible: bool) 
     };
     let mut drawings = Drawings::default();
     let mut manager_open = false;
-    let _ = ctx.run(input, |ctx| {
+    let _ = ctx.run_pass(input, |ctx| {
         rail.draw(ctx, &mut drawings, &mut manager_open);
         egui::CentralPanel::default().show(ctx, |ui| {
             central = ui.max_rect();
@@ -1047,7 +1047,7 @@ fn top_rail_has_no_unpainted_gutter() {
                 rail.set_dock(dock);
                 for _ in 0..3 {
                     let mut remaining = egui::Rect::NOTHING;
-                    let output = ctx.run(
+                    let output = ctx.run_pass(
                         egui::RawInput {
                             screen_rect: Some(egui::Rect::from_min_size(
                                 egui::Pos2::ZERO,

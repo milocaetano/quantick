@@ -144,7 +144,7 @@ fn draw_offered_row(
             let on = panel.symbol.trim() == symbol;
             let response = ui.add_enabled(
                 !busy,
-                egui::SelectableLabel::new(on, egui::RichText::new(symbol).monospace()),
+                egui::Button::selectable(on, egui::RichText::new(symbol).monospace()),
             );
             if response
                 .on_hover_text("Ask the terminal which days it holds for this contract")
@@ -174,10 +174,10 @@ fn draw_calendar(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
     // is an allocation per frame for nothing.
     let Some(available) = panel.available.take().filter(|_| !stale) else {
         panel.days.selection.clear();
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(palette.replay_well())
             .inner_margin(10.0)
-            .rounding(4.0)
+            .corner_radius(4.0)
             .show(ui, |ui| {
                 crate::theme::supporting_label(
                     ui,
@@ -188,10 +188,10 @@ fn draw_calendar(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
         return;
     };
 
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(palette.replay_well())
         .inner_margin(8.0)
-        .rounding(4.0)
+        .corner_radius(4.0)
         .show(ui, |ui| {
             let (year, month) = panel.month;
             ui.horizontal(|ui| {
@@ -271,7 +271,7 @@ fn draw_context_row(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
             if ui
                 .add_enabled(
                     !busy,
-                    egui::SelectableLabel::new(selected, format!("{choice}")),
+                    egui::Button::selectable(selected, format!("{choice}")),
                 )
                 .on_hover_text(format!(
                     "{choice} trading session(s) of minute candles before the tape"
@@ -378,10 +378,10 @@ fn draw_estimate_and_button(panel: &mut GetDataPanel, ui: &mut egui::Ui, out_dir
     let palette = theme::get(ui.ctx());
     match &panel.phase {
         Phase::Failed { headline, fix } => {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(palette.replay_error())
                 .inner_margin(8.0)
-                .rounding(4.0)
+                .corner_radius(4.0)
                 .show(ui, |ui| {
                     ui.label(egui::RichText::new(headline).color(palette.warn()));
                     if let Some(fix) = fix {

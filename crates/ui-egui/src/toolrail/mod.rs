@@ -173,29 +173,30 @@ impl RailPaint<'_, '_> {
     /// nearest window edge becomes the new dock, previewed live by a band.
     /// The rail also hosts the object-manager entry and the global protection
     /// toggles (hide-all / lock-all), which act on the store.
-    pub fn draw(&mut self, ctx: &egui::Context) {
+    pub fn draw(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         let palette = theme::get(ctx);
         if !self.visible {
             return;
         }
 
-        let panel_id = |name| egui::Id::new((ctx.viewport_id(), name));
+        let panel_id = |name| egui::Id::unique((ctx.viewport_id(), name));
         match self.dock {
-            ToolboxDock::Left => egui::SidePanel::left(panel_id("drawing_toolbox_left"))
-                .exact_width(TOOLBOX_THICKNESS_PX)
+            ToolboxDock::Left => egui::Panel::left(panel_id("drawing_toolbox_left"))
+                .exact_size(TOOLBOX_THICKNESS_PX)
                 .resizable(false)
                 .frame(rail_frame(&palette))
-                .show(ctx, |ui| self.draw_contents(ui)),
-            ToolboxDock::Top => egui::TopBottomPanel::top(panel_id("drawing_toolbox_top"))
-                .exact_height(TOOLBOX_THICKNESS_PX)
+                .show(ui, |ui| self.draw_contents(ui)),
+            ToolboxDock::Top => egui::Panel::top(panel_id("drawing_toolbox_top"))
+                .exact_size(TOOLBOX_THICKNESS_PX)
                 .resizable(false)
                 .frame(rail_frame(&palette))
-                .show(ctx, |ui| self.draw_contents(ui)),
-            ToolboxDock::Bottom => egui::TopBottomPanel::bottom(panel_id("drawing_toolbox_bottom"))
-                .exact_height(TOOLBOX_THICKNESS_PX)
+                .show(ui, |ui| self.draw_contents(ui)),
+            ToolboxDock::Bottom => egui::Panel::bottom(panel_id("drawing_toolbox_bottom"))
+                .exact_size(TOOLBOX_THICKNESS_PX)
                 .resizable(false)
                 .frame(rail_frame(&palette))
-                .show(ctx, |ui| self.draw_contents(ui)),
+                .show(ui, |ui| self.draw_contents(ui)),
         };
 
         if let Some(target) = self.drag_preview {
@@ -372,7 +373,7 @@ impl RailPaint<'_, '_> {
             if let Some(pointer) = ui.ctx().input(|input| input.pointer.interact_pos()) {
                 self.update(Intent::PreviewDrag(nearest_dock(
                     pointer,
-                    ui.ctx().screen_rect(),
+                    ui.ctx().content_rect(),
                 )));
             }
         }
@@ -380,7 +381,7 @@ impl RailPaint<'_, '_> {
             let dock = ui
                 .ctx()
                 .input(|input| input.pointer.interact_pos())
-                .map(|pointer| nearest_dock(pointer, ui.ctx().screen_rect()));
+                .map(|pointer| nearest_dock(pointer, ui.ctx().content_rect()));
             self.update(Intent::EndDrag(dock));
         }
     }
@@ -441,7 +442,7 @@ impl RailPaint<'_, '_> {
                 }
                 if ui.add(button).clicked() {
                     self.update(Intent::Pick(tool));
-                    ui.close_menu();
+                    ui.close();
                 }
             }
             if stage == RailStage::Minimal {
@@ -451,14 +452,14 @@ impl RailPaint<'_, '_> {
                     .clicked()
                 {
                     self.update(Intent::SetRepeat(!self.repeat));
-                    ui.close_menu();
+                    ui.close();
                 }
                 if ui
                     .add(egui::Button::new("Snap anchors to OHLC").selected(self.magnet))
                     .clicked()
                 {
                     self.update(Intent::RequestMagnet);
-                    ui.close_menu();
+                    ui.close();
                 }
                 let all_hidden = self.facts.all_hidden;
                 if ui
@@ -466,7 +467,7 @@ impl RailPaint<'_, '_> {
                     .clicked()
                 {
                     self.update(Intent::SetAllHidden(!all_hidden));
-                    ui.close_menu();
+                    ui.close();
                 }
                 let all_locked = self.facts.all_locked;
                 if ui
@@ -474,7 +475,7 @@ impl RailPaint<'_, '_> {
                     .clicked()
                 {
                     self.update(Intent::SetAllLocked(!all_locked));
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         });
@@ -596,19 +597,19 @@ impl RailPaint<'_, '_> {
 /// The rail's frame: chrome fill, margins, and no stroke — the chart-facing
 /// hairline is painted by the rail itself.
 fn rail_frame(palette: &crate::theme::Palette) -> egui::Frame {
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(palette.chrome())
-        .inner_margin(egui::Margin::same(TOOLBOX_MARGIN_PX))
+        .inner_margin(egui::Margin::same(TOOLBOX_MARGIN_PX as i8))
 }
 
 /// The drop preview: the band the rail will occupy on the candidate edge,
 /// with an accent line on its chart-facing side.
 fn paint_drop_preview(ctx: &egui::Context, target: ToolboxDock) {
     let palette = theme::get(ctx);
-    let prims = scene::drop_preview(target, boxed(ctx.screen_rect()), &palette.resolved);
+    let prims = scene::drop_preview(target, boxed(ctx.content_rect()), &palette.resolved);
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("toolbox_drop_preview"),
+        egui::Id::unique("toolbox_drop_preview"),
     ));
     scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
 }
@@ -674,10 +675,13 @@ impl crate::surfaces::View<Model> for View {
             self.band_target = Some(offset);
             session.update(Intent::AcknowledgeScroll);
         }
+        let Some(ui) = target.ui.as_deref_mut() else {
+            return;
+        };
         RailPaint {
             view: self,
             session,
         }
-        .draw(target.context());
+        .draw(ui);
     }
 }

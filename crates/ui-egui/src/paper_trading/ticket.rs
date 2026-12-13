@@ -62,7 +62,7 @@ impl PaperTrading {
                 .on_disabled_hover_text(entry.refusal.unwrap_or_default());
             if response.clicked() {
                 self.place_resting(entry.side, entry.kind, raw_price);
-                ui.close_menu();
+                ui.close();
             }
         }
     }
@@ -452,7 +452,7 @@ impl PaperTrading {
                     )
                     .fill(palette.control())
                     .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                    .rounding(egui::Rounding::same(3.0))
+                    .corner_radius(egui::CornerRadius::same(3))
                     .wrap_mode(egui::TextWrapMode::Wrap),
                 )
                 .on_hover_text(format!(

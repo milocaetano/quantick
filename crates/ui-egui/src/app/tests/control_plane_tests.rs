@@ -514,7 +514,7 @@ fn a_parked_popup_greets_the_avwap_and_the_profile_too() {
     // Park it with the VWAP selected, through the title-bar gesture.
     select_and_open_popup(&mut app, &ctx, avwap);
     let popup = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("open on the VWAP");
     let grip = egui::pos2(popup.left() + 60.0, popup.top() + 14.0);
     drag_chart(&mut app, &ctx, grip, grip + egui::vec2(-220.0, 150.0));
@@ -524,7 +524,7 @@ fn a_parked_popup_greets_the_avwap_and_the_profile_too() {
         "the drag records the manual move"
     );
     let parked = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("still open")
         .min;
 

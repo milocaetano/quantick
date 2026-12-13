@@ -255,7 +255,7 @@ fn input_and_paint_split_the_time_strip_at_one_divider_on_a_resize() {
     let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, Vec::new());
     let hit = |id| ctx.read_response(id).expect("registered").rect;
     let history_hit = hit(pane.interaction_id("time_nav"));
-    let lane_hit = hit(egui::Id::new(("lane_time_nav", pane.id)));
+    let lane_hit = hit(egui::Id::unique(("lane_time_nav", pane.id)));
     let _ = pane.lay_out(TEST_PLOT, capabilities);
     assert_ne!(
         pane.frame.lane_divider_x, before,

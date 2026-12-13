@@ -57,7 +57,7 @@ const DOCK_INSET_PX: f32 = (RAIL_ICON.hit - 16.0) / 2.0;
 const MARKET_REC_GAP_PX: f32 = 10.0;
 /// The row's padding: `≡` centred on the tool rail's column 22 px in, 12 px
 /// after the tray's glyph.
-const ROW_MARGIN: egui::Margin = egui::Margin {
+const ROW_MARGIN: egui::epaint::MarginF32 = egui::epaint::MarginF32 {
     left: 22.0 - TOOLBAR_ICON.hit / 2.0,
     right: 12.0 - DOCK_INSET_PX,
     top: 0.0,
@@ -129,18 +129,19 @@ pub use quantick_ui_model::chrome_toolbar::Action as ToolbarAction;
 /// app this frame. One pointer produces at most one click per frame, so the
 /// list carries zero or one action in practice; a `Vec` only spares every
 /// widget the "was something already clicked" bookkeeping.
-pub fn draw(ctx: &egui::Context, model: &mut ToolbarModel) -> Vec<ToolbarAction> {
+pub fn draw(ui: &mut egui::Ui, model: &mut ToolbarModel) -> Vec<ToolbarAction> {
+    let ctx = &ui.ctx().clone();
     let palette = theme::get(ctx);
     let mut actions = Vec::new();
-    egui::TopBottomPanel::top(egui::Id::new((ctx.viewport_id(), "toolbar")))
-        .exact_height(TOOLBAR_HEIGHT)
+    egui::Panel::top(egui::Id::unique((ctx.viewport_id(), "toolbar")))
+        .exact_size(TOOLBAR_HEIGHT)
         .frame(
             // One sheet with the active market tab above it.
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(*palette.get(quantick_appearance::Token::ToolbarSheet))
                 .inner_margin(ROW_MARGIN),
         )
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             let rec_width = if model.deal_recording.is_some() {
                 crate::deal_recording_ui::REC_BUTTON_MIN_WIDTH_PX + MARKET_REC_GAP_PX
             } else {
@@ -371,12 +372,12 @@ fn draw_history_menu(
                 .on_disabled_hover_text("a run is loading; cancel it first");
             if entry.clicked() {
                 actions.push(ToolbarAction::LoadHistory(reach));
-                ui.close_menu();
+                ui.close();
             }
         }
         if running && ui.button(format!("{} Cancel loading", icons::X)).clicked() {
             actions.push(ToolbarAction::CancelHistory);
-            ui.close_menu();
+            ui.close();
         }
     }
     // Candles are the other record, and the other reach: offered only where
@@ -405,7 +406,7 @@ fn draw_history_menu(
         };
         if older.clicked() {
             actions.push(ToolbarAction::LoadOlderCandles);
-            ui.close_menu();
+            ui.close();
         }
         // "1-minute", said out loud: the base is always at
         // `OHLCV_BASE_INTERVAL_MS` while the pane folds it to whatever it
@@ -453,7 +454,7 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
             .on_hover_text(&paper.buy.hover)
             .on_disabled_hover_text(locked);
         #[cfg(test)]
-        ui.data_mut(|data| data.insert_temp(egui::Id::new("toolbar_buy_response"), buy.id));
+        ui.data_mut(|data| data.insert_temp(egui::Id::unique("toolbar_buy_response"), buy.id));
         if buy.clicked() {
             actions.push(ToolbarAction::PaperBuy);
         }
@@ -523,7 +524,7 @@ fn trade_entry(
                     fill
                 })
                 .stroke(egui::Stroke::NONE)
-                .rounding(egui::Rounding::same(3.0)),
+                .corner_radius(egui::CornerRadius::same(3)),
             )
         })
         .inner;
@@ -551,7 +552,7 @@ fn outlined_button(ui: &mut egui::Ui, text: String, width: f32, enabled: bool) -
             .wrap_mode(egui::TextWrapMode::Truncate)
             .fill(palette.control())
             .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-            .rounding(egui::Rounding::same(3.0)),
+            .corner_radius(egui::CornerRadius::same(3)),
         )
     })
     .inner
@@ -590,7 +591,7 @@ fn draw_overflow(
                 .clicked()
         {
             actions.push(ToolbarAction::ToggleDock);
-            ui.close_menu();
+            ui.close();
         }
         if !plan.history_inline {
             ui.separator();
@@ -604,7 +605,7 @@ fn draw_overflow(
                 .on_disabled_hover_text(history_disabled_hover(model));
             if load.clicked() {
                 actions.push(model.history.action());
-                ui.close_menu();
+                ui.close();
             }
             if history_menu_reachable(model) {
                 draw_history_menu(ui, model, actions);
@@ -625,7 +626,7 @@ fn draw_overflow(
                 .on_disabled_hover_text(locked);
             if buy.clicked() {
                 actions.push(ToolbarAction::PaperBuy);
-                ui.close_menu();
+                ui.close();
             }
             let sell = ui
                 .add_enabled(
@@ -636,12 +637,12 @@ fn draw_overflow(
                 .on_disabled_hover_text(locked);
             if sell.clicked() {
                 actions.push(ToolbarAction::PaperSell);
-                ui.close_menu();
+                ui.close();
             }
             if let Some(close) = &paper.close {
                 if ui.button(format!("× {close} (SIM)")).clicked() {
                     actions.push(ToolbarAction::PaperClose);
-                    ui.close_menu();
+                    ui.close();
                 }
                 let reverse = ui
                     .add_enabled(
@@ -652,7 +653,7 @@ fn draw_overflow(
                     .on_disabled_hover_text(locked);
                 if reverse.clicked() {
                     actions.push(ToolbarAction::PaperReverse);
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         }

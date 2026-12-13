@@ -242,7 +242,8 @@ impl QuantickApp {
     /// Two doors, one set of commands: the shortcuts are carried out before
     /// the strip is drawn, so it shows what they did, and whatever the menu
     /// and the tab strip record is carried out once it is drawn.
-    pub(super) fn draw_menu_bar(&mut self, ctx: &egui::Context) {
+    pub(super) fn draw_menu_bar(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         let mut commands = Vec::new();
         let layout = self.active_tab().canvas.layout;
         let context_column = layout.shows_time() && layout.shows_flow();
@@ -262,7 +263,7 @@ impl QuantickApp {
             .as_ref()
             .is_some_and(crate::control::ControlAccess::is_enabled);
         let action = super::title_bar::draw(
-            ctx,
+            ui,
             (&self.runtime, &self.config),
             &mut self.chrome.title_bar,
             &mut self.surfaces,

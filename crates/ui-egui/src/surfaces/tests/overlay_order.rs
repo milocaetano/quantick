@@ -57,7 +57,7 @@ fn leading_overlay_preserves_hooks_capture_and_actual_toast_interleaving() {
         ]
     );
     let mut response = SurfaceResponse::default();
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.run_pass(Default::default(), |ctx| {
         response = registry.draw_slot(Slot::Toolbar, &mut ViewContext { ctx, ui: None }, &env);
     });
     assert_eq!(response, SurfaceResponse::default());
@@ -66,7 +66,7 @@ fn leading_overlay_preserves_hooks_capture_and_actual_toast_interleaving() {
     assert_eq!(registry.first.model_state, 0);
     assert_eq!(registry.first.view.hook_intent, Some((3, 10)));
     registry.phase_trace.as_mut().unwrap().clear();
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.run_pass(Default::default(), |ctx| {
         response = registry.draw_all(ctx, &env)
     });
     assert!(!registry.hooks_pending());
@@ -114,7 +114,7 @@ fn leading_overlay_preserves_hooks_capture_and_actual_toast_interleaving() {
         ]
     );
     registry.phase_trace.as_mut().unwrap().clear();
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.run_pass(Default::default(), |ctx| {
         registry.draw_all(ctx, &env);
     });
     assert!(order(&registry, "hook").is_empty());
@@ -135,7 +135,7 @@ fn direct_ordinary_overlay_initializes_all_hooks_but_never_paints_leading_entrie
     let mut registry = registry();
     let ctx = egui::Context::default();
     let env = SurfaceEnv::quiet(Instant::now());
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.run_pass(Default::default(), |ctx| {
         registry.draw_slot(Slot::Overlay, &mut ViewContext { ctx, ui: None }, &env);
     });
     assert_eq!(
@@ -155,7 +155,7 @@ fn direct_ordinary_overlay_initializes_all_hooks_but_never_paints_leading_entrie
     assert_eq!(registry.first.model_state, 3);
     assert_eq!(registry.first.view.painted, None);
     registry.phase_trace.as_mut().unwrap().clear();
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.run_pass(Default::default(), |ctx| {
         registry.draw_all(ctx, &env);
     });
     assert!(order(&registry, "hook").is_empty());
@@ -244,7 +244,7 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
     };
     let mut painted = None;
     for _ in 0..2 {
-        painted = Some(ctx.run(input(vec![]), |ctx| {
+        painted = Some(ctx.run_pass(input(vec![]), |ctx| {
             registry.draw_all(ctx, &env);
         }));
     }
@@ -264,7 +264,7 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
             registry.first.view.intent = Some((5, 10));
             registry.second.view.intent = Some((4, 17));
         }
-        let _ = ctx.run(
+        let _ = ctx.run_pass(
             input(vec![
                 egui::Event::PointerMoved(at),
                 egui::Event::PointerButton {

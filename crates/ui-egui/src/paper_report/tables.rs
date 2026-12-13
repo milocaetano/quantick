@@ -56,10 +56,10 @@ pub(super) fn draw_report_tiles(ui: &mut egui::Ui, view: &ReportView) {
 /// One headline tile: caption, hero value with its unit, denominator line.
 fn draw_tile(ui: &mut egui::Ui, width: f32, tile: &Tile) {
     let palette = theme::get(ui.ctx());
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(palette.inset())
         .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-        .rounding(egui::Rounding::same(4.0))
+        .corner_radius(egui::CornerRadius::same(4))
         .inner_margin(12.0)
         .show(ui, |ui| {
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -193,7 +193,7 @@ pub(super) fn draw_trade_list(
     #[cfg(any(feature = "scenario-harness", test))]
     ui.ctx().data_mut(|data| {
         data.insert_temp(
-            egui::Id::new("report_trade_viewport"),
+            egui::Id::unique("report_trade_viewport"),
             _viewport.inner_rect.intersect(ui.clip_rect()),
         )
     });

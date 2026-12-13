@@ -33,7 +33,7 @@ fn new_surface_uses_only_catalog_registration() {
     // frame drove: the typed effect and the converted host request.
     app.surfaces.second.scoped(scope).1.intent = Some((0, 17));
     let mut response = crate::surfaces::SurfaceResponse::default();
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
         response = app.surfaces.draw_slot_scoped(
             scope,
             Slot::Toolbar,

@@ -27,7 +27,7 @@ fn frame(
     width: f32,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
-    ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -146,7 +146,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                 None,
             );
             view.model_state.show_format = true;
-            let output = ctx.run(
+            let output = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -215,7 +215,7 @@ fn track_frame(
         ..Default::default()
     };
     let mut sought = None;
-    let _ = ctx.run(input, |ctx| {
+    let _ = ctx.run_pass(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             sought = seek_track(ui, 0.0, scrub);
         });

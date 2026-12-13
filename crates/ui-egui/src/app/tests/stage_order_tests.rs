@@ -23,7 +23,7 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
         ctx: &egui::Context,
         events: Vec<egui::Event>,
     ) -> egui::FullOutput {
-        ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, WINDOW)),
                 events,
@@ -321,7 +321,7 @@ fn staged_frame_at(
     order: &[FrameStage],
     now: Instant,
 ) -> egui::FullOutput {
-    ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, WINDOW)),
             ..Default::default()
@@ -808,7 +808,7 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
         ctx: &egui::Context,
         events: Vec<egui::Event>,
     ) -> egui::FullOutput {
-        ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, WINDOW)),
                 events,
@@ -901,7 +901,7 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
         mixed: false,
     });
     let (_, tail_steps) = super::paper_wiring::panel_effects::paper_panel_steps::observe(|| {
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
             assert!(app.run_report_tail_test(ctx, [DrawPaperReport]).is_empty());
         });
     });

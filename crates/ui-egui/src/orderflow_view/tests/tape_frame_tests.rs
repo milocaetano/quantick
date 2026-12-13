@@ -44,7 +44,7 @@ fn zooming_the_tape_repositions_the_cached_frame_before_the_worker_answers() {
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
     let ink = |view: &OrderflowView| {
         let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
             view.draw_aggressions(
                 &ctx.layer_painter(egui::LayerId::background()),
                 rect,
@@ -129,7 +129,7 @@ fn tick_style_edits_keep_retained_tape_membership_and_paint_unchanged() {
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
     let ink = |view: &OrderflowView| {
         let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
             view.draw_aggressions(
                 &ctx.layer_painter(egui::LayerId::background()),
                 rect,

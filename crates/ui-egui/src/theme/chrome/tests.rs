@@ -7,8 +7,8 @@ fn builtins_preserve_main_default_typography_and_spacing() {
         let mut state = quantick_appearance::Appearance::default();
         state.apply(builtin.source()).unwrap();
         super::super::sync(&ctx, &state);
-        assert_eq!(ctx.style().text_styles, historical.text_styles);
-        assert_eq!(ctx.style().spacing, historical.spacing);
+        assert_eq!(ctx.global_style().text_styles, historical.text_styles);
+        assert_eq!(ctx.global_style().spacing, historical.spacing);
     }
 }
 #[test]
@@ -16,7 +16,7 @@ fn dark_widget_colors_match_historical_toolkit_defaults_and_custom_colors_apply(
     let ctx = egui::Context::default();
     apply(&ctx);
     let historical = egui::Visuals::dark();
-    let current = ctx.style().visuals.clone();
+    let current = ctx.global_style().visuals.clone();
     assert_eq!(current.code_bg_color, historical.code_bg_color);
     assert_eq!(current.warn_fg_color, historical.warn_fg_color);
     assert_eq!(current.error_fg_color, historical.error_fg_color);
@@ -40,12 +40,12 @@ fn dark_widget_colors_match_historical_toolkit_defaults_and_custom_colors_apply(
     crate::theme::sync(&ctx, &appearance);
     let palette = crate::theme::get(&ctx);
     assert_eq!(
-        ctx.style().visuals.text_cursor.stroke.color,
+        ctx.global_style().visuals.text_cursor.stroke.color,
         palette.widget_cursor()
     );
     assert_eq!(
-        ctx.style().visuals.window_shadow.color,
+        ctx.global_style().visuals.window_shadow.color,
         palette.widget_shadow()
     );
-    assert_eq!(ctx.style().spacing.interact_size.y, 36.0);
+    assert_eq!(ctx.global_style().spacing.interact_size.y, 36.0);
 }

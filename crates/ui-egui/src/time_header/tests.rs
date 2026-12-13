@@ -13,7 +13,7 @@ fn a_narrow_strip_keeps_the_indicators_button_whole() {
         )),
         ..Default::default()
     };
-    let _ = ctx.run(input, |ctx| {
+    let _ = ctx.run_pass(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             strip = egui::Rect::from_min_size(ui.max_rect().min, egui::vec2(160.0, HEIGHT_PX));
             draw(ui, strip, 0, 0.0, |ui| {

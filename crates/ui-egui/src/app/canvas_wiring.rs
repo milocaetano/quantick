@@ -32,8 +32,8 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     let canvas = &app.active_tab().canvas;
     let escape = canvas.state.maximized().is_some()
         && pending.is_none()
-        && !ctx.wants_keyboard_input()
-        && !ctx.memory(|memory| memory.any_popup_open())
+        && !ctx.egui_wants_keyboard_input()
+        && !egui::Popup::is_any_open(ctx)
         && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     let at = ctx.input(|input| input.viewport().inner_rect);
     let origin = at.map_or((0.0, 0.0), |at| (at.min.x, at.min.y));

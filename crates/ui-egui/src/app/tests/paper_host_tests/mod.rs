@@ -303,7 +303,7 @@ fn layer_output(
     scale: &PriceScale,
     pointer: Option<egui::Pos2>,
 ) -> Vec<egui::epaint::ClippedShape> {
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         paper.draw_layer(
             &painter,

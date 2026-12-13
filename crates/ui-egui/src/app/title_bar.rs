@@ -117,11 +117,12 @@ pub(super) fn chips_of(
 }
 
 pub(super) fn draw(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     market: Market<'_>,
     title: &mut TitleBarState,
     surfaces: &mut crate::surfaces::Surfaces,
 ) -> Option<crate::tabstrip::TabAction> {
+    let ctx = &ui.ctx().clone();
     use crate::surfaces::{HostEffect, HostIntent, ViewContext};
     use quantick_ui_model::{Slot, chrome_tab_strip as strip, chrome_title_bar as model};
     let tabs = &market.0.tabs;
@@ -173,20 +174,20 @@ pub(super) fn draw(
     view.root = Some(root);
     view.drawn.reveal = title.strip.reveal;
     let mut effects = Vec::new();
-    egui::TopBottomPanel::top(egui::Id::new((ctx.viewport_id(), "market_title_bar")))
-        .exact_height(HEIGHT)
+    egui::Panel::top(egui::Id::unique((ctx.viewport_id(), "market_title_bar")))
+        .exact_size(HEIGHT)
         .show_separator_line(false)
         .frame(
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(palette.tab_strip())
                 .inner_margin(egui::Margin {
-                    left: crate::tabstrip::STRIP_EDGE_PX,
-                    right: 0.0,
-                    top: 0.0,
-                    bottom: 0.0,
+                    left: crate::tabstrip::STRIP_EDGE_PX as i8,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
                 }),
         )
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             ui.visuals_mut().override_text_color = Some(palette.text_primary());
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Max), |ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;

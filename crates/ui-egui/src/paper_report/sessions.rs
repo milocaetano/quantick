@@ -84,11 +84,11 @@ impl Paint<'_, '_> {
             self.sessions().view.filter.range.is_some(),
             "pick a day, or a second day for a span - tinted days hold trades",
         );
-        let id = ui.id().with("paper_ledger_dates");
+        let id = ui.scope_id().with("paper_ledger_dates");
         if button.clicked() {
-            ui.memory_mut(|memory| memory.toggle_popup(id));
+            egui::Popup::toggle_id(ui.ctx(), id);
         }
-        if !ui.memory(|memory| memory.is_popup_open(id)) {
+        if !egui::Popup::is_id_open(ui.ctx(), id) {
             return;
         }
         self.ledger(LedgerIntent::PrepareCalendar(tz));
@@ -96,7 +96,7 @@ impl Paint<'_, '_> {
             return;
         };
         let mut calendar = self.ledger_calendar();
-        egui::popup::popup_below_widget(
+        crate::popup::below_widget(
             ui,
             id,
             &button,
@@ -295,7 +295,7 @@ pub(super) fn report_buttons(
     for request in requests {
         if ui.button(request.menu_label()).clicked() {
             *press = Some(SessionPress::Report(request));
-            ui.close_menu();
+            ui.close();
         }
     }
 }
@@ -311,7 +311,7 @@ fn session_menu(
     let mut press = None;
     if ui.button("Rename session…").clicked() {
         press = Some(SessionPress::StartRename(key.clone()));
-        ui.close_menu();
+        ui.close();
     }
     let delete = ui
         .add_enabled(!live, egui::Button::new("Delete session…"))
@@ -322,7 +322,7 @@ fn session_menu(
             label.to_owned(),
             trades,
         ));
-        ui.close_menu();
+        ui.close();
     }
     press
 }

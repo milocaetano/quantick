@@ -24,7 +24,7 @@ fn frame(
         events,
         ..Default::default()
     };
-    let output = ctx.run(input, |ctx| {
+    let output = ctx.run_pass(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             let strip = Rect::from_min_size(egui::pos2(10.0, 10.0), vec2(500.0, 34.0));
             menus.header(ui, strip, slot, state);

@@ -79,13 +79,13 @@ impl super::View<Model> for View {
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let mut intents = Vec::new();
         let mut open = true;
-        let available = ctx.screen_rect().size();
+        let available = ctx.content_rect().size();
         let width = (available.x - 32.0).clamp(240.0, 760.0);
         let height = (available.y - 120.0).clamp(100.0, 440.0);
         // The foreground scrim consumes pointer input before it reaches the chart.
-        let scrim = egui::Area::new(egui::Id::new("indicator-picker-scrim"))
+        let scrim = egui::Area::new(egui::Id::unique("indicator-picker-scrim"))
             .order(egui::Order::Foreground)
-            .fixed_pos(ctx.screen_rect().min)
+            .fixed_pos(ctx.content_rect().min)
             .show(ctx, |ui| {
                 let (rect, response) =
                     ui.allocate_exact_size(available, egui::Sense::click_and_drag());
@@ -97,14 +97,14 @@ impl super::View<Model> for View {
             })
             .inner;
         egui::Window::new("Indicators")
-            .id(egui::Id::new(self.id()))
+            .id(egui::Id::unique(self.id()))
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .resizable(false)
             .collapsible(false)
             .title_bar(false)
             .fixed_size(egui::vec2(width, height + 60.0))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(16.0)))
+            .frame(egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(16)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -199,7 +199,7 @@ impl super::View<Model> for View {
         // order: left alone, it would cover the window and take every click.
         ctx.move_to_top(egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new(self.id()),
+            egui::Id::unique(self.id()),
         ));
         if !open || escape || scrim.clicked() {
             intents.push(Intent::Close);

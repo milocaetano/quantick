@@ -86,9 +86,9 @@ impl super::View<Model> for View {
         let mut open = true;
         let mut actions = Vec::new();
         let mut add_to_chart = None;
-        let screen = ctx.screen_rect().size();
+        let screen = ctx.content_rect().size();
         egui::Window::new(format!("{} - Pine source", document.title))
-            .id(egui::Id::new(self.id()))
+            .id(egui::Id::unique(self.id()))
             .order(egui::Order::Foreground)
             .open(&mut open)
             .default_size(egui::vec2(

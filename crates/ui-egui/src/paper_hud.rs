@@ -43,30 +43,30 @@ pub fn draw(
     };
     let entry_y = scale.y(summary.avg_price.to_f64().unwrap_or_default());
     let drift = entry_drift(entry_y, chart_rect.top(), chart_rect.bottom());
-    egui::Area::new(egui::Id::new("paper_position_hud"))
+    egui::Area::new(egui::Id::unique("paper_position_hud"))
         .fixed_pos(chart_rect.left_top() + egui::vec2(HUD_MARGIN_PX, HUD_MARGIN_PX))
         .order(egui::Order::Middle)
         .show(ctx, |ui| {
             // A sunken card with a hairline border; the position's side is
             // said once, loudly, by the rail on the left edge and the solid
             // side tag — the chip language of the price gutter.
-            let card = egui::Frame::none()
+            let card = egui::Frame::NONE
                 .fill(palette.inset())
                 .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                .rounding(egui::Rounding::same(4.0))
+                .corner_radius(egui::CornerRadius::same(4))
                 .inner_margin(egui::Margin {
-                    left: 12.0,
-                    right: 10.0,
-                    top: 7.0,
-                    bottom: 7.0,
+                    left: 12,
+                    right: 10,
+                    top: 7,
+                    bottom: 7,
                 })
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 5.0;
                     ui.horizontal(|ui| {
-                        egui::Frame::none()
+                        egui::Frame::NONE
                             .fill(side_color)
-                            .rounding(egui::Rounding::same(2.0))
-                            .inner_margin(egui::Margin::symmetric(5.0, 1.0))
+                            .corner_radius(egui::CornerRadius::same(2))
+                            .inner_margin(egui::Margin::symmetric(5, 1))
                             .show(ui, |ui| {
                                 ui.label(
                                     egui::RichText::new(
@@ -120,7 +120,7 @@ pub fn draw(
                             )
                             .fill(palette.control())
                             .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                            .rounding(egui::Rounding::same(3.0))
+                            .corner_radius(egui::CornerRadius::same(3))
                         };
                         if ui
                             .add_enabled(allowed.exits, quiet("× Close"))

@@ -107,18 +107,18 @@ impl super::View<Model> for View {
         let mut undo_clicked = false;
         #[cfg(test)]
         let mut undo_rect = None;
-        egui::Area::new(egui::Id::new(id))
+        egui::Area::new(egui::Id::unique(id))
             .anchor(
                 egui::Align2::CENTER_BOTTOM,
                 egui::vec2(0.0, -BOTTOM_MARGIN_PX),
             )
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(palette.tag_bg())
                     .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                    .rounding(6.0_f32)
-                    .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+                    .corner_radius(6.0_f32)
+                    .inner_margin(egui::Margin::symmetric(12, 8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(message);

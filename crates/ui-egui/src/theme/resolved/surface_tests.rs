@@ -10,7 +10,7 @@ fn nested_paint_scopes_restore_ui_and_do_not_leak_between_contexts() {
     sync(&other, &state);
     let root = get(&ctx);
     let surface = bookmap(&ctx);
-    let visuals = ctx.style().visuals.clone();
+    let visuals = ctx.global_style().visuals.clone();
     {
         let _outer = bookmap_scope(&ctx);
         assert!(Arc::ptr_eq(&get(&ctx), &surface));
@@ -21,7 +21,7 @@ fn nested_paint_scopes_restore_ui_and_do_not_leak_between_contexts() {
             assert!(Arc::ptr_eq(&axes(&ctx), &root));
         }
         assert!(Arc::ptr_eq(&get(&ctx), &surface));
-        assert_eq!(ctx.style().visuals, visuals);
+        assert_eq!(ctx.global_style().visuals, visuals);
     }
     assert!(Arc::ptr_eq(&get(&ctx), &root));
     sync(&ctx, &state);

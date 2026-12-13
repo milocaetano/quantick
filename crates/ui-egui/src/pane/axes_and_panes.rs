@@ -96,7 +96,7 @@ fn pane_pan_gesture(
         gesture.pan_x = response.drag_delta().x;
     }
     if response.hovered() {
-        gesture.scroll_y = ui.input(|input| input.raw_scroll_delta.y);
+        gesture.scroll_y = ui.input(|input| crate::widgets::raw_scroll_delta(input).y);
     }
     let intent = Intent::Axis(AxisGesture::PaneBody {
         slot,
@@ -168,7 +168,7 @@ fn axis_zoom_gesture(
             0.0
         },
         scroll: if response.hovered() {
-            ui.input(|input| input.raw_scroll_delta.y)
+            ui.input(|input| crate::widgets::raw_scroll_delta(input).y)
         } else {
             0.0
         },
@@ -209,7 +209,7 @@ fn time_strip(
         0.0
     };
     let scroll = if strip.hovered() {
-        ui.input(|i| i.raw_scroll_delta.y)
+        ui.input(|i| crate::widgets::raw_scroll_delta(i).y)
     } else {
         0.0
     };
@@ -282,7 +282,7 @@ pub(super) fn handle_axis_gestures(
     if let Some(lane_strip) = lane_strip
         && pane.core.orderflow.is_some()
     {
-        let id = egui::Id::new(("lane_time_nav", pane.core.id));
+        let id = egui::Id::unique(("lane_time_nav", pane.core.id));
         time_strip(pane, ui, lane_strip, id, true);
     }
 
@@ -363,7 +363,7 @@ pub(super) fn handle_indicator_pane_gestures(
         // Indicator gutters pass no flip span: a pane's values have no upside down.
         let (_, scale) = axis_zoom_gesture(
             ui,
-            egui::Id::new(("pane_price_nav", pane_id, view.slot)),
+            egui::Id::unique(("pane_price_nav", pane_id, view.slot)),
             *gutter,
             ScaleTarget::Indicator(slot),
             view.last_auto,
@@ -376,7 +376,7 @@ pub(super) fn handle_indicator_pane_gestures(
             // two never fight over a pixel: egui gives an overlap to the later claim.
             let (gesture, response, pan) = pane_pan_gesture(
                 ui,
-                egui::Id::new(("pane_pan", pane_id, view.slot)),
+                egui::Id::unique(("pane_pan", pane_id, view.slot)),
                 body.rect,
                 slot,
                 view.last_auto,
@@ -395,7 +395,7 @@ pub(super) fn handle_indicator_pane_gestures(
         // after the gutter, so this corner beats the pan that covers the band.
         let disclosure = ui.interact(
             pane_disclosure_rect(body.rect, body.collapsed),
-            egui::Id::new(("pane_disclosure", pane_id, view.slot)),
+            egui::Id::unique(("pane_disclosure", pane_id, view.slot)),
             egui::Sense::click(),
         );
         if disclosure.hovered() {
@@ -406,7 +406,7 @@ pub(super) fn handle_indicator_pane_gestures(
         if !body.collapsed {
             let header = ui.interact(
                 pane_header_rect(body.rect, body.collapsed, body.header_height),
-                egui::Id::new(("pane_header", pane_id, view.slot)),
+                egui::Id::unique(("pane_header", pane_id, view.slot)),
                 egui::Sense::click(),
             );
             if header.hovered() {
@@ -453,7 +453,7 @@ pub(super) fn handle_indicator_pane_gestures(
         .visible_panes()
         .zip(&areas.indicator_panes)
     {
-        let id = egui::Id::new(("pane_divider", pane_id, view.slot));
+        let id = egui::Id::unique(("pane_divider", pane_id, view.slot));
         intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot, plot));
     }
     for intent in intents {

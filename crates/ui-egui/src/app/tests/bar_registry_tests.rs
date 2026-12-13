@@ -435,7 +435,7 @@ fn delayed_bar_response_fixture(unwind: bool) {
     run_frame(&mut app, &ctx);
     // The open bars menu draws the editor whose range clamps the value below.
     let menu = crate::pane_header::menu_id(app.active_tab().flow_pane.id);
-    ctx.memory_mut(|memory| memory.open_popup(menu));
+    egui::Popup::open_id(ctx, menu);
     let directory = gateway_test_directory("bar-registry-delayed-response");
     grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
     let gate = BarResponseGate::install(&mut app, &ctx, &directory);

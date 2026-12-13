@@ -64,7 +64,7 @@ fn nothing_the_fib_icons_paint_reaches_the_letter_beside_it() {
     let ctx = egui::Context::default();
     // Fonts are built on the first frame; `layout_no_wrap` before one has
     // nothing to measure with.
-    let _ = ctx.run(egui::RawInput::default(), |_| {});
+    let _ = ctx.run_pass(egui::RawInput::default(), |_| {});
     for box_px in [
         crate::widgets::TOOLRAIL_ICON.glyph,
         crate::toolrail::FLYOUT_ICON_BOX_PX,

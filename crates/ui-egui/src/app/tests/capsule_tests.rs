@@ -87,7 +87,7 @@ fn layout_change_shows_unsaved_marks_until_ctrl_s() {
 }
 
 fn picker_rect(ctx: &egui::Context) -> egui::Rect {
-    ctx.memory(|memory| memory.area_rect(egui::Id::new("layout_popover")))
+    ctx.memory(|memory| memory.area_rect(egui::Id::unique("layout_popover")))
         .expect("the picker was laid out")
 }
 
@@ -329,7 +329,7 @@ fn canvas_popover_projection_is_consumed_by_one_paint() {
         "the registered paint consumed its borrowed projection"
     );
     let capsule = view.capsule;
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
         assert!(
             view.paint(
                 state,

@@ -112,7 +112,7 @@ fn stacked_panes_each_own_their_menu_and_focus_never_moves() {
         .collect();
     let opened: Vec<bool> = ids
         .iter()
-        .map(|id| ctx.memory(|memory| memory.is_popup_open(crate::pane_header::menu_id(*id))))
+        .map(|id| egui::Popup::is_id_open(ctx, crate::pane_header::menu_id(*id)))
         .collect();
     assert_eq!(opened, [false, true, false]);
 
@@ -1266,7 +1266,7 @@ fn a_narrow_pane_keeps_its_indicators_glyph_in_reach() {
     let mut painted = crate::pane_header::PaintedControls::new();
     let mut frame = |events: Vec<egui::Event>| {
         let mut clicked = false;
-        let _ = ctx.run(
+        let _ = ctx.run_pass(
             egui::RawInput {
                 events,
                 ..Default::default()
@@ -1655,7 +1655,7 @@ fn run_frame_every(app: &mut QuantickApp, ctx: &egui::Context, dt: f32) {
         ..Default::default()
     };
     let now = frame_instant(ctx);
-    let _ = ctx.run(input, |ctx| app.draw_frame(ctx, now));
+    let _ = ctx.run_pass(input, |ctx| app.draw_frame(ctx, now));
 }
 
 /// Where the Bubbles header rests once scrolled to the top, under the layout
@@ -2775,14 +2775,14 @@ fn the_window_list_closes_when_its_selector_goes() {
     click_chart(&mut app, &ctx, selector.center());
     run_frame(&mut app, &ctx);
     assert!(
-        ctx.memory(|memory| memory.any_popup_open()),
+        egui::Popup::is_any_open(ctx),
         "the list opened"
     );
     app.active_tab_mut()
         .tape_mut()
         .set_lane_view(LaneView::CandlesOnly);
     run_frame(&mut app, &ctx);
-    assert!(!ctx.memory(|memory| memory.any_popup_open()));
+    assert!(!egui::Popup::is_any_open(ctx));
 }
 
 /// The list open, the flow pane collapses, then another tab takes the canvas: the
@@ -2797,14 +2797,14 @@ fn the_window_list_closes_when_its_pane_or_its_tab_goes() {
         click_chart(app, &ctx, selector.center());
         run_frame(app, &ctx);
         assert!(
-            ctx.memory(|memory| memory.any_popup_open()),
+            egui::Popup::is_any_open(ctx),
             "the list opened"
         );
     };
     open(&mut app);
     assert!(app.active_tab_mut().canvas.fold(true, true));
     run_frame(&mut app, &ctx);
-    assert!(!ctx.memory(|memory| memory.any_popup_open()), "collapsed");
+    assert!(!egui::Popup::is_any_open(ctx), "collapsed");
     app.active_tab_mut().canvas.fold(true, false);
     open(&mut app);
     let first = app.runtime.tabs.active_index();
@@ -2813,7 +2813,7 @@ fn the_window_list_closes_when_its_pane_or_its_tab_goes() {
     app.runtime.tabs.select(app.runtime.tabs.len() - 1);
     assert_ne!(app.runtime.tabs.active_index(), first);
     run_frame(&mut app, &ctx);
-    assert!(!ctx.memory(|memory| memory.any_popup_open()), "another tab");
+    assert!(!egui::Popup::is_any_open(ctx), "another tab");
 }
 
 /// Once two panes share the canvas the focused one, flow or time, wears a

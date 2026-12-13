@@ -327,7 +327,7 @@ fn live_flow_frames_at(ticks: u64) {
         last_geometry = Some(geometry);
         let paint_started = Instant::now();
         let mut drawn = None;
-        let output = ctx.run(
+        let output = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
                 ..Default::default()
@@ -514,7 +514,7 @@ fn stage_breakdown(
     let mut labels_time = Duration::ZERO;
     const RUNS: u32 = 5;
     for _ in 0..RUNS {
-        let _ = ctx.run(
+        let _ = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
                 ..Default::default()

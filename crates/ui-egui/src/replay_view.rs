@@ -41,10 +41,10 @@ pub(crate) fn speed_chip(ui: &mut egui::Ui, speed: f32, selected: bool) -> egui:
 /// The `REPLAY` tag on its replay plate: the one loud thing on the bar.
 pub(crate) fn badge(ui: &mut egui::Ui, text: &str) {
     let palette = theme::get(ui.ctx());
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(palette.replay_plate())
-        .inner_margin(egui::Margin::symmetric(6.0, 1.0))
-        .rounding(3.0)
+        .inner_margin(egui::Margin::symmetric(6, 1))
+        .corner_radius(3.0)
         .show(ui, |ui| {
             ui.label(
                 egui::RichText::new(text)

@@ -134,7 +134,7 @@ impl Harness {
                 "Window" => window.filter(|rect| self.menu_button_settled(rect.center())),
                 "History" => history,
                 target => ctx.data_mut(|data| {
-                    data.remove_temp::<Option<egui::Rect>>(egui::Id::new(("scripted_menu", target)))
+                    data.remove_temp::<Option<egui::Rect>>(egui::Id::unique(("scripted_menu", target)))
                         .flatten()
                 }),
             };

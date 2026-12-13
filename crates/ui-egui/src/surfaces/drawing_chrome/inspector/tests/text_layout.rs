@@ -60,7 +60,7 @@ fn inspect_long_text(pinned: bool) {
                 chrome.set_inspector_pinned(pinned);
                 chrome.set_inspector_tab(InspectorTab::Extra);
                 for frame in 0..3 {
-                    let output = ctx.run(
+                    let output = ctx.run_pass(
                         egui::RawInput {
                             screen_rect: Some(screen),
                             ..Default::default()

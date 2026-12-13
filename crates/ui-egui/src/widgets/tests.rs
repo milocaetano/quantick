@@ -53,7 +53,7 @@ fn a_vector_icon_paints_the_letter_it_was_given() {
     };
     let ctx = egui::Context::default();
     let draw = |with_letter: Option<crate::drawings::IconLetter>| {
-        ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 IconButton::new("", TOOLRAIL_ICON)
                     .vector_icon(strokes, &[], with_letter)
@@ -201,8 +201,8 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
             ..Default::default()
         };
         let mut clicked = false;
-        let output = ctx.run(input, |ctx| {
-            let bar = egui::Area::new(egui::Id::new("context_bar"));
+        let output = ctx.run_pass(input, |ctx| {
+            let bar = egui::Area::new(egui::Id::unique("context_bar"));
             bar.order(egui::Order::Foreground)
                 .fixed_pos(egui::Pos2::ZERO)
                 .show(ctx, |ui| {
@@ -217,7 +217,7 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
     let (_, output) = frame(Vec::new());
     let center = ctx.layer_id_at(screen.center()).expect("a layer");
     assert_eq!(center.order, egui::Order::Tooltip, "the prompt is on top");
-    assert_eq!(center.id, egui::Id::new("close"));
+    assert_eq!(center.id, egui::Id::unique("close"));
     let mut texts = Vec::new();
     for clipped in &output.shapes {
         if let egui::Shape::Text(text) = &clipped.shape {
@@ -250,7 +250,7 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
     let center = ctx.layer_id_at(screen.center()).expect("a layer");
     assert_eq!(
         center.id,
-        egui::Id::new("close"),
+        egui::Id::unique("close"),
         "and the prompt stays on top"
     );
 }

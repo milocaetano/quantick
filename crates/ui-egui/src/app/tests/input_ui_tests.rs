@@ -203,7 +203,7 @@ fn dragging_the_popup_follows_the_pointer_without_shaking() {
     open_inspector(&mut app, &ctx);
 
     let popup = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the properties popup is open");
     let grip = egui::pos2(popup.left() + 60.0, popup.top() + 14.0);
     let start = popup.min;
@@ -222,7 +222,7 @@ fn dragging_the_popup_follows_the_pointer_without_shaking() {
         let at = grip + egui::vec2(STEP * step as f32, STEP * step as f32);
         run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
         drawn.push(
-            ctx.memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+            ctx.memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
                 .expect("still open")
                 .min,
         );
@@ -249,7 +249,7 @@ fn dragging_the_popup_follows_the_pointer_without_shaking() {
     // rect the window was *drawn* at, which is one frame behind the point
     // the next delta is added to, so each frame discarded the last one.
     let settled = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("still open")
         .min;
     assert!(
@@ -346,7 +346,7 @@ fn delete_and_backspace_never_leak_out_of_focused_inputs() {
     click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
     assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
 
-    ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("test-text-input")));
+    ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("test-text-input")));
     run_frame_with_events(
         &mut app,
         &ctx,
@@ -622,7 +622,7 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_chart(&mut app, &drawing_ctx, egui::pos2(700.0, 300.0));
     let text_ctx = egui::Context::default();
-    let text_id = egui::Id::new("native-clipboard-text-field");
+    let text_id = egui::Id::unique("native-clipboard-text-field");
     let mut text = "chart title".to_owned();
 
     let _ = text_ctx.run(egui::RawInput::default(), |ctx| {

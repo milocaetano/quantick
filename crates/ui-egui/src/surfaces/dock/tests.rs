@@ -22,7 +22,7 @@ mod cases {
         for tab in DockTab::ALL {
             dock.dock.open_tab(tab);
             for _ in 0..2 {
-                let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
                     let response =
                         draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
                     assert!(!response.close_replay);
@@ -31,7 +31,7 @@ mod cases {
         }
         // Hidden dock: drawing is a no-op that asks nothing of the app.
         dock.dock.toggle_visible();
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
             let response = draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
             assert!(!response.close_replay);
         });
@@ -46,7 +46,7 @@ mod cases {
         let mut paper = PaperTrading::new();
         for tab in DockTab::ALL {
             dock.dock.open_tab(tab);
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
                 let effects = draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
                 assert_eq!(effects, PaperPanelEffects::default(), "{tab:?}");
             });
@@ -65,7 +65,7 @@ mod cases {
             let mut count = 0;
             for _ in 0..2 {
                 count = 0;
-                let output = ctx.run(egui::RawInput::default(), |ctx| {
+                let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
                     let _ = draw_registered(dock, ctx, PaperPanelEnv::quiet(paper));
                 });
                 for shape in output.shapes {
@@ -120,7 +120,7 @@ mod cases {
         events: Vec<egui::Event>,
     ) -> (SurfaceResponse, egui::FullOutput) {
         let mut response = SurfaceResponse::default();
-        let output = ctx.run(panel_input(viewport, events), |ctx| {
+        let output = ctx.run_pass(panel_input(viewport, events), |ctx| {
             let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(paper));
             response = registry.draw_slot_unscoped_with_env(
                 Slot::LateEdgePanels,
@@ -198,7 +198,7 @@ mod cases {
         let (_, output) = click_panel(&mut registry, &mut paper, &ctx, session);
         assert_eq!(registry.dock.tab(), Some(DockTab::Session));
         let browser = text_position(&output, "Open session browser");
-        let id = egui::Id::new((
+        let id = egui::Id::unique((
             egui::ViewportId::ROOT,
             "dock_body",
             DockTab::Session.index(),
@@ -261,13 +261,13 @@ mod cases {
                 }
                 let strip = egui::containers::panel::PanelState::load(
                     &ctx,
-                    egui::Id::new((viewport, "dock_strip")),
+                    egui::Id::unique((viewport, "dock_strip")),
                 )
                 .unwrap()
                 .rect;
                 let body = egui::containers::panel::PanelState::load(
                     &ctx,
-                    egui::Id::new((viewport, "dock_body", tab.index())),
+                    egui::Id::unique((viewport, "dock_body", tab.index())),
                 )
                 .unwrap()
                 .rect;
@@ -278,7 +278,7 @@ mod cases {
                     (body.center(), true),
                     (egui::pos2(10.0, 400.0), false),
                 ] {
-                    let _ = ctx.run(
+                    let _ = ctx.run_pass(
                         panel_input(viewport, vec![egui::Event::PointerMoved(position)]),
                         |ctx| {
                             assert_eq!(
@@ -289,7 +289,7 @@ mod cases {
                     );
                 }
                 registry.dock.toggle_visible();
-                let _ = ctx.run(
+                let _ = ctx.run_pass(
                     panel_input(viewport, vec![egui::Event::PointerMoved(body.center())]),
                     |ctx| {
                         assert!(
@@ -315,7 +315,7 @@ mod cases {
                 let mut effects = PaperPanelEffects::default();
                 let mut input = panel_input(egui::ViewportId::ROOT, events);
                 input.screen_rect = Some(screen);
-                let output = ctx.run(input, |ctx| {
+                let output = ctx.run_pass(input, |ctx| {
                     let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(&mut paper));
                     effects = registry
                         .draw_slot_unscoped_with_env(
@@ -447,7 +447,7 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
         .update(ReportIntent::ListOpen(false));
     registry.dock.restore(false, None);
     for paper in [&mut first, &mut second] {
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
             let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(paper));
             assert_eq!(
                 registry.draw_slot_unscoped_with_env(
@@ -481,7 +481,7 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
             closed: -10_000,
             mixed: false,
         });
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
         // An absent domain leaves the independent row armed.
         assert_eq!(
             registry.draw_slot_unscoped_with_env(

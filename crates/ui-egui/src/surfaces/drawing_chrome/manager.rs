@@ -26,7 +26,7 @@ fn target_position(
 ) -> Option<egui::Pos2> {
     let chart = chart?;
     let size = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new(MANAGER_AREA_ID)))
+        .memory(|memory| memory.area_rect(egui::Id::unique(MANAGER_AREA_ID)))
         .map_or(
             egui::vec2(INSPECTOR_DEFAULT_WIDTH_PX, INSPECTOR_FALLBACK_HEIGHT_PX),
             |rect| rect.size(),
@@ -60,7 +60,7 @@ pub(crate) fn draw(
     let count = rows.len();
     let authored = env.authored_objects;
     let mut window = egui::Window::new("Drawn objects")
-        .id(egui::Id::new(MANAGER_AREA_ID))
+        .id(egui::Id::unique(MANAGER_AREA_ID))
         .open(&mut open)
         .default_pos(DRAWING_MANAGER_DEFAULT_POSITION)
         .default_width(INSPECTOR_DEFAULT_WIDTH_PX)

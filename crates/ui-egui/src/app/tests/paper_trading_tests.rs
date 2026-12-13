@@ -1405,7 +1405,7 @@ fn drawing_owner_cleanup_case(operation: &str) {
         } else {
             egui::Key::Y
         };
-        let _ = ctx.run(
+        let _ = ctx.run_pass(
             egui::RawInput {
                 events: vec![key_press_with(key, egui::Modifiers::COMMAND)],
                 modifiers: egui::Modifiers::COMMAND,

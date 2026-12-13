@@ -12,7 +12,7 @@ pub fn apply(ctx: &egui::Context) {
 }
 
 pub(super) fn apply_palette(ctx: &egui::Context, palette: &Palette, typography_changed: bool) {
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
     if typography_changed {
         for (style_name, role) in [
             (egui::TextStyle::Heading, FontRole::Heading),
@@ -59,7 +59,7 @@ pub(super) fn apply_palette(ctx: &egui::Context, palette: &Palette, typography_c
     visuals.selection.bg_fill = active_tint(palette.accent());
     visuals.selection.stroke = egui::Stroke::new(1.0_f32, palette.accent());
     visuals.hyperlink_color = palette.accent();
-    visuals.code_bg_color = palette.widget_code();
+    visuals.code.bg_color = palette.widget_code();
     visuals.warn_fg_color = palette.widget_warn();
     visuals.error_fg_color = palette.widget_error();
     visuals.text_cursor.stroke.color = palette.widget_cursor();
@@ -68,7 +68,7 @@ pub(super) fn apply_palette(ctx: &egui::Context, palette: &Palette, typography_c
     visuals.widgets.noninteractive.weak_bg_fill = palette.widget_noninteractive();
     visuals.widgets.active.bg_stroke.color = palette.widget_active_border();
     visuals.widgets.open.bg_stroke.color = palette.widget_open_border();
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 #[cfg(test)]

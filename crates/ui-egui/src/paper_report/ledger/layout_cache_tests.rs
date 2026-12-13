@@ -3,7 +3,7 @@ use rust_decimal::Decimal;
 
 pub(super) fn record(ui: &mut egui::Ui) {
     ui.data_mut(|data| {
-        let id = egui::Id::new("ledger_rows_visited");
+        let id = egui::Id::unique("ledger_rows_visited");
         data.insert_temp(id, data.get_temp::<usize>(id).unwrap_or_default() + 1);
     });
 }
@@ -30,7 +30,7 @@ fn measured_ledger_warm_frames_only_visit_the_viewport() {
                 }
             })
             .collect();
-        let counter = egui::Id::new("ledger_rows_visited");
+        let counter = egui::Id::unique("ledger_rows_visited");
         for (frame, width, scale, revision) in [
             (0, 320.0, 1.0, 0),
             (1, 320.0, 1.0, 0),
@@ -54,10 +54,10 @@ fn measured_ledger_warm_frames_only_visit_the_viewport() {
                 .get_mut(&egui::ViewportId::ROOT)
                 .unwrap()
                 .native_pixels_per_point = Some(scale);
-            let _ = ctx.run(input, |ctx| {
+            let _ = ctx.run_pass(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     RowList {
-                        layout_key: egui::Id::new(revision),
+                        layout_key: egui::Id::unique(revision),
                         rows: &rows,
                         selected: None,
                         selected_saved: None,

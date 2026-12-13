@@ -22,7 +22,7 @@ pub(crate) fn draw_kinds(
         };
         let item = ui.add_enabled(
             reason.is_none(),
-            egui::SelectableLabel::new(
+            egui::Button::selectable(
                 selection.selected_id() == definition.id,
                 definition.label(),
             ),
@@ -150,7 +150,7 @@ fn choice_chips(ui: &mut egui::Ui, selection: &mut BarSelection, inputs: BarInpu
         let chip = ui
             .add_enabled(
                 reason.is_none(),
-                egui::SelectableLabel::new(config.choice() == Some(choice.id), choice.id),
+                egui::Button::selectable(config.choice() == Some(choice.id), choice.id),
             )
             .on_hover_text(choice.hover);
         if chip.clicked()

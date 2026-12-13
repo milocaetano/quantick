@@ -611,7 +611,7 @@ fn opening_a_market_or_a_new_route_leaves_home_and_the_picker_opens_from_the_pag
     );
     assert!(app.surfaces.market_palette.model_state.is_open());
     frame(&mut app, &ctx);
-    let query = egui::Id::new("market_palette").with("query");
+    let query = egui::Id::unique("market_palette").with("query");
     assert!(
         egui::TextEdit::load_state(&ctx, query).is_some(),
         "the earlier overlay stage paints the query on the following frame"
@@ -840,7 +840,7 @@ fn a_focused_button_blocks_closing_a_tab_but_not_going_home() {
     let ctx = egui::Context::default();
     let _second = two_tabs(&mut app, &ctx);
     let focus = || {
-        ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("a focused button")));
+        ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("a focused button")));
     };
 
     focus();

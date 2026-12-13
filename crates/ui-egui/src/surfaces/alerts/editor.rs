@@ -25,7 +25,7 @@ pub(super) fn draw_editor(
     // Reserve the viewport margin, window title and fixed footer after the
     // measured header, including wrapped source labels on short windows.
     let header_height = (ui.cursor().top() - ui.min_rect().top()).max(0.0);
-    let body_height = (ui.ctx().screen_rect().height() - header_height - 112.0).max(40.0);
+    let body_height = (ui.ctx().content_rect().height() - header_height - 112.0).max(40.0);
     egui::ScrollArea::vertical()
         .id_salt("alert_editor_body")
         .max_height(body_height)

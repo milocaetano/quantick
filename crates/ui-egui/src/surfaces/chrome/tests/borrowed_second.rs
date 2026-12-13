@@ -42,11 +42,11 @@ impl crate::surfaces::View<Model> for View {
             session.update(Intent::Observe(observed));
             self.immediate = session.state().observed;
             self.painted = Some(
-                egui::TopBottomPanel::top("pinned_probe")
-                    .min_height(0.0)
-                    .exact_height(29.0)
+                egui::Panel::top("pinned_probe")
+                    .min_size(0.0)
+                    .exact_size(29.0)
                     .resizable(false)
-                    .frame(egui::Frame::none())
+                    .frame(egui::Frame::NONE)
                     .show(target.context(), |_| {})
                     .response
                     .rect,
@@ -68,11 +68,11 @@ impl crate::surfaces::View<Model> for View {
         settings.enabled = !observed;
         env.paper.set_cmd_trading(settings);
         self.painted = Some(
-            egui::TopBottomPanel::top(self.id())
-                .min_height(0.0)
-                .exact_height(29.0)
+            egui::Panel::top(self.id())
+                .min_size(0.0)
+                .exact_size(29.0)
                 .resizable(false)
-                .frame(egui::Frame::none())
+                .frame(egui::Frame::NONE)
                 .show(target.context(), |_| {})
                 .response
                 .rect,

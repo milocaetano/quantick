@@ -14,7 +14,7 @@ pub(super) fn draw(ctx: &egui::Context) {
     }) {
         return;
     }
-    let bounds = ctx.screen_rect();
+    let bounds = ctx.content_rect();
     let x = [
         bounds.left(),
         bounds.left() + CORNER,
@@ -78,7 +78,7 @@ pub(super) fn draw(ctx: &egui::Context) {
         if !rect.is_positive() {
             continue;
         }
-        egui::Area::new(egui::Id::new(("native_resize_border", index)))
+        egui::Area::new(egui::Id::unique(("native_resize_border", index)))
             .order(egui::Order::Foreground)
             .fixed_pos(rect.min)
             .default_size(rect.size())

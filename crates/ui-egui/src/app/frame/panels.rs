@@ -22,12 +22,13 @@ use quantick_ui_model::tool_rail::{Effect, Facts, Intent};
 /// feed thread; what it does not get is the strip, which speaks for one tab
 /// at a time (§11). Opens first on what the windows asked of it.
 pub(super) fn draw_replay_browser(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     surfaces: &mut Surfaces,
     tabs: &ArrangementHost,
     config: &AppConfig,
     asked: &mut std::collections::BTreeSet<&'static str>,
 ) -> Option<ReplayAction> {
+    let ctx = &ui.ctx().clone();
     for intent in quantick_ui_model::replay_browser::asked(asked) {
         surfaces.replay_browser.dispatch(intent);
     }
@@ -57,7 +58,7 @@ pub(super) fn draw_replay_browser(
         .bind_pass(tab.link.replay.as_ref(), &market);
     let response = surfaces.draw_slot_unscoped(
         quantick_ui_model::Slot::EarlyEdgePanels,
-        &mut ViewContext { ctx, ui: None },
+        &mut ViewContext { ctx, ui: Some(ui) },
     );
     crate::surfaces::replay_browser::take_action(&mut surfaces.replay_browser, response)
 }
@@ -65,10 +66,11 @@ pub(super) fn draw_replay_browser(
 /// The drawing rail, listing and managing the focused pane's objects: what
 /// a click on the canvas would act on.
 pub(super) fn draw_drawing_rail(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     surfaces: &mut Surfaces,
     tabs: &mut ArrangementHost,
 ) {
+    let ctx = &ui.ctx().clone();
     let side = tabs[tabs.active_index()].focused_side();
     let tab = tabs.runtime_mut(tabs.active_index());
     let drawings = &mut tab.pane_mut(side).drawings;
@@ -82,7 +84,7 @@ pub(super) fn draw_drawing_rail(
     }));
     let response = surfaces.draw_slot_unscoped(
         quantick_ui_model::Slot::EdgePanels,
-        &mut ViewContext { ctx, ui: None },
+        &mut ViewContext { ctx, ui: Some(ui) },
     );
     settle_rail_effects(response, drawings, &mut surfaces.drawing_chrome);
 }
@@ -110,11 +112,12 @@ pub(in crate::app) fn settle_rail_effects(
 /// one simulator, and the dock reads the active tab's — exactly like the tape
 /// and the session panel beside it.
 pub(super) fn draw_dock(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     surfaces: &mut Surfaces,
     runtime: &mut crate::app::workspace_runtime::WorkspaceRuntime,
     strategies: Option<&crate::strategy_desk::Rail>,
 ) -> SurfaceResponse {
+    let ctx = &ui.ctx().clone();
     let (tabs, route) = (&mut runtime.tabs, runtime.broker.sheet());
     crate::app::paper_wiring::follow_journals(tabs);
     let live = if surfaces.dock.model_state.tab() == Some(quantick_workspace::dock::DockTab::Trades)
@@ -137,7 +140,7 @@ pub(super) fn draw_dock(
     });
     surfaces.draw_slot_unscoped_with_env(
         quantick_ui_model::Slot::LateEdgePanels,
-        &mut ViewContext { ctx, ui: None },
+        &mut ViewContext { ctx, ui: Some(ui) },
         Some(&mut env),
     )
 }
@@ -226,11 +229,12 @@ pub(super) fn mirror_loading_waits(replay_view: &ReplayBrowser, tabs: &mut Arran
 
 /// Paint the full borrowed drawing pass before resolving its host effects.
 pub(super) fn draw_pinned_inspector(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     drawings: &crate::app::drawing_controller::DrawingController,
     surfaces: &mut Surfaces,
     tabs: &ArrangementHost,
 ) -> crate::surfaces::drawing_chrome::DrawingChromeAsk {
+    let ctx = &ui.ctx().clone();
     use crate::app::drawing_controller::DrawingReadAccess;
     let response = {
         let host = DrawingReadAccess::new(tabs);
@@ -243,7 +247,7 @@ pub(super) fn draw_pinned_inspector(
         let mut borrowed = crate::surfaces::BorrowedSurfaceEnv::Drawings(&env);
         surfaces.draw_slot_unscoped_with_env(
             quantick_ui_model::Slot::PinnedInspector,
-            &mut crate::surfaces::ViewContext { ctx, ui: None },
+            &mut crate::surfaces::ViewContext { ctx, ui: Some(ui) },
             Some(&mut borrowed),
         )
     };

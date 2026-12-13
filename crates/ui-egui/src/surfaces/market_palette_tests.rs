@@ -59,8 +59,8 @@ fn frame(
         events,
         ..Default::default()
     };
-    let output = ctx.run(input, |ctx| {
-        egui::TopBottomPanel::top("strip").show(ctx, |ui| {
+    let output = ctx.run_pass(input, |ctx| {
+        egui::Panel::top("strip").show(ctx, |ui| {
             let tab = ui.button("BTCUSDT tab");
             strip_pressed = tab.clicked() || tab.is_pointer_button_down_on();
         });
@@ -146,7 +146,7 @@ fn focused(ctx: &egui::Context) -> Option<egui::Id> {
 }
 
 fn query_id() -> egui::Id {
-    egui::Id::new("market_palette").with("query")
+    egui::Id::unique("market_palette").with("query")
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn market_footer_fits_long_queries() {
             data.workspaces = vec![workspace.into()];
             adapter.update(Intent::Workspace(workspace.into()));
             adapter.update(Intent::Refresh(Arc::new(data)));
-            let output = ctx.run(
+            let output = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,

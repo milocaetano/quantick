@@ -49,7 +49,7 @@ fn paint(
         .or_default()
         .native_pixels_per_point = Some(1.5);
     let mut canvas = egui::Rect::NOTHING;
-    let output = ctx.run(input, |ctx| {
+    let output = ctx.run_pass(input, |ctx| {
         draw(ctx, model, TzOffset::default(), &StatusLead::default());
         canvas = egui::CentralPanel::default()
             .show(ctx, |_| {})

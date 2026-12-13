@@ -430,7 +430,7 @@ fn a_click_on_the_popup_never_reaches_the_chart() {
         .area
         .expect("the pane painted");
     let mut popup = egui::Rect::NOTHING;
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         popup = feed_notice::popup_rect(&painter, area, chip, &report);
     });
@@ -624,7 +624,7 @@ fn replay_keeps_the_recorded_symbol_out_of_the_live_feed_snap() {
     assert_eq!(app.active_tab().core.symbol, "WINJ26");
 
     let ctx = egui::Context::default();
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(egui::RawInput::default(), |ctx| {
         crate::app::chrome::toolbar::draw(&mut app, ctx)
     });
     assert_eq!(
@@ -1381,7 +1381,7 @@ fn a_hook_opened_palette_draws_on_its_first_frame() {
     run_frame(&mut app, &ctx);
     crate::hooks::captured::set_on_this_thread(None);
     assert!(app.surfaces.market_palette.model_state.is_open());
-    let field = egui::Id::new("market_palette").with("query");
+    let field = egui::Id::unique("market_palette").with("query");
     assert_eq!(ctx.memory(|memory| memory.focused()), Some(field));
 }
 

@@ -53,7 +53,7 @@ fn paint(
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
     let now = frame_instant(ctx);
-    ctx.run(input(window, events), |ctx| {
+    ctx.run_pass(input(window, events), |ctx| {
         super::super::native_windows::paint(app, ctx, window, now)
     })
 }
@@ -302,7 +302,7 @@ fn targeted_scene_and_snapshot_readback_observe_native_state_and_leave_home_on_s
                 .unwrap()
                 .maximized = Some(true);
             let now = frame_instant(&ctx);
-            let _ = ctx.run(raw, |ctx| {
+            let _ = ctx.run_pass(raw, |ctx| {
                 super::super::native_windows::paint(&mut app, ctx, child, now)
             });
             if client.reply_pending(std::time::Duration::from_millis(5)) {

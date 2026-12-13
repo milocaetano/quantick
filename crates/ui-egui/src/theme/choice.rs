@@ -6,7 +6,7 @@ pub(crate) fn record(_response: &egui::Response, _target: &'static str) {
     #[cfg(any(feature = "scenario-harness", test))]
     _response.ctx.data_mut(|data| {
         data.insert_temp(
-            egui::Id::new(("scripted_menu", _target)),
+            egui::Id::unique(("scripted_menu", _target)),
             Some(_response.rect),
         )
     });

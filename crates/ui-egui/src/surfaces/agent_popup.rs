@@ -45,7 +45,7 @@ impl super::View<Model> for View {
         {
             let popup = state.pending()?;
             egui::Window::new(&popup.title)
-                .id(egui::Id::new(id))
+                .id(egui::Id::unique(id))
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)

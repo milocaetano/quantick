@@ -87,7 +87,7 @@ fn paint_at_density(
         .unwrap()
         .native_pixels_per_point = Some(pixels_per_point);
     let mut entry = None;
-    let output = ctx.run(input, |ctx| {
+    let output = ctx.run_pass(input, |ctx| {
         let painter = ctx
             .layer_painter(egui::LayerId::background())
             .with_clip_rect(key.clip);

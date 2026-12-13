@@ -78,8 +78,8 @@ pub(super) fn chip_menu(
     let [down, up, enter, escape] =
         ctx.input_mut(|i| keys.map(|k| !inert && i.consume_key(Modifiers::NONE, k)));
     let at = |r: Rect| MenuBounds::new(r.left(), r.top(), r.right(), r.bottom());
-    let (n, screen, anchored) = (rows.list.len(), at(ctx.screen_rect()), at(anchor));
-    let id = egui::Id::new(("tab_workspace_menu", tab));
+    let (n, screen, anchored) = (rows.list.len(), at(ctx.content_rect()), at(anchor));
+    let id = egui::Id::unique(("tab_workspace_menu", tab));
     let laid = ctx.memory(|m| m.area_rect(id)).filter(|_| rows.filters());
     if let Some(shown) = laid {
         filter(ctx, id, shown, menu); // This frame's keystroke, before its keys and size.
@@ -105,7 +105,7 @@ pub(super) fn chip_menu(
     let held = (book, rows.current.label.as_str(), dark);
     let popover = swatch.map(|at| colour_popover(ctx, held, at, menu, (&ink, &mut drawn, dark)));
     let (picked, off) = popover.unwrap_or_default();
-    let cover = ctx.screen_rect();
+    let cover = ctx.content_rect();
     let shield = egui::Area::new(id.with("shield")).order(egui::Order::Middle); // Eats a click out.
     let shield = shield.fixed_pos(cover.min);
     let out = shield.show(ctx, |ui| ui.allocate_rect(cover, Sense::click()));
@@ -123,7 +123,7 @@ fn filter(ctx: &egui::Context, id: egui::Id, shown: Rect, menu: &mut WorkspaceMe
     let border = model::CHIP_MENU_BORDER_PT;
     let words = marks::filter_text(shown.width() - 2.0 * border);
     let at = shown.min + vec2(border, border + marks::HEAD_PT);
-    let edit = egui::TextEdit::singleline(&mut menu.filter).frame(false);
+    let edit = egui::TextEdit::singleline(&mut menu.filter).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)));
     let edit = edit.desired_width(words.w);
     let edit = edit.hint_text(cells::FILTER_PLACEHOLDER);
     let area = egui::Area::new(id.with("filter")).order(egui::Order::Tooltip);
@@ -152,7 +152,7 @@ fn colour_popover(
     let pressed = ctx.input_mut(|i| {
         PopoverKey::ALL.map(|k| named(k).is_some_and(|k| i.consume_key(Modifiers::NONE, k)))
     });
-    let area = egui::Area::new(egui::Id::new("colour_popover")).order(egui::Order::Tooltip);
+    let area = egui::Area::new(egui::Id::unique("colour_popover")).order(egui::Order::Tooltip);
     let area = area.fixed_pos((swatch.left_bottom() + vec2(0.0, palette::DROP_PT)).round());
     let model = quantick_stores::workspaces::palette::palette(book, workspace);
     model.inspect(|model| state.settle(model, dark)); // Kept frame to frame.
@@ -178,9 +178,9 @@ pub(super) fn sheet(
     (ink, drawn, dark): Pen<'_, '_>,
 ) -> Painted {
     let chrome = quantick_appearance::workspace_menu::chrome(dark);
-    let frame = egui::Frame::popup(&ctx.style()).stroke(egui::Stroke::NONE);
+    let frame = egui::Frame::popup(&ctx.global_style()).stroke(egui::Stroke::NONE);
     let frame = frame.inner_margin(model::CHIP_MENU_BORDER_PT);
-    let frame = frame.rounding(RADIUS).fill(ink(Some(chrome.ground)));
+    let frame = frame.corner_radius(RADIUS).fill(ink(Some(chrome.ground)));
     let (mut painted, kept) = (Painted::default(), drawn.len());
     let fresh = ctx.memory(|m| m.area_rect(area.layer().id).is_none());
     let shown = area.show(ctx, |ui| {
@@ -209,7 +209,7 @@ pub(super) fn sheet(
                 }
                 put(ui, body, &view.list, (ink, drawn))
             });
-            let body = list.min - vec2(0.0, scrolled.state.offset.y);
+            let body = list.min - vec2(0.0, scrolled.state.unclamped_offset().y);
             if let (Some((at, pane)), Some((state, keys))) = (&view.palette, pop) {
                 let origin = body + vec2(at[0], at[1]);
                 let mut lay = |ui: &mut egui::Ui| {
@@ -222,7 +222,7 @@ pub(super) fn sheet(
                 // closing it; a dialog's stands in its list.
                 let got = if view.closes_out {
                     let edge = egui::Stroke::new(1.0_f32, ink(Some(chrome.edge)));
-                    let area = egui::Area::new(ui.id().with("row_palette")).fixed_pos(origin);
+                    let area = egui::Area::new(ui.scope_id().with("row_palette")).fixed_pos(origin);
                     let framed = |ui: &mut egui::Ui| frame.stroke(edge).show(ui, lay).inner;
                     let shown = area.order(egui::Order::Tooltip).show(ui.ctx(), framed);
                     let close = Some(WorkspaceCommand::Colour(ColourIntent::Close));
@@ -241,7 +241,7 @@ pub(super) fn sheet(
                 field_at(&mut ui, field, &mut painted);
             }
             painted.asked = painted.asked.take().or(foot).or(scrolled.inner);
-            painted.offset = scrolled.state.offset.y;
+            painted.offset = scrolled.state.unclamped_offset().y;
             let rim = ui.min_rect().expand(0.5); // The border, painted over the blocks.
             let rim = workspace_menu_scene::sheet_rim(
                 boxed(rim),
@@ -269,7 +269,7 @@ const RADIUS: f32 = model::CHIP_MENU_RADIUS_PT;
 /// keyboard; whether Enter left it.
 fn field_at(ui: &mut egui::Ui, (text, select): (&mut String, &mut bool), painted: &mut Painted) {
     let id = ui.make_persistent_id("workspace_sheet_field");
-    let edit = egui::TextEdit::singleline(text).frame(false);
+    let edit = egui::TextEdit::singleline(text).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)));
     let mut out = edit.id(id).show(ui);
     if std::mem::take(select) {
         let end = CCursor::new(out.galley.text().chars().count());
@@ -295,7 +295,7 @@ pub(super) fn palette_at(
     if let Some(f) = pop.field {
         let mut field = ui.new_child(egui::UiBuilder::new().max_rect(place(origin, f)));
         field.visuals_mut().text_cursor.stroke.color = ink(Some(Token::TextPrimary));
-        let edit = egui::TextEdit::singleline(&mut state.hex).frame(false);
+        let edit = egui::TextEdit::singleline(&mut state.hex).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)));
         field.add(edit).request_focus();
     }
     asked
@@ -343,7 +343,7 @@ pub(super) fn paint(
     let key = piece.row.as_ref().map_or("", |row| row.key.as_str());
     let senses = [Sense::hover(), Sense::click(), Sense::click_and_drag()];
     let sense = senses[usize::from(piece.press) + usize::from(piece.drag)];
-    let mut response = ui.interact(whole, ui.id().with(("workspace_menu", key)), sense);
+    let mut response = ui.interact(whole, ui.scope_id().with(("workspace_menu", key)), sense);
     let opaque = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
     let solid = |t: Token| ink(Some(t)).to_array(); // The theme this paints.
     for (index, mark) in piece.marks.iter().enumerate() {

@@ -74,7 +74,7 @@ pub(crate) fn draw(
     let has_style = !plots.is_empty();
     let muted = palette.text_muted();
     let window = egui::Window::new(format!("Settings — {}", dialog.title));
-    crate::popup::centred(window, egui::Id::new(("indicator-settings", slot_id)), ctx)
+    crate::popup::centred(window, egui::Id::unique(("indicator-settings", slot_id)), ctx)
         .open(&mut open)
         .collapsible(false)
         .resizable(false)

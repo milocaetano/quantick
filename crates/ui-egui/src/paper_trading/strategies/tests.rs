@@ -13,7 +13,7 @@ fn trade_actions_keep_readable_labels() {
         strategy.rows[0].loss_ticks = Some(222);
         paper.account.add_order_strategy(strategy.clone());
         for _ in 0..3 {
-            let output = ctx.run(
+            let output = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -23,7 +23,7 @@ fn trade_actions_keep_readable_labels() {
                 },
                 |ctx| {
                     egui::CentralPanel::default()
-                        .frame(egui::Frame::none())
+                        .frame(egui::Frame::NONE)
                         .show(ctx, |ui| {
                             assert!(!draw_strategy_rows(ui, &mut paper.account, Some(0)));
                         });

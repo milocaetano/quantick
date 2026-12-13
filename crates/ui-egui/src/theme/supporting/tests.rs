@@ -16,7 +16,7 @@ fn light_supporting_text_preserves_state_hierarchy() {
         appearance.apply(source).unwrap();
         crate::theme::sync(&ctx, &appearance);
         let palette = crate::theme::get(&ctx);
-        let original = ctx.style().visuals.clone();
+        let original = ctx.global_style().visuals.clone();
         let mut name = String::new();
         for (frame, selected) in [false, true, true, false].into_iter().enumerate() {
             let mut input = egui::RawInput {
@@ -36,7 +36,7 @@ fn light_supporting_text_preserves_state_hierarchy() {
                 .entry(egui::ViewportId::ROOT)
                 .or_default()
                 .native_pixels_per_point = Some(scale);
-            let output = ctx.run(input, |ctx| {
+            let output = ctx.run_pass(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let text = supporting_text(ui, "Ctrl+S");
                     ui.add(
@@ -56,7 +56,7 @@ fn light_supporting_text_preserves_state_hierarchy() {
                 });
             });
             assert_eq!(
-                ctx.style().visuals,
+                ctx.global_style().visuals,
                 original,
                 "local treatments must not leak"
             );

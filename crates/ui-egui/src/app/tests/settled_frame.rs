@@ -14,7 +14,7 @@ use super::*;
 const SETTLED_FRAME_STEP: std::time::Duration = std::time::Duration::from_millis(16);
 
 fn frame_clock_id() -> egui::Id {
-    egui::Id::new("quantick-test-fixed-frame-clock")
+    egui::Id::unique("quantick-test-fixed-frame-clock")
 }
 
 /// From now on, every frame driven on `ctx` by the shared drivers sees a

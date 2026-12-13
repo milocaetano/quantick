@@ -17,7 +17,9 @@ use crate::scene_painter::{self, FontMeasure, flow_rect, premultiplied};
 
 /// `menu > tooltip > loading-slot, overlay > chart`; keep the chart below this
 /// layer, and suppress chip tooltips while a popup is open ([`dot_hover`]).
-const LOADING_ORDER: egui::Order = egui::Order::PanelResizeLine;
+/// egui 0.38 dropped the panel-resize order this sat in; its own background
+/// layer, created after the chart's, still paints above it.
+const LOADING_ORDER: egui::Order = egui::Order::Background;
 
 /// The inline spinner's diameter, in pixels.
 const SPINNER_SIZE: f32 = 14.0;
@@ -105,7 +107,7 @@ fn logo_prim(
     let ((alpha, side), still) = (logo_alpha(), reduced_motion());
     let (pass, size) = (ctx.cumulative_pass_nr(), rect.size().into());
     let (mesh, next) = ctx.data_mut(|data| {
-        let run = data.get_temp_mut_or_default::<LogoRun>(egui::Id::new(("connection_logo", tab)));
+        let run = data.get_temp_mut_or_default::<LogoRun>(egui::Id::unique(("connection_logo", tab)));
         let (poses, next) = run.frame(size, symbol_seed(symbol), (alpha, *side), now, pass, still);
         let origin = rect.min.into();
         let mesh = quantick_chart::logo_shatter::mesh(poses, origin, &palette.loading_logo);
@@ -154,7 +156,7 @@ pub fn draw_overlay(
 ) -> (Option<egui::Rect>, bool) {
     let ctx = ui.ctx().clone();
     let palette = crate::theme::get(&ctx);
-    let layer = egui::LayerId::new(LOADING_ORDER, egui::Id::new("connection_overlay"));
+    let layer = egui::LayerId::new(LOADING_ORDER, egui::Id::unique("connection_overlay"));
     let painter = ctx.layer_painter(layer).with_clip_rect(rect);
     let fits = words.reconnect && reconnect_fits(&ctx, rect, symbol, words, label);
     let overlay = lay_out_overlay(&ctx, rect, symbol, words, fits.then_some(label));
@@ -163,7 +165,7 @@ pub fn draw_overlay(
             egui::pos2(control.hit.left, control.hit.top),
             egui::pos2(control.hit.right, control.hit.bottom),
         );
-        let response = ui.interact(hit, ui.id().with("overlay_reconnect"), egui::Sense::click());
+        let response = ui.interact(hit, ui.scope_id().with("overlay_reconnect"), egui::Sense::click());
         if response.hovered() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -218,10 +220,10 @@ pub fn draw_chip(
 fn dot_hover(ui: &egui::Ui, area: egui::Rect, index: usize, dot: &Dot) {
     let response = ui.interact(
         area,
-        ui.id().with(("chip_dot", index)),
+        ui.scope_id().with(("chip_dot", index)),
         egui::Sense::hover(),
     );
-    if !ui.memory(egui::Memory::any_popup_open) {
+    if !egui::Popup::is_any_open(ui.ctx()) {
         let _ = response.on_hover_ui(|ui| {
             ui.label(dot.hover);
         });
@@ -257,7 +259,7 @@ pub fn draw_slot(
 ) {
     let palette = crate::theme::get(ui.ctx());
     let ink = ink.unwrap_or(palette.loading_meta());
-    let layer = egui::LayerId::new(LOADING_ORDER, ui.id().with("loading_slot"));
+    let layer = egui::LayerId::new(LOADING_ORDER, ui.scope_id().with("loading_slot"));
     let painter = ui.ctx().layer_painter(layer).with_clip_rect(strip);
     if slot.job && !reduced_motion() {
         ui.ctx().request_repaint_after(DOT_REPAINT);

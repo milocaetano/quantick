@@ -59,7 +59,7 @@ fn frame_in(
     env: &SurfaceEnv<'_>,
 ) -> SurfaceResponse {
     let mut response = SurfaceResponse::default();
-    let _ = ctx.run(
+    let _ = ctx.run_pass(
         egui::RawInput {
             events,
             ..Default::default()
@@ -98,7 +98,7 @@ fn letters_and_modified_digits_leave_it_closed() {
     let mut surface = new_surface();
     frame(&mut surface, &ctx, vec![egui::Event::Text("h".into())]);
     assert!(!surface.is_open());
-    let _ = ctx.run(
+    let _ = ctx.run_pass(
         egui::RawInput {
             events: vec![egui::Event::Text("1".into())],
             modifiers: egui::Modifiers::CTRL,
@@ -169,7 +169,7 @@ fn losing_the_keyboard_closes_it_and_leaves_enter_alone() {
     let mut surface = new_surface();
     surface.open(0, crate::pane::PaneSide::Flow, "15");
     frame(&mut surface, &ctx, Vec::new());
-    ctx.memory_mut(|memory| memory.surrender_focus(egui::Id::new("bar_switch").with("query")));
+    ctx.memory_mut(|memory| memory.surrender_focus(egui::Id::unique("bar_switch").with("query")));
     let response = frame(&mut surface, &ctx, vec![key(egui::Key::Enter)]);
     assert_eq!(response.bar_switch(), None);
     assert!(!surface.is_open());
@@ -200,13 +200,13 @@ fn a_letter_and_enter_in_one_frame_answer_the_lettered_list() {
 fn a_focused_widget_keeps_typed_digits_and_escape_surrenders_query_focus() {
     let ctx = egui::Context::default();
     let mut surface = new_surface();
-    let other = egui::Id::new("other editor");
+    let other = egui::Id::unique("other editor");
     ctx.memory_mut(|memory| memory.request_focus(other));
     frame(&mut surface, &ctx, vec![egui::Event::Text("1".into())]);
     assert!(!surface.is_open());
     ctx.memory_mut(|memory| memory.surrender_focus(other));
     frame(&mut surface, &ctx, vec![egui::Event::Text("1".into())]);
-    let query = egui::Id::new("bar_switch").with("query");
+    let query = egui::Id::unique("bar_switch").with("query");
     assert!(surface.is_open());
     assert!(
         ctx.memory(|memory| memory.has_focus(query)),
@@ -242,7 +242,7 @@ fn clicking_a_painted_row_routes_its_current_candidate() {
     for _ in 0..3 {
         frame_in(&mut surface, &ctx, vec![], &env);
     }
-    let output = ctx.run(Default::default(), |ctx| {
+    let output = ctx.run_pass(Default::default(), |ctx| {
         surface.draw(ctx, &env);
     });
     let label = surface.candidates()[1].quick_label();
@@ -280,7 +280,7 @@ fn captured_hook_updates_the_registered_model_before_first_paint_once() {
     let ctx = egui::Context::default();
     let mut registry = crate::surfaces::Surfaces::default();
     crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_BAR_SWITCH", "50R")]));
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.run_pass(Default::default(), |ctx| {
         registry.draw_all(ctx, &SurfaceEnv::quiet(Instant::now()));
     });
     crate::hooks::captured::set_on_this_thread(None);
@@ -292,8 +292,8 @@ fn captured_hook_updates_the_registered_model_before_first_paint_once() {
     assert_eq!(open.query, "50R");
     assert!(open.follows_focus);
     assert!(!open.focus_pending, "first paint requested focus");
-    assert!(ctx.memory(|memory| memory.has_focus(egui::Id::new("bar_switch").with("query"))));
-    let _ = ctx.run(
+    assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("bar_switch").with("query"))));
+    let _ = ctx.run_pass(
         egui::RawInput {
             events: vec![key(egui::Key::Escape)],
             ..Default::default()
@@ -302,7 +302,7 @@ fn captured_hook_updates_the_registered_model_before_first_paint_once() {
             registry.draw_all(ctx, &SurfaceEnv::quiet(Instant::now()));
         },
     );
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.run_pass(Default::default(), |ctx| {
         registry.draw_all(ctx, &SurfaceEnv::quiet(Instant::now()));
     });
     assert!(registry.bar_switch.model_state.open().is_none());

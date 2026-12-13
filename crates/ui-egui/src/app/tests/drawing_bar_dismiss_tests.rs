@@ -84,7 +84,7 @@ fn losing_window_focus_dismisses() {
         ..Default::default()
     };
     let now = frame_instant(&ctx);
-    let _ = ctx.run(unfocused, |ctx| app.draw_frame(ctx, now));
+    let _ = ctx.run_pass(unfocused, |ctx| app.draw_frame(ctx, now));
     run_frame(&mut app, &ctx);
     assert!(!bar_shown(&app), "a click in another window closes the bar");
     press_the_rectangle(&mut app, &ctx);
