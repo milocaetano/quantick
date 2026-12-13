@@ -48,9 +48,8 @@ pub mod plugins;
 #[cfg(test)]
 mod plugins_tests;
 #[cfg(test)]
-mod scratch {
-    quantick_test_support::scratch!();
-}
+#[path = "lib_tests.rs"]
+mod scratch;
 pub mod script_alarms;
 pub mod script_library;
 pub mod symbol_catalog;
