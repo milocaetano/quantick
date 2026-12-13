@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use crate::bundle;
 use crate::bundle_desk::{CockpitDesk, RELOAD_ORDER, ReloadStep, export, import};
 use crate::home::CockpitStore;
-use crate::home::tests::STORES;
+use crate::home::home_tests::STORES;
 use crate::scratch::ScratchDir;
 
 /// A desk that records every call the sequence makes, in order.
