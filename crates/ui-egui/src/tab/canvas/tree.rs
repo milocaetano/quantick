@@ -272,11 +272,12 @@ impl Tab {
         let canvas_state = &mut self.canvas;
         let floats = &mut canvas_state.floats;
         floating_panes::preview(&ctx, floats, &canvas_state.model.state, canvas);
+        let cap = quantick_control_handlers::canvas::target_capability;
         let drawn = floats
             .drawn
             .drain(..)
-            .map(|(id, label, rect, capability, selected)| {
-                let (rect, capability) = (floating_panes::screen_rect(rect), Some(capability));
+            .map(|(id, label, rect, target, selected)| {
+                let (rect, capability) = (floating_panes::screen_rect(rect), Some(cap(target)));
                 crate::toolbar::DrawnControl {
                     id,
                     label,
