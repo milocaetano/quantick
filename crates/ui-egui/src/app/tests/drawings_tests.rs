@@ -405,7 +405,11 @@ fn quick_range_serialization_failure_keeps_range_without_refusal_toast() {
         .quick_range()
         .convert(QuickRangeAction::Profile)
         .expect("serialization refusal restores the same range to Ready");
-    app.surfaces.drawing_chrome.quick_range().finish_conversion(
+    app.surfaces
+        .drawing_chrome
+        .model_state
+        .quick_range
+        .finish_conversion(
         retry.conversion,
         quantick_chart_interaction::quick_range::conversion_plan::PlacementOutcome::InputInvalid,
     );
@@ -4577,63 +4581,69 @@ fn the_pane_chevron_still_wins_its_pixels_with_a_tool_armed() {
     );
 }
 
+/// The rows the manager builds from a real mark list, in order and by id,
+/// emit the action of the mark at THAT row; the headless router then applies
+/// them to the marks (eye, lock and z-order per row).
 #[test]
-fn the_object_manager_toggles_eye_lock_and_z_order_per_row() {
-    let (mut app, _commands) = app_with_history(200);
+fn manager_rows_reach_the_marks_they_name_through_the_headless_router() {
+    use quantick_chart_interaction::pane::ObjectAction as Act;
+    use quantick_drawings::gesture::BandLabel;
+    let mut desk = quantick_ui_model::testkit::Desk::new(Instant::now())
+        .with_marks("horizontal-line", &[250.0, 350.0]);
+    let ids = [0, 1].map(|index| desk.marks().items()[index].id);
+    let rows = quantick_ui_model::pane_menu::object_facts(desk.marks(), |_| BandLabel::Price);
     let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    for price_y in [250.0, 350.0] {
-        app.surfaces
-            .toolrail
-            .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-        click_chart(&mut app, &ctx, egui::pos2(700.0, price_y));
-    }
-    let objects = app
-        .surfaces
-        .toolrail
-        .objects_button_rect()
-        .expect("the toolbox shows the Objects entry");
-    click_chart(&mut app, &ctx, objects.center());
-    assert!(
-        app.surfaces.drawing_chrome.manager_open(),
-        "the Objects button opens the manager"
-    );
-    run_frame(&mut app, &ctx);
-
-    let rect_of = |app: &QuantickApp, index: usize, action: &str| {
-        app.surfaces
-            .drawing_chrome
-            .manager_action_rects()
-            .iter()
-            .find(|(row, name, _)| *row == index && *name == action)
-            .map(|(_, _, rect)| *rect)
-            .expect("manager action rendered")
+    let frame = |events: Vec<egui::Event>| {
+        let mut out = Vec::new();
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                for row in &rows {
+                    out.push(crate::surfaces::drawing_chrome::object_row::object_row(
+                        ui, row,
+                    ));
+                }
+            });
+        });
+        out
     };
-
-    let eye = rect_of(&app, 0, "Eye");
-    click_chart(&mut app, &ctx, eye.center());
-    assert!(
-        app.active_tab().flow_pane.drawings.items()[0].hidden,
-        "the row's eye hides it"
-    );
-
-    run_frame(&mut app, &ctx);
-    let lock = rect_of(&app, 1, "Lock");
-    click_chart(&mut app, &ctx, lock.center());
-    assert!(
-        app.active_tab().flow_pane.drawings.items()[1].locked,
-        "the row's lock locks it"
-    );
-
-    run_frame(&mut app, &ctx);
-    let front = rect_of(&app, 0, "Front");
-    let hidden_line_price = app.active_tab().flow_pane.drawings.items()[0].points[0].price;
-    click_chart(&mut app, &ctx, front.center());
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[1].points[0].price,
-        hidden_line_price,
-        "Front moves the object to the top of the z-order"
-    );
+    frame(vec![]);
+    let painted = frame(vec![]);
+    let clicks = [
+        (0, "Eye", Act::ToggleHidden(ids[0])),
+        (1, "Lock", Act::ToggleLocked(ids[1])),
+        (0, "Front", Act::BringToFront(ids[0])),
+    ];
+    for (row, label, expected) in clicks {
+        let rects = &painted[row].1;
+        let pos = rects
+            .iter()
+            .find(|(name, _)| *name == label)
+            .unwrap_or_else(|| panic!("the {label} button is painted on row {row}"))
+            .1
+            .center();
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(pos)]);
+        frame(vec![press(true)]);
+        let action = frame(vec![press(false)])[row].0.clone();
+        assert_eq!(action, Some(expected.clone()), "{label} on row {row}");
+        desk.object(expected);
+    }
+    let seen: Vec<_> = desk
+        .marks()
+        .items()
+        .iter()
+        .map(|m| (m.id, m.hidden, m.locked))
+        .collect();
+    assert_eq!(seen, [(ids[1], false, true), (ids[0], true, false)]);
 }
 
 /// What is typed lands in the object, and Escape closes the editor

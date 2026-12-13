@@ -4,7 +4,8 @@
 use super::*;
 
 use crate::canvas_layout::preset;
-use quantick_control_handlers::canvas::{CanvasAct, CanvasHost};
+use quantick_control_handlers::canvas::CanvasHost;
+use quantick_workspace::canvas::CanvasCommand;
 use quantick_workspace::canvas::{PaneMode, PaneSlot, seat_slot};
 
 fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::FullOutput {
@@ -31,7 +32,7 @@ fn slot_of(app: &QuantickApp, side: PaneSide) -> PaneSlot {
     seat_slot(&canvas.state, &mut canvas.seats.clone(), seat).expect("the canvas shows it")
 }
 
-fn act(app: &mut QuantickApp, act: CanvasAct) -> Option<PaneSlot> {
+fn act(app: &mut QuantickApp, act: CanvasCommand) -> Option<PaneSlot> {
     app.as_window()
         .act_on_canvas(act)
         .expect("the canvas takes the act")
@@ -61,7 +62,7 @@ fn focus_leaves_a_minimized_pane() {
     frames(&mut app, &ctx, 2);
     assert_eq!(app.active_tab().focused_side(), PaneSide::Time(0));
     let slot = slot_of(&app, PaneSide::Time(0));
-    act(&mut app, CanvasAct::Minimize { slot });
+    act(&mut app, CanvasCommand::Minimize { slot });
     let output = frames(&mut app, &ctx, 3);
     let tab = app.active_tab();
     let focused = tab.focused_side();
@@ -106,22 +107,22 @@ fn minimizing_keeps_the_dragged_split() {
     };
 
     let widget_id = "timeframe-chart".to_owned();
-    let float = act(&mut app, CanvasAct::AddWidget { widget_id }).expect("a new chart");
+    let float = act(&mut app, CanvasCommand::AddWidget { widget_id }).expect("a new chart");
     frames(&mut app, &ctx, 6);
     assert!(!app.active_tab().canvas.column_painted(), "the tree draws");
     kept(&app, "a float added");
 
     let slot = slot_of(&app, PaneSide::Time(0));
-    act(&mut app, CanvasAct::Minimize { slot });
+    act(&mut app, CanvasCommand::Minimize { slot });
     frames(&mut app, &ctx, 3);
-    act(&mut app, CanvasAct::Restore { slot });
+    act(&mut app, CanvasCommand::Restore { slot });
     frames(&mut app, &ctx, 3);
     kept(&app, "minimized and restored");
 
     let slot = float;
     act(
         &mut app,
-        CanvasAct::Remove {
+        CanvasCommand::Remove {
             slot,
             confirm: true,
         },
@@ -138,7 +139,7 @@ fn a_click_anywhere_on_a_strip_restores_it() {
     let (mut app, ctx) = laid_out("time+flow");
     let slot = slot_of(&app, PaneSide::Time(0));
     for along in [0.5, 0.85] {
-        act(&mut app, CanvasAct::Minimize { slot });
+        act(&mut app, CanvasCommand::Minimize { slot });
         frames(&mut app, &ctx, 3);
         let id = format!("pane_menu.{slot}.strip");
         let strip = drawn(&app, &id).expect("the strip");
@@ -150,7 +151,7 @@ fn a_click_anywhere_on_a_strip_restores_it() {
         assert_eq!(mode, Some(PaneMode::Docked), "{along} down the strip");
     }
 
-    act(&mut app, CanvasAct::Minimize { slot });
+    act(&mut app, CanvasCommand::Minimize { slot });
     frames(&mut app, &ctx, 3);
     let strip = drawn(&app, &format!("pane_menu.{slot}.strip")).unwrap();
     let door = drawn(&app, &format!("pane_menu.{slot}")).expect("the strip's ⋯");
@@ -172,9 +173,9 @@ fn summary_matches_what_the_canvas_draws() {
     app.active_tab_mut().focus = PaneSide::Time(0);
     frames(&mut app, &ctx, 2);
     let slot = slot_of(&app, PaneSide::Time(0));
-    act(&mut app, CanvasAct::Minimize { slot });
+    act(&mut app, CanvasCommand::Minimize { slot });
     let widget_id = "timeframe-chart".to_owned();
-    act(&mut app, CanvasAct::AddWidget { widget_id });
+    act(&mut app, CanvasCommand::AddWidget { widget_id });
     frames(&mut app, &ctx, 6);
     assert_eq!(app.active_tab().time_panes.len(), 3, "the float is built");
 
@@ -227,7 +228,7 @@ fn a_stacked_fold_is_the_models_and_restores_by_name() {
         words.is_some_and(|words| words.starts_with("Time · ") && words.ends_with("drag to open")),
         "the rail is published by its restore"
     );
-    act(&mut app, CanvasAct::Restore { slot });
+    act(&mut app, CanvasCommand::Restore { slot });
     frames(&mut app, &ctx, 2);
     let back = band(&app, lower).expect("reopened");
     let near = (back.min - was.min).length() < 1.0 && (back.max - was.max).length() < 1.0;

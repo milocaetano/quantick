@@ -54,11 +54,11 @@ impl CanvasOwner for FakeHost {
     fn act(
         &mut self,
         saved: Option<&CanvasState>,
-        act: CanvasAct,
-    ) -> Result<(bool, Option<u32>), ControlError> {
+        command: CanvasCommand,
+    ) -> Result<(bool, Option<u32>), CanvasRefusal> {
         self.events.push("canvas");
         let drawn = self.drawn();
-        crate::canvas::act(&mut self.state, saved, drawn, act)
+        self.state.execute(saved, drawn, command)
     }
     fn open_window_menu(&mut self) -> bool {
         true
@@ -73,7 +73,7 @@ fn layout_and_widget_actions_reach_only_their_owner() {
     let mut host = FakeHost::new();
     let unchanged = answer(
         &mut host,
-        CanvasAct::PickLayout {
+        CanvasCommand::PickLayout {
             preset_id: "time+flow".into(),
         },
     )
@@ -81,7 +81,7 @@ fn layout_and_widget_actions_reach_only_their_owner() {
     assert!(!unchanged.changed && !unchanged.unsaved);
     let changed = answer(
         &mut host,
-        CanvasAct::PickLayout {
+        CanvasCommand::PickLayout {
             preset_id: "charts-4".into(),
         },
     )
@@ -92,7 +92,7 @@ fn layout_and_widget_actions_reach_only_their_owner() {
     assert!(
         answer(
             &mut host,
-            CanvasAct::PickLayout {
+            CanvasCommand::PickLayout {
                 preset_id: "missing".into()
             }
         )
@@ -102,7 +102,7 @@ fn layout_and_widget_actions_reach_only_their_owner() {
     assert_eq!(host.events, ["layout", "layout"]);
     let added = answer(
         &mut host,
-        CanvasAct::AddWidget {
+        CanvasCommand::AddWidget {
             widget_id: "depth".into(),
         },
     )
@@ -115,7 +115,7 @@ fn layout_and_widget_actions_reach_only_their_owner() {
     host.widget_refusal = Some("feed has no book".into());
     let error = answer(
         &mut host,
-        CanvasAct::AddWidget {
+        CanvasCommand::AddWidget {
             widget_id: "depth".into(),
         },
     )
@@ -131,7 +131,7 @@ fn saved_removal_refuses_without_confirmation_and_reads_after_mutation() {
     assert!(
         answer(
             &mut host,
-            CanvasAct::Remove {
+            CanvasCommand::Remove {
                 slot: 0,
                 confirm: false
             }
@@ -141,7 +141,7 @@ fn saved_removal_refuses_without_confirmation_and_reads_after_mutation() {
     assert_eq!(host.state, before);
     let result = answer(
         &mut host,
-        CanvasAct::Remove {
+        CanvasCommand::Remove {
             slot: 0,
             confirm: true,
         },
@@ -164,7 +164,7 @@ fn pop_out_uses_the_drawn_place_and_desktop_origin() {
         .1;
     answer(
         &mut host,
-        CanvasAct::PopOut {
+        CanvasCommand::PopOut {
             slot: 0,
             monitor: None,
             rect: None,
@@ -213,7 +213,7 @@ fn hold_waits_for_a_float_and_never_overwrites_a_pinned_pointer() {
     assert!(hold_from_hook(&host.state, || "0:0.25,0.5".into(), area, false).is_none());
     answer(
         &mut host,
-        CanvasAct::Float {
+        CanvasCommand::Float {
             slot: 0,
             rect: None,
         },
