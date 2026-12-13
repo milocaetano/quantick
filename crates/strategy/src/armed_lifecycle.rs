@@ -23,7 +23,7 @@ impl ArmedStrategy {
     /// Applying a returned `ClosePosition` emits no events of its own, so
     /// feeding its (empty) apply-result back is a no-op by construction.
     ///
-    /// An instance bracketed by fixed distances ([`StrategyParams::bracket`])
+    /// An instance bracketed by fixed distances ([`StrategyParams::bracket`](super::StrategyParams::bracket))
     /// answers a clean entry fill with a `SetBracket` pricing both legs off
     /// the fill itself, before any later print, so the distances hold from
     /// the price actually paid. Refused, it leaves the legs the order
