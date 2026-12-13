@@ -1,15 +1,15 @@
 # Goal: validated PR
-Follow repo permissions, hooks, `CLAUDE.md` and `CONTRIBUTING.md`.
 
 **Level:** the higher of the plan's `Review:` and this floor: `high` for hooks, guards, auth, orders/trading, concurrency, public contracts or >600 changed lines outside `schemas/`; `low` for non-behavioral docs/config/tests or a local <=150-line change with no contract change; otherwise `medium`.
-Estimate it before building; raise it when risk or the diff crosses a floor.
+Estimate it before building; raise it as risk grows.
 
-**Context cap:** review runs in the code-review interface's agents, checks and CI in background `sh tools/verify.sh`.
-Past ~50 build or repair tool calls since the last commit or handoff, commit a green seam (WIP if needed), append done/next to the plan and continue in a fresh `Agent` given plan path, worktree, SHA, level and next action, never the conversation; it returns SHA and check results.
+**Turns:** batch 3-5 slices or greps a call (`sh tools/peek.sh path:start-end ...`, parallel calls), never one small read a turn. Wide "where is X" searches go to one fresh `haiku` locator returning only `path:line`.
+Review runs in code-review agents, checks and CI in one background `sh tools/verify.sh`.
+Past ~150k context tokens or ~50 build or repair calls since the last commit or handoff, with work left, commit a green seam (WIP if needed), append done/next to the plan and continue in a fresh `Agent` given plan path, worktree, SHA, level and next action, never the conversation; it returns SHA and check results.
 
 1. **Isolate:** verify the pinned base, target, remote and CI.
    The base must contain each `After:` PR's merge, not be its branch; else stop `BLOCKED`.
-   Reuse an isolated task worktree only when its ownership, branch, base and status are right; otherwise create one from the pinned base.
+   Reuse an isolated task worktree only when its ownership, branch, base and status are right; else create one from the pinned base.
    Target not `main`: `echo "$(git branch --show-current) origin/<target> none none" > "$(git rev-parse --absolute-git-dir)/mission-base"`.
    Else update by `sh tools/merge_main.sh`.
    Preserve unrelated changes.
@@ -24,7 +24,7 @@ Past ~50 build or repair tool calls since the last commit or handoff, commit a g
    Functions <=200 lines.
    No unrelated restructuring or dependencies.
    Named constants for policy, configuration for varying values; no secrets.
-   Make the smallest complete, testable change; Size never cuts validation, refusals, error paths, edge cases or module, port, wire, contract and SAFETY docs.
+   Make the smallest complete testable change; Size never cuts validation, refusals, error paths, edge cases or module, port, wire, contract and SAFETY docs.
    A new module opens with at least one //! line; a port, hub or crate root also states its contract and owner.
    Other comments state only a why or contract identifiers cannot.
 3. **Agent operation:** expose new user workflows through the existing API/CLI/MCP contract besides the UI: discoverable calls, validated inputs, structured results and errors, state inspection, bounded outputs, progress for long work.
@@ -39,7 +39,7 @@ Past ~50 build or repair tool calls since the last commit or handoff, commit a g
    Measure only hot touched paths against one baseline.
    Reuse a passing result only while its inputs, toolchain and environment hold; a new agent never reruns one merely to own it.
    No production actions or live trades.
-5. **Independent review:** commit the scoped work, then get a review from someone other than the implementer through the host's code-review interface (Codex: native review or direct inspection), the level as first argument where accepted, scoped to `git diff origin/<target>...HEAD -- . ':!schemas'`.
+5. **Independent review:** commit the scoped work, then get a review from someone other than the implementer through the host's code-review interface (Codex: native review or inspection), the level as first argument where accepted, scoped to `git diff origin/<target>...HEAD -- . ':!schemas'`.
    The reviewer checks acceptance, check evidence and Size, naming any in-process mirror, type restating another's fields, copied test setup, cases one table could hold, test or type added to moved code, re-tested owner result, glue or name-restating comment to delete and any check, error path or contract doc cut for Size, running missing or doubtful checks.
    For any user-visible or agent-facing change, an independent test agent then uses it as a human would (the app via `ui-harness`, else CLI/MCP) on a stable snapshot without chat context, covering applicable authorization, effects and retries; it reports evidence, and a failure blocks.
 
@@ -47,11 +47,11 @@ Past ~50 build or repair tool calls since the last commit or handoff, commit a g
    Code only blockers and deletions it names; every other finding is one Decisions line, and an architecture one (boundary, mirror, misplaced test, missing call, ratchet raise) also links an issue.
    At most two review rounds, counted in the PR.
    After the second, confirm fixes with one `low` delta review outside the budget.
-   A follow-up review checks the prior report, the delta and affected findings; changed base/scope or uncertain evidence requires a full current review.
    Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` A hook records `code-review-ok` from it; never write it (Codex: the user runs pr-gate's command).
    If pr-gate still denies, stop at once with `BLOCKED` and the denial.
 6. **PR and delivery:** before the first PR or handoff, read sibling `pr-context.md` once.
    Push and open one non-draft PR with `--base <target>`, or update the existing one.
    Never merge by hand or force-push; into `main`, enable head-pinned auto-merge after handoff.
-   Verify all required CI on the current remote HEAD and provider merge revision where applicable; only a passed check is green.
+   After a push, start one background CI watch (`sh tools/verify.sh --ci-only` or `gh pr checks <n> --watch`) and end the turn; never sleep, `until` loops or repeated `gh run view`.
+   Only a passed check on the current remote HEAD and provider merge revision is green.
    Report the full PR URL, SHA, review level/reason and test/CI/performance evidence; else a concrete `BLOCKED` cause.
