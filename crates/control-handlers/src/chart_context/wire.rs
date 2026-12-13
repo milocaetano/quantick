@@ -1,5 +1,8 @@
-//! The `chart.context.read` document, each list capped beside its total.
-use crate::native_indicator::wire::Value;
+//! `chart.context.read`: one chart pane as a document an agent can reason
+//! over — its market and bar rule, the indicators on it with their inputs,
+//! its drawings by name, and the strategies armed on them. Each list is
+//! capped; its total says how many there were.
+use crate::native_indicator_wire::Value;
 use quantick_control::annotation::AnnotationBand;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 use quantick_control_host::authority::{READ, Spec};

@@ -68,7 +68,7 @@ macro_rules! control_families {
             market_switch { wire: none, handlers: [pub market_switch], actions: [] }
             market_tab { wire: none, handlers: [pub market_tab], actions: [] }
             market_windows { wire: [handler_catalog_readbacks: market_windows], handlers: [pub market_windows], actions: [register] }
-            native_indicator { wire: [handler_readbacks: native_indicator::wire], handlers: [pub native_indicator], actions: [register], ui: BEHAVIOURS }
+            native_indicator { wire: [handler_readbacks: native_indicator_wire], handlers: [pub native_indicator, pub native_indicator_wire], actions: [register], ui: BEHAVIOURS }
             native_window { wire: [catalog, readbacks], handlers: [pub native_window], actions: [register] }
             notify { wire: [readbacks], handlers: [pub notify], actions: [register] }
             observer { wire: none, handlers: [pub observer], actions: [] }

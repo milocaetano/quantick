@@ -6,7 +6,7 @@
 
 use crate::call::{answer, parse};
 pub mod wire;
-use crate::native_indicator::wire::Target;
+use crate::native_indicator_wire::Target;
 use quantick_control::annotation::ANNOTATION_PRICE_DECIMALS;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;

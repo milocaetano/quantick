@@ -469,5 +469,5 @@ fn slot_effect(op: SlotOp, loaded: bool) -> Result<Prepared, String> {
 const SETTINGS_OPEN: &str = "close indicator settings before control edits";
 
 #[cfg(test)]
-#[path = "wire_tests.rs"]
+#[path = "native_indicator_wire_tests.rs"]
 mod wire_tests;
