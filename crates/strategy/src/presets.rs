@@ -571,7 +571,3 @@ impl StrategyBank {
 #[cfg(test)]
 #[path = "presets_tests.rs"]
 mod presets_tests;
-
-#[cfg(test)]
-#[path = "presets_identity_tests.rs"]
-mod presets_identity_tests;

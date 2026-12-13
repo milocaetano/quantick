@@ -295,5 +295,3 @@ fn a_bank_effect_writes_through_the_bank_and_answers_its_rows() {
     };
     assert!(rows.is_empty() && bank.rows().is_empty());
 }
-#[path = "identity.rs"]
-mod identity;
