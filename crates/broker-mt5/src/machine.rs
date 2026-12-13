@@ -22,8 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::{Side, Trade};
 use quantick_trading::{
-    Bracket, BracketTarget, CancelReason, CloseAmount, ClosedTrade, EntryKind, Order, OrderId,
-    OrderIntent, OrderRole, Position, RejectReason, VenueEvent, VenueNotice, VenueRequest,
+    Book, Bracket, BracketTarget, CancelReason, CloseAmount, EntryKind, Order, OrderId,
+    OrderIntent, OrderRole, RejectReason, VenueEvent, VenueNotice, VenueRequest,
 };
 use rust_decimal::Decimal;
 
@@ -204,7 +204,9 @@ pub struct BrokerCore {
     working: Vec<Order>,
     /// Own market entries between the click and their fill.
     entries: Vec<Order>,
-    position: Option<Position>,
+    /// The position and its round trips this session. Off the tape: a
+    /// broker deal is not proven by a print on it.
+    book: Book,
     position_ticket: Option<u64>,
     foreign: ForeignExposure,
     ids: Tickets,
@@ -222,7 +224,6 @@ pub struct BrokerCore {
     /// the close's, whenever it arrives.
     close_tickets: BTreeSet<u64>,
     deals: DealCursor,
-    ledger: Ledger,
     malformed_lines: usize,
     silence: Silence,
 }
@@ -286,13 +287,6 @@ struct DealCursor {
     baselined: bool,
 }
 
-/// Round trips completed this session.
-#[derive(Debug, Default)]
-struct Ledger {
-    closed: Vec<ClosedTrade>,
-    realized: Decimal,
-}
-
 impl BrokerCore {
     #[must_use]
     pub fn new(config: BrokerConfig) -> Self {
@@ -309,7 +303,7 @@ impl BrokerCore {
             next_request: 1,
             working: Vec::new(),
             entries: Vec::new(),
-            position: None,
+            book: Book::off_tape(),
             position_ticket: None,
             foreign: ForeignExposure::default(),
             ids: Tickets::default(),
@@ -321,7 +315,6 @@ impl BrokerCore {
             closing: BTreeMap::new(),
             close_tickets: BTreeSet::new(),
             deals: DealCursor::default(),
-            ledger: Ledger::default(),
             malformed_lines: 0,
             silence: Silence::default(),
         }
@@ -481,7 +474,8 @@ impl BrokerCore {
     }
 
     fn change_position_stops(&mut self, bracket: Bracket) -> Vec<VenueEvent> {
-        let (Some(position), Some(ticket)) = (self.position.as_mut(), self.position_ticket) else {
+        let (Some(position), Some(ticket)) = (self.book.position_mut(), self.position_ticket)
+        else {
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
         };
         if self.stops_pending {
@@ -538,7 +532,7 @@ impl BrokerCore {
         if let Some(sentence) = self.write_block() {
             return Self::blocked(sentence);
         }
-        let (Some(open), Some(ticket)) = (self.position.as_ref(), self.position_ticket) else {
+        let (Some(open), Some(ticket)) = (self.book.position(), self.position_ticket) else {
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
         };
         let available = open.quantity.saturating_sub(self.closing_quantity());
@@ -585,7 +579,7 @@ impl BrokerCore {
             self.cancel_working(id, CancelReason::Flatten);
         }
         // A close already taking everything off is the flatten's close.
-        let rest = self.position.as_ref().map_or(Decimal::ZERO, |open| {
+        let rest = self.book.position().map_or(Decimal::ZERO, |open| {
             open.quantity.saturating_sub(self.closing_quantity())
         });
         if rest > Decimal::ZERO {
@@ -604,7 +598,7 @@ impl BrokerCore {
     fn left_open(&self) -> VenueEvent {
         VenueEvent::Notice(VenueNotice::ResetLeftOpen {
             working: self.working.len(),
-            position: self.position.is_some(),
+            position: self.book.position().is_some(),
         })
     }
 
@@ -635,7 +629,7 @@ impl BrokerCore {
     fn forget_symbol_view(&mut self) {
         self.working.clear();
         self.entries.clear();
-        self.position = None;
+        self.book.set_position(None);
         self.position_ticket = None;
         self.foreign = ForeignExposure::default();
         self.ids = Tickets::default();
@@ -725,9 +719,7 @@ impl BrokerCore {
             ms: trade.timestamp_ms,
             agg_id: trade.agg_id,
         };
-        if let Some(position) = self.position.as_mut() {
-            position.observe(trade.price);
-        }
+        self.book.observe(trade.price);
     }
 
     // --- reads ------------------------------------------------------------
@@ -742,9 +734,10 @@ impl BrokerCore {
         self.mark.price.map(|_| self.mark.ms)
     }
 
+    /// The position and the round trips booked from the broker's deals.
     #[must_use]
-    pub fn position(&self) -> Option<&Position> {
-        self.position.as_ref()
+    pub fn book(&self) -> &Book {
+        &self.book
     }
 
     #[must_use]
@@ -771,16 +764,6 @@ impl BrokerCore {
     #[must_use]
     pub fn in_flight_entry(&self, id: OrderId) -> Option<&Order> {
         self.entries.iter().find(|order| order.id == id)
-    }
-
-    #[must_use]
-    pub fn closed_trades(&self) -> &[ClosedTrade] {
-        &self.ledger.closed
-    }
-
-    #[must_use]
-    pub fn realized_points(&self) -> Decimal {
-        self.ledger.realized
     }
 
     /// The broker's ticket for an own order, once it has one.

@@ -19,8 +19,8 @@ use quantick_engine::Trade;
 use rust_decimal::Decimal;
 
 use quantick_trading::{
-    Bracket, BracketTarget, CloseAmount, ClosedTrade, Command, EntryKind, FillCosts, Order,
-    OrderId, OrderIntent, Position, RejectReason, TradeOrigin, TradingVenue, VenueEvent,
+    Book, Bracket, BracketTarget, CloseAmount, Command, EntryKind, FillCosts, Order, OrderId,
+    OrderIntent, RejectReason, TradeOrigin, TradingVenue, VenueEvent,
 };
 
 use crate::simulator::{QueuedAction, Simulator};
@@ -119,8 +119,8 @@ impl TradingVenue for Simulator {
         Simulator::mark_timestamp_ms(self)
     }
 
-    fn position(&self) -> Option<&Position> {
-        Simulator::position(self)
+    fn book(&self) -> &Book {
+        Simulator::book(self)
     }
 
     fn working_orders(&self) -> &[Order] {
@@ -143,14 +143,6 @@ impl TradingVenue for Simulator {
             QueuedAction::Entry(order) if order.id == id => Some(order.as_ref()),
             _ => None,
         })
-    }
-
-    fn closed_trades(&self) -> &[ClosedTrade] {
-        Simulator::closed_trades(self)
-    }
-
-    fn realized_points(&self) -> Decimal {
-        Simulator::realized_points(self)
     }
 }
 

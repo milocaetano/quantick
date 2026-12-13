@@ -63,6 +63,6 @@ pub use order::{
     Bracket, EntryKind, ExitPart, LadderError, MAX_EXIT_PARTS, OcoId, Order, OrderId, OrderRole,
 };
 pub use origin::TradeOrigin;
-pub use position::{ClosedTrade, Position, signed_points};
+pub use position::{Book, ClosedTrade, Position, signed_points};
 pub use venue::TradingVenue;
 pub use wire::{ActionEntryKind, ActionSide};

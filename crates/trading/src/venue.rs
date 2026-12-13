@@ -29,7 +29,7 @@ use crate::events::VenueEvent;
 use crate::intent::{BracketTarget, CloseAmount, OrderIntent};
 use crate::order::{Bracket, Order, OrderId};
 use crate::origin::TradeOrigin;
-use crate::position::{ClosedTrade, Position};
+use crate::position::{Book, ClosedTrade, Position};
 
 /// An execution backend: orders in, fills and refusals out.
 ///
@@ -97,8 +97,14 @@ pub trait TradingVenue {
     /// own timestamp, so a replay and a live session read the same way.
     fn mark_timestamp_ms(&self) -> Option<i64>;
 
+    /// The venue's position bookkeeping, which the reads below are answered
+    /// from. A decorator forwards this one read and inherits them.
+    fn book(&self) -> &Book;
+
     /// The open net position, if there is one.
-    fn position(&self) -> Option<&Position>;
+    fn position(&self) -> Option<&Position> {
+        self.book().position()
+    }
 
     /// Orders resting at a price, in placement order.
     fn working_orders(&self) -> &[Order];
@@ -125,10 +131,14 @@ pub trait TradingVenue {
     fn in_flight_entry(&self, id: OrderId) -> Option<&Order>;
 
     /// Round trips completed this session, oldest first.
-    fn closed_trades(&self) -> &[ClosedTrade];
+    fn closed_trades(&self) -> &[ClosedTrade] {
+        self.book().closed_trades()
+    }
 
     /// Realized profit this session, in points, after fees.
-    fn realized_points(&self) -> Decimal;
+    fn realized_points(&self) -> Decimal {
+        self.book().realized_points()
+    }
 
     // --- derived ------------------------------------------------------
 

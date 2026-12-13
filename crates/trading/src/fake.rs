@@ -17,7 +17,7 @@ use rust_decimal::Decimal;
 use crate::events::{CancelReason, ExitReason, Fill, FillRole, RejectReason, VenueEvent};
 use crate::intent::{BracketTarget, CloseAmount, OrderIntent};
 use crate::order::{Bracket, Order, OrderId, OrderRole};
-use crate::position::{ClosedTrade, Position, signed_points};
+use crate::position::{Book, ClosedTrade};
 use crate::venue::TradingVenue;
 
 /// A scriptable venue: it accepts what it is told to accept, and fills what
@@ -30,9 +30,7 @@ pub struct FakeVenue {
     last_agg_id: u64,
     resting: Vec<Order>,
     queued: Vec<Order>,
-    position: Option<Position>,
-    closed: Vec<ClosedTrade>,
-    realized: Decimal,
+    book: Book,
     /// Every intent this venue was handed, in order. What a test asserts
     /// the caller *asked for*, independently of what happened next.
     pub submitted: Vec<OrderIntent>,
@@ -101,44 +99,20 @@ impl FakeVenue {
         role: FillRole,
         events: &mut Vec<VenueEvent>,
     ) {
-        events.push(VenueEvent::Filled(Fill {
+        let fill = Fill {
             timestamp_ms: self.last_ms,
             agg_id: self.last_agg_id,
             side: order.side,
             price,
             quantity: order.quantity,
             role,
-        }));
-        match self.position.take() {
-            Some(open) if open.side != order.side => {
-                let closed = open.quantity.min(order.quantity);
-                self.close_quantity(&open, closed, price, ExitReason::Reversal, events);
-                let kept = open.quantity.saturating_sub(closed);
-                let remainder = order.quantity.saturating_sub(closed);
-                if kept > Decimal::ZERO {
-                    let mut open = open;
-                    open.quantity = kept;
-                    self.position = Some(open);
-                } else if remainder > Decimal::ZERO {
-                    self.position = Some(self.opened(order, price, remainder));
-                }
-            }
-            Some(mut open) => {
-                let total = open.quantity.saturating_add(order.quantity);
-                let weighted = open
-                    .avg_price
-                    .saturating_mul(open.quantity)
-                    .saturating_add(price.saturating_mul(order.quantity));
-                if total > Decimal::ZERO {
-                    open.avg_price = weighted / total;
-                }
-                open.quantity = total;
-                open.observe(price);
-                self.position = Some(open);
-            }
-            None => self.position = Some(self.opened(order, price, order.quantity)),
-        }
-        if let Some(position) = self.position.as_mut()
+        };
+        events.push(VenueEvent::Filled(fill));
+        let closed = self
+            .book
+            .fill(&fill, ExitReason::Reversal, order.origin.as_ref());
+        events.extend(closed.map(closed_event));
+        if let Some(position) = self.book.position_mut()
             && !order.bracket.is_empty()
         {
             position.stop_loss = order.bracket.stop_loss();
@@ -146,53 +120,26 @@ impl FakeVenue {
         }
     }
 
-    fn opened(&self, order: &Order, price: Decimal, quantity: Decimal) -> Position {
-        Position {
-            side: order.side,
+    /// Close `quantity` of the position at the last mark, or at its entry
+    /// before any mark. No fill event: the fake answers a close at once.
+    fn close_at_mark(&mut self, quantity: Decimal, reason: ExitReason) -> Option<VenueEvent> {
+        let open = self.book.position()?;
+        let fill = Fill {
+            timestamp_ms: self.last_ms,
+            agg_id: self.last_agg_id,
+            side: open.side.opposite(),
+            price: self.mark.unwrap_or(open.avg_price),
             quantity,
-            avg_price: price,
-            opened_ms: self.last_ms,
-            opened_agg_id: self.last_agg_id,
-            low_price: price,
-            high_price: price,
-            stop_loss: None,
-            take_profit: None,
-            origin: None,
-        }
-    }
-
-    fn close_quantity(
-        &mut self,
-        position: &Position,
-        quantity: Decimal,
-        price: Decimal,
-        reason: ExitReason,
-        events: &mut Vec<VenueEvent>,
-    ) {
-        let pnl = signed_points(position.side, position.avg_price, price, quantity);
-        self.realized = self.realized.saturating_add(pnl);
-        let (adverse, favorable) = position.excursions(price);
-        let trade = ClosedTrade {
-            side: position.side,
-            quantity,
-            entry_price: position.avg_price,
-            exit_price: price,
-            opened_ms: position.opened_ms,
-            closed_ms: self.last_ms,
-            pnl_points: pnl,
-            exit_reason: reason,
-            entry_agg_id: Some(position.opened_agg_id),
-            exit_agg_id: Some(self.last_agg_id),
-            mae_points: Some(adverse.saturating_mul(quantity)),
-            mfe_points: Some(favorable.saturating_mul(quantity)),
-            fees_points: Decimal::ZERO,
-            origin: None,
+            role: FillRole::Close,
         };
-        self.closed.push(trade.clone());
-        events.push(VenueEvent::Closed {
-            trade,
-            broker_account: None,
-        });
+        self.book.fill(&fill, reason, None).map(closed_event)
+    }
+}
+
+fn closed_event(trade: ClosedTrade) -> VenueEvent {
+    VenueEvent::Closed {
+        trade,
+        broker_account: None,
     }
 }
 
@@ -229,7 +176,7 @@ impl TradingVenue for FakeVenue {
         }
         match target {
             BracketTarget::Position => {
-                let Some(position) = self.position.as_mut() else {
+                let Some(position) = self.book.position_mut() else {
                     return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
                 };
                 position.stop_loss = bracket.stop_loss();
@@ -266,23 +213,16 @@ impl TradingVenue for FakeVenue {
         if let Some(refusal) = self.refused() {
             return refusal;
         }
-        let Some(position) = self.position.take() else {
+        let Some(open) = self.book.position().map(|open| open.quantity) else {
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
         };
-        let price = self.mark.unwrap_or(position.avg_price);
         let wanted = match amount {
-            CloseAmount::All => position.quantity,
-            CloseAmount::Partial(quantity) => quantity.min(position.quantity),
+            CloseAmount::All => open,
+            CloseAmount::Partial(quantity) => quantity.min(open),
         };
-        let mut events = Vec::new();
-        self.close_quantity(&position, wanted, price, ExitReason::Manual, &mut events);
-        let kept = position.quantity.saturating_sub(wanted);
-        if kept > Decimal::ZERO {
-            let mut position = position;
-            position.quantity = kept;
-            self.position = Some(position);
-        }
-        events
+        self.close_at_mark(wanted, ExitReason::Manual)
+            .into_iter()
+            .collect()
     }
 
     fn flatten(&mut self) -> Vec<VenueEvent> {
@@ -295,7 +235,7 @@ impl TradingVenue for FakeVenue {
                 reason: CancelReason::Flatten,
             })
             .collect();
-        if self.position.is_some() {
+        if self.book.position().is_some() {
             events.extend(self.close(CloseAmount::All));
         }
         events
@@ -318,9 +258,7 @@ impl TradingVenue for FakeVenue {
         self.mark = Some(trade.price);
         self.last_ms = trade.timestamp_ms;
         self.last_agg_id = trade.agg_id;
-        if let Some(position) = self.position.as_mut() {
-            position.observe(trade.price);
-        }
+        self.book.observe(trade.price);
     }
 
     fn reset(&mut self) -> Vec<VenueEvent> {
@@ -333,10 +271,8 @@ impl TradingVenue for FakeVenue {
                 reason: CancelReason::Reset,
             })
             .collect();
-        if let Some(position) = self.position.take() {
-            let price = self.mark.unwrap_or(position.avg_price);
-            let quantity = position.quantity;
-            self.close_quantity(&position, quantity, price, ExitReason::Reset, &mut events);
+        if let Some(quantity) = self.book.position().map(|open| open.quantity) {
+            events.extend(self.close_at_mark(quantity, ExitReason::Reset));
         }
         self.mark = None;
         events
@@ -350,8 +286,8 @@ impl TradingVenue for FakeVenue {
         self.mark.map(|_| self.last_ms)
     }
 
-    fn position(&self) -> Option<&Position> {
-        self.position.as_ref()
+    fn book(&self) -> &Book {
+        &self.book
     }
 
     fn working_orders(&self) -> &[Order] {
@@ -370,14 +306,6 @@ impl TradingVenue for FakeVenue {
 
     fn in_flight_entry(&self, id: OrderId) -> Option<&Order> {
         self.queued.iter().find(|order| order.id == id)
-    }
-
-    fn closed_trades(&self) -> &[ClosedTrade] {
-        &self.closed
-    }
-
-    fn realized_points(&self) -> Decimal {
-        self.realized
     }
 }
 

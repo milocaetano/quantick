@@ -11,8 +11,8 @@ use quantick_engine::Trade;
 use quantick_sim::Simulator;
 pub use quantick_trading::TradeMode;
 use quantick_trading::{
-    AccountFacts, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, LinkState,
-    MarginMode, Order, OrderId, OrderIntent, Position, TradingVenue, VenueEvent,
+    AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, LinkState, MarginMode,
+    Order, OrderId, OrderIntent, TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -90,8 +90,8 @@ impl TradingVenue for FakeBroker {
     fn mark_timestamp_ms(&self) -> Option<i64> {
         self.sim.mark_timestamp_ms()
     }
-    fn position(&self) -> Option<&Position> {
-        self.sim.position()
+    fn book(&self) -> &Book {
+        self.sim.book()
     }
     fn working_orders(&self) -> &[Order] {
         self.sim.working_orders()
@@ -104,12 +104,6 @@ impl TradingVenue for FakeBroker {
     }
     fn in_flight_entry(&self, id: OrderId) -> Option<&Order> {
         self.sim.in_flight_entry(id)
-    }
-    fn closed_trades(&self) -> &[ClosedTrade] {
-        self.sim.closed_trades()
-    }
-    fn realized_points(&self) -> Decimal {
-        self.sim.realized_points()
     }
 }
 

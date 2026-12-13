@@ -11,9 +11,8 @@ use std::path::PathBuf;
 use quantick_engine::Trade;
 use quantick_sim::history;
 use quantick_trading::{
-    Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, FillCosts, Order, OrderId,
-    OrderIntent, Position, RejectReason, TradeMode, TradeOrigin, TradingVenue, VenueEvent,
-    VenueNotice,
+    Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, FillCosts, Order, OrderId,
+    OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
 };
 use rust_decimal::Decimal;
 
@@ -203,8 +202,8 @@ impl TradingVenue for Guarded {
         self.venue.mark_timestamp_ms()
     }
 
-    fn position(&self) -> Option<&Position> {
-        self.venue.position()
+    fn book(&self) -> &Book {
+        self.venue.book()
     }
 
     fn working_orders(&self) -> &[Order] {
@@ -221,14 +220,6 @@ impl TradingVenue for Guarded {
 
     fn in_flight_entry(&self, id: OrderId) -> Option<&Order> {
         self.venue.in_flight_entry(id)
-    }
-
-    fn closed_trades(&self) -> &[ClosedTrade] {
-        self.venue.closed_trades()
-    }
-
-    fn realized_points(&self) -> Decimal {
-        self.venue.realized_points()
     }
 }
 
