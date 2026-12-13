@@ -6,6 +6,7 @@ use crate::wire::alerts as schema;
 use quantick_alerts::{AlertCommand, AlertError, AlertSpec, AlertView, CommandResult};
 use quantick_control::{error::ControlError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
 /// The alert book's owner, lent for one call: opening the manager, resolving
@@ -441,3 +442,23 @@ fn record(
     ));
     receipt
 }
+
+/// The UI behaviours these calls perform, joined into the matrix by the manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "alerts.list",
+    title: "List local alerts and manage their definitions, monitoring and history",
+    reach: "window menu, Alerts\u{2026}",
+    keys: &[(Source::MenuEntry, "Alerts\u{2026}")],
+    mapping: Mapping::Capabilities(&[
+        "alerts.open",
+        "alerts.list",
+        "alerts.read",
+        "alerts.create",
+        "alerts.edit",
+        "alerts.delete",
+        "alerts.pause",
+        "alerts.resume",
+        "alerts.rearm",
+        "alerts.history",
+    ]),
+}];

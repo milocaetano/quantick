@@ -74,7 +74,7 @@ impl ScriptEditorPort for FakeEditor {
         &mut self,
         _id: &str,
         _name: &str,
-        _value: quantick_control_handlers::wire::script_editor::NumericValue,
+        _value: quantick_control_handlers::script_editor_wire::NumericValue,
     ) -> Result<(), IndicatorRefusal> {
         Err(IndicatorRefusal::NotAttached)
     }
@@ -85,7 +85,7 @@ impl ScriptEditorPort for FakeEditor {
         &self,
         _offset: usize,
         _limit: usize,
-    ) -> quantick_control_handlers::wire::script_editor::EditorResult {
+    ) -> quantick_control_handlers::script_editor_wire::EditorResult {
         Default::default()
     }
     fn script_editor(

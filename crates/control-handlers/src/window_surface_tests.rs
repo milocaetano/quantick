@@ -187,3 +187,27 @@ fn an_act_that_changed_nothing_says_so_and_journals_nothing() {
     assert_eq!(host.acts, [WindowAct::CloseReplay]);
     assert!(access.events.is_empty());
 }
+
+#[test]
+fn every_window_menu_row_names_a_behaviour_of_the_joined_table() {
+    use crate::ui_behaviour_matrix::UI_BEHAVIOURS;
+    use crate::wire::{window_menu::ROWS, windows::WINDOWS};
+    for row in ROWS {
+        assert!(
+            UI_BEHAVIOURS.iter().any(|known| known.id == row.behaviour),
+            "{} names {}",
+            row.label,
+            row.behaviour
+        );
+    }
+    for window in WINDOWS {
+        assert!(
+            UI_BEHAVIOURS
+                .iter()
+                .any(|known| known.id == window.capability_id),
+            "{} names {}",
+            window.id,
+            window.capability_id
+        );
+    }
+}

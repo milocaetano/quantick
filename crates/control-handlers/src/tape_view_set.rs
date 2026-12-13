@@ -45,6 +45,16 @@ fn answer<P: FlowConfigPane + ?Sized>(
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
+        id: "orderflow.tape.view.set",
+        title: "Show the trail and tape, the trail alone or the tape alone",
+        reach: "pane header's Trail and Tape switches; Ctrl+Shift+R and Ctrl+Shift+T on a focused flow pane",
+        keys: &[
+            (Source::Hotkey, "TAPE_VIEW_SHORTCUT"),
+            (Source::Hotkey, "TRAIL_VIEW_SHORTCUT"),
+        ],
+        mapping: Mapping::Capabilities(&["orderflow.tape.view.set"]),
+    },
+    UiBehaviour {
         id: "chart.tape.pan",
         title: "Drag the tape beside the candles through time and price",
         reach: "primary or middle drag over the native tape; double-click it to return to live",

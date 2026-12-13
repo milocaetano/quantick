@@ -166,6 +166,28 @@ impl From<SphereRefusal> for ControlError {
     }
 }
 
+use quantick_operability::{Mapping, Source, UiBehaviour};
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "orderflow.bubbles.tick.set",
+    title: "Select tick-chart spheres for a config-mode asset independently of the tape",
+    reach: "Bubbles settings, Tick chart spheres preset picker, Peak spheres checkbox and sphere opacity slider",
+    keys: &[
+        (
+            Source::Authored,
+            "chart-only preset picker under the whole-look presets",
+        ),
+        (
+            Source::Authored,
+            "Peak spheres checkbox under the picker (peak_spheres)",
+        ),
+        (
+            Source::Authored,
+            "sphere opacity slider under the picker (opacity)",
+        ),
+    ],
+    mapping: Mapping::Capabilities(&["orderflow.bubbles.tick.set"]),
+}];
+
 #[cfg(test)]
 #[path = "bubble_pane_tests.rs"]
 mod tests;

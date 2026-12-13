@@ -1,0 +1,4 @@
+# A move, not a raise: the script_editor wire module moved from
+# control-wire into control-handlers beside its handlers, sites unchanged.
+crates/control-wire/src/script_editor.rs -2
+crates/control-handlers/src/script_editor_wire.rs +2

@@ -174,6 +174,92 @@ fn set_visibility<
     Ok(result)
 }
 
+use quantick_operability::{Mapping, Source, UiBehaviour};
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "layer.bubbles.toggle",
+        title: "Switch the aggression bubbles on or off",
+        reach: "trail capsule glyph, pane right-click layer menu, Ctrl+B",
+        keys: &[(Source::LayerToggle, "Bubbles")],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+    UiBehaviour {
+        id: "layer.candle_aggression.toggle",
+        title: "Show discreet aggression dots over tick candles",
+        reach: "pane right-click layer menu, off until switched on",
+        keys: &[(
+            Source::Authored,
+            "the per-pane candle aggression layer is opt-in and has no glyph on a capsule or header",
+        )],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+    UiBehaviour {
+        id: "layer.footprint.toggle",
+        title: "Switch the candle footprint on or off",
+        reach: "pane capsule glyph, pane right-click layer menu, Ctrl+F",
+        keys: &[(Source::LayerToggle, "Footprint")],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+    UiBehaviour {
+        id: "layer.heatmap.toggle",
+        title: "Switch the L2 depth map on or off",
+        reach: "capsule glyph, pane right-click layer menu",
+        keys: &[(Source::LayerToggle, "Heatmap")],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+    UiBehaviour {
+        id: "layer.live_strip.toggle",
+        title: "Switch the live depth strip on or off",
+        reach: "pane header glyph, pane right-click layer menu",
+        keys: &[(Source::LayerToggle, "LiveStrip")],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+    UiBehaviour {
+        id: "layer.tape_bubbles.toggle",
+        title: "Switch the bubbles on the tape on or off",
+        reach: "tape capsule glyph, pane right-click layer menu",
+        keys: &[(Source::LayerToggle, "TapeBubbles")],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+    UiBehaviour {
+        id: "layer.tape_heatmap.toggle",
+        title: "Switch the book on the tape on or off",
+        reach: "tape capsule glyph, pane right-click layer menu",
+        keys: &[(Source::LayerToggle, "TapeHeatmap")],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+    UiBehaviour {
+        id: "layer.tape_only.toggle",
+        title: "Give the tape its own canvas without candles",
+        reach: "pane right-click layer menu; Bubbles settings, Tape only (hide trail)",
+        keys: &[(
+            Source::Authored,
+            "the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries",
+        )],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+    UiBehaviour {
+        id: "layer.native_tape.toggle",
+        title: "Draw the tape at execution time and price beside the candles",
+        reach: "pane right-click layer menu; Bubbles settings, Native tape (execution time and price)",
+        keys: &[(
+            Source::Authored,
+            "the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries",
+        )],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+    UiBehaviour {
+        id: "layer.tape_bbo_lines.toggle",
+        title: "Draw the best bid and best ask as bold stepped lines on the tape",
+        reach: "pane right-click layer menu; Bubbles settings, Best bid/ask lines",
+        keys: &[(
+            Source::Authored,
+            "the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries",
+        )],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+];
+
 #[cfg(test)]
 #[path = "layers_tests.rs"]
 mod tests;

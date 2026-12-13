@@ -1,14 +1,15 @@
 //! Source editor dispatch over the indicator owner, with no app dependency.
 use crate::call::{answer, parse};
 use crate::indicator_host::{IndicatorControlHost, IndicatorRefusal, ScriptEditorPort};
-use crate::tabs::JournalAccess;
-use crate::wire::script_editor::{
+use crate::script_editor_wire::{
     EVENT_KIND, EditorInput, EditorOperation, EditorResult, MAX_PAGE, SCRIPT_EDITOR,
 };
+use crate::tabs::JournalAccess;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::Value;
 
 /// Dock the editor call; a replay never records or runs it.
@@ -68,6 +69,18 @@ pub fn run(
     }
     Ok(host.script_library_state(input.offset, input.limit))
 }
+
+/// The UI behaviours these calls perform, joined into the matrix by the manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "indicator.source.edit",
+    title: "Read, copy and edit Pine source",
+    reach: "Indicators > Scripts > View source; Pine source window",
+    keys: &[(
+        Source::Authored,
+        "View source / Create editable copy / Save / source text editor",
+    )],
+    mapping: Mapping::Capabilities(&["indicator.library.edit"]),
+}];
 
 #[cfg(test)]
 #[path = "script_editor_tests.rs"]
