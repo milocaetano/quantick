@@ -34,13 +34,5 @@ impl fmt::Display for OwnerFault {
 impl std::error::Error for OwnerFault {}
 
 #[cfg(test)]
-mod tests {
-    use super::OwnerFault;
-
-    #[test]
-    fn an_owner_fault_displays_the_owners_sentence_verbatim() {
-        let fault = OwnerFault::new("The tab has closed");
-        assert_eq!(fault.to_string(), "The tab has closed");
-        assert_eq!(fault.sentence(), "The tab has closed");
-    }
-}
+#[path = "owner_fault_tests.rs"]
+mod owner_fault_tests;
