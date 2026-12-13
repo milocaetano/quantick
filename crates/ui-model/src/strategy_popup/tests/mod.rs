@@ -37,7 +37,7 @@ fn a_refused_arming_keeps_the_form_and_shows_why() {
     let mut state = opened();
     update(
         &mut state,
-        Intent::Edit(Field::Text(TextField::Quantity, "not a number".into())),
+        Intent::Edit(Field::Text("quantity", "not a number".into())),
     );
     let effect = update(&mut state, Intent::Submit);
     assert_eq!(effect.arm.unwrap().form.quantity, "not a number");
@@ -71,7 +71,7 @@ fn migration_preserves_state_and_effects() {
     let mut state = opened();
     update(
         &mut state,
-        Intent::Edit(Field::Text(TextField::Quantity, "3".into())),
+        Intent::Edit(Field::Text("quantity", "3".into())),
     );
     update(
         &mut state,
@@ -88,7 +88,7 @@ fn migration_preserves_state_and_effects() {
     assert_eq!(submitted.drawing, DrawingId(1));
     update(
         &mut state,
-        Intent::Edit(Field::Text(TextField::Quantity, "4".into())),
+        Intent::Edit(Field::Text("quantity", "4".into())),
     );
     assert_eq!(
         submitted.form.quantity, "3",
@@ -206,7 +206,7 @@ fn availability_uses_popup_side_and_preserves_preexisting_share() {
 fn alarm_off_normalizes_only_and_test_preserves_current_sound_and_cut_order() {
     let mut state = opened();
     update(&mut state, Intent::Edit(Field::Alarm(true)));
-    update(&mut state, Intent::Edit(Field::AlarmOnly(true)));
+    update(&mut state, Intent::Edit(Field::Switch("alarm_only", true)));
     update(&mut state, Intent::Edit(Field::AlarmCut(true)));
     let current = AlertSound::default();
     let test = update(&mut state, Intent::TestSound { current });
@@ -217,7 +217,10 @@ fn alarm_off_normalizes_only_and_test_preserves_current_sound_and_cut_order() {
             Some(quantick_strategy::presets::DEFAULT_ALARM_PLAY_SECS)
         ))
     );
-    update(&mut state, Intent::Edit(Field::AlarmSeconds(9)));
+    update(
+        &mut state,
+        Intent::Edit(Field::Text("alarm_play_secs", "9".into())),
+    );
     assert!(state.is_open());
     update(&mut state, Intent::Edit(Field::Alarm(false)));
     assert!(!state.popup().unwrap().form.alarm_only);
@@ -248,7 +251,7 @@ fn bank_receipt_is_terminal_and_keeps_edits_and_refusal() {
     );
     update(
         &mut state,
-        Intent::Edit(Field::Text(TextField::Quantity, "25".into())),
+        Intent::Edit(Field::Text("quantity", "25".into())),
     );
     update(&mut state, Intent::SelectPreset("saved".into()));
     assert_ne!(quantity(&state), "25");

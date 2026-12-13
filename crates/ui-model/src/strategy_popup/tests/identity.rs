@@ -5,31 +5,17 @@ use super::*;
 const SNAPSHOT: &str = "src/strategy_popup/tests/identity.snap";
 
 /// The one part rewritten across the refactor: a step as the old intents.
-fn field(step: &str, value: &str) -> Field {
+fn field(step: &'static str, value: &str) -> Field {
     let on = value == "on";
-    let count = || value.parse::<u32>().unwrap();
-    let text = |field| Field::Text(field, value.to_owned());
     match step {
-        "side" => Field::Side(on),
-        "quantity" => text(TextField::Quantity),
-        "min_factor" => text(TextField::MinFactor),
-        "max_factor" => text(TextField::MaxFactor),
-        "min_range" => text(TextField::MinRange),
-        "tp_mult" => text(TextField::TpMult),
-        "sl_mult" => text(TextField::SlMult),
-        "window" => Field::Window(count()),
-        "rearm" => Field::Rearm(on),
-        "on_break" => Field::OnBreak(on),
         "alarm" => Field::Alarm(on),
         "alarm_when" => Field::AlarmWhen(on),
-        "alarm_share" => Field::AlarmShare(count()),
-        "alarm_repeat" => Field::AlarmRepeat(on),
-        "alarm_cooldown" => Field::AlarmCooldown(count()),
-        "alarm_sound" => Field::AlarmSound(AlertSound::from_token(value).unwrap()),
         "alarm_cut" => Field::AlarmCut(on),
-        "alarm_seconds" => Field::AlarmSeconds(count()),
-        "alarm_only" => Field::AlarmOnly(on),
-        other => panic!("no step {other}"),
+        "side" | "rearm" | "on_break" | "alarm_repeat" | "alarm_only" => Field::Switch(step, on),
+        "alarm_share" => Field::Text("alarm_share_percent", value.into()),
+        "alarm_cooldown" => Field::Text("alarm_cooldown_secs", value.into()),
+        "alarm_seconds" => Field::Text("alarm_play_secs", value.into()),
+        _ => Field::Text(step, value.into()),
     }
 }
 

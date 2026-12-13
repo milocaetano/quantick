@@ -28,6 +28,10 @@ use crate::{
 
 use crate::sound::{AlertSound, Cue};
 
+#[path = "preset_fields.rs"]
+mod fields;
+pub use fields::{Floor, Kind, PRESET_FIELDS, PresetField};
+
 /// The file's name inside the durable cockpit home. See [`crate::store_home`].
 pub const STRATEGIES_FILE: &str = "quantick-strategies.toml";
 /// Version this build writes and the only one it reads.
@@ -236,63 +240,43 @@ impl StoredPreset {
         }
     }
 
-    /// Compile the row into kernel configuration. `None` when any field
-    /// does not parse or the trigger is unknown — a preset this build
-    /// cannot faithfully execute is refused whole, never approximated.
+    /// Compile the row into kernel configuration. `None` when any field is
+    /// outside its row of [`PRESET_FIELDS`] or the trigger is unknown — a
+    /// preset this build cannot faithfully execute is refused whole, never
+    /// approximated. An alarm that silently fell back to a rule the trader
+    /// did not choose would be worse than one that refuses to arm.
     #[must_use]
     pub fn to_kernel(&self) -> Option<CompiledPreset> {
-        if self.trigger != FORCE_BAR_TRIGGER {
+        if self.trigger != FORCE_BAR_TRIGGER || !PRESET_FIELDS.iter().all(|f| f.holds(self)) {
             return None;
         }
-        let side = match self.side.as_str() {
-            "buy" => Side::Buy,
-            "sell" => Side::Sell,
-            _ => return None,
-        };
-        let rearm = match self.rearm.as_str() {
-            "one_shot" => Rearm::OneShot,
-            "auto" => Rearm::Auto,
-            _ => return None,
-        };
-        let on_break = match self.on_break.as_str() {
-            "ignore" => BreakPolicy::Ignore,
-            "retest_limit" => BreakPolicy::RetestLimit,
-            _ => return None,
-        };
-        let quantity = Decimal::from_str(&self.quantity).ok()?;
-        if quantity <= Decimal::ZERO {
-            return None;
-        }
-        if self.window == 0 || self.window > MAX_FORCE_WINDOW {
-            return None;
-        }
-        let min_factor = Decimal::from_str(&self.min_factor).ok()?;
-        let max_factor = Decimal::from_str(&self.max_factor).ok()?;
-        // A non-positive band edge would classify every directional bar as
-        // force — one operation per bar under auto re-arm. Refused whole,
-        // like every other value the ruler cannot honestly hold.
-        if min_factor <= Decimal::ZERO || max_factor <= Decimal::ZERO {
-            return None;
-        }
-        let min_range = Decimal::from_str(&self.min_range).ok()?;
-        if min_range < Decimal::ZERO {
-            return None;
-        }
-        let alarm = self.alarm_to_kernel()?;
         // An instance that places no orders and sounds no alarm does
         // nothing at all. Refused whole rather than armed as a decoration
         // the trader would sit watching for a signal it can never give.
-        if self.alarm_only && alarm.is_none() {
+        if self.alarm_only && !self.alarm {
             return None;
         }
+        let number = |text: &str| Decimal::from_str(text).ok();
         let params = StrategyParams {
-            side,
-            quantity,
-            tp_mult: Decimal::from_str(&self.tp_mult).ok()?,
-            sl_mult: Decimal::from_str(&self.sl_mult).ok()?,
+            side: if self.is_on("side") {
+                Side::Buy
+            } else {
+                Side::Sell
+            },
+            quantity: number(&self.quantity)?,
+            tp_mult: number(&self.tp_mult)?,
+            sl_mult: number(&self.sl_mult)?,
             bracket: None,
-            rearm,
-            on_break,
+            rearm: if self.is_on("rearm") {
+                Rearm::Auto
+            } else {
+                Rearm::OneShot
+            },
+            on_break: if self.is_on("on_break") {
+                BreakPolicy::RetestLimit
+            } else {
+                BreakPolicy::Ignore
+            },
             execution: if self.alarm_only {
                 Execution::AlarmOnly
             } else {
@@ -301,70 +285,38 @@ impl StoredPreset {
         };
         let force = ForceParams {
             window: self.window as usize,
-            min_factor,
-            max_factor,
-            min_range,
+            min_factor: number(&self.min_factor)?,
+            max_factor: number(&self.max_factor)?,
+            min_range: number(&self.min_range)?,
         };
+        let alarm = self.alarm.then(|| AlarmSetup {
+            params: AlarmParams {
+                when: if self.is_on("alarm_when") {
+                    AlarmWhen::at_share(Decimal::new(i64::from(self.alarm_share_percent), 2))
+                } else {
+                    AlarmWhen::OnClose
+                },
+                repeat: if self.is_on("alarm_repeat") {
+                    RepeatPolicy::Cooldown {
+                        millis: u64::from(self.alarm_cooldown_secs) * 1_000,
+                    }
+                } else {
+                    RepeatPolicy::OncePerBar
+                },
+            },
+            // The same constructor the dialog's Test button uses, so the
+            // audition and the armed instance can never disagree — including
+            // on a platform beep, which stays whole whatever the row stores.
+            cue: Cue::new(
+                AlertSound::from_token(&self.alarm_sound).unwrap_or_default(),
+                self.alarm_play_secs,
+            ),
+        });
         Some(CompiledPreset {
             params,
             force,
             alarm,
         })
-    }
-
-    /// Compile the alarm half. `Ok(None)` — spelled as an outer `Some(None)`
-    /// — is "the alarm is off", the reading of every preset written before
-    /// it existed. The outer `None` is a row this build cannot honour, and
-    /// it voids the whole preset like any other unreadable field: an alarm
-    /// that silently falls back to a rule the trader did not choose is
-    /// worse than one that refuses to arm.
-    fn alarm_to_kernel(&self) -> Option<Option<AlarmSetup>> {
-        if !self.alarm {
-            return Some(None);
-        }
-        let when = match self.alarm_when.as_str() {
-            "on_close" => AlarmWhen::OnClose,
-            "share" => {
-                if !(MIN_ALARM_SHARE_PERCENT..=MAX_ALARM_SHARE_PERCENT)
-                    .contains(&self.alarm_share_percent)
-                {
-                    return None;
-                }
-                AlarmWhen::at_share(Decimal::new(i64::from(self.alarm_share_percent), 2))
-            }
-            _ => return None,
-        };
-        let repeat = match self.alarm_repeat.as_str() {
-            "once_per_bar" => RepeatPolicy::OncePerBar,
-            "cooldown" => {
-                // A zero-second cooldown is no repeat rule at all: mid-bar,
-                // it would sound on every print. One of the two rules is
-                // always in force, so this one has a floor.
-                if !(MIN_ALARM_COOLDOWN_SECS..=MAX_ALARM_COOLDOWN_SECS)
-                    .contains(&self.alarm_cooldown_secs)
-                {
-                    return None;
-                }
-                RepeatPolicy::Cooldown {
-                    millis: u64::from(self.alarm_cooldown_secs) * 1_000,
-                }
-            }
-            _ => return None,
-        };
-        let sound = AlertSound::from_token(&self.alarm_sound)?;
-        if let Some(secs) = self.alarm_play_secs
-            && !(MIN_ALARM_PLAY_SECS..=MAX_ALARM_PLAY_SECS).contains(&secs)
-        {
-            return None;
-        }
-        // The same constructor the dialog's Test button uses, so the
-        // audition and the armed instance can never disagree — including
-        // on a platform beep, which stays whole whatever the row stores.
-        let cue = Cue::new(sound, self.alarm_play_secs);
-        Some(Some(AlarmSetup {
-            params: AlarmParams { when, repeat },
-            cue,
-        }))
     }
 }
 
