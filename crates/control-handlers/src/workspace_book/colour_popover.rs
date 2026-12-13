@@ -11,66 +11,16 @@ use crate::wire::workspace_colour::{
 };
 use quantick_control::error::ControlError;
 use quantick_control::wire::ActorContext;
-use quantick_session::colour_popover::{ColourIntent, ColourPopover};
+use quantick_session::colour_popover::{ColourIntent, ColourPopover, named};
 use quantick_session::workspace_menu::WorkspaceMenuState;
-use quantick_stores::workspaces::palette::{
-    HEX_HINT, Palette, Pick, SwapQuestion, palette, said, warnings,
-};
-use quantick_stores::workspaces::{
-    WorkspaceBook, WorkspaceColour, hex, hsv_rgb, parse_typed_hex, rgb_hsv,
-};
+use quantick_stores::workspaces::palette::{HEX_HINT, Pick, palette, said, warnings};
+use quantick_stores::workspaces::{WorkspaceBook, WorkspaceColour, hex, parse_typed_hex, rgb_hsv};
 use serde_json::{Value, json};
 
 use super::cell_menu::state_of;
 use super::{Journal, WorkspaceOwner, colour_journaled};
 use crate::JournalAccess;
 use crate::call::{answer, parse};
-
-/// Where the picker stands: the field's colour while it holds a valid one
-/// the picker does not already stand on, else the last valid colour.
-#[must_use]
-pub fn shown_hsv(popover: &ColourPopover) -> [f32; 3] {
-    match (parse_typed_hex(&popover.hex), popover.hsv) {
-        (Some(rgb), Some(hsv)) if hsv_rgb(hsv) == rgb => hsv,
-        (Some(rgb), _) => rgb_hsv(rgb),
-        (None, hsv) => hsv.unwrap_or_default(),
-    }
-}
-
-/// Bring `popover` in step with the book and its field, wherever it is read:
-/// a question whose colour is no longer held is left for the grid, and the
-/// picker keeps the last valid colour (the current one as `dark` paints it,
-/// before any).
-pub fn settle(model: &Palette, popover: &mut ColourPopover, dark: bool) {
-    leave_freed(model, popover);
-    let known = parse_typed_hex(&popover.hex).is_some() || popover.hsv.is_some();
-    let current = rgb_hsv(model.current.rgb(dark));
-    popover.hsv = Some(if known { shown_hsv(popover) } else { current });
-}
-
-/// Leave a question whose colour is no longer held, for the grid.
-pub fn leave_freed(model: &Palette, popover: &mut ColourPopover) {
-    if popover.asked.is_some() && question(model, popover).is_none() {
-        popover.back();
-    }
-}
-
-/// The colour a swatch's or the question's word names: a swatch key, a
-/// preset's name or a hex.
-fn named(model: &Palette, word: &str) -> Option<WorkspaceColour> {
-    let swatch = model.swatch(word).map(|swatch| swatch.colour);
-    swatch.or_else(|| WorkspaceColour::parse(word))
-}
-
-/// The swap question standing in `popover`.
-#[must_use]
-pub fn question(model: &Palette, popover: &ColourPopover) -> Option<SwapQuestion> {
-    let word = popover.asked.as_deref()?;
-    match model.pick(named(model, word)?, word.starts_with('#')) {
-        Pick::Ask(question) => Some(question),
-        _ => None,
-    }
-}
 
 /// Carry out a press in the popover on the menu of `tab`, on the workspace
 /// the tab is on; answers what to tell the trader.
@@ -105,7 +55,7 @@ pub fn act_on<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
         return None;
     }
     let popover = open.as_mut()?;
-    leave_freed(&model, popover);
+    popover.leave_freed(&model);
     let (colour, word, typed, swap) = match intent {
         ColourIntent::Toggle | ColourIntent::Close => {
             *open = None;
@@ -116,8 +66,8 @@ pub fn act_on<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             popover.open_custom(hex(rgb), rgb_hsv(rgb));
             return None;
         }
-        ColourIntent::Square { x, y } => return pressed(popover, None, Some((x, y))),
-        ColourIntent::Hue(x) => return pressed(popover, Some(x), None),
+        ColourIntent::Square { x, y } => return popover.pressed(None, Some((x, y))),
+        ColourIntent::Hue(x) => return popover.pressed(Some(x), None),
         ColourIntent::Answer(false) => {
             popover.back();
             return None;
@@ -128,7 +78,7 @@ pub fn act_on<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             (WorkspaceColour::Custom(rgb), hex(rgb), true, false)
         }
         ColourIntent::Answer(true) => {
-            let asked = question(&model, popover)?.colour; // None once it freed.
+            let asked = popover.question(&model)?.colour; // None once it freed.
             (asked, String::new(), false, true)
         }
     };
@@ -152,25 +102,6 @@ pub fn act_on<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     }
 }
 
-/// A press on the hue strip (`hue`) or the square (`square`), in
-/// thousandths: the picker moves there and the field follows.
-pub(super) fn pressed(
-    popover: &mut ColourPopover,
-    hue: Option<u16>,
-    square: Option<(u16, u16)>,
-) -> Option<String> {
-    let share = |at: u16| f32::from(at.min(1000)) / 1000.0;
-    let mut hsv = shown_hsv(popover);
-    if let Some(at) = hue {
-        hsv[0] = share(at);
-    }
-    if let Some((x, y)) = square {
-        (hsv[1], hsv[2]) = (share(x), 1.0 - share(y));
-    }
-    (popover.hsv, popover.hex) = (Some(hsv), hex(hsv_rgb(hsv)));
-    None
-}
-
 /// The popover as the call answers it.
 fn read_back(
     book: &WorkspaceBook,
@@ -181,9 +112,8 @@ fn read_back(
     let workspace = state_of(book, tab).0.to_owned();
     let model = palette(book, &workspace);
     let popover = menu.colour.as_ref().filter(|_| menu.chip_menu_on(tab));
-    let asked = popover
-        .zip(model.as_ref())
-        .and_then(|(p, m)| question(m, p));
+    let asked = popover.zip(model.as_ref());
+    let asked = asked.and_then(|(p, m)| p.question(m));
     let asked = asked.map(|question| question.words);
     let custom = popover.filter(|popover| popover.custom);
     let typed = custom.and_then(|popover| parse_typed_hex(&popover.hex));
@@ -287,7 +217,7 @@ fn drive<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     let note = intent.and_then(|intent| act(app, &mut to, menu, tab, intent));
     let book = app.workspace_book_ref().ok_or_else(super::unavailable)?;
     if let (Some(model), Some(popover)) = (palette(book, state_of(book, tab).0), &mut menu.colour) {
-        settle(&model, popover, dark);
+        popover.settle(&model, dark);
     }
     Ok(read_back(book, menu, tab, note))
 }
