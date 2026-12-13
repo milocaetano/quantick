@@ -63,11 +63,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install nightly Rust
-        run: rustup toolchain install nightly --profile minimal && rustup default nightly
+        # Not `rustup default nightly`: the repository's `rust-toolchain.toml`
+        # pins 1.98.0 and outranks the default, so the sanitizer flags
+        # cargo-fuzz passes were rejected by a stable compiler.
+        run: rustup toolchain install nightly --profile minimal
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --locked
       - name: Fuzz ${{ matrix.target }}
-        run: cargo fuzz run ${{ matrix.target }} --fuzz-dir fuzz -- -max_total_time=60
+        run: cargo +nightly fuzz run ${{ matrix.target }} --fuzz-dir fuzz -- -max_total_time=60
       - name: Upload crash artifacts
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
