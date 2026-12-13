@@ -173,7 +173,7 @@ fn run_guards(root: &std::path::Path, only: Option<String>, base: Option<&Path>)
     let mut clean = true;
     for guard in GUARDS {
         let violations = match (base, &only) {
-            (Some(base), _) if delta::selected(guard.name) => delta::check(root, base, guard),
+            (Some(base), _) if delta::applies(guard) => delta::check(root, base, guard),
             (_, only) => match only {
                 Some(path) => (guard.check_file)(root, path),
                 None => (guard.check)(root),

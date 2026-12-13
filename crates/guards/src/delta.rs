@@ -27,6 +27,11 @@ pub fn selected(name: &str) -> bool {
     )
 }
 
+/// Whether any of a guard's ratchets takes a delta check.
+pub fn applies(guard: &Guard) -> bool {
+    guard.ratchets.iter().any(|ratchet| selected(ratchet.name))
+}
+
 fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, GuardError> {
     let scalar = |label: &str, value: Result<usize, crate::ratchet::Unmeasured>| {
         value
@@ -57,7 +62,7 @@ fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, GuardError
 /// ratchet's loose base never excuses another's cleanup in the same guard.
 pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
     let mut findings = (guard.check)(root);
-    if !guard.ratchets.iter().any(|ratchet| selected(ratchet.name)) {
+    if !applies(guard) {
         return findings;
     }
     let base = match renamed::view(base) {
@@ -165,6 +170,15 @@ fn read(root: &Path, relative: &str) -> Result<Vec<u8>, GuardError> {
     fs::read(root.join(relative)).map_err(|error| GuardError::io(relative, error))
 }
 
+/// A baseline's lines without those another reader owns (`!shape`,
+/// `!exempt`): amending a shape or signing an exemption moves no number, so
+/// it is not a baseline edit this check must refuse. Every other byte counts.
+fn numbers(root: &Path, relative: &str) -> Result<Vec<String>, GuardError> {
+    let text = String::from_utf8_lossy(&read(root, relative)?).into_owned();
+    let kept = text.lines().filter(|line| !crate::ratchet::foreign(line));
+    Ok(kept.map(str::to_owned).collect())
+}
+
 fn validate_fragments(
     root: &Path,
     base: &Path,
@@ -182,7 +196,8 @@ fn validate_fragments(
         .as_ref()
         .ok_or_else(|| GuardError::invalid("head has no !budget"))?
         .allowed;
-    let baseline_changed = read(root, policy.baseline_file)? != read(base, policy.baseline_file)?;
+    let file = policy.baseline_file;
+    let baseline_changed = numbers(root, file)? != numbers(base, file)?;
     // A fold consumes all fragments into one baseline, preserving or lowering
     // every effective ceiling. It cannot authorize any growth.
     let unchanged_fold = !before.raise_files.is_empty()

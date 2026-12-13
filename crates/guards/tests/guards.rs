@@ -513,3 +513,36 @@ fn the_traders_files_are_written_through_the_durable_helper() {
 fn protected_root_shapes_and_implementation_caps_hold() {
     assert_clean(TESTED[9]);
 }
+
+/// `--base-root` runs the delta check for every ratchet a guard carries,
+/// so a struct-width raise written into the baseline rather than signed in a
+/// fragment fails the merged `type-size` guard, though the absolute check
+/// alone would pass it.
+#[test]
+fn the_cli_delta_checks_the_type_size_ratchets() {
+    use quantick_guards::type_size::{fields, spread};
+    let tree = |name: &str, width: usize| {
+        let root = scratch_dir::ScratchDir::new(name);
+        std::fs::create_dir_all(root.join("crates/ui-egui/src")).unwrap();
+        std::fs::create_dir_all(root.join("crates/guards")).unwrap();
+        let body: String = (0..width).map(|i| format!("    f{i}: u8,\n")).collect();
+        let source = format!("pub struct Tab {{\n{body}}}\n");
+        std::fs::write(root.join("crates/ui-egui/src/tab.rs"), source).unwrap();
+        let baseline = format!("!budget {width}\nui-egui::Tab {width}\n");
+        std::fs::write(root.join(fields::BASELINE_FILE), baseline).unwrap();
+        std::fs::write(root.join(spread::BASELINE_FILE), "!budget 0\n").unwrap();
+        root
+    };
+    let (base, head) = (tree("delta-cli-base", 30), tree("delta-cli-head", 31));
+    let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
+        .env_remove("QUANTICK_GUARDS_BASE_ROOT")
+        .env("QUANTICK_GUARDS_ROOT", head.path())
+        .arg("--base-root")
+        .arg(base.path())
+        .output()
+        .expect("the guards binary runs");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    let unsigned = "struct-width-baseline.txt: baseline changed outside a downward fold";
+    assert!(stderr.contains(unsigned), "{stderr}");
+}
