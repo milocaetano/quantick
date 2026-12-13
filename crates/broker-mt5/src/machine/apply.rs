@@ -3,9 +3,8 @@
 
 use quantick_engine::Side;
 use quantick_trading::{
-    Bracket, CancelReason, ClosedTrade, EntryKind, ExitReason, Fill, FillRole, Order, OrderId,
-    OrderRole, Position, RejectReason, VenueEvent, VenueNotice, VenueRequest, VenueText,
-    signed_points,
+    Bracket, CancelReason, EntryKind, ExitReason, Fill, FillRole, Order, OrderId, OrderRole,
+    Position, RejectReason, VenueEvent, VenueNotice, VenueRequest, VenueText,
 };
 use rust_decimal::Decimal;
 
@@ -217,7 +216,7 @@ impl BrokerCore {
             Pending::PositionStops { previous } => {
                 self.stops_pending = false;
                 events.push(VenueEvent::Rejected(refusal));
-                if let Some(position) = self.position.as_mut() {
+                if let Some(position) = self.book.position_mut() {
                     (position.stop_loss, position.take_profit) = previous;
                     events.push(VenueEvent::BracketSet {
                         stop_loss: previous.0,
@@ -315,12 +314,12 @@ impl BrokerCore {
             }
         }
         let Some((line, side, quantity, avg_price)) = own else {
-            self.position = None;
+            self.book.set_position(None);
             self.position_ticket = None;
             self.stops_pending = false;
             return;
         };
-        let previous = self.position.take().filter(|open| open.side == side);
+        let previous = self.book.take_position().filter(|open| open.side == side);
         let mut position = Position {
             side,
             quantity,
@@ -346,7 +345,7 @@ impl BrokerCore {
             position.stop_loss = open.stop_loss;
             position.take_profit = open.take_profit;
         }
-        self.position = Some(position);
+        self.book.set_position(Some(position));
         self.position_ticket = Some(line.ticket);
     }
 
@@ -509,18 +508,35 @@ impl BrokerCore {
                 None => (FillRole::Close, ExitReason::Manual),
             },
         };
-        events.push(VenueEvent::Filled(Fill {
+        let fill = Fill {
             timestamp_ms: self.mark.ms,
             agg_id: self.mark.agg_id,
             side,
             price,
             quantity,
             role,
-        }));
+        };
+        events.push(VenueEvent::Filled(fill));
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);
         }
-        self.net(side, quantity, price, exit, events);
+        // The snapshot that follows replaces the position; booking each deal
+        // keeps the round trips of several deals in one state honest.
+        if let Some(trade) = self.book.fill(&fill, exit, None) {
+            let mode = self
+                .account
+                .as_ref()
+                .map_or(quantick_trading::TradeMode::Unknown, |facts| {
+                    facts.trade_mode
+                });
+            events.push(VenueEvent::Closed {
+                trade,
+                broker_account: Some(mode),
+            });
+        }
+        if self.book.position().is_none() {
+            self.position_ticket = None;
+        }
     }
 
     /// Take a fill off the entry it answers; a fully filled entry stops
@@ -538,108 +554,6 @@ impl BrokerCore {
         if remaining.is_some_and(|left| left <= Decimal::ZERO) {
             self.remove_own(id);
         }
-    }
-
-    /// Fold one execution into the net position, closing before opening.
-    /// The snapshot that follows replaces the result; this keeps the round
-    /// trips of several deals in one state honest in between.
-    fn net(
-        &mut self,
-        side: Side,
-        quantity: Decimal,
-        price: Decimal,
-        exit: ExitReason,
-        events: &mut Vec<VenueEvent>,
-    ) {
-        match self.position.take() {
-            Some(open) if open.side != side => {
-                let closed = open.quantity.min(quantity);
-                self.record_round_trip(&open, closed, price, exit, events);
-                let kept = open.quantity.saturating_sub(closed);
-                let remainder = quantity.saturating_sub(closed);
-                if kept > Decimal::ZERO {
-                    self.position = Some(Position {
-                        quantity: kept,
-                        ..open
-                    });
-                } else if remainder > Decimal::ZERO {
-                    self.position = Some(self.opened(side, remainder, price));
-                } else {
-                    self.position_ticket = None;
-                }
-            }
-            Some(mut open) => {
-                let total = open.quantity.saturating_add(quantity);
-                if total > Decimal::ZERO {
-                    open.avg_price = open
-                        .avg_price
-                        .saturating_mul(open.quantity)
-                        .saturating_add(price.saturating_mul(quantity))
-                        / total;
-                }
-                open.quantity = total;
-                open.observe(price);
-                self.position = Some(open);
-            }
-            None => self.position = Some(self.opened(side, quantity, price)),
-        }
-    }
-
-    fn opened(&self, side: Side, quantity: Decimal, price: Decimal) -> Position {
-        Position {
-            side,
-            quantity,
-            avg_price: price,
-            opened_ms: self.mark.ms,
-            opened_agg_id: self.mark.agg_id,
-            low_price: price,
-            high_price: price,
-            stop_loss: None,
-            take_profit: None,
-            origin: None,
-        }
-    }
-
-    /// One round trip against the average entry. The audit-trail print ids
-    /// stay `None`: a broker deal is not proven by a print on this tape.
-    fn record_round_trip(
-        &mut self,
-        open: &Position,
-        quantity: Decimal,
-        price: Decimal,
-        reason: ExitReason,
-        events: &mut Vec<VenueEvent>,
-    ) {
-        let pnl = signed_points(open.side, open.avg_price, price, quantity);
-        let (adverse, favorable) = open.excursions(price);
-        let trade = ClosedTrade {
-            side: open.side,
-            quantity,
-            entry_price: open.avg_price,
-            exit_price: price,
-            opened_ms: open.opened_ms,
-            closed_ms: self.mark.ms,
-            pnl_points: pnl,
-            exit_reason: reason,
-            entry_agg_id: None,
-            exit_agg_id: None,
-            mae_points: Some(adverse.saturating_mul(quantity)),
-            mfe_points: Some(favorable.saturating_mul(quantity)),
-            fees_points: Decimal::ZERO,
-            origin: None,
-        };
-        self.ledger.realized = self.ledger.realized.saturating_add(pnl);
-        self.ledger.closed.push(trade.clone());
-        events.push(VenueEvent::Closed {
-            trade,
-            broker_account: Some(
-                self.account
-                    .as_ref()
-                    .map_or(quantick_trading::TradeMode::Unknown, |facts| {
-                        facts.trade_mode
-                    }),
-            ),
-        });
     }
 }
 

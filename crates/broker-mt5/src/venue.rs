@@ -3,8 +3,8 @@
 
 use quantick_engine::Trade;
 use quantick_trading::{
-    Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Order, OrderId, OrderIntent,
-    Position, TradingVenue, VenueEvent,
+    Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, Order, OrderId, OrderIntent,
+    TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -171,8 +171,8 @@ impl TradingVenue for Mt5Venue {
         self.core.mark_timestamp_ms()
     }
 
-    fn position(&self) -> Option<&Position> {
-        self.core.position()
+    fn book(&self) -> &Book {
+        self.core.book()
     }
 
     fn working_orders(&self) -> &[Order] {
@@ -189,14 +189,6 @@ impl TradingVenue for Mt5Venue {
 
     fn in_flight_entry(&self, id: OrderId) -> Option<&Order> {
         self.core.in_flight_entry(id)
-    }
-
-    fn closed_trades(&self) -> &[ClosedTrade] {
-        self.core.closed_trades()
-    }
-
-    fn realized_points(&self) -> Decimal {
-        self.core.realized_points()
     }
 }
 
