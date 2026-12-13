@@ -2,10 +2,9 @@
 mod decimal;
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 use quantick_control_host::authority::{
-    COCKPIT_INDICATORS_PERMISSION_ID, COCKPIT_PERMISSION_ID, INDICATORS_CHANGED_RISK_FLAG,
-    INDICATORS_EFFECT_ID,
+    COCKPIT_INDICATORS_PERMISSION_ID, COCKPIT_PERMISSION_ID, DURABLE, INDICATORS_CHANGED_RISK_FLAG,
+    INDICATORS_EFFECT_ID, Posture, READ, Spec,
 };
-use quantick_control_host::authority::{DURABLE, Posture, READ, Spec};
 use quantick_indicators::{InputSpec, InputValue, Rgba8, SourceId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -313,8 +312,8 @@ pub const LIST: Spec = Spec {
     posture: READ,
     pagination: None,
 };
-pub const READBACKS: &[crate::readback::Readback] = &[
-    crate::readback::journal(
+pub const READBACKS: &[crate::wire::readback::Readback] = &[
+    crate::wire::readback::journal(
         EDIT_CAPABILITY_ID,
         IdempotencyPolicy::Required,
         EVENT,
@@ -322,7 +321,7 @@ pub const READBACKS: &[crate::readback::Readback] = &[
         "the event names the created or edited slot; indicator.native.list reads committed settings",
         &["an_edit_is_validated_before_it_is_applied_and_journaled_once"],
     ),
-    crate::readback::journal(
+    crate::wire::readback::journal(
         SLOT_SET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
         SLOT_EVENT,
@@ -470,5 +469,5 @@ fn slot_effect(op: SlotOp, loaded: bool) -> Result<Prepared, String> {
 const SETTINGS_OPEN: &str = "close indicator settings before control edits";
 
 #[cfg(test)]
-#[path = "native_indicator_tests.rs"]
-mod native_indicator_tests;
+#[path = "wire_tests.rs"]
+mod wire_tests;

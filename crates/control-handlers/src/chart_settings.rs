@@ -13,6 +13,7 @@ use quantick_control::error::{ControlError, codes};
 use quantick_control::wire::{ActorContext, WireU64};
 use quantick_control::{id::ErrorCode, registry::RegistryError};
 use quantick_control_host::authority::spec_descriptor;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
@@ -299,6 +300,26 @@ fn preset_error(error: PresetError) -> ControlError {
         }
     }
 }
+
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "appearance.dialog.toggle",
+        title: "Open the chart settings on the Candles tab — candles, canvas, grid",
+        reach: "Settings window, a double click on a candle",
+        keys: &[(Source::MenuEntry, "Appearance…")],
+        mapping: Mapping::Capabilities(&["chart.settings.set"]),
+    },
+    UiBehaviour {
+        id: "appearance.candle_presets",
+        title: "Apply, save, delete or reset a candle preset",
+        reach: "the chart settings window's Candles tab",
+        keys: &[(
+            Source::Authored,
+            "the Candles tab's preset row, save field and Reset are widgets, not registry entries",
+        )],
+        mapping: Mapping::Capabilities(&["chart.settings.set"]),
+    },
+];
 
 #[cfg(test)]
 mod tests;

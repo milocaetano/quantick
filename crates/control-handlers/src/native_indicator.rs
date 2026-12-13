@@ -2,7 +2,8 @@
 use crate::call::{answer, journal_answer, parse};
 use crate::indicator_host::{IndicatorControlHost, IndicatorRefusal, NativePort};
 use crate::tabs::JournalAccess;
-use crate::wire::native_indicator as wire;
+use quantick_operability::{Mapping, Source, UiBehaviour};
+pub mod wire;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
@@ -144,6 +145,40 @@ fn list_request<H: IndicatorControlHost + ?Sized, A>(
     let result = list(&mut *host.indicators(), input)?;
     answer(&result)
 }
+
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "indicator.hidden.toggle",
+        title: "Hide an indicator's drawing without removing it",
+        reach: "the eye on the legend row, and the indicator picker",
+        keys: &[(Source::ToolbarAction, "ToggleIndicatorHidden")],
+        mapping: Mapping::Capabilities(&[wire::SLOT_SET_CAPABILITY_ID]),
+    },
+    UiBehaviour {
+        id: "indicator.native.add",
+        title: "Add a native indicator from the catalog",
+        reach: "toolbar indicator picker",
+        keys: &[(Source::ToolbarAction, "AddNative")],
+        mapping: Mapping::Capabilities(&[wire::EDIT_CAPABILITY_ID]),
+    },
+    UiBehaviour {
+        id: "indicator.native.remove",
+        title: "Remove a native indicator",
+        reach: "the legend row's close, and the indicator picker",
+        keys: &[(
+            Source::Authored,
+            "the legend row close, which the toolbar enum sees only as `RemoveIndicator`",
+        )],
+        mapping: Mapping::Capabilities(&[wire::EDIT_CAPABILITY_ID]),
+    },
+    UiBehaviour {
+        id: "indicator.script.remove",
+        title: "Remove a script indicator",
+        reach: "the legend row's close, and the indicator picker",
+        keys: &[(Source::ToolbarAction, "RemoveIndicator")],
+        mapping: Mapping::Capabilities(&[wire::SLOT_SET_CAPABILITY_ID, "indicator.script.detach"]),
+    },
+];
 
 #[cfg(test)]
 #[path = "native_indicator_tests.rs"]

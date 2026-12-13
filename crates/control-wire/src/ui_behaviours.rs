@@ -35,7 +35,6 @@ macro_rules! excluded {
 mod chart;
 mod control;
 mod drawings;
-mod indicators;
 mod layers;
 mod replay;
 mod script_editor;
@@ -55,7 +54,6 @@ pub const FAMILIES: &[&[UiBehaviour]] = &[
     chart::CANVAS,
     layers::ROWS,
     chart::HISTORY,
-    indicators::ROWS,
     script_editor::ROWS,
     strategy_describe::ROWS,
     strategy_desk::ROWS,

@@ -13,6 +13,7 @@ crates/chart/src/history_publication.rs 1
 crates/chart/src/indicator_session/publication.rs 1
 crates/chart/src/indicator_session/worker/test_support.rs 2
 crates/control-handlers/src/ids.rs 3
+crates/control-handlers/src/native_indicator/wire.rs 8
 crates/control-handlers/src/scene.rs 1
 crates/control-handlers/src/spec_text.rs 1
 crates/control-handlers/src/test_support.rs 2
@@ -26,7 +27,6 @@ crates/control-local/src/retry.rs 1
 crates/control-wire/src/bubble_preset.rs 1
 crates/control-wire/src/held.rs 3
 crates/control-wire/src/indicator_picker.rs 1
-crates/control-wire/src/native_indicator.rs 8
 crates/control-wire/src/readback.rs 1
 crates/control-wire/src/script_editor.rs 2
 crates/control/src/id.rs 1
