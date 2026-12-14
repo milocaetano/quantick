@@ -3,6 +3,7 @@
 
 use super::*;
 use quantick_engine::time_bucket::DAY_MS;
+use quantick_sources::candle_base::CandleAsk;
 use quantick_sources::candle_series::{
     CANDLE_PAGE_BARS, CandleSeries, REACH_BACK_MARGIN_BARS, SHORT_REPLY_RETRY_POLLS,
 };

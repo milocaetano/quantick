@@ -22,6 +22,28 @@ pub enum Recovery {
     Reload,
 }
 
+/// A feed that has stopped making progress, in words a trader can act on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stall {
+    /// What was observed, stated as an observation rather than a diagnosis.
+    pub headline: String,
+    /// The one next step.
+    pub next_step: String,
+    /// The control that addresses this stall; the other stays available.
+    pub primary: Recovery,
+    /// Whether this is unambiguously wrong, or merely observed.
+    ///
+    /// A transport that never landed or dropped is broken however you read it,
+    /// and the interface says so in amber. Silence is different: it is equally
+    /// what a closed market looks like, and an exchange shuts every night. A
+    /// permanently amber control is one the trader learns to stop seeing, so
+    /// the quiet case offers the same two controls in the interface's ordinary
+    /// colours and lets the tape cell — which already turns
+    /// the theme's warning colour past ten seconds — carry the warning it has
+    /// always carried.
+    pub needs_attention: bool,
+}
+
 impl Recovery {
     /// Stable machine-readable name, shared by observers and recovery controls.
     #[must_use]

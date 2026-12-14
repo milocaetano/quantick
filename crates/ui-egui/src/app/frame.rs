@@ -143,7 +143,7 @@ impl QuantickApp {
         &mut self,
         ui: &mut egui::Ui,
         now: Instant,
-        spawn: &mut crate::tab::LiveFeedSpawn<'_>,
+        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
         stages: impl IntoIterator<Item = FrameTailStage>,
     ) {
         self.draw_frame_with_tail(ui, now, spawn, stages);
@@ -155,7 +155,7 @@ impl QuantickApp {
         &mut self,
         ui: &mut egui::Ui,
         now: Instant,
-        spawn: &mut crate::tab::LiveFeedSpawn<'_>,
+        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
         stages: impl IntoIterator<Item = FrameStage>,
     ) {
         self.draw_frame_with_stages(ui, now, spawn, stages, FrameTailPlan::stages());
@@ -180,7 +180,7 @@ impl QuantickApp {
         ui: &mut egui::Ui,
         now: Instant,
         scratch: &mut FrameScratch,
-        spawn: &mut crate::tab::LiveFeedSpawn<'_>,
+        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
         tail: &mut Option<T>,
     ) {
         let ctx = &ui.ctx().clone();
@@ -429,7 +429,7 @@ impl QuantickApp {
         ctx: &egui::Context,
         now: Instant,
         answers: &canvas::CanvasAnswers,
-        spawn: &mut crate::tab::LiveFeedSpawn<'_>,
+        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
         stages: impl IntoIterator<Item = FrameTailStage>,
     ) -> Vec<crate::surfaces::SurfaceResponse> {
         let presented = self.presentation.resolve(&self.runtime, ctx).is_ok();
@@ -490,7 +490,7 @@ impl QuantickApp {
         &mut self,
         ui: &mut egui::Ui,
         now: Instant,
-        spawn: &mut crate::tab::LiveFeedSpawn<'_>,
+        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
         tail: impl IntoIterator<Item = FrameTailStage>,
     ) {
         self.draw_frame_with_stages(ui, now, spawn, FramePlan::stages(), tail);
@@ -504,7 +504,7 @@ impl QuantickApp {
         &mut self,
         ui: &mut egui::Ui,
         now: Instant,
-        spawn: &mut crate::tab::LiveFeedSpawn<'_>,
+        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
         stages: impl IntoIterator<Item = FrameStage>,
         tail: T,
     ) {

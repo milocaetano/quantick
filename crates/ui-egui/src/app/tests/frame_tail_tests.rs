@@ -17,7 +17,7 @@ fn frame(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     events: Vec<egui::Event>,
-    spawn: &mut crate::tab::LiveFeedSpawn<'_>,
+    spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
     late: bool,
 ) -> egui::FullOutput {
     let now = frame_instant(ctx);
