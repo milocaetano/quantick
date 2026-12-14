@@ -51,11 +51,13 @@ impl Eval<'_> {
         match op {
             ObjectOp::Get(field) => Ok(self.state.arena.get(offset, field as usize)),
             ObjectOp::Set(field) => {
-                #[allow(
-                    clippy::expect_used,
-                    reason = "the type checker guarantees a field assignment carries one value"
-                )]
-                let value = values.into_iter().next().expect("checked field assignment");
+                let Some(value) = values.into_iter().next() else {
+                    return Err(self.err(
+                        id,
+                        ErrorCode::PineType,
+                        "field assignment carries no value",
+                    ));
+                };
                 self.state.arena.set(offset, field as usize, value.clone());
                 Ok(value)
             }

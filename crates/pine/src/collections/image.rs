@@ -36,10 +36,7 @@ impl Image {
         if let Self::Owned(arena) = self
             && (arena.words[30] != 0 || arena.words[31] != 0)
         {
-            let Self::Owned(arena) = std::mem::take(self) else {
-                unreachable!("owned image");
-            };
-            *self = Self::Shared(Rc::new(arena));
+            *self = Self::Shared(Rc::new(std::mem::take(arena)));
         }
         self.clone()
     }

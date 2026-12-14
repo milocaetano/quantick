@@ -85,7 +85,7 @@ impl<R> Arrangement<R> {
 impl<R: TabRuntime> Arrangement<R> {
     pub fn present_window(&mut self, window: WindowId) -> Result<(), WindowError> {
         self.windows.present(window)?;
-        self.align_presented_selection();
+        self.align_presented_selection()?;
         Ok(())
     }
 
@@ -96,7 +96,7 @@ impl<R: TabRuntime> Arrangement<R> {
         position: usize,
     ) -> Result<TransferResult, WindowError> {
         let result = self.windows.transfer(tab, target, position)?;
-        self.align_presented_selection();
+        self.align_presented_selection()?;
         Ok(result)
     }
 
@@ -107,30 +107,28 @@ impl<R: TabRuntime> Arrangement<R> {
         position: usize,
     ) -> Result<TransferResult, WindowError> {
         let result = self.windows.commit_drag(drag, target, position)?;
-        self.align_presented_selection();
+        self.align_presented_selection()?;
         Ok(result)
     }
 
     pub fn close_window(&mut self, window: WindowId) -> Result<Option<WindowId>, WindowError> {
         let destination = self.windows.close_window(window)?;
-        self.align_presented_selection();
+        self.align_presented_selection()?;
         Ok(destination)
     }
 
-    pub(super) fn align_presented_selection(&mut self) {
-        let tab = self
-            .windows
-            .present(self.windows.presented())
-            .expect("live presentation");
-        let index = self.position(tab.0).expect("owned window selection");
+    pub(super) fn align_presented_selection(&mut self) -> Result<(), WindowError> {
+        let tab = self.windows.present(self.windows.presented())?;
+        let index = self.position(tab.0).ok_or(WindowError::MissingTab)?;
         if self.lifecycle.active_index() != index {
             let plan = self
                 .lifecycle
                 .plan(Command::Select(index), &Entries(&self.runtimes))
-                .expect("owned selection");
+                .map_err(|_| WindowError::MissingTab)?;
             self.lifecycle
                 .commit(plan, &Entries(&self.runtimes))
-                .expect("selection does not change runtimes");
+                .map_err(|_| WindowError::MissingTab)?;
         }
+        Ok(())
     }
 }
