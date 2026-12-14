@@ -11,13 +11,6 @@
 //! Tabs multiply markets; the split inside a tab ([`crate::pane`]) multiplies
 //! views of one. The two are orthogonal, and a tab carries its own layout.
 
-/// Only the `#[cfg(test)]` geometry fields below name a `Rect`; the canvas
-/// painter that used to need this here now lives in [`canvas`].
-#[cfg(test)]
-use eframe::egui;
-#[cfg(test)]
-use smallvec::SmallVec;
-
 /// Only the tests below allocate pane ids directly; the panes a layout
 /// change adds now take theirs in [`layout`].
 #[cfg(test)]
@@ -137,13 +130,6 @@ pub struct Tab {
     /// Meaningless while the canvas is Single — read it through
     /// [`Self::focused_side`], never directly.
     pub focus: PaneSide,
-
-    #[cfg(test)]
-    canvas_divider: Option<egui::Rect>,
-    #[cfg(test)]
-    context_dividers: SmallVec<[egui::Rect; crate::canvas_layout::MAX_CONTEXT_PANES]>,
-    #[cfg(test)]
-    collapsed_rail: Option<egui::Rect>,
 }
 
 impl Tab {
@@ -183,12 +169,6 @@ impl Tab {
             time_panes: Vec::new(),
             canvas: layout::TabCanvas::default(),
             focus: PaneSide::Flow,
-            #[cfg(test)]
-            canvas_divider: None,
-            #[cfg(test)]
-            context_dividers: SmallVec::new(),
-            #[cfg(test)]
-            collapsed_rail: None,
         }
     }
 
@@ -291,29 +271,6 @@ impl Tab {
 
 #[cfg(test)]
 impl Tab {
-    /// Where the canvas divider landed, while the split is shown.
-    pub(crate) fn canvas_divider_rect(&self) -> Option<egui::Rect> {
-        self.canvas_divider
-    }
-
-    /// Where the collapsed context rail landed.
-    pub(crate) fn collapsed_rail_rect(&self) -> Option<egui::Rect> {
-        self.collapsed_rail
-    }
-
-    pub(crate) fn flow_rail_rect(&self) -> Option<egui::Rect> {
-        self.canvas
-            .folds()
-            .1
-            .then_some(self.collapsed_rail)
-            .flatten()
-    }
-
-    /// Where the dividers between stacked context charts landed.
-    pub(crate) fn context_divider_rect(&self, index: usize) -> Option<egui::Rect> {
-        self.context_dividers.get(index).copied()
-    }
-
     /// Forget which candle generation was acted on, so the next poll treats
     /// the feed's as new — what a reconnect storing a fresh block does.
     pub fn forget_ohlcv_generation_for_test(&mut self) {
