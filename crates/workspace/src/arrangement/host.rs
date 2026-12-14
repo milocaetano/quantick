@@ -52,13 +52,13 @@ impl<R> Arrangement<R> {
         }
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub fn into_single_runtime(self) -> R {
+    pub fn into_single_runtime(mut self) -> R {
         assert_eq!(
             self.runtimes.len(),
             1,
             "fixture consumes a single-tab owner"
         );
-        self.runtimes.into_iter().next().unwrap().runtime
+        self.runtimes.swap_remove(0).runtime
     }
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_fixture_identity(self, id: u64) -> Self {
@@ -246,7 +246,8 @@ impl<R: TabRuntime> Arrangement<R> {
             .commit(plan, &Entries(&self.runtimes))
             .expect("removal landed exactly once");
         self.windows.remove(id);
-        self.align_presented_selection();
+        self.align_presented_selection()
+            .map_err(|_| ArrangementError::InvalidTopology)?;
         Ok(ClosedTab { id: id.0, runtime })
     }
 }
