@@ -318,3 +318,19 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
         assert!(surface.model_state.is_open());
     }
 }
+
+#[test]
+fn the_staged_sound_picker_opens_the_sound_list() {
+    let ctx = egui::Context::default();
+    let mut surface = surface();
+    open(&mut surface);
+    surface.update(Intent::Edit(Field::Alarm(true)));
+    surface.update(Intent::StageSoundPicker);
+    let (_, response) = frame(&mut surface, &ctx, vec![]);
+    assert_eq!(response, SurfaceResponse::default());
+    assert!(!surface.model_state.sound_picker_pending());
+    let (painted, _) = frame(&mut surface, &ctx, vec![]);
+    assert!(egui::Popup::is_any_open(&ctx), "the hook opened the list");
+    // A heading only the open list paints.
+    text_center(&painted, SoundCategory::System.label());
+}

@@ -319,12 +319,12 @@ fn sound_row(
         if drop_sound_list_open {
             // The capture hook's one click: open the list the way the
             // button's own click does. The popup id is the widget id
-            // plus "popup", and the widget id is the salt *as an `Id`*
+            // plus "popup", and the widget id is the salt *as an `IdSalt`*
             // under this `Ui` — how `ComboBox::from_id_salt` derives
             // it. The one private detail this hook depends on; a
             // capture that opens nothing is the symptom if egui moves
             // it.
-            let button_id = ui.make_persistent_id(egui::Id::unique(SOUND_PICKER_ID));
+            let button_id = ui.make_persistent_id(egui::IdSalt::new(SOUND_PICKER_ID));
             egui::Popup::open_id(ui.ctx(), button_id.with("popup"));
         }
         // The list scrolls inside the room under the button. egui flips
