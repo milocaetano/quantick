@@ -1,0 +1,6 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/pine/src/collections/image.rs -1
+crates/pine/src/eval.rs -1
+crates/pine/src/eval/kernels.rs -1
+crates/pine/src/libraries/runtime.rs -1
+!budget -4
