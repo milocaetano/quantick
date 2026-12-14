@@ -64,12 +64,14 @@ use std::time::{Duration, Instant};
 
 use quantick_engine::civil::TzOffset;
 use quantick_engine::{Bar, Trade};
-use quantick_sources::candle_base::CandleAsk;
+/// The feed vocabulary the window's tab names, reached without the feed host.
+pub use quantick_sources as sources;
 pub use quantick_sources::candle_series::{SeriesState, SeriesStatus};
 pub use quantick_sources::candles::OlderCandles;
 use quantick_sources::config::FeedCapabilities;
 use quantick_sources::history_reach::{HistoryReach, MAX_CAMPAIGN_SPAN_MS, ReachOutcome};
 use quantick_sources::history_run::{Cancelled, Press, RunStatus};
+pub use quantick_sources::link_request::{CandlePurpose, Delivery, FeedRequest, LinkRequest};
 use quantick_sources::ohlcv::OhlcvSlice;
 
 pub use button::{HistoryPagingOff, fmt_history_span};
@@ -381,50 +383,6 @@ pub enum Effect {
     Wait(Wait, WaitChange),
     /// Dispatch [`Act::Resume`] with this once the effects before it ran.
     Resume(Resume),
-}
-
-/// A request for the feed, phrased by the session and sent by the shell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FeedRequest {
-    /// Venue candles: `FeedCommand::FetchOhlcv` with this ask.
-    Candles {
-        /// The tab that asked, for the log.
-        tab_id: u64,
-        /// What is asked of the venue.
-        ask: CandleAsk,
-        /// Why, which decides what its delivery changes.
-        purpose: CandlePurpose,
-    },
-    /// One page of older trades: `FeedCommand::LoadOlder`.
-    OlderTrades {
-        /// How many prints.
-        count: usize,
-    },
-}
-
-/// Why a candle request is asked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CandlePurpose {
-    /// The opening request, from the live edge.
-    Opening,
-    /// The minutes a daily base's seam leads lack.
-    SeamMinutes,
-    /// *Load older*: one more span behind the oldest candle held.
-    Older {
-        /// The oldest candle held when it was asked.
-        oldest_ms: i64,
-    },
-}
-
-/// What the feed's command channel did with a request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Delivery {
-    /// Queued.
-    Sent,
-    /// The channel was full: a busy frame, worth asking again.
-    Busy,
-    /// The channel is closed: the feed is gone and nothing will answer.
-    Gone,
 }
 
 /// The waits the session raises on the loading overlay.

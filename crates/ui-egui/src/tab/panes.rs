@@ -234,7 +234,7 @@ impl Tab {
     }
 
     /// Route the source clock through the applied chart tape before painting:
-    /// the replay's playhead ([`quantick_feed::replay::ReplayLink::clock_after`]),
+    /// the replay's playhead (`ReplayLink::clock_after`),
     /// or the host's monotonic instant on a live feed.
     pub(crate) fn update_tape_clock_at(&mut self, monotonic_ms: u64) {
         let applied = self.flow_pane.series.state.trades();

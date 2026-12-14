@@ -1362,3 +1362,68 @@ fn a_day_reference_reaches_the_tabs_scene_until_the_feed_is_replaced() {
         told(&app)
     );
 }
+
+/// Wiring only: a reconnect, a reload, then the next frame's intake put the
+/// tab's requests on the new feed's channel in the order the session decides
+/// them, each at the stage that decides it.
+#[test]
+fn a_respawn_and_its_next_frame_send_feed_commands_in_order() {
+    let (mut app, _notices, (events, _book)) = test_app_with_notices();
+    let tab_id = app.runtime.tabs.active_id();
+    events.blocking_send(FeedEvent::Live(trade(14))).unwrap();
+    app.active_tab_mut().drain_feed(tab_id);
+    let (_events, mut commands) = reconnect_onto_fresh_feed(&mut app);
+    let sent = |commands: &mut mpsc::Receiver<FeedCommand>| {
+        let words = std::iter::from_fn(|| commands.try_recv().ok()).map(|command| match command {
+            FeedCommand::ResumeAfter(seam) => format!("resume_after {}", seam.last_ms),
+            FeedCommand::SetBookCapture { enabled, .. } => format!("book_capture {enabled}"),
+            FeedCommand::RestartBookCapture { .. } => "restart_book".to_owned(),
+            FeedCommand::FetchOhlcv { interval_ms, .. } => format!("fetch_ohlcv {interval_ms}"),
+            FeedCommand::LoadOlder { count } => format!("load_older {count}"),
+            _ => "other".to_owned(),
+        });
+        words.collect::<Vec<_>>()
+    };
+    let at_reconnect = sent(&mut commands);
+    let (_book_tx, book_events) = mpsc::channel(8);
+    let (command_tx, mut commands) = mpsc::channel(16);
+    let (event_tx, event_rx) = mpsc::channel(64);
+    let mut handle = Some(FeedHandle {
+        events: event_rx,
+        book_events,
+        notices: feed::silent_notices(),
+        capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
+        latency: feed::unsplit_latency(),
+        commands: command_tx,
+        replay: None,
+    });
+    let mut spawn = |_, _: &str, _: &quantick_feed::config::MetaTraderSettings, _| {
+        handle.take().expect("spawned once")
+    };
+    let (tab, config) = app.active_with_config();
+    assert!(tab.reload_feed_with_spawn(config, &mut spawn));
+    let at_reload = sent(&mut commands);
+    let press = with_config(&mut app, |tab, config| tab.request_older_history(config));
+    let at_press = sent(&mut commands);
+    let opening = FeedEvent::Backfilled(vec![trade(20), trade(21)]);
+    event_tx.blocking_send(opening).unwrap();
+    let policy = app.runtime.history.policy(app.runtime.tz, true);
+    with_config(&mut app, |tab, config| {
+        tab.drain_frame(tab_id, config, policy)
+    });
+    assert_eq!(
+        format!("{press:?}"),
+        "Queued",
+        "the press waits for the fill"
+    );
+    assert_eq!(
+        [at_reconnect, at_reload, at_press, sent(&mut commands)],
+        [
+            vec!["resume_after 2400".to_owned()],
+            vec!["book_capture true".to_owned()],
+            vec![],
+            vec!["load_older 2000".to_owned()],
+        ],
+        "the reconnect's commands, the reload's, the press's, then the frame's"
+    );
+}

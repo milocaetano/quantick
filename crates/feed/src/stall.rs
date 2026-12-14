@@ -58,29 +58,7 @@ pub const RECONNECT_BUDGET_MS: i64 = 20_000;
 /// on a closed exchange it is still true.
 pub const SILENT_BUDGET_MS: i64 = 120_000;
 
-pub use quantick_sources::recovery::Recovery;
-
-/// A feed that has stopped making progress, in words a trader can act on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stall {
-    /// What was observed, stated as an observation rather than a diagnosis.
-    pub headline: String,
-    /// The one next step.
-    pub next_step: String,
-    /// The control that addresses this stall; the other stays available.
-    pub primary: Recovery,
-    /// Whether this is unambiguously wrong, or merely observed.
-    ///
-    /// A transport that never landed or dropped is broken however you read it,
-    /// and the interface says so in amber. Silence is different: it is equally
-    /// what a closed market looks like, and an exchange shuts every night. A
-    /// permanently amber control is one the trader learns to stop seeing, so
-    /// the quiet case offers the same two controls in the interface's ordinary
-    /// colours and lets the tape cell — which already turns
-    /// the theme's warning colour past ten seconds — carry the warning it has
-    /// always carried.
-    pub needs_attention: bool,
-}
+pub use quantick_sources::recovery::{Recovery, Stall};
 
 /// Everything the judgement needs, gathered by the caller so the decision
 /// itself touches no clock and no application state.

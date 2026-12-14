@@ -27,7 +27,7 @@ use crate::loading::{LoadingTask, LoadingTracker};
 use crate::pane::{ChartPane, PaneIndex, PaneSide};
 use crate::paper_trading::PaperTrading;
 use crate::state::BarConfiguration;
-use quantick_feed::{FeedHandle, FeedLink};
+use crate::tab_link::{FeedHandle, FeedLink};
 pub use quantick_session::tab_core::Now;
 use std::path::PathBuf;
 
@@ -81,13 +81,7 @@ pub(crate) struct CanvasCollapseRestore<'a> {
     pub collapsed_slots: &'a [bool],
 }
 
-pub(crate) type LiveFeedSpawn<'a> = dyn FnMut(
-        quantick_feed::config::ProviderKind,
-        &str,
-        &quantick_feed::config::MetaTraderSettings,
-        Option<std::path::PathBuf>,
-    ) -> quantick_feed::FeedHandle
-    + 'a;
+pub(crate) use crate::tab_link::LiveFeedSpawn;
 
 /// One open market. See the module docs for what does and does not live here.
 pub struct Tab {
@@ -335,7 +329,10 @@ impl Tab {
 
     /// Publish a latency reading as the attached feed would, for a test that
     /// needs the tab to have read one.
-    pub fn publish_latency_for_test(&mut self, split: Option<quantick_feed::FeedLatency>) {
+    pub fn publish_latency_for_test(
+        &mut self,
+        split: Option<quantick_session::sources::timing::FeedLatency>,
+    ) {
         let (tx, rx) = tokio::sync::watch::channel(split);
         self.link.feed_latency = rx;
         // The sender is dropped on purpose: a `watch` receiver keeps serving
