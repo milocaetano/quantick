@@ -33,7 +33,7 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 ## Workflow
 
 - Engine code is test-first: fixture trades and expected bars first.
-- Task branches `feat/` `fix/` `docs/`; integration branches `feature/`. Conventional commits, imperative.
+- Task branches `feat/` `fix/` `refactor/` `test/` `docs/` `chore/`; integration branches `feature/`. Conventional commits, imperative.
 - **One goal, one worktree** — cut from updated target under `../quantick-worktrees/`, never in the main checkout or a shared writer's tree: `git fetch origin && git worktree add -b <prefix>/<slug> ../quantick-worktrees/<prefix>-<slug> origin/main`, then `cargo build -p quantick-guards` in it. After the merge, from the main checkout: `git worktree remove ../quantick-worktrees/<prefix>-<slug> && git branch -d <prefix>/<slug>`.
 - **Process belongs to the skill that runs it** — verification, review and the PR flow live in `implement` (`feature` for integration branches); `CONTRIBUTING.md` holds the checks.
 - **Auto-merge lands PRs on `main`** once `ci-ok` is green; Copilot gates nothing. After handoff an agent enables it on its own PR; it merges by hand only under a `feature` grant, never bypasses protection or force-pushes.

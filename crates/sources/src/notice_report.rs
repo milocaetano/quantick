@@ -1,8 +1,6 @@
 //! Feed recovery reports and popup transitions, independent of a renderer.
-use crate::{
-    FeedNotice,
-    stall::{Recovery, Stall},
-};
+use crate::feed_event::FeedNotice;
+use crate::recovery::{Recovery, Stall, roll_label, roll_refused_sentence};
 
 /// What the person watching asked of the popup this frame.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -155,10 +153,6 @@ pub const RELOAD_CAPTION: &str = "Reload rebuilds the chart from scratch: it clo
 /// that runs it.
 pub const ROLL_CAPTION: &str = "Roll starts the chart on the next contract: it keeps the workspace and \
      drawings, and disarms the tab's strategies.";
-
-/// The roll's words, owned below the control plane so the scene names the
-/// roll as the popup paints it.
-pub use quantick_sources::recovery::{ROLL_REFUSED_PREFIX, roll_label, roll_refused_sentence};
 
 /// Build the report for a feed, or `None` when there is nothing to say.
 ///

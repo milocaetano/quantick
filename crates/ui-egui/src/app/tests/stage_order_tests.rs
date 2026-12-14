@@ -372,7 +372,7 @@ fn the_tail_before_the_canvas_never_publishes_the_offline_corner() {
     let corner = |order: &[FrameStage]| {
         let (mut app, _events, _commands, _book) = test_app();
         let ctx = egui::Context::default();
-        app.active_tab_mut().link.forced_stall = Some(quantick_feed::stall::ForcedStall::Silent);
+        app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
         staged_frame(&mut app, &ctx, order);
         staged_frame(&mut app, &ctx, order);
         app.chrome_reads().feed_drawn().chip
