@@ -61,7 +61,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         // outside the timeline and drawn nowhere.
         let frame = self.complete_pending_frame(&request);
         self.worker.send(BookCommand::Project(request));
-        frame
+        let live = self.tape_end.is_live();
+        frame.map(|frame| {
+            let edge = self.tape_edge(&frame).filter(|_| live);
+            frame.on_clock(edge)
+        })
     }
 
     /// The published frame, with the prints the worker has not published

@@ -3,8 +3,8 @@
 
 use super::bubble::bubble_radius;
 use super::bubble_support::{
-    cheap_dots, circles, mark, projection, radii, rect, rect_at, shapes, sizing, style_for,
-    tape_config,
+    cheap_dots, circles, mark, native_config, projection, radii, rect, rect_at, shapes, sizing,
+    style_for, tape_config,
 };
 use super::context::RenderContext;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -18,7 +18,7 @@ use quantick_orderflow::projection::{
 };
 use quantick_orderflow::{
     AggressionPrimitive, BubbleDisplayScale, BubbleRenderMode, BubbleSizeReference, DotSizing,
-    HeatmapConfig, LiveEdge, PriceWindow, ViewportBubbleScale,
+    LiveEdge, PriceWindow, ViewportBubbleScale,
 };
 use rust_decimal::Decimal;
 use std::cell::RefCell;
@@ -677,16 +677,6 @@ fn short_tape_axes_keep_extreme_forming_discs_whole_without_moving_their_price()
 }
 
 /// A native-tape config with the lit lane on and depth averaging as given.
-fn native_config(depth_time_averaging: bool) -> HeatmapConfig {
-    let mut config = tape_config(false);
-    config.live_lane.native_tape = true;
-    config.live_lane.depth_time_averaging = depth_time_averaging;
-    config.show_aggressions = true;
-    config.live_lane.enabled = true;
-    config.live_lane.show_aggressions = true;
-    config
-}
-
 /// Without depth time-averaging a native tape keeps the legacy display: its
 /// book, reduction fronts and picking stay on the linear lane the approved
 /// WIN tape paints, while its dots keep their own inset.

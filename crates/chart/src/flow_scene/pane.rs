@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use quantick_appearance::scene::TextMeasure;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
-use quantick_orderflow::projection::{PastTape, PastTapeMemory, TapeDotMemory};
+use quantick_orderflow::projection::{LaneShift, PastTape, PastTapeMemory, TapeDotMemory};
 use quantick_orderflow::{DotRungMemory, HeatmapProjection, LiveEdge};
 
 use super::bbo_lines::bbo_lines;
@@ -51,9 +51,18 @@ pub fn depth_layers(pass: &DepthPass<'_>) -> Vec<SceneLayer> {
     let chart = layout.chart_rect;
     let held_lane = layout.lane_width_px * f32::from(!pass.tape_live);
     let depth = Some(chart.with_right(chart.right - held_lane));
-    let book = RenderContext::new(&pass.frame.projection, layout, pass.style)
-        .with_current_book_live(pass.frame.current_book_live)
-        .heat_frame();
+    let shift = LaneShift::between(
+        &pass.frame.projection,
+        pass.frame.live_edge,
+        pass.frame.slot_count,
+    );
+    let book = RenderContext::new(
+        &pass.frame.projection,
+        layout.with_lane_shift(shift),
+        pass.style,
+    )
+    .with_current_book_live(pass.frame.current_book_live)
+    .heat_frame();
     let mut layers = Layers::default();
     layers.push(heatmap_background(book, pass.pointer), depth);
     if let Some(heat) = pass.held {

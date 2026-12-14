@@ -33,6 +33,21 @@ pub struct VisibleOrderflow {
 }
 
 impl VisibleOrderflow {
+    /// This frame on the tape's clock `edge`, where its dots are placed, so
+    /// the painter moves the lane's book there too
+    /// ([`LaneShift`](crate::projection::LaneShift)); itself when the frame
+    /// has no lane, `edge` is `None` or nothing moved.
+    #[must_use]
+    pub fn on_clock(self: Arc<Self>, edge: Option<LiveEdge>) -> Arc<Self> {
+        match edge {
+            Some(edge) if self.live_edge.is_some_and(|own| own != edge) => Arc::new(Self {
+                live_edge: Some(edge),
+                ..(*self).clone()
+            }),
+            _ => self,
+        }
+    }
+
     /// The oldest global bar slot any heatmap cell covers this frame — the
     /// left boundary of the liquidity map on the chart, `None` when the map painted
     /// nothing. O(visible cells), and the caller only asks while a range-profile
