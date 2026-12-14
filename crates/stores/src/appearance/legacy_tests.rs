@@ -3,8 +3,12 @@ use crate::appearance::{AppearanceStore, Builtin, load};
 use crate::scratch::ScratchDir;
 use quantick_appearance::{LIGHT, ResolvedTheme, Token};
 
+/// A saved Dark choice of any past bundled Dark keeps being the builtin and
+/// renders the current Dark: since the heat ramp moved to indigo-to-white-hot
+/// it no longer paints what the old file did.
 #[test]
-fn historical_dark_choice_retains_builtin_identity_and_rendered_values() {
+fn historical_dark_choice_retains_builtin_identity_and_renders_current_dark() {
+    let current = ResolvedTheme::parse(quantick_appearance::DARK).unwrap();
     for source in DARK_SOURCES
         .into_iter()
         .flat_map(|known| [known.to_owned(), known.replace('\n', "\r\n")])
@@ -16,7 +20,7 @@ fn historical_dark_choice_retains_builtin_identity_and_rendered_values() {
         let store = AppearanceStore::open(path.clone());
         assert_eq!(store.builtin(), Some(Builtin::Dark));
         assert_eq!(store.source(), Some(quantick_appearance::DARK));
-        assert_eq!(store.resolved(), &ResolvedTheme::parse(&source).unwrap());
+        assert_eq!(store.resolved(), &current);
         assert_eq!(std::fs::read_to_string(&choice_path).unwrap(), source);
         let custom = format!("# Authored copy\n{source}");
         std::fs::write(&choice_path, &custom).unwrap();
@@ -251,7 +255,10 @@ fn light_choice_before_the_tradingview_chart_migrates_to_current_light() {
     std::fs::write(scratch.join("appearance.toml.choice.toml"), dark).unwrap();
     let store = AppearanceStore::open(path);
     assert_eq!(store.builtin(), Some(Builtin::Dark));
-    assert_eq!(store.resolved(), &ResolvedTheme::parse(dark).unwrap());
+    assert_eq!(
+        store.resolved(),
+        &ResolvedTheme::parse(quantick_appearance::DARK).unwrap()
+    );
 }
 
 /// A Light choice saved with the pale order-flow band opens on the graphite
@@ -328,4 +335,16 @@ fn light_choice_before_black_drawings_migrates_to_current_light() {
         [0, 0, 0, 255]
     );
     assert!(!store.resolved().drawing_label_plates);
+}
+
+/// Both bundled themes as they stood before the indigo-to-white-hot heat ramp
+/// are recognised, and open on the current documents.
+#[test]
+fn bundled_themes_before_the_indigo_heat_ramp_open_on_the_current_ones() {
+    let dark = include_str!("legacy-dark-e4be9c08.toml");
+    let light = include_str!("legacy-light-e4be9c08.toml");
+    assert_ne!(dark, quantick_appearance::DARK);
+    assert_ne!(light, LIGHT);
+    assert_eq!(super::current_source(dark), Some(quantick_appearance::DARK));
+    assert_eq!(super::current_source(light), Some(LIGHT));
 }

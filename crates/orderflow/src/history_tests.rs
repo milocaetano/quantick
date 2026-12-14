@@ -385,6 +385,47 @@ fn evicting_a_print_never_moves_the_bubble_scale() {
     assert_eq!(history.bubble_size_reference(), anchored);
 }
 
+/// The count cap leaves the protected prints and still evicts older ones;
+/// the byte cap bounds even protected ones.
+#[test]
+fn the_count_cap_leaves_protected_prints() {
+    let config = HeatmapConfig {
+        enabled: true,
+        price_grouping: Decimal::ONE,
+        max_aggressions: 2,
+        bubble_cluster_ms: 0,
+        ..HeatmapConfig::default()
+    };
+    let mut history = LiquidityHistory::new(config.clone());
+    history.protect_prints_from(Some(200));
+    for (agg_id, timestamp_ms) in [(1, 100), (2, 150), (3, 200), (4, 250), (5, 300)] {
+        history.record_aggression(&trade(agg_id, timestamp_ms, Side::Buy));
+    }
+    let kept: Vec<i64> = history
+        .aggressions()
+        .map(|print| print.timestamp_ms)
+        .collect();
+    assert_eq!(
+        kept,
+        [200, 250, 300],
+        "the cap stops at the protected print"
+    );
+    assert_eq!(history.evicted_through_ms(), Some(150));
+
+    let mut bounded = LiquidityHistory::new(HeatmapConfig {
+        max_history_bytes: 1_024,
+        ..config
+    });
+    bounded.protect_prints_from(Some(0));
+    for agg_id in 1..=200 {
+        bounded.record_aggression(&trade(agg_id, i64::try_from(agg_id).unwrap(), Side::Buy));
+    }
+    assert!(
+        bounded.approximate_history_bytes() <= 1_024,
+        "the byte cap still holds"
+    );
+}
+
 /// Changing the clustering window changes what "one cluster" means, so
 /// the scale rebuilds from the retained prints — and a structural
 /// grouping reset starts it over with the history it just cleared.

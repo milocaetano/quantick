@@ -24,6 +24,43 @@ fn aggression(
     }
 }
 
+/// A reduction keeps its id when the window slides past older ones, or
+/// when its price is spelled with more decimals: the id names the
+/// reduction, not where it sits in one sweep.
+#[test]
+fn a_reduction_keeps_its_id_when_the_window_slides() {
+    let reduction = |timestamp_ms: i64, price: &str, side: RestingSide| LiquidityTransition {
+        generation: 1,
+        side,
+        price_bucket: dec(price),
+        timestamp_ms,
+        before: dec("10"),
+        after: dec("4"),
+    };
+    let wide = [
+        reduction(100, "10", BookSide::Bid),
+        reduction(200, "10", BookSide::Ask),
+        reduction(200, "11", BookSide::Ask),
+        reduction(300, "12", BookSide::Bid),
+    ];
+    let slid = [
+        reduction(200, "11.00", BookSide::Ask),
+        reduction(300, "12", BookSide::Bid),
+    ];
+    let ids = |events: Vec<LiquidityEvent>| -> Vec<(i64, u64)> {
+        events
+            .into_iter()
+            .map(|event| (event.timestamp_ms, event.event_id))
+            .collect()
+    };
+    let wide = ids(liquidity_events(&wide));
+    let slid = ids(liquidity_events(&slid));
+    assert_eq!(&wide[2..], &slid[..], "the same reductions, the same ids");
+    let distinct: BTreeSet<u64> = wide.iter().map(|(_, id)| *id).collect();
+    assert_eq!(distinct.len(), wide.len(), "no two reductions share an id");
+    assert!(!distinct.contains(&0));
+}
+
 fn coverage(start_ms: i64, end_ms: Option<i64>) -> CoverageSegment {
     CoverageSegment {
         generation: 3,

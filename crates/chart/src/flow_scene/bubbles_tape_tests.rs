@@ -793,3 +793,56 @@ fn the_context_hands_the_layout_its_native_tape_geometry() {
     let context = RenderContext::new(&frame, layout, &style);
     assert_eq!(context.layout.tape_geometry, expected);
 }
+
+/// The depth pass carves the eaten wall around each bubble as it is painted:
+/// every cut is centred on its painted disc, at its painted radius, on the
+/// tape and on the candles alike; a print that ate liquidity but has no dot
+/// on screen cuts nothing, and a print that ate none cuts nothing either.
+#[test]
+fn each_cut_follows_its_painted_dot_and_no_dot_cuts_nothing() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(1000.0, 400.0), &viewport, 3, 0, 4, 300.0);
+    let style = stable_native_style(false);
+    let mut marks = Vec::new();
+    for (index, quantity) in [1, 4, 8].into_iter().enumerate() {
+        let y = 0.2 + index as f64 * 0.3;
+        for mut print in [
+            timed(index, true, quantity, (0.8, y)),
+            timed(index, false, quantity, (0.3, y)),
+        ] {
+            // The middle level ate nothing.
+            print.matched_fraction = if index == 1 { 0.0 } else { 0.5 };
+            marks.push(print);
+        }
+    }
+    // Ate liquidity, but traded below the candle axis: no dot, no cut.
+    let mut below = timed(3, false, 8, (0.3, 1.4));
+    below.matched_fraction = 1.0;
+    marks.push(below);
+    let frame = projection(marks);
+    let memory = RefCell::new(TapeDotMemory::default());
+    let context = RenderContext::new(&frame, layout, &style)
+        .with_tape_price_range((0.0, 100.0))
+        .with_tape_time(EDGE_6S, 100)
+        .with_tape_memory(&memory, None);
+    let painted = super::bubbles::painted_bubbles(&context);
+    let discs = circles(&shapes(&context.with_painted(Some(&painted))));
+    assert_eq!(discs.len(), 6, "a dot per level on each pane: {discs:?}");
+    assert_eq!(
+        painted.cuts.len(),
+        4,
+        "the two outer levels of each pane ate liquidity: {:?}",
+        painted.cuts
+    );
+    let lane = layout.lane_rect();
+    let on_tape = painted.cuts.iter().filter(|cut| cut.pane == lane).count();
+    assert_eq!(on_tape, 2, "the tape's dots cut on the tape");
+    for cut in &painted.cuts {
+        assert!(
+            discs
+                .iter()
+                .any(|&(center, radius)| center == cut.center && radius == cut.radius),
+            "{cut:?} is centred on no painted disc of its size: {discs:?}"
+        );
+    }
+}

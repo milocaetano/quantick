@@ -191,6 +191,9 @@ impl BookOwners for TabBook<'_> {
     fn epoch(&mut self) -> &mut u64 {
         &mut self.link.book.capture_epoch
     }
+    fn session_asked(&mut self) -> &mut bool {
+        &mut self.link.book.session_asked
+    }
     fn send(&mut self, command: BookCommand) -> Delivery {
         self.port.request(LinkRequest::Book(command))
     }

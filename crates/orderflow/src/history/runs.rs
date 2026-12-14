@@ -58,7 +58,7 @@ impl LiquidityHistory {
         }
     }
 
-    fn archive_run(&mut self, run: LiquidityRun, end_ms: i64) {
+    pub(super) fn archive_run(&mut self, run: LiquidityRun, end_ms: i64) {
         debug_assert!(
             self.archived
                 .back()
@@ -90,43 +90,66 @@ impl LiquidityHistory {
         }
     }
 
-    pub(super) fn reconcile_current_book(&mut self, timestamp_ms: i64, generation: u64) {
-        let next = aggregate_book(&self.book, self.config.price_grouping);
-        let existing: Vec<LevelKey> = self.active.keys().copied().collect();
-        let view = ViewEdge::of(&self.book, self.side_levels, self.config.price_grouping);
+    /// Reconcile the runs of the buckets `delta` touched against the book it
+    /// was just applied to.
+    ///
+    /// The book changes only at the delta's prices, so every other bucket keeps
+    /// its total and its run: the outcome equals re-aggregating the whole book
+    /// (`reconcile_tests` proves it) without walking a full-depth ladder per update.
+    /// The view edge only labels a vanished run, so a moved edge re-reads nothing
+    /// the delta left alone. Touched keys are visited in key order, the order a
+    /// full pass archives them in.
+    pub(super) fn reconcile_touched(
+        &mut self,
+        timestamp_ms: i64,
+        generation: u64,
+        delta: &BookDelta,
+    ) {
+        let grouping = self.config.price_grouping;
+        let touched: BTreeSet<LevelKey> = delta
+            .bids()
+            .iter()
+            .map(|level| (SideKey::Bid, bucket_of(level.price(), grouping)))
+            .chain(
+                delta
+                    .asks()
+                    .iter()
+                    .map(|level| (SideKey::Ask, bucket_of(level.price(), grouping))),
+            )
+            .collect();
+        let view = ViewEdge::of(&self.book, self.side_levels, grouping);
         self.side_levels = (self.book.bids().len(), self.book.asks().len());
 
-        for key in existing {
-            let changed = next
-                .get(&key)
-                .is_none_or(|quantity| quantity_diverged(self.active[&key].quantity, *quantity));
-            if changed {
-                let Some(mut run) = self.active.remove(&key) else {
-                    continue;
-                };
-                run.end_ms = Some(timestamp_ms);
-                run.left_view = !next.contains_key(&key) && view.is_past(key);
-                self.archive_run(run, timestamp_ms);
-            }
-        }
-
-        for (key, quantity) in next {
-            if self.active.contains_key(&key) {
+        for key in touched {
+            let current = bucket_total(&self.book, key, grouping);
+            let changed = match (self.active.get(&key), current) {
+                (Some(run), Some((_, quantity))) => quantity_diverged(run.quantity, quantity),
+                (None, None) => false,
+                _ => true,
+            };
+            if !changed {
                 continue;
             }
-            self.active.insert(
-                key,
-                LiquidityRun {
-                    generation,
-                    side: key.0.public(),
-                    price_bucket: key.1,
-                    quantity,
-                    start_ms: timestamp_ms,
-                    end_ms: None,
-                    left_view: false,
-                },
-            );
-            self.counters.runs_created += 1;
+            if let Some(mut run) = self.active.remove(&key) {
+                run.end_ms = Some(timestamp_ms);
+                run.left_view = current.is_none() && view.is_past(key);
+                self.archive_run(run, timestamp_ms);
+            }
+            if let Some((bucket, quantity)) = current {
+                self.active.insert(
+                    (key.0, bucket),
+                    LiquidityRun {
+                        generation,
+                        side: key.0.public(),
+                        price_bucket: bucket,
+                        quantity,
+                        start_ms: timestamp_ms,
+                        end_ms: None,
+                        left_view: false,
+                    },
+                );
+                self.counters.runs_created += 1;
+            }
         }
     }
 
@@ -140,7 +163,12 @@ impl LiquidityHistory {
             };
             self.truncate_before(end_ms);
         }
-        while self.aggressions.len() > self.config.max_aggressions {
+        while self.aggressions.len() > self.config.max_aggressions
+            && self.aggressions.front().is_some_and(|trade| {
+                self.protected_from_ms
+                    .is_none_or(|protected| trade.timestamp_ms < protected)
+            })
+        {
             self.pop_aggression_front();
         }
 
@@ -157,13 +185,31 @@ impl LiquidityHistory {
     }
 
     fn truncate_before(&mut self, cutoff: i64) {
+        if let Some(front) = self
+            .coverage
+            .front()
+            .filter(|front| front.start_ms < cutoff)
+        {
+            let captured_from_ms = self
+                .book_eviction
+                .map_or(front.start_ms, |eviction| eviction.captured_from_ms);
+            let retained_from_ms = self
+                .book_eviction
+                .map_or(cutoff, |eviction| eviction.retained_from_ms.max(cutoff));
+            self.book_eviction = Some(BookEviction {
+                captured_from_ms,
+                retained_from_ms,
+            });
+        }
         while self
             .archived
             .front()
             .and_then(|run| run.end_ms)
             .is_some_and(|end| end <= cutoff)
         {
-            self.archived.pop_front();
+            if let Some(end_ms) = self.archived.pop_front().and_then(|run| run.end_ms) {
+                self.runs_evicted_through_ms = self.runs_evicted_through_ms.max(Some(end_ms));
+            }
             self.counters.runs_evicted += 1;
         }
         for run in self.active.values_mut() {
@@ -223,7 +269,7 @@ impl LiquidityHistory {
 /// to warrant a new run. A relative threshold collapses the book's constant
 /// small churn into stable bands: one run per meaningful change, not per depth update,
 /// which is both the dominant projection cost and the "mosaic" look on a dense book.
-fn quantity_diverged(run_quantity: Decimal, book_quantity: Decimal) -> bool {
+pub(super) fn quantity_diverged(run_quantity: Decimal, book_quantity: Decimal) -> bool {
     if run_quantity == book_quantity {
         return false;
     }
@@ -243,7 +289,7 @@ fn quantity_diverged(run_quantity: Decimal, book_quantity: Decimal) -> bool {
 /// pushed out; a side that got shallower had room, so its reductions stay observed.
 /// The edge is read off the whole book, never off a visible slice of it.
 #[derive(Debug, Clone, Copy, Default)]
-struct ViewEdge {
+pub(super) struct ViewEdge {
     /// Buckets ending at or below this price hold no bid still in view.
     bid_floor: Option<Decimal>,
     /// Buckets starting above this price hold no ask still in view.
@@ -252,7 +298,7 @@ struct ViewEdge {
 }
 
 impl ViewEdge {
-    fn of(book: &OrderBook, previous_levels: (usize, usize), grouping: Decimal) -> Self {
+    pub(super) fn of(book: &OrderBook, previous_levels: (usize, usize), grouping: Decimal) -> Self {
         if !matches!(book.coverage(), Some(BookCoverage::Window { .. })) {
             return Self::default();
         }
@@ -269,7 +315,7 @@ impl ViewEdge {
     }
 
     /// Whether every price of the bucket at `key` lies past the view's end.
-    fn is_past(self, (side, bucket): LevelKey) -> bool {
+    pub(super) fn is_past(self, (side, bucket): LevelKey) -> bool {
         match side {
             SideKey::Bid => self
                 .bid_floor
@@ -279,7 +325,7 @@ impl ViewEdge {
     }
 }
 
-fn aggregate_book(book: &OrderBook, grouping: Decimal) -> BTreeMap<LevelKey, Decimal> {
+pub(super) fn aggregate_book(book: &OrderBook, grouping: Decimal) -> BTreeMap<LevelKey, Decimal> {
     let mut grouped = BTreeMap::new();
     for (&price, &quantity) in book.bids() {
         add_bucket(&mut grouped, SideKey::Bid, price, quantity, grouping);
@@ -297,6 +343,39 @@ fn add_bucket(
     quantity: Decimal,
     grouping: Decimal,
 ) {
-    let bucket = (price / grouping).trunc() * grouping;
-    *grouped.entry((side, bucket)).or_insert(Decimal::ZERO) += quantity;
+    *grouped
+        .entry((side, bucket_of(price, grouping)))
+        .or_insert(Decimal::ZERO) += quantity;
+}
+
+/// The bucket `price` aggregates into: the one rule both reconcile paths share.
+fn bucket_of(price: Decimal, grouping: Decimal) -> Decimal {
+    (price / grouping).trunc() * grouping
+}
+
+/// The total resting in one bucket, read off the book alone, with the key as
+/// a full pass would spell it (its lowest level's); `None` when the bucket is empty.
+///
+/// The scan reaches one bucket past each bound and keeps only the levels
+/// [`bucket_of`] puts in the bucket, so a quotient rounded across a bucket
+/// boundary is summed exactly where `aggregate_book` sums it.
+fn bucket_total(
+    book: &OrderBook,
+    (side, bucket): LevelKey,
+    grouping: Decimal,
+) -> Option<(Decimal, Decimal)> {
+    let levels = match side {
+        SideKey::Bid => book.bids(),
+        SideKey::Ask => book.asks(),
+    };
+    let low = bucket.saturating_sub(grouping);
+    let high = bucket.saturating_add(grouping).saturating_add(grouping);
+    let mut total: Option<(Decimal, Decimal)> = None;
+    for (&price, &quantity) in levels.range(low..high) {
+        let level_bucket = bucket_of(price, grouping);
+        if level_bucket == bucket {
+            total.get_or_insert((level_bucket, Decimal::ZERO)).1 += quantity;
+        }
+    }
+    total
 }

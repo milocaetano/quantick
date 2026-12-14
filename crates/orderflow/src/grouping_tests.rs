@@ -42,6 +42,59 @@ fn window() -> GroupingWindow {
     }
 }
 
+/// Culling by raw price before the bucket division drops only runs the
+/// visual window could never show: the sweep equals one over the runs the
+/// division itself keeps, edge-straddling ranges included.
+#[test]
+fn the_raw_price_cull_keeps_every_run_a_visible_range_sums() {
+    let mut runs = Vec::new();
+    for (index, price) in (90..120).enumerate() {
+        let index = i64::try_from(index).unwrap();
+        let side = if price < 105 {
+            BookSide::Bid
+        } else {
+            BookSide::Ask
+        };
+        for step in 0..4 {
+            let start_ms = step * 250 + index;
+            let end_ms = (step < 3).then_some(start_ms + 250);
+            runs.push(run(side, &format!("{price}.5"), "3", start_ms, end_ms));
+        }
+    }
+    for multiple in [1, 2, 3, 7] {
+        let grouping = EffectiveGrouping::resolve(
+            DisplayGrouping::Multiple(multiple),
+            dec("0.5"),
+            dec("5"),
+        );
+        for (low, high) in [
+            ("99", "104"),
+            ("98.7", "99.2"),
+            ("100.25", "113"),
+            ("85", "95"),
+        ] {
+            let window = GroupingWindow {
+                price_low: dec(low),
+                price_high: dec(high),
+                ..window()
+            };
+            let visible: Vec<_> = runs
+                .iter()
+                .filter(|run| {
+                    let bucket = bucket_for_price(run.price_bucket, grouping);
+                    bucket + grouping.bucket_width > window.price_low
+                        && bucket < window.price_high
+                })
+                .collect();
+            assert_eq!(
+                sweep_grouped_runs(&runs, [&coverage(0, None)], grouping, window),
+                sweep_grouped_runs(visible, [&coverage(0, None)], grouping, window),
+                "x{multiple} {low}..{high}"
+            );
+        }
+    }
+}
+
 #[test]
 fn adaptive_resolution_is_an_integer_base_multiple() {
     let grouping = EffectiveGrouping::resolve(

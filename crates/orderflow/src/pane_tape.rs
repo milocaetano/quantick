@@ -189,7 +189,7 @@ impl PaneTape {
                     (low.min(next_low), high.max(next_high))
                 });
         }
-        crate::projection::tape_price_range(&published?.projection.aggressions)
+        published?.projection.live_price_range()
     }
 
     /// The overlay frame last completed, while unpublished prints are drawn.

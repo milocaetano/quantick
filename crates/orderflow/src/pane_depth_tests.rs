@@ -111,6 +111,7 @@ fn publish(history: &LiquidityHistory, request: &ProjectionRequest) -> Arc<Visib
         first_bar_index: 0,
         slot_count: timeline.region_count(),
         live_edge: Some(edge),
+        on_newest_bar: true,
         volume_dots: None,
         tape_overlay: None,
         current_book_live: true,

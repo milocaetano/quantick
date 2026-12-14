@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use quantick_engine::Side;
 use quantick_feed_plugin::{
-    HostToPluginMsg, MAX_LINE_BYTES, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
-    PluginCandleWire, PluginCapabilitiesWire, PluginDataMode, PluginHostPlaceholder, PluginNotice,
-    PluginNoticeLevel, PluginSessionHub, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
-    SubscriberCommand, connect_accepted_stream, encode_host_line, generate_secret_hex,
-    parse_plugin_line,
+    BOOK_EVENT_CHANNEL_CAPACITY, HostToPluginMsg, MAX_LINE_BYTES, PLUGIN_PROTOCOL_VERSION_V1,
+    PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginDataMode,
+    PluginHostPlaceholder, PluginNotice, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg,
+    PluginTradeSide, PluginTradeWire, SubscriberCommand, connect_accepted_stream, encode_host_line,
+    generate_secret_hex, parse_plugin_line,
 };
 use quantick_orderbook::{DepthEvent, DepthStatus, OrderBook};
 use quantick_sources::feed_event::FeedEvent;
@@ -377,6 +377,39 @@ async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
         other => panic!("expected DepthEvent::Update, got {other:?}"),
     }
 
+    // A second image (the plugin resubscribed) opens a new generation: the
+    // order-flow history drops a repeated snapshot and every delta after it.
+    peer.send(&PluginToHostMsg::BookSnapshot {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_700_000_003_000,
+        sequence: Some(12),
+        bids: vec![PluginBookLevelWire {
+            price: Decimal::new(131_490, 0),
+            quantity: Decimal::new(5, 0),
+        }],
+        asks: vec![PluginBookLevelWire {
+            price: Decimal::new(131_495, 0),
+            quantity: Decimal::new(6, 0),
+        }],
+    })
+    .await;
+    let resent = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("second snapshot")
+        .expect("open");
+    assert!(
+        matches!(resent, DepthEvent::Snapshot { generation: 4, .. }),
+        "expected a snapshot at generation 4, got {resent:?}"
+    );
+    let resynced = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("second synced")
+        .expect("open");
+    assert!(
+        matches!(resynced, DepthEvent::Status { generation: 4, .. }),
+        "expected a status at generation 4, got {resynced:?}"
+    );
+
     drop(sub);
     assert_eq!(
         peer.recv().await,
@@ -391,6 +424,155 @@ async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
         }
     );
     assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
+}
+
+#[tokio::test]
+async fn book_burst_resyncs_without_stalling_other_symbols() {
+    let (hub, mut peer) = start_authenticated_hub(
+        "cedro-crystal",
+        PluginCapabilitiesWire {
+            book_capture: true,
+            ..PluginCapabilitiesWire::default()
+        },
+    )
+    .await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    sub.commands
+        .send(SubscriberCommand::SetBookCapture {
+            enabled: true,
+            initial_generation: 1,
+        })
+        .await
+        .expect("enable book");
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::SubscribeBook { .. }
+    ));
+    let _ = sub.book_events.recv().await;
+    peer.send(&PluginToHostMsg::BookSnapshot {
+        symbol: "WINZ26".to_string(),
+        timestamp_ms: 1,
+        sequence: Some(1),
+        bids: Vec::new(),
+        asks: Vec::new(),
+    })
+    .await;
+    let _ = sub.book_events.recv().await;
+    let _ = sub.book_events.recv().await;
+
+    // One more burst than the queue holds forces a resync image.
+    let last = BOOK_EVENT_CHANNEL_CAPACITY as u64 + 346;
+    for sequence in 2..=last {
+        peer.send(&PluginToHostMsg::BookDelta {
+            symbol: "WINZ26".to_string(),
+            timestamp_ms: sequence as i64,
+            sequence: Some(sequence),
+            bids: Vec::new(),
+            asks: Vec::new(),
+        })
+        .await;
+    }
+    timeout(Duration::from_secs(2), async {
+        while sub.book_events.len() < BOOK_EVENT_CHANNEL_CAPACITY {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("book queue filled");
+
+    let mut other = hub
+        .subscribe("PETR4", None)
+        .expect("other symbol subscribes");
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::SubscribeTape { symbol, .. } if symbol == "PETR4"
+    ));
+    peer.send(&PluginToHostMsg::Trade {
+        symbol: "PETR4".to_string(),
+        trade: PluginTradeWire {
+            timestamp_ms: 603,
+            price: Decimal::new(30, 0),
+            quantity: Decimal::ONE,
+            side: PluginTradeSide::Buy,
+            trade_id: None,
+            deal_count: None,
+        },
+    })
+    .await;
+    assert!(matches!(
+        timeout(Duration::from_secs(2), other.events.recv())
+            .await
+            .expect("other symbol keeps moving"),
+        Some(FeedEvent::Live(_))
+    ));
+
+    for sequence in 2..=(BOOK_EVENT_CHANNEL_CAPACITY as u64 + 1) {
+        let event = timeout(Duration::from_secs(2), sub.book_events.recv())
+            .await
+            .expect("book update")
+            .expect("book channel open");
+        let DepthEvent::Update { delta, .. } = event else {
+            panic!("expected book update, got {event:?}");
+        };
+        assert_eq!(delta.final_update_id(), sequence);
+        assert_eq!(delta.previous_update_id(), Some(sequence - 1));
+    }
+    let image = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("resync image")
+        .expect("book channel open");
+    let DepthEvent::Snapshot { snapshot, .. } = image else {
+        panic!("expected resync snapshot, got {image:?}");
+    };
+    assert_eq!(snapshot.last_update_id(), last);
+    assert!(matches!(
+        timeout(Duration::from_secs(2), sub.book_events.recv())
+            .await
+            .expect("resync status"),
+        Some(DepthEvent::Status {
+            status: DepthStatus::Synchronized {
+                last_update_id,
+                ..
+            },
+            ..
+        }) if last_update_id == last
+    ));
+}
+
+#[tokio::test]
+async fn unknown_flat_trade_carries_previous_aggressor_side() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    for (id, side) in [
+        ("sell", PluginTradeSide::Sell),
+        ("flat", PluginTradeSide::Unknown),
+    ] {
+        peer.send(&PluginToHostMsg::Trade {
+            symbol: "WINZ26".to_string(),
+            trade: PluginTradeWire {
+                timestamp_ms: 1,
+                price: Decimal::new(131_800, 0),
+                quantity: Decimal::ONE,
+                side,
+                trade_id: Some(id.to_string()),
+                deal_count: None,
+            },
+        })
+        .await;
+    }
+    for _ in 0..2 {
+        let event = timeout(Duration::from_secs(2), sub.events.recv())
+            .await
+            .expect("trade")
+            .expect("feed open");
+        let FeedEvent::Live(trade) = event else {
+            panic!("expected live trade")
+        };
+        assert_eq!(trade.side, Side::Sell);
+    }
 }
 
 #[tokio::test]

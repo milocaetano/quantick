@@ -103,8 +103,21 @@ impl LiquidityHistory {
         self.active.clear();
         self.bbo.clear();
         self.coverage.clear();
+        self.book_eviction = None;
         self.gaps.clear();
         self.pending_gap = None;
         Ok(reset)
+    }
+
+    /// Keep every print at or after `from_ms` past the print count cap
+    /// ([`HeatmapConfig::max_aggressions`]); retention and the byte cap
+    /// ([`HeatmapConfig::max_history_bytes`]) still apply.
+    ///
+    /// The worker protects the live half of the drawn tape: a count cap a
+    /// busy book outruns inside the window would evict prints from the
+    /// tape's front on every delta, so the tape could never continue its
+    /// sealed cells. Takes effect at the next record.
+    pub fn protect_prints_from(&mut self, from_ms: Option<i64>) {
+        self.protected_from_ms = from_ms;
     }
 }

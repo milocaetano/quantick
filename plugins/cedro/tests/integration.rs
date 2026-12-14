@@ -17,7 +17,7 @@ async fn cedro_handshake(
     reader: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
     writer: &mut tokio::net::tcp::OwnedWriteHalf,
 ) {
-    writer.write_all(b"Software Key:\r\n").await.unwrap();
+    writer.write_all(b"Connecting...\r\n").await.unwrap();
     writer.flush().await.unwrap();
     let mut key_line = String::new();
     reader.read_line(&mut key_line).await.unwrap();
@@ -135,31 +135,33 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
                     .write_all(b"V:WINFUT:A:090005500:131805:85:120:5:2:0:V:0\r\n")
                     .await
                     .unwrap();
-            } else if cmd == "SAB WINFUT" {
+            } else if cmd == "BQT WINFUT" {
                 write_half
-                    .write_all(b"Z:WINFUT:A:0:A:131800:20:4:15040900\r\n")
+                    .write_all(b"B:WINFUT:A:0:A:131800:20:85:15040900:1:L\r\n")
                     .await
                     .unwrap();
                 write_half
-                    .write_all(b"Z:WINFUT:A:0:V:131805:15:3:15040900\r\n")
+                    .write_all(b"B:WINFUT:A:0:V:131805:15:3:15040900:2:L\r\n")
                     .await
                     .unwrap();
-                write_half.write_all(b"Z:WINFUT:E\r\n").await.unwrap();
+                write_half.write_all(b"B:WINFUT:E\r\n").await.unwrap();
                 // Post-snapshot update and deletion.
                 write_half
-                    .write_all(b"Z:WINFUT:U:0:V:131805:25:5:15040901\r\n")
+                    .write_all(b"B:WINFUT:U:0:0:V:131805:25:3:15040901:2:L\r\n")
                     .await
                     .unwrap();
-                write_half.write_all(b"Z:WINFUT:D:1:A:0\r\n").await.unwrap();
+                write_half.write_all(b"B:WINFUT:D:1:A:0\r\n").await.unwrap();
             } else if cmd.starts_with("GCH WINFUT N ") {
                 let parts: Vec<&str> = cmd.split_whitespace().collect();
                 let req_id = parts[3];
+                // The real server echoes the id upper-cased.
+                let echoed = req_id.to_ascii_uppercase();
                 assert!(req_id.len() <= 14);
                 assert_eq!(parts[4], "5");
                 let candle_line = format!(
-                    "H:WINFUT:{req_id}:131900:131800:131950:131780:131500:420:1500:197850000:202604150905:0\r\n"
+                    "H:WINFUT:{echoed}:131900:131800:131950:131780:131500:420:1500:197850000:202604150905:0\r\n"
                 );
-                let end_line = format!("H:WINFUT:{req_id}:E\r\n");
+                let end_line = format!("H:WINFUT:{echoed}:E\r\n");
                 write_half.write_all(candle_line.as_bytes()).await.unwrap();
                 write_half.write_all(end_line.as_bytes()).await.unwrap();
             } else if cmd == "QUIT" {
@@ -249,9 +251,23 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
     let mut saw_symbol_caps = false;
     let mut saw_backfill = false;
     let mut saw_live_trade = false;
-    while !(saw_merged_quote && saw_symbol_caps && saw_backfill && saw_live_trade) {
+    let mut saw_connected = false;
+    while !(saw_merged_quote && saw_symbol_caps && saw_backfill && saw_live_trade && saw_connected)
+    {
         let msg = read_host_json(&mut h_lines).await;
         match msg["type"].as_str().unwrap_or("") {
+            // The host holds the tab's link at "connecting" until a
+            // `connected` notice, and ignores arrivals until then: it lands
+            // once the backfill is out and before the first live print.
+            "notice" if msg["level"] == "connected" => {
+                assert_eq!(msg["symbol"], "WINFUT");
+                assert!(saw_backfill, "connected must follow the tape backfill");
+                assert!(
+                    !saw_live_trade,
+                    "connected must precede the first live trade"
+                );
+                saw_connected = true;
+            }
             "symbol_capabilities" => {
                 assert_eq!(msg["symbol"], "WINFUT");
                 assert_eq!(msg["data_mode"], "realtime");
@@ -286,7 +302,8 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
         }
     }
 
-    // 4. Subscribe book and verify snapshot + update delta + delete-to-zero delta.
+    // 4. Subscribe book. The snapshot, the `U` and the `D` arrive inside one
+    // flush window, so the host gets one image carrying the net book.
     write_host_json(
         &mut h_write,
         json!({"type": "subscribe_book", "symbol": "WINFUT", "depth": 20}),
@@ -296,24 +313,8 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
     let snap = read_host_json(&mut h_lines).await;
     assert_eq!(snap["type"], "book_snapshot");
     assert_eq!(snap["sequence"], 1);
-    assert_eq!(snap["bids"], json!([{"price": "131800", "quantity": "20"}]));
-    assert_eq!(snap["asks"], json!([{"price": "131805", "quantity": "15"}]));
-
-    let delta_u = read_host_json(&mut h_lines).await;
-    assert_eq!(delta_u["type"], "book_delta");
-    assert_eq!(delta_u["sequence"], 2);
-    assert_eq!(
-        delta_u["asks"],
-        json!([{"price": "131805", "quantity": "25"}])
-    );
-
-    let delta_d = read_host_json(&mut h_lines).await;
-    assert_eq!(delta_d["type"], "book_delta");
-    assert_eq!(delta_d["sequence"], 3);
-    assert_eq!(
-        delta_d["bids"],
-        json!([{"price": "131800", "quantity": "0"}])
-    );
+    assert_eq!(snap["bids"], json!([]));
+    assert_eq!(snap["asks"], json!([{"price": "131805", "quantity": "25"}]));
 
     // 5. Fetch historical candles (`GCH`) using canonical `interval_ms`/`span_ms`.
     write_host_json(

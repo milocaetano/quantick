@@ -107,6 +107,22 @@ impl LiquidityHistory {
         self.evicted_through_ms
     }
 
+    /// The latest end among the closed runs retention or a cap evicted:
+    /// the history after it is whole. `None` until the first eviction.
+    #[must_use]
+    pub fn runs_evicted_through_ms(&self) -> Option<i64> {
+        self.runs_evicted_through_ms
+    }
+
+    /// Where the recorded book began and where what is kept of it begins,
+    /// once retention or a cap has evicted part of it: the book between the
+    /// two was recorded and is gone, never an empty book. `None` until the
+    /// first eviction.
+    #[must_use]
+    pub fn book_eviction(&self) -> Option<BookEviction> {
+        self.book_eviction
+    }
+
     /// The first instant any stream reached this history: nothing before it
     /// was recorded, so a window that starts earlier is incomplete.
     #[must_use]

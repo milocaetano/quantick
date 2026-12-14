@@ -99,7 +99,7 @@ pub fn spawn(
     install_dir: &Path,
 ) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
-    let (book_tx, book_events) = mpsc::channel(256);
+    let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
     let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
     let (commands, commands_rx) = mpsc::channel(64);
@@ -187,7 +187,7 @@ pub fn spawn(
 #[must_use]
 pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
-    let (book_tx, book_events) = mpsc::channel(256);
+    let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
     let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
     let (commands, commands_rx) = mpsc::channel(64);

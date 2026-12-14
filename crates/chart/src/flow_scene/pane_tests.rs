@@ -15,8 +15,10 @@ use rust_decimal::Decimal;
 
 use super::bubble_support::{cheap_dots, empty_projection, mark, rect};
 use super::context::TapeProjector;
+use super::heatmap::PENDING_DEPTH_LABEL;
 use super::pane::{
     BubblePass, DepthPass, KeyPass, TapeMemory, bubble_layers, depth_layers, flow_key,
+    painted_bubbles,
 };
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -114,6 +116,7 @@ fn frame() -> VisibleOrderflow {
         first_bar_index: 0,
         slot_count: 4,
         live_edge: None,
+        on_newest_bar: true,
         volume_dots: None,
         tape_overlay: None,
         current_book_live: true,
@@ -138,12 +141,14 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
             tape_live,
             pointer: None,
             bbo_lines: true,
+            bubbles: None,
         }))
     };
     assert_eq!(
         pass(None, true),
         [
             "clip 0,0 400,200 [quads x1]",
+            "clip 0,0 300,200 [rect x1, segment x23, text x2]",
             "clip 300,0 400,200 []",
             "clip 0,0 400,200 [segment x24]",
             "clip 0,0 400,200 []",
@@ -153,6 +158,7 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
         pass(Some(&held), false),
         [
             "clip 0,0 300,200 [quads x1]",
+            "clip 0,0 300,200 [rect x1, segment x23, text x2]",
             "clip 300,0 400,200 [quads x1]",
             "clip 300,0 400,200 []",
             "clip 300,0 300,200 []",
@@ -160,6 +166,38 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
             "clip 0,0 300,200 []",
         ]
     );
+}
+
+/// Bars newer than the drawn frame's last slot — the worker still building
+/// the depth behind them — are marked as pending, never left as bare canvas a
+/// trader reads as an empty book. One bar past the frame is the ordinary lag
+/// of a bar that just opened and stays unmarked.
+#[test]
+fn bars_newer_than_the_drawn_frame_read_as_pending_depth() {
+    let viewport = Viewport::new();
+    let style = OrderflowRenderStyle::default();
+    let frame = frame();
+    let pending = |total_bars: usize| {
+        let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, total_bars, 0, 4, 0.0);
+        let layers = depth_layers(&DepthPass {
+            frame: &frame,
+            layout,
+            style: &style,
+            held: None,
+            tape_live: true,
+            pointer: None,
+            bbo_lines: false,
+            bubbles: None,
+        });
+        layers
+            .iter()
+            .flat_map(|layer| texts(&layer.prims))
+            .filter(|text| *text == PENDING_DEPTH_LABEL)
+            .count()
+    };
+    assert_eq!(pending(4), 0, "the frame reaches the newest bar");
+    assert_eq!(pending(5), 0, "one bar behind is a bar that just opened");
+    assert!(pending(8) > 0, "four bars the frame never covered");
 }
 
 /// The bubbles of a live frame, of a held tape before its past arrives, and
@@ -200,7 +238,7 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
             past_tape: None,
             tape_edge: None,
         };
-        let layers = bubble_layers(pass, &FixedMeasure, "+");
+        let layers = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
         layers.iter().map(|layer| layer.prims.len()).sum::<usize>()
     };
     assert!(pass(true, false) > 0, "the live frame's print draws");

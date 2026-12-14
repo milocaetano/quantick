@@ -205,7 +205,13 @@ impl PendingTape {
         lanes: Option<(usize, usize)>,
     ) -> Option<TapeOverlay> {
         let facts = published.tape_facts.as_deref()?;
-        if facts.seal.as_ref().is_none_or(|seal| seal.evidence) {
+        // The painter draws the overlay over the sealed cells only on their
+        // own dot window; a published tape keeps no marks to draw it from.
+        if facts
+            .seal
+            .as_ref()
+            .is_none_or(|seal| seal.evidence || seal.window_ms != dots.tape_window_ms)
+        {
             return None;
         }
         let native = native_grouping(config);
@@ -369,6 +375,7 @@ pub(super) fn project_suffix<'t>(
         opening_bursts,
         floor,
         seal: None,
+        carry: None,
     });
     let reference = dot_full_quantity(config);
     let mut projection = published
@@ -441,6 +448,7 @@ fn without_live_aggressions(frame: &HeatmapProjection) -> HeatmapProjection {
         dropped_cells: frame.dropped_cells,
         folded_aggressions: frame.folded_aggressions,
         dropped_liquidity_events: frame.dropped_liquidity_events,
+        unbuilt_live_marks: None,
     }
 }
 

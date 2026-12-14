@@ -51,8 +51,8 @@ impl fmt::Debug for CedroConfig {
 impl CedroConfig {
     pub fn default_hosts() -> Vec<String> {
         vec![
-            "cd302.cedrotech.com:81".to_string(),
-            "cd102.cedrotech.com:81".to_string(),
+            "datafeed1.cedrotech.com:81".to_string(),
+            "datafeed2.cedrotech.com:81".to_string(),
         ]
     }
 }
@@ -297,7 +297,9 @@ async fn respond_to_prompt(
         && (lower.contains("software key")
             || lower.contains("softwarekey")
             || lower.contains("enter key")
-            || lower == "key:")
+            || lower == "key:"
+            // Live servers print only this line and wait for the key, even an empty one.
+            || lower.trim() == "connecting...")
     {
         let payload = format!("{}\r\n", config.software_key);
         writer

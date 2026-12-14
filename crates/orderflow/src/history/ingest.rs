@@ -85,7 +85,7 @@ impl LiquidityHistory {
                 changed_levels: 0, ..
             } => self.counters.deltas_applied += 1,
             ApplyOutcome::Applied { .. } => {
-                self.reconcile_current_book(timestamp_ms, generation);
+                self.reconcile_touched(timestamp_ms, generation, delta);
                 self.bbo.observe(timestamp_ms, Some(generation), &self.book);
                 self.counters.deltas_applied += 1;
             }

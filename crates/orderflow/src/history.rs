@@ -1,6 +1,6 @@
 //! Honest, run-length encoded history derived from a synchronized order book.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem::size_of;
 
 use quantick_engine::{Side, Trade};
@@ -15,6 +15,8 @@ use super::scale::{SessionScale, SummaryScale};
 mod bbo;
 mod ingest;
 mod openings;
+#[cfg(test)]
+mod reconcile_tests;
 mod queries;
 mod runs;
 mod settings;
@@ -85,6 +87,16 @@ pub struct CoverageSegment {
     pub start_ms: i64,
     /// End of this generation, or `None` while it remains current.
     pub end_ms: Option<i64>,
+}
+
+/// The book retention or a cap has evicted: recorded from
+/// `captured_from_ms`, kept only from `retained_from_ms`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BookEviction {
+    /// Where the first recorded book began.
+    pub captured_from_ms: i64,
+    /// The first instant whose book is still kept.
+    pub retained_from_ms: i64,
 }
 
 /// An interval across which the renderer must not connect liquidity runs.
@@ -245,6 +257,14 @@ pub struct LiquidityHistory {
     /// The newest timestamp among the prints retention or a cap has evicted:
     /// every print at or before it may be gone, none after it is.
     evicted_through_ms: Option<i64>,
+    /// The latest end among the runs retention or a cap has evicted.
+    runs_evicted_through_ms: Option<i64>,
+    /// [`Self::book_eviction`]: where the recorded book began, and the first
+    /// instant whose book retention or a cap has kept.
+    book_eviction: Option<BookEviction>,
+    /// The print count cap leaves every print at or after this instant: the
+    /// drawn tape's live half (`protect_prints_from`).
+    protected_from_ms: Option<i64>,
     archived: VecDeque<LiquidityRun>,
     active: BTreeMap<LevelKey, LiquidityRun>,
     /// Levels the book held on each side (bids, asks) when it was last
@@ -286,6 +306,9 @@ impl LiquidityHistory {
             first_stream_ms: None,
             opening_bursts: RecordedOpenings::default(),
             evicted_through_ms: None,
+            runs_evicted_through_ms: None,
+            book_eviction: None,
+            protected_from_ms: None,
             archived: VecDeque::new(),
             active: BTreeMap::new(),
             side_levels: (0, 0),

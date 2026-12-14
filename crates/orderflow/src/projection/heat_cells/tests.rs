@@ -23,6 +23,15 @@ fn cached_rows_match_exact_clipping_on_each_price_grid() {
     }
 }
 
+/// The pre-existing reference path: a reference of one, no measured book.
+fn one() -> HeatKey {
+    HeatKey {
+        reference: Decimal::ONE,
+        scale: None,
+        multiple: 1,
+    }
+}
+
 fn drafts(count: usize) -> Vec<DraftCell> {
     (0..count)
         .map(|index| {
@@ -70,9 +79,9 @@ fn selection_keeps_the_stable_full_sort_prefix_and_drop_count() {
                 });
                 expected.truncate(cap);
             }
-            let actual = finish_cells(drafts(count), Decimal::ONE, &config);
+            let actual = finish_cells(drafts(count), one(), &config);
             config.max_visible_cells = usize::MAX;
-            let (expected, _) = finish_cells(expected, Decimal::ONE, &config);
+            let (expected, _) = finish_cells(expected, one(), &config);
             assert_eq!(actual, (expected, count.saturating_sub(cap)));
         }
     }
@@ -85,10 +94,7 @@ fn hidden_heat_does_not_report_a_cap_drop() {
         show_liquidity: false,
         ..HeatmapConfig::default()
     };
-    assert_eq!(
-        finish_cells(drafts(97), Decimal::ONE, &config),
-        (Vec::new(), 0)
-    );
+    assert_eq!(finish_cells(drafts(97), one(), &config), (Vec::new(), 0));
 }
 
 #[test]
@@ -109,4 +115,101 @@ fn selected_percentile_matches_the_sorted_positive_rank() {
             .map_or(Decimal::ZERO, |index| positive[index]);
         assert_eq!(percentile_99(values.into_iter()), expected);
     }
+}
+
+/// The cap ranked on integer keys keeps what ranking the drafts keeps, in
+/// the same order, ties, mixed scales, negative and signed-zero x included.
+#[test]
+fn the_integer_cap_keeps_what_the_draft_ranking_keeps() {
+    let drafts = || {
+        (0_i64..600)
+            .map(|index| DraftCell {
+                generation: u64::try_from(index % 3).unwrap(),
+                side: if index % 2 == 0 {
+                    RestingSide::Bid
+                } else {
+                    RestingSide::Ask
+                },
+                price_bucket: Decimal::new(100 + index % 17, u32::try_from(index % 3).unwrap()),
+                quantity: Decimal::new((index * 37) % 23, u32::try_from(index % 4).unwrap()),
+                x0: [-0.0, 0.0, -0.25, 0.5][usize::try_from(index % 4).unwrap()],
+                x1: f64::from(i32::try_from((index * 11) % 7).unwrap()) / 7.0,
+                y0: 0.0,
+                y1: 1.0,
+                carried: index % 5 == 0,
+                time_averaged: index % 7 == 0,
+                current_book: index % 11 == 0,
+                lead_span: None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let shape = |cells: Vec<DraftCell>| {
+        cells
+            .into_iter()
+            .map(|cell| {
+                (
+                    cell.generation,
+                    cell.price_bucket,
+                    cell.quantity,
+                    cell.x0.to_bits(),
+                    cell.x1.to_bits(),
+                    cell.carried,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    for current_first in [false, true] {
+        for limit in [0, 1, 299, 599] {
+            assert_eq!(
+                shape(keep_strongest(drafts(), limit, current_first)),
+                shape(rank_drafts(drafts(), limit, current_first)),
+                "limit {limit}, current first {current_first}"
+            );
+        }
+    }
+}
+
+/// A book recorded from 0 and kept only from 9,000 under a one-second
+/// retention: the evicted stretch says so, and only the stretch before the
+/// recording began reads as before capture. Never an unexplained hole.
+#[test]
+fn evicted_history_is_labelled_apart_from_before_capture() {
+    use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
+    let level = |price: i64, quantity: i64| {
+        BookLevel::new(Decimal::from(price), Decimal::from(quantity)).unwrap()
+    };
+    let mut history = LiquidityHistory::new(HeatmapConfig {
+        enabled: true,
+        retention_ms: 1_000,
+        price_grouping: Decimal::ONE,
+        ..HeatmapConfig::default()
+    });
+    let snapshot = BookSnapshot::new(
+        10,
+        vec![level(99, 2), level(100, 3)],
+        vec![level(101, 4), level(102, 5)],
+        BookCoverage::Full,
+    );
+    history.install_snapshot(2_000, 1, snapshot).unwrap();
+    for (step, at_ms) in (2_500..=10_000).step_by(500).enumerate() {
+        let id = 11 + step as u64;
+        let delta = BookDelta::new(id, id, vec![level(100, 3 + step as i64 % 4)], vec![]);
+        history.apply_delta(at_ms, &delta).unwrap();
+    }
+    let eviction = history
+        .book_eviction()
+        .expect("retention evicted the front");
+    assert_eq!(eviction.captured_from_ms, 2_000);
+    assert_eq!(eviction.retained_from_ms, 9_000);
+    let locate = |time_ms: i64| Some(time_ms as f64 / 10_000.0);
+    let gaps = book_gaps(&history, 0, 10_000, locate);
+    let spans: Vec<_> = gaps
+        .iter()
+        .map(|gap| (gap.reason.as_str(), gap.x0, gap.x1))
+        .collect();
+    assert_eq!(
+        spans,
+        [(BEFORE_CAPTURE, 0.0, 0.2), (HISTORY_EVICTED, 0.2, 0.9),]
+    );
+    assert!(gaps.iter().all(GapPrimitive::precedes_capture));
 }
