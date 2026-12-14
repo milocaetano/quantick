@@ -63,6 +63,7 @@ impl FakeWindow {
                 replay: None,
             },
             crate::scratch::thread_dir("fake-window"),
+            crate::metrics::test_now(),
         );
         Self {
             tabs: ArrangementHost::new(

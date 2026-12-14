@@ -44,7 +44,11 @@ struct Owners {
 impl Owners {
     fn new() -> Self {
         Self {
-            core: TabCore::new("alpha".to_owned(), "AAA".to_owned()),
+            core: TabCore::new(
+                "alpha".to_owned(),
+                "AAA".to_owned(),
+                crate::tab_core::test_now(),
+            ),
             seams: TimelineSeams::default(),
             auto_roll: AutoRoll::default(),
             calls: Vec::new(),

@@ -52,7 +52,11 @@ impl Owners {
             pane.ingest_backfill(&prints);
         }
         Self {
-            core: TabCore::new("feed".to_owned(), "TEST".to_owned()),
+            core: TabCore::new(
+                "feed".to_owned(),
+                "TEST".to_owned(),
+                crate::tab_core::test_now(),
+            ),
             seams: TimelineSeams::default(),
             flow,
             context,

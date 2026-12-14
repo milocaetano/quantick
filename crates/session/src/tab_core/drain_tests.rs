@@ -61,7 +61,11 @@ impl Owners {
             pane.ingest_backfill(charted);
         }
         Self {
-            core: TabCore::new("feed".to_owned(), "TEST".to_owned()),
+            core: TabCore::new(
+                "feed".to_owned(),
+                "TEST".to_owned(),
+                crate::tab_core::test_now(),
+            ),
             seams: TimelineSeams::default(),
             integrity: FeedIntegrity::default(),
             quote: VenueQuote::default(),

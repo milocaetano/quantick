@@ -28,6 +28,29 @@ pub mod deals;
 pub mod drain;
 pub mod source;
 
+/// The time a tab is told ([`TabCore::now`]), read once a tick by the shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Now {
+    /// The monotonic instant, for durations (a note's linger).
+    pub at: std::time::Instant,
+    /// The wall clock in epoch milliseconds, for stamps and ages.
+    pub wall_ms: i64,
+}
+
+impl Now {
+    /// A drain's clock that always reads this wall time.
+    pub fn clock(self) -> impl FnMut() -> i64 {
+        move || self.wall_ms
+    }
+}
+
+#[cfg(test)]
+/// A test tab's time: the instant it is built, at the epoch.
+pub(crate) fn test_now() -> Now {
+    let at = std::time::Instant::now();
+    Now { at, wall_ms: 0 }
+}
+
 /// How many older trades one *load older* press pulls on a new tab.
 pub const DEFAULT_HISTORY_STEP: usize = 2000;
 
@@ -67,6 +90,8 @@ pub struct TabCore<D> {
     pub alarm_labels: AlarmLabels,
     /// `SYMBOL · venue`, as the strip shows it — see [`Self::chip_label`].
     chip_label: String,
+    /// The time the shell told this tab, once a tick: a tab never reads a clock.
+    pub now: Now,
 }
 
 /// What a diverged selection asks of the window, from
@@ -86,7 +111,7 @@ impl<D> TabCore<D> {
     /// A tab on `feed_id`/`symbol` that streams what it shows, before the app
     /// knows its market's recorder or chip label.
     #[must_use]
-    pub fn new(feed_id: String, symbol: String) -> Self {
+    pub fn new(feed_id: String, symbol: String, now: Now) -> Self {
         Self {
             active: (feed_id.clone(), symbol.clone()),
             connection: ConnectionTracker::new(),
@@ -98,6 +123,7 @@ impl<D> TabCore<D> {
             market: TabMarket::default(),
             alarm_labels: AlarmLabels::default(),
             chip_label: String::new(),
+            now,
             feed_id,
             symbol,
         }

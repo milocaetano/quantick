@@ -1,6 +1,7 @@
 //! Native shell adapter for the workspace's headless alert owner.
 use super::workspace_calls::WorkspaceCalls;
 use crate::metrics::wall_clock_ms;
+use crate::tab::alerts::{Facts, Observation, Observer, Source};
 use quantick_alerts::{AlertError, DurableDrawingRef};
 use quantick_control_handlers::wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_ui_model::alerts::requests;
@@ -31,6 +32,24 @@ impl Runtime {
         self.cache.end(
             &mut self.core,
             wall_clock_ms(),
+            self.clock_origin.elapsed().as_millis() as u64,
+        );
+    }
+}
+
+impl Observer for Runtime {
+    fn reset(&mut self, reason: quantick_alerts::ResetReason) {
+        self.cache.reset(&mut self.core, reason);
+    }
+    fn source(&mut self, source: Source<'_>) {
+        self.cache.source(source);
+    }
+    fn pane(&mut self, facts: Facts<'_>, observation: Option<Observation<'_>>) {
+        self.cache.pane(
+            &mut self.core,
+            facts,
+            observation,
+            wall_clock_ms,
             self.clock_origin.elapsed().as_millis() as u64,
         );
     }

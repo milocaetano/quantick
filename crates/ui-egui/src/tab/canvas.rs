@@ -315,7 +315,7 @@ impl Tab {
         drawn: impl Fn(PaneSide) -> bool,
     ) {
         let mut focus = None;
-        let now_ms = crate::metrics::wall_clock_ms();
+        let now_ms = self.core.now.wall_ms;
         let seam_words = self.core.connection.seam_line(&self.core.symbol, now_ms);
         let link = self.core.connection.spoken_link(now_ms);
         for (pane, side) in self.panes_with_sides_mut() {
@@ -422,10 +422,7 @@ impl Tab {
                 tz: chrome.tz,
                 inputs,
                 rebuilding: (self.loading).is_active(crate::loading::LoadingTask::BarRebuild),
-                link: self
-                    .core
-                    .connection
-                    .spoken_link(crate::metrics::wall_clock_ms()),
+                link: self.core.connection.spoken_link(self.core.now.wall_ms),
             };
             let pane = &mut self.flow_pane;
             chrome.surfaces.pane_header.update_scoped(

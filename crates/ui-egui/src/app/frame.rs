@@ -93,6 +93,8 @@ pub(super) fn process(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     // Every viewport shares this context; the appearance publishes once a frame.
     app.presentation.context = Some(ctx.clone());
     sync_appearance(Some(ctx), &mut app.runtime, &mut app.drawings.presets);
+    let told = crate::metrics::now(now);
+    (app.runtime.tabs.iter_mut()).for_each(|tab| tab.core.now = told);
     run_scope(app, ui, now, StageScope::Tick);
 }
 

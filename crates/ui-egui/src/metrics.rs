@@ -21,6 +21,18 @@ pub use quantick_chart_interaction::frame_stats::FrameStats;
 // re-exported so every caller here keeps one name, which a test may pin.
 #[cfg(not(test))]
 pub use quantick_feed::clock::wall_clock_ms;
+/// The time a tab is told ([`crate::tab::Now`]): `at`, and the wall clock read now.
+pub fn now(at: std::time::Instant) -> crate::tab::Now {
+    crate::tab::Now {
+        at,
+        wall_ms: wall_clock_ms(),
+    }
+}
+#[cfg(test)]
+/// The time a tab under test is built at: the pinned wall clock, if any.
+pub fn test_now() -> crate::tab::Now {
+    now(std::time::Instant::now())
+}
 #[cfg(test)]
 thread_local! {
     /// The wall clock this thread's last frame stood at, when its context was

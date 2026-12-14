@@ -19,7 +19,6 @@ use tokio::sync::mpsc;
 use super::{BOOK_DRAIN_BUDGET, CanvasLayout, HistoryPolicy, Tab};
 use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::LoadingTask;
-use crate::metrics;
 use crate::pane::PaneSide;
 use crate::strategy_anchors::TabCore;
 use quantick_engine::Trade;
@@ -165,7 +164,7 @@ impl Tab {
         tab_id: u64,
         capabilities: FeedCapabilities,
     ) -> bool {
-        let judged = Judged::new(None, &self.core.feed_id, capabilities, Instant::now());
+        let judged = Judged::new(None, &self.core.feed_id, capabilities, self.core.now.at);
         let act = Act::LoadOlderCandles { tab_id };
         bus::carry_out(&mut TabBus { tab: self }, judged, act).sent
     }
@@ -398,11 +397,8 @@ impl Tab {
         self.drain_frame_with_stages(tab_id, config, policy, TabDrainPlan::stages(), observer);
         super::alerts::observe_alert_lifecycle(self, observer);
         let offline = self.core.connection.is_offline();
-        let (limits, now) = (
-            config.sync_limits(&self.core.feed_id),
-            metrics::wall_clock_ms(),
-        );
-        let gate = self.link.sync_at(&self.core.symbol, offline, limits, now);
+        let limits = config.sync_limits(&self.core.feed_id);
+        let gate = (self.link).sync_at(&self.core.symbol, offline, limits, self.core.now.wall_ms);
         self.paper.follow_feed(LiveSync::Gate(gate));
     }
 
@@ -419,7 +415,7 @@ impl Tab {
                 TabDrainStage::ReceiveSource => {
                     self.drain_feed_with_stages(
                         tab_id,
-                        metrics::wall_clock_ms,
+                        self.core.now.clock(),
                         quantick_chart_interaction::source_drain_plan::SourceDrainPlan::stages(),
                         observer,
                     );
@@ -456,7 +452,7 @@ impl Tab {
 
     #[cfg(test)]
     pub fn drain_feed(&mut self, tab_id: u64) {
-        self.drain_feed_with_clock(tab_id, metrics::wall_clock_ms);
+        self.drain_feed_with_clock(tab_id, self.core.now.clock());
     }
 
     /// Clock-injected drain used to prove that one UI cycle is one observation.
@@ -492,7 +488,7 @@ impl Tab {
     /// a burst of bridge output must not queue up cards to show one by one.
     /// A closed channel (a feed with nothing to report) simply yields nothing.
     pub fn drain_notices(&mut self) {
-        self.link.drain_notices_at(metrics::wall_clock_ms());
+        self.link.drain_notices_at(self.core.now.wall_ms);
     }
 
     /// The one rect the connection overlay covers: the whole canvas while nothing
@@ -547,13 +543,8 @@ impl Tab {
         received_at_ms: i64,
         observer: &mut dyn super::alerts::Observer,
     ) {
-        self.ingest_live_trade_with_stages(
-            trade,
-            received_at_ms,
-            LiveTradePlan::stages(),
-            metrics::wall_clock_ms,
-            observer,
-        );
+        let (stages, clock) = (LiveTradePlan::stages(), self.core.now.clock());
+        self.ingest_live_trade_with_stages(trade, received_at_ms, stages, clock, observer);
     }
 
     fn ingest_live_trade_with_stages(
@@ -589,18 +580,12 @@ impl Tab {
     /// Drain a bounded number of synchronized depth events. The separate
     /// channel and budget ensure heatmap work cannot block candle ingestion.
     pub fn drain_book_feed(&mut self) {
-        self.drain_book_feed_with_clock(metrics::wall_clock_ms);
-    }
-
-    /// Clock-injected depth drain; a burst handled by one UI frame has one
-    /// observation time, matching the trade-side metric and avoiding O(n)
-    /// system-clock reads.
-    pub fn drain_book_feed_with_clock(&mut self, wall_clock_ms: impl FnMut() -> i64) {
+        let clock = self.core.now.clock();
         let mut owners = TabDrain {
             tab: self,
             observer: &mut (),
         };
-        drain::drain_book(&mut owners, BOOK_DRAIN_BUDGET, wall_clock_ms);
+        drain::drain_book(&mut owners, BOOK_DRAIN_BUDGET, clock);
     }
 
     /// How old the newest event on the tape is, right now; see
@@ -795,7 +780,7 @@ fn first_visible(pane: &crate::pane::ChartPane) -> Option<usize> {
 impl Tab {
     /// Hand the session `act` now, and carry out what it decides.
     pub fn run_session(&mut self, config: Option<&AppConfig>, act: Act<'_>) -> SessionRun {
-        self.run_session_at(config, act, Instant::now())
+        self.run_session_at(config, act, self.core.now.at)
     }
 
     /// [`Self::run_session`], told the time. Without a `config` the act is
