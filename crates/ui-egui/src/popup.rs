@@ -3,9 +3,9 @@
 //! and window sizes on 0.38.
 
 use eframe::egui;
+use quantick_ui_model::window_geometry::Centring;
 #[cfg(test)]
 use quantick_ui_model::window_geometry::SETTLE_FRAMES;
-use quantick_ui_model::window_geometry::{self as geometry, Centring};
 
 /// Give `window` the settings placement under `id`: centred on first open,
 /// draggable, and reopened wherever it was left.
@@ -42,7 +42,7 @@ pub(crate) fn below_widget<R>(
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
     let margin = egui::Frame::popup(ui.style()).total_margin().sum().x;
-    let width = geometry::popup_under(widget.rect.width(), margin);
+    let width = widget.rect.width() - margin;
     let popup = egui::Popup::new(id, ui.ctx().clone(), widget.rect, ui.layer_id());
     popup
         .open_memory(None)
@@ -56,12 +56,12 @@ pub(crate) fn below_widget<R>(
         .map(|shown| shown.inner)
 }
 
-/// Note the room the panels declared so far leave on this viewport's root
-/// `ui`. egui 0.29 kept it on the context as `available_rect`; 0.38 keeps it
-/// on the root `Ui` alone, which window code drawing from a context cannot reach.
+/// Note the room the panels declared so far leave on this viewport's root `ui`; a spent
+/// root (after the central panel) keeps the last. egui 0.29 kept it on the context as
+/// `available_rect`; 0.38 keeps it on the root `Ui` alone, out of reach from a context.
 pub(crate) fn note_panel_room(ui: &egui::Ui) {
     let room = ui.available_rect_before_wrap();
-    if geometry::keeps_panel_room(room.size().into()) {
+    if room.is_positive() {
         let id = room_id(ui.ctx());
         ui.ctx().data_mut(|data| data.insert_temp(id, room));
     }
@@ -80,14 +80,13 @@ fn room_id(ctx: &egui::Context) -> egui::Id {
 }
 
 /// The outer size of a window whose content 0.29 sized to `content`
-/// (default 340 by 420), by [`geometry::titled_window`].
+/// (default 340 by 420): 0.38 sizes the outer rect, title bar and frame included.
 pub(crate) fn window_size(ctx: &egui::Context, content: egui::Vec2) -> egui::Vec2 {
     let style = ctx.global_style();
     let heading =
         ctx.fonts_mut(|fonts| fonts.row_height(&egui::TextStyle::Heading.resolve(&style)));
-    let title = geometry::title_bar(heading, style.spacing.window_margin.sum().y);
-    let frame = egui::Frame::window(&style).total_margin().sum();
-    geometry::titled_window(content.into(), frame.into(), title).into()
+    let title = egui::vec2(0.0, heading + style.spacing.window_margin.sum().y);
+    content + egui::Frame::window(&style).total_margin().sum() + title
 }
 
 /// [`window_size`]'s width: the title bar adds none.

@@ -35,23 +35,24 @@ pub(crate) fn button<'a, R>(
         return egui::InnerResponse::new(inner.map(|shown| shown.inner), response);
     }
     let response = ui.add(button);
-    let inner = show(below(&response), add);
+    let inner = show(below(&response), false, add);
     egui::InnerResponse::new(inner.map(|shown| shown.inner), response)
 }
 
-/// The context menu `response` opens on a secondary click, at the pointer.
+/// The context menu `response` opens, or moves, on a secondary click, at the pointer.
 pub(crate) fn context_menu(
     response: &egui::Response,
     add: impl FnOnce(&mut egui::Ui),
 ) -> Option<egui::InnerResponse<()>> {
     let style = response.ctx.global_style();
     let popup = pinned(egui::Popup::context_menu(response), &style);
-    show(popup, add)
+    show(popup, response.secondary_clicked(), add)
 }
 
-/// Show `popup`, closed when its [`MenuPress`] says.
+/// Show `popup`, closed when its [`MenuPress`] says; `reopened` by egui this pass.
 fn show<R>(
     popup: egui::Popup<'_>,
+    reopened: bool,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<egui::InnerResponse<R>> {
     let (ctx, id) = (popup.ctx().clone(), popup.get_id());
@@ -69,7 +70,7 @@ fn show<R>(
     let pressed = at.map(|at| outside(&ctx, id, at));
     let key = id.with("menu_press");
     let mut press: MenuPress = ctx.data(|data| data.get_temp(key)).unwrap_or_default();
-    if press.pass(was_open, pressed, down, gesture) {
+    if press.pass(was_open, reopened, pressed, down, gesture) {
         egui::Popup::close_id(&ctx, id);
     }
     ctx.data_mut(|data| data.insert_temp(key, press));

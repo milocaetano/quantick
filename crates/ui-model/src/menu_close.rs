@@ -37,18 +37,21 @@ pub struct MenuPress {
 impl MenuPress {
     /// Fold one pass of the pointer against the shown menu; returns whether
     /// it closes on it. `was_open`: the menu was open before this pass, so the
-    /// press that opened it does not count; `pressed`: on a press this pass,
+    /// press that opened it does not count; `reopened`: this pass reopened it
+    /// (a second right-click moves a context menu), so it counts as not yet
+    /// open and the press that moved it is dropped; `pressed`: on a press this pass,
     /// whether it landed outside the menu and its submenus; `down`: a button
     /// is still down after it. The press is forgotten once its gesture ends
     /// or closes the menu.
     pub fn pass(
         &mut self,
         was_open: bool,
+        reopened: bool,
         pressed: Option<bool>,
         down: bool,
         gesture: Gesture,
     ) -> bool {
-        let outside = was_open && pressed.unwrap_or(self.outside);
+        let outside = was_open && !reopened && pressed.unwrap_or(self.outside);
         let closes = outside && gesture != Gesture::Held;
         self.outside = outside && down && !closes;
         closes
