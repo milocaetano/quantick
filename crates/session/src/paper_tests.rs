@@ -314,3 +314,17 @@ fn a_script_borrows_the_typed_ticket_size_only_while_fixed_risk_is_off() {
         "fixed risk sizes by the ticket's stop, which the script does not carry"
     );
 }
+
+/// The window shows an acknowledgement once however many frames pass before
+/// the next: taking it empties the outbox.
+#[test]
+fn an_acknowledgement_is_taken_once() {
+    let mut paper = flat();
+    paper.show_toast("SIM: flat".to_owned());
+    assert_eq!(paper.take_toast().as_deref(), Some("SIM: flat"));
+    assert_eq!(
+        paper.take_toast(),
+        None,
+        "the first take emptied the outbox"
+    );
+}

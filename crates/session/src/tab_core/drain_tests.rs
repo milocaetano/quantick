@@ -569,3 +569,36 @@ fn pages_held_for_a_running_run_are_not_a_rebuild() {
         "the same pages, no run"
     );
 }
+
+/// A confirmed loss lands on the integrity report and the remembered gaps,
+/// never on the tape; a refill report is kept as the feed last sent it.
+#[test]
+fn continuity_and_refill_reports_reach_integrity_and_seams_but_not_the_tape() {
+    use quantick_sources::config::{BackfillState, TapeBackfill};
+    use quantick_sources::feed_event::{FeedContinuity, MAX_REMEMBERED_GAPS};
+    let mut owners = Owners::holding(&charted());
+    let held = owners.flow.series.state.trades().len();
+    let gap = FeedGap {
+        from_ms: 100,
+        to_ms: 100,
+    };
+    let loss = FeedContinuity {
+        gap: Some(gap),
+        missing_messages: Some(3),
+        non_monotonic: false,
+    };
+    let refill = TapeBackfill {
+        from_ms: 100,
+        to_ms: 900,
+        state: BackfillState::Filling,
+        received: 0,
+    };
+    let count = MAX_REMEMBERED_GAPS + 1;
+    let losses = (0..count).map(|_| FeedEvent::Continuity(loss));
+    let events = losses.chain([FeedEvent::RefillStatus(refill)]);
+    owners.receive(events);
+    assert_eq!(owners.seams.gaps(), vec![gap; MAX_REMEMBERED_GAPS]);
+    assert_eq!(owners.integrity.missing_messages, count as u64 * 3);
+    assert_eq!(owners.integrity.last_refill, Some(refill));
+    assert_eq!(owners.flow.series.state.trades().len(), held, "no print");
+}

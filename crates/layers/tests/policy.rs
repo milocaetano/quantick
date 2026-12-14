@@ -190,3 +190,61 @@ fn tape_only_reports_candle_layers_hidden_without_erasing_their_choices() {
         );
     }
 }
+
+/// Off the flow pane every order-flow layer says it is drawn elsewhere and
+/// never shows, even with every source fact true; chrome layers stay offered.
+#[test]
+fn off_the_flow_pane_the_flow_layers_say_wrong_pane_and_chrome_stays_offered() {
+    let facts = LayerFacts {
+        flow_pane: false,
+        tape_on: true,
+        book_capture: true,
+        traded_volume: true,
+        capture_enabled: true,
+        depth_visible: true,
+        ..Default::default()
+    };
+    for layer in [
+        L::Heatmap,
+        L::Bubbles,
+        L::LiveStrip,
+        L::LaneMarks,
+        L::DepthGaps,
+    ] {
+        assert_eq!(
+            LayerState::blocked(layer, facts),
+            Some(blocks::WRONG_PANE),
+            "{}",
+            layer.id()
+        );
+        assert!(!LayerState::visible(layer, true, facts), "{}", layer.id());
+    }
+    for layer in [L::Grid, L::LastPrice, L::Crosshair, L::Drawings] {
+        assert_eq!(LayerState::blocked(layer, facts), None, "{}", layer.id());
+    }
+}
+
+/// A flow pane on a source with neither book nor traded size names each
+/// missing input by its own code.
+#[test]
+fn a_source_without_book_or_volume_blocks_each_flow_layer_with_its_own_code() {
+    let facts = LayerFacts {
+        flow_pane: true,
+        ..Default::default()
+    };
+    for (layer, code) in [
+        (L::Bubbles, "source_prints_no_traded_volume"),
+        (L::Heatmap, "source_captures_no_order_book"),
+        (
+            L::LiveStrip,
+            "source_publishes_neither_book_nor_traded_volume",
+        ),
+    ] {
+        assert_eq!(
+            LayerState::blocked(layer, facts).map(|block| block.code),
+            Some(code),
+            "{}",
+            layer.id()
+        );
+    }
+}

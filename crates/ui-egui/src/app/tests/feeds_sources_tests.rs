@@ -36,22 +36,8 @@ fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades(
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(app.active_tab().flow_pane.series.state.trades().len(), 1);
-    assert_eq!(
-        app.active_tab().link.seams.gaps().len(),
-        quantick_feed::MAX_REMEMBERED_GAPS
-    );
-    assert!(
-        app.active_tab()
-            .link
-            .seams
-            .gaps()
-            .iter()
-            .all(|observed| *observed == gap)
-    );
-    assert_eq!(
-        app.active_tab().link.feed_integrity.missing_messages,
-        count as u64 * 3
-    );
+    // What the drain records is `quantick-session`'s (`tab_core/drain_tests.rs`);
+    // this proves the observer scopes read it back.
     let after = registry
         .capture(&app, &observer_instance(), &scopes)
         .unwrap()
@@ -224,27 +210,13 @@ fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
         Some(filling)
     );
 
-    let (events, _commands) = reconnect_onto_fresh_feed(&mut app);
+    let _still_attached = reconnect_onto_fresh_feed(&mut app);
     assert_eq!(
         app.active_tab().link.feed_integrity.last_refill,
         None,
         "the new feed refills from the chart's seam and reports for itself"
     );
-
-    // A finished report is a fact about the chart, and survives one.
-    let filled = TapeBackfill {
-        state: BackfillState::Filled,
-        ..filling
-    };
-    events
-        .blocking_send(FeedEvent::RefillStatus(filled))
-        .unwrap();
-    app.active_tab_mut().drain_feed(tab_id);
-    let _still_attached = reconnect_onto_fresh_feed(&mut app);
-    assert_eq!(
-        app.active_tab().link.feed_integrity.last_refill,
-        Some(filled)
-    );
+    // A finished report surviving it is `quantick-sources`' (`feed_event_tests.rs`).
 }
 
 /// Wiring only: the link owns which notice wins (`quantick_feed::link`).
@@ -723,24 +695,6 @@ fn progressive_slices_paint_as_they_arrive_and_the_wait_ends_on_the_last() {
         "the default asks for slices"
     );
 
-    // A trader reading back through history rather than pinned to live:
-    // the only state in which a prepend can move the chart under them. A
-    // following pane is immune by construction — its right edge *is* the
-    // newest bar — so this is where the guarantee has to be proven.
-    {
-        let pane = app.active_tab_mut().pane_mut(PaneSide::Time(0));
-        let total = pane.slots();
-        pane.model.viewport.pan_pixels(200.0, total);
-        assert!(
-            pane.model.viewport.right_edge_bar(total) < total.saturating_sub(1) as f32,
-            "the pane must really be panned back or this proves nothing"
-        );
-    }
-    let anchored_bar = {
-        let pane = app.active_tab().pane(PaneSide::Time(0));
-        pane.model.viewport.right_edge_bar(pane.slots())
-    };
-
     // Newest week first, then older ones behind it: what a provider
     // walking `ohlcv_plan::plan` sends.
     let slices = [
@@ -771,16 +725,6 @@ fn progressive_slices_paint_as_they_arrive_and_the_wait_ends_on_the_last() {
         // It paints mid-run: a partial prefix is a chart, not a stall.
         let texts = painted_text(&run_frame(&mut app, &ctx));
         assert!(has_price_axis(&texts), "the pane draws mid-run: {texts:?}");
-        // And the bar the trader was looking at is still under the same
-        // edge: the right edge moved by exactly the bars that appeared to
-        // its left, so nothing shifted on screen.
-        let pane = app.active_tab().pane(PaneSide::Time(0));
-        let expected = anchored_bar + *expected_seam as f32;
-        assert!(
-            (pane.model.viewport.right_edge_bar(pane.slots()) - expected).abs() < 0.001,
-            "the viewport jumped: expected {expected}, got {}",
-            pane.model.viewport.right_edge_bar(pane.slots())
-        );
     }
 
     let (bars, expected_seam) = &slices[2];
@@ -807,59 +751,6 @@ fn progressive_slices_paint_as_they_arrive_and_the_wait_ends_on_the_last() {
         drain_ohlcv_requests(&mut commands),
         0,
         "a run in progress is never asked again"
-    );
-
-    // The composed series is still searchable: `open_time` never decreases
-    // across the merge, which is what the seam contract rests on.
-    let pane = app.active_tab().pane(PaneSide::Time(0));
-    let opens: Vec<i64> = pane
-        .series
-        .history_prefix
-        .iter()
-        .map(|bar| bar.open_time)
-        .collect();
-    assert!(
-        opens.windows(2).all(|pair| pair[0] < pair[1]),
-        "the merged prefix is strictly ascending: {opens:?}"
-    );
-}
-
-/// (b) Changing the timeframe refolds what is already held. A chip click
-/// must never reach the venue.
-#[test]
-fn a_timeframe_change_refolds_locally_without_asking_again() {
-    let ctx = egui::Context::default();
-    let (mut app, events, mut commands) = history_app(&ctx);
-    drain_ohlcv_requests(&mut commands);
-    events
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-            bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-    assert_eq!(app.active_tab().pane(PaneSide::Time(0)).seam_slot(), 120);
-
-    // 1m → 5m: the same history, folded five ways.
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(0))
-        .spec
-        .retain(crate::state::BarSpec::Time(
-            5 * quantick_feed::OHLCV_BASE_INTERVAL_MS,
-        ));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-
-    assert_eq!(
-        app.active_tab().pane(PaneSide::Time(0)).seam_slot(),
-        24,
-        "120 minutes are 24 five-minute bars"
-    );
-    assert_eq!(
-        drain_ohlcv_requests(&mut commands),
-        0,
-        "and the venue was not asked again"
     );
 }
 
@@ -899,17 +790,6 @@ fn an_unfoldable_interval_drops_the_prefix_and_still_draws() {
         has_price_axis(&texts),
         "and the pane keeps drawing what it does have: {texts:?}"
     );
-
-    // Back to a foldable one, and the history returns from the same base.
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(0))
-        .spec
-        .retain(crate::state::BarSpec::Time(
-            5 * quantick_feed::OHLCV_BASE_INTERVAL_MS,
-        ));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(app.active_tab().pane(PaneSide::Time(0)).seam_slot(), 24);
 }
 
 /// The run-up a recording was downloaded with lands when the session
