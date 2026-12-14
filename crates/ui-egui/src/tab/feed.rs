@@ -23,17 +23,16 @@ use crate::strategy_anchors::TabCore;
 use crate::tab_link::{self, FeedLink, ReplayRequest};
 use quantick_engine::Trade;
 use quantick_layers::ChartLayer;
+use quantick_session::link::{BookCommand, Delivery, FeedRequest, LinkRequest};
+use quantick_session::link::{Cancelled, HistoryReach, Press, Stall};
+use quantick_session::link::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_session::live_sync::LiveSync;
 use quantick_session::pane_stack::PaneStackMut;
-use quantick_session::sources::feed_event::{FeedConnectionState, FeedEvent, FeedNotice};
-use quantick_session::sources::history_reach::HistoryReach;
-use quantick_session::sources::history_run::{Cancelled, Press};
-use quantick_session::sources::recovery::Stall;
-use quantick_session::tab_core::book::{self, BookCommand, BookFacts, BookOwners};
+use quantick_session::tab_core::book::{self, BookFacts, BookOwners};
 use quantick_session::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
 use quantick_session::tab_core::drain::{self, DepthPull, DrainOwners, DrainParts, DrainReset};
 use quantick_session::tab_core::source::{SourceCommand, SourceOutcome};
-use quantick_session::{Act, Delivery, FeedRequest, LinkRequest, OlderCandles, Wait, WaitChange};
+use quantick_session::{Act, OlderCandles, Wait, WaitChange};
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
 use quantick_ui_model::pane_live_trade::StackPrint;
 
@@ -594,7 +593,7 @@ impl Tab {
     pub(crate) fn reconnect_feed_with_spawn(
         &mut self,
         config: &AppConfig,
-        spawn: &mut super::LiveFeedSpawn<'_>,
+        spawn: &mut tab_link::LiveFeedSpawn<'_>,
     ) -> bool {
         (super::source_owners::execute(self, config, SourceCommand::Reconnect, spawn)).applied()
     }
@@ -610,7 +609,7 @@ impl Tab {
     pub(crate) fn reload_feed_with_spawn(
         &mut self,
         config: &AppConfig,
-        spawn: &mut super::LiveFeedSpawn<'_>,
+        spawn: &mut tab_link::LiveFeedSpawn<'_>,
     ) -> bool {
         (super::source_owners::execute(self, config, SourceCommand::Reload, spawn)).applied()
     }
@@ -819,7 +818,7 @@ impl Tab {
         tab_id: u64,
         interval_ms: i64,
         bars: Vec<quantick_engine::Bar>,
-        slice: quantick_session::sources::ohlcv::OhlcvSlice,
+        slice: quantick_session::link::OhlcvSlice,
     ) {
         let act = Act::DeliverCandles {
             tab_id,

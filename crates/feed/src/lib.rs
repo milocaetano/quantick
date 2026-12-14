@@ -197,6 +197,9 @@ pub enum FeedCommand {
 
 /// The shell's half of the typed-request port: what each request the tab
 /// phrases ([`quantick_sources::link_request`]) is on this host's channel.
+/// Candles become [`FeedCommand::FetchOhlcv`], older trades
+/// [`FeedCommand::LoadOlder`], book commands the capture pair, and a resume
+/// seam [`FeedCommand::ResumeAfter`].
 impl From<LinkRequest> for FeedCommand {
     fn from(request: LinkRequest) -> Self {
         match request {

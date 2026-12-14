@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 
+use crate::config::{MetaTraderSettings, ProviderKind};
 pub(crate) use quantick_feed::plugin::spawn_registered as spawn_plugin;
 pub(crate) use quantick_feed::{DepthEvent, FeedHandle, FeedLink, ReplayRequest, spawn_live};
-use quantick_session::sources::config::{MetaTraderSettings, ProviderKind};
 use quantick_session::tab_core::drain::DepthPull;
 use tokio::sync::mpsc::error::TryRecvError;
 

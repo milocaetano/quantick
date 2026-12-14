@@ -24,7 +24,7 @@ pub enum LinkRequest {
 /// A history request, phrased by the session and sent by the shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeedRequest {
-    /// Venue candles: `FeedCommand::FetchOhlcv` with this ask.
+    /// Venue candles covering this ask.
     Candles {
         /// The tab that asked, for the log.
         tab_id: u64,
@@ -33,7 +33,7 @@ pub enum FeedRequest {
         /// Why, which decides what its delivery changes.
         purpose: CandlePurpose,
     },
-    /// One page of older trades: `FeedCommand::LoadOlder`.
+    /// One page of older trades.
     OlderTrades {
         /// How many prints.
         count: usize,

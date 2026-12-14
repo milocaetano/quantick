@@ -4,7 +4,7 @@ use crate::config::AppConfig;
 use quantick_control_handlers::contract_roll::AutoRoll;
 use quantick_control_handlers::market_tab::{FeedSelection, MarketTab, RecoveredFeed};
 use quantick_control_handlers::script_strategy::ScriptTab;
-use quantick_session::sources::recovery::Recovery;
+use quantick_session::link::Recovery;
 use quantick_session::tab_core::source::SourceOutcome;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 

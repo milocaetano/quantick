@@ -2,18 +2,17 @@
 //! [`quantick_session::tab_core::source`] decides, carried out on the feed
 //! link, the panes, the paper account and the book.
 
-use quantick_session::sources::config::ProviderKind;
-use quantick_session::sources::seams::ResumeSeam;
+use quantick_session::Act;
+use quantick_session::link::{LinkRequest, ResumeSeam};
 use quantick_session::tab_core::source::{
     self, RecordingNote, SourceCommand, SourceFacts, SourceOutcome, SourceOwners, SourceParts,
 };
-use quantick_session::{Act, LinkRequest};
 
-use super::{LiveFeedSpawn, Tab};
-use crate::config::AppConfig;
+use super::Tab;
+use crate::config::{AppConfig, ProviderKind};
 use crate::loading::LoadingTask;
 use crate::paper_home::shelf_dir;
-use crate::tab_link::{self, ReplayRequest};
+use crate::tab_link::{self, LiveFeedSpawn, ReplayRequest};
 
 /// Carry out `command` on `tab`, spawning a live feed through `spawn`.
 pub(super) fn execute(

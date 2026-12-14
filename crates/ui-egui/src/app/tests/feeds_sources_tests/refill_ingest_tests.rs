@@ -27,7 +27,7 @@ fn a_refill_moves_the_tape_to_its_last_print() {
         .unwrap();
     drain(&mut app);
 
-    let (events, _commands) = reconnect_onto_fresh_feed(&mut app);
+    let (events, _commands) = respawn_onto_fresh_feed(&mut app, Recovery::Reconnect);
     events
         .blocking_send(FeedEvent::Refilled(tape(101..=200)))
         .unwrap();
@@ -38,7 +38,7 @@ fn a_refill_moves_the_tape_to_its_last_print() {
     assert_eq!(tab.link.latest_trade_ms, Some(last_ms));
     assert_eq!(tab.tape_age_at(last_ms + 1_000), Some(1_000));
 
-    let _feed = reconnect_onto_fresh_feed(&mut app);
+    let _feed = respawn_onto_fresh_feed(&mut app, Recovery::Reconnect);
     assert_eq!(
         app.active_tab().link.seams.floor(),
         Some(last_ms),
@@ -71,7 +71,7 @@ fn the_flow_layer_across_a_refilled_hole_matches_a_continuous_load() {
         .blocking_send(FeedEvent::LiveBatch(whole[..100].to_vec()))
         .unwrap();
     drain(&mut refilled);
-    let (events, _commands) = reconnect_onto_fresh_feed(&mut refilled);
+    let (events, _commands) = respawn_onto_fresh_feed(&mut refilled, Recovery::Reconnect);
     events
         .blocking_send(FeedEvent::Refilled(whole[100..250].to_vec()))
         .unwrap();

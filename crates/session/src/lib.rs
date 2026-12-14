@@ -64,19 +64,32 @@ use std::time::{Duration, Instant};
 
 use quantick_engine::civil::TzOffset;
 use quantick_engine::{Bar, Trade};
-/// The feed vocabulary the window's tab names, reached without the feed host.
-pub use quantick_sources as sources;
 pub use quantick_sources::candle_series::{SeriesState, SeriesStatus};
 pub use quantick_sources::candles::OlderCandles;
 use quantick_sources::config::FeedCapabilities;
 use quantick_sources::history_reach::{HistoryReach, MAX_CAMPAIGN_SPAN_MS, ReachOutcome};
 use quantick_sources::history_run::{Cancelled, Press, RunStatus};
-pub use quantick_sources::link_request::{CandlePurpose, Delivery, FeedRequest, LinkRequest};
+use quantick_sources::link_request::{CandlePurpose, Delivery, FeedRequest};
 use quantick_sources::ohlcv::OhlcvSlice;
 
 pub use button::{HistoryPagingOff, fmt_history_span};
 pub use paging::REBUILD_FAILED_NOTE;
 pub use view::{PaneView, TabView};
+
+/// The feed vocabulary a tab speaks, defined below the feed host: the typed
+/// requests it sends ([`link::LinkRequest`]) and the values its feed reports.
+pub mod link {
+    pub use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedNotice};
+    pub use quantick_sources::history_reach::HistoryReach;
+    pub use quantick_sources::history_run::{Cancelled, Press};
+    pub use quantick_sources::link_request::{
+        BookCommand, CandlePurpose, Delivery, FeedRequest, LinkRequest,
+    };
+    pub use quantick_sources::ohlcv::OhlcvSlice;
+    pub use quantick_sources::recovery::{Recovery, Stall};
+    pub use quantick_sources::seams::ResumeSeam;
+    pub use quantick_sources::timing::FeedLatency;
+}
 
 use native::NativeCandles;
 use paging::TradePaging;

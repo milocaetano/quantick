@@ -200,10 +200,6 @@ fn past_resume_floor_logged<'a>(
     fresh
 }
 
-#[cfg(test)]
-#[path = "seams_tests.rs"]
-mod tests;
-
 /// Where a chart's tape ends, exactly enough to resume a source onto it.
 ///
 /// MT5 prints share milliseconds and carry no stable id across sessions, so
@@ -238,3 +234,7 @@ impl ResumeSeam {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "seams_tests.rs"]
+mod tests;

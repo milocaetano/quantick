@@ -81,8 +81,6 @@ pub(crate) struct CanvasCollapseRestore<'a> {
     pub collapsed_slots: &'a [bool],
 }
 
-pub(crate) use crate::tab_link::LiveFeedSpawn;
-
 /// One open market. See the module docs for what does and does not live here.
 pub struct Tab {
     /// The market state: selection, records and the decisions a switch makes.
@@ -329,10 +327,7 @@ impl Tab {
 
     /// Publish a latency reading as the attached feed would, for a test that
     /// needs the tab to have read one.
-    pub fn publish_latency_for_test(
-        &mut self,
-        split: Option<quantick_session::sources::timing::FeedLatency>,
-    ) {
+    pub fn publish_latency_for_test(&mut self, split: Option<quantick_session::link::FeedLatency>) {
         let (tx, rx) = tokio::sync::watch::channel(split);
         self.link.feed_latency = rx;
         // The sender is dropped on purpose: a `watch` receiver keeps serving

@@ -293,10 +293,6 @@ impl FeedIntegrity {
     }
 }
 
-#[cfg(test)]
-#[path = "feed_event_tests.rs"]
-mod tests;
-
 /// Provider-neutral state of the live trade transport.
 ///
 /// This is deliberately independent from trade arrival latency: a quiet market
@@ -442,3 +438,7 @@ impl FeedNotice {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "feed_event_tests.rs"]
+mod tests;

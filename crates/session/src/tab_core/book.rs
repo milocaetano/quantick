@@ -8,7 +8,7 @@
 //! burns the epoch; the tape commits only a queued command.
 
 use crate::Delivery;
-pub use quantick_sources::link_request::BookCommand;
+use quantick_sources::link_request::BookCommand;
 
 /// Each UI capture epoch reserves room for reconnect generations. This keeps
 /// late events from an aborted task below the next accepted generation floor.

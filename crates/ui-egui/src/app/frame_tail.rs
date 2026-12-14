@@ -7,7 +7,7 @@ use crate::{
     surfaces::{
         BorrowedSurfaceEnv, PaperPanelEnv, SurfaceResponse, Surfaces, ToastSurface, ViewContext,
     },
-    tab::LiveFeedSpawn,
+    tab_link::LiveFeedSpawn,
     timezone::TzOffset,
 };
 use eframe::egui;
@@ -197,7 +197,7 @@ pub(super) fn run(
     mut owners: FrameTailOwners<'_>,
     input: &FrameTailInput<'_>,
     workspace: &mut crate::workspace_store::WorkspaceStore,
-    spawn: &mut crate::tab::LiveFeedSpawn<'_>,
+    spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
     stages: impl IntoIterator<Item = FrameTailStage>,
 ) -> TailOutcome {
     let (mut unsupported, mut reload) = (Vec::new(), None);

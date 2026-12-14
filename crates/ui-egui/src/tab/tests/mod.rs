@@ -3,7 +3,7 @@
 //! The four suites that were inline in `tab.rs`, kept under their own names.
 
 use super::*;
-use quantick_session::sources::feed_event::FeedEvent;
+use quantick_session::link::FeedEvent;
 
 #[cfg(test)]
 mod shared_routing_tests {
