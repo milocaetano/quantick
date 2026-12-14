@@ -18,9 +18,9 @@ pub fn plot_scene(
     bg: Ink,
     line: Ink,
 ) -> Vec<ScenePrim> {
-    if history.is_empty() {
+    let (Some(first), Some(last)) = (history.first(), history.last()) else {
         return Vec::new();
-    }
+    };
     let [left, top, right, bottom] = bounds;
     let inner = [left + 7.0, top + 7.0, right - 7.0, bottom - 7.0];
     let inner_w = inner[2] - inner[0];
@@ -31,21 +31,15 @@ pub fn plot_scene(
 
     let prices: Vec<f64> = history
         .iter()
-        .map(|s| s.close.bar.close.to_f64().expect("decimal fits f64"))
+        .map(|s| s.close.bar.close.to_f64().expect("a Decimal always converts to f64 (rust_decimal returns Some)"))
         .collect();
     let (low, high) = prices
         .iter()
-        .fold((prices[0], prices[0]), |(low, high), &p| {
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), &p| {
             (low.min(p), high.max(p))
         });
-    let start = history[0].close.slot;
-    let span = history
-        .last()
-        .expect("nonempty series")
-        .close
-        .slot
-        .saturating_sub(start)
-        .max(1);
+    let start = first.close.slot;
+    let span = last.close.slot.saturating_sub(start).max(1);
 
     let points: Vec<[f32; 2]> = history
         .iter()
