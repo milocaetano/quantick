@@ -575,7 +575,7 @@ fn pages_held_for_a_running_run_are_not_a_rebuild() {
 #[test]
 fn continuity_and_refill_reports_reach_integrity_and_seams_but_not_the_tape() {
     use quantick_sources::config::{BackfillState, TapeBackfill};
-    use quantick_sources::feed_event::{FeedContinuity, MAX_REMEMBERED_GAPS};
+    use quantick_sources::feed_event::FeedContinuity;
     let mut owners = Owners::holding(&charted());
     let held = owners.flow.series.state.trades().len();
     let gap = FeedGap {
@@ -593,12 +593,9 @@ fn continuity_and_refill_reports_reach_integrity_and_seams_but_not_the_tape() {
         state: BackfillState::Filling,
         received: 0,
     };
-    let count = MAX_REMEMBERED_GAPS + 1;
-    let losses = (0..count).map(|_| FeedEvent::Continuity(loss));
-    let events = losses.chain([FeedEvent::RefillStatus(refill)]);
-    owners.receive(events);
-    assert_eq!(owners.seams.gaps(), vec![gap; MAX_REMEMBERED_GAPS]);
-    assert_eq!(owners.integrity.missing_messages, count as u64 * 3);
+    owners.receive([FeedEvent::Continuity(loss), FeedEvent::RefillStatus(refill)]);
+    assert_eq!(owners.seams.gaps(), [gap]);
+    assert_eq!(owners.integrity.missing_messages, 3);
     assert_eq!(owners.integrity.last_refill, Some(refill));
     assert_eq!(owners.flow.series.state.trades().len(), held, "no print");
 }

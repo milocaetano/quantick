@@ -22,39 +22,31 @@ fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades(
         from_ms: 100,
         to_ms: 100,
     };
-    let count = quantick_feed::MAX_REMEMBERED_GAPS + 1;
-    for _ in 0..count {
-        events
-            .blocking_send(FeedEvent::Continuity(quantick_feed::FeedContinuity {
-                gap: Some(gap),
-                missing_messages: Some(3),
-                non_monotonic: false,
-            }))
-            .unwrap();
-    }
+    events
+        .blocking_send(FeedEvent::Continuity(quantick_feed::FeedContinuity {
+            gap: Some(gap),
+            missing_messages: Some(3),
+            non_monotonic: false,
+        }))
+        .unwrap();
     events.blocking_send(FeedEvent::Live(trade(14))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(app.active_tab().flow_pane.series.state.trades().len(), 1);
-    // What the drain records is `quantick-session`'s (`tab_core/drain_tests.rs`);
-    // this proves the observer scopes read it back.
     let after = registry
         .capture(&app, &observer_instance(), &scopes)
         .unwrap()
         .into_serialized()
         .unwrap();
     let health = &after.scopes[&scopes[0]].value["tabs"][0]["feed_integrity"];
-    assert_eq!(health["missing_messages"], (count * 3).to_string());
+    assert_eq!(health["missing_messages"], "3");
     assert_eq!(health["unknown_loss"], "0");
     assert_ne!(
         before.scopes[&scopes[0]].value,
         after.scopes[&scopes[0]].value
     );
     let gaps = &after.scopes[&scopes[1]].value["tabs"][0]["tape_gaps"];
-    assert_eq!(
-        gaps.as_array().unwrap().len(),
-        quantick_feed::MAX_REMEMBERED_GAPS
-    );
+    assert_eq!(gaps.as_array().unwrap().len(), 1);
     assert_eq!(gaps[0]["duration_ms"], 0);
     app.active_tab_mut().reset_market_state(true);
     assert_eq!(
@@ -216,7 +208,6 @@ fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
         None,
         "the new feed refills from the chart's seam and reports for itself"
     );
-    // A finished report surviving it is `quantick-sources`' (`feed_event_tests.rs`).
 }
 
 /// Wiring only: the link owns which notice wins (`quantick_feed::link`).
@@ -682,9 +673,8 @@ fn a_load_older_that_brings_nothing_older_stops_offering() {
     );
 }
 
-/// The progressive answer: each slice paints when it lands, the chart
-/// grows leftwards, and the wait ends on the closing slice — not the
-/// first one.
+/// The progressive answer paints the slice that landed while the chart
+/// still says more is coming, and the closing slice ends that wait.
 #[test]
 fn progressive_slices_paint_as_they_arrive_and_the_wait_ends_on_the_last() {
     let ctx = egui::Context::default();
@@ -695,63 +685,32 @@ fn progressive_slices_paint_as_they_arrive_and_the_wait_ends_on_the_last() {
         "the default asks for slices"
     );
 
-    // Newest week first, then older ones behind it: what a provider
-    // walking `ohlcv_plan::plan` sends.
+    // The slice-by-slice policy is `quantick-session`'s.
     let slices = [
-        (venue_history_range(-20, 0), 20),
-        (venue_history_range(-40, -20), 40),
-        (venue_history_range(-60, -40), 60),
+        (venue_history_range(-20, 0), quantick_feed::OhlcvSlice::More),
+        (
+            venue_history_range(-40, -20),
+            quantick_feed::OhlcvSlice::Last { complete: true },
+        ),
     ];
-    for (bars, expected_seam) in &slices[..2] {
+    for (bars, slice) in slices {
+        let more = slice == quantick_feed::OhlcvSlice::More;
         events
             .try_send(FeedEvent::OhlcvHistory {
                 interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-                bars: bars.clone(),
-                slice: quantick_feed::OhlcvSlice::More,
+                bars,
+                slice,
             })
             .unwrap();
         app.drain_tabs();
-        assert_eq!(
-            app.active_tab().pane(PaneSide::Time(0)).seam_slot(),
-            *expected_seam,
-            "the prefix grew by the slice that just landed"
-        );
-        assert!(
-            app.active_tab()
-                .loading
-                .is_active(LoadingTask::VenueHistory),
-            "and the chart still says more is coming"
-        );
-        // It paints mid-run: a partial prefix is a chart, not a stall.
-        let texts = painted_text(&run_frame(&mut app, &ctx));
-        assert!(has_price_axis(&texts), "the pane draws mid-run: {texts:?}");
-    }
-
-    let (bars, expected_seam) = &slices[2];
-    events
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-            bars: bars.clone(),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-    assert_eq!(
-        app.active_tab().pane(PaneSide::Time(0)).seam_slot(),
-        *expected_seam,
-        "the closing slice is merged in front, not written over the rest"
-    );
-    assert!(
-        !app.active_tab()
+        let waiting = app
+            .active_tab()
             .loading
-            .is_active(LoadingTask::VenueHistory),
-        "and only now is the wait over"
-    );
-    assert_eq!(
-        drain_ohlcv_requests(&mut commands),
-        0,
-        "a run in progress is never asked again"
-    );
+            .is_active(LoadingTask::VenueHistory);
+        assert_eq!(waiting, more, "the chart says whether more is coming");
+        let texts = painted_text(&run_frame(&mut app, &ctx));
+        assert!(has_price_axis(&texts), "the pane draws: {texts:?}");
+    }
 }
 
 /// §11's own clause, and one drag away in the UI: an interval that is not

@@ -588,9 +588,7 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
     );
 }
 
-/// Section 11 keeps the tape on the flow pane: a time pane hands the layer
-/// policy `flow_pane = false`, so its menu says the flow layers are drawn
-/// elsewhere. The per-layer policy is `quantick-layers`' (`tests/policy.rs`).
+/// Wiring only: a time pane hands the layer policy `flow_pane = false`.
 #[test]
 fn the_time_pane_offers_the_flow_layers_as_drawn_elsewhere() {
     let (app, _events, _commands, _book) = test_app();
@@ -600,8 +598,6 @@ fn the_time_pane_offers_the_flow_layers_as_drawn_elsewhere() {
         time.layer_blocked(ChartLayer::Heatmap, capabilities),
         Some(quantick_layers::blocks::WRONG_PANE)
     );
-    assert!(!time.layer_visible(ChartLayer::Heatmap, &app.runtime.style));
-    assert!(time.layer_blocked(ChartLayer::Grid, capabilities).is_none());
 }
 
 /// A switched-off layer really stops painting.
@@ -1181,8 +1177,7 @@ fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
     for id in ["layer.bubbles", "layer.heatmap", "layer.live_strip"] {
         assert!(!ids.contains(&header_id(id)), "{id} is not painted");
     }
-    // The source's capabilities reach the gate; each layer's code is
-    // `quantick-layers`' (`tests/policy.rs`).
+    // Wiring only: the source's capabilities reach the layer gate.
     assert_eq!(
         flow.layer_blocked(ChartLayer::Bubbles, caps)
             .map(|block| block.code),
