@@ -6,6 +6,7 @@ use quantick_layers::LayerActions;
 use quantick_layers::{
     LayerDescriptor, LayerScope, LayerSource, LayerState, Persistence, Requirement,
 };
+use quantick_session::pane_stack::TabPane;
 
 static PROBE: LayerDescriptor = LayerDescriptor {
     id: "test_probe",

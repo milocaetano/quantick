@@ -9,6 +9,7 @@ use crate::pane::ChartPane;
 use crate::pane::frame_layout::{FrameLayout, Series};
 use crate::price_view::PriceView;
 use crate::state::BarSpec;
+use quantick_session::pane_stack::TabPane;
 
 const LANE_PX: f32 = 350.0;
 

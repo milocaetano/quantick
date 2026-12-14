@@ -20,7 +20,7 @@ impl AnnotatedPane for ChartPane {
         self.id
     }
     fn layout_id(&self) -> Option<u64> {
-        ChartPane::layout_id(self).map(|id| id.0)
+        self.core.layout_id().map(|id| id.0)
     }
     fn pagination_revision(&self) -> u64 {
         self.core.pagination_revision()

@@ -16,7 +16,7 @@ use crate::strategy_anchors::TabCore;
 use crate::style::ChartStyle;
 use quantick_chart_interaction::pane_focus::DrawnPanes;
 use quantick_engine::bar_selection::SelectionError;
-use quantick_session::pane_stack::{PaneStack, PaneStackMut};
+use quantick_session::pane_stack::{PaneStack, PaneStackMut, TabPane};
 use quantick_session::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
 
 impl Tab {
@@ -430,7 +430,7 @@ impl Tab {
             // Backfilled event replays them (replay seek funnels through here,
             // so seeking inherits correct indicator behavior for free).
             pane.send_indicator_rebuild();
-            pane.frame.lane_divider_x = None;
+            pane.forget_lane_divider();
         }
         // Judgements armed on the old timeline do not carry into the rebuilt
         // one — the same honesty rule the simulator's flatten follows, with
@@ -553,8 +553,7 @@ impl Tab {
         // this pane exists at all.
         // Headless policy selects inheritable switches and marks their effects
         // as opening state, so feature owners do not create user undo entries.
-        let states = self.flow_pane.layer_read().states(style);
-        quantick_layers::inherit_states(&mut pane.layer_write(), &states);
+        pane.inherit_layer_states(&self.flow_pane, style);
         pane.price_view
             .set_inverted(self.flow_pane.price_view.is_inverted());
         match reseed {

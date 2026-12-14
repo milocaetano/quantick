@@ -50,6 +50,7 @@ use quantick_feed::{self as feed, FeedCommand, ReplayControl};
 use quantick_feed::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_feed_binance::depth::DepthEvent;
 use quantick_layers::ChartLayer;
+use quantick_session::pane_stack::TabPane;
 use quantick_session::tab_core::book::BOOK_GENERATION_STRIDE;
 use quantick_ui_model::harness::ContextMenuPane;
 use rust_decimal::Decimal;

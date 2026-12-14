@@ -12,7 +12,9 @@
 
 use crate::error::SessionError;
 use quantick_backpressure::worker::WorkerThreads;
+use quantick_chart::geometry::PixelRect;
 use quantick_chart::state::{BarConfiguration, BarKind};
+use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
 use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction};
@@ -21,6 +23,7 @@ use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_engine::bar_selection::{
     BarInputAvailability, SelectionCommand, SelectionEffect, SelectionError,
 };
+use quantick_layers::ChartLayer;
 use quantick_sources::config::FeedCapabilities;
 use quantick_strategy::presets::StoredPreset;
 use quantick_strategy::sound::Cue;
@@ -28,6 +31,7 @@ use quantick_trading::Command;
 use quantick_workspace::canvas::MAX_CANVAS_PANES;
 use rust_decimal::Decimal;
 use smallvec::SmallVec;
+use std::collections::BTreeMap;
 
 use crate::pane_core::{PaneCore, PaneFlow};
 use crate::strategies::{PaneStrategies, TabStrategies};
@@ -39,6 +43,37 @@ pub trait StackPane {
     type Flow: PaneFlow;
     fn core(&self) -> &PaneCore<Self::Threads, Self::Flow>;
     fn core_mut(&mut self) -> &mut PaneCore<Self::Threads, Self::Flow>;
+}
+
+/// A pane a tab holds: its core, plus what the tab builds, resets and reads
+/// on the window's side of it, where the framing the draw measured and the
+/// owners of the layer switches live.
+pub trait TabPane: StackPane + Sized {
+    /// The flow pane: quantick's own view of `symbol`, opening on bar `spec`,
+    /// with the tape and every layer read off it.
+    fn flow(id: u64, spec: impl Into<BarConfiguration>, symbol: String) -> Self;
+    /// The time pane: the context view beside the flow pane. Time bars of
+    /// `interval_ms`, no tape and no flow layers.
+    fn time(id: u64, interval_ms: i64) -> Self;
+    /// The core's reset, and the framing the draw measured with it;
+    /// `keep_readings` keeps deal-counter readings for a rebuild of the same
+    /// market.
+    fn reset_series_with(&mut self, keep_readings: bool);
+    /// [`Self::reset_series_with`], dropping the readings.
+    fn reset_series(&mut self) {
+        self.reset_series_with(false);
+    }
+    /// The `[start, end)` slots the last frame showed; `None` before it laid the pane out.
+    fn visible_slots(&self) -> Option<(usize, usize)>;
+    /// Where the last frame drew the pane; `None` while it is off screen.
+    fn drawn_area(&self) -> Option<PixelRect>;
+    /// Drop the lane divider the last frame placed, for a series rebuilt from nothing.
+    fn forget_lane_divider(&mut self);
+    /// Restore the layer switches in `states` as the trader's own.
+    fn apply_layer_states(&mut self, states: &BTreeMap<ChartLayer, bool>);
+    /// Open with the inheritable switches `from` shows under `style`, as
+    /// opening state rather than user edits.
+    fn inherit_layer_states(&mut self, from: &Self, style: &ChartStyle);
 }
 
 impl<T: WorkerThreads, F: PaneFlow> StackPane for PaneCore<T, F> {

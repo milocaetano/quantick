@@ -72,7 +72,7 @@ impl PaneRecordRead for ChartPane {
         &self.series
     }
     fn layout_id(&self) -> Option<LayoutId> {
-        ChartPane::layout_id(self)
+        self.core.layout_id()
     }
     fn legend_collapsed(&self) -> bool {
         self.legend_collapsed

@@ -22,6 +22,7 @@ use crate::paper_trading::PaperTrading;
 use crate::state::BarConfiguration;
 use crate::tab_link::{self, FeedHandle, FeedPort};
 use quantick_session::feed_state::FeedState;
+use quantick_session::pane_stack::TabPane;
 pub use quantick_session::tab_core::Now;
 use std::path::PathBuf;
 

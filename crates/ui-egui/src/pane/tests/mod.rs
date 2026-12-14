@@ -14,6 +14,7 @@ mod pane_model_tests;
 
 use crate::drawings::StyleColor32;
 use eframe::egui;
+use quantick_session::pane_stack::TabPane;
 use rust_decimal::Decimal;
 
 use quantick_chart_interaction::pane_ask::PaneAsk;

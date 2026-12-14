@@ -5,6 +5,7 @@ use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::state::BarSpec;
 use eframe::egui;
 use quantick_layers::OrderflowSwitch;
+use quantick_session::pane_stack::TabPane;
 
 const AREA: egui::Rect = egui::Rect {
     min: egui::pos2(20.0, 30.0),

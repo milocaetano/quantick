@@ -4,6 +4,7 @@
 
 use eframe::egui;
 use quantick_session::canvas_model::CanvasModel;
+use quantick_session::pane_stack::TabPane;
 use smallvec::SmallVec;
 
 use super::CanvasLayout;

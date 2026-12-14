@@ -43,7 +43,7 @@ impl LayoutAdapter<'_> {
                 pane.drawings.take_all();
                 pane.layout.drawings_key = None;
                 pane.layout.drawings_source = None;
-                pane.request_opening_layout(pane.layout_id());
+                pane.core.request_opening_layout(pane.core.layout_id());
                 pane.layout.view = quantick_workspace::session::LayoutView::default();
             }
         }
