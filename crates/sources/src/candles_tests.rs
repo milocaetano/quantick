@@ -445,3 +445,21 @@ fn the_fold_and_the_live_builder_agree_on_every_calendar_bucket() {
         }
     }
 }
+
+/// An older slice is spliced in front so the prefix stays strictly
+/// ascending; one overlapping what is held keeps the candle on screen.
+#[test]
+fn older_candles_go_in_front_and_an_overlap_keeps_the_held_candle() {
+    let mut base = vec![candle(3, 0), candle(4, 0)];
+    merge_older_candles(&mut base, vec![candle(1, 0), candle(2, 0)]);
+    let opens = |bars: &[Bar]| bars.iter().map(|bar| bar.open_time).collect::<Vec<_>>();
+    let minute = OHLCV_BASE_INTERVAL_MS;
+    assert_eq!(opens(&base), [minute, 2 * minute, 3 * minute, 4 * minute]);
+    merge_older_candles(&mut base, vec![candle(0, 9), candle(1, 9)]);
+    assert_eq!(
+        opens(&base),
+        [0, minute, 2 * minute, 3 * minute, 4 * minute]
+    );
+    assert_eq!(base[0].open, Decimal::from(109), "the new minute is taken");
+    assert_eq!(base[1].open, Decimal::from(100), "the held minute wins");
+}
