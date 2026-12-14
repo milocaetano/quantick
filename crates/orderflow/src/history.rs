@@ -15,9 +15,9 @@ use super::scale::{SessionScale, SummaryScale};
 mod bbo;
 mod ingest;
 mod openings;
+mod queries;
 #[cfg(test)]
 mod reconcile_tests;
-mod queries;
 mod runs;
 mod settings;
 mod tape_range;

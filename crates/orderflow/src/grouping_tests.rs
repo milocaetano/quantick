@@ -62,11 +62,8 @@ fn the_raw_price_cull_keeps_every_run_a_visible_range_sums() {
         }
     }
     for multiple in [1, 2, 3, 7] {
-        let grouping = EffectiveGrouping::resolve(
-            DisplayGrouping::Multiple(multiple),
-            dec("0.5"),
-            dec("5"),
-        );
+        let grouping =
+            EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), dec("0.5"), dec("5"));
         for (low, high) in [
             ("99", "104"),
             ("98.7", "99.2"),
@@ -82,8 +79,7 @@ fn the_raw_price_cull_keeps_every_run_a_visible_range_sums() {
                 .iter()
                 .filter(|run| {
                     let bucket = bucket_for_price(run.price_bucket, grouping);
-                    bucket + grouping.bucket_width > window.price_low
-                        && bucket < window.price_high
+                    bucket + grouping.bucket_width > window.price_low && bucket < window.price_high
                 })
                 .collect();
             assert_eq!(
