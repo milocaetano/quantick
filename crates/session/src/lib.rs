@@ -78,6 +78,9 @@ pub use view::{PaneView, TabView};
 
 /// The feed vocabulary a tab speaks, defined below the feed host: the typed
 /// requests it sends ([`link::LinkRequest`]) and the values its feed reports.
+/// While the tab lives in the shell, some of these are named only by the tab;
+/// they become this crate's own signatures when lane B moves the tab here
+/// (issue #1783).
 pub mod link {
     pub use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedNotice};
     pub use quantick_sources::history_reach::HistoryReach;
