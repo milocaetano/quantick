@@ -319,6 +319,7 @@ fn a_canvas_menu_hide_on_another_windows_tab_is_applied_in_its_frame() {
     let first = app.runtime.tabs.active_id();
     adopt_second_tab(app, "ETHUSDT");
     h.step();
+    // Raw passes from here on: no harness step may follow, its input is stale.
     let (ctx, app) = (h.ctx.clone(), h.state_mut());
     let child = (app.runtime.tabs)
         .transfer_tab(TabId(first), TransferTarget::NewWindow, 0)

@@ -70,6 +70,7 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
     }
 
     let (mut h, _commands) = split_harness(200);
+    // Raw passes from here on: no harness step may follow, its input is stale.
     let (ctx, app) = (h.ctx.clone(), h.state_mut());
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
     settle_indicators(app);
@@ -682,6 +683,7 @@ fn the_surfaces_before_the_indicator_dialog_paint_a_preview_it_just_replaced() {
     use quantick_indicators::InputValue;
     let watermark_on_the_reopen_frame = |order: &[FrameStage]| {
         let (mut h, _commands) = split_harness(200);
+        // Raw passes from here on: no harness step may follow, its input is stale.
         let (ctx, app) = (h.ctx.clone(), h.state_mut());
         app.apply_toolbar_action(crate::toolbar::ToolbarAction::AddNative("native.ema"));
         settle_indicators(app);

@@ -536,6 +536,8 @@ pub(in crate::app) fn split_harness(count: u64) -> (AppHarness, mpsc::Receiver<F
 }
 
 /// [`split_harness`]'s app, for a test that drives no frame after the split.
+/// The harness runs two frames before the split where `split_app` ran one;
+/// the two after it are unchanged.
 pub(in crate::app) fn split_state(count: u64) -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
     let (h, commands) = split_harness(count);
     (h.into_state(), commands)
