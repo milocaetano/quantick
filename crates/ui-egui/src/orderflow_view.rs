@@ -11,8 +11,8 @@ use quantick_chart::geometry::PixelRect;
 pub(crate) use quantick_orderflow::FlowCellHit;
 use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::book_worker::BookWorker;
-use quantick_ui_model::orderflow_pane::OrderflowPane;
-pub(crate) use quantick_ui_model::orderflow_pane::{LiveLane, VisibleBarTimeline};
+use quantick_session::pane_flow::OrderflowPane;
+pub(crate) use quantick_session::pane_flow::{LiveLane, VisibleBarTimeline};
 use rust_decimal::Decimal;
 
 use crate::bubble_presets;

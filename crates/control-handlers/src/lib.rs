@@ -42,6 +42,7 @@ crate::control_families!(handler_modules);
 #[cfg(test)]
 mod behaviour_names_tests;
 pub mod call;
+mod flow_pane_doors;
 pub mod lend;
 pub mod local_invoke;
 pub mod owner_fault;

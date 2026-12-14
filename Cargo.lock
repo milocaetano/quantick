@@ -3124,6 +3124,8 @@ version = "0.1.0"
 dependencies = [
  "png",
  "quantick-alerts",
+ "quantick-appearance",
+ "quantick-backpressure",
  "quantick-chart",
  "quantick-chart-interaction",
  "quantick-control",
@@ -3474,7 +3476,10 @@ dependencies = [
  "quantick-drawings",
  "quantick-engine",
  "quantick-indicators",
+ "quantick-layers",
  "quantick-operability",
+ "quantick-orderbook",
+ "quantick-orderflow",
  "quantick-paper",
  "quantick-replay",
  "quantick-sources",
@@ -3489,6 +3494,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "thiserror 2.0.19",
+ "toml 0.8.20",
  "tracing",
 ]
 
@@ -3646,7 +3652,6 @@ dependencies = [
  "quantick-indicators",
  "quantick-layers",
  "quantick-operability",
- "quantick-orderbook",
  "quantick-orderflow",
  "quantick-paper",
  "quantick-replay",

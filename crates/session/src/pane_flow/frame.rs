@@ -6,7 +6,6 @@ use std::sync::Arc;
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::live_strip::{HistogramRow, forming_rows};
 use quantick_chart::state::ChartState;
-use quantick_control_wire::tape_view::TapeViewSnapshot;
 use quantick_engine::BarFootprint;
 use quantick_orderflow::book_worker::BookCommand;
 use quantick_orderflow::engine::{PENDING_LANE_REFERENCE_MS, ProjectionRequest, VisibleOrderflow};
@@ -145,7 +144,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// The tape's window, resolved against its last frame's reference, and
     /// where its retained tape begins.
-    fn tape_bounds(&self) -> (i64, Option<i64>) {
+    #[must_use]
+    pub fn tape_bounds(&self) -> (i64, Option<i64>) {
         let edge = self
             .published
             .frame
@@ -156,13 +156,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             self.config.lane_window_ms(reference),
             self.tape_retained_from_ms(),
         )
-    }
-
-    /// The tape's time frame for a control readback; `None` without one.
-    pub fn tape_view_snapshot(&self) -> Option<TapeViewSnapshot> {
-        let ((window_ms, retained), window) = (self.tape_bounds(), self.config.live_lane.window);
-        let snapshot = TapeViewSnapshot::new(self.tape_end(), window, window_ms, retained);
-        self.config.native_tape().then_some(snapshot)
     }
 
     /// The live strip's rows: see [`forming_rows`].
