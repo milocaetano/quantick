@@ -179,7 +179,7 @@ fn saved_context_intervals(bars: &[String], time_bars: Option<&str>) -> Vec<i64>
 use crate::config::AppConfig;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::tab::Tab;
-use crate::ui_state::{self, set_aside_notice};
+use crate::ui_state::{self, set_aside_notices};
 use quantick_feed::FeedHandle;
 use quantick_stores::symbols_file::{self, AddedSymbols};
 #[cfg(any(feature = "scenario-harness", test))]
@@ -422,7 +422,7 @@ impl QuantickApp {
         if let Some(notice) = crate::store_home::rescue_notice() {
             app.runtime.tabs.runtime_mut(0).paper.show_toast(notice);
         }
-        if let Some(notice) = set_aside_notice(app.runtime.workspace.files.ui_state_path()) {
+        if let Some(notice) = set_aside_notices() {
             crate::surfaces::toast::note(&mut app.surfaces.toast, notice, Instant::now());
         }
         if let Some(summary) = consolidated

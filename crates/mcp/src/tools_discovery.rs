@@ -1,7 +1,7 @@
 //! Discovery: capability search, lookup and the describe index, with version resolution.
 
-use quantick_control::error::{ControlError, codes};
-use quantick_control::id::{ErrorCode, InstanceId, static_id};
+use quantick_control::error::unregistered_capability;
+use quantick_control::id::InstanceId;
 use quantick_control::wire::ResponseOutcome;
 use serde_json::{Map, Value, json};
 
@@ -159,11 +159,7 @@ fn lookup(
     });
     let Some(capability) = row else {
         // The gateway's own refusal for an unregistered ID or version.
-        let mut error = ControlError::new(
-            static_id(ErrorCode::new(codes::CAPABILITY_UNKNOWN)),
-            "capability ID or version is not registered",
-            false,
-        );
+        let mut error = unregistered_capability(capability_id);
         error.context.next_steps = vec![
             "List registered IDs and versions with quantick_search_capabilities query or quantick_describe.".to_owned(),
         ];
