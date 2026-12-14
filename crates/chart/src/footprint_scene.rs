@@ -1,7 +1,7 @@
 //! Drawing the candle footprint layer: the LOD ladder, the display grouping
 //! and the marks that survive zoom-out.
 //!
-//! The design (docs/footprint-design.md) in one paragraph: the effective
+//! The design in one paragraph: the effective
 //! detail level is the *minimum* of what the candle width and the price-row
 //! height allow, stepped discretely with a dead band so continuous zooming
 //! never flickers between modes; before dropping a level the renderer first

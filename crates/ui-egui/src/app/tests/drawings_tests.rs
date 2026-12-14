@@ -1441,7 +1441,7 @@ fn grabbing_a_handle_off_the_stroke_selects_and_stays_selected() {
     }
 }
 
-/// Marina's ask (`docs/ux/drawing-tools-2026-08.md` §D7): a level drawn on
+/// Marina's ask: a level drawn on
 /// one chart shows on every chart of its market, at the same moment in market
 /// time — one version of the truth instead of two hand-drawn ones. Kept to
 /// its chart, it paints there alone.
@@ -1680,7 +1680,7 @@ fn a_press_on_the_inspector_never_grabs_the_stroke_beneath_it() {
     h.step();
     open_inspector(&mut h);
 
-    // Automatic placement opens the panel beside the object (§D3),
+    // Automatic placement opens the panel beside the object,
     // deliberately clear of the object — so park it over the stroke by
     // hand. What this proves is pointer routing over an opaque panel, not
     // where the panel opens.
@@ -2142,7 +2142,7 @@ fn hovering_the_inspector_sets_no_chart_cursor() {
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is open");
     // Parked over the stroke by hand: automatic placement now clears the
-    // object on purpose (§D3), and this proof needs the overlap.
+    // object on purpose, and this proof needs the overlap.
     (h.state_mut().surfaces.drawing_chrome).set_inspector_moved(true);
     h.state_mut()
         .surfaces
@@ -2752,7 +2752,7 @@ fn rectangle_anchor_resizes_while_the_settings_window_stays_non_modal() {
             .any(|text| text.contains("Rectangle settings")),
         "the settings window must be visible before the resize gesture"
     );
-    // It opens beside the rectangle, never on it (§D3), even though its
+    // It opens beside the rectangle, never on it, even though its
     // drawn width is not the one the first placement assumed.
     let panel = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
