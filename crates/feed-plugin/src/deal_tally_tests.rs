@@ -1,4 +1,4 @@
-use quantick_engine::{Bar, BarBuilder, DealBarBuilder, DealCounterInput, DealSample, Side, Trade};
+use quantick_engine::{Bar, BarBuilder, DealBarBuilder, DealSample, Side, Trade};
 use quantick_sources::plugin::{PluginTradeSide, PluginTradeWire};
 use rust_decimal::Decimal;
 
@@ -29,37 +29,31 @@ fn print(&(time, price, side, deals): &Aggression, quantity: u64) -> PluginTrade
     }
 }
 
-/// The readings `prints` yield, then the deal bars they cut with prints counted per deal.
+/// The readings `prints` yield, then the deal bars they cut (print counts zeroed: they differ).
 fn readings_and_bars(prints: &[PluginTradeWire]) -> (Vec<DealSample>, Vec<Bar>) {
     let mut tally = DealTally::default();
-    let readings: Vec<DealSample> = prints
+    let readings: Vec<_> = prints
         .iter()
         .filter_map(|p| tally.count("WIN", p))
         .collect();
     let mut builder = DealBarBuilder::new(5);
-    for reading in &readings {
-        DealCounterInput::observe(&mut builder, *reading);
-    }
-    let mut bars = Vec::new();
-    for (agg_id, p) in (1..).zip(prints) {
-        let side = if p.side == PluginTradeSide::Sell {
-            Side::Sell
-        } else {
-            Side::Buy
-        };
-        let trade = Trade {
+    readings.iter().for_each(|r| builder.observe_deals(*r));
+    let bars = (1..).zip(prints).filter_map(|(agg_id, p)| {
+        let side = [Side::Buy, Side::Sell][usize::from(p.side == PluginTradeSide::Sell)];
+        let (timestamp_ms, price, quantity) = (p.timestamp_ms, p.price, p.quantity);
+        let bar = builder.push(&Trade {
             agg_id,
-            timestamp_ms: p.timestamp_ms,
-            price: p.price,
-            quantity: p.quantity,
+            timestamp_ms,
+            price,
+            quantity,
             side,
-        };
-        bars.extend(builder.push(&trade).map(|bar| Bar {
+        })?;
+        Some(Bar {
             trade_count: 0,
             ..bar
-        }));
-    }
-    (readings, bars)
+        })
+    });
+    (readings.clone(), bars.collect())
 }
 
 #[test]
@@ -71,7 +65,7 @@ fn deal_bars_over_merged_prints_equal_those_over_the_raw_fills() {
         .collect();
     let (merged_readings, merged_bars) = readings_and_bars(&merged);
     let (raw_readings, raw_bars) = readings_and_bars(&raw);
-    let totals: Vec<(i64, u64)> = merged_readings
+    let totals: Vec<_> = merged_readings
         .iter()
         .map(|r| (r.time_ms, r.session_deals))
         .collect();
@@ -84,27 +78,23 @@ fn deal_bars_over_merged_prints_equal_those_over_the_raw_fills() {
 #[test]
 fn prints_without_a_count_or_older_than_the_newest_move_no_reading() {
     let mut tally = DealTally::default();
-    let mut count = |time: i64, deals: Option<u64>| {
+    let rows = [
+        ("the first print opens the count", 1_500, Some(2), None),
+        ("a print with no count is not counted", 2_500, None, None),
+        ("a re-sent older print is not counted", 900, Some(7), None),
+        (
+            "a new second reads the deals before it",
+            2_100,
+            Some(1),
+            Some((1_500, 2)),
+        ),
+    ];
+    for (row, time, deal_count, expected) in rows {
         let p = PluginTradeWire {
-            deal_count: deals,
+            deal_count,
             ..print(&(time, 100, PluginTradeSide::Buy, 1), 1)
         };
-        tally.count("WIN", &p).map(|r| (r.time_ms, r.session_deals))
-    };
-    assert_eq!(
-        count(1_500, Some(2)),
-        None,
-        "the first print opens the count"
-    );
-    assert_eq!(
-        count(2_500, None),
-        None,
-        "a print with no count is not counted"
-    );
-    assert_eq!(
-        count(900, Some(7)),
-        None,
-        "a re-sent older print is not counted"
-    );
-    assert_eq!(count(2_100, Some(1)), Some((1_500, 2)));
+        let reading = tally.count("WIN", &p).map(|r| (r.time_ms, r.session_deals));
+        assert_eq!(reading, expected, "{row}");
+    }
 }

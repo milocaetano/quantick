@@ -636,23 +636,21 @@ impl HubActor {
     fn handle_plugin_msg(&mut self, msg: PluginToHostMsg) {
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
-                let (readings, mut converted) = self.convert_prints(&symbol, &[trade]);
+                let (reading, mut converted) = self.convert_prints(&symbol, &[trade]);
                 if let Some(trade) = converted.pop() {
-                    self.deliver_prints(&symbol, &readings, || FeedEvent::Live(trade.clone()));
+                    self.deliver_prints(&symbol, reading, || FeedEvent::Live(trade.clone()));
                 }
             }
             PluginToHostMsg::TradesBatch { symbol, trades } => {
                 if trades.is_empty() {
                     return;
                 }
-                let (readings, converted) = self.convert_prints(&symbol, &trades);
-                self.deliver_prints(&symbol, &readings, || {
-                    FeedEvent::LiveBatch(converted.clone())
-                });
+                let (reading, converted) = self.convert_prints(&symbol, &trades);
+                self.deliver_prints(&symbol, reading, || FeedEvent::LiveBatch(converted.clone()));
             }
             PluginToHostMsg::TapeBackfill { symbol, trades, .. } => {
-                let (readings, converted) = self.convert_prints(&symbol, &trades);
-                self.deliver_prints(&symbol, &readings, || {
+                let (reading, converted) = self.convert_prints(&symbol, &trades);
+                self.deliver_prints(&symbol, reading, || {
                     FeedEvent::Backfilled(converted.clone())
                 });
             }
@@ -937,33 +935,35 @@ impl HubActor {
         id
     }
 
-    /// Convert tape prints in order, with the deal readings to deliver ahead of them.
+    /// Convert tape prints in order, with the deal reading to deliver ahead of them. A batch
+    /// yields only its newest reading: a long backfill must not flood the subscriber channel
+    /// (its earlier prints then go uncounted, which deal bars say).
     fn convert_prints(
         &mut self,
         symbol: &str,
         wires: &[PluginTradeWire],
-    ) -> (Vec<DealSample>, Vec<Trade>) {
-        let readings = wires
+    ) -> (Option<DealSample>, Vec<Trade>) {
+        let reading = wires
             .iter()
             .filter_map(|wire| self.deal_tally.count(symbol, wire))
-            .collect();
+            .last();
         let trades = wires
             .iter()
             .map(|t| self.convert_trade(symbol, t))
             .collect();
-        (readings, trades)
+        (reading, trades)
     }
 
-    /// Send `symbol`'s subscribers the readings, then the prints they stamp.
+    /// Send `symbol`'s subscribers the reading, then the prints it stamps.
     fn deliver_prints(
         &self,
         symbol: &str,
-        readings: &[DealSample],
+        reading: Option<DealSample>,
         prints: impl Fn() -> FeedEvent,
     ) {
         for sub in self.subscribers.values().filter(|sub| sub.symbol == symbol) {
-            for reading in readings {
-                let _ = sub.events_tx.try_send(FeedEvent::DealCounter(*reading));
+            if let Some(reading) = reading {
+                let _ = sub.events_tx.try_send(FeedEvent::DealCounter(reading));
             }
             let _ = sub.events_tx.try_send(prints());
         }

@@ -256,6 +256,8 @@ pub struct PluginTradeWire {
     pub side: PluginTradeSide,
     #[serde(default)]
     pub trade_id: Option<String>,
+    /// Exchange deals folded into this print; the host counts deals from it, so a plugin sends
+    /// either this or `deal_counter` messages for a symbol, never both.
     #[serde(default)]
     pub deal_count: Option<u64>,
 }
