@@ -8,6 +8,7 @@
 //! burns the epoch; the tape commits only a queued command.
 
 use crate::Delivery;
+use quantick_sources::link_request::BookCommand;
 
 /// Each UI capture epoch reserves room for reconnect generations. This keeps
 /// late events from an aborted task below the next accepted generation floor.
@@ -18,18 +19,6 @@ pub const BOOK_GENERATION_STRIDE: u64 = 1_000_000;
 pub fn next_generation(epoch: &mut u64) -> u64 {
     *epoch = epoch.saturating_add(1);
     epoch.saturating_mul(BOOK_GENERATION_STRIDE)
-}
-
-/// What the tab asks of the feed's depth pipeline.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BookCommand {
-    /// Start or stop capture from `initial_generation`.
-    SetCapture {
-        enabled: bool,
-        initial_generation: u64,
-    },
-    /// Restart a running capture from `initial_generation`.
-    Restart { initial_generation: u64 },
 }
 
 /// What the window knows about the selected source.

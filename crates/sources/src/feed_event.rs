@@ -1,6 +1,7 @@
 //! The words a feed says to the chart it serves: [`FeedEvent`] and the
 //! continuity evidence ([`FeedContinuity`], [`FeedGap`], [`FeedIntegrity`])
-//! it carries.
+//! it carries, and the transport's state and notices ([`FeedConnectionState`],
+//! [`FeedNotice`]).
 //!
 //! Contract: pure, clock-free data. The feed host in `quantick-feed` owns the
 //! channel, the threads and the runtime that send these, and re-exports every
@@ -288,6 +289,152 @@ impl FeedIntegrity {
             .is_some_and(|refill| refill.state == config::BackfillState::Filling)
         {
             self.last_refill = None;
+        }
+    }
+}
+
+/// Provider-neutral state of the live trade transport.
+///
+/// This is deliberately independent from trade arrival latency: a quiet market
+/// says nothing about whether a socket is connected, and a latency observation
+/// made before a disconnect must not keep the status bar green.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedConnectionState {
+    /// The selected feed has not established its first session yet.
+    Connecting,
+    /// A previously established session ended and its reconnect loop is active.
+    Reconnecting,
+    /// The provider confirmed that the live trade transport is established.
+    Connected,
+}
+
+impl FeedConnectionState {
+    /// The wire word the feed snapshot and the agent's view say.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Connecting => "connecting",
+            Self::Reconnecting => "reconnecting",
+            Self::Connected => "connected",
+        }
+    }
+}
+
+/// What a feed wants the person watching the chart to know.
+///
+/// A feed that cannot deliver trades knows *why* — the terminal is closed, a
+/// package is missing, the contract does not exist. Before this channel that
+/// reason only ever reached a log file, and the chart stayed blank with a
+/// faint "connecting" dot: honest, but useless to anyone not reading stderr.
+///
+/// [`Connected`](Self::Connected) and [`Reconnecting`](Self::Reconnecting) are
+/// explicit transport transitions. The other variants are presentation only:
+/// [`Working`](Self::Working) is the feed's own business, still in progress;
+/// [`Attention`](Self::Attention) needs a human, and always carries the one
+/// next step in plain words. Keeping those roles separate prevents unrelated
+/// supervisor output from changing a healthy connection's state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FeedNotice {
+    /// The live trade transport is established.
+    ///
+    /// This is a control signal rather than a card: the app clears any
+    /// connection-progress notice and marks the provider-neutral transport
+    /// connected without waiting for a trade to infer it.
+    Connected,
+    /// A previously established live transport ended and is reconnecting.
+    ///
+    /// Like [`Connected`](Self::Connected), this explicitly drives the
+    /// provider-neutral connection state. The headline can also explain an
+    /// empty chart while the reconnect loop is working.
+    Reconnecting {
+        /// One line, e.g. `Hyperliquid disconnected — reconnecting`.
+        headline: String,
+    },
+    /// Whatever was being reported is over; the chart speaks for itself now.
+    Clear,
+    /// A step is under way and needs nobody: connecting, waiting, retrying.
+    Working {
+        /// One line, e.g. `starting the MetaTrader bridge`.
+        headline: String,
+    },
+    /// Something needs the person watching — a closed terminal, a missing
+    /// package, a contract this account cannot see.
+    Attention {
+        /// What went wrong, in the user's terms.
+        headline: String,
+        /// The single next step to fix it.
+        next_step: String,
+        /// The contract the venue said it does not list, from the provider's
+        /// structured report: what a configured contract roll starts from.
+        unlisted: Option<String>,
+    },
+}
+
+impl FeedNotice {
+    /// Stable classification and text-presence flags for privacy-preserving
+    /// diagnostics. The caller owns its disclosure policy and serialization.
+    #[must_use]
+    pub fn summary(&self) -> (&'static str, bool, bool) {
+        match self {
+            Self::Connected => ("connected", false, false),
+            Self::Reconnecting { .. } => ("reconnecting", true, false),
+            Self::Clear => ("clear", false, false),
+            Self::Working { .. } => ("working", true, false),
+            Self::Attention { .. } => ("attention", true, true),
+        }
+    }
+
+    /// Shorthand for an explicit reconnecting transport transition.
+    #[must_use]
+    pub fn reconnecting(headline: impl Into<String>) -> Self {
+        Self::Reconnecting {
+            headline: headline.into(),
+        }
+    }
+
+    /// Shorthand for a step in progress.
+    #[must_use]
+    pub fn working(headline: impl Into<String>) -> Self {
+        Self::Working {
+            headline: headline.into(),
+        }
+    }
+
+    /// Shorthand for something that needs a human.
+    #[must_use]
+    pub fn attention(headline: impl Into<String>, next_step: impl Into<String>) -> Self {
+        Self::Attention {
+            headline: headline.into(),
+            next_step: next_step.into(),
+            unlisted: None,
+        }
+    }
+
+    /// An attention notice that also names, as data, the contract the venue
+    /// does not list — `None` keeps it a plain [`Self::attention`].
+    #[must_use]
+    pub fn with_unlisted(self, symbol: Option<String>) -> Self {
+        match self {
+            Self::Attention {
+                headline,
+                next_step,
+                ..
+            } => Self::Attention {
+                headline,
+                next_step,
+                unlisted: symbol,
+            },
+            other => other,
+        }
+    }
+
+    /// The contract the venue reported it does not list, when this notice
+    /// says so: the one a roll starts from.
+    #[must_use]
+    pub fn unlisted_symbol(&self) -> Option<&str> {
+        match self {
+            Self::Attention { unlisted, .. } => unlisted.as_deref(),
+            _ => None,
         }
     }
 }

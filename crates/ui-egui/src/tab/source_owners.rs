@@ -2,16 +2,17 @@
 //! [`quantick_session::tab_core::source`] decides, carried out on the feed
 //! link, the panes, the paper account and the book.
 
-use quantick_feed::{self as feed, FeedCommand, ReplayRequest};
 use quantick_session::Act;
+use quantick_session::link::{LinkRequest, ResumeSeam};
 use quantick_session::tab_core::source::{
     self, RecordingNote, SourceCommand, SourceFacts, SourceOutcome, SourceOwners, SourceParts,
 };
 
-use super::{LiveFeedSpawn, Tab};
-use crate::config::AppConfig;
+use super::Tab;
+use crate::config::{AppConfig, ProviderKind};
 use crate::loading::LoadingTask;
 use crate::paper_home::shelf_dir;
+use crate::tab_link::{self, LiveFeedSpawn, ReplayRequest};
 
 /// Carry out `command` on `tab`, spawning a live feed through `spawn`.
 pub(super) fn execute(
@@ -55,20 +56,17 @@ impl SourceOwners for TabSource<'_, '_> {
             speed: recording.options.speed,
         }
     }
-    fn spawn_live(&mut self, provider: feed::config::ProviderKind, keep_timeline: bool) {
+    fn spawn_live(&mut self, provider: ProviderKind, keep_timeline: bool) {
         let (symbol, mt, shelf) = (&self.tab.core.symbol, &self.config.metatrader, shelf_dir());
         let handle = match (provider, self.config.plugin_id_of(&self.tab.core.feed_id)) {
-            (feed::config::ProviderKind::Plugin, Some(id)) => {
-                feed::plugin::spawn_registered(id, symbol)
-            }
+            (ProviderKind::Plugin, Some(id)) => tab_link::spawn_plugin(id, symbol),
             _ => (self.spawn)(provider, symbol, mt, shelf),
         };
         // Dropping the old handle stops the old feed thread.
         self.tab.attach_with(handle, keep_timeline);
     }
     fn spawn_recording(&mut self, recording: ReplayRequest) -> Option<String> {
-        let source = feed::FeedSource::Replay(Box::new(recording));
-        let handle = feed::spawn(source, &self.config.metatrader, shelf_dir());
+        let handle = tab_link::spawn_recording(recording, &self.config.metatrader);
         self.tab.attach_with(handle, false);
         (self.tab.link.replay.as_ref()).map(|link| link.symbol().to_owned())
     }
@@ -124,8 +122,8 @@ impl SourceOwners for TabSource<'_, '_> {
     }
     fn send_resume_seam(&mut self) {
         let tape = self.tab.flow_pane.series.state.trades();
-        if let Some(seam) = feed::ResumeSeam::of_tape(tape) {
-            let _ = (self.tab.link.commands).try_send(FeedCommand::ResumeAfter(seam));
+        if let Some(seam) = ResumeSeam::of_tape(tape) {
+            let _ = self.tab.link.request(LinkRequest::ResumeAfter(seam));
         }
     }
 }

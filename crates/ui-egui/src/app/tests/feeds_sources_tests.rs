@@ -4,6 +4,7 @@ mod refill_ingest_tests;
 
 use super::*;
 use quantick_feed::history_reach;
+use quantick_session::link::Recovery;
 
 #[test]
 fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades() {
@@ -151,10 +152,11 @@ fn a_reconnect_refill_reads_back_on_feed_status_with_its_remaining_gap() {
     assert_eq!(status["tape_gaps"][0], refill["remaining_gap"]);
 }
 
-/// Reconnect the active tab onto a fresh feed, as the Reconnect button
-/// does: the new feed's event sender and command receiver.
-fn reconnect_onto_fresh_feed(
+/// Respawn the active tab onto a fresh feed by `recovery`, as the Reconnect
+/// and Reload buttons do: the new feed's event sender and command receiver.
+fn respawn_onto_fresh_feed(
     app: &mut QuantickApp,
+    recovery: Recovery,
 ) -> (mpsc::Sender<FeedEvent>, mpsc::Receiver<FeedCommand>) {
     let (events, event_rx) = mpsc::channel(64);
     let (_book, books) = mpsc::channel(64);
@@ -172,7 +174,10 @@ fn reconnect_onto_fresh_feed(
         handle.take().expect("spawned once")
     };
     let (tab, config) = app.active_with_config();
-    assert!(tab.reconnect_feed_with_spawn(config, &mut spawn));
+    assert!(match recovery {
+        Recovery::Reconnect => tab.reconnect_feed_with_spawn(config, &mut spawn),
+        Recovery::Reload => tab.reload_feed_with_spawn(config, &mut spawn),
+    });
     (events, command_rx)
 }
 
@@ -202,7 +207,7 @@ fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
         Some(filling)
     );
 
-    let _still_attached = reconnect_onto_fresh_feed(&mut app);
+    let _still_attached = respawn_onto_fresh_feed(&mut app, Recovery::Reconnect);
     assert_eq!(
         app.active_tab().link.feed_integrity.last_refill,
         None,
@@ -1360,5 +1365,54 @@ fn a_day_reference_reaches_the_tabs_scene_until_the_feed_is_replaced() {
         told(&app).contains("day no venue reference"),
         "{}",
         told(&app)
+    );
+}
+
+/// Wiring only: a reconnect, a reload, then the next frame's intake put the
+/// tab's requests on the new feed's channel in the order the session decides
+/// them, each at the stage that decides it.
+#[test]
+fn a_respawn_and_its_next_frame_send_feed_commands_in_order() {
+    let (mut app, _notices, (events, _book)) = test_app_with_notices();
+    let tab_id = app.runtime.tabs.active_id();
+    events.blocking_send(FeedEvent::Live(trade(14))).unwrap();
+    app.active_tab_mut().drain_feed(tab_id);
+    let (_events, mut commands) = respawn_onto_fresh_feed(&mut app, Recovery::Reconnect);
+    let sent = |commands: &mut mpsc::Receiver<FeedCommand>| {
+        let words = std::iter::from_fn(|| commands.try_recv().ok()).map(|command| match command {
+            FeedCommand::ResumeAfter(seam) => format!("resume_after {}", seam.last_ms),
+            FeedCommand::SetBookCapture { enabled, .. } => format!("book_capture {enabled}"),
+            FeedCommand::RestartBookCapture { .. } => "restart_book".to_owned(),
+            FeedCommand::FetchOhlcv { interval_ms, .. } => format!("fetch_ohlcv {interval_ms}"),
+            FeedCommand::LoadOlder { count } => format!("load_older {count}"),
+            _ => "other".to_owned(),
+        });
+        words.collect::<Vec<_>>()
+    };
+    let at_reconnect = sent(&mut commands);
+    let (event_tx, mut commands) = respawn_onto_fresh_feed(&mut app, Recovery::Reload);
+    let at_reload = sent(&mut commands);
+    let press = with_config(&mut app, |tab, config| tab.request_older_history(config));
+    let at_press = sent(&mut commands);
+    let opening = FeedEvent::Backfilled(vec![trade(20), trade(21)]);
+    event_tx.blocking_send(opening).unwrap();
+    let policy = app.runtime.history.policy(app.runtime.tz, true);
+    with_config(&mut app, |tab, config| {
+        tab.drain_frame(tab_id, config, policy)
+    });
+    assert_eq!(
+        format!("{press:?}"),
+        "Queued",
+        "the press waits for the fill"
+    );
+    assert_eq!(
+        [at_reconnect, at_reload, at_press, sent(&mut commands)],
+        [
+            vec!["resume_after 2400".to_owned()],
+            vec!["book_capture true".to_owned()],
+            vec![],
+            vec!["load_older 2000".to_owned()],
+        ],
+        "the reconnect's commands, the reload's, the press's, then the frame's"
     );
 }

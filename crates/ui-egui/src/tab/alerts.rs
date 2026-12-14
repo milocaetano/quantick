@@ -15,7 +15,8 @@ pub(crate) fn observe_alert_lifecycle(tab: &super::Tab, observer: &mut dyn Obser
         feed: &tab.core.active.0,
         symbol: &tab.core.active.1,
         generation: tab.link.feed_generation(),
-        connected: tab.link.feed_connection == quantick_feed::FeedConnectionState::Connected,
+        connected: tab.link.feed_connection
+            == quantick_session::link::FeedConnectionState::Connected,
         hydrating: tab.loading.is_active(crate::loading::LoadingTask::History),
         replay: (tab.link.replay.as_ref())
             .map(|replay| (replay.session.path.as_path(), replay.status.is_playing())),

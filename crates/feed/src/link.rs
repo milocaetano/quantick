@@ -6,6 +6,7 @@
 //! here is plain state over the [`FeedHandle`] it was built from; the wall
 //! clock is always handed in, so the judgements below stay deterministic.
 
+use quantick_sources::link_request::{Delivery, LinkRequest};
 use quantick_sources::recovery::AutoRoll;
 use quantick_sources::seams::TimelineSeams;
 use tokio::sync::{mpsc, watch};
@@ -222,6 +223,16 @@ impl FeedLink {
         self.intake_lag.clear();
         self.latest_arrival_ms = None;
         self.quote = Default::default();
+    }
+
+    /// Put the tab's `request` on the command channel as this host's
+    /// command, without waiting; say what the channel did with it.
+    pub fn request(&self, request: LinkRequest) -> Delivery {
+        match self.commands.try_send(request.into()) {
+            Ok(()) => Delivery::Sent,
+            Err(mpsc::error::TrySendError::Full(_)) => Delivery::Busy,
+            Err(mpsc::error::TrySendError::Closed(_)) => Delivery::Gone,
+        }
     }
 
     /// Forget what this link recorded about the timeline it fed — its gaps,

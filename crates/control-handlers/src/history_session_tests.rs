@@ -84,7 +84,7 @@ fn run(session: &mut TabSession, tape: &TradeTape, act: Act<'_>, now: Instant) {
     for effect in effects {
         match effect {
             Effect::Feed(request) => {
-                let delivery = quantick_session::Delivery::Sent;
+                let delivery = quantick_session::link::Delivery::Sent;
                 run(session, tape, Act::FeedAck { request, delivery }, now);
             }
             Effect::Resume(resume) => run(session, tape, Act::Resume(resume), now),
