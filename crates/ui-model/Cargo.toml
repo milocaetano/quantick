@@ -7,8 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-# The orderflow pane's state and test doors open to app's controller tests.
-test-support = ["quantick-orderflow/test-support", "quantick-control-handlers/test-support"]
+# The fake window and its tabs, open to app's controller tests.
+test-support = ["quantick-control-handlers/test-support"]
 scenario-harness = []
 # The drawing demos' launch capture and the shared synthetic venue prefix.
 drawing-harness = []
@@ -42,8 +42,6 @@ quantick-session = { path = "../session" }
 quantick-chart = { path = "../chart" }
 quantick-engine = { path = "../engine" }
 quantick-orderflow = { path = "../orderflow" }
-# The depth events the order-flow pane hands its book worker.
-quantick-orderbook = { path = "../orderbook" }
 
 quantick-paper = { path = "../paper" }
 # The Discipline form reads the numbers the trader types.
@@ -57,8 +55,6 @@ quantick-workspace = { path = "../workspace" }
 quantick-appearance = { path = "../appearance", features = ["test-support"] }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
-# The book worker's flush the pane's test doors wait on.
-quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 quantick-trading = { path = "../trading" }
 quantick-sim = { path = "../sim" }
 quantick-drawings = { path = "../drawings", features = ["test-support"] }

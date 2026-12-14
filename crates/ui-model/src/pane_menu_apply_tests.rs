@@ -24,11 +24,37 @@ use quantick_strategy::ArmedState;
 use quantick_workspace::layout_document::LayoutId;
 use quantick_workspace::market_settings::MarketSettings;
 
-/// The order-flow owner: the real headless pane, lent as the app lends it.
-type Flow = crate::orderflow_pane::OrderflowPane<TestThreads>;
+/// The order-flow owner: the real headless pane, lent as the app lends it,
+/// behind a view that derefs to it.
+struct Flow(OrderflowPane<TestThreads>);
+
+impl std::ops::Deref for Flow {
+    type Target = OrderflowPane<TestThreads>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Flow {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl FlowLayers for Flow {
+    fn config(&self) -> &quantick_orderflow::HeatmapConfig {
+        FlowLayers::config(&self.0)
+    }
+    fn edit_config(
+        &mut self,
+        edit: &mut dyn FnMut(&mut quantick_orderflow::HeatmapConfig),
+    ) -> bool {
+        FlowLayers::edit_config(&mut self.0, edit)
+    }
+}
 
 fn flow() -> Option<Flow> {
-    Some(crate::orderflow_pane::tests::pane())
+    Some(Flow(quantick_session::pane_flow::test_support::pane()))
 }
 
 /// The pane's fields, owned here so the tests lend them the way the pane does.

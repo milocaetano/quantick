@@ -2,11 +2,11 @@
 //! hands the panel's controls the config, the look and the capture bucket,
 //! and commits whatever they changed as one setting. The look's whole-pane
 //! calls (factory reset, tick spheres) are here too.
-use crate::error::ModelError;
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_orderflow::book_worker::commit::CaptureGrouping;
 use quantick_orderflow::engine::BookPublished;
 use quantick_orderflow::{HeatmapConfig, TickTuning};
+use quantick_stores::StoreError;
 use quantick_stores::bubble_look::{BubbleLook, LoadedPresets};
 
 use super::OrderflowPane;
@@ -91,12 +91,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         &mut self,
         name: Option<&str>,
         tuning: TickTuning,
-    ) -> Result<bool, ModelError> {
+    ) -> Result<bool, StoreError> {
         let worn = self.config.volume_dots.tick_bubbles;
-        let style = self
-            .look
-            .tick_style_tuned(name, tuning, worn)
-            .map_err(ModelError::from)?;
+        let style = self.look.tick_style_tuned(name, tuning, worn)?;
         Ok(self.edit_config(|config| config.volume_dots.tick_bubbles = style))
     }
 }

@@ -8,7 +8,7 @@ use quantick_chart::loading::LoadingTracker;
 use quantick_control_handlers::health::{FrameReading, HealthScopePort, HealthTab, PaneHealthRead};
 use quantick_control_handlers::wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
 use quantick_feed::FeedLatency;
-use quantick_ui_model::orderflow_pane::OrderflowPane;
+use quantick_session::pane_flow::OrderflowPane;
 
 impl HealthScopePort for dyn ControlPort {
     const HIGH_LAG_MS: i64 = crate::metrics::HIGH_LAG_MS;
