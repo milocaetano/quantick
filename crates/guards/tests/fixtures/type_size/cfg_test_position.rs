@@ -43,6 +43,13 @@ macro_rules! surface {
         }
     };
 }
+pub struct Handler<F: Fn() -> u8> {
+    #[cfg(test)]
+    probe: u8,
+    live: F,
+}
+impl<F> Handler<F> {
+}
 pub struct Last;
 impl Last {
 }

@@ -453,31 +453,37 @@ fn opens_list(code: &[char], open: usize) -> bool {
         .rposition(|c| matches!(c, ';' | '{' | '}'))
         .map_or(0, |boundary| boundary + 1);
     let header = &code[header_start..open];
-    let names = |words: &[&str]| {
-        words
-            .iter()
-            .any(|word| find_word(header, word, 0).is_some())
-    };
-    // A closure's `-> Type {` ends in a name too, and is a block.
-    if names(&["fn"]) || header.windows(2).any(|pair| pair == ['-', '>']) {
-        return false;
-    }
-    if names(&["struct", "enum", "union"]) {
+    let first = |words: &[&str]| words.iter().filter_map(|w| find_word(header, w, 0)).min();
+    let (record, function) = (first(&["struct", "enum", "union"]), first(&["fn"]));
+    // `struct S<F: Fn() -> u8> {` is a body; `fn union() {` is not.
+    if let Some(record) = record
+        && function.is_none_or(|function| record < function)
+    {
         return true;
     }
-    let ends_in_name = header
+    // A closure's `-> Type {` and a `fn` header end in a name too: blocks.
+    if first(&["fn"]).is_some() || header.windows(2).any(|pair| pair == ['-', '>']) {
+        return false;
+    }
+    let tail: String = header
         .iter()
         .rev()
-        .find(|c| !c.is_whitespace())
-        .is_some_and(|c| is_ident_char(*c));
-    ends_in_name && !names(BLOCK_WORDS)
+        .skip_while(|c| c.is_whitespace())
+        .take_while(|c| is_ident_char(**c))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    // `const { .. }` and `try { .. }` are blocks; `const X: T = T { .. }` is not.
+    !tail.is_empty() && !matches!(tail.as_str(), "const" | "try") && first(BLOCK_WORDS).is_none()
 }
 
 /// `field_end`: past the `,` ending a field, variant or argument, or at the
 /// closer of the body, tuple or call it sits in when it is the last one
 /// without a comma.
 /// Commas nested in `()`, `[]`, `{}` or a type's `<>` belong to it; the `>`
-/// of a `->` closes nothing.
+/// of a `->` closes nothing. A turbofish `f::<A, B>()` is read the same way;
+/// a bare `<` comparison is not, and only ends the span at the closer.
 fn field_end(code: &[char], start: usize) -> usize {
     let (mut nesting, mut angles) = (0i64, 0i64);
     for (index, c) in code.iter().enumerate().skip(start) {
