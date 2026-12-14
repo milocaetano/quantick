@@ -54,10 +54,11 @@ pub(super) fn settle_workers(app: &mut QuantickApp) {
 /// Pin the clock, settle the workers, frame, then settle and frame once
 /// more so anything the first frame sent the workers is on screen too.
 /// Returns the settle frame's output.
-pub(super) fn settled_frame(app: &mut QuantickApp, ctx: &egui::Context) -> egui::FullOutput {
-    pin_frame_clock(ctx);
-    settle_workers(app);
-    run_frame(app, ctx);
-    settle_workers(app);
-    run_frame(app, ctx)
+pub(super) fn settled_frame(h: &mut AppHarness) -> egui::FullOutput {
+    pin_frame_clock(&h.ctx);
+    for _ in 0..2 {
+        settle_workers(h.state_mut());
+        h.step();
+    }
+    h.output().clone()
 }

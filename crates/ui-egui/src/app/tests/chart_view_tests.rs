@@ -621,44 +621,34 @@ fn a_rebuild_leaves_a_live_view_at_the_live_edge() {
 /// still does exactly one thing.
 #[test]
 fn escape_drops_the_selection_and_leaves_the_parked_bar_parked() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    let line = place_drawing(
-        &mut app,
-        &ctx,
-        "horizontal-line",
-        &[egui::pos2(700.0, 300.0)],
-    );
-    let other = place_drawing(
-        &mut app,
-        &ctx,
-        "horizontal-line",
-        &[egui::pos2(700.0, 460.0)],
-    );
-    app.surfaces.toolrail.arm(Tool::Pointer);
-    app.drawing_pane_mut().drawings.select(Some(line));
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let line = place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
+    let other = place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 460.0)]);
+    h.state_mut().surfaces.toolrail.arm(Tool::Pointer);
+    h.state_mut().drawing_pane_mut().drawings.select(Some(line));
+    h.step();
     let parked = egui::pos2(320.0, 240.0);
-    app.surfaces
-        .drawing_chrome
-        .context_bar_mut()
-        .set_manual(parked);
-    app.surfaces.drawing_chrome.forget_context_bar_rect();
-    run_frame(&mut app, &ctx);
-    let drawn = app
+    let chrome = &mut h.state_mut().surfaces.drawing_chrome;
+    chrome.context_bar_mut().set_manual(parked);
+    chrome.forget_context_bar_rect();
+    h.step();
+    let drawn = h
+        .state()
         .surfaces
         .drawing_chrome
         .context_bar_rect()
         .expect("the bar is up where it was put")
         .min;
 
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![key_press_with(egui::Key::Escape, egui::Modifiers::NONE)],
+    step_with(
+        &mut h,
+        [vec![key_press_with(
+            egui::Key::Escape,
+            egui::Modifiers::NONE,
+        )]],
     );
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     assert_eq!(
         app.active_tab().drawing_pane().drawings.selected(),
         None,
@@ -677,10 +667,10 @@ fn escape_drops_the_selection_and_leaves_the_parked_bar_parked() {
     // not "happens to need no repair at this window size".
     app.drawing_pane_mut().drawings.select(Some(other));
     app.surfaces.drawing_chrome.forget_context_bar_rect();
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    h.run_steps(2);
     assert_eq!(
-        app.surfaces
+        h.state()
+            .surfaces
             .drawing_chrome
             .context_bar_rect()
             .expect("the bar is back")

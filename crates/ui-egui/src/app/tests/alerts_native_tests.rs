@@ -143,22 +143,17 @@ fn alert_end_to_end() {
 
 #[test]
 fn alert_target_binding_end_to_end() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    let index = place_drawing(
-        &mut app,
-        &ctx,
-        "rectangle",
-        &[egui::pos2(500.0, 300.0), egui::pos2(650.0, 420.0)],
-    );
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let rectangle = [egui::pos2(500.0, 300.0), egui::pos2(650.0, 420.0)];
+    let index = place_drawing(&mut h, "rectangle", &rectangle);
+    let app = h.state_mut();
     app.surfaces.toolrail.arm(Tool::Pointer);
     app.drawing_pane_mut().drawings.select(Some(index));
-    run_frame(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
-    let button = painted_text_center(&output, "Create alert").expect("drawing alert action");
-    click_chart(&mut app, &ctx, button);
-    run_frame(&mut app, &ctx);
+    h.run_steps(2);
+    let button = painted_text_center(h.output(), "Create alert").expect("drawing alert action");
+    click_at(&mut h, button);
+    h.step();
+    let app = h.state_mut();
     let target = app.active_tab().drawing_pane().drawings.items()[index]
         .durable_identity
         .clone()
@@ -174,12 +169,12 @@ fn alert_target_binding_end_to_end() {
             .unwrap(),
         target
     );
-    let mut rule = spec(&app);
+    let mut rule = spec(app);
     rule.conditions[0] = Predicate {
         operator: Operator::Inside,
         target: TargetRef::Drawing(target.clone()),
     };
-    command(&mut app, AlertCommand::Create(rule)).unwrap();
+    command(app, AlertCommand::Create(rule)).unwrap();
     let reopened =
         quantick_stores::alerts::AlertRuntime::open(app.runtime.alerts.core.store.path.clone(), 0);
     assert_eq!(
@@ -208,8 +203,9 @@ fn alert_target_binding_end_to_end() {
         .clone()
         .unwrap();
     let symbol = app.active_tab().core.active.1.clone();
-    let _mirror = open_second_tab(&mut app, &ctx, &symbol);
-    run_frame(&mut app, &ctx);
+    let _mirror = adopt_second_tab(app, &symbol);
+    h.step();
+    let app = h.state_mut();
     let focused = app.runtime.tabs.active_id();
     quantick_control_handlers::workspace_book::set_tab_workspace(
         &mut app.workspace_calls(),
@@ -220,7 +216,8 @@ fn alert_target_binding_end_to_end() {
     app.layout_adapter()
         .switch_pane_layout(focused, side, key.scope.unwrap().layout)
         .unwrap();
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     assert_eq!(
         app.active_tab().drawing_pane().layout.drawings_key,
         Some(key)
@@ -350,19 +347,14 @@ fn a_reconnecting_feed_suspends_its_alerts() {
 /// does for the drawing manager, and returns when the surface closes.
 #[test]
 fn the_context_bar_yields_to_the_open_alert_surface() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    let rectangle = place_drawing(
-        &mut app,
-        &ctx,
-        "rectangle",
-        &[egui::pos2(500.0, 300.0), egui::pos2(700.0, 420.0)],
-    );
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let rectangle = [egui::pos2(500.0, 300.0), egui::pos2(700.0, 420.0)];
+    let rectangle = place_drawing(&mut h, "rectangle", &rectangle);
+    let app = h.state_mut();
     app.surfaces.toolrail.arm(Tool::Pointer);
     app.drawing_pane_mut().drawings.select(Some(rectangle));
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    h.run_steps(2);
+    let app = h.state_mut();
     assert!(
         app.surfaces.drawing_chrome.context_bar_rect().is_some(),
         "the selection raised the bar"
@@ -371,8 +363,8 @@ fn the_context_bar_yields_to_the_open_alert_surface() {
     _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(
         &mut app.workspace_calls().bound(),
     );
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    h.run_steps(2);
+    let app = h.state_mut();
     assert!(app.surfaces.alerts.is_open());
     assert!(!app.surfaces.alerts.is_editing());
     assert!(
@@ -382,7 +374,8 @@ fn the_context_bar_yields_to_the_open_alert_surface() {
     let _ = (app.surfaces.dock).update(quantick_ui_model::dock::Intent::Select(
         crate::dock::DockTab::Session,
     ));
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     assert!(
         !app.surfaces.alerts.is_open(),
         "another dock tab closes the manager"
@@ -391,18 +384,21 @@ fn the_context_bar_yields_to_the_open_alert_surface() {
     app.surfaces.alerts.open_drawing(None);
     assert!(app.surfaces.alerts.is_editing());
     app.surfaces.drawing_chrome.forget_context_bar_rect();
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    h.run_steps(2);
+    let app = h.state_mut();
     assert!(
         app.surfaces.drawing_chrome.context_bar_rect().is_none(),
         "the bar stands down while the alert surface is open"
     );
 
     let _ = (app.surfaces.alerts).update(quantick_ui_model::alerts::Intent::Close);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    h.run_steps(2);
     assert!(
-        app.surfaces.drawing_chrome.context_bar_rect().is_some(),
+        h.state()
+            .surfaces
+            .drawing_chrome
+            .context_bar_rect()
+            .is_some(),
         "the bar returns once the alert surface closes"
     );
 }
@@ -529,11 +525,10 @@ fn alerts_parity_surface_harness() {
 fn alerts_manager_owns_delete_keys_in_its_viewport() {
     for key in [egui::Key::Delete, egui::Key::Backspace] {
         for hide_strip in [false, true] {
-            let ctx = egui::Context::default();
-            let (mut app, _commands) = app_with_history(200);
-            run_frame(&mut app, &ctx);
+            let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
             let chart = egui::pos2(500.0, 300.0);
-            let drawing = place_drawing(&mut app, &ctx, "horizontal-line", &[chart]);
+            let drawing = place_drawing(&mut h, "horizontal-line", &[chart]);
+            let app = h.state_mut();
             app.surfaces.toolrail.arm(Tool::Pointer);
             app.drawing_pane_mut().drawings.select(Some(drawing));
             _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(
@@ -542,25 +537,22 @@ fn alerts_manager_owns_delete_keys_in_its_viewport() {
             if hide_strip {
                 app.surfaces.dock.toggle_visible();
             }
-            run_frame(&mut app, &ctx);
+            h.step();
             let panel = crate::dock::panel_rect(
-                &ctx,
+                &h.ctx,
                 egui::Id::unique((egui::ViewportId::ROOT, "alerts_manager_panel")),
             )
             .expect("the manager has a viewport-owned panel");
             let manager = panel.center();
-            run_frame_with_events(
-                &mut app,
-                &ctx,
-                vec![egui::Event::PointerMoved(manager), key_press(key)],
+            step_with(
+                &mut h,
+                [vec![egui::Event::PointerMoved(manager), key_press(key)]],
             );
-            assert!(crate::dock::holds_pointer(
-                &app.surfaces.dock.model_state,
-                &ctx,
-                true
-            ));
-            assert_eq!(app.drawing_pane_mut().drawings.items().len(), 1);
-            assert!(app.drawing_pane_mut().drawings.selected().is_some());
+            let dock = &h.state().surfaces.dock.model_state;
+            assert!(crate::dock::holds_pointer(dock, &h.ctx, true));
+            let drawings = &h.state().active_tab().drawing_pane().drawings;
+            assert_eq!(drawings.items().len(), 1);
+            assert!(drawings.selected().is_some());
 
             let other = egui::ViewportId::from_hash_of("alerts-other-window");
             let mut input = egui::RawInput {
@@ -569,19 +561,23 @@ fn alerts_manager_owns_delete_keys_in_its_viewport() {
                 ..Default::default()
             };
             input.viewports.entry(other).or_default();
-            let _ = ctx.test_pass(input, |ctx| {
+            let _ = h.ctx.test_pass(input, |ctx| {
                 assert!(
-                    !crate::dock::holds_pointer(&app.surfaces.dock.model_state, ctx, true),
+                    !crate::dock::holds_pointer(dock, ctx, true),
                     "the other viewport cannot inherit this manager's rectangle"
                 );
             });
-            run_frame_with_events(
-                &mut app,
-                &ctx,
-                vec![egui::Event::PointerMoved(chart), key_press(key)],
+            step_with(
+                &mut h,
+                [vec![egui::Event::PointerMoved(chart), key_press(key)]],
             );
             assert!(
-                app.drawing_pane_mut().drawings.items().is_empty(),
+                h.state()
+                    .active_tab()
+                    .drawing_pane()
+                    .drawings
+                    .items()
+                    .is_empty(),
                 "{key:?} over the chart still deletes its selected drawing"
             );
         }
