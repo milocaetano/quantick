@@ -151,7 +151,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 # Windows: download and run rustup-init.exe from https://rustup.rs
 ```
 
-There are no prebuilt binaries yet: you build from source in one command.
+Prebuilt Windows binaries appear only as draft releases until a maintainer publishes one; otherwise you build from source in one command.
 
 #### 2. Clone and build
 
