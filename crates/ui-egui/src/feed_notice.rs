@@ -18,7 +18,7 @@
 //!
 //! The two controls are [`Recovery::Reconnect`] and [`Recovery::Reload`], and
 //! which of them is offered *first* is decided upstream from what the
-//! application already knows (see [`quantick_feed::stall`]). The trader is never
+//! application already knows (see `quantick_sources::stall`). The trader is never
 //! asked to diagnose their own feed to press the right button.
 
 use eframe::egui;
@@ -32,9 +32,9 @@ use quantick_appearance::scene::Ink;
 
 use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
-pub use quantick_feed::notice_report::{NoticeAction, Report, Severity, report};
-use quantick_feed::notice_report::{RELOAD_CAPTION, ROLL_CAPTION, roll_label};
-use quantick_feed::stall::Recovery;
+pub use quantick_session::link::notice_report::{NoticeAction, Report, Severity, report};
+use quantick_session::link::notice_report::{RELOAD_CAPTION, ROLL_CAPTION};
+use quantick_session::link::{Recovery, roll_label};
 
 /// The word when the chart is not being fed: one word for several faults, which
 /// leaves *why* to the popup one click away.

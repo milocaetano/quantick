@@ -34,7 +34,7 @@ fn a_live_print_books_its_delay_age_count_and_intake_sample() {
 /// here: a venue clock hours off moves nothing, a silent wire does.
 #[test]
 fn the_pause_ages_the_tape_by_local_arrival_not_the_venue_stamp() {
-    use crate::sync::{SyncLimits, SyncReading};
+    use quantick_sources::sync::{SyncLimits, SyncReading};
     let (mut link, _notices) = link();
     streaming(&mut link);
     link.set_connection(FeedConnectionState::Connected, 999_000);
@@ -63,7 +63,7 @@ fn streaming(link: &mut FeedLink) {
 /// the tape-age limit has run from when it connected.
 #[test]
 fn a_connected_feed_that_never_streams_pauses_after_the_tape_age_limit() {
-    use crate::sync::{SyncLimits, SyncReading};
+    use quantick_sources::sync::{SyncLimits, SyncReading};
     let limits = SyncLimits::default();
     let (mut link, _notices) = link();
     streaming(&mut link);
@@ -92,7 +92,7 @@ fn a_connected_feed_that_never_streams_pauses_after_the_tape_age_limit() {
 /// arrival: it neither lifts the pause nor freshens the tape.
 #[test]
 fn the_pause_reads_the_transport_from_the_feed_and_the_charts_latch() {
-    use crate::sync::{LinkState, SyncLimits};
+    use quantick_sources::sync::{LinkState, SyncLimits};
     let limits = SyncLimits::default();
     let (mut link, _notices) = link();
     streaming(&mut link);
@@ -201,7 +201,7 @@ fn a_closed_notice_channel_drains_to_nothing() {
 /// resetting it — the failure the escalation exists to end.
 #[test]
 fn alternating_supervisor_lines_cannot_reset_the_reconnect_budget() {
-    use crate::stall::RECONNECT_BUDGET_MS;
+    use quantick_sources::stall::RECONNECT_BUDGET_MS;
     let (mut link, notices) = link();
     let lost = || FeedNotice::reconnecting("bridge lost - reconnecting");
     notices.try_send(lost()).expect("room on the channel");

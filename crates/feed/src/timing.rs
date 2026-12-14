@@ -80,7 +80,7 @@ pub fn live_tape_text(
     high_ms: i64,
 ) -> String {
     if let Some(age) = age.filter(|age| *age > stale_ms) {
-        return format!("stale {}", crate::stall::spoken_ms(age));
+        return format!("stale {}", quantick_sources::stall::spoken_ms(age));
     }
     let Some(arrival) = tape_arrival_ms(arrival, latency) else {
         return "arrival —".to_owned();

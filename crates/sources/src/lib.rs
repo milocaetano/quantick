@@ -4,9 +4,10 @@
 //! backend streams a feed, what it can report, how the MetaTrader listener is
 //! addressed. [`history_reach`] is how far one press of *load older* reaches,
 //! as a campaign told what the chart holds. [`recovery`] names the two ways
-//! an operator revives a stalled feed, [`reconnect`] when a venue websocket
-//! retries, and [`sync`] why new entries pause
-//! while the chart is out of sync with it. [`ohlcv`], [`candles`] and
+//! an operator revives a stalled feed, [`stall`] when a feed has stopped
+//! making progress, [`notice_report`] what the popup reports about it,
+//! [`reconnect`] when a venue websocket retries, and [`sync`] why new entries
+//! pause while the chart is out of sync with it. [`ohlcv`], [`candles`] and
 //! [`candle_base`] are the venue-candle vocabulary: the bases a chart folds
 //! from, the folds themselves, and which base a chart is after. [`feed_event`]
 //! is what a feed says to the chart it serves, [`link_request`] what a tab
@@ -29,6 +30,7 @@ pub mod feed_event;
 pub mod history_reach;
 pub mod history_run;
 pub mod link_request;
+pub mod notice_report;
 pub mod ohlcv;
 pub mod perpetual;
 pub mod plugin;
@@ -36,6 +38,7 @@ pub mod plugin_catalog;
 pub mod reconnect;
 pub mod recovery;
 pub mod seams;
+pub mod stall;
 pub mod sync;
 pub mod timing;
 pub mod trade_admission;
