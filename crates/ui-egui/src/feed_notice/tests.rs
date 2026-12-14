@@ -1,7 +1,8 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
-use quantick_feed::{FeedNotice, stall::Stall};
+use quantick_feed::FeedNotice;
+use quantick_session::link::{Stall, notice_report::RollNote};
 
 /// A feed with nothing of its own to say, so the stall is the whole story.
 const CLEAR: FeedNotice = FeedNotice::Clear;
@@ -402,7 +403,7 @@ fn a_long_contract_name_fits_its_roll_button_and_the_pair_stays() {
     for target in ["WINZ26", "WINFUT_Z26", "WINFUT_Z26_EXTENDED_SERIES"] {
         let report = report(&notice, None)
             .expect("an attention speaks")
-            .with_roll(Some(quantick_feed::notice_report::RollNote::To(target)));
+            .with_roll(Some(RollNote::To(target)));
         with_painter(|painter| {
             let geometry = geometry_in(painter, area, &report);
             let roll = geometry.roll.expect("a roll on offer gets a button");
@@ -432,12 +433,9 @@ fn a_long_contract_name_fits_its_roll_button_and_the_pair_stays() {
             assert!(geometry.popup.contains_rect(geometry.secondary.0));
         });
     }
-    let long =
-        report(&notice, None)
-            .unwrap()
-            .with_roll(Some(quantick_feed::notice_report::RollNote::To(
-                "WINFUT_Z26",
-            )));
+    let long = report(&notice, None)
+        .unwrap()
+        .with_roll(Some(RollNote::To("WINFUT_Z26")));
     let bare = report(&notice, None).unwrap();
     with_painter(|painter| {
         let label = painter.layout_no_wrap(

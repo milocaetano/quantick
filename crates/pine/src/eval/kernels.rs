@@ -70,7 +70,11 @@ impl<'a> Eval<'a> {
         args: &[crate::ast::Arg],
     ) -> Result<Value, PineError> {
         let Some(handler) = kernel_handler(builtin) else {
-            unreachable!("{builtin:?} has a call site but no kernel handler");
+            return Err(self.err(
+                id,
+                ErrorCode::PineType,
+                format!("{builtin:?} has a call site but no kernel handler"),
+            ));
         };
         let key = (site, self.path);
         handler(
