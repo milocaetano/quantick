@@ -14,7 +14,7 @@ use quantick_strategy::runner::StrategyPort;
 use quantick_trading::{Command, VenueEvent};
 use rust_decimal::Decimal;
 
-use crate::paper::{TabPaper, TradeCommand};
+use crate::paper::{CaptureHooks, TabPaper, TradeCommand};
 
 fn flat() -> TabPaper {
     TabPaper::new(PaperAccount::with_trades_dir(PathBuf::new()))
@@ -313,4 +313,19 @@ fn a_script_borrows_the_typed_ticket_size_only_while_fixed_risk_is_off() {
         None,
         "fixed risk sizes by the ticket's stop, which the script does not carry"
     );
+}
+
+/// A capture's orders rest on the first print with a mark, once. Where they
+/// rest is `quantick_paper::account::capture_orders`'s, tested there.
+#[test]
+fn staged_capture_orders_rest_on_the_first_print_once() {
+    let mut paper = flat();
+    paper.stage_capture(CaptureHooks {
+        orders: Some("1"),
+        ..CaptureHooks::default()
+    });
+    paper.on_trade(&print(1, 100_000));
+    assert_eq!(paper.working_orders().len(), 2, "one rung, both sides");
+    paper.on_trade(&print(2, 100_000));
+    assert_eq!(paper.working_orders().len(), 2, "a second print adds none");
 }
