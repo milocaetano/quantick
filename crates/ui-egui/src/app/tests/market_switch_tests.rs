@@ -124,10 +124,10 @@ fn the_palette_roll_is_the_capability_s_act_and_refuses_with_a_position_open() {
     evt_tx
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(!app.active_tab().paper.is_flat(), "a position is open");
 
     let roll = || PaletteIntent::Roll {
@@ -152,7 +152,7 @@ fn the_palette_roll_is_the_capability_s_act_and_refuses_with_a_position_open() {
 
     app.active_tab_mut().paper.close_position();
     evt_tx.try_send(FeedEvent::Live(trade(5))).unwrap();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(app.active_tab().paper.is_flat(), "the position closed");
     app.apply_palette_intent(roll());
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT", "flat, it rolled");

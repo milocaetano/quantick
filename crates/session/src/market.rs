@@ -60,7 +60,7 @@ impl<D: Copy + PartialEq> TabMarket<D> {
         trade: &Trade,
         stages: impl IntoIterator<Item = LiveTradeStage>,
         owners: &mut impl LiveTradeOwners<Drawing = D>,
-        mut clock: impl FnMut() -> i64,
+        now_ms: i64,
     ) {
         for stage in stages {
             match stage {
@@ -77,9 +77,9 @@ impl<D: Copy + PartialEq> TabMarket<D> {
                     }
                 }
                 LiveTradeStage::StrategyEvaluation => {
-                    // The per-print alarm gate: an idle chart never reads a clock.
+                    // The per-print alarm gate: an idle chart is judged at zero.
                     let now_ms = if self.strategies.any_alarm() {
-                        u64::try_from(clock()).unwrap_or(0)
+                        u64::try_from(now_ms).unwrap_or(0)
                     } else {
                         0
                     };

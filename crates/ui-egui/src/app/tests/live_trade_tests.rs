@@ -116,7 +116,6 @@ fn live_trade_mutant_fills_on_the_trigger_print_instead_of_the_next_print() {
             LiveTradeStage::StrategyEvaluation,
             LiveTradeStage::PaperTrade,
         ],
-        || panic!("an ordinary trading strategy must not read the alarm clock"),
     );
     assert!(
         !canonical.active_tab().paper.is_flat(),
@@ -305,8 +304,7 @@ fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency()
         }))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut()
-        .drain_feed_with_clock(tab_id, || panic!("refilled history is not live arrival"));
+    app.active_tab_mut().drain_feed(tab_id);
 
     let tab = app.active_tab();
     assert_eq!(

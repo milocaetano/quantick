@@ -109,21 +109,15 @@ fn print() -> Trade {
     }
 }
 
-/// Run one print through the validated plan with an injected clock; how
-/// many times the clock was read.
-fn run(market: &mut TabMarket<DrawingId>, owners: &mut Owners) -> usize {
-    let mut reads = 0;
-    market.execute_live_trade(&print(), LiveTradePlan::stages(), owners, || {
-        reads += 1;
-        5_000
-    });
-    reads
+/// Run one print through the validated plan, told the time 5 000.
+fn run(market: &mut TabMarket<DrawingId>, owners: &mut Owners) {
+    market.execute_live_trade(&print(), LiveTradePlan::stages(), owners, 5_000);
 }
 
 #[test]
 fn a_print_walks_the_market_and_parks_its_alarms() {
     let (mut market, mut owners) = setup(true);
-    let reads = run(&mut market, &mut owners);
+    run(&mut market, &mut owners);
     assert_eq!(
         owners.seen,
         vec![
@@ -141,9 +135,8 @@ fn a_print_walks_the_market_and_parks_its_alarms() {
         ],
         "paper fills, every pane folds and shows its closes to the alerts, \
          only the armed pane's close is queued, then the sweep runs at the \
-         injected time"
+         told time"
     );
-    assert_eq!(reads, 1, "an armed alarm reads the clock once per print");
     assert_eq!(
         market.pending_alarms(),
         &[Cue::default()],
@@ -158,13 +151,9 @@ fn a_print_walks_the_market_and_parks_its_alarms() {
 }
 
 #[test]
-fn a_print_without_an_alarm_never_reads_the_clock() {
+fn a_print_without_an_alarm_is_judged_at_zero() {
     let (mut market, mut quiet) = setup(false);
-    assert_eq!(
-        run(&mut market, &mut quiet),
-        0,
-        "without an alarm the clock is never read"
-    );
+    run(&mut market, &mut quiet);
     assert_eq!(
         quiet.seen.last(),
         Some(&Seen::Evaluate {

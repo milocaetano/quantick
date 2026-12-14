@@ -37,13 +37,6 @@ pub struct Now {
     pub wall_ms: i64,
 }
 
-impl Now {
-    /// A drain's clock that always reads this wall time.
-    pub fn clock(self) -> impl FnMut() -> i64 {
-        move || self.wall_ms
-    }
-}
-
 #[cfg(test)]
 /// A test tab's time: the instant it is built, at the epoch.
 pub(crate) fn test_now() -> Now {

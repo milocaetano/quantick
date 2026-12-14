@@ -381,7 +381,7 @@ fn the_armed_pencil_hovering_a_paper_order_lights_no_drag_handle() {
         let trades = [2, 6, 10, 14, 18].map(trade).to_vec();
         evt_tx.try_send(FeedEvent::Backfilled(trades)).unwrap();
         let tab_id = app.runtime.tabs.active_id();
-        app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+        app.active_tab_mut().drain_feed(tab_id);
         let price = Decimal::new(1005, 1);
         let paper = &mut app.active_tab_mut().paper;
         paper.apply_sim_command_for_tests(quantick_trading::Command::PlaceLimit {

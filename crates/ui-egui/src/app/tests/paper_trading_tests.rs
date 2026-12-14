@@ -78,7 +78,7 @@ fn a_simulated_buy_fills_from_the_next_live_print_only() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(app.active_tab().paper.ready(), "backfill seeds the mark");
     assert!(
         app.active_tab().paper.status_cell().is_none(),
@@ -92,7 +92,7 @@ fn a_simulated_buy_fills_from_the_next_live_print_only() {
     );
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let (text, _) = app
         .active_tab()
         .paper
@@ -124,11 +124,11 @@ fn the_toolbar_close_action_exits_the_open_position() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let (text, _) = app.active_tab().paper.status_cell().expect("open");
     assert!(text.contains("LONG"), "the cell names the side: {text}");
     assert!(
@@ -139,7 +139,7 @@ fn the_toolbar_close_action_exits_the_open_position() {
     app.apply_toolbar_action(ToolbarAction::PaperClose);
     evt_tx.try_send(FeedEvent::Live(trade(6))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(
         app.active_tab().paper.position_summary().is_none(),
         "the close filled at the next print"
@@ -166,18 +166,18 @@ fn the_toolbar_reverse_action_flips_the_open_position() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let (text, _) = app.active_tab().paper.status_cell().expect("open");
     assert!(text.contains("LONG"), "the cell names the side: {text}");
 
     app.apply_toolbar_action(ToolbarAction::PaperReverse);
     evt_tx.try_send(FeedEvent::Live(trade(6))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let (text, _) = app.active_tab().paper.status_cell().expect("open");
     assert!(text.contains("SHORT"), "the reverse filled short: {text}");
     assert_eq!(
@@ -205,15 +205,15 @@ fn a_source_reset_flattens_the_simulated_position_and_journals_it() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
 
     evt_tx.try_send(FeedEvent::Reset).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(
         app.active_tab().paper.status_cell().is_some(),
         "the realized history keeps the cell alive"
@@ -228,8 +228,6 @@ fn a_source_reset_flattens_the_simulated_position_and_journals_it() {
 
 #[test]
 fn one_ui_drain_uses_one_observation_for_single_and_batched_trades() {
-    use std::cell::Cell;
-
     let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
     let last_trade = trade(3);
     let received_at_ms = last_trade.timestamp_ms + 75;
@@ -237,15 +235,10 @@ fn one_ui_drain_uses_one_observation_for_single_and_batched_trades() {
     evt_tx
         .try_send(FeedEvent::LiveBatch(vec![trade(2), last_trade]))
         .unwrap();
-    let clock_calls = Cell::new(0_u32);
-
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || {
-        clock_calls.set(clock_calls.get() + 1);
-        received_at_ms
-    });
+    app.active_tab_mut().core.now.wall_ms = received_at_ms;
+    app.active_tab_mut().drain_feed(tab_id);
 
-    assert_eq!(clock_calls.get(), 1, "one wall-clock read per UI drain");
     // Per market. The window's own summary counter adds these up across
     // every tab, in `drain_tabs`.
     assert_eq!(app.active_tab().link.live_trades, 3);
@@ -604,7 +597,7 @@ fn clicking_the_chart_tag_close_cancels_the_order() {
         ]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     // A resting buy limit in the middle of the backfilled price range,
     // so its line and tag are on screen.
     let price = Decimal::new(1005, 1);
@@ -670,7 +663,7 @@ fn an_armed_tool_does_not_also_cancel_the_order_under_the_pointer() {
         ]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let price = Decimal::new(1005, 1);
     app.active_tab_mut()
         .paper
@@ -734,7 +727,7 @@ fn a_right_button_with_no_quick_range_leaves_the_close_live() {
         ]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let price = Decimal::new(1005, 1);
     app.active_tab_mut()
         .paper
@@ -1127,11 +1120,11 @@ fn closing_a_tab_flattens_and_journals_its_simulated_position() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     ends.events.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(
         app.active_tab().paper.status_cell().is_some(),
         "this proof needs an open simulated position to lose"

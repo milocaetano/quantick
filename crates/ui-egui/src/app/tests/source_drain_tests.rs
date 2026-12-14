@@ -67,38 +67,29 @@ fn source_drain_reset_retains_empty_anchor_debt_then_settles_populated_series() 
 #[test]
 fn source_drain_intrinsic_and_final_publication_counts_are_literal() {
     let cases = [
-        ("empty", vec![], 0, 0),
-        ("empty-live-batch", vec![FeedEvent::LiveBatch(vec![])], 0, 0),
+        ("empty", vec![], 0),
+        ("empty-live-batch", vec![FeedEvent::LiveBatch(vec![])], 0),
         (
             "live",
             vec![FeedEvent::Live(trade(101)), FeedEvent::Live(trade(102))],
-            1,
             1,
         ),
         (
             "live-batch",
             vec![FeedEvent::LiveBatch(prints(101, 103))],
             1,
-            1,
         ),
-        (
-            "backfill",
-            vec![FeedEvent::Backfilled(prints(100, 160))],
-            1,
-            0,
-        ),
-        ("empty-backfill", vec![FeedEvent::Backfilled(vec![])], 1, 0),
+        ("backfill", vec![FeedEvent::Backfilled(prints(100, 160))], 1),
+        ("empty-backfill", vec![FeedEvent::Backfilled(vec![])], 1),
         (
             "prepend",
             vec![FeedEvent::HistoryPrepended(prints(10, 20))],
             1,
-            0,
         ),
         (
             "empty-prepend",
             vec![FeedEvent::HistoryPrepended(vec![])],
             1,
-            0,
         ),
         (
             "opening-prepend",
@@ -107,20 +98,17 @@ fn source_drain_intrinsic_and_final_publication_counts_are_literal() {
                 remaining: Some(0),
             }],
             1,
-            0,
         ),
-        ("reset", vec![FeedEvent::Reset], 2, 0),
+        ("reset", vec![FeedEvent::Reset], 2),
         (
             "live-reset",
             vec![FeedEvent::Live(trade(101)), FeedEvent::Reset],
             3,
-            1,
         ),
         (
             "reset-live",
             vec![FeedEvent::Reset, FeedEvent::Live(trade(101))],
             3,
-            1,
         ),
         (
             "backfill-live",
@@ -129,10 +117,9 @@ fn source_drain_intrinsic_and_final_publication_counts_are_literal() {
                 FeedEvent::Live(trade(160)),
             ],
             2,
-            1,
         ),
     ];
-    for (label, queued, expected, expected_clock) in cases {
+    for (label, queued, expected) in cases {
         let (mut app, events, _commands, _book) = test_app();
         let tab_id = app.runtime.tabs.active_id();
         app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
@@ -147,12 +134,7 @@ fn source_drain_intrinsic_and_final_publication_counts_are_literal() {
         for event in queued {
             events.try_send(event).unwrap();
         }
-        let mut clocks = 0;
-        app.active_tab_mut().drain_feed_with_clock(tab_id, || {
-            clocks += 1;
-            100_000
-        });
-        assert_eq!(clocks, expected_clock, "{label}: lazy arrival clock");
+        app.active_tab_mut().drain_feed(tab_id);
         for (side, before) in before {
             let pane = app.active_tab().pane(side);
             let sent = pane.indicator_worker.partial_updates_for_test() - before;
@@ -161,7 +143,7 @@ fn source_drain_intrinsic_and_final_publication_counts_are_literal() {
                 "{label} {side:?}: intrinsic plus final publications"
             );
             eprintln!(
-                "SOURCE_PUBLICATION case={label} pane={side:?} partial_sends={sent} clocks={clocks} trades={} partial={:?}",
+                "SOURCE_PUBLICATION case={label} pane={side:?} partial_sends={sent} trades={} partial={:?}",
                 pane.series.state.trades().len(),
                 pane.series.state.partial()
             );
@@ -201,7 +183,6 @@ fn source_drain_same_interpreter_early_reanchor_leaves_real_coordinates_stale() 
         if early {
             app.active_tab_mut().drain_feed_test_order(
                 tab_id,
-                || panic!("backfill must not read the arrival clock"),
                 [
                     PrepareSymbol,
                     SettleReanchors,
@@ -212,11 +193,8 @@ fn source_drain_same_interpreter_early_reanchor_leaves_real_coordinates_stale() 
                 ],
             );
         } else {
-            app.active_tab_mut().drain_feed_test_order(
-                tab_id,
-                || panic!("backfill must not read the arrival clock"),
-                SourceDrainPlan::stages(),
-            );
+            app.active_tab_mut()
+                .drain_feed_test_order(tab_id, SourceDrainPlan::stages());
         }
         assert_eq!(app.active_tab().flow_pane.slots(), 4);
         assert_eq!(
@@ -266,7 +244,6 @@ fn source_drain_same_interpreter_early_publication_omits_the_actual_worker_previ
         if early {
             app.active_tab_mut().drain_feed_test_order(
                 tab_id,
-                || 100_000,
                 [
                     PrepareSymbol,
                     PublishLatestPartial,
@@ -277,11 +254,8 @@ fn source_drain_same_interpreter_early_publication_omits_the_actual_worker_previ
                 ],
             );
         } else {
-            app.active_tab_mut().drain_feed_test_order(
-                tab_id,
-                || 100_000,
-                SourceDrainPlan::stages(),
-            );
+            app.active_tab_mut()
+                .drain_feed_test_order(tab_id, SourceDrainPlan::stages());
         }
         let pane = &mut app.active_tab_mut().flow_pane;
         assert_eq!(pane.series.state.trades().len(), 2);
@@ -347,10 +321,9 @@ fn the_source_drain_plan_adds_no_heap_work_to_a_dense_drain() {
         let slots = app.active_tab().flow_pane.slots();
         let before = crate::work_meter::tally();
         if planned {
-            app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+            app.active_tab_mut().drain_feed(tab_id);
         } else {
-            app.active_tab_mut()
-                .drain_feed_test_order(tab_id, || 0, BY_HAND);
+            app.active_tab_mut().drain_feed_test_order(tab_id, BY_HAND);
         }
         let work = crate::work_meter::tally().since(before);
         assert!(slots > 80, "a dense series before the live batch");
