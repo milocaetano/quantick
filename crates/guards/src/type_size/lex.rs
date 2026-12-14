@@ -367,9 +367,9 @@ fn test_attributes(code: &[char], opener: &str) -> Vec<(usize, usize)> {
     found
 }
 
-/// `test_spans`: the offset range of every `#[cfg(test)]` item, or field or
-/// variant inside a record body, attribute included; an inner
-/// `#![cfg(test)]` makes the whole file test code.
+/// `test_spans`: the offset range of every `#[cfg(test)]` item, or element of
+/// a list (field, variant, argument, literal field), attribute included; an
+/// inner `#![cfg(test)]` makes the whole file test code.
 fn test_spans(code: &[char]) -> Vec<(usize, usize)> {
     if !test_attributes(code, "#![cfg(").is_empty() {
         return vec![(0, code.len())];
@@ -391,7 +391,7 @@ fn test_spans(code: &[char]) -> Vec<(usize, usize)> {
             };
             item = close + 1;
         }
-        let end = if in_record_body(code, start) {
+        let end = if in_list(code, start) {
             field_end(code, item)
         } else {
             item_end(code, item)
@@ -401,44 +401,89 @@ fn test_spans(code: &[char]) -> Vec<(usize, usize)> {
     spans
 }
 
-/// Whether `at` sits directly in the body of a `struct`, `enum` or `union`,
-/// where a `#[cfg(test)]` governs one field or variant: the innermost
-/// unclosed `{` before it, or an unclosed `(` of a tuple struct, ends a
-/// header naming one of those words. Any other unclosed `(`, such as a tuple
-/// variant's, is looked through.
-fn in_record_body(code: &[char], at: usize) -> bool {
-    let (mut braces, mut parens) = (0usize, 0usize);
+/// Words that open an item or a control-flow block: a `{` whose header holds
+/// one is a block, never a literal.
+const BLOCK_WORDS: &[&str] = &[
+    "fn",
+    "impl",
+    "mod",
+    "trait",
+    "if",
+    "else",
+    "match",
+    "while",
+    "for",
+    "loop",
+    "unsafe",
+    "async",
+    "extern",
+    "macro_rules",
+    "where",
+];
+
+/// Whether `at` sits in a list, where a `#[cfg(test)]` governs one element:
+/// the innermost unclosed delimiter before it is a `(` or `[` (arguments,
+/// parameters, a tuple or an array), the `{` of a `struct`, `enum` or `union`
+/// body, or the `{` of a literal such as `Self { .. }`. In a block, a
+/// `#[cfg(test)]` governs a whole statement or item instead.
+fn in_list(code: &[char], at: usize) -> bool {
+    let (mut braces, mut parens, mut brackets) = (0usize, 0usize, 0usize);
     for index in (0..at).rev() {
         match code[index] {
             '}' => braces += 1,
             ')' => parens += 1,
+            ']' => brackets += 1,
             '{' if braces > 0 => braces -= 1,
             '(' if parens > 0 => parens -= 1,
-            '(' if names_record(code, index, &["struct"]) => return true,
-            '{' => return names_record(code, index, &["struct", "enum", "union"]),
+            '[' if brackets > 0 => brackets -= 1,
+            '(' | '[' => return true,
+            '{' => return opens_list(code, index),
             _ => {}
         }
     }
     false
 }
 
-/// Whether the header before the opener at `open`, back to the last `;`,
-/// `{` or `}`, holds one of `keywords` as a word.
-fn names_record(code: &[char], open: usize, keywords: &[&str]) -> bool {
+/// Whether the `{` at `open` starts a record body or a literal: its header,
+/// back to the last `;`, `{` or `}`, names `struct`, `enum` or `union`, or
+/// ends in a name with no [`BLOCK_WORDS`] before it.
+fn opens_list(code: &[char], open: usize) -> bool {
     let header_start = code[..open]
         .iter()
         .rposition(|c| matches!(c, ';' | '{' | '}'))
         .map_or(0, |boundary| boundary + 1);
     let header = &code[header_start..open];
-    keywords
+    let first = |words: &[&str]| words.iter().filter_map(|w| find_word(header, w, 0)).min();
+    let (record, function) = (first(&["struct", "enum", "union"]), first(&["fn"]));
+    // `struct S<F: Fn() -> u8> {` is a body; `fn union() {` is not.
+    if let Some(record) = record
+        && function.is_none_or(|function| record < function)
+    {
+        return true;
+    }
+    // A closure's `-> Type {` and a `fn` header end in a name too: blocks.
+    if first(&["fn"]).is_some() || header.windows(2).any(|pair| pair == ['-', '>']) {
+        return false;
+    }
+    let tail: String = header
         .iter()
-        .any(|keyword| find_word(header, keyword, 0).is_some())
+        .rev()
+        .skip_while(|c| c.is_whitespace())
+        .take_while(|c| is_ident_char(**c))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    // `const { .. }` and `try { .. }` are blocks; `const X: T = T { .. }` is not.
+    !tail.is_empty() && !matches!(tail.as_str(), "const" | "try") && first(BLOCK_WORDS).is_none()
 }
 
-/// `field_end`: past the `,` ending a field or variant, or at the closer of
-/// the body or tuple it sits in when it is the last one without a comma.
+/// `field_end`: past the `,` ending a field, variant or argument, or at the
+/// closer of the body, tuple or call it sits in when it is the last one
+/// without a comma.
 /// Commas nested in `()`, `[]`, `{}` or a type's `<>` belong to it; the `>`
-/// of a `->` closes nothing.
+/// of a `->` closes nothing. A turbofish `f::<A, B>()` is read the same way;
+/// a bare `<` comparison is not, and only ends the span at the closer.
 fn field_end(code: &[char], start: usize) -> usize {
     let (mut nesting, mut angles) = (0i64, 0i64);
     for (index, c) in code.iter().enumerate().skip(start) {
