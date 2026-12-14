@@ -248,7 +248,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
                 .feed_word()
                 .unwrap_or(crate::feed_notice::OFFLINE_LABEL),
             roll: tab.link.roll_offer(),
-            primary: quantick_feed::notice_report::popup_primary(&tab.link.notice, stall.as_ref()),
+            primary: quantick_session::link::popup_primary(&tab.link.notice, stall.as_ref()),
             popup_open: chrome.feed_popup_open(),
             offered: chrome.feed_reconnect_offered(),
         }

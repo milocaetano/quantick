@@ -376,7 +376,7 @@ pub(crate) fn registered() -> Vec<Registered> {
     for variant in enum_variants("chart-interaction", "ToolboxDock") {
         entries.push(Registered::new(Source::ToolboxDock, variant));
     }
-    for variant in enum_variants("feed", "NoticeAction") {
+    for variant in enum_variants("sources", "NoticeAction") {
         entries.push(Registered::new(Source::NoticeAction, variant));
     }
 

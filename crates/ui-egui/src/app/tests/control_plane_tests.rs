@@ -189,7 +189,7 @@ plot(close)
 fn the_scene_names_the_corner_and_what_operates_it() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
-    app.active_tab_mut().link.forced_stall = Some(quantick_feed::stall::ForcedStall::Silent);
+    app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
     run_frame(&mut app, &ctx);
 
     let scene = observer_scene(&app);
