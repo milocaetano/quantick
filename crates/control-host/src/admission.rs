@@ -24,7 +24,7 @@ use quantick_control::id::static_id;
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_control::{
-    error::{ControlError, codes},
+    error::{ControlError, codes, unregistered_capability},
     id::{CapabilityId, ErrorCode, PermissionId},
     registry::{CapabilityDescriptor, ControlRegistry, RegistryError, RevisionPolicy},
     schema::CompiledSchema,
@@ -135,17 +135,7 @@ pub fn admit_capability<'a>(
     envelope.validate()?;
     let descriptor = registry
         .capability(&envelope.capability_id, envelope.capability_version)
-        .ok_or_else(|| {
-            crate::authority::retired_capability(envelope.capability_id.as_str()).unwrap_or_else(
-                || {
-                    ControlError::new(
-                        static_id(ErrorCode::new(codes::CAPABILITY_UNKNOWN)),
-                        "capability ID or version is not registered",
-                        false,
-                    )
-                },
-            )
-        })?;
+        .ok_or_else(|| unregistered_capability(envelope.capability_id.as_str()))?;
     if !descriptor.required_permissions.is_subset(effective_scopes) {
         return Err(known_error(
             codes::PERMISSION_DENIED,
