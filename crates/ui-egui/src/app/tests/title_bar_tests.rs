@@ -15,16 +15,30 @@ fn sized(app: &mut QuantickApp, ctx: &egui::Context, width: f32) -> egui::FullOu
     )
 }
 
+/// The app with a second market beside the first, under kittest at
+/// `width` × 760.
+fn two_markets(width: f32) -> (AppHarness, TabEnds) {
+    let (mut app, _, _, _) = test_app();
+    let second = adopt_second_tab(&mut app, "ETHUSDT");
+    (app_harness(app, egui::vec2(width, 760.0)), second)
+}
+
+fn commands(output: &egui::FullOutput) -> impl Iterator<Item = &egui::ViewportCommand> {
+    output
+        .viewport_output
+        .values()
+        .flat_map(|viewport| &viewport.commands)
+}
+
 #[test]
 fn title_bar_narrow_overflow_keeps_selection_plus_and_window_buttons_reachable() {
-    let (mut app, _, _, _) = test_app();
-    let ctx = egui::Context::default();
-    let _second = open_second_tab(&mut app, &ctx, "ETHUSDT");
-    let identities: Vec<_> = app.runtime.tabs.iter_with_ids().map(|(id, _)| id).collect();
+    let (mut h, _second) = two_markets(1200.0);
+    let tabs = &h.state().runtime.tabs;
+    let identities: Vec<_> = tabs.iter_with_ids().map(|(id, _)| id).collect();
     for width in [1200.0, 300.0] {
-        for _ in 0..3 {
-            sized(&mut app, &ctx, width);
-        }
+        h.set_size(egui::vec2(width, 760.0));
+        h.run_steps(3);
+        let app = h.state();
         let title = &app.chrome.title_bar;
         assert!(
             title
@@ -62,14 +76,15 @@ fn title_bar_narrow_overflow_keeps_selection_plus_and_window_buttons_reachable()
             );
         }
     }
-    let overflow = app.chrome.title_bar.strip.overflow.unwrap().center();
-    click_sized(&mut app, &ctx, egui::vec2(300.0, 760.0), overflow);
-    let output = sized(&mut app, &ctx, 300.0);
-    let first_label = app.runtime.tabs[0].core.chip_label().to_owned();
-    let target = painted_text_center(&output, &first_label).expect("overflow names hidden market");
-    click_sized(&mut app, &ctx, egui::vec2(300.0, 760.0), target);
-    assert_eq!(app.runtime.tabs.active_index(), 0);
-    sized(&mut app, &ctx, 300.0);
+    let overflow = h.state().chrome.title_bar.strip.overflow.unwrap().center();
+    click_at(&mut h, overflow);
+    h.step();
+    let first_label = h.state().runtime.tabs[0].core.chip_label().to_owned();
+    let target = painted_text_center(h.output(), &first_label);
+    click_at(&mut h, target.expect("overflow names hidden market"));
+    assert_eq!(h.state().runtime.tabs.active_index(), 0);
+    h.step();
+    let app = h.state();
     assert!(
         app.chrome
             .title_bar
@@ -87,33 +102,28 @@ fn title_bar_narrow_overflow_keeps_selection_plus_and_window_buttons_reachable()
         identities
     );
     let plus = app.chrome.title_bar.strip.add.unwrap().center();
-    click_sized(&mut app, &ctx, egui::vec2(300.0, 760.0), plus);
-    assert!(app.surfaces.market_palette.model_state.is_open());
+    click_at(&mut h, plus);
+    assert!(h.state().surfaces.market_palette.model_state.is_open());
 }
 
 #[test]
 fn title_bar_window_requests_emit_native_commands_without_mutating_markets() {
     use quantick_control_handlers::wire::native_window::WindowState;
-    let (mut app, _, _, _) = test_app();
-    let ctx = egui::Context::default();
-    let identity = app.runtime.tabs.active_id();
+    let mut h = app_harness(test_app().0, egui::vec2(1200.0, 760.0));
+    let identity = h.state().runtime.tabs.active_id();
     for state in [
         WindowState::Maximized,
         WindowState::Normal,
         WindowState::Minimized,
     ] {
-        app.request_native_window(state).unwrap();
-        let output = sized(&mut app, &ctx, 1200.0);
-        let commands: Vec<_> = output
-            .viewport_output
-            .values()
-            .flat_map(|viewport| &viewport.commands)
-            .collect();
-        assert!(commands.iter().any(|command| match state {
+        h.state_mut().request_native_window(state).unwrap();
+        h.step();
+        assert!(commands(h.output()).any(|command| match state {
             WindowState::Maximized => matches!(command, egui::ViewportCommand::Maximized(true)),
             WindowState::Normal => matches!(command, egui::ViewportCommand::Maximized(false)),
             WindowState::Minimized => matches!(command, egui::ViewportCommand::Minimized(true)),
         }));
+        let app = h.state();
         assert_eq!(app.runtime.tabs.active_id(), identity);
         assert_eq!(app.runtime.tabs.len(), 1);
     }
@@ -210,9 +220,8 @@ fn title_bar_native_clicks_traverse_registered_view_model_and_host() {
 
 #[test]
 fn title_bar_drag_space_never_covers_market_widgets_and_close_keeps_last_market() {
-    let (mut app, _, _, _) = test_app();
-    let ctx = egui::Context::default();
-    sized(&mut app, &ctx, 1200.0);
+    let mut h = app_harness(test_app().0, egui::vec2(1200.0, 760.0));
+    let app = h.state();
     let drag = app
         .chrome
         .title_bar
@@ -230,61 +239,22 @@ fn title_bar_drag_space_never_covers_market_widgets_and_close_keeps_last_market(
         "drag {drag:?} overlaps plus {plus:?}"
     );
     let at = app.chrome.title_bar.strip.tabs[0].1.center();
+    let start_drag = |command: &egui::ViewportCommand| *command == egui::ViewportCommand::StartDrag;
     for events in [
-        vec![egui::Event::PointerMoved(at), pointer_button(at, true)],
+        press_at(at, true),
         vec![egui::Event::PointerMoved(at + egui::vec2(8.0, 0.0))],
         vec![pointer_button(at + egui::vec2(8.0, 0.0), false)],
     ] {
-        let output = run_frame_sized(
-            &mut app,
-            &ctx,
-            egui::vec2(1200.0, 760.0),
-            events,
-            egui::Modifiers::NONE,
-        );
-        assert!(
-            !output
-                .viewport_output
-                .values()
-                .flat_map(|viewport| &viewport.commands)
-                .any(|command| matches!(command, egui::ViewportCommand::StartDrag))
-        );
+        step_with(&mut h, [events]);
+        assert!(!commands(h.output()).any(start_drag));
     }
-    app.apply_tab_action(TabAction::Close(0));
-    assert_eq!(app.runtime.tabs.len(), 1);
-    let output = run_frame_sized(
-        &mut app,
-        &ctx,
-        egui::vec2(1200.0, 760.0),
-        vec![
-            egui::Event::PointerMoved(drag.center()),
-            pointer_button(drag.center(), true),
-        ],
-        egui::Modifiers::NONE,
-    );
-    assert!(
-        !output
-            .viewport_output
-            .values()
-            .flat_map(|viewport| &viewport.commands)
-            .any(|command| matches!(command, egui::ViewportCommand::Close))
-    );
-    let output = run_frame_sized(
-        &mut app,
-        &ctx,
-        egui::vec2(1200.0, 760.0),
-        vec![egui::Event::PointerMoved(
-            drag.center() + egui::vec2(8.0, 0.0),
-        )],
-        egui::Modifiers::NONE,
-    );
-    assert!(
-        output
-            .viewport_output
-            .values()
-            .flat_map(|viewport| &viewport.commands)
-            .any(|command| matches!(command, egui::ViewportCommand::StartDrag))
-    );
+    h.state_mut().apply_tab_action(TabAction::Close(0));
+    assert_eq!(h.state().runtime.tabs.len(), 1);
+    step_with(&mut h, [press_at(drag.center(), true)]);
+    assert!(!commands(h.output()).any(|command| matches!(command, egui::ViewportCommand::Close)));
+    let moved = egui::Event::PointerMoved(drag.center() + egui::vec2(8.0, 0.0));
+    step_with(&mut h, [vec![moved]]);
+    assert!(commands(h.output()).any(start_drag));
 }
 
 #[test]
@@ -351,11 +321,9 @@ fn title_bar_idle_frames_preserve_text_focus_and_native_close_uses_normal_shutdo
 
 #[test]
 fn title_bar_inactive_close_target_keeps_hover_and_never_closes_the_last_market() {
-    let (mut app, _, _, _) = test_app();
-    let ctx = egui::Context::default();
-    let _second = open_second_tab(&mut app, &ctx, "ETHUSDT");
+    let (mut h, _second) = two_markets(1200.0);
+    let app = h.state();
     let selected = app.runtime.tabs.active_id();
-    sized(&mut app, &ctx, 1200.0);
     let first = app
         .chrome
         .title_bar
@@ -365,32 +333,18 @@ fn title_bar_inactive_close_target_keeps_hover_and_never_closes_the_last_market(
         .find(|(index, _)| *index == 0)
         .unwrap()
         .1;
-    let close = egui::pos2(
-        first.right() + 4.0 + quantick_session::tab_chip::CLOSE_TARGET_PT / 2.0,
-        first.center().y,
-    );
-    run_frame_sized(
-        &mut app,
-        &ctx,
-        egui::vec2(1200.0, 760.0),
-        vec![egui::Event::PointerMoved(first.center())],
-        egui::Modifiers::NONE,
-    );
-    click_sized(&mut app, &ctx, egui::vec2(1200.0, 760.0), close);
-    assert_eq!(app.runtime.tabs.len(), 1);
-    assert_eq!(app.runtime.tabs.active_id(), selected);
-    sized(&mut app, &ctx, 1200.0);
-    let last = app.chrome.title_bar.strip.tabs[0].1;
-    click_sized(
-        &mut app,
-        &ctx,
-        egui::vec2(1200.0, 760.0),
-        egui::pos2(
-            last.right() + 4.0 + quantick_session::tab_chip::CLOSE_TARGET_PT / 2.0,
-            last.center().y,
-        ),
-    );
-    assert_eq!(app.runtime.tabs.len(), 1);
+    let close_of = |tab: egui::Rect| {
+        let x = tab.right() + 4.0 + quantick_session::tab_chip::CLOSE_TARGET_PT / 2.0;
+        egui::pos2(x, tab.center().y)
+    };
+    step_with(&mut h, [vec![egui::Event::PointerMoved(first.center())]]);
+    click_at(&mut h, close_of(first));
+    assert_eq!(h.state().runtime.tabs.len(), 1);
+    assert_eq!(h.state().runtime.tabs.active_id(), selected);
+    h.step();
+    let last = h.state().chrome.title_bar.strip.tabs[0].1;
+    click_at(&mut h, close_of(last));
+    assert_eq!(h.state().runtime.tabs.len(), 1);
 }
 
 #[test]
@@ -429,14 +383,15 @@ fn title_bar_accepts_degenerate_client_widths_without_negative_widget_sizes() {
 #[test]
 fn minimized_nonzero_client_preserves_canvas_while_feeds_and_workers_progress() {
     let (mut app, first, _, _) = test_app();
-    let ctx = egui::Context::default();
-    let second = open_second_tab(&mut app, &ctx, "ETHUSDT");
+    let second = adopt_second_tab(&mut app, "ETHUSDT");
     for tab in app.runtime.tabs.iter_mut() {
         tab.set_layout(CanvasLayout::TimeAndFlow);
         tab.canvas.split_fraction = 0.35;
     }
     app.runtime.tabs.select(0);
-    settled_frame(&mut app, &ctx);
+    let mut h = app_harness(app, TEST_WINDOW);
+    settled_frame(&mut h);
+    let app = h.state_mut();
     let layout = |app: &QuantickApp| {
         app.runtime
             .tabs
@@ -454,7 +409,7 @@ fn minimized_nonzero_client_preserves_canvas_while_feeds_and_workers_progress() 
             })
             .collect::<Vec<_>>()
     };
-    let before = layout(&app);
+    let before = layout(app);
     let workers = |app: &QuantickApp| {
         app.runtime
             .tabs
@@ -462,7 +417,7 @@ fn minimized_nonzero_client_preserves_canvas_while_feeds_and_workers_progress() 
             .map(|tab| tab.tape().worker_progress())
             .collect::<Vec<_>>()
     };
-    let worker_before = workers(&app);
+    let worker_before = workers(app);
     let live_before: Vec<_> = app
         .runtime
         .tabs
@@ -485,32 +440,20 @@ fn minimized_nonzero_client_preserves_canvas_while_feeds_and_workers_progress() 
             .try_send(FeedEvent::Live(trade(index)))
             .unwrap();
         // Undecorated Windows iconic client: 237x39 physical pixels at 144 DPI.
-        let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(158.0, 26.0),
-            )),
-            time: Some(10.0 + index as f64),
-            ..Default::default()
-        };
-        input
-            .viewports
-            .get_mut(&egui::ViewportId::ROOT)
-            .unwrap()
-            .minimized = Some(true);
-        let _ = ctx.test_pass(input, |ctx| {
-            ctx.root_ui(|ui| app.draw_frame(ui, frame_instant(ctx)))
-        });
+        h.set_size(egui::vec2(158.0, 26.0));
+        iconic(&mut h, Some(10.0 + index as f64), Some(true));
+        h.step();
         assert_eq!(
-            layout(&app),
+            layout(h.state()),
             before,
             "iconic geometry cannot become a saved layout"
         );
     }
-    settle_workers(&mut app);
+    let app = h.state_mut();
+    settle_workers(app);
     for ((before, after), (tab, channel)) in worker_before
         .iter()
-        .zip(workers(&app))
+        .zip(workers(app))
         .zip(app.runtime.tabs.iter().zip(channels))
     {
         assert_eq!(before.instance, after.instance);
@@ -533,10 +476,23 @@ fn minimized_nonzero_client_preserves_canvas_while_feeds_and_workers_progress() 
         Some(trade(1).timestamp_ms + 2_000),
         "the live tape clock advances with the two elapsed input seconds"
     );
-    sized(&mut app, &ctx, TEST_WINDOW.x);
+    iconic(&mut h, None, None);
+    h.set_size(egui::vec2(TEST_WINDOW.x, 760.0));
+    h.step();
     assert_eq!(
-        layout(&app),
+        layout(h.state()),
         before,
         "restoring preserves the original split"
     );
+}
+
+/// The input time and root minimized flag every later frame carries.
+fn iconic(h: &mut AppHarness, time: Option<f64>, minimized: Option<bool>) {
+    let input = h.input_mut();
+    input.time = time;
+    input
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .minimized = minimized;
 }

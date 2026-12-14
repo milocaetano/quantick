@@ -6,16 +6,6 @@ use super::bare_canvas::app_with_history;
 use super::*;
 use crate::drawings::StyleColor32;
 
-/// Settled frames: the book worker's publication is adopted before each, and
-/// the clock stands still.
-fn settle(h: &mut AppHarness) {
-    pin_frame_clock(&h.ctx);
-    settle_workers(h.state_mut());
-    h.step();
-    settle_workers(h.state_mut());
-    h.step();
-}
-
 /// A selected rectangle with its colour popover open and laid out.
 ///
 /// Settled frames, because the book worker publishes the backfill whenever
@@ -25,14 +15,14 @@ fn settle(h: &mut AppHarness) {
 fn rectangle_with_open_palette() -> AppHarness {
     let (app, _commands) = app_with_history(200);
     let mut h = pinned_harness(app, TEST_WINDOW);
-    settle(&mut h);
+    settled_frame(&mut h);
     h.state_mut()
         .surfaces
         .toolrail
         .arm(Tool::Drawing(drawing_tool("rectangle")));
     click_at(&mut h, egui::pos2(500.0, 250.0));
     click_at(&mut h, egui::pos2(700.0, 350.0));
-    settle(&mut h);
+    settled_frame(&mut h);
     let app = h.state();
     assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
     let slot = (app.surfaces.drawing_chrome.context_bar().color_rect())

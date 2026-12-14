@@ -834,21 +834,15 @@ fn unsharing_removes_the_copy_from_the_other_pane() {
 /// the point the hand chose is repaired for drawing, never overwritten.
 #[test]
 fn a_parked_context_bar_is_repaired_into_the_pane_it_reappears_on() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    let line = place_drawing(
-        &mut app,
-        &ctx,
-        "horizontal-line",
-        &[egui::pos2(700.0, 300.0)],
-    );
-    app.surfaces.toolrail.arm(Tool::Pointer);
-    app.drawing_pane_mut().drawings.select(Some(line));
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let line = place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
+    h.state_mut().surfaces.toolrail.arm(Tool::Pointer);
+    h.state_mut().drawing_pane_mut().drawings.select(Some(line));
+    h.step();
 
     // Parked far to the right of what either pane of a split will offer.
     let parked = egui::pos2(1200.0, 780.0);
+    let app = h.state_mut();
     app.surfaces
         .drawing_chrome
         .context_bar_mut()
@@ -859,9 +853,9 @@ fn a_parked_context_bar_is_repaired_into_the_pane_it_reappears_on() {
     // here the full-width rect, which would satisfy the assertion below
     // with the repair never having run.
     app.surfaces.drawing_chrome.forget_context_bar_rect();
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    h.run_steps(2);
 
+    let app = h.state();
     let chart = app
         .active_tab()
         .drawing_pane()

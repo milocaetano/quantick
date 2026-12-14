@@ -4,8 +4,6 @@
 
 use eframe::egui;
 use quantick_ui_model::window_geometry::Centring;
-#[cfg(test)]
-use quantick_ui_model::window_geometry::SETTLE_FRAMES;
 
 /// Give `window` the settings placement under `id`: centred on first open,
 /// draggable, and reopened wherever it was left.
