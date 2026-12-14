@@ -26,14 +26,17 @@ fn inspect(app: &mut QuantickApp, target: &Value) -> Value {
     call(app, json!({"action":"inspect", "target":target}))["effective_style"].clone()
 }
 
-fn three_charts(app: &mut QuantickApp, ctx: &egui::Context) -> [Value; 3] {
+/// The active tab split into three charts, under kittest's two setup frames.
+fn three_charts(mut app: QuantickApp) -> (AppHarness, [Value; 3]) {
     app.active_tab_mut()
         .set_layout(CanvasLayout::TimeTimeAndFlow);
-    run_frame(app, ctx);
-    run_frame(app, ctx);
+    let h = app_harness(app, TEST_WINDOW);
+    let app = h.state();
     assert_eq!(app.active_tab().time_panes.len(), 2);
     let tab = app.runtime.tabs.active_index();
-    [PaneSide::Flow, PaneSide::Time(0), PaneSide::Time(1)].map(|side| target(app, tab, side))
+    let targets = [PaneSide::Flow, PaneSide::Time(0), PaneSide::Time(1)];
+    let targets = targets.map(|side| target(app, tab, side));
+    (h, targets)
 }
 
 fn styles(app: &mut QuantickApp, targets: &[Value]) -> Vec<Value> {
@@ -42,17 +45,17 @@ fn styles(app: &mut QuantickApp, targets: &[Value]) -> Vec<Value> {
 
 #[test]
 fn local_candles_edit_each_chart_without_changing_siblings_or_another_market() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(20);
-    let first = three_charts(&mut app, &ctx);
-    let _other = open_second_tab(&mut app, &ctx, "ETHUSDT");
+    let (app, _commands) = app_with_history(20);
+    let (mut h, first) = three_charts(app);
+    let _other = open_second_tab_on(&mut h, "ETHUSDT");
+    let app = h.state_mut();
     let targets = [
         first[0].clone(),
         first[1].clone(),
         first[2].clone(),
-        target(&app, 1, PaneSide::Flow),
+        target(app, 1, PaneSide::Flow),
     ];
-    let mut expected = styles(&mut app, &targets);
+    let mut expected = styles(app, &targets);
     let legacy = app.runtime.style;
     for (index, selected) in targets.iter().enumerate() {
         let mut edited = expected[index].clone();
@@ -61,14 +64,14 @@ fn local_candles_edit_each_chart_without_changing_siblings_or_another_market() {
         edited["candles"]["bull_fill"] = json!([31 + index, 71, 119]);
         edited["ownership"]["bull_fill"] = json!("explicit");
         let result = call(
-            &mut app,
+            app,
             json!({"action":"update_candles", "target":selected, "style":edited}),
         );
         assert_eq!(result["target"], *selected);
         assert_eq!(result["changed"], true);
         expected[index] = edited;
         assert_eq!(
-            styles(&mut app, &targets),
+            styles(app, &targets),
             expected,
             "only chart {index} changes"
         );
@@ -81,58 +84,50 @@ fn local_candles_edit_each_chart_without_changing_siblings_or_another_market() {
 
 #[test]
 fn local_candles_open_editor_stays_pinned_across_focus_market_and_preset_changes() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(20);
-    let first = three_charts(&mut app, &ctx);
-    let before = styles(&mut app, &first);
+    let (app, _commands) = app_with_history(20);
+    let (mut h, first) = three_charts(app);
+    let app = h.state_mut();
+    let before = styles(app, &first);
     call(
-        &mut app,
+        app,
         json!({"action":"open", "tab":"candles", "target":first[1]}),
     );
     app.active_tab_mut().focus = PaneSide::Time(1);
-    let _other = open_second_tab(&mut app, &ctx, "ETHUSDT");
-    let other = target(&app, 1, PaneSide::Flow);
-    let other_before = inspect(&mut app, &other);
-    let applied = call(
-        &mut app,
-        json!({"action":"apply_candle_preset", "name":"glass"}),
-    );
+    let _other = open_second_tab_on(&mut h, "ETHUSDT");
+    let app = h.state_mut();
+    let other = target(app, 1, PaneSide::Flow);
+    let other_before = inspect(app, &other);
+    let applied = call(app, json!({"action":"apply_candle_preset", "name":"glass"}));
     assert_eq!(applied["target"], first[1]);
     assert_eq!(applied["candle_preset"], "Glass");
     assert_eq!(applied["effective_style"]["canvas"], before[1]["canvas"]);
-    assert_eq!(inspect(&mut app, &first[0]), before[0]);
-    assert_eq!(inspect(&mut app, &first[2]), before[2]);
-    assert_eq!(inspect(&mut app, &other), other_before);
-    assert!(
-        dispatch(
-            &mut app,
-            json!({"action":"reset_candles", "target":first[2]})
-        )
-        .is_err()
-    );
-    let reset = call(&mut app, json!({"action":"reset_candles"}));
+    assert_eq!(inspect(app, &first[0]), before[0]);
+    assert_eq!(inspect(app, &first[2]), before[2]);
+    assert_eq!(inspect(app, &other), other_before);
+    assert!(dispatch(app, json!({"action":"reset_candles", "target":first[2]})).is_err());
+    let reset = call(app, json!({"action":"reset_candles"}));
     assert_eq!(reset["target"], first[1]);
     assert_eq!(reset["effective_style"], before[1]);
-    assert_eq!(inspect(&mut app, &other), other_before);
+    assert_eq!(inspect(app, &other), other_before);
 }
 
 #[test]
 fn local_candles_invalid_documents_and_cross_tab_targets_are_atomic() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(20);
-    let first = three_charts(&mut app, &ctx);
-    let _other = open_second_tab(&mut app, &ctx, "ETHUSDT");
+    let (app, _commands) = app_with_history(20);
+    let (mut h, first) = three_charts(app);
+    let _other = open_second_tab_on(&mut h, "ETHUSDT");
+    let app = h.state_mut();
     let targets = [
         first[0].clone(),
         first[1].clone(),
         first[2].clone(),
-        target(&app, 1, PaneSide::Flow),
+        target(app, 1, PaneSide::Flow),
     ];
     call(
-        &mut app,
+        app,
         json!({"action":"open", "tab":"candles", "target":first[1]}),
     );
-    let before = styles(&mut app, &targets);
+    let before = styles(app, &targets);
     let revision = app.runtime.style_revision;
     let saved = toml::to_string(&app.workspace_state().capture_workspace()).unwrap();
     for (pointer, invalid) in [
@@ -149,20 +144,20 @@ fn local_candles_invalid_documents_and_cross_tab_targets_are_atomic() {
         *document.pointer_mut(pointer).unwrap() = invalid;
         assert!(
             dispatch(
-                &mut app,
+                app,
                 json!({"action":"update_candles", "target":first[1], "style":document})
             )
             .is_err(),
             "{pointer}"
         );
-        assert_eq!(styles(&mut app, &targets), before);
+        assert_eq!(styles(app, &targets), before);
         assert_eq!(app.runtime.style_revision, revision);
     }
     let mut document = before[1].clone();
     document["candles"]["silently_ignored"] = json!(true);
     assert!(
         dispatch(
-            &mut app,
+            app,
             json!({"action":"update_candles", "target":first[1], "style":document})
         )
         .is_err()
@@ -170,26 +165,22 @@ fn local_candles_invalid_documents_and_cross_tab_targets_are_atomic() {
     let mismatched = json!({"tab_id":first[0]["tab_id"], "pane_id":targets[3]["pane_id"]});
     assert!(
         dispatch(
-            &mut app,
+            app,
             json!({"action":"apply_candle_preset", "target":mismatched, "name":"classic"})
         )
         .is_err()
     );
-    assert_eq!(styles(&mut app, &targets), before);
+    assert_eq!(styles(app, &targets), before);
     assert_eq!(app.runtime.style_revision, revision);
     assert_eq!(
         toml::to_string(&app.workspace_state().capture_workspace()).unwrap(),
         saved
     );
-    assert_eq!(
-        call(&mut app, json!({"action":"inspect"}))["target"],
-        first[1]
-    );
+    assert_eq!(call(app, json!({"action":"inspect"}))["target"], first[1]);
 }
 
 #[test]
 fn local_candles_stale_editor_never_redirects_after_a_frame_and_shared_actions_recover() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(20);
     let first = target(&app, 0, PaneSide::Flow);
     call(
@@ -200,47 +191,50 @@ fn local_candles_stale_editor_never_redirects_after_a_frame_and_shared_actions_r
         &mut app,
         json!({"action":"open", "tab":"candles", "target":first}),
     );
-    let _other = open_second_tab(&mut app, &ctx, "ETHUSDT");
-    let other = target(&app, 1, PaneSide::Flow);
-    let before = inspect(&mut app, &other);
+    let _other = adopt_second_tab(&mut app, "ETHUSDT");
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state_mut();
+    let other = target(app, 1, PaneSide::Flow);
+    let before = inspect(app, &other);
     app.arrangement_adapter().close_tab(0);
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     assert!(
         dispatch(
-            &mut app,
+            app,
             json!({"action":"apply_candle_preset", "name":"classic"})
         )
         .is_err()
     );
-    assert!(dispatch(&mut app, json!({"action":"update_candles", "style":before})).is_err());
-    assert_eq!(inspect(&mut app, &other), before);
+    assert!(dispatch(app, json!({"action":"update_candles", "style":before})).is_err());
+    assert_eq!(inspect(app, &other), before);
     let deleted = call(
-        &mut app,
+        app,
         json!({"action":"delete_candle_preset", "name":"retained"}),
     );
     assert_eq!(deleted["custom_presets"], json!([]));
-    let closed = call(&mut app, json!({"action":"close"}));
+    let closed = call(app, json!({"action":"close"}));
     assert_eq!(closed["open"], false);
-    assert_eq!(inspect(&mut app, &other), before);
+    assert_eq!(inspect(app, &other), before);
 }
 
 #[test]
 fn local_candles_closed_startup_never_pins_a_ghost_editor_across_replay_and_tab_changes() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(20);
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     assert!(app.surfaces.hooks_pending());
     assert!(!app.surfaces.chart_settings.model_state.is_open());
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state_mut();
     assert_eq!(app.surfaces.chart_settings.model_state.editor.target, None);
-    let flow = target(&app, 0, PaneSide::Flow);
-    let time = target(&app, 0, PaneSide::Time(0));
+    let flow = target(app, 0, PaneSide::Flow);
+    let time = target(app, 0, PaneSide::Time(0));
     let session = quantick_replay::Session::from_text(
         std::path::Path::new("ETHUSDT_2026-03-16.csv"),
         "# quantick,csv,1\n# symbol=ETHUSDT\n# timezone=UTC\nDate,Time,Price,Volume,Side\n2026-03-16,10:01:08.000,2000,12,B\n",
         quantick_replay::ParseOptions::default(),
     ).unwrap();
-    with_config(&mut app, |tab, config| {
+    with_config(app, |tab, config| {
         tab.open_replay(
             config,
             quantick_feed::ReplayRequest {
@@ -252,21 +246,20 @@ fn local_candles_closed_startup_never_pins_a_ghost_editor_across_replay_and_tab_
             },
         )
     });
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     for selected in [&flow, &time] {
         assert_eq!(
-            call(&mut app, json!({"action":"inspect", "target":selected}))["target"],
+            call(app, json!({"action":"inspect", "target":selected}))["target"],
             *selected
         );
     }
-    let _other = open_second_tab(&mut app, &ctx, "TESTUSDT");
-    let focused = target(&app, 1, app.active_tab().focused_side());
+    let _other = open_second_tab_on(&mut h, "TESTUSDT");
+    let app = h.state_mut();
+    let focused = target(app, 1, app.active_tab().focused_side());
+    assert_eq!(call(app, json!({"action":"inspect"}))["target"], focused);
     assert_eq!(
-        call(&mut app, json!({"action":"inspect"}))["target"],
-        focused
-    );
-    assert_eq!(
-        call(&mut app, json!({"action":"inspect", "target":flow}))["target"],
+        call(app, json!({"action":"inspect", "target":flow}))["target"],
         flow
     );
     assert!(!app.surfaces.chart_settings.model_state.is_open());
@@ -276,7 +269,6 @@ fn local_candles_closed_startup_never_pins_a_ghost_editor_across_replay_and_tab_
 
 #[test]
 fn local_candles_first_frame_hook_pins_only_the_opened_chart_and_captures_its_style() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(20);
     let flow = target(&app, 0, PaneSide::Flow);
     let mut expected = inspect(&mut app, &flow);
@@ -288,8 +280,9 @@ fn local_candles_first_frame_hook_pins_only_the_opened_chart_and_captures_its_st
         json!({"action":"update_candles", "target":flow, "style":expected}),
     );
     crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_STYLE_PANEL", "1")]));
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app, TEST_WINDOW);
     crate::hooks::captured::set_on_this_thread(None);
+    let app = h.state_mut();
     assert!(app.surfaces.chart_settings.model_state.is_open());
     assert_eq!(
         serde_json::to_value(
@@ -308,13 +301,11 @@ fn local_candles_first_frame_hook_pins_only_the_opened_chart_and_captures_its_st
         .unwrap(),
         flow
     );
-    let _other = open_second_tab(&mut app, &ctx, "ETHUSDT");
-    let changed = call(
-        &mut app,
-        json!({"action":"apply_candle_preset", "name":"glass"}),
-    );
+    let _other = open_second_tab_on(&mut h, "ETHUSDT");
+    let app = h.state_mut();
+    let changed = call(app, json!({"action":"apply_candle_preset", "name":"glass"}));
     assert_eq!(changed["target"], flow);
-    let reset = call(&mut app, json!({"action":"reset_candles"}));
+    let reset = call(app, json!({"action":"reset_candles"}));
     assert_eq!(reset["effective_style"], expected);
 }
 
@@ -358,16 +349,16 @@ fn local_candles_source_retarget_invalidates_the_sitting_until_explicit_reopen()
 
 #[test]
 fn local_candles_same_rgb_explicit_color_survives_theme_roundtrips() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(20);
-    let targets = three_charts(&mut app, &ctx);
-    let mut edited = inspect(&mut app, &targets[1]);
+    let (app, _commands) = app_with_history(20);
+    let (mut h, targets) = three_charts(app);
+    let app = h.state_mut();
+    let mut edited = inspect(app, &targets[1]);
     let authored = edited["candles"]["bull_fill"].clone();
     assert_eq!(edited["ownership"]["bull_fill"], "theme");
     // The bytes are unchanged: provenance alone makes this an explicit choice.
     edited["ownership"]["bull_fill"] = json!("explicit");
     call(
-        &mut app,
+        app,
         json!({"action":"update_candles", "target":targets[1], "style":edited}),
     );
     for source in [
@@ -375,13 +366,15 @@ fn local_candles_same_rgb_explicit_color_survives_theme_roundtrips() {
         quantick_appearance::DARK,
         quantick_appearance::LIGHT,
     ] {
-        app.runtime
+        h.state_mut()
+            .runtime
             .appearance
             .apply_candidate(source, false)
             .unwrap();
-        run_frame(&mut app, &ctx);
+        h.step();
+        let app = h.state_mut();
         let appearance = app.runtime.appearance.resolved().clone();
-        let local = inspect(&mut app, &targets[1]);
+        let local = inspect(app, &targets[1]);
         assert_eq!(local["candles"]["bull_fill"], authored);
         assert_eq!(local["ownership"]["bull_fill"], "explicit");
         for index in [0, 2] {
@@ -390,7 +383,7 @@ fn local_candles_same_rgb_explicit_color_survives_theme_roundtrips() {
             } else {
                 &appearance
             };
-            let untouched = inspect(&mut app, &targets[index]);
+            let untouched = inspect(app, &targets[index]);
             let buy = theme.color(quantick_appearance::Token::Buy).to_array();
             assert_eq!(untouched["candles"]["bull_fill"], json!(&buy[..3]));
             assert_eq!(untouched["ownership"]["bull_fill"], "theme");
@@ -400,21 +393,21 @@ fn local_candles_same_rgb_explicit_color_survives_theme_roundtrips() {
 
 #[test]
 fn local_candles_workspace_save_and_restart_restore_each_chart_and_ownership() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(20);
-    let targets = three_charts(&mut app, &ctx);
+    let (app, _commands) = app_with_history(20);
+    let (mut h, targets) = three_charts(app);
+    let app = h.state_mut();
     for (index, selected) in targets.iter().enumerate() {
-        let mut edited = inspect(&mut app, selected);
+        let mut edited = inspect(app, selected);
         edited["candles"]["gap_px"] = json!((3 + index).to_string());
         edited["canvas"]["grid_enabled"] = json!(index % 2 == 0);
         edited["candles"]["bull_fill"] = json!([19, 59 + index, 89]);
         edited["ownership"]["bull_fill"] = json!("explicit");
         call(
-            &mut app,
+            app,
             json!({"action":"update_candles", "target":selected, "style":edited}),
         );
     }
-    let expected = styles(&mut app, &targets);
+    let expected = styles(app, &targets);
     app.commit_desk(DeskWrite::Save("local-candles-restart"));
     let saved = ui_state::load(app.runtime.workspace.files.ui_state_path());
     let document = toml::to_string(&saved).unwrap();
@@ -422,23 +415,23 @@ fn local_candles_workspace_save_and_restart_restore_each_chart_and_ownership() {
         document.contains("candle_styles"),
         "the normal workspace document carries local styles"
     );
-    let (mut restarted, _events, _commands, _book) =
+    let (restarted, _events, _commands, _book) =
         test_app_with_workspace_and_launch(saved, AppLaunch::default());
-    let restarted_ctx = egui::Context::default();
-    run_frame(&mut restarted, &restarted_ctx);
-    run_frame(&mut restarted, &restarted_ctx);
+    let mut rh = app_harness(restarted, TEST_WINDOW);
+    let restarted = rh.state_mut();
     assert_eq!(restarted.active_tab().time_panes.len(), 2);
     let restored = [PaneSide::Flow, PaneSide::Time(0), PaneSide::Time(1)]
-        .map(|side| target(&restarted, 0, side));
-    assert_eq!(styles(&mut restarted, &restored), expected);
+        .map(|side| target(restarted, 0, side));
+    assert_eq!(styles(restarted, &restored), expected);
     restarted
         .runtime
         .appearance
         .apply_candidate(quantick_appearance::LIGHT, false)
         .unwrap();
-    run_frame(&mut restarted, &restarted_ctx);
+    rh.step();
+    let restarted = rh.state_mut();
     for (index, selected) in restored.iter().enumerate() {
-        let actual = inspect(&mut restarted, selected);
+        let actual = inspect(restarted, selected);
         assert_eq!(
             actual["candles"]["bull_fill"],
             expected[index]["candles"]["bull_fill"]
@@ -458,34 +451,36 @@ fn local_candles_workspace_save_and_restart_restore_each_chart_and_ownership() {
 
 #[test]
 fn local_candles_legacy_global_settings_seed_every_unedited_pane_without_rgb_inference() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(20);
     let mut legacy = app.runtime.style.snapshot();
     legacy.candles.gap_px = 4.5;
     legacy.candles.bull_fill = [38, 166, 154];
     legacy.canvas.background = [211, 212, 213];
     app.runtime.style = legacy;
-    let targets = three_charts(&mut app, &ctx);
+    let (mut h, targets) = three_charts(app);
     for source in [quantick_appearance::DARK, quantick_appearance::LIGHT] {
-        app.runtime
+        h.state_mut()
+            .runtime
             .appearance
             .apply_candidate(source, false)
             .unwrap();
-        run_frame(&mut app, &ctx);
+        h.step();
+        let app = h.state_mut();
         for selected in &targets {
-            let actual = inspect(&mut app, selected);
+            let actual = inspect(app, selected);
             assert_eq!(actual["candles"]["bull_fill"], json!([38, 166, 154]));
             assert_eq!(actual["candles"]["gap_px"], "4.5");
             assert_eq!(actual["canvas"]["background"], json!([211, 212, 213]));
             assert_eq!(actual["ownership"]["bull_fill"], "explicit");
         }
     }
+    let app = h.state_mut();
     call(
-        &mut app,
+        app,
         json!({"action":"apply_candle_preset", "target":targets[1], "name":"classic"}),
     );
     for index in [0, 2] {
-        let actual = inspect(&mut app, &targets[index]);
+        let actual = inspect(app, &targets[index]);
         assert_eq!(actual["candles"]["gap_px"], "4.5");
         assert_eq!(actual["canvas"]["background"], json!([211, 212, 213]));
     }
