@@ -7,14 +7,16 @@
 //! clock is always handed in, so the judgements below stay deterministic.
 
 use quantick_sources::link_request::{Delivery, LinkRequest};
-use quantick_sources::recovery::AutoRoll;
+use quantick_sources::notice_report::{NoticeAction, RollNote};
+use quantick_sources::recovery::{AutoRoll, Stall};
 use quantick_sources::seams::TimelineSeams;
+use quantick_sources::stall::{self, ForcedStall, StallInput};
+use quantick_sources::sync::{
+    self as feed_sync, Desync, LinkState, SyncInput, SyncLimits, SyncWatch,
+};
 use tokio::sync::{mpsc, watch};
 
 use crate::config::{FeedCapabilities, ProviderKind};
-use crate::notice_report::{NoticeAction, RollNote};
-use crate::stall::{self, Stall, StallInput};
-use crate::sync::{self as feed_sync, Desync, LinkState, SyncInput, SyncLimits, SyncWatch};
 use crate::{
     DepthEvent, FeedCommand, FeedConnectionState, FeedEvent, FeedHandle, FeedIntegrity,
     FeedLatency, FeedNotice, ReplayLink,
@@ -97,7 +99,7 @@ pub struct FeedLink {
     /// Overrides the judgement when set, and set only from the hook — a live
     /// session leaves it `None` and reads the real one, exactly as
     /// [`Self::forced_latency`] does.
-    pub forced_stall: Option<stall::ForcedStall>,
+    pub forced_stall: Option<ForcedStall>,
     /// The resume floor after a reconnect that kept the timeline, and the
     /// silences no print covers; a reload clears them with the diagnostics.
     pub seams: TimelineSeams,
@@ -170,7 +172,7 @@ impl FeedLink {
             feed_attached_ms: now_ms,
             connection_since_ms: now_ms,
             feed_generation: 0,
-            forced_stall: stall::ForcedStall::from_env(),
+            forced_stall: crate::stall::forced_from_env(),
             seams: TimelineSeams::with_demo(crate::demo_gap_ms()),
             feed_integrity: FeedIntegrity::default(),
             feed_connection: FeedConnectionState::Connecting,
@@ -392,7 +394,7 @@ impl FeedLink {
     /// Deterministic: the caller supplies wall clock and the tape's age, as
     /// [`Self::tape_age_at`] reads it. `transport` says whether the running
     /// source has a transport to recover at all. The decision itself lives in
-    /// [`crate::stall`] and touches no clock at all.
+    /// [`quantick_sources::stall`] and touches no clock at all.
     #[must_use]
     pub fn stall_at(
         &self,
@@ -421,7 +423,7 @@ impl FeedLink {
     }
 
     /// Whether new entries pause on this link as of `now_ms`: the judgement
-    /// is [`crate::sync`]'s; this gathers the link's own readings and logs
+    /// is [`quantick_sources::sync`]'s; this gathers the link's own readings and logs
     /// each edge of the pause. `symbol` names the tab in the log; `offline`
     /// is the chart's latched stall. The transport is up only once the feed
     /// says it connected; a snapshot or backfill on the way does not count.

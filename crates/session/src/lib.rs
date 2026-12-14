@@ -88,9 +88,12 @@ pub mod link {
     pub use quantick_sources::link_request::{
         BookCommand, CandlePurpose, Delivery, FeedRequest, LinkRequest,
     };
+    pub use quantick_sources::notice_report::{self, popup_primary};
     pub use quantick_sources::ohlcv::OhlcvSlice;
-    pub use quantick_sources::recovery::{Recovery, Stall};
+    pub use quantick_sources::recovery::{Recovery, Stall, roll_label};
     pub use quantick_sources::seams::ResumeSeam;
+    pub use quantick_sources::stall::ForcedStall;
+    pub use quantick_sources::sync::{Desync, SyncLimits, SyncReading};
     pub use quantick_sources::timing::FeedLatency;
 }
 

@@ -32,10 +32,10 @@ use tokio_tungstenite::tungstenite::Message;
 use tracing_subscriber::fmt::MakeWriter;
 
 use crate::config::ProviderKind;
-use crate::stall::{SILENT_BUDGET_MS, StallInput, assess};
 use crate::{
     FeedCapabilities, FeedCommand, FeedConnectionState, FeedEvent, FeedIntegrity, FeedNotice,
 };
+use quantick_sources::stall::{SILENT_BUDGET_MS, StallInput, assess};
 
 const WAIT: Duration = Duration::from_secs(10);
 
