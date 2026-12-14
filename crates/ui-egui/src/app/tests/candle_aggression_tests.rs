@@ -139,7 +139,7 @@ fn candle_aggression_opt_in_preserves_candles_and_the_right_tape() {
         left.series.state.bar_footprints().is_empty(),
         "no consumer allocates ladders yet"
     );
-    let chart = left.frame.chart_rect.unwrap();
+    let chart = left.frame.chart_rect.unwrap().egui();
     let ink = candle_ink(&before, chart);
     assert!(!ink.is_empty(), "the test observes actual candle paint");
     let tape = format!("{:?}", app.active_tab().tape().cached_config());
@@ -225,7 +225,7 @@ fn candle_aggression_keeps_same_millisecond_tick_ownership_and_current_partial()
         row_totals(left.series.state.partial_footprint().unwrap()),
         (Decimal::from(25), Decimal::ZERO, 2)
     );
-    let chart = left.frame.chart_rect.unwrap();
+    let chart = left.frame.chart_rect.unwrap().egui();
     let range = left.price_view.resolve(left.frame.auto_range.unwrap());
     let scale = PriceScale::from_range(range.0, range.1, chart.top(), chart.bottom());
     let x = left.model.viewport.x_center(6, chart.right(), left.slots());
@@ -260,7 +260,8 @@ fn candle_aggression_paints_after_co_enabled_footprint_plates() {
     let chart = h.state().active_tab().time_panes[0]
         .frame
         .chart_rect
-        .unwrap();
+        .unwrap()
+        .egui();
     let mut witnessed = false;
     for (dot_index, shape) in output
         .shapes

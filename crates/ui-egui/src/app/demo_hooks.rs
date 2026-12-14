@@ -480,7 +480,9 @@ pub(super) fn apply_drawing_draft(
     let pane = &mut runtime.active_tab_mut().flow_pane;
     plan.project_times(|slot| pane.slot_open_time(slot));
     plan.apply(&mut pane.drawings);
-    pane.gestures.parked_hand = Some(plan.hand(chart.expect("model requires chart")));
+    pane.gestures.parked_hand = Some(plan.hand(crate::scene_painter::EguiRect::egui(
+        chart.expect("model requires chart"),
+    )));
 }
 #[cfg(any(feature = "drawing-harness", test))]
 pub(super) fn apply_frvp_demo(

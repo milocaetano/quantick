@@ -86,7 +86,7 @@ fn inline_note_moves_out_of_the_chart_with_its_anchor_during_pan_and_zoom() {
         .pan_pixels(-1200.0, total);
     run_frame(&mut app, &ctx);
     let moved = editor(&ctx);
-    let chart = app.active_tab().flow_pane.frame.chart_area.unwrap();
+    let chart = app.active_tab().flow_pane.frame.chart_area.unwrap().egui();
     assert!(
         moved.left() < chart.left(),
         "the editor must not pin to the chart edge: {moved:?}"

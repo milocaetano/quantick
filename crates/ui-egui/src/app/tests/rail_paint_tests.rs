@@ -267,7 +267,8 @@ fn the_column_painters_flat_context_rail_paints_and_lights_on_its_hit_area() {
         let below = app.active_tab().time_panes[1]
             .frame
             .area
-            .expect("the open chart");
+            .expect("the open chart")
+            .egui();
         let header = crate::theme::get(&h.ctx).layout(crate::time_header::HEIGHT_PX);
         assert_eq!(
             below.top() - header,
@@ -398,7 +399,7 @@ fn the_pane_beside_a_rail_comes_up_to_it_and_the_rail_stays_put() {
     let beside = egui::Rect::from_min_max(egui::pos2(44.0, 114.0), egui::pos2(1356.0, 844.0));
     assert_eq!(
         tab.time_panes[0].frame.area,
-        Some(beside),
+        Some(crate::scene_painter::pixel_rect(beside)),
         "column neighbour"
     );
 
@@ -414,7 +415,11 @@ fn the_pane_beside_a_rail_comes_up_to_it_and_the_rail_stays_put() {
         "tree rail"
     );
     let beside = egui::Rect::from_min_max(egui::pos2(701.0, 114.0), egui::pos2(1356.0, 844.0));
-    assert_eq!(tab.time_panes[1].frame.area, Some(beside), "tree neighbour");
+    assert_eq!(
+        tab.time_panes[1].frame.area,
+        Some(crate::scene_painter::pixel_rect(beside)),
+        "tree neighbour"
+    );
 }
 
 /// Frames with the pointer resting at `at`, long enough for a tooltip's

@@ -13,6 +13,7 @@ use quantick_chart_interaction::input_probe::Fingerprint;
 use quantick_chart_interaction::scripted_hand::{Area, HandEvent, ScriptedHand, Targets};
 
 use crate::pane::ChartPane;
+use crate::scene_painter::EguiRect;
 
 /// How often the running totals are logged.
 const SUMMARY_EVERY: Duration = Duration::from_secs(5);
@@ -56,6 +57,7 @@ impl StressInput {
             .frame
             .chart_rect
             .zip(flow.frame.time_strip)
+            .map(|(chart, time)| (chart.egui(), time.egui()))
             .map(|(chart, time)| Targets {
                 candles: area(crate::bands::drawing_area(chart, flow.frame.candles_right)),
                 time_axis: area(time),

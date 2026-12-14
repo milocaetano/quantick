@@ -271,8 +271,9 @@ pub fn tape_price_window(
     Some(PriceScale::from_range(lo - pad, hi + pad, top, bottom))
 }
 
-/// An axis-aligned candle body in pixel coordinates; [`candle_geometry`]
-/// guarantees finite coordinates, `left <= right` and `top <= bottom`.
+/// An axis-aligned box in pixel coordinates: a candle body, or a pane's
+/// measured band. [`candle_geometry`] guarantees finite coordinates,
+/// `left <= right` and `top <= bottom`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PixelRect {
     pub left: f32,

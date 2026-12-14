@@ -40,7 +40,7 @@ fn press_the_rectangle(h: &mut AppHarness) {
 fn a_press_off_the_chart_dismisses_until_the_object_is_pressed() {
     let mut h = selected_rectangle();
     let chart = h.state().active_tab().flow_pane.frame.chart_area;
-    let chart = chart.expect("the chart is laid out");
+    let chart = chart.expect("the chart is laid out").egui();
     // The time axis under the chart: chrome, not the object.
     click_at(&mut h, egui::pos2(chart.center().x, chart.bottom() + 6.0));
     h.step();

@@ -43,6 +43,7 @@ fn click(app: &mut QuantickApp, menu: &egui::Context, label: &str) {
         .find(|(entry, _)| *entry == label)
         .unwrap_or_else(|| panic!("{label} is offered"))
         .1
+        .egui()
         .center();
     menu_frame(
         app,
@@ -156,7 +157,7 @@ fn a_context_charts_footprint_door_edits_that_chart() {
 fn a_second_right_click_moves_the_context_menu() {
     let (mut h, _commands) = split_harness(40);
     let chart = h.state().active_tab().flow_pane.frame.chart_area;
-    let chart = chart.expect("the flow pane laid out");
+    let chart = chart.expect("the flow pane laid out").egui();
     right_click(&mut h, chart.min + egui::vec2(200.0, 160.0));
     let first = painted_text_center(h.output(), DOOR).expect("the first right-click opens it");
     // Up and left of the first, clear of the menu that opened down from it.

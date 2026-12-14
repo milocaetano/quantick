@@ -20,7 +20,7 @@ mod placement_characterization {
         let ctx = egui::Context::default();
         run_frame(&mut app, &ctx);
         let pane = &app.active_tab().flow_pane;
-        let chart = pane.frame.chart_area.unwrap();
+        let chart = pane.frame.chart_area.unwrap().egui();
         let slot = pane.slots() - 30;
         let right = pane.frame.candles_right.unwrap_or(chart.right());
         let target = egui::pos2(
@@ -160,7 +160,8 @@ fn a_secondary_drag_is_temporary_until_it_is_dismissed_or_converted() {
         .flow_pane
         .frame
         .chart_area
-        .expect("the first frame laid out the chart");
+        .expect("the first frame laid out the chart")
+        .egui();
     let pane = &app.active_tab().flow_pane;
     let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     let start = egui::pos2(
@@ -460,7 +461,8 @@ pub(super) fn quick_range_ends(app: &QuantickApp) -> (egui::Rect, egui::Pos2, eg
     let chart = pane
         .frame
         .chart_area
-        .expect("the first frame laid out the chart");
+        .expect("the first frame laid out the chart")
+        .egui();
     let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     let x_at = |bar: f32| {
         pane.model
@@ -485,7 +487,7 @@ fn quick_range_never_starts_in_the_live_tape_lane() {
     app.active_tab_mut().tape_mut().flush_for_test();
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_area.unwrap();
+    let chart = pane.frame.chart_area.unwrap().egui();
     let divider = pane.frame.lane_divider_x.expect("the tape lane is visible");
     assert!(divider < chart.right());
     let start = egui::pos2((divider + chart.right()) * 0.5, chart.center().y);
@@ -625,7 +627,8 @@ fn the_regular_ruler_remains_after_an_unrelated_chart_click() {
         .flow_pane
         .frame
         .chart_area
-        .expect("the first frame laid out the chart");
+        .expect("the first frame laid out the chart")
+        .egui();
 
     arm_drawing_from_toolbox(&mut app, &ctx, "measure");
     click_chart(&mut app, &ctx, chart.center() - egui::vec2(100.0, 50.0));
@@ -797,7 +800,9 @@ fn the_drawing_section_of_the_menu_acts_on_the_clicked_object() {
         .drawings
         .set_locked_at(0, true);
     menu_frame(&mut app, Vec::new());
-    let rects = app.active_tab().flow_pane.context_menu.menu_rects.clone();
+    let rects: Vec<_> = (app.active_tab().flow_pane.context_menu.menu_rects.iter())
+        .map(|&(label, rect)| (label, rect.egui()))
+        .collect();
     let events = click(&rects, "Delete");
     menu_frame(&mut app, events);
     assert_eq!(
@@ -811,7 +816,9 @@ fn the_drawing_section_of_the_menu_acts_on_the_clicked_object() {
         .drawings
         .set_locked_at(0, false);
     menu_frame(&mut app, Vec::new());
-    let rects = app.active_tab().flow_pane.context_menu.menu_rects.clone();
+    let rects: Vec<_> = (app.active_tab().flow_pane.context_menu.menu_rects.iter())
+        .map(|&(label, rect)| (label, rect.egui()))
+        .collect();
     let events = click(&rects, "Delete");
     menu_frame(&mut app, events);
     assert!(
@@ -1451,6 +1458,7 @@ fn a_pinned_inspector_cannot_wipe_the_selection_that_opened_it() {
         .frame
         .chart_area
         .expect("the canvas drew")
+        .egui()
         .width();
 
     // Click the middle of the line: nowhere near a handle, squarely on
@@ -1468,6 +1476,7 @@ fn a_pinned_inspector_cannot_wipe_the_selection_that_opened_it() {
         .frame
         .chart_area
         .expect("the canvas drew")
+        .egui()
         .width();
     assert!(
         narrow < wide,
@@ -1913,7 +1922,8 @@ fn pinning_the_inspector_docks_it_and_frees_the_canvas() {
         .flow_pane
         .frame
         .chart_area
-        .expect("chart laid out");
+        .expect("chart laid out")
+        .egui();
 
     let pin = app
         .surfaces
@@ -1931,7 +1941,8 @@ fn pinning_the_inspector_docks_it_and_frees_the_canvas() {
         .flow_pane
         .frame
         .chart_area
-        .expect("chart laid out");
+        .expect("chart laid out")
+        .egui();
     assert!(
         chart_after.width() < chart_before.width(),
         "the docked inspector must be paid for by the canvas, not float over it"
@@ -2253,7 +2264,8 @@ fn a_position_that_no_longer_fits_is_repaired_for_drawing_and_kept_in_the_file()
         .drawing_pane()
         .frame
         .chart_area
-        .expect("the pane has been laid out");
+        .expect("the pane has been laid out")
+        .egui();
     let popup = ctx
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the properties popup is open");
@@ -2330,7 +2342,12 @@ fn the_object_manager_opens_beside_the_rail() {
     let manager = ctx
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_manager")))
         .expect("the manager is open");
-    let chart = app.focused_pane().frame.chart_area.expect("chart laid out");
+    let chart = app
+        .focused_pane()
+        .frame
+        .chart_area
+        .expect("chart laid out")
+        .egui();
     // Default dock is Left: the manager opens one gap inboard of the
     // rail's inner edge, aligned with its leading (top) end.
     assert!(
@@ -2491,7 +2508,8 @@ fn the_field_stays_anchored_when_a_note_has_no_room_above_it() {
         .flow_pane
         .frame
         .chart_area
-        .expect("a drawn chart");
+        .expect("a drawn chart")
+        .egui();
     click_chart(&mut app, &ctx, egui::pos2(700.0, chart.top() + 2.0));
     let output = run_frame(&mut app, &ctx);
     assert!(
@@ -2970,7 +2988,8 @@ fn rectangle_anchor_resizes_while_the_settings_window_stays_non_modal() {
         .flow_pane
         .frame
         .chart_area
-        .expect("laid out");
+        .expect("laid out")
+        .egui();
     assert!(
         chart.contains_rect(panel),
         "and stays inside the chart pane, never over the axes: {panel:?} vs {chart:?}"
@@ -4121,6 +4140,7 @@ fn the_seam_and_the_backfill_divider_mark_different_slots() {
         .frame
         .chart_area
         .expect("the time pane was laid out")
+        .egui()
         .width();
     app.active_tab_mut()
         .pane_mut(PaneSide::Time(0))
@@ -4452,7 +4472,11 @@ fn a_quick_range_profile_released_past_the_newest_tick_bar_is_placed() {
     pane.model.viewport.pan_pixels(-300.0, total);
     settled_frame(&mut h);
     let pane = &h.state().active_tab().flow_pane;
-    let chart = pane.frame.chart_area.expect("the chart was laid out");
+    let chart = pane
+        .frame
+        .chart_area
+        .expect("the chart was laid out")
+        .egui();
     let history_right = pane.frame.candles_right.expect("the candles were laid out");
     let x_at = |bar: f32| {
         pane.model
@@ -4531,6 +4555,7 @@ fn an_armed_tool_leaves_the_chart_navigable() {
         .frame
         .chart_area
         .expect("a frame has been drawn")
+        .egui()
         .center();
     run_frame_with_events(
         &mut app,

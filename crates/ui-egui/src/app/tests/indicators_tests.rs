@@ -31,7 +31,8 @@ fn automatic_indicator_bar_stays_in_its_band_clear_of_the_header_and_price_foote
         .drawing_pane()
         .frame
         .chart_area
-        .expect("price chart drawn");
+        .expect("price chart drawn")
+        .egui();
     let header = crate::indicators::pane_header_rect(band, false, 18.0);
     let bar = app
         .surfaces
@@ -61,7 +62,8 @@ fn selected_indicator_bounds_use_the_drawn_band_scale() {
         .drawing_pane()
         .frame
         .chart_area
-        .expect("price chart drawn");
+        .expect("price chart drawn")
+        .egui();
     let bbox = app
         .drawings
         .with(&mut app.surfaces.drawing_chrome)

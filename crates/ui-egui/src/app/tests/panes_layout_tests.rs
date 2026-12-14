@@ -302,7 +302,7 @@ fn dragging_the_price_gutter_leaves_every_pane_alone() {
     let gutter = {
         let pane = &app.active_tab().flow_pane;
         plot_split(
-            pane.frame.plot_area.expect("a frame has been drawn"),
+            pane.frame.plot_area.expect("a frame has been drawn").egui(),
             pane.live_strip_width(app.active_tab().capabilities(&app.config)),
             pane.indicators.pane_sizing(
                 &mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES],
@@ -344,7 +344,8 @@ fn dragging_the_price_gutter_through_the_flip_turns_the_chart_over() {
         .flow_pane
         .frame
         .price_gutter
-        .expect("the draw published the gutter");
+        .expect("the draw published the gutter")
+        .egui();
     assert!(!app.active_tab().flow_pane.price_view.is_inverted());
 
     // The flow pane opens with "Flip on drag" off: the gutter hands its drag
@@ -421,7 +422,8 @@ fn the_axis_menu_hook_lands_on_the_gutter() {
         .flow_pane
         .frame
         .price_gutter
-        .expect("the draw published the gutter");
+        .expect("the draw published the gutter")
+        .egui();
     let position = context_menu_point(ContextMenuPane::Axis, &app.active_tab().flow_pane)
         .expect("one frame published it");
     assert!(gutter.contains(position));
@@ -430,7 +432,8 @@ fn the_axis_menu_hook_lands_on_the_gutter() {
         .flow_pane
         .frame
         .chart_rect
-        .expect("the canvas laid out");
+        .expect("the canvas laid out")
+        .egui();
     assert!(
         position.x > chart.right(),
         "the axis, not the canvas: {position:?} vs {chart:?}"
@@ -456,7 +459,8 @@ fn the_time_menu_hook_lands_on_the_time_strip() {
         .flow_pane
         .frame
         .time_strip
-        .expect("the draw published the strip");
+        .expect("the draw published the strip")
+        .egui();
     let position = context_menu_point(ContextMenuPane::Time, &app.active_tab().flow_pane)
         .expect("one frame published it");
     assert!(strip.contains(position));
@@ -465,7 +469,8 @@ fn the_time_menu_hook_lands_on_the_time_strip() {
         .flow_pane
         .frame
         .chart_rect
-        .expect("the canvas laid out");
+        .expect("the canvas laid out")
+        .egui();
     assert!(
         position.y > chart.bottom(),
         "the axis, not the canvas: {position:?} vs {chart:?}"
@@ -488,6 +493,7 @@ fn right_clicking_the_price_gutter_offers_inverted_chart() {
         .frame
         .price_gutter
         .expect("the draw published the gutter")
+        .egui()
         .center();
     run_frame_with_events(
         &mut app,
@@ -665,8 +671,17 @@ fn the_notice_lands_on_the_pane_that_is_waiting() {
     run_frame(&mut app, &ctx);
 
     let tab = app.active_tab();
-    let flow = tab.flow_pane.frame.area.expect("the flow pane painted");
-    let time = tab.time_panes[0].frame.area.expect("the time pane painted");
+    let flow = tab
+        .flow_pane
+        .frame
+        .area
+        .expect("the flow pane painted")
+        .egui();
+    let time = tab.time_panes[0]
+        .frame
+        .area
+        .expect("the time pane painted")
+        .egui();
     assert_eq!(
         tab.empty_panes_rect(),
         Some(flow),
@@ -861,7 +876,8 @@ fn a_parked_context_bar_is_repaired_into_the_pane_it_reappears_on() {
         .drawing_pane()
         .frame
         .chart_area
-        .expect("the pane holding the selection drew");
+        .expect("the pane holding the selection drew")
+        .egui();
     let bar = app
         .surfaces
         .drawing_chrome
@@ -918,7 +934,8 @@ fn the_time_panes_own_x_axis_zooms_the_time_pane_and_only_it() {
         .expect("the split has a time pane")
         .frame
         .plot_area
-        .expect("laid out by the frames above");
+        .expect("laid out by the frames above")
+        .egui();
     // The time pane carries no tape and no indicator panes, so its own
     // layout call reduces to this.
     let strip = plot_split(plot, 0.0, &[]).time_strip;
@@ -995,7 +1012,8 @@ fn the_focused_pane_hands_the_pointer_to_the_simulator() {
             .pane(side)
             .frame
             .chart_area
-            .expect("the pane reported its rect");
+            .expect("the pane reported its rect")
+            .egui();
         let start = egui::pos2(chart.center().x, price_y(&app, side, entry));
         assert!(
             chart.contains(start),
@@ -1029,13 +1047,15 @@ fn enabling_the_split_lays_out_two_panes_and_a_divider() {
         .expect("Time + Flow builds the time pane")
         .frame
         .chart_area
-        .expect("the time pane was laid out");
+        .expect("the time pane was laid out")
+        .egui();
     let flow = app
         .active_tab()
         .flow_pane
         .frame
         .chart_area
-        .expect("the flow pane was laid out");
+        .expect("the flow pane was laid out")
+        .egui();
     assert!(
         time.right() <= flow.left(),
         "time pane left, flow pane right: {time:?} vs {flow:?}"
@@ -1273,6 +1293,7 @@ fn a_three_chart_canvas_resizes_its_context_rows_up_and_down() {
             .frame
             .area
             .expect("the context chart was drawn")
+            .egui()
             .height()
     };
     let drag_seam_to = |app: &mut QuantickApp, y: f32| {
@@ -2211,13 +2232,15 @@ fn every_visible_pane_keeps_its_own_layout_strip_when_focus_moves() {
         .flow_pane
         .frame
         .layout_strip
-        .expect("flow footer");
+        .expect("flow footer")
+        .egui();
     let time_strip = app
         .active_tab()
         .pane(PaneSide::Time(0))
         .frame
         .layout_strip
-        .expect("time footer");
+        .expect("time footer")
+        .egui();
     assert_ne!(flow_strip, time_strip, "each pane publishes its own footer");
     assert_eq!(
         app.active_tab()
@@ -2225,6 +2248,7 @@ fn every_visible_pane_keeps_its_own_layout_strip_when_focus_moves() {
             .frame
             .area
             .expect("flow body")
+            .egui()
             .bottom()
             + quantick_chart::flow_band::FRAME_PX,
         flow_strip.top(),
@@ -2236,6 +2260,7 @@ fn every_visible_pane_keeps_its_own_layout_strip_when_focus_moves() {
             .frame
             .area
             .expect("time body")
+            .egui()
             .bottom(),
         time_strip.top()
     );
@@ -2256,11 +2281,11 @@ fn every_visible_pane_keeps_its_own_layout_strip_when_focus_moves() {
     );
     assert_eq!(
         app.active_tab().flow_pane.frame.layout_strip,
-        Some(flow_strip)
+        Some(crate::scene_painter::pixel_rect(flow_strip))
     );
     assert_eq!(
         app.active_tab().pane(PaneSide::Time(0)).frame.layout_strip,
-        Some(time_strip),
+        Some(crate::scene_painter::pixel_rect(time_strip)),
         "focus changes neither footer's identity nor assignment"
     );
 }
@@ -2734,7 +2759,8 @@ fn the_single_layout_still_gives_the_flow_pane_the_whole_canvas() {
         .flow_pane
         .frame
         .chart_area
-        .expect("laid out");
+        .expect("laid out")
+        .egui();
     // The canvas the pane was given, reconstructed from the rect it kept:
     // wider than half the window, so nothing was carved off for a divider.
     assert!(

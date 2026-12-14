@@ -250,7 +250,7 @@ fn regional_circles_with_colours(
     colours: &[egui::Color32],
 ) -> Vec<egui::Mesh> {
     let frame = &app.active_tab().flow_pane.frame;
-    let rect = frame.chart_rect.unwrap();
+    let rect = frame.chart_rect.unwrap().egui();
     let history = rect.with_max_x(frame.candles_right.unwrap_or(rect.right()));
     output
         .shapes
@@ -355,7 +355,7 @@ fn assert_regional_circles(
     let number = |mark: &Value, field: &str| mark[field].as_str().unwrap().parse::<f64>().unwrap();
     assert!(marks.iter().all(|mark| mark["opening_oversized"] == false));
     let pane = &app.active_tab().flow_pane;
-    let rect = pane.frame.chart_rect.unwrap();
+    let rect = pane.frame.chart_rect.unwrap().egui();
     let right = pane.frame.candles_right.unwrap_or(rect.right());
     let (low, high) = pane.price_view.resolve(pane.frame.auto_range.unwrap());
     let total = pane.series.state.bars().len() + usize::from(pane.series.state.partial().is_some());
@@ -537,7 +537,14 @@ fn the_bubbles_switch_publishes_regional_flow_independently_of_tape_visibility()
         .viewport
         .set_px_per_bar(8.0);
     let ordinary_off = flushed_frame(&mut app, &ctx);
-    let right = app.active_tab().flow_pane.frame.chart_rect.unwrap().right();
+    let right = app
+        .active_tab()
+        .flow_pane
+        .frame
+        .chart_rect
+        .unwrap()
+        .egui()
+        .right();
     let ordinary_off = other_discs_left_of(&ordinary_off, right);
     set_layer(&mut app, &mut cockpit, "bubbles", true);
     let ordinary = flushed_frame(&mut app, &ctx);

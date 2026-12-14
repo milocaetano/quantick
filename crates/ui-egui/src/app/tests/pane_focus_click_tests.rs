@@ -95,6 +95,7 @@ fn chart_centre(app: &QuantickApp, side: PaneSide, name: &str) -> egui::Pos2 {
         .frame
         .chart_area
         .unwrap_or_else(|| panic!("{name}: {side:?} is drawn and has a chart"))
+        .egui()
         .center()
 }
 
@@ -102,7 +103,14 @@ fn chart_centre(app: &QuantickApp, side: PaneSide, name: &str) -> egui::Pos2 {
 /// chart in the last frame.
 fn frames_around(h: &AppHarness, side: PaneSide) -> usize {
     let border = crate::theme::get(&h.ctx).widget_active_border();
-    let Some(chart) = h.state().active_tab().pane(side).frame.chart_area else {
+    let Some(chart) = h
+        .state()
+        .active_tab()
+        .pane(side)
+        .frame
+        .chart_area
+        .map(|c| c.egui())
+    else {
         return 0;
     };
     (h.output().shapes)

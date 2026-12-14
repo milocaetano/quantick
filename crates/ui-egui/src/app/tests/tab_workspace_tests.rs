@@ -280,6 +280,7 @@ fn opening_drawing_ownership_defers_native_placement_until_adoption() {
             .frame
             .chart_area
             .unwrap()
+            .egui()
             .contains(position)
     );
     assert!(app.book().tab_state(tab).is_none());
@@ -292,6 +293,7 @@ fn opening_drawing_ownership_defers_native_placement_until_adoption() {
         .frame
         .chart_area
         .unwrap()
+        .egui()
         .center();
     click_chart(&mut app, &ctx, position);
     assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);

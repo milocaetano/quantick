@@ -12,7 +12,7 @@
 //! every field is *where something was last frame*, never what it should be.
 //! The `last_` prefix each of them used to carry is this struct's name now.
 
-use eframe::egui;
+use quantick_chart::geometry::PixelRect;
 
 use crate::bands::Bands;
 
@@ -29,47 +29,47 @@ pub struct PaneFrame {
     /// Where the candles ended last frame: the divider, or a closed tape's rail.
     pub candles_right: Option<f32>,
     /// Actual visible legend footprint, published by its painter for chrome placement.
-    pub flow_legend: Option<egui::Rect>,
+    pub flow_legend: Option<PixelRect>,
     /// Actual indicator legend footprint, published before floating chrome.
-    pub indicator_legend: Option<egui::Rect>,
+    pub indicator_legend: Option<PixelRect>,
     /// The canvas the last draw used. Published for the same reason the divider
     /// is: something outside the draw needs a point on this pane — the scripted
     /// right-click of `QUANTICK_CONTEXT_MENU` — and computing the geometry a
     /// second time is how two answers start to disagree.
-    pub chart_rect: Option<egui::Rect>,
+    pub chart_rect: Option<PixelRect>,
     /// The whole rect this pane was last painted into, gutters and time strip
     /// included — and set whether or not the pane had anything to draw, which
     /// is what separates it from [`Self::chart_rect`]. The feed's one-line
     /// offline note is placed against it: an explanation belongs on the pane
     /// with nothing in it, which is precisely the pane that has room for one.
-    pub area: Option<egui::Rect>,
+    pub area: Option<PixelRect>,
     /// A flow pane's row of side headers as [`quantick_chart::pane_bands::split_flow_pane`] carved it.
-    pub side_row: Option<egui::Rect>,
+    pub side_row: Option<PixelRect>,
     /// The pane-local layout strip reserved below [`Self::area`].
     ///
     /// The tab owns the split because it knows which panes are visible; the
     /// app reads the published rectangle afterwards to draw the shared layout
     /// catalogue once for each of them. Keeping the measured rectangle here
     /// makes the chart, overlays and strip agree about the same boundary.
-    pub layout_strip: Option<egui::Rect>,
+    pub layout_strip: Option<PixelRect>,
     /// The controls the pane's header line and capsules painted last, for the
     /// scene.
     pub header_controls: crate::pane_header::PaintedControls,
     /// The capsules painted last frame, one per chart side: a press on one never
     /// moves focus, and the status badge stands below the one at the right end.
-    pub capsules: [Option<egui::Rect>; 2],
+    pub capsules: [Option<PixelRect>; 2],
     /// The price gutter of the last draw, published for the same reason: the
     /// scripted right-click of `QUANTICK_CONTEXT_MENU=axis` needs a point that
     /// is really on the axis, not a guess about where the gutter probably is.
-    pub price_gutter: Option<egui::Rect>,
+    pub price_gutter: Option<PixelRect>,
     /// The candles' segment of the bottom time strip, published for the same
     /// reason again: `QUANTICK_CONTEXT_MENU=time` needs a point that is really
     /// on the time axis, and past the lane divider the strip belongs to the
     /// tape's own window rather than to this menu.
-    pub time_strip: Option<egui::Rect>,
+    pub time_strip: Option<PixelRect>,
     /// The tape's segment of the time strip, past the lane divider: where
     /// the tape's time axis lives, and so whether the pane has one.
-    pub lane_time_strip: Option<egui::Rect>,
+    pub lane_time_strip: Option<PixelRect>,
     /// The automatic tape window at the last draw — the recent bars' typical
     /// duration. Only the menu reads it, and only to state what "follows the
     /// bars" currently amounts to; the drawing itself is handed the resolved
@@ -89,7 +89,7 @@ pub struct PaneFrame {
     pub chart_top: f32,
     /// The chart pane from the last frame (excludes axes and the live lane),
     /// for inspector placement and manager centring.
-    pub chart_area: Option<egui::Rect>,
+    pub chart_area: Option<PixelRect>,
     /// The bands the last [`super::ChartPane::draw_chart`] painted, kept for
     /// the passes that run outside it: the tab's shared-drawing projection and
     /// the inspector's "which band is this on". Reused every frame rather than
@@ -99,7 +99,7 @@ pub struct PaneFrame {
     /// Kept so a caller that needs a band it does not otherwise see — the pane
     /// axis tests aiming a drag at a pane's own gutter — asks `plot_split` for
     /// it rather than re-deriving the layout and drifting from it.
-    pub plot_area: Option<egui::Rect>,
+    pub plot_area: Option<PixelRect>,
 }
 
 impl Default for PaneFrame {

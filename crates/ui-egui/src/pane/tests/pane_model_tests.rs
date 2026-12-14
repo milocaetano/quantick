@@ -28,7 +28,7 @@ fn the_axis_tag_and_the_control_cursor_name_one_bar() {
     let x = pane.model.viewport.x_center(slot, right, total)
         - pane.model.viewport.candle_width() / 2.0
         + 0.5;
-    pane.hover_pos = Some(egui::pos2(x, areas.chart.center().y));
+    pane.hover_pos = Some(crate::drawings::px(egui::pos2(x, areas.chart.center().y)));
     let compass = pane
         .series_read()
         .pointer_bar(&pane.model.viewport, x, right, total)
@@ -245,7 +245,7 @@ fn input_and_paint_split_the_time_strip_at_one_divider_on_a_resize() {
     let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, Vec::new());
     let _ = pane.lay_out(TEST_PLOT, capabilities);
     let before = pane.frame.lane_divider_x;
-    let width = pane.frame.chart_rect.expect("laid out").width();
+    let width = pane.frame.chart_rect.expect("laid out").egui().width();
     pane.orderflow
         .as_mut()
         .unwrap()
@@ -262,6 +262,7 @@ fn input_and_paint_split_the_time_strip_at_one_divider_on_a_resize() {
         pane.frame.lane_divider_x, before,
         "the resize moved the divider"
     );
-    assert_eq!(Some(history_hit), pane.frame.time_strip);
-    assert_eq!(Some(lane_hit), pane.frame.lane_time_strip);
+    let pixels = crate::scene_painter::pixel_rect;
+    assert_eq!(Some(pixels(history_hit)), pane.frame.time_strip);
+    assert_eq!(Some(pixels(lane_hit)), pane.frame.lane_time_strip);
 }

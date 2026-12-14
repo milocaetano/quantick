@@ -32,6 +32,7 @@ use super::*;
 use crate::drawings::{self, ChartPoint, DrawingBand};
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::split_time_strip;
+use crate::scene_painter::EguiRect as _;
 
 mod menu_intent_tests;
 mod native_split_tests;
@@ -509,7 +510,7 @@ fn pane_with_overlay(values: Vec<f64>) -> ChartPane {
             descriptor,
             vec![values],
         ));
-    pane.frame.chart_area = Some(TEST_PLOT);
+    pane.frame.chart_area = Some(crate::scene_painter::pixel_rect(TEST_PLOT));
     pane.frame.chart_top = TEST_PLOT.top();
     pane.frame.chart_height = TEST_PLOT.height();
     pane.frame.auto_range = Some((0.0, 100.0));
@@ -534,7 +535,7 @@ fn pane_with_timed_bars(count: usize) -> ChartPane {
             trade_count: 1,
         })
         .collect();
-    pane.frame.chart_area = Some(TEST_PLOT);
+    pane.frame.chart_area = Some(crate::scene_painter::pixel_rect(TEST_PLOT));
     pane.frame.chart_top = TEST_PLOT.top();
     pane.frame.chart_height = TEST_PLOT.height();
     pane.frame.auto_range = Some((0.0, 100.0));
@@ -712,7 +713,7 @@ fn the_armed_crosshair_keeps_the_price_tag_to_itself() {
     let mut discarded = quantick_layers::LayerActions::default();
     // The time half off, so this measures the price half alone.
     pane.set_layer_visible(ChartLayer::PointerTime, false, &mut discarded);
-    pane.hover_pos = Some(areas.chart.center());
+    pane.hover_pos = Some(crate::drawings::px(areas.chart.center()));
     let compass = |pane: &ChartPane, painter: &egui::Painter, chrome: &PaneChrome<'_>| {
         if let Some(decided) = {
             let price_on =
@@ -732,7 +733,7 @@ fn the_armed_crosshair_keeps_the_price_tag_to_itself() {
                 None
             };
             quantick_chart::pointer_compass::PointerCompass::resolve(
-                pane.hover_pos.map(<[f32; 2]>::from),
+                pane.hover_pos.map(|at| [at.x, at.y]),
                 crate::scene_painter::flow_rect(areas.chart),
                 &scale,
                 bar,
@@ -1027,6 +1028,7 @@ fn the_axis_menu_entry_switches_the_layer_it_names() {
         .find(|(layer, _)| *layer == ChartLayer::PointerPrice)
         .expect("the price axis offers the switch")
         .1
+        .egui()
         .center();
     for pressed in [true, false] {
         let events = vec![
@@ -1063,12 +1065,12 @@ fn the_axis_menu_first_row_switches_the_price_tag_progress() {
     let row = |label: &str| {
         rows.iter()
             .find(|(name, _)| *name == label)
-            .map(|(_, rect)| *rect)
+            .map(|(_, rect)| rect.egui())
     };
     let checkbox = row("Bar progress on the price tag").expect("the axis offers the switch");
     let first = rows
         .iter()
-        .map(|(_, rect)| rect.top())
+        .map(|(_, rect)| rect.top)
         .fold(f32::INFINITY, f32::min);
     assert_eq!(checkbox.top(), first, "the first row");
     let mut asked = None;

@@ -62,7 +62,7 @@ fn selected(h: &AppHarness) -> Option<usize> {
 
 fn target(app: &QuantickApp, bar: f32, price: f64) -> egui::Pos2 {
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_area.unwrap();
+    let chart = pane.frame.chart_area.unwrap().egui();
     let right = pane.frame.candles_right.unwrap_or(chart.right());
     let (low, high) = pane.frame.auto_range.unwrap();
     let scale = pane.price_view.scale(
@@ -80,7 +80,7 @@ fn target(app: &QuantickApp, bar: f32, price: f64) -> egui::Pos2 {
 
 fn profile_handle(app: &QuantickApp, index: usize) -> egui::Pos2 {
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_area.unwrap();
+    let chart = pane.frame.chart_area.unwrap().egui();
     let scale = pane
         .price_view
         .scale(pane.frame.auto_range.unwrap(), chart.top(), chart.bottom());

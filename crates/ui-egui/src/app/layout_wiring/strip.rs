@@ -6,6 +6,7 @@ use super::LayoutAdapter;
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::layouts::{self, LayoutBook, LayoutError, LayoutId};
 use crate::pane::PaneSide;
+use crate::scene_painter::EguiRect;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_stores::market_settings;
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
@@ -232,6 +233,7 @@ fn pane_strip_actions(
             .filter_map(|(pane, side)| {
                 pane.frame
                     .layout_strip
+                    .map(EguiRect::egui)
                     .map(|rect| (tab_id, side, pane.id, rect, reads.pane_layout(tab_id, side)))
             })
             .collect()

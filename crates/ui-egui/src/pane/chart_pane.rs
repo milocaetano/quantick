@@ -23,10 +23,12 @@ use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
 use crate::plot_area::{PlotAreas, plot_split_with_metrics};
 use crate::price_view::PriceView;
+use crate::scene_painter::{EguiRect, pixel_rect};
 use crate::state::{BarConfiguration, BarSpec};
 use crate::style::ChartStyle;
 use crate::toolrail::Tool;
 use crate::worker_progress::OsThreads;
+use quantick_chart::geometry::PixelRect;
 
 use super::context_menu::ContextPress;
 use super::menus::{PaneMenuHosts, PaneMenuIntent};
@@ -74,12 +76,12 @@ pub struct ChartPane {
     /// The price band's label, shared into every carve instead of cloned.
     pub(super) price_band_label: std::sync::Arc<str>,
     // Pointer position over the plot this frame, for the crosshair.
-    pub hover_pos: Option<egui::Pos2>,
+    pub hover_pos: Option<quantick_drawings::Px>,
 
     /// Where the position HUD anchors this frame: the chart rect and price scale, cached by the
     /// draw while the paper layer is painted on the pane that owns order entry. The HUD draws in
     /// `tab.rs`, where the paper host is mutably reachable outside the chrome's shared borrow.
-    pub(super) paper_hud_anchor: Option<(egui::Rect, PriceScale)>,
+    pub(super) paper_hud_anchor: Option<(PixelRect, PriceScale)>,
     /// What the right-click that opened the layer menu resolved — see
     /// [`PaneContextMenu`].
     pub context_menu: PaneContextMenu,
@@ -133,7 +135,7 @@ impl ChartPane {
     /// The `[start, end)` slots the last frame showed; `None` before it laid the pane out.
     pub(crate) fn visible_slots(&self) -> Option<(usize, usize)> {
         let chart = self.frame.chart_area?;
-        let width = self.frame.candles_right.unwrap_or_else(|| chart.right()) - chart.left();
+        let width = self.frame.candles_right.unwrap_or(chart.right) - chart.left;
         let view = self.shown_viewport();
         Some(view.visible_range(width.max(0.0), self.slots()))
     }
@@ -144,7 +146,7 @@ impl ChartPane {
         if self.tape_modes().0 {
             return None;
         }
-        super::lane_rail::live_chip(self, self.frame.time_strip?)
+        super::lane_rail::live_chip(self, self.frame.time_strip?.egui())
     }
 
     /// What the bubble size rule reads about this pane, the facts its size
@@ -406,7 +408,7 @@ impl ChartPane {
             self.indicators.pane_sizing(&mut sizing),
             self.frame.axis_metrics,
         );
-        areas.capsules = self.frame.capsules;
+        areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
         areas
     }
 
@@ -456,9 +458,9 @@ impl ChartPane {
         // Remembered for inspector placement and manager centring: the pane
         // where drawings live, already free of both axes and the live lane.
         self.frame.axis_metrics = crate::theme::get(ui.ctx()).resolved.axis_metrics();
-        self.frame.plot_area = Some(area);
+        self.frame.plot_area = Some(pixel_rect(area));
         let areas = self.plot_areas(area, chrome.capabilities);
-        self.frame.chart_area = Some(areas.chart);
+        self.frame.chart_area = Some(pixel_rect(areas.chart));
         let candles_right = self.frame.candles_right.unwrap_or(areas.chart.right());
         self.core.model.candles_px = candles_right - areas.chart.left();
         // One carve, consumed by placement, hit-testing, dragging and — after
@@ -484,11 +486,12 @@ impl ChartPane {
         // every band, and the candles' own response would report `None` for a
         // pointer one pane below them.
         if !tool_armed {
-            self.hover_pos = chart.hover_pos();
+            self.hover_pos = chart.hover_pos().map(drawings::px);
         } else if chrome.toolrail.tool().shows_pointer_price() {
             // Neither response reads as hovered under the pencil; its stroke aims at a price.
             self.hover_pos = (ui.input(|i| i.pointer.latest_pos()))
-                .filter(|_| ui.rect_contains_pointer(areas.chart));
+                .filter(|_| ui.rect_contains_pointer(areas.chart))
+                .map(drawings::px);
         }
         // The paper lines and the right-click price live on the candles, and
         // only there: an order is a price, not a value on someone's oscillator.
@@ -642,7 +645,7 @@ impl ChartPane {
             },
         );
         if let Some(position) = placement.hover_position {
-            self.hover_pos = position.map(drawings::pos);
+            self.hover_pos = position;
         }
         if placement.completion.arm_pointer {
             chrome.toolrail.arm(Tool::Pointer);
@@ -656,7 +659,7 @@ impl ChartPane {
     /// The HUD anchor cached by the last draw, if the paper layer was
     /// painted on the pane that owns order entry.
     #[must_use]
-    pub fn paper_hud_anchor(&self) -> Option<(egui::Rect, PriceScale)> {
+    pub fn paper_hud_anchor(&self) -> Option<(PixelRect, PriceScale)> {
         self.paper_hud_anchor
     }
 }
@@ -902,8 +905,8 @@ impl ChartPane {
         if self.slots() == 0 {
             return None;
         }
-        let chart = self.frame.chart_rect?;
-        let area = self.frame.area.unwrap_or(chart);
+        let chart = self.frame.chart_rect?.egui();
+        let area = self.frame.area.map_or(chart, EguiRect::egui);
         if side == PaneSide::Flow {
             self.draw_tape_marks(ui, chart, area.top(), chrome);
             return None;
@@ -918,7 +921,8 @@ impl ChartPane {
         let (mut intent, painted) = (None, &mut self.frame.header_controls);
         let at = (CapsuleSide::Time, self.core.id);
         self.frame.capsules[0] =
-            draw_docked_capsule(ui, &capsule, header, at, painted, &mut intent, model);
+            draw_docked_capsule(ui, &capsule, header, at, painted, &mut intent, model)
+                .map(pixel_rect);
         intent
     }
 
@@ -963,7 +967,7 @@ impl ChartPane {
         let row = self
             .frame
             .area
-            .map_or(row, |area| row.with_max_x(area.right()));
+            .map_or(row, |area| row.with_max_x(area.right));
         // The row's fill, and the rule closing it against the chart.
         let palette = crate::theme::get(ui.ctx());
         let fill =

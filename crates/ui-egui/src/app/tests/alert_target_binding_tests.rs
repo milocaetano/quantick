@@ -82,7 +82,8 @@ fn alert_target_binding_bottom_edge_button_commits_selected_rectangle() {
         .drawing_pane()
         .frame
         .chart_area
-        .unwrap();
+        .unwrap()
+        .egui();
     assert!(
         chart.contains(button),
         "bottom-edge action remains inside its chart: {button:?}"

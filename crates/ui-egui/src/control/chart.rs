@@ -126,8 +126,8 @@ pub(crate) fn viewport_snapshot(pane: &ChartPane) -> ViewportSnapshot {
     let (start, end) = pane.visible_slots().unwrap_or((0, 0));
     let price_range = pane.price_view.manual_range().or(pane.frame.auto_range);
     let chart_width_px = pane.frame.chart_area.map(|chart| {
-        let right = pane.frame.candles_right.unwrap_or_else(|| chart.right());
-        (right - chart.left()).max(0.0)
+        let right = pane.frame.candles_right.unwrap_or(chart.right);
+        (right - chart.left).max(0.0)
     });
     ViewportSnapshot {
         geometry_available: pane.frame.chart_area.is_some(),

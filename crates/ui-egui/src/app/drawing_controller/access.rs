@@ -3,6 +3,7 @@
 use crate::app::arrangement_host::ArrangementHost;
 use crate::drawings;
 use crate::pane::{ChartPane, PaneSide};
+use crate::scene_painter::EguiRect;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use quantick_drawings::TextSpacing;
 
@@ -90,7 +91,7 @@ impl DrawingReadAccess<'_> {
         &self.pane().drawings
     }
     pub(super) fn chart_area(&self) -> Option<eframe::egui::Rect> {
-        self.pane().frame.chart_area
+        self.pane().frame.chart_area.map(EguiRect::egui)
     }
     /// What `drawing` paints on `chart`, grown by the anchor radius.
     pub(super) fn painted_bounds(
@@ -117,14 +118,15 @@ impl DrawingReadAccess<'_> {
             tab: self.tabs.active_id(),
             side: self.tabs[self.tabs.active_index()].drawing_side(),
             pane_id: pane.id,
-            chart_area: pane.frame.chart_area,
-            focused_chart_area: self.focused().frame.chart_area,
+            chart_area: pane.frame.chart_area.map(EguiRect::egui),
+            focused_chart_area: self.focused().frame.chart_area.map(EguiRect::egui),
             candles_right: pane.frame.candles_right,
             legends: pane
                 .frame
                 .flow_legend
                 .into_iter()
                 .chain(pane.frame.indicator_legend)
+                .map(EguiRect::egui)
                 .reduce(|a, b| a.union(b)),
             auto_range: pane.frame.auto_range,
             press_pick: pane.gestures.press_pick,

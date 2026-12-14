@@ -23,6 +23,7 @@ use crate::metrics;
 use crate::pane;
 use crate::pane::PaneSide;
 use crate::plot_area::plot_split;
+use crate::scene_painter::EguiRect as _;
 use crate::state::BarSpec;
 use crate::statusbar;
 use crate::style::CandlePreset;

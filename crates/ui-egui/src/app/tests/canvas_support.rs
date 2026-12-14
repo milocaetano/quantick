@@ -413,7 +413,11 @@ pub(super) fn time_pane_projection(app: &QuantickApp) -> (egui::Rect, PriceScale
         .active_tab()
         .time_pane()
         .expect("the split built a time pane");
-    let chart = time_pane.frame.chart_area.expect("the time pane drew");
+    let chart = time_pane
+        .frame
+        .chart_area
+        .expect("the time pane drew")
+        .egui();
     let (lo, hi) = time_pane
         .price_view
         .resolve(time_pane.frame.auto_range.expect("the pane has a range"));
@@ -522,6 +526,7 @@ pub(in crate::app) fn pane_point(app: &QuantickApp, side: PaneSide) -> egui::Pos
         .frame
         .chart_area
         .expect("the pane reported its rect")
+        .egui()
         .center()
 }
 
@@ -529,7 +534,11 @@ pub(in crate::app) fn pane_point(app: &QuantickApp, side: PaneSide) -> egui::Pos
 /// frame computes it.
 pub(super) fn price_y(app: &QuantickApp, side: PaneSide, price: f64) -> f32 {
     let pane = app.active_tab().pane(side);
-    let chart = pane.frame.chart_area.expect("the pane reported its rect");
+    let chart = pane
+        .frame
+        .chart_area
+        .expect("the pane reported its rect")
+        .egui();
     let auto = pane.frame.auto_range.expect("the pane fitted a range");
     let (lo, hi) = pane.price_view.resolve(auto);
     PriceScale::from_range(lo, hi, chart.top(), chart.bottom()).y(price)
@@ -558,7 +567,11 @@ pub(super) fn hover_bar(app: &mut QuantickApp, ctx: &egui::Context, slot: usize)
     run_frame(app, ctx);
     let position = {
         let pane = &app.active_tab().flow_pane;
-        let chart = pane.frame.chart_area.expect("the pane reported its rect");
+        let chart = pane
+            .frame
+            .chart_area
+            .expect("the pane reported its rect")
+            .egui();
         let right = pane.frame.candles_right.unwrap_or_else(|| chart.right());
         egui::pos2(
             pane.model.viewport.x_center(slot, right, pane.slots()),

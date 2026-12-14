@@ -430,6 +430,7 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
         .find(|(layer, _)| *layer == ChartLayer::Crosshair)
         .expect("the crosshair has a switch")
         .1
+        .egui()
         .center();
     assert!(layer_on(&app, ChartLayer::Crosshair));
     menu_frame(
@@ -521,6 +522,7 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
         .frame
         .chart_area
         .expect("the first frame laid out the chart")
+        .egui()
         .center();
     let secondary = |pressed| egui::Event::PointerButton {
         pos: target,
@@ -638,7 +640,7 @@ fn a_hidden_layer_paints_nothing() {
                 |ctx| {
                     egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         let area = ui.available_rect_before_wrap();
-                        pane.hover_pos = Some(area.center());
+                        pane.hover_pos = Some(crate::drawings::px(area.center()));
                         pane.draw_chart(ui.painter(), area, chrome);
                     });
                 },

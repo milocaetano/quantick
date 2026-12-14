@@ -37,7 +37,7 @@ fn split_app(ctx: &egui::Context) -> (QuantickApp, egui::Pos2, egui::Pos2) {
     app.active_tab_mut().tape_mut().flush_for_test();
     run_frame(&mut app, ctx);
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.expect("the canvas laid out");
+    let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let divider = pane.frame.lane_divider_x.expect("the divider");
     let y = chart.center().y;
     let tape = egui::pos2((divider + chart.right()) / 2.0, y);
@@ -319,7 +319,7 @@ fn a_double_click_in_tape_only_returns_the_tape_to_live() {
     pane.price_view.pan_screen(40.0, 0.5, auto);
     assert!(!pane.price_view.is_auto());
     let manual = pane.price_view.manual_range();
-    let chart = pane.frame.chart_rect.expect("the canvas laid out");
+    let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let at = chart.center() - egui::vec2(chart.width() / 4.0, 0.0);
     let window = app.active_tab().tape().live_lane_window();
     let candles_before = candles_view(&app);
@@ -497,7 +497,8 @@ fn a_drag_in_tape_only_pans_the_price_axis_and_the_tapes_time() {
         .flow_pane
         .frame
         .chart_rect
-        .expect("the canvas laid out");
+        .expect("the canvas laid out")
+        .egui();
     let at = chart.center();
     let range = |app: &QuantickApp| {
         let pane = &app.active_tab().flow_pane;
@@ -606,7 +607,8 @@ fn a_vertical_drag_that_wobbles_sideways_keeps_the_tape_live_in_tape_only() {
         .flow_pane
         .frame
         .chart_rect
-        .expect("the canvas laid out");
+        .expect("the canvas laid out")
+        .egui();
     let ends = jittery_vertical_drag(&mut app, &ctx, chart.center());
     assert!(
         ends.iter().all(|end| end.is_live()),
@@ -683,6 +685,7 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                             .frame
                             .chart_rect
                             .unwrap()
+                            .egui()
                             .center()
                     } else if on_tape {
                         tape
@@ -788,7 +791,7 @@ fn an_empty_canvas_double_click_returns_to_live_at_its_spacing_with_the_last_pri
         run_frame(&mut app, &ctx);
         let pane = &app.active_tab().flow_pane;
         assert!(!pane.core.model.viewport.follows_live());
-        let at = pane.frame.chart_rect.unwrap().center();
+        let at = pane.frame.chart_rect.unwrap().egui().center();
         click_sized(&mut app, &ctx, TEST_WINDOW, at);
         click_sized(&mut app, &ctx, TEST_WINDOW, at);
         run_frame(&mut app, &ctx);
@@ -944,7 +947,7 @@ fn held_at(
 
 fn lane_rect(app: &QuantickApp) -> egui::Rect {
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.expect("the canvas laid out");
+    let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let divider = pane.frame.lane_divider_x.expect("the divider");
     egui::Rect::from_min_max(egui::pos2(divider + 1.0, chart.top()), chart.max)
 }
@@ -1033,19 +1036,19 @@ fn the_cursor_reads_the_book_a_held_tape_paints() {
 /// the control plane's pointer asks, with the geometry the frame painted.
 fn lane_cells(app: &QuantickApp, lane: egui::Rect) -> Vec<crate::orderflow_view::FlowCellHit> {
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.expect("the canvas laid out");
+    let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     // The pointer's own reading: the candles' edge, as `control_pointer_hit` passes it.
     let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     (lane.top() as i32..lane.bottom() as i32)
         .step_by(2)
         .filter_map(|y| {
             app.active_tab().tape().control_flow_cell_at(
-                chart,
+                crate::scene_painter::pixel_rect(chart),
                 &pane.model.viewport,
                 pane.slots(),
                 history_right,
                 false,
-                egui::pos2(lane.center().x, y as f32),
+                crate::drawings::px(egui::pos2(lane.center().x, y as f32)),
             )
         })
         .collect()
@@ -1087,7 +1090,7 @@ fn the_cursor_reads_the_live_tape_unmoved_by_the_strip() {
     // The painted tape alone, measured from the divider with no strip to subtract.
     app.active_tab_mut().tape_mut().trail_strip_px = 0.0;
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.expect("laid out");
+    let chart = pane.frame.chart_rect.expect("laid out").egui();
     let painted: Vec<Vec<_>> = columns
         .iter()
         .map(|x| {
@@ -1098,12 +1101,12 @@ fn the_cursor_reads_the_live_tape_unmoved_by_the_strip() {
                     let at = egui::pos2(rect.center().x, y as f32);
                     let tape = app.active_tab().tape();
                     tape.control_flow_cell_at(
-                        chart,
+                        crate::scene_painter::pixel_rect(chart),
                         &pane.model.viewport,
                         pane.slots(),
                         divider,
                         false,
-                        at,
+                        crate::drawings::px(at),
                     )
                 })
                 .collect()
@@ -1180,7 +1183,7 @@ fn a_previewed_close_with_the_strip_shown_keeps_the_chart_and_reopens_under_the_
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.expect("the canvas laid out");
+    let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let open = pane.frame.lane_divider_x.expect("the divider");
     let strip = crate::live_strip::LIVE_STRIP_WIDTH_PX;
     assert_eq!(
@@ -1196,6 +1199,7 @@ fn a_previewed_close_with_the_strip_shown_keeps_the_chart_and_reopens_under_the_
             .frame
             .chart_rect
             .expect("laid out")
+            .egui()
     };
     let press = egui::pos2(open, y);
     run_frame_with_events(
@@ -1252,7 +1256,7 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
     let ctx = egui::Context::default();
     let (mut app, _, _) = split_app(&ctx);
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.expect("the canvas laid out");
+    let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let open = pane.frame.lane_divider_x.expect("the divider");
     let y = chart.center().y;
     let pane_id = pane.id;
@@ -1326,7 +1330,7 @@ fn a_button_closed_side_reopens_by_dragging_its_rail() {
         app.active_tab_mut().tape_mut().set_lane_view(closed);
         run_frame(&mut app, &ctx);
         run_frame(&mut app, &ctx);
-        let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap();
+        let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap().egui();
         let y = chart.center().y;
         let (grab, drop) = if from_right {
             (chart.right() - 4.0, chart.right() - 300.0)
@@ -1434,8 +1438,8 @@ fn the_tape_fold_is_an_alias_over_the_view_retry_safe_and_read_back() {
 /// pane at the same height, are not the pane's labels.
 fn strip_texts(app: &QuantickApp, output: &egui::FullOutput, x: (f32, f32)) -> Vec<String> {
     let frame = &app.active_tab().flow_pane.frame;
-    let strip = frame.time_strip.expect("a strip");
-    let pane = frame.area.expect("the pane drew");
+    let strip = frame.time_strip.expect("a strip").egui();
+    let pane = frame.area.expect("the pane drew").egui();
     let band = egui::Rect::from_x_y_ranges(x.0..=x.1, strip.y_range());
     let pane_strip = egui::Rect::from_x_y_ranges(pane.x_range(), strip.y_range());
     output
@@ -1475,7 +1479,7 @@ fn closed_candles_keep_their_view_and_leave_the_strip_to_their_rail() {
         before.1 > (total - 1) as f32 + 1.0,
         "{before:?} past {total}"
     );
-    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap();
+    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap().egui();
     let output = run_frame(&mut app, &ctx);
     let candle_strip = (chart.left() - 100.0, chart.left() + LANE_FOLD_RAIL_PX);
     assert!(lane_texts(&output, egui::Rect::EVERYTHING).contains(&"» live".to_owned()));
@@ -1502,7 +1506,7 @@ fn a_closed_tape_leaves_the_strip_to_its_rail() {
     use quantick_orderflow::{LANE_FOLD_RAIL_PX, LaneFold};
     let ctx = egui::Context::default();
     let (mut app, _, _) = split_app(&ctx);
-    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap();
+    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap().egui();
     let divider = app.active_tab().flow_pane.frame.lane_divider_x.unwrap();
     let output = run_frame(&mut app, &ctx);
     let lane = strip_texts(&app, &output, (divider + 1.0, chart.right()));
@@ -1718,7 +1722,7 @@ fn the_divider_drags_from_its_header_part_and_a_header_never_pans() {
     use quantick_chart::pane_header::{HeaderControl, LayerToggle};
     let ctx = egui::Context::default();
     let (mut app, _, _) = split_app(&ctx);
-    let area = app.active_tab().flow_pane.frame.area.unwrap();
+    let area = app.active_tab().flow_pane.frame.area.unwrap().egui();
     let divider = app.active_tab().flow_pane.frame.candles_right.unwrap();
     let y = area.top() - SIDE_HEADER_HEIGHT_PX / 2.0;
     assert!(area.top() - SIDE_HEADER_HEIGHT_PX < y);
@@ -1733,7 +1737,7 @@ fn the_divider_drags_from_its_header_part_and_a_header_never_pans() {
     );
 
     // The same grab through the header folds at the edge as it does on the chart.
-    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap();
+    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap().egui();
     let edge = egui::pos2(chart.right() - 30.0, y);
     primary_drag(&mut app, &ctx, egui::pos2(divider, y), edge);
     assert_eq!(view_of(&app), quantick_orderflow::LaneView::CandlesOnly);
@@ -1766,7 +1770,7 @@ fn wheel_over_the_tape_with_the_bubble_settings_open(preset: &str) {
     run_frame(&mut app, &ctx);
     assert!(app.active_tab().tape().settings_panel.is_open());
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.expect("the canvas laid out");
+    let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let divider = pane.frame.lane_divider_x.expect("the divider");
     let tape = egui::pos2((divider + chart.right()) / 2.0, chart.center().y);
     let window = app.active_tab().tape().live_lane_window();
@@ -1807,7 +1811,7 @@ fn the_wheel_over_the_ordinary_lane_zooms_its_window_not_the_candles() {
         "the ordinary lane"
     );
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.expect("the canvas laid out");
+    let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let divider = pane
         .frame
         .lane_divider_x

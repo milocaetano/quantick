@@ -15,6 +15,9 @@ use eframe::egui;
 use crate::bands::{self, Bands};
 use crate::drawings::{self, ChartPoint, Drawings};
 use crate::plot_area::PlotAreas;
+#[cfg(any(feature = "scenario-harness", test))]
+use crate::scene_painter::EguiRect;
+use quantick_chart::geometry::PixelRect;
 #[cfg(test)]
 use quantick_layers::ChartLayer;
 
@@ -32,20 +35,20 @@ pub struct PaneContextMenu {
     /// Here rather than with the gestures because it is rebuilt and read on
     /// the menu's clock, not a press's: it is the menu's own drawing, traced.
     #[cfg(test)]
-    pub menu_rects: Vec<(&'static str, egui::Rect)>,
+    pub menu_rects: Vec<(&'static str, PixelRect)>,
     /// The chart-layer submenu's latest painted rectangle. A launch hook uses
     /// the same button geometry to expand it for visual validation.
-    pub(crate) chart_layers_rect: Option<egui::Rect>,
+    pub(crate) chart_layers_rect: Option<PixelRect>,
     /// Test-only trace of the objects submenu's row buttons: index, label, rect.
     #[cfg(test)]
-    pub object_rects: Vec<(usize, &'static str, egui::Rect)>,
+    pub object_rects: Vec<(usize, &'static str, PixelRect)>,
     /// Test-only: where "clear objects…" was painted.
     #[cfg(test)]
-    pub clear_objects_rect: Option<egui::Rect>,
+    pub clear_objects_rect: Option<PixelRect>,
     /// Where each layer's switch landed in the last menu frame, so a test can
     /// click the real widget instead of calling the setter behind it.
     #[cfg(test)]
-    pub layer_menu_rects: Vec<(ChartLayer, egui::Rect)>,
+    pub layer_menu_rects: Vec<(ChartLayer, PixelRect)>,
 }
 
 impl PaneContextMenu {
@@ -115,7 +118,7 @@ impl PaneContextMenu {
     /// pointer event that opens the real egui menu during capture.
     #[cfg(any(feature = "scenario-harness", test))]
     pub(crate) fn chart_layers_center(&self) -> Option<egui::Pos2> {
-        self.chart_layers_rect.map(|rect| rect.center())
+        self.chart_layers_rect.map(|rect| rect.egui().center())
     }
 }
 

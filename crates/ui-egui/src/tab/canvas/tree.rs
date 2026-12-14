@@ -213,7 +213,7 @@ impl Tab {
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
         self.draw_flow_header(tab_id, ui, areas.band.egui(), chrome);
         rects.flow_side_row = Some((areas.side_row.egui(), bar_inputs));
-        self.flow_pane.frame.side_row = Some(areas.side_row.egui());
+        self.flow_pane.frame.side_row = Some(scene_painter::pixel_rect(areas.side_row.egui()));
         let chart = areas.chart.egui();
         rects.flow_areas = Some(PaneAreas {
             body: crate::orderflow_panel::draw(self, ui, chart, chrome.panel_folds),

@@ -255,6 +255,7 @@ fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbl
         .frame
         .chart_rect
         .unwrap()
+        .egui()
         .with_max_x(pane.frame.lane_divider_x.unwrap());
     assert_eq!(
         painted_bodies(&hidden, normal)
@@ -517,7 +518,7 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
         let output = flow_frame(&mut h);
         let app = h.state();
         let pane = &app.active_tab().flow_pane;
-        let area = pane.frame.area.unwrap();
+        let area = pane.frame.area.unwrap().egui();
         let current_geometry = (
             area,
             pane.frame.chart_rect,
@@ -583,6 +584,7 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
             .frame
             .chart_rect
             .unwrap()
+            .egui()
             .with_max_x(pane.frame.candles_right.unwrap());
         assert_candle_parts_beneath_regions(&output, history, dark.candles, first_region);
         let rgba = dark.candles.resolved(true, false).fill.unwrap();
@@ -602,12 +604,19 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
         let plot = if theme.dark {
             area
         } else {
-            area.with_max_x(pane.frame.price_gutter.unwrap().left())
-                .with_max_y(pane.frame.time_strip.unwrap().top())
+            area.with_max_x(pane.frame.price_gutter.unwrap().egui().left())
+                .with_max_y(pane.frame.time_strip.unwrap().egui().top())
         };
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(rect) if rect.rect == plot && rect.fill == background)));
-        let time = app.active_tab().time_pane().unwrap().frame.area.unwrap();
+        let time = app
+            .active_tab()
+            .time_pane()
+            .unwrap()
+            .frame
+            .area
+            .unwrap()
+            .egui();
         let rgba = app
             .runtime
             .style
