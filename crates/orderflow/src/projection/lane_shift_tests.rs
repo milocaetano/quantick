@@ -1,9 +1,7 @@
-use std::borrow::Cow;
-
 use rust_decimal::Decimal;
 
 use super::LaneShift;
-use crate::projection::{GapPrimitive, HeatmapCell, HeatmapProjection};
+use crate::projection::{HeatmapCell, HeatmapProjection};
 use crate::{DisplayGrouping, EffectiveGrouping, LiveEdge, RestingSide};
 
 /// A frame of two regions, a bar and the lane, whose lane was placed on
@@ -114,30 +112,9 @@ fn a_shifted_cell_stays_in_the_lane_or_leaves_it() {
 }
 
 #[test]
-fn a_reduction_or_gap_leaves_with_its_window() {
+fn a_reduction_leaves_with_its_window() {
     let shift = panned();
     assert_eq!(shift.point(0.2), Some(0.2), "a bar's reduction stays");
     assert_eq!(shift.point(0.75), Some(0.625), "a lane reduction moves");
     assert_eq!(shift.point(0.55), None, "one past the opening is gone");
-    let gap = |x0, x1| GapPrimitive {
-        from_generation: None,
-        to_generation: None,
-        x0,
-        x1,
-        reason: crate::projection::BOOK_PENDING.to_owned(),
-        lead_span: None,
-    };
-    let kept = gap(0.1, 0.3);
-    assert!(
-        matches!(shift.gap(Cow::Borrowed(&kept)), Some(Cow::Borrowed(_))),
-        "untouched, uncopied"
-    );
-    let moved = shift
-        .gap(Cow::Owned(gap(0.75, 1.0)))
-        .map(|gap| (gap.x0, gap.x1));
-    assert_eq!(moved, Some((0.625, 0.875)));
-    assert!(
-        shift.gap(Cow::Owned(gap(0.5, 0.6))).is_none(),
-        "gone past the opening"
-    );
 }

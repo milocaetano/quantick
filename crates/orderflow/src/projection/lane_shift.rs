@@ -45,45 +45,38 @@ impl LaneShift {
         fraction * self.scale + self.offset
     }
 
-    fn lane_x0(self) -> f64 {
-        (self.regions - 1.0) / self.regions
+    /// Normalized `x` as a lane fraction on the current window; `None` for a
+    /// bar's, left of the lane.
+    fn lane_fraction(self, x: f64) -> Option<f64> {
+        let opening = self.regions - 1.0;
+        (x * self.regions >= opening).then(|| self.fraction(x * self.regions - opening))
     }
 
-    /// Normalized `x` on the current window, cut to the lane: a bar's `x` as
-    /// it is.
-    fn x(self, x: f64) -> f64 {
-        let lane_x0 = self.lane_x0();
-        let shifted = (self.regions - 1.0 + self.fraction(x * self.regions - (self.regions - 1.0)))
-            / self.regions;
-        shifted.clamp(lane_x0, 1.0)
+    /// A lane fraction back to normalized x, cut to the lane.
+    fn x(self, fraction: f64) -> f64 {
+        (self.regions - 1.0 + fraction.clamp(0.0, 1.0)) / self.regions
     }
 
     /// A reduction's `x`: `None` once it left the lane's window.
     #[must_use]
     pub fn point(self, x: f64) -> Option<f64> {
-        if x < self.lane_x0() {
-            return Some(x);
+        match self.lane_fraction(x) {
+            None => Some(x),
+            Some(fraction) => (0.0..=1.0).contains(&fraction).then(|| self.x(fraction)),
         }
-        let fraction = self.fraction(x * self.regions - (self.regions - 1.0));
-        (0.0..=1.0).contains(&fraction).then(|| self.x(x))
     }
 
-    /// `(x0, x1)` and the lead span of a lane interval on the current window;
-    /// `None` once a run with a width has none left in it, unless `keep`. A bar
-    /// interval, one starting left of the lane, is kept as it is.
-    fn interval(
-        self,
-        (x0, x1): (f64, f64),
-        lead_span: Option<(f64, f64)>,
-        keep: bool,
-    ) -> Option<(f64, f64, Option<(f64, f64)>)> {
-        if x0 < self.lane_x0() {
-            return Some((x0, x1, lead_span));
-        }
-        let lead_span = lead_span.map(|(from, to)| (self.fraction(from), self.fraction(to)));
-        let (left, right) = (self.x(x0), self.x(x1));
-        (keep || lead_span.is_some() || right > left || x1 <= x0)
-            .then_some((left, right, lead_span))
+    /// `(x0, x1)` and the lead span of an interval on the current window: a
+    /// bar's, one starting left of the lane, as it is; `None` once a lane run
+    /// with a width has none left, unless `keep`.
+    fn interval(self, (x0, x1): (f64, f64), lead: Option<(f64, f64)>, keep: bool) -> Option<Span> {
+        let Some(from) = self.lane_fraction(x0) else {
+            return Some((x0, x1, lead));
+        };
+        let lead = lead.map(|(from, to)| (self.fraction(from), self.fraction(to)));
+        let to = self.fraction(x1 * self.regions - (self.regions - 1.0));
+        let (left, right) = (self.x(from), self.x(to));
+        (keep || lead.is_some() || right > left || x1 <= x0).then_some((left, right, lead))
     }
 
     /// `cell` on the current window; `None` once it left the lane's. The
@@ -100,11 +93,12 @@ impl LaneShift {
         })
     }
 
-    /// `gap` on the current window; `None` once it left the lane's.
+    /// `gap` on the current window, copied only when it moved; `None` once it
+    /// left the lane's.
     #[must_use]
     pub fn gap(self, gap: Cow<'_, GapPrimitive>) -> Option<Cow<'_, GapPrimitive>> {
-        let (x0, x1, lead_span) = self.interval((gap.x0, gap.x1), gap.lead_span, false)?;
-        if (x0, x1, lead_span) == (gap.x0, gap.x1, gap.lead_span) {
+        let moved @ (x0, x1, lead_span) = self.interval((gap.x0, gap.x1), gap.lead_span, false)?;
+        if moved == (gap.x0, gap.x1, gap.lead_span) {
             return Some(gap);
         }
         Some(Cow::Owned(GapPrimitive {
@@ -115,6 +109,9 @@ impl LaneShift {
         }))
     }
 }
+
+/// Normalized `x0`, `x1` and a lead span.
+type Span = (f64, f64, Option<(f64, f64)>);
 
 #[cfg(test)]
 #[path = "lane_shift_tests.rs"]
