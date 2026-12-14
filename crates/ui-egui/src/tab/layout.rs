@@ -26,6 +26,12 @@ pub struct TabCanvas {
     /// Every pane band the last drawn frame laid out, header to strip.
     pub(crate) drawn_bands:
         SmallVec<[(PaneSide, egui::Rect); crate::canvas_layout::MAX_CANVAS_PANES]>,
+    #[cfg(test)]
+    pub(crate) canvas_divider: Option<egui::Rect>,
+    #[cfg(test)]
+    pub(crate) context_dividers: SmallVec<[egui::Rect; crate::canvas_layout::MAX_CONTEXT_PANES]>,
+    #[cfg(test)]
+    pub(crate) collapsed_rail: Option<egui::Rect>,
 }
 
 impl Default for TabCanvas {
@@ -36,6 +42,12 @@ impl Default for TabCanvas {
             floats: Default::default(),
             menus: Default::default(),
             drawn_bands: SmallVec::new(),
+            #[cfg(test)]
+            canvas_divider: None,
+            #[cfg(test)]
+            context_dividers: SmallVec::new(),
+            #[cfg(test)]
+            collapsed_rail: None,
         }
     }
 }
@@ -50,6 +62,14 @@ impl std::ops::Deref for TabCanvas {
 impl std::ops::DerefMut for TabCanvas {
     fn deref_mut(&mut self) -> &mut CanvasModel {
         &mut self.model
+    }
+}
+
+#[cfg(test)]
+impl TabCanvas {
+    /// The flow column's rail, while that column is the folded one.
+    pub(crate) fn flow_rail(&self) -> Option<egui::Rect> {
+        self.folds().1.then_some(self.collapsed_rail).flatten()
     }
 }
 

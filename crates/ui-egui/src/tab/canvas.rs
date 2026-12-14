@@ -230,7 +230,7 @@ impl Tab {
         let bar_inputs = self.bar_inputs(chrome);
         let mut rects = PaneRects::default();
         #[cfg(test)]
-        self.context_dividers.clear();
+        self.canvas.context_dividers.clear();
         let shown = &self.time_panes[..context_shown.min(self.time_panes.len())];
         super::context_resize::show_stack(&mut self.canvas.context_stack, frame.time_area, shown);
         if let Some(column) = frame.time_area {
@@ -940,7 +940,7 @@ impl Tab {
     ) {
         #[cfg(test)]
         {
-            self.collapsed_rail = Some(rail);
+            self.canvas.collapsed_rail = Some(rail);
         }
         let (held, look) = self
             .canvas
@@ -993,7 +993,7 @@ impl Tab {
         let palette = theme::get(ui.ctx());
         #[cfg(test)]
         {
-            self.canvas_divider = Some(divider);
+            self.canvas.canvas_divider = Some(divider);
         }
         if let Some(prim) = canvas_chrome_scene::divider(boxed(divider), true) {
             scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
@@ -1028,7 +1028,9 @@ impl Tab {
     fn draw_context_dividers(&mut self, tab_id: u64, ui: &egui::Ui, dividers: &[egui::Rect]) {
         let palette = theme::get(ui.ctx());
         #[cfg(test)]
-        self.context_dividers.extend(dividers.iter().copied());
+        self.canvas
+            .context_dividers
+            .extend(dividers.iter().copied());
 
         for (index, divider) in dividers.iter().copied().enumerate() {
             let upper_collapsed = self.canvas.context_stack.heights[index].is_collapsed();
