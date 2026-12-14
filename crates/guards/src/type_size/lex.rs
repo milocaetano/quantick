@@ -458,7 +458,8 @@ fn opens_list(code: &[char], open: usize) -> bool {
             .iter()
             .any(|word| find_word(header, word, 0).is_some())
     };
-    if names(&["fn"]) {
+    // A closure's `-> Type {` ends in a name too, and is a block.
+    if names(&["fn"]) || header.windows(2).any(|pair| pair == ['-', '>']) {
         return false;
     }
     if names(&["struct", "enum", "union"]) {
@@ -473,7 +474,8 @@ fn opens_list(code: &[char], open: usize) -> bool {
 }
 
 /// `field_end`: past the `,` ending a field, variant or argument, or at the
-/// closer of the body, tuple or call it sits in when it is the last one without a comma.
+/// closer of the body, tuple or call it sits in when it is the last one
+/// without a comma.
 /// Commas nested in `()`, `[]`, `{}` or a type's `<>` belong to it; the `>`
 /// of a `->` closes nothing.
 fn field_end(code: &[char], start: usize) -> usize {

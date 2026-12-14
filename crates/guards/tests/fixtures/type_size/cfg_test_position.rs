@@ -20,6 +20,11 @@ impl Bar {
         );
         paint(2, #[cfg(test)] rects);
         let list = [1, #[cfg(test)] 2, 3];
+        let make = || -> Last {
+            #[cfg(test)]
+            let t = 1;
+            Last
+        };
     }
 }
 fn paint(a: u8, #[cfg(test)] b: u8) {

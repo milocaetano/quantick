@@ -9,4 +9,4 @@ not_inherent.rs	13	-
 cfg_test.rs	5	Live
 inner_cfg_test.rs	0	-
 cfg_test_field.rs	23	Tab,Next,Shape,Probe
-cfg_test_position.rs	35	Rail,Bar,Surfaces,Last
+cfg_test_position.rs	38	Rail,Bar,Surfaces,Last
