@@ -29,6 +29,7 @@ use quantick_session::link::{Cancelled, HistoryReach, Press, Stall};
 use quantick_session::link::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_session::link::{LinkPort, Pull};
 use quantick_session::live_sync::LiveSync;
+use quantick_session::pane_live_trade::StackPrint;
 use quantick_session::pane_stack::PaneStackMut;
 use quantick_session::tab_core::book::{self, BookFacts, BookOwners};
 use quantick_session::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
@@ -36,7 +37,6 @@ use quantick_session::tab_core::drain::{self, DrainOwners, DrainParts, DrainRese
 use quantick_session::tab_core::source::{SourceCommand, SourceOutcome};
 use quantick_session::{Act, OlderCandles, Wait, WaitChange};
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
-use quantick_ui_model::pane_live_trade::StackPrint;
 
 /// The tab as the feed drain's owners, with the alert observer the frame lends.
 struct TabDrain<'a> {
