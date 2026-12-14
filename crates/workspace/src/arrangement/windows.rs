@@ -214,24 +214,39 @@ impl TabWindows {
         position: usize,
     ) -> Result<TransferResult, WindowError> {
         let source = self.owner(tab).ok_or(WindowError::MissingTab)?;
-        let destination = match target {
+        let (destination, destination_index) = match target {
             TransferTarget::Window(id) => {
-                let window = self.window(id).ok_or(WindowError::MissingWindow)?;
-                let available = window.tabs.len() - usize::from(source == id);
+                let index = self
+                    .windows
+                    .iter()
+                    .position(|window| window.id == id)
+                    .ok_or(WindowError::MissingWindow)?;
+                let available = self.windows[index].tabs.len() - usize::from(source == id);
                 if position > available {
                     return Err(WindowError::InvalidPosition);
                 }
-                id
+                (id, Some(index))
             }
             TransferTarget::NewWindow => {
                 if position != 0 {
                     return Err(WindowError::InvalidPosition);
                 }
-                WindowId(self.next_id.ok_or(WindowError::IdentityExhausted)?)
+                (
+                    WindowId(self.next_id.ok_or(WindowError::IdentityExhausted)?),
+                    None,
+                )
             }
         };
-        let source_window = self.windows.iter_mut().find(|w| w.id == source).unwrap();
-        let previous = source_window.tabs.iter().position(|id| *id == tab).unwrap();
+        let source_window = self
+            .windows
+            .iter_mut()
+            .find(|w| w.id == source)
+            .ok_or(WindowError::MissingWindow)?;
+        let previous = source_window
+            .tabs
+            .iter()
+            .position(|id| *id == tab)
+            .ok_or(WindowError::MissingTab)?;
         if source == destination && previous == position {
             return Ok(TransferResult {
                 tab,
@@ -247,23 +262,19 @@ impl TabWindows {
         {
             source_window.selected = source_window.tabs[previous.min(source_window.tabs.len() - 1)];
         }
-        if matches!(target, TransferTarget::NewWindow) {
+        if let Some(index) = destination_index {
+            let window = &mut self.windows[index];
+            window.tabs.insert(position, tab);
+            if source != destination {
+                window.selected = tab;
+            }
+        } else {
             self.next_id = destination.0.checked_add(1);
             self.windows.push(MarketWindow {
                 id: destination,
                 tabs: vec![tab],
                 selected: tab,
             });
-        } else {
-            let window = self
-                .windows
-                .iter_mut()
-                .find(|w| w.id == destination)
-                .unwrap();
-            window.tabs.insert(position, tab);
-            if source != destination {
-                window.selected = tab;
-            }
         }
         let closed_window = self
             .window(source)
@@ -291,15 +302,12 @@ impl TabWindows {
             .iter()
             .position(|w| w.id == id)
             .ok_or(WindowError::MissingWindow)?;
-        let Some(destination) = self.windows.iter().find(|w| w.id != id).map(|w| w.id) else {
+        let Some(survivor_index) = self.windows.iter().position(|w| w.id != id) else {
             return Ok(None);
         };
+        let destination = self.windows[survivor_index].id;
         let closing = self.windows.remove(index);
-        let survivor = self
-            .windows
-            .iter_mut()
-            .find(|w| w.id == destination)
-            .unwrap();
+        let survivor = &mut self.windows[survivor_index - usize::from(survivor_index > index)];
         survivor.tabs.extend(closing.tabs);
         if self.focused == id {
             self.focused = destination;
