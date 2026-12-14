@@ -26,7 +26,8 @@ fn set<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: PickerInput = parse(input)?;
-    let request = request(&input).map_err(ControlError::invalid_request)?;
+    let request =
+        request(&input).map_err(|error| ControlError::invalid_request(error.to_string()))?;
     let (picker, entries) = host.indicators().indicator_picker(request);
     let result = result(&picker, entries, &input);
     journal_answer(

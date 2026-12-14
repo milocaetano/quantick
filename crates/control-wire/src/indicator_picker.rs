@@ -52,15 +52,35 @@ pub struct PickerResult {
     pub next_offset: Option<usize>,
 }
 
+/// Why a picker request is refused.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RequestError {
+    Limit,
+    Query,
+    Category,
+}
+
+impl std::fmt::Display for RequestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Limit => "limit must be in 1..=64",
+            Self::Query => "query exceeds 256 bytes",
+            Self::Category => "unknown indicator category",
+        })
+    }
+}
+
+impl std::error::Error for RequestError {}
+
 /// Validate the whole request into the owner's transition; a refused request
 /// never reaches the picker, so not even a focus change is reconciled.
 ///
 /// # Errors
 ///
 /// A page limit outside 1..=64, a query over 256 bytes or an unknown category.
-pub fn request(input: &PickerInput) -> Result<Request, String> {
+pub fn request(input: &PickerInput) -> Result<Request, RequestError> {
     if input.limit == 0 || input.limit > MAX_PAGE {
-        return Err("limit must be in 1..=64".into());
+        return Err(RequestError::Limit);
     }
     Ok(match &input.operation {
         PickerAction::Inspect => Request::Inspect,
@@ -68,11 +88,11 @@ pub fn request(input: &PickerInput) -> Result<Request, String> {
         PickerAction::Close => Request::Close,
         PickerAction::Search { query, category } => {
             if query.len() > MAX_QUERY_BYTES {
-                return Err("query exceeds 256 bytes".into());
+                return Err(RequestError::Query);
             }
             Request::Search {
                 query: query.clone(),
-                category: Category::parse(category).ok_or("unknown indicator category")?,
+                category: Category::parse(category).ok_or(RequestError::Category)?,
             }
         }
     })
