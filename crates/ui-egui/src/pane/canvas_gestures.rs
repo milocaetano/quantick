@@ -186,7 +186,7 @@ impl ChartPane {
             .zip(self.orderflow.as_ref())
             .map(|((chart, divider), orderflow)| {
                 TapeHorizontalGeometry::resolve(
-                    chart.right() - divider,
+                    chart.right - divider,
                     height,
                     &orderflow.cached_config().bubbles,
                 )

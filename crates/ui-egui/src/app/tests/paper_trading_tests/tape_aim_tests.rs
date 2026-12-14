@@ -53,14 +53,15 @@ fn at_x(app: &QuantickApp, x: f32) -> egui::Pos2 {
         .flow_pane
         .frame
         .chart_area
-        .expect("the pane laid out");
+        .expect("the pane laid out")
+        .egui();
     egui::pos2(x, chart.top() + chart.height() * 0.25)
 }
 
 /// The middle of the tape lane, a quarter down the plot.
 fn on_the_tape(app: &QuantickApp) -> egui::Pos2 {
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_area.expect("the pane laid out");
+    let chart = pane.frame.chart_area.expect("the pane laid out").egui();
     let divider = pane
         .frame
         .lane_divider_x
@@ -121,7 +122,7 @@ fn tape_only_aims_across_the_whole_plot() {
     let ctx = egui::Context::default();
     let mut app = tape_app(&ctx, TapeMode::Only);
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_area.expect("the pane laid out");
+    let chart = pane.frame.chart_area.expect("the pane laid out").egui();
     let divider = pane.frame.lane_divider_x.expect("the tape takes the plot");
     assert!((divider - chart.left()).abs() < 1.0, "no candles beside it");
     let at = at_x(&app, chart.left() + chart.width() * 0.1);
@@ -234,7 +235,8 @@ fn tape_only_cancels_from_the_tag_inside_the_plot() {
         .flow_pane
         .frame
         .chart_area
-        .expect("the pane laid out");
+        .expect("the pane laid out")
+        .egui();
     let y = price_y(
         &app,
         PaneSide::Flow,
@@ -330,7 +332,8 @@ fn a_fold_rail_is_chrome_and_the_open_side_still_aims() {
             .flow_pane
             .frame
             .chart_area
-            .expect("laid out");
+            .expect("laid out")
+            .egui();
         let rail = match fold {
             LaneFold::Candles => chart.left() + LANE_FOLD_RAIL_PX / 2.0,
             _ => chart.right() - LANE_FOLD_RAIL_PX / 2.0,

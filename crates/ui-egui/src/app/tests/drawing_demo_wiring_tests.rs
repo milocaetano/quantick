@@ -160,9 +160,8 @@ fn demo_case(case: &str, env: Env) {
             ),
         );
     }
-    app.active_tab_mut().flow_pane.frame.chart_area = Some(egui::Rect::from_min_size(
-        egui::pos2(100.0, 100.0),
-        egui::vec2(800.0, 400.0),
+    app.active_tab_mut().flow_pane.frame.chart_area = Some(crate::scene_painter::pixel_rect(
+        egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(800.0, 400.0)),
     ));
     app.active_tab_mut().flow_pane.frame.auto_range = Some((90.0, 110.0));
     if case == "bands" {

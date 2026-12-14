@@ -71,6 +71,7 @@ fn open_canvas(app: &QuantickApp) -> egui::Pos2 {
         .frame
         .chart_rect
         .unwrap()
+        .egui()
         .center();
     assert_eq!(hit(app, at), Some(CanvasHit::Empty));
     at

@@ -392,7 +392,8 @@ fn a_click_on_the_popup_never_reaches_the_chart() {
         .flow_pane
         .frame
         .area
-        .expect("the pane painted");
+        .expect("the pane painted")
+        .egui();
     let mut popup = egui::Rect::NOTHING;
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());

@@ -26,7 +26,7 @@ fn the_native_tape_sits_beside_the_candles_behind_a_draggable_divider() {
     let mut h = app_harness(app, TEST_WINDOW);
     let app = h.state();
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.expect("the canvas laid out");
+    let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let divider = pane
         .frame
         .lane_divider_x
@@ -86,7 +86,7 @@ fn dragging_the_candles_pans_them_and_the_shared_axis_but_never_the_tapes_time()
         let total =
             pane.series.state.bars().len() + usize::from(pane.series.state.partial().is_some());
         (
-            pane.frame.chart_rect.unwrap(),
+            pane.frame.chart_rect.unwrap().egui(),
             pane.frame.lane_divider_x.unwrap(),
             total,
         )
@@ -149,7 +149,10 @@ fn candles_only_time_labels_stand_under_their_bars() {
     let output = h.output();
     let pane = &h.state().active_tab().flow_pane;
     let frame = &pane.frame;
-    let strip = frame.time_strip.expect("the draw published the strip");
+    let strip = frame
+        .time_strip
+        .expect("the draw published the strip")
+        .egui();
     let candles_right = frame.candles_right.expect("the rail");
     assert!(
         candles_right < strip.right(),
@@ -257,7 +260,10 @@ fn flip_travel(mut app: QuantickApp) -> Option<f32> {
     // The flow pane opens with "Flip on drag" off; the flip is what this measures.
     pane.price_view.set_flip_on_drag(true);
     let gutter = pane.frame.price_gutter;
-    let start = gutter.expect("the draw published the gutter").center();
+    let start = gutter
+        .expect("the draw published the gutter")
+        .egui()
+        .center();
     let press = vec![
         egui::Event::PointerMoved(start),
         pointer_button(start, true),

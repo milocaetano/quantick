@@ -8,6 +8,7 @@
 //! has no print. Written against the `FeedEvent` channel alone, so a replay
 //! and a live venue take the same path through it.
 
+use crate::scene_painter::EguiRect;
 use std::time::Instant;
 
 use eframe::egui;
@@ -503,15 +504,16 @@ impl Tab {
         if self.core.connection.overlay_owns_canvas() {
             return Some(self.canvas.last_canvas);
         }
+        let area = |pane: &crate::pane::ChartPane| pane.frame.area.map(EguiRect::egui);
         let empty = || {
             self.panes()
-                .filter_map(|(p, _)| p.frame.area.filter(|_| p.slots() == 0))
+                .filter_map(|(p, _)| area(p).filter(|_| p.slots() == 0))
         };
         let union = empty().reduce(egui::Rect::union);
         let largest = empty().min_by(|a, b| b.area().total_cmp(&a.area()));
         let crosses_a_chart = union.is_some_and(|whole| {
             self.panes().any(|(pane, _)| {
-                pane.slots() > 0 && pane.frame.area.is_some_and(|rect| rect.intersects(whole))
+                pane.slots() > 0 && area(pane).is_some_and(|rect| rect.intersects(whole))
             })
         });
         if crosses_a_chart { largest } else { union }

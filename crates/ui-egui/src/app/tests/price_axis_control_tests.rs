@@ -125,7 +125,11 @@ fn the_tape_price_gutter_accepts_drag_and_wheel_without_changing_its_time_window
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     let pane = &app.active_tab().flow_pane;
-    let gutter = pane.frame.price_gutter.expect("the painted price gutter");
+    let gutter = pane
+        .frame
+        .price_gutter
+        .expect("the painted price gutter")
+        .egui();
     let auto = pane.frame.auto_range.unwrap();
     let window = pane
         .orderflow
@@ -396,7 +400,7 @@ fn the_tape_reset_call_and_the_tape_strip_accept_the_same_panes() {
         .active_tab()
         .panes()
         .map(|(pane, _)| {
-            let strip = pane.frame.lane_time_strip;
+            let strip = pane.frame.lane_time_strip.map(|strip| strip.egui());
             (pane.id, strip, pane.orderflow.is_some() && strip.is_some())
         })
         .collect();

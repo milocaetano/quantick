@@ -43,6 +43,7 @@ fn click(app: &mut QuantickApp, menu: &egui::Context, label: &str) {
         .find(|(entry, _)| *entry == label)
         .unwrap_or_else(|| panic!("{label} is offered"))
         .1
+        .egui()
         .center();
     menu_frame(
         app,
@@ -123,6 +124,7 @@ fn a_context_charts_footprint_door_edits_that_chart() {
         .frame
         .chart_area
         .expect("the split laid out the context chart")
+        .egui()
         .center();
     let secondary = |pressed| egui::Event::PointerButton {
         pos: target,

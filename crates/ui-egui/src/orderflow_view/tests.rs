@@ -9,8 +9,6 @@ use crate::chart::PriceScale;
 use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 
-use crate::scene_painter::EguiRect as _;
-
 impl OrderflowView {
     pub(crate) fn published_capture_grouping_for_test(&self) -> Decimal {
         self.worker.flush();
@@ -323,7 +321,14 @@ fn semantic_pointer_resolves_the_same_heat_cell_the_renderer_projects() {
         .center();
 
     let hit = view
-        .control_flow_cell_at(chart, &viewport, 1, chart.right(), false, position)
+        .control_flow_cell_at(
+            crate::scene_painter::pixel_rect(chart),
+            &viewport,
+            1,
+            chart.right(),
+            false,
+            crate::drawings::px(position),
+        )
         .expect("the painted cell is semantically resolved");
     assert_eq!(hit.generation, cell.generation);
     assert_eq!(hit.side, cell.side);
@@ -392,7 +397,14 @@ fn forward_current_book_preview_pointer_keeps_exact_quantity_and_orientation() {
                 .egui()
                 .center();
             let hit = view
-                .control_flow_cell_at(chart, &viewport, 1, 700.0, inverted, position)
+                .control_flow_cell_at(
+                    crate::scene_painter::pixel_rect(chart),
+                    &viewport,
+                    1,
+                    700.0,
+                    inverted,
+                    crate::drawings::px(position),
+                )
                 .unwrap();
             assert!(hit.current_book_preview, "averaging {averaging}");
             assert!(!hit.time_averaged);
@@ -459,7 +471,14 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
             });
             let painted = format!("{:?}", output.shapes).contains("Current book preview");
             let read = view
-                .control_flow_cell_at(chart, &viewport, 1, 700.0, false, preview.center())
+                .control_flow_cell_at(
+                    crate::scene_painter::pixel_rect(chart),
+                    &viewport,
+                    1,
+                    700.0,
+                    false,
+                    crate::drawings::px(preview.center()),
+                )
                 .is_some_and(|hit| hit.current_book_preview);
             (painted, read)
         };

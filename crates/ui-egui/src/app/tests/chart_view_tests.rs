@@ -24,7 +24,7 @@ fn the_pointer_hook_parks_the_mouse_among_the_candles() {
     run_frame(&mut app, &ctx);
     let pane = &app.active_tab().flow_pane;
     let candles = crate::bands::drawing_area(
-        pane.frame.chart_rect.expect("the canvas laid out"),
+        pane.frame.chart_rect.expect("the canvas laid out").egui(),
         pane.frame.lane_divider_x,
     );
     let position = app
@@ -54,7 +54,7 @@ fn the_pointer_hook_parks_the_mouse_among_the_candles() {
     run_frame_with_events(&mut app, &ctx, raw.events);
     assert_eq!(
         app.active_tab().flow_pane.hover_pos,
-        Some(position),
+        Some(crate::drawings::px(position)),
         "and the pane is hovering there, which is what every readout gates on"
     );
 }
@@ -837,7 +837,7 @@ fn squeezing_shows_more_bars_and_never_merges_any() {
             let output = run_frame(&mut app, &ctx);
             let pane = &app.active_tab().flow_pane;
             let area = crate::bands::drawing_area(
-                pane.frame.chart_rect.expect("the chart was painted"),
+                pane.frame.chart_rect.expect("the chart was painted").egui(),
                 pane.frame.lane_divider_x,
             );
             let slots = pane.slots();

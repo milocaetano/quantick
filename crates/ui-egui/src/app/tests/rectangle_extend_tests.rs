@@ -120,7 +120,8 @@ fn drawn_sides(app: &QuantickApp) -> (f32, f32) {
     let chart = pane
         .frame
         .chart_area
-        .expect("the first frame laid out the chart");
+        .expect("the first frame laid out the chart")
+        .egui();
     let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     let xs: Vec<f32> = pane.drawings.items()[0]
         .points
@@ -237,7 +238,7 @@ fn an_extended_outline_band_leaves_the_charts_double_click_to_the_chart() {
     run_frame(&mut app, &ctx);
     assert!(!app.active_tab().flow_pane.model.viewport.follows_live());
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_area.expect("the chart was painted");
+    let chart = pane.frame.chart_area.expect("the chart was painted").egui();
     let ys: Vec<_> = pane.drawings.items()[0]
         .points
         .iter()
@@ -261,7 +262,7 @@ fn an_extended_outline_band_leaves_the_charts_double_click_to_the_chart() {
             .capsules
             .iter()
             .flatten()
-            .all(|rect| !rect.contains(position))
+            .all(|rect| !rect.egui().contains(position))
     );
     assert!(
         app.surfaces

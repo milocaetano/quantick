@@ -230,6 +230,7 @@ fn edit_value(
 }
 
 fn trace(menu: &mut PaneContextMenu, trace: Trace, rect: egui::Rect) {
+    let rect = crate::scene_painter::pixel_rect(rect);
     if trace == Trace::ChartLayers {
         menu.chart_layers_rect = Some(rect);
     }

@@ -76,7 +76,7 @@ fn spiked_app(spike: Option<u64>, share: f32) -> AppHarness {
 fn trade_left_of_the_beside_window() -> u64 {
     let h = spiked_app(None, quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE);
     let pane = &h.state().active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.expect("laid out");
+    let chart = pane.frame.chart_rect.expect("laid out").egui();
     let width = pane.frame.candles_right.expect("candles") - chart.left();
     let total = pane.series.state.bars().len() + usize::from(pane.series.state.partial().is_some());
     let (start, _) = pane.model.viewport.visible_range(width, total);

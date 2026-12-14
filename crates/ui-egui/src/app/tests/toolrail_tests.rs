@@ -330,9 +330,8 @@ fn draft_uses_the_tool_selected_during_construction() {
     };
     let (mut app, _commands) = app_with_history_and_launch(200, launch);
     assert_eq!(app.surfaces.toolrail.tool().id(), "parallel-channel");
-    app.active_tab_mut().flow_pane.frame.chart_area = Some(egui::Rect::from_min_size(
-        egui::pos2(100.0, 100.0),
-        egui::vec2(800.0, 400.0),
+    app.active_tab_mut().flow_pane.frame.chart_area = Some(crate::scene_painter::pixel_rect(
+        egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(800.0, 400.0)),
     ));
     app.active_tab_mut().flow_pane.frame.auto_range = Some((90.0, 110.0));
     {

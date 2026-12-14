@@ -7,7 +7,7 @@
 //! dense book never blocks the UI, draws the settings tabs and resolves the
 //! cursor's heat cell.
 
-use eframe::egui;
+use quantick_chart::geometry::PixelRect;
 pub(crate) use quantick_orderflow::FlowCellHit;
 use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::book_worker::BookWorker;
@@ -16,6 +16,7 @@ pub(crate) use quantick_ui_model::orderflow_pane::{LiveLane, VisibleBarTimeline}
 use rust_decimal::Decimal;
 
 use crate::bubble_presets;
+use crate::scene_painter::EguiRect;
 use crate::viewport::Viewport;
 use crate::worker_progress::OsThreads;
 use quantick_chart::flow_scene::cell_hit::{CellProbe, flow_cell_at};
@@ -85,16 +86,16 @@ impl OrderflowView {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn control_flow_cell_at(
         &self,
-        chart_rect: egui::Rect,
+        chart_rect: PixelRect,
         viewport: &Viewport,
         total_bars: usize,
         history_right: f32,
         inverted: bool,
-        position: egui::Pos2,
+        position: quantick_drawings::Px,
     ) -> Option<FlowCellHit> {
         let frame = &**self.drawn_frame()?;
-        let lane_px = (chart_rect.right() - history_right - self.trail_strip_px).max(0.0);
-        let layout = self.projected((chart_rect, viewport, total_bars), frame, lane_px);
+        let lane_px = (chart_rect.right - history_right - self.trail_strip_px).max(0.0);
+        let layout = self.projected((chart_rect.egui(), viewport, total_bars), frame, lane_px);
         let probe = CellProbe {
             layout: layout.with_inverted(inverted),
             position: (position.x, position.y),

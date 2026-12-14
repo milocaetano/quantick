@@ -3,6 +3,7 @@
 //! State and decisions live in `quantick_ui_model::indicator_manager`; the
 //! window lends panes, applies the outcomes and sends to the workers.
 
+use crate::scene_painter::EguiRect;
 use eframe::egui;
 
 use crate::indicator_legend;
@@ -26,7 +27,7 @@ pub(super) fn draw_legend(
     if !visible {
         return Vec::new();
     }
-    let Some(mut rect) = pane.frame.chart_area else {
+    let Some(mut rect) = pane.frame.chart_area.map(EguiRect::egui) else {
         return Vec::new();
     };
     rect.min.y +=
@@ -43,7 +44,7 @@ pub(super) fn draw_legend(
         preview,
         pane.legend_collapsed,
     );
-    pane.frame.indicator_legend = footprint;
+    pane.frame.indicator_legend = footprint.map(crate::scene_painter::pixel_rect);
     actions
 }
 

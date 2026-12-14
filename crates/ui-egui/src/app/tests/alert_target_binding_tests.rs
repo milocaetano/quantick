@@ -70,7 +70,13 @@ fn alert_target_binding_bottom_edge_button_commits_selected_rectangle() {
     run_frame(&mut app, &ctx);
     let output = run_frame(&mut app, &ctx);
     let button = painted_text_center(&output, "Create alert").expect("visible alert action");
-    let chart = app.active_tab().drawing_pane().frame.chart_area.unwrap();
+    let chart = app
+        .active_tab()
+        .drawing_pane()
+        .frame
+        .chart_area
+        .unwrap()
+        .egui();
     assert!(
         chart.contains(button),
         "bottom-edge action remains inside its chart: {button:?}"

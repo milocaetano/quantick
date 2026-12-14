@@ -39,7 +39,7 @@ fn a_double_click_on_the_candles_opens_the_candles_tab() {
     run_frame(&mut app, &ctx);
     let pane = &app.active_tab().flow_pane;
     let pane_id = pane.id;
-    let chart = pane.frame.chart_area.expect("the canvas laid out");
+    let chart = pane.frame.chart_area.expect("the canvas laid out").egui();
     assert!(!app.surfaces.chart_settings.model_state.is_open());
     // On a candle's body, through the geometry the frame painted.
     let (right, total) = (
@@ -282,7 +282,7 @@ fn a_double_click_on_the_lane_divider_opens_no_settings() {
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_area.expect("the canvas laid out");
+    let chart = pane.frame.chart_area.expect("the canvas laid out").egui();
     let divider = pane.frame.lane_divider_x.expect("the tape lane is visible");
     // Just on the candles' side of the line, inside the handle.
     let at = egui::pos2(divider - 1.0, chart.center().y);

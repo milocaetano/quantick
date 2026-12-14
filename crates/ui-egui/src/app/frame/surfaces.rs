@@ -3,6 +3,7 @@
 //! Each function takes the owners it reads and writes, never the window:
 //! a surface cannot be handed the trunk it is being kept out of.
 
+use crate::scene_painter::EguiRect;
 use eframe::egui;
 use smallvec::SmallVec;
 use std::time::Instant;
@@ -133,7 +134,7 @@ pub(super) fn draw_surfaces(
                 tabs,
                 &registry.indicator_settings.model_state,
             ),
-            focused_chart_area: focused_pane.frame.chart_area,
+            focused_chart_area: focused_pane.frame.chart_area.map(EguiRect::egui),
             style_surface: editor_pane.surface(),
             focused_side,
             markets,
@@ -193,6 +194,7 @@ fn indicator_preview_area(tabs: &ArrangementHost, settings: &SettingsState) -> O
         .and_then(|tab| tab.pane_at(target.side.index()))
         .filter(|pane| pane.id == target.pane)
         .and_then(|pane| pane.frame.chart_area)
+        .map(EguiRect::egui)
 }
 
 #[cfg(test)]

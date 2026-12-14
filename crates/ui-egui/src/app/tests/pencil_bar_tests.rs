@@ -301,6 +301,7 @@ fn axis_texts_at(app: &QuantickApp, output: &egui::FullOutput, y: f32) -> Vec<St
         .frame
         .chart_rect
         .expect("laid out")
+        .egui()
         .right();
     (painted_texts_at(output).into_iter())
         .filter(|(_, at)| at.x > axis && (at.y - y).abs() < 1.0)
@@ -337,7 +338,7 @@ fn the_armed_pencils_right_click_opens_its_bar_on_the_chart_it_lands_on() {
     app.surfaces.toolrail.arm(brush());
     run_frame(&mut app, &ctx);
     let other = app.active_tab().pane(PaneSide::Time(0)).frame.chart_area;
-    let other = other.expect("the context chart laid out");
+    let other = other.expect("the context chart laid out").egui();
     right_click(&mut app, &ctx, other.center());
     let bar = app.surfaces.drawing_chrome.context_bar_rect();
     let bar = bar.expect("the right-click opened the pencil's bar");
@@ -364,7 +365,10 @@ fn arming_the_pencil_closes_an_open_layer_menu() {
         painted_text_center(&closed, "Anchor VWAP here").is_none(),
         "the armed pencil closed it"
     );
-    assert_eq!(app.active_tab().flow_pane.hover_pos, Some(STROKE_TO));
+    assert_eq!(
+        app.active_tab().flow_pane.hover_pos,
+        Some(crate::drawings::px(STROKE_TO))
+    );
 }
 
 /// The armed pencil's press draws, so hovering a paper order's line under it
@@ -391,7 +395,7 @@ fn the_armed_pencil_hovering_a_paper_order_lights_no_drag_handle() {
         run_frame(&mut app, &ctx);
         app.surfaces.toolrail.arm(tool);
         let chart = app.active_tab().flow_pane.frame.chart_area;
-        let chart = chart.expect("the pane laid out");
+        let chart = chart.expect("the pane laid out").egui();
         let y = price_y(&app, PaneSide::Flow, 100.5);
         hover(&mut app, &ctx, egui::pos2(chart.center().x, y));
         let output = run_frame(&mut app, &ctx);

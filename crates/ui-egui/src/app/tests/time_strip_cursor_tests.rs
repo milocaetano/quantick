@@ -13,8 +13,12 @@ fn strip_app_with(launch: AppLaunch) -> (AppHarness, egui::Rect, egui::Rect) {
     let mut h = pinned_harness(app, TEST_WINDOW);
     h.step();
     let pane = &h.state().active_tab().flow_pane;
-    let history = pane.frame.time_strip.expect("the draw published the strip");
-    let chart = pane.frame.chart_area.expect("the canvas laid out");
+    let history = pane
+        .frame
+        .time_strip
+        .expect("the draw published the strip")
+        .egui();
+    let chart = pane.frame.chart_area.expect("the canvas laid out").egui();
     let lane = egui::Rect::from_min_max(
         egui::pos2(history.right(), history.top()),
         egui::pos2(chart.right(), history.bottom()),

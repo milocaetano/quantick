@@ -69,6 +69,7 @@ fn click_row(app: &mut QuantickApp, menu: &egui::Context, index: usize, label: &
         .find(|(row, entry, _)| *row == index && *entry == label)
         .unwrap_or_else(|| panic!("row {index} offers {label}"))
         .2
+        .egui()
         .center();
     rows_frame(app, menu, click_at(pos));
 }
@@ -201,6 +202,7 @@ fn clear_objects_asks_first_and_one_ctrl_z_brings_everything_back() {
         .context_menu
         .clear_objects_rect
         .expect("clear objects is painted")
+        .egui()
         .center();
     menu_frame(&mut app, &menu, click_at(clear));
     assert!(app.active_tab().flow_pane.model.menu.confirm_clear);
@@ -318,6 +320,7 @@ fn an_empty_chart_offers_a_disabled_clear() {
         .context_menu
         .clear_objects_rect
         .expect("clear objects is painted, disabled")
+        .egui()
         .center();
     menu_frame(&mut app, &menu, click_at(clear));
     assert!(!app.active_tab().flow_pane.model.menu.confirm_clear);

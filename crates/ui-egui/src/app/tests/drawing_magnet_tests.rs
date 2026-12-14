@@ -75,7 +75,11 @@ fn app_with_candles() -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
 /// The screen x of fractional bar `bar` on the flow pane.
 fn bar_x(app: &QuantickApp, bar: f32) -> f32 {
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_area.expect("the pane reported its rect");
+    let chart = pane
+        .frame
+        .chart_area
+        .expect("the pane reported its rect")
+        .egui();
     let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     pane.model
         .viewport
@@ -183,7 +187,7 @@ fn shared_mirror_drag(rail: bool, own: bool) -> f64 {
     let pane = app.active_tab().time_pane().expect("the split built it");
     let slot = pane.slots() - 3;
     let high = pane.series.state.bars()[slot].high.to_f64().unwrap();
-    let chart = pane.frame.chart_area.expect("the time pane drew");
+    let chart = pane.frame.chart_area.expect("the time pane drew").egui();
     let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     let x = pane
         .model

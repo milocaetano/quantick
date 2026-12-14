@@ -344,7 +344,7 @@ fn lowest_pane_edge(app: &QuantickApp) -> f32 {
     app.active_tab()
         .panes()
         .filter_map(|(pane, _)| pane.frame.area)
-        .map(|area| area.bottom())
+        .map(|area| area.bottom)
         .fold(f32::MIN, f32::max)
 }
 
@@ -485,6 +485,7 @@ fn the_pinned_inspector_before_the_demo_misses_the_selection_it_made() {
             .frame
             .chart_area
             .expect("the canvas drew")
+            .egui()
             .width()
     };
     let registered = canvas_width_on_the_demo_frame(&FrameStage::ORDER);

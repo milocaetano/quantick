@@ -45,14 +45,14 @@ fn input_and_an_unfinished_drawing_survive_publication_on_every_pane() {
         tab.drain_feed(tab_id);
         let pane = tab.pane(side);
         assert!(pane.history_pending());
-        let chart = pane.frame.chart_rect.unwrap();
+        let chart = pane.frame.chart_rect.unwrap().egui();
         let at = chart.min + chart.size() * egui::vec2(0.4, 0.4);
         let old_zoom = pane.model.viewport.px_per_bar();
         step_with(&mut h, [wheel_at(at)]);
         let pane = h.state().active_tab().pane(side);
         let zoom = pane.model.viewport.px_per_bar();
         assert_ne!(zoom, old_zoom);
-        let gutter = pane.frame.price_gutter.unwrap();
+        let gutter = pane.frame.price_gutter.unwrap().egui();
         drag_on(
             &mut h,
             gutter.center(),
@@ -133,7 +133,14 @@ fn a_held_chart_drag_survives_repeated_history_publications() {
             tab.load_history(config, quantick_feed::history_reach::HistoryReach::Hours(1))
         });
         h.run_steps(2);
-        let chart = h.state().active_tab().pane(side).frame.chart_rect.unwrap();
+        let chart = h
+            .state()
+            .active_tab()
+            .pane(side)
+            .frame
+            .chart_rect
+            .unwrap()
+            .egui();
         let start = chart.min + chart.size() * egui::vec2(0.2, 0.2);
         let held = start + egui::vec2(16.0, 0.0);
         let moved = |at| vec![egui::Event::PointerMoved(at)];
@@ -190,7 +197,14 @@ fn history_wait_keeps_chart_drag_zoom_price_and_drawing_input_available() {
     let (mut app, _commands) = app_with_history(400);
     app.active_tab_mut().loading.begin(LoadingTask::History);
     let mut h = app_harness(app, TEST_WINDOW);
-    let chart = h.state().active_tab().flow_pane.frame.chart_rect.unwrap();
+    let chart = h
+        .state()
+        .active_tab()
+        .flow_pane
+        .frame
+        .chart_rect
+        .unwrap()
+        .egui();
     for fraction in [egui::vec2(0.2, 0.15), egui::vec2(0.7, 0.7)] {
         let start = chart.min + chart.size() * fraction;
         let before = right_edge(h.state());
@@ -214,7 +228,14 @@ fn history_wait_keeps_chart_drag_zoom_price_and_drawing_input_available() {
             "history must leave zoom input available"
         );
     }
-    let gutter = h.state().active_tab().flow_pane.frame.price_gutter.unwrap();
+    let gutter = h
+        .state()
+        .active_tab()
+        .flow_pane
+        .frame
+        .price_gutter
+        .unwrap()
+        .egui();
     drag_on(
         &mut h,
         gutter.center(),

@@ -14,6 +14,7 @@ use quantick_appearance::FontRole;
 use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::scene::{self, Align, Ink, ScenePrim, Stroke, TextMeasure};
 use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::geometry::PixelRect;
 use quantick_chart::indicator_scene::SceneLayer;
 
 use crate::theme::{self, Palette};
@@ -332,6 +333,17 @@ impl EguiRect for FlowRect {
     fn egui(self) -> Rect {
         Rect::from_min_max(pos2(self.left, self.top), pos2(self.right, self.bottom))
     }
+}
+
+impl EguiRect for PixelRect {
+    fn egui(self) -> Rect {
+        crate::drawings::egui_rect(self.into())
+    }
+}
+
+/// An egui box as the pane's stored geometry.
+pub(crate) fn pixel_rect(rect: Rect) -> PixelRect {
+    crate::drawings::px_rect(rect).into()
 }
 
 /// An egui box as the scene builders' geometry.

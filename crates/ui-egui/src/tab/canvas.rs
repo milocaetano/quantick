@@ -183,7 +183,7 @@ impl Tab {
         // the paper host mutably — inside the pass that borrow is pinned
         // behind the shared chrome.
         if let Some((rect, scale)) = self.focused_pane().paper_hud_anchor() {
-            crate::paper_hud::draw(ui.ctx(), rect, &mut self.paper, &scale);
+            crate::paper_hud::draw(ui.ctx(), rect.egui(), &mut self.paper, &scale);
         }
 
         self.draw_canvas_chrome(tab_id, ui, &frame, &rects);
@@ -694,7 +694,7 @@ impl Tab {
         let mut walk: SmallVec<[_; MAX_CANVAS_PANES]> = context.chain(flow).collect();
         walk.sort_by_key(|&(.., side)| side != trading_pane);
         for (pane, rect, strip, side) in walk {
-            pane.frame.layout_strip = Some(strip);
+            pane.frame.layout_strip = Some(scene_painter::pixel_rect(strip));
             chrome.side = PaneSide::from_index(side);
             chrome.paper_takes_input = side == trading_pane;
             // The HUD is one card and follows focus, so it does not flicker
@@ -801,7 +801,7 @@ impl Tab {
             if !pane
                 .frame
                 .chart_area
-                .is_some_and(|chart| chart.contains(position))
+                .is_some_and(|chart| chart.egui().contains(position))
             {
                 continue;
             }
@@ -897,7 +897,7 @@ impl Tab {
             .contains(position);
         let on_capsule = |pane: &crate::pane::ChartPane| {
             let mut capsules = pane.frame.capsules.iter().flatten();
-            capsules.any(|capsule| capsule.contains(position))
+            capsules.any(|capsule| capsule.egui().contains(position))
         };
         let heights = &self.canvas.context_stack.heights;
         let facts = PressFacts {

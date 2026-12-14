@@ -11,9 +11,9 @@ fn has_fill(output: &egui::FullOutput, area: egui::Rect, color: egui::Color32) -
 fn assert_boundaries(app: &QuantickApp, ctx: &egui::Context, output: &egui::FullOutput) {
     let frame = &app.active_tab().flow_pane.frame;
     let (area, gutter, strip) = (
-        frame.area.unwrap(),
-        frame.price_gutter.unwrap(),
-        frame.time_strip.unwrap(),
+        frame.area.unwrap().egui(),
+        frame.price_gutter.unwrap().egui(),
+        frame.time_strip.unwrap().egui(),
     );
     let ui = crate::theme::axes(ctx);
     let plot = area.with_max_x(gutter.left()).with_max_y(strip.top());
@@ -101,7 +101,7 @@ fn slate_crosshair_keeps_plot_lines_and_light_axis_tags_separate() {
     let output = settled_flow_frame(&mut app, &ctx);
     assert_boundaries(&app, &ctx, &output);
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.unwrap();
+    let chart = pane.frame.chart_rect.unwrap().egui();
     let point = egui::pos2(
         (chart.left() + pane.frame.candles_right.unwrap()) / 2.0,
         chart.center().y,
@@ -116,9 +116,12 @@ fn slate_crosshair_keeps_plot_lines_and_light_axis_tags_separate() {
     for clipped in &output.shapes {
         match &clipped.shape {
             egui::Shape::Rect(rect) if rect.fill == ui.tag_bg() => {
-                for (index, area) in [frame.price_gutter.unwrap(), frame.time_strip.unwrap()]
-                    .iter()
-                    .enumerate()
+                for (index, area) in [
+                    frame.price_gutter.unwrap().egui(),
+                    frame.time_strip.unwrap().egui(),
+                ]
+                .iter()
+                .enumerate()
                 {
                     if area.contains(rect.rect.center()) {
                         tags[index] = true;
@@ -147,7 +150,7 @@ fn slate_crosshair_keeps_plot_lines_and_light_axis_tags_separate() {
         *surface.get(quantick_appearance::Token::AxisInk),
     );
     assert_ne!(axis_ink, plot_ink, "the two palettes must disagree");
-    let gutter = frame.price_gutter.unwrap();
+    let gutter = frame.price_gutter.unwrap().egui();
     let label_inks: Vec<_> = output
         .shapes
         .iter()
@@ -180,15 +183,19 @@ fn authored_dark_axes_keep_their_surface_ink_and_timestamp_backing() {
     run_frame(&mut app, &ctx);
     let output = settled_flow_frame(&mut app, &ctx);
     let frame = &app.active_tab().flow_pane.frame;
-    let area = frame.area.unwrap();
-    let strip = frame.time_strip.unwrap();
+    let area = frame.area.unwrap().egui();
+    let strip = frame.time_strip.unwrap().egui();
     assert!(has_fill(&output, area, egui::Color32::WHITE));
     assert!(has_fill(
         &output,
         area.with_min_y(strip.top()),
         egui::Color32::from_rgb(225, 216, 200),
     ));
-    let regions = [frame.price_gutter.unwrap(), pane_gutter(&app, 0), strip];
+    let regions = [
+        frame.price_gutter.unwrap().egui(),
+        pane_gutter(&app, 0),
+        strip,
+    ];
     let mut ticks = [0; 3];
     for clipped in &output.shapes {
         let egui::Shape::Text(text) = &clipped.shape else {
@@ -219,11 +226,15 @@ fn authored_dark_axes_keep_their_surface_ink_and_timestamp_backing() {
         .frame
         .chart_rect
         .unwrap()
+        .egui()
         .center();
     run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(point)]);
     let output = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(point)]);
     let frame = &app.active_tab().flow_pane.frame;
-    for region in [frame.price_gutter.unwrap(), frame.time_strip.unwrap()] {
+    for region in [
+        frame.price_gutter.unwrap().egui(),
+        frame.time_strip.unwrap().egui(),
+    ] {
         assert!(
             output.shapes.iter().any(|clipped| matches!(&clipped.shape,
             egui::Shape::Rect(rect) if rect.fill == egui::Color32::from_rgb(181, 198, 215)

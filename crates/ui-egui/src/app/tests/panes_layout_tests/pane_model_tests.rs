@@ -24,6 +24,7 @@ fn switching_tabs_preserves_everything_each_one_owns() {
         .frame
         .chart_area
         .expect("the time pane was laid out")
+        .egui()
         .center();
     click_chart(&mut app, &ctx, point);
     assert_eq!(app.active_tab().focused_side(), PaneSide::Time(0));

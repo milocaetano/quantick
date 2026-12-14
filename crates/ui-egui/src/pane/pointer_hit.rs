@@ -15,10 +15,11 @@ use eframe::egui;
 
 use crate::bands;
 use crate::chart::PriceScale;
-use crate::drawings::{self, Drawing, DrawingBand, Drawings, egui_rect, px};
+use crate::drawings::{self, Drawing, DrawingBand, Drawings, egui_rect, pos, px};
 use crate::indicator_worker::SlotId;
 use crate::orderflow_view::OrderflowView;
 use crate::price_view::PriceView;
+use crate::scene_painter::EguiRect;
 
 use super::SharedSource;
 use super::frame::PaneFrame;
@@ -63,7 +64,7 @@ pub(crate) struct PaneHitTest<'a> {
     pub(super) price_view: &'a PriceView,
     pub(super) drawings: &'a Drawings,
     pub(super) orderflow: Option<&'a OrderflowView>,
-    pub(super) hover_pos: Option<egui::Pos2>,
+    pub(super) hover_pos: Option<quantick_drawings::Px>,
     pub(super) projection: DrawingProjection<'a>,
 }
 
@@ -114,7 +115,7 @@ impl PaneHitTest<'_> {
     /// draw cached. `None` before the pane has drawn once, or while it has
     /// no price range to project against.
     pub(crate) fn last_projection(&self) -> Option<(egui::Rect, f32, usize, PriceScale)> {
-        let chart = self.frame.chart_area?;
+        let chart = self.frame.chart_area?.egui();
         let auto = self.frame.auto_range?;
         let scale = self.price_view.scale(
             auto,
@@ -138,12 +139,12 @@ impl PaneHitTest<'_> {
     /// requests the cursor scope.
     #[must_use]
     pub(crate) fn control_pointer_hit(&self) -> Option<ControlPointerHit> {
-        let position = self.hover_pos?;
-        let chart = self.frame.chart_area?;
+        let (at, area) = (self.hover_pos?, self.frame.chart_area?);
+        let (position, chart) = (pos(at), area.egui());
         if !chart.contains(position) {
             return None;
         }
-        let band = bands::band_at(&self.frame.bands, px(position))?;
+        let band = bands::band_at(&self.frame.bands, at)?;
         let history_right = self.frame.candles_right.unwrap_or_else(|| chart.right());
         let total = self.projection.series.slots();
 
@@ -168,11 +169,11 @@ impl PaneHitTest<'_> {
 
         let drawing_pick = self
             .projection
-            .drawing_handle_at(self.drawings, px(position), band, history_right, total)
+            .drawing_handle_at(self.drawings, at, band, history_right, total)
             .map(|(index, handle)| (index, Some(handle)))
             .or_else(|| {
                 self.projection
-                    .drawing_at(self.drawings, px(position), band, history_right, total)
+                    .drawing_at(self.drawings, at, band, history_right, total)
                     .map(|index| (index, None))
             });
         let drawing = drawing_pick.and_then(|(index, handle_index)| {
@@ -190,12 +191,12 @@ impl PaneHitTest<'_> {
 
         let flow_cell = self.orderflow.and_then(|orderflow| {
             orderflow.control_flow_cell_at(
-                chart,
+                area,
                 self.projection.viewport,
                 total,
                 history_right,
                 self.price_view.is_inverted(),
-                position,
+                at,
             )
         });
         let band_name = crate::control::drawing_band_name(&band.key);
@@ -217,7 +218,7 @@ impl PaneHitTest<'_> {
     /// A right lane (tape, book or heatmap), an axis or the legend is none of
     /// it. Runs on a double click only.
     pub(crate) fn canvas_hit(&self, pos: egui::Pos2) -> Option<CanvasHit> {
-        let chart = self.frame.chart_area.filter(|chart| chart.contains(pos))?;
+        let chart = Some(self.frame.chart_area?.egui()).filter(|chart| chart.contains(pos))?;
         if !bands::drawing_area(chart, self.frame.candles_right).contains(pos) {
             return None;
         }

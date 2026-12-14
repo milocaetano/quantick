@@ -627,7 +627,8 @@ fn clicking_the_chart_tag_close_cancels_the_order() {
         .flow_pane
         .frame
         .chart_area
-        .expect("the pane laid out");
+        .expect("the pane laid out")
+        .egui();
     let tag_right = app
         .active_tab()
         .flow_pane
@@ -692,7 +693,8 @@ fn an_armed_tool_does_not_also_cancel_the_order_under_the_pointer() {
         .flow_pane
         .frame
         .chart_area
-        .expect("the pane laid out");
+        .expect("the pane laid out")
+        .egui();
     let tag_right = app
         .active_tab()
         .flow_pane
@@ -752,7 +754,8 @@ fn a_right_button_with_no_quick_range_leaves_the_close_live() {
         .flow_pane
         .frame
         .chart_area
-        .expect("the pane laid out");
+        .expect("the pane laid out")
+        .egui();
     let tag_right = app
         .active_tab()
         .flow_pane
@@ -1452,7 +1455,11 @@ fn buy_gutter_chip_ys(output: &egui::FullOutput, pane: egui::Rect, hollow: bool)
 /// The price at `y` on `side`'s axis, the inverse of `price_y`.
 fn price_at_y(app: &QuantickApp, side: PaneSide, y: f32) -> f64 {
     let pane = app.active_tab().pane(side);
-    let chart = pane.frame.chart_area.expect("the pane reported its rect");
+    let chart = pane
+        .frame
+        .chart_area
+        .expect("the pane reported its rect")
+        .egui();
     let auto = pane.frame.auto_range.expect("the pane fitted a range");
     let (lo, hi) = pane.price_view.resolve(auto);
     PriceScale::from_range(lo, hi, chart.top(), chart.bottom()).price_at(y)
@@ -1481,6 +1488,7 @@ fn the_aim_is_echoed_in_the_other_pane_of_the_split() {
                 .frame
                 .chart_area
                 .expect("the pane reported its rect")
+                .egui()
         };
         // One echo level on `other`, at the price the hand aims at on `aimed`.
         let assert_echo = |app: &QuantickApp, output: &egui::FullOutput, hand: egui::Pos2| {

@@ -946,6 +946,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
                 .frame
                 .chart_area
                 .expect("the pane reported its rect")
+                .egui()
                 .center();
             let index = place_drawing(app, ctx, "horizontal-line", &[at]);
             let pane = app.active_tab().drawing_pane();
