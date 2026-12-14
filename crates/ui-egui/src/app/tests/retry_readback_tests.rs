@@ -132,6 +132,12 @@ fn open_cockpit_gateway(
     directory
 }
 
+/// [`open_cockpit_gateway`] under kittest.
+fn cockpit_gateway_on(h: &mut AppHarness, name: &str) -> std::path::PathBuf {
+    grant_annotate_for_test(h.state_mut(), "all-reads,cockpit,cockpit.layout");
+    gateway_on(h, name)
+}
+
 /// A client on the layout tier.
 fn cockpit_client(directory: &std::path::Path) -> LocalClient {
     connect(directory, &options("cockpit", COCKPIT_SCOPES))

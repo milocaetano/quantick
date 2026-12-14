@@ -166,8 +166,7 @@ fn a_real_double_click_on_a_candle_opens_its_settings() {
 /// than `max_click_dist` away starts a new run, so the third lands on the tape.)
 #[test]
 fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_only() {
-    let (app, tape, _) = split_app(&egui::Context::default());
-    let mut h = app_harness(app, TEST_WINDOW);
+    let (mut h, tape, _) = tape_split();
     let manual = (90.455, 111.545);
     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     assert!(pane.price_view.set_manual_range(manual.0, manual.1));

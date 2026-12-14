@@ -372,17 +372,10 @@ fn the_tape_view_takes_the_band_away_and_gives_it_back() {
 /// pixels — looks better and starts pointing at the wrong bars.
 #[test]
 fn every_pencil_point_is_anchored_to_the_tape() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "brush");
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(620.0, 300.0),
-        egui::pos2(760.0, 380.0),
-    );
-    let stroke = &app.active_tab().flow_pane.drawings.items()[0];
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "brush");
+    drag_on(&mut h, egui::pos2(620.0, 300.0), egui::pos2(760.0, 380.0));
+    let stroke = &h.state().active_tab().flow_pane.drawings.items()[0];
     assert!(
         stroke.points.iter().all(|point| point.time_ms.is_some()),
         "a point with no instant behind it could never be re-anchored"
@@ -596,42 +589,35 @@ fn a_closed_trade_channel_reaches_the_tab_notice_through_the_drain() {
 /// each cuts them by its own spec — which is the whole point of the split.
 #[test]
 fn one_tape_feeds_both_panes_and_each_cuts_it_its_own_way() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
 
-    let time = app.active_tab().time_pane().expect("time pane");
+    let time = h.state().active_tab().time_pane().expect("time pane");
     assert_eq!(
         time.series.state.trades().len(),
-        app.active_tab().flow_pane.series.state.trades().len(),
+        h.state().active_tab().flow_pane.series.state.trades().len(),
         "both panes hold the same tape"
     );
     assert_ne!(
         time.series.state.bars().len(),
-        app.active_tab().flow_pane.series.state.bars().len(),
+        h.state().active_tab().flow_pane.series.state.bars().len(),
         "tick(1) and M1 cannot agree on a bar count over the same trades"
     );
 
     // And a live trade after the split reaches both of them.
-    let flow_before = app.active_tab().flow_pane.series.state.trades().len();
-    let time_before = app
-        .active_tab()
-        .time_pane()
-        .expect("time pane")
+    let flow_before = h.state().active_tab().flow_pane.series.state.trades().len();
+    let time_before = ((h.state().active_tab().time_pane().expect("time pane"))
         .series
         .state
-        .trades()
-        .len();
+        .trades())
+    .len();
     let trade = trade(500);
-    app.active_tab_mut()
-        .ingest_live_trade_at(&trade, trade.timestamp_ms);
+    (h.state_mut().active_tab_mut()).ingest_live_trade_at(&trade, trade.timestamp_ms);
     assert_eq!(
-        app.active_tab().flow_pane.series.state.trades().len(),
+        h.state().active_tab().flow_pane.series.state.trades().len(),
         flow_before + 1
     );
     assert_eq!(
-        app.active_tab()
-            .time_pane()
-            .expect("time pane")
+        (h.state().active_tab().time_pane().expect("time pane"))
             .series
             .state
             .trades()
