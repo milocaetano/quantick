@@ -354,12 +354,12 @@ mod tests;
 /// The wheel travel this frame in points, before egui's smoothing: what
 /// egui 0.29 published as `InputState::raw_scroll_delta` and 0.38 dropped.
 /// Line steps use egui's default 40 points; Shift turns travel horizontal.
+/// Every wheel event counts, whatever its phase or source (macOS tags wheel,
+/// trackpad and momentum), as 0.29 summed them all.
 pub(crate) fn raw_scroll_delta(input: &egui::InputState) -> egui::Vec2 {
     let mut total = egui::Vec2::ZERO;
     for event in &input.events {
         if let egui::Event::MouseWheel {
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Unknown,
             unit,
             delta,
             modifiers,

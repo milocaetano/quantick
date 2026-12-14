@@ -304,3 +304,48 @@ fn a_focus_loss_is_reported_on_one_pass() {
     );
     assert_eq!(pass(false), (false, false));
 }
+
+#[test]
+fn every_wheel_event_counts_whatever_its_source_or_phase() {
+    use egui::{MouseWheelSource as Source, TouchPhase as Phase};
+    let wheel = |phase, source, unit, delta: egui::Vec2| egui::Event::MouseWheel {
+        unit,
+        delta,
+        phase,
+        source,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let ctx = egui::Context::default();
+    for source in [
+        Source::Unknown,
+        Source::Wheel,
+        Source::Trackpad,
+        Source::Momentum,
+    ] {
+        for phase in [Phase::Start, Phase::Move, Phase::End, Phase::Cancel] {
+            for (unit, delta, expected) in [
+                (
+                    egui::MouseWheelUnit::Point,
+                    egui::vec2(0.0, 7.0),
+                    egui::vec2(0.0, 7.0),
+                ),
+                (
+                    egui::MouseWheelUnit::Line,
+                    egui::vec2(0.0, -1.0),
+                    egui::vec2(0.0, -40.0),
+                ),
+            ] {
+                let input = egui::RawInput {
+                    events: vec![
+                        wheel(phase, source, unit, delta),
+                        wheel(phase, source, unit, delta),
+                    ],
+                    ..Default::default()
+                };
+                let mut seen = egui::Vec2::ZERO;
+                let _ = ctx.test_pass(input, |ctx| seen = ctx.input(raw_scroll_delta));
+                assert_eq!(seen, 2.0 * expected, "{source:?} {phase:?} {unit:?}");
+            }
+        }
+    }
+}
