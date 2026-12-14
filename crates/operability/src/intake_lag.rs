@@ -1,7 +1,7 @@
 //! How long a live print waits inside this process before paper trading sees it.
 //!
-//! The figure is the drain's receipt stamp (`received_at_ms`, read once when
-//! a drain reaches its first live print) subtracted from the moment the
+//! The figure is the drain's receipt stamp (`received_at_ms`, told once as
+//! that tab's drain begins) subtracted from the moment the
 //! paper-trading stage runs for that print: the time a print spends inside
 //! one drain, waiting behind the prints ahead of it. Time a print sat in the
 //! feed channel before the drain began is not in it — the arrival figures
