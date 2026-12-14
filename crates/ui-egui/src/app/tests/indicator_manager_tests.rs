@@ -1,15 +1,16 @@
 use super::*;
 use crate::app::tests::update_indicator_settings;
-use crate::app::tests::{click_chart, pane_point, settle_indicators, split_app};
+use crate::app::tests::{click_at, pane_point, settle_indicators, split_harness};
 use crate::app::{QuantickApp, TabSlot};
 use crate::toolbar::ToolbarAction;
 use quantick_indicators::InputValue;
 use quantick_ui_model::indicator_settings::Intent;
 
 fn dialog_app() -> QuantickApp {
-    let (mut app, _commands) = split_app(&egui::Context::default(), 200);
+    let (mut h, _commands) = split_harness(200);
+    let app = h.state_mut();
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
     let target = TabSlot {
         workspace: crate::app::WORKSPACE_ID,
         pane: app.active_tab().pane(PaneSide::Time(0)).id,
@@ -22,9 +23,9 @@ fn dialog_app() -> QuantickApp {
         target.side,
         crate::indicator_legend::LegendAction::OpenSettings(target.slot),
     );
-    let point = pane_point(&app, PaneSide::Flow);
-    click_chart(&mut app, &egui::Context::default(), point);
-    app
+    let point = pane_point(app, PaneSide::Flow);
+    click_at(&mut h, point);
+    h.into_state()
 }
 
 #[test]

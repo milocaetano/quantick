@@ -358,13 +358,14 @@ fn both_panes_reopen_with_the_legend_the_trader_folded() {
 /// a layout's indicators are shared by every chart that shows it.
 #[test]
 fn an_indicator_added_on_one_pane_appears_on_every_pane() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
+    let app = h.state_mut();
     let flow_before = app.active_tab().flow_pane.indicators.all().len();
 
-    let point = pane_point(&app, PaneSide::Time(0));
+    let point = pane_point(app, PaneSide::Time(0));
 
-    click_chart(&mut app, &ctx, point);
+    click_at(&mut h, point);
+    let app = h.state_mut();
     assert_eq!(
         app.active_tab().focused_side(),
         PaneSide::Time(0),
@@ -372,7 +373,7 @@ fn an_indicator_added_on_one_pane_appears_on_every_pane() {
     );
 
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
 
     for side in [PaneSide::Time(0), PaneSide::Flow] {
         let pane = app.active_tab().pane(side);
@@ -410,20 +411,20 @@ fn an_indicator_added_on_one_pane_appears_on_every_pane() {
 
     // Settled, the edited pane's set is the layout's.
     app.layout_adapter().apply_pending_indicator_state();
-    assert_eq!(pane_set(&app, PaneSide::Flow).len(), 1);
+    assert_eq!(pane_set(app, PaneSide::Flow).len(), 1);
     assert_eq!(
-        pane_set(&app, PaneSide::Flow)[0].kind,
+        pane_set(app, PaneSide::Flow)[0].kind,
         quantick_stores::indicator_state::SavedKind::native("native.ema")
     );
 }
 
 #[test]
 fn a_mouse_vertical_line_is_per_indicator_mirrored_and_saved() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
+    let app = h.state_mut();
     app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
 
     let tab_id = app.runtime.tabs.active_id();
     let pane_id = app.active_tab().flow_pane.id;
@@ -431,15 +432,16 @@ fn a_mouse_vertical_line_is_per_indicator_mirrored_and_saved() {
     app.active_tab_mut()
         .flow_pane
         .request_indicator_guide(cvd, true);
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
 
     for side in [PaneSide::Flow, PaneSide::Time(0)] {
         let views = app.active_tab().pane(side).indicators.all();
         assert!(views[0].mouse_vertical_line, "CVD follows on {side:?}");
         assert!(!views[1].mouse_vertical_line, "EMA stays off on {side:?}");
     }
-    assert!(pane_set(&app, PaneSide::Flow)[0].mouse_vertical_line);
-    assert!(!pane_set(&app, PaneSide::Flow)[1].mouse_vertical_line);
+    assert!(pane_set(app, PaneSide::Flow)[0].mouse_vertical_line);
+    assert!(!pane_set(app, PaneSide::Flow)[1].mouse_vertical_line);
 
     let result = app
         .control_action(
@@ -455,7 +457,7 @@ fn a_mouse_vertical_line_is_per_indicator_mirrored_and_saved() {
         )
         .unwrap();
     assert_eq!(result["enabled"], false);
-    assert!(!pane_set(&app, PaneSide::Flow)[0].mouse_vertical_line);
+    assert!(!pane_set(app, PaneSide::Flow)[0].mouse_vertical_line);
 }
 
 /// The four doors into the dialog have to be one door: whichever gesture a
@@ -465,16 +467,17 @@ fn a_mouse_vertical_line_is_per_indicator_mirrored_and_saved() {
 /// whatever the trader did next.
 #[test]
 fn a_pane_gesture_opens_the_dialog_once_on_the_indicator_it_named() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let point = pane_point(&app, PaneSide::Flow);
-    click_chart(&mut app, &ctx, point);
+    let (mut h, _commands) = split_harness(200);
+    let point = pane_point(h.state(), PaneSide::Flow);
+    click_at(&mut h, point);
+    let app = h.state_mut();
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
 
     app.active_tab_mut().flow_pane.request_settings(slot);
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     let dialog = app
         .surfaces
         .indicator_settings
@@ -491,11 +494,9 @@ fn a_pane_gesture_opens_the_dialog_once_on_the_indicator_it_named() {
         "holding that indicator's own values"
     );
 
-    update_indicator_settings(
-        &mut app,
-        quantick_ui_model::indicator_settings::Intent::Close,
-    );
-    run_frame(&mut app, &ctx);
+    update_indicator_settings(app, quantick_ui_model::indicator_settings::Intent::Close);
+    h.step();
+    let app = h.state_mut();
     assert!(
         app.surfaces
             .indicator_settings
@@ -514,12 +515,12 @@ fn a_pane_gesture_opens_the_dialog_once_on_the_indicator_it_named() {
 /// colours are silently dropped on every launch.
 #[test]
 fn a_restyled_plot_comes_back_after_a_restart() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let point = pane_point(&app, PaneSide::Flow);
-    click_chart(&mut app, &ctx, point);
+    let (mut h, _commands) = split_harness(200);
+    let point = pane_point(h.state(), PaneSide::Flow);
+    click_at(&mut h, point);
+    let app = h.state_mut();
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
     app.active_tab_mut()
         .flow_pane
@@ -570,20 +571,21 @@ fn a_restyled_plot_comes_back_after_a_restart() {
 /// by launching the real app and finding the dialog absent.
 #[test]
 fn the_settings_hook_finds_indicators_on_the_flow_pane_while_the_time_pane_has_focus() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
     // Indicators on the flow pane...
-    let point = pane_point(&app, PaneSide::Flow);
-    click_chart(&mut app, &ctx, point);
+    let point = pane_point(h.state(), PaneSide::Flow);
+    click_at(&mut h, point);
+    let app = h.state_mut();
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
     // ...mirrored onto the time pane by the layout; the hook's index names
     // the same indicator on whichever pane has focus.
     let slot = app.active_tab().pane(PaneSide::Time(0)).indicators.all()[0].slot;
 
     // ...and the focus on the other one, which is how a split tab can open.
-    let time_point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, time_point);
+    let time_point = pane_point(app, PaneSide::Time(0));
+    click_at(&mut h, time_point);
+    let app = h.state_mut();
     assert_eq!(
         app.active_tab().focused_side(),
         PaneSide::Time(0),
@@ -624,13 +626,13 @@ fn the_settings_hook_finds_indicators_on_the_flow_pane_while_the_time_pane_has_f
 /// speaks for another" contradiction from reappearing here.
 #[test]
 fn legend_actions_land_on_their_own_pane_not_the_focused_one() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
     // An EMA on the time pane...
-    let point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, point);
+    let point = pane_point(h.state(), PaneSide::Time(0));
+    click_at(&mut h, point);
+    let app = h.state_mut();
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
     let slot = app
         .active_tab()
         .time_pane()
@@ -639,8 +641,9 @@ fn legend_actions_land_on_their_own_pane_not_the_focused_one() {
         .all()[0]
         .slot;
     // ...while focus returns to the flow pane.
-    let point = pane_point(&app, PaneSide::Flow);
-    click_chart(&mut app, &ctx, point);
+    let point = pane_point(app, PaneSide::Flow);
+    click_at(&mut h, point);
+    let app = h.state_mut();
     assert_eq!(app.active_tab().focused_side(), PaneSide::Flow);
 
     let target = TabSlot {

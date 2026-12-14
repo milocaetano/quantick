@@ -69,10 +69,10 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
         phase(app, ctx, events)
     }
 
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
+    let (ctx, app) = (h.ctx.clone(), h.state_mut());
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
     let side = PaneSide::Time(0);
     let slot = app.active_tab().pane(side).indicators.all()[0].slot;
     let tab = app.runtime.tabs.active_id();
@@ -105,12 +105,12 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
     let before_values = app.active_tab().pane(side).indicators.all()[0]
         .input_values
         .clone();
-    let _ = phase(&mut app, &ctx, Vec::new());
-    let _ = phase(&mut app, &ctx, Vec::new());
-    let painted = phase(&mut app, &ctx, Vec::new());
+    let _ = phase(app, &ctx, Vec::new());
+    let _ = phase(app, &ctx, Vec::new());
+    let painted = phase(app, &ctx, Vec::new());
     let combo = painted_text_center(&painted, "custom").expect("real preset picker");
-    let _ = click(&mut app, &ctx, combo, false);
-    let popup = phase(&mut app, &ctx, Vec::new());
+    let _ = click(app, &ctx, combo, false);
+    let popup = phase(app, &ctx, Vec::new());
     let preset = painted_text_center(&popup, "Length thirty-seven").expect("real store preset row");
     let accepted = app
         .active_tab()
@@ -119,7 +119,7 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
         .progress()
         .counts
         .accepted;
-    let selected = click(&mut app, &ctx, preset, false);
+    let selected = click(app, &ctx, preset, false);
     assert_eq!(
         app.active_tab()
             .pane(side)
@@ -153,7 +153,7 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
         1,
         "the legend paints the newly settled addressed preview in the very same phase"
     );
-    let _ = phase(&mut app, &ctx, Vec::new());
+    let _ = phase(app, &ctx, Vec::new());
     assert_eq!(
         app.active_tab()
             .pane(side)
@@ -164,23 +164,23 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
         accepted + 1,
         "an unchanged following pass executes no duplicate request"
     );
-    settle_indicators(&mut app);
+    settle_indicators(app);
     assert_eq!(
         app.active_tab().pane(side).indicators.all()[0].input_values,
         vec![InputValue::Int(37), InputValue::Source(SourceId::Close)],
         "the addressed worker replays the preset values into the real view"
     );
     assert!(
-        pane_set(&app, side)[0].inputs.is_empty(),
+        pane_set(app, side)[0].inputs.is_empty(),
         "a preset preview is not persisted as an Apply"
     );
 
     // Positive control: the real Save button reaches the real preset store.
     update_indicator_settings(
-        &mut app,
+        app,
         quantick_ui_model::indicator_settings::Intent::EditPresetName("Saved by click".into()),
     );
-    let painted = phase(&mut app, &ctx, Vec::new());
+    let painted = phase(app, &ctx, Vec::new());
     let save = painted_text_center(&painted, "save").expect("enabled native Save button");
     let before_save = app
         .active_tab()
@@ -189,7 +189,7 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
         .progress()
         .counts
         .accepted;
-    let _ = click(&mut app, &ctx, save, false);
+    let _ = click(app, &ctx, save, false);
     assert_eq!(
         app.active_tab()
             .pane(side)
@@ -218,10 +218,10 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
     // Escape arrives on the same release frame that clicks Save, after the
     // field has lost focus to the button. The final Close must suppress IO.
     update_indicator_settings(
-        &mut app,
+        app,
         quantick_ui_model::indicator_settings::Intent::EditPresetName("Must not save".into()),
     );
-    let painted = phase(&mut app, &ctx, Vec::new());
+    let painted = phase(app, &ctx, Vec::new());
     let save = painted_text_center(&painted, "save").expect("second native Save button");
     let before_close = app
         .active_tab()
@@ -230,7 +230,7 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
         .progress()
         .counts
         .accepted;
-    let _ = click(&mut app, &ctx, save, true);
+    let _ = click(app, &ctx, save, true);
     assert!(
         app.surfaces
             .indicator_settings
@@ -260,7 +260,7 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
         before_close + 1,
         "Close submits only the one addressed discard after the earlier preset preview"
     );
-    let _ = phase(&mut app, &ctx, Vec::new());
+    let _ = phase(app, &ctx, Vec::new());
     assert_eq!(
         app.active_tab()
             .pane(side)
@@ -271,7 +271,7 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
         before_close + 1,
         "closed editor cannot repeat either the losing Save or the discard"
     );
-    settle_indicators(&mut app);
+    settle_indicators(app);
     assert_eq!(
         app.active_tab().pane(side).indicators.all()[0].input_values,
         before_values
@@ -681,10 +681,10 @@ fn painted_preview_watermark(output: &egui::FullOutput) -> bool {
 fn the_surfaces_before_the_indicator_dialog_paint_a_preview_it_just_replaced() {
     use quantick_indicators::InputValue;
     let watermark_on_the_reopen_frame = |order: &[FrameStage]| {
-        let ctx = egui::Context::default();
-        let (mut app, _commands) = split_app(&ctx, 200);
+        let (mut h, _commands) = split_harness(200);
+        let (ctx, app) = (h.ctx.clone(), h.state_mut());
         app.apply_toolbar_action(crate::toolbar::ToolbarAction::AddNative("native.ema"));
-        settle_indicators(&mut app);
+        settle_indicators(app);
         let side = PaneSide::Time(0);
         let slot = app.active_tab().pane(side).indicators.all()[0].slot;
         let tab = app.runtime.tabs.active_id();
@@ -699,20 +699,17 @@ fn the_surfaces_before_the_indicator_dialog_paint_a_preview_it_just_replaced() {
             .dialog()
             .unwrap();
         update_indicator_settings(
-            &mut app,
+            app,
             quantick_ui_model::indicator_settings::Intent::EditInput {
                 index: 0,
                 value: InputValue::Int(37),
             },
         );
-        update_indicator_settings(
-            &mut app,
-            quantick_ui_model::indicator_settings::Intent::Preview,
-        );
-        settle_indicators(&mut app);
+        update_indicator_settings(app, quantick_ui_model::indicator_settings::Intent::Preview);
+        settle_indicators(app);
         assert!(
             painted_preview_watermark(&staged_frame_at(
-                &mut app,
+                app,
                 &ctx,
                 &FrameStage::ORDER,
                 Instant::now()
@@ -723,7 +720,7 @@ fn the_surfaces_before_the_indicator_dialog_paint_a_preview_it_just_replaced() {
         app.chrome
             .harness
             .arm_settings_autostart(0, crate::indicator_panel::SettingsTab::default());
-        painted_preview_watermark(&staged_frame_at(&mut app, &ctx, order, Instant::now()))
+        painted_preview_watermark(&staged_frame_at(app, &ctx, order, Instant::now()))
     };
     assert!(
         !watermark_on_the_reopen_frame(&FrameStage::ORDER),

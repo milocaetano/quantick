@@ -24,27 +24,30 @@ fn switch_to(app: &QuantickApp, symbol: &str) -> PaletteIntent {
 /// on A, and the tab keeps its bar through both switches.
 #[test]
 fn a_switch_keeps_drawings_with_each_market() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    place_level(&mut app, PaneSide::Flow, 100.0);
-    run_frame(&mut app, &ctx);
+    let (mut h, _commands) = split_harness(200);
+    let app = h.state_mut();
+    place_level(app, PaneSide::Flow, 100.0);
+    h.step();
+    let app = h.state_mut();
     let bars = format!("{:?}", app.active_tab().flow_pane.spec.spec());
 
-    let intent = switch_to(&app, "ETHUSDT");
+    let intent = switch_to(app, "ETHUSDT");
     app.apply_palette_intent(intent);
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert!(
-        drawings_on(&app, PaneSide::Flow).is_empty(),
+        drawings_on(app, PaneSide::Flow).is_empty(),
         "B has none of A's"
     );
 
-    let intent = switch_to(&app, "TESTUSDT");
+    let intent = switch_to(app, "TESTUSDT");
     app.apply_palette_intent(intent);
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     assert_eq!(app.active_tab().core.active.1, "TESTUSDT");
     assert_eq!(
-        drawings_on(&app, PaneSide::Flow),
+        drawings_on(app, PaneSide::Flow),
         vec![100.0],
         "A's came back"
     );

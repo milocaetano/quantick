@@ -266,8 +266,8 @@ fn a_menu_ask_for_another_chart_is_dropped() {
 /// chart holds the focus and a selection, and the Ctrl+Z after it does too.
 #[test]
 fn a_menu_ask_applies_on_its_own_chart_and_so_does_the_undo() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
+    let app = h.state_mut();
     let rectangle = drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
@@ -281,7 +281,7 @@ fn a_menu_ask_applies_on_its_own_chart_and_so_does_the_undo() {
     }
     time.drawings.select(None);
     let time_id = time.id;
-    place_rectangles(&mut app, 1);
+    place_rectangles(app, 1);
     app.active_tab_mut().flow_pane.drawings.select(Some(0));
     app.active_tab_mut().focus = PaneSide::Flow;
 
@@ -292,20 +292,18 @@ fn a_menu_ask_applies_on_its_own_chart_and_so_does_the_undo() {
             ..Default::default()
         },
     );
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     let tab = app.active_tab();
     assert!(tab.pane(PaneSide::Time(0)).drawings.items().is_empty());
-    assert_eq!(count(&app), 1, "the focused chart keeps its object");
+    assert_eq!(count(app), 1, "the focused chart keeps its object");
 
-    run_frame_with_modifiers(
-        &mut app,
-        &ctx,
-        vec![key_press_with(egui::Key::Z, egui::Modifiers::COMMAND)],
-        egui::Modifiers::COMMAND,
-    );
+    let undo = vec![key_press_with(egui::Key::Z, egui::Modifiers::COMMAND)];
+    step_with_modifiers(&mut h, [undo], egui::Modifiers::COMMAND);
+    let app = h.state_mut();
     let tab = app.active_tab();
     assert_eq!(tab.pane(PaneSide::Time(0)).drawings.items().len(), 2);
-    assert_eq!(count(&app), 1);
+    assert_eq!(count(app), 1);
 }
 
 /// On an empty chart both entries are painted but disabled.

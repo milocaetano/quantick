@@ -16,9 +16,9 @@ enum TapeMode {
 
 /// A flow pane with 200 backfilled prints in `mode`, then one live print at
 /// 100.05: it marks the paper venue and teaches it a cent tick, so a level
-/// a quarter down the plot is a real price above the mark. Laid out for two
-/// frames, so the divider is published.
-fn tape_app(ctx: &egui::Context, mode: TapeMode) -> QuantickApp {
+/// a quarter down the plot is a real price above the mark. Laid out by the
+/// harness's two setup frames, so the divider is published.
+fn tape_app(mode: TapeMode) -> AppHarness {
     let (mut app, _commands) = app_with_history(200);
     match mode {
         TapeMode::Chart => switch_layer(&mut app, ChartLayer::TapeChart, true),
@@ -35,15 +35,14 @@ fn tape_app(ctx: &egui::Context, mode: TapeMode) -> QuantickApp {
     };
     app.active_tab_mut()
         .ingest_live_trade_at(&live, live.timestamp_ms);
-    run_frame(&mut app, ctx);
-    run_frame(&mut app, ctx);
-    let mark = app.active_tab().paper.mark_price();
+    let h = app_harness(app, TEST_WINDOW);
+    let mark = h.state().active_tab().paper.mark_price();
     assert_eq!(
         mark,
         Some(Decimal::new(10005, 2)),
         "{mode:?}: the live mark"
     );
-    app
+    h
 }
 
 /// A quarter down the plot, at `x`: above the mark in every mode's fit.
@@ -92,22 +91,21 @@ fn shift_and_alt_rest_an_order_at_the_pointer_price_over_the_tape() {
             (egui::Modifiers::SHIFT, quantick_engine::Side::Buy),
             (egui::Modifiers::ALT, quantick_engine::Side::Sell),
         ] {
-            let ctx = egui::Context::default();
-            let mut app = tape_app(&ctx, mode);
-            let at = on_the_tape(&app);
-            let price = pointer_price(&app, at);
+            let mut h = tape_app(mode);
+            let at = on_the_tape(h.state());
+            let price = pointer_price(h.state(), at);
             assert!(
                 price > Decimal::new(10005, 2),
                 "{mode:?}: {price} sits above the mark"
             );
-            move_chart_with(&mut app, &ctx, at, modifiers);
+            move_with(&mut h, at, modifiers);
             assert!(
-                app.active_tab().paper.aiming(),
+                h.state().active_tab().paper.aiming(),
                 "{mode:?}: the held key aims over the tape"
             );
-            click_chart_with(&mut app, &ctx, at, modifiers);
+            click_with(&mut h, at, modifiers);
             assert_eq!(
-                the_order(&app),
+                the_order(h.state()),
                 (side, price),
                 "{mode:?}: {side:?} rests at the pointer's price"
             );
@@ -119,16 +117,15 @@ fn shift_and_alt_rest_an_order_at_the_pointer_price_over_the_tape() {
 /// plot's left edge, and the aim still lives anywhere across it.
 #[test]
 fn tape_only_aims_across_the_whole_plot() {
-    let ctx = egui::Context::default();
-    let mut app = tape_app(&ctx, TapeMode::Only);
-    let pane = &app.active_tab().flow_pane;
+    let mut h = tape_app(TapeMode::Only);
+    let pane = &h.state().active_tab().flow_pane;
     let chart = pane.frame.chart_area.expect("the pane laid out").egui();
     let divider = pane.frame.lane_divider_x.expect("the tape takes the plot");
     assert!((divider - chart.left()).abs() < 1.0, "no candles beside it");
-    let at = at_x(&app, chart.left() + chart.width() * 0.1);
-    let price = pointer_price(&app, at);
-    click_chart_with(&mut app, &ctx, at, egui::Modifiers::SHIFT);
-    assert_eq!(the_order(&app), (quantick_engine::Side::Buy, price));
+    let at = at_x(h.state(), chart.left() + chart.width() * 0.1);
+    let price = pointer_price(h.state(), at);
+    click_with(&mut h, at, egui::Modifiers::SHIFT);
+    assert_eq!(the_order(h.state()), (quantick_engine::Side::Buy, price));
 }
 
 /// The header's side switch is chrome, not a price: with the buy key down or a
@@ -149,22 +146,23 @@ fn the_view_button_keeps_its_press_with_shift_down_and_under_an_armed_ticket() {
     };
     let view = |app: &QuantickApp| app.active_tab().tape().cached_config().live_lane.view();
 
-    let ctx = egui::Context::default();
-    let mut app = tape_app(&ctx, TapeMode::Chart);
-    let at = view_button(&app);
-    move_chart_with(&mut app, &ctx, at, egui::Modifiers::SHIFT);
-    assert!(!app.active_tab().paper.aiming(), "Shift on it aims nowhere");
-    click_chart_with(&mut app, &ctx, at, egui::Modifiers::SHIFT);
-    assert!(app.active_tab().paper.working_orders().is_empty());
-    assert_eq!(view(&app), LaneView::CandlesOnly);
+    let mut h = tape_app(TapeMode::Chart);
+    let at = view_button(h.state());
+    move_with(&mut h, at, egui::Modifiers::SHIFT);
+    assert!(
+        !h.state().active_tab().paper.aiming(),
+        "Shift on it aims nowhere"
+    );
+    click_with(&mut h, at, egui::Modifiers::SHIFT);
+    assert!(h.state().active_tab().paper.working_orders().is_empty());
+    assert_eq!(view(h.state()), LaneView::CandlesOnly);
 
-    let ctx = egui::Context::default();
-    let mut app = tape_app(&ctx, TapeMode::Chart);
-    arm_a_sell(&mut app);
-    let at = view_button(&app);
-    click_chart_with(&mut app, &ctx, at, egui::Modifiers::NONE);
-    assert!(app.active_tab().paper.working_orders().is_empty());
-    assert_eq!(view(&app), LaneView::CandlesOnly);
+    let mut h = tape_app(TapeMode::Chart);
+    arm_a_sell(h.state_mut());
+    let at = view_button(h.state());
+    click_with(&mut h, at, egui::Modifiers::NONE);
+    assert!(h.state().active_tab().paper.working_orders().is_empty());
+    assert_eq!(view(h.state()), LaneView::CandlesOnly);
 }
 
 /// The lane's divider keeps its drag with the buy key down: Shift on it
@@ -172,19 +170,13 @@ fn the_view_button_keeps_its_press_with_shift_down_and_under_an_armed_ticket() {
 #[test]
 fn the_lane_divider_keeps_its_press_with_shift_down() {
     for mode in [TapeMode::Chart, TapeMode::Native] {
-        let ctx = egui::Context::default();
-        let mut app = tape_app(&ctx, mode);
-        let divider = app
-            .active_tab()
-            .flow_pane
-            .frame
-            .lane_divider_x
-            .expect("a tape lane on the flow pane");
+        let mut h = tape_app(mode);
+        let divider = divider_x(h.state());
         for x in [divider - 2.0, divider + 2.0] {
-            let at = at_x(&app, x);
-            click_chart_with(&mut app, &ctx, at, egui::Modifiers::SHIFT);
+            let at = at_x(h.state(), x);
+            click_with(&mut h, at, egui::Modifiers::SHIFT);
             assert!(
-                app.active_tab().paper.working_orders().is_empty(),
+                h.state().active_tab().paper.working_orders().is_empty(),
                 "{mode:?}: the divider at {x} is chrome, not a price"
             );
         }
@@ -197,25 +189,24 @@ fn the_lane_divider_keeps_its_press_with_shift_down() {
 #[test]
 fn an_order_line_drags_over_the_tape() {
     for mode in [TapeMode::Chart, TapeMode::Only] {
-        let ctx = egui::Context::default();
-        let mut app = tape_app(&ctx, mode);
-        let at = on_the_tape(&app);
-        click_chart_with(&mut app, &ctx, at, egui::Modifiers::SHIFT);
-        let (_, placed) = the_order(&app);
+        let mut h = tape_app(mode);
+        let at = on_the_tape(h.state());
+        click_with(&mut h, at, egui::Modifiers::SHIFT);
+        let (_, placed) = the_order(h.state());
         let line = egui::pos2(
             at.x,
             price_y(
-                &app,
+                h.state(),
                 PaneSide::Flow,
                 rust_decimal::prelude::ToPrimitive::to_f64(&placed).expect("a price"),
             ),
         );
         let lower = line + egui::vec2(0.0, 30.0);
-        drag_chart(&mut app, &ctx, line, lower);
-        let (_, moved) = the_order(&app);
+        drag_on(&mut h, line, lower);
+        let (_, moved) = the_order(h.state());
         assert_eq!(
             moved,
-            pointer_price(&app, lower),
+            pointer_price(h.state(), lower),
             "{mode:?}: the drag over the tape repriced the order"
         );
     }
@@ -225,20 +216,18 @@ fn an_order_line_drags_over_the_tape() {
 /// plot's right edge, and its ✕ there cancels the order.
 #[test]
 fn tape_only_cancels_from_the_tag_inside_the_plot() {
-    let ctx = egui::Context::default();
-    let mut app = tape_app(&ctx, TapeMode::Only);
-    let at = on_the_tape(&app);
-    click_chart_with(&mut app, &ctx, at, egui::Modifiers::SHIFT);
-    let (_, placed) = the_order(&app);
-    let chart = app
-        .active_tab()
+    let mut h = tape_app(TapeMode::Only);
+    let at = on_the_tape(h.state());
+    click_with(&mut h, at, egui::Modifiers::SHIFT);
+    let (_, placed) = the_order(h.state());
+    let chart = (h.state().active_tab())
         .flow_pane
         .frame
         .chart_area
         .expect("the pane laid out")
         .egui();
     let y = price_y(
-        &app,
+        h.state(),
         PaneSide::Flow,
         rust_decimal::prelude::ToPrimitive::to_f64(&placed).expect("a price"),
     );
@@ -246,10 +235,10 @@ fn tape_only_cancels_from_the_tag_inside_the_plot() {
     let cross = quantick_paper::desk::geometry::close_button_rect(chart.right(), center).center();
     let cross = egui::pos2(cross.x, cross.y);
     assert!(chart.contains(cross), "the ✕ sits on the plot");
-    move_chart_with(&mut app, &ctx, cross, egui::Modifiers::NONE);
-    click_chart_with(&mut app, &ctx, cross, egui::Modifiers::NONE);
+    move_with(&mut h, cross, egui::Modifiers::NONE);
+    click_with(&mut h, cross, egui::Modifiers::NONE);
     assert!(
-        app.active_tab().paper.working_orders().is_empty(),
+        h.state().active_tab().paper.working_orders().is_empty(),
         "the ✕ where it is painted cancels the order"
     );
 }
@@ -276,41 +265,31 @@ fn arm_a_sell(app: &mut QuantickApp) {
 #[test]
 fn the_lane_divider_resizes_under_an_armed_ticket_and_over_a_line() {
     for armed in [false, true] {
-        let ctx = egui::Context::default();
-        let mut app = tape_app(&ctx, TapeMode::Chart);
-        let at = on_the_tape(&app);
-        click_chart_with(&mut app, &ctx, at, egui::Modifiers::ALT);
-        let (_, price) = the_order(&app);
+        let mut h = tape_app(TapeMode::Chart);
+        let at = on_the_tape(h.state());
+        click_with(&mut h, at, egui::Modifiers::ALT);
+        let (_, price) = the_order(h.state());
         if armed {
-            arm_a_sell(&mut app);
+            arm_a_sell(h.state_mut());
         }
-        let before = divider_x(&app);
+        let before = divider_x(h.state());
         let grip = egui::pos2(before + 2.0, at.y);
         let to = grip + egui::vec2(40.0, 0.0);
-        run_frame_with_events(
-            &mut app,
-            &ctx,
-            vec![egui::Event::PointerMoved(grip), pointer_button(grip, true)],
-        );
+        step_events(&mut h, press_at(grip, true));
         assert!(
-            !app.active_tab().paper.gesture_active(),
+            !h.state().active_tab().paper.gesture_active(),
             "armed {armed}: the press on the divider grabbed the line"
         );
-        for events in [
-            vec![egui::Event::PointerMoved(grip + egui::vec2(20.0, 0.0))],
-            vec![egui::Event::PointerMoved(to)],
-            vec![egui::Event::PointerMoved(to), pointer_button(to, false)],
-        ] {
-            run_frame_with_events(&mut app, &ctx, events);
-        }
-        run_frame(&mut app, &ctx);
+        let held = vec![egui::Event::PointerMoved(grip + egui::vec2(20.0, 0.0))];
+        let moved = vec![egui::Event::PointerMoved(to)];
+        step_with(&mut h, [held, moved, press_at(to, false), vec![]]);
         assert_eq!(
-            the_order(&app).1,
+            the_order(h.state()).1,
             price,
             "armed {armed}: one order, where it was"
         );
         assert!(
-            (divider_x(&app) - before).abs() > 1.0,
+            (divider_x(h.state()) - before).abs() > 1.0,
             "armed {armed}: the drag resized the lane"
         );
     }
@@ -323,12 +302,13 @@ fn the_lane_divider_resizes_under_an_armed_ticket_and_over_a_line() {
 fn a_fold_rail_is_chrome_and_the_open_side_still_aims() {
     use quantick_orderflow::{LANE_FOLD_RAIL_PX, LaneFold};
     for fold in [LaneFold::Candles, LaneFold::Tape] {
-        let ctx = egui::Context::default();
-        let mut app = tape_app(&ctx, TapeMode::Chart);
-        app.active_tab_mut().tape_mut().set_lane_fold(fold);
-        run_frame(&mut app, &ctx);
-        let chart = app
-            .active_tab()
+        let mut h = tape_app(TapeMode::Chart);
+        h.state_mut()
+            .active_tab_mut()
+            .tape_mut()
+            .set_lane_fold(fold);
+        h.step();
+        let chart = (h.state().active_tab())
             .flow_pane
             .frame
             .chart_area
@@ -338,16 +318,16 @@ fn a_fold_rail_is_chrome_and_the_open_side_still_aims() {
             LaneFold::Candles => chart.left() + LANE_FOLD_RAIL_PX / 2.0,
             _ => chart.right() - LANE_FOLD_RAIL_PX / 2.0,
         };
-        let on_rail = at_x(&app, rail);
-        click_chart_with(&mut app, &ctx, on_rail, egui::Modifiers::SHIFT);
+        let on_rail = at_x(h.state(), rail);
+        click_with(&mut h, on_rail, egui::Modifiers::SHIFT);
         assert!(
-            app.active_tab().paper.working_orders().is_empty(),
+            h.state().active_tab().paper.working_orders().is_empty(),
             "{fold:?}: the rail is chrome, not a price"
         );
-        let at = at_x(&app, chart.center().x);
-        let price = pointer_price(&app, at);
-        click_chart_with(&mut app, &ctx, at, egui::Modifiers::SHIFT);
+        let at = at_x(h.state(), chart.center().x);
+        let price = pointer_price(h.state(), at);
+        click_with(&mut h, at, egui::Modifiers::SHIFT);
         let order = (quantick_engine::Side::Buy, price);
-        assert_eq!(the_order(&app), order, "{fold:?}: the open side aims");
+        assert_eq!(the_order(h.state()), order, "{fold:?}: the open side aims");
     }
 }
