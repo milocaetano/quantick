@@ -284,7 +284,7 @@ colors and typography by revision. Repeated frames reuse that cache. Typography
 changes update text roles without replacing font definitions, so Phosphor icons
 and the bundled fallback chains remain installed.
 
-The [appearance inventory](appearance-inventory.md) records production boundaries
+The [appearance inventory](design/appearance-inventory.md) records production boundaries
 and classified exclusions. Independent screenshots, glyph checks and matched
 performance evidence are delivery checks; source and unit tests do not substitute
 for visual acceptance.

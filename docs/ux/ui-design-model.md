@@ -26,7 +26,7 @@ a single toolbar row, one more side panel, or one more floating box painted
 over the candles. That was the right cost/benefit while the app was proving
 its engine. Two upcoming features break the pattern:
 
-- **Indicators** (`docs/indicator-system-plan.md`) need a manager panel,
+- **Indicators** (`docs/design/indicator-system-plan.md`) need a manager panel,
   per-indicator settings, overlay legends, sub-panes and error surfaces.
 - **Drawing tools** need an exclusive-selection tool palette and object
   editing conventions.
@@ -390,7 +390,7 @@ it.
 
 ![Indicators](img/05-indicators-panes.svg)
 
-Where the indicator plan (`docs/indicator-system-plan.md` §4) meets the
+Where the indicator plan (`docs/design/indicator-system-plan.md` §4) meets the
 shell:
 
 - **Legend (chart overlay, top-left)** — one row per active indicator:

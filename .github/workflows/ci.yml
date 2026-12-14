@@ -1,117 +1,36 @@
 name: CI
+# Who runs when: .claude/hooks/README.md, "Full CI at the exact head"; tools/ci/test_workflow_policy.py checks it.
 
 on:
   push:
     branches: [main]
   pull_request:
-    # `ready_for_review` and `labeled` are not in the default set. The first
-    # runs full CI when a draft becomes ready; the second lets a draft ask for
-    # it with the `full-ci` label before that. See the `if:` on each job.
-    # `edited` stays out: every title or body edit would post skipped checks
-    # over the real verdicts at the head.
     types: [opened, synchronize, reopened, ready_for_review, labeled]
 
-# Only events that run validation supersede a PR run. Unrelated labels must
-# not cancel, or even repeat, the checks already running at that head; `gate`
-# and `classify` skip on them, and everything else needs `classify`.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') }}
 
 env:
   CARGO_TERM_COLOR: always
-  # Debug info, not optimisation, is what the runners spend their time on.
-  # `[profile.dev]` in the root `Cargo.toml` sets `opt-level = 1` for the
-  # workspace and 2 for its dependencies so the chart runs at a usable frame
-  # rate under `cargo run`, and it leaves `debug` at cargo's default: full
-  # DWARF on Linux, a full PDB on Windows. A CI runner never opens a debugger.
-  # It needs one thing out of debug info — the file and line in a failing
-  # test's backtrace — and `line-tables-only` is exactly that and nothing
-  # else, so the compiler stops emitting, and the linker stops writing, the
-  # variable and type tables nobody here reads.
-  #
-  # Set here rather than in `Cargo.toml` or `.cargo/config.toml` deliberately:
-  # both of those would follow the repository onto the trader's machine and
-  # take the local debugging experience with them. A workflow-level `env` is
-  # read by cargo as a profile override on these runners alone, and the file
-  # that defines the dev profile stays as 5e423c55 left it.
-  #
-  # One variable covers both builds the jobs do: the built-in `test` profile
-  # inherits `dev`, and a workspace member's dependencies are dev-profile
-  # units too, so the override reaches every unit every job compiles.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
-# Which jobs run where. Every event runs `gate`: fmt, the guard tests, the
-# generated-file drift tests, the aggregate ratchets and the cargo-free
-# suites, so a broken rule turns red in minutes. It runs beside the Rust jobs.
-# `classify`, about 20 s, decides the head's mode first: `build`,
-# `prose` (a diff no Rust job can judge; tools/ci/prose_only.py) or `reused`
-# (the flip to ready of a `full-ci` draft whose full run is already green at
-# this head). Anything but `build` skips every Rust job and runs `rust-skip`.
-#
-# A draft push then runs `fast`: clippy and the affected tests. Seven
-# build/test jobs — `ci`, `linux-tests` and `harness` on Linux, `windows`, `windows-tests`, `windows-heavy-tests` and
-# `windows-app-tests` on Windows — run on every push to main, every
-# push to a ready PR, the flip to ready, and on a draft carrying the `full-ci`
-# label. `pr-gate` refuses `gh pr ready` until `gate` and every one of them is
-# green at the exact head, and the final verifier requires the same, so a
-# skipped full job never stands in for a passing one unless `rust-skip` says
-# why. The names are `FULL_CI_CHECKS` in
-# .claude/hooks/full_ci.sh, and guardrails_test.sh fails when a name there has
-# no job here. The rules live in .claude/hooks/README.md, "Full CI at the exact
-# head".
-# `ci-ok` needs them all and `rust-skip`, and carries that same verdict as the
-# one check name a branch rule can require.
-#
-# They were two serial jobs, 43 minutes on Linux and 15 on Windows, and the
-# time was in work nothing could overlap inside a single runner: eleven harness
-# feature sets each relinking quantick-ui-egui, one `cargo test --workspace` per
-# platform, and — on Linux — eighteen minutes of a Python step that scanned the
-# debug binary once per registry name. The scan reads the binary once now
-# (tools/ci/binary_hook_scan.py); the rest is split across runners, and the
-# harness sets now share one test run (see `harness`).
-#
-# What is left after the debug-info cut above is one shape: a job is as long as
-# the longest single run of `cargo` inside it, so the remaining reductions come
-# from putting two such runs on two runners rather than one. `ci` handed its
-# `cargo test --workspace` to `linux-tests`, and `windows-tests` handed half
-# its crates to `windows-heavy-tests`. The harness sets went the other way:
-# they all run the same tests, so `harness` links once and checks the rest.
-#
-# One cache per platform, written by the job that builds the whole workspace on
-# it — `ci` on Linux, `windows` on Windows — on a green push to main only, and
-# restored by every other job and every pull request. The
-# cache action prunes the workspace's own artifacts before saving, so a job
-# recompiles this repository's crates either way; what it restores is the
-# dependency graph, which is why a second test job costs a relink and not a
-# cold build.
 jobs:
-  # Decides the head's mode and nothing else: a checkout and a Python or
-  # shell call, no cargo, about 20 s. Every job that builds Rust waits on this
-  # rather than on `gate`, which runs beside them: with `gate` in front, its
-  # ~2.3 minutes sat before every Rust job on every run.
-  #
-  # Its `if:` is `gate`'s, for the same reason: an unrelated label validates
-  # nothing and must not post a newer verdict over the real one.
+  # Decides the head's mode: build, prose (docs only) or reused (full CI already green at this head).
   classify:
     if: >-
       github.event_name != 'pull_request' ||
       github.event.action != 'labeled' || github.event.label.name == 'full-ci'
     runs-on: ubuntu-latest
-    # Every Rust job waits on this one; a stalled GitHub API read must not
-    # hold them for the runner's six-hour default.
     timeout-minutes: 5
     permissions:
       contents: read
-      # `full_ci.sh` reads the check runs an earlier run posted at this head.
       checks: read
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # The prose classifier diffs the PR base against its head, and both
-          # must be in the clone.
           fetch-depth: 0
       - name: Decide what this head needs
         id: mode
@@ -125,16 +44,6 @@ jobs:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        # A push always builds. The flip to ready of a `full-ci` draft reuses
-        # the full run its label started, when every full job finished green
-        # at this exact head: a second one would test the same commit again.
-        # The reuse read takes completed runs only and no `rust-skip` excuse,
-        # so only real green runs are reused. Otherwise a pull request builds
-        # unless its diff is prose, judged against the crates of both the head
-        # and the merge revision this checkout holds. Only a PR into the
-        # default branch may be prose: GitHub retargets a stacked PR when its
-        # base merges, firing no event, and a diff judged prose against a
-        # feature branch can hold code against the new base.
         run: |
           mode=build
           if [ "$EVENT" = pull_request ]; then
@@ -147,17 +56,7 @@ jobs:
           fi
           echo "mode=$mode" | tee -a "$GITHUB_OUTPUT"
 
-  # The fast checks. Nothing here builds more than the guards, two small
-  # owner crates and the control handlers' library, whose `wire` module holds
-  # the drift tests, so a guard, ratchet or drift failure is red within minutes.
-  # It runs beside the Rust jobs, not before them, and `full_ci.sh` requires
-  # it green at the head like any of them, so a red `gate` still blocks the
-  # merge. Ordered cheapest-to-fail first: a red step ends the job, so what
-  # fails most often runs before what costs most.
-  #
-  # It has no `needs:`, and its `if:` drops only an unrelated label, which
-  # validates nothing and must not post a newer `gate` verdict over the real
-  # one at the same head.
+  # Fast checks on every event: format, ratchet deltas, guards, generated-file drift, workflow policy, hooks and Python tests.
   gate:
     if: >-
       github.event_name != 'pull_request' ||
@@ -168,16 +67,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # The ratchets diff the PR base against its head, and both must be
-          # in the clone.
           fetch-depth: 0
       - uses: ./.github/actions/rust-setup
         with:
           desktop-deps: "false"
-          # Its own key, which it alone saves. `cargo test -p` resolves the
-          # dependencies' features for those crates only, so the workspace
-          # build `ci` caches matches none of them and every gate recompiled
-          # its whole graph; this small cache is what keeps it fast.
           cache-key: gate
           save-cache: "true"
       - name: Format
@@ -185,15 +78,11 @@ jobs:
       - &format-control-families
         name: Format control families
         shell: bash
-        # Macro-generated module declarations require explicit rustfmt inputs.
         run: find crates/control-handlers/src crates/control-wire/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
       - name: Drop ratchet checkouts a cache restored
         shell: bash
         run: rm -rf target/ratchet-delta && git worktree prune
       - name: PR head aggregate growth
-        # Ratchets check the PR head; every other step here tests GitHub's
-        # merge revision. The head gets its own worktree and its own copy of
-        # the runner, as the separate job it replaces checked it out.
         shell: bash
         env:
           RATCHET_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
@@ -203,66 +92,29 @@ jobs:
           cd "$RUNNER_TEMP/head"
           python3 tools/ci/ratchet_delta.py --base "$RATCHET_BASE"
       - name: Aggregate ratchet delta
-        # The merge revision's run, which exports the base for the guard tests.
         env:
           RATCHET_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
         run: python3 tools/ci/ratchet_delta.py --base "$RATCHET_BASE" --export-env "$GITHUB_ENV"
       - name: Guard tests
         run: cargo test -p quantick-guards
       - name: Generated-file drift
-        # The published control schemas and the UI behaviour matrix compare
-        # their committed files with what the generator emits today. The app's
-        # own generated files (capability inventory, retry matrix, hook
-        # registry) are compared byte for byte by its tests in the full jobs;
-        # the guard tests above see their drift first. The wire shapes' own
-        # tests run in `control-wire`; the matrix test runs where the matrix is
-        # joined, the handlers' `ui_behaviour_matrix`.
         run: |
           cargo test -p quantick-control -p quantick-operability
           cargo test -p quantick-control-wire --lib
           cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::
       - name: Workflow policy
-        # Who runs when, evaluated from this file's own expressions.
         run: python3 tools/ci/test_workflow_policy.py
       - name: Agent guardrails
-        # The hooks in .claude/settings.json are what keep an agent session off
-        # the main checkout and off an un-reviewed PR. Nothing in cargo test
-        # touches them, so they get their own step. The suite builds its own
-        # throwaway repos for the hook cases, with one deliberate exception:
-        # its last block reads this checkout's CLAUDE.md and .claude/ prose to
-        # pin that the marker names the gate reads are the ones the
-        # instructions tell an agent to write. So this step can go red on a
-        # docs-only PR that renames a marker on one side, which is the point,
-        # and why it runs here rather than in a Rust job a prose diff skips.
         run: sh .claude/hooks/guardrails_test.sh
       - name: Exporter tests
-        # Drives export_session.py end to end against a fake terminal: no
-        # MetaTrader, no network, no credentials, nothing to install.
         run: python3 tools/mt5/test_export_session.py
       - name: Binary hook scan tests
-        # The scan below reads a half-gigabyte binary, so its own cases run
-        # against fixtures instead: the boundary rule, the prose exemption, and
-        # both failure directions.
         run: python3 tools/ci/test_binary_hook_scan.py
       - name: Ratchet delta runner tests
         run: python3 tools/ci/test_ratchet_delta.py
       - name: Prose classifier tests
         run: python3 tools/ci/test_prose_only.py
       - name: Bridge tests
-        # Same shape, for the bridge itself: a fake terminal, no MetaTrader.
-        # It covers which ticks the live pump asks for, how "load older" walks
-        # backwards, and where the opening block starts — behaviour cargo
-        # cannot see and ruff cannot judge, so without this step a revert to
-        # COPY_TICKS_ALL, or to a clock-anchored backfill, ships green.
-        #
-        # The glob is deliberate: a suite added beside these is run the moment
-        # it exists, rather than when someone remembers to name it here. It is
-        # also what `cargo test -p quantick-feed-mt5 --test bridge_paging`
-        # does, so the two cannot disagree about which suites are covered.
-        #
-        # Every suite runs and the step fails if any did, rather than reporting
-        # whichever ran last: a loop whose exit code is its final command turns
-        # a red suite green the moment another one is added after it.
         run: |
           failed=0
           for suite in bridge/mt5/tests/test_*.py; do
@@ -271,18 +123,11 @@ jobs:
           done
           exit "$failed"
       - name: Keep ratchet checkouts out of the cache
-        # ratchet_delta.py checks the base out under target/, and this job
-        # saves target/ to its own cache. A restored copy is a stale worktree
-        # the runner refuses as "not pristine", so it is removed before the
-        # ratchets run and again before the cache is saved, red run included.
         if: always()
         shell: bash
         run: rm -rf target/ratchet-delta && git worktree prune
 
-  # The visible half of a skipped build: `classify` decided this head needs no
-  # Rust job, and this run says which reason on the pull request's check list,
-  # where skipped jobs alone would read as untested. `full_ci.sh` accepts the
-  # skipped jobs only beside a green run of this one.
+  # Explains, when classify chose prose or reused, why no Rust job ran.
   rust-skip:
     needs: classify
     if: needs.classify.outputs.mode != 'build'
@@ -298,6 +143,7 @@ jobs:
             *) echo "Unknown mode: $MODE"; exit 1 ;;
           esac
 
+  # Draft PRs: clippy and tests for the affected crates only.
   fast:
     needs: classify
     if: >-
@@ -306,17 +152,12 @@ jobs:
       github.event.pull_request.draft &&
       (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
     runs-on: ubuntu-latest
-    # A newer push to the same draft makes an older signal worthless. A `full-ci`
-    # label cancels the run at its head (see `concurrency:` above), so it reruns
-    # `fast` rather than leave that head with a cancelled check.
     concurrency:
       group: fast-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # The affected set diffs the PR's base against its head, and both
-          # must be in the clone.
           fetch-depth: 0
       - uses: ./.github/actions/rust-setup
       - name: Aggregate ratchet delta
@@ -324,8 +165,6 @@ jobs:
           RATCHET_BASE: ${{ github.event.pull_request.base.sha }}
         run: python3 tools/ci/ratchet_delta.py --base "$RATCHET_BASE" --export-env "$GITHUB_ENV"
       - name: Affected crates
-        # Derived from `cargo metadata` and the diff, never a list kept here;
-        # the script's stderr says why each crate was selected.
         id: affected
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -338,6 +177,7 @@ jobs:
       - name: Test
         run: cargo test ${{ steps.affected.outputs.packages }}
 
+  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, engine goldens under wasmtime, CLI goldens and a fuzz smoke run.
   ci:
     needs: classify
     if: &full-ci >-
@@ -351,76 +191,28 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Python tooling lint
-        # The MetaTrader bridge and the session exporter are Python, so not one
-        # of the cargo steps below can see them. An undefined name reached main
-        # on 2026-08-13 and killed every replay download for a day, because
-        # Python resolves names only when the line runs and that line runs on a
-        # logged-in terminal nobody has in CI. `--select F` is pyflakes' rule
-        # set — the one that catches a name that cannot resolve — and it runs
-        # before the slow steps so this class of bug fails in seconds. It
-        # stays out of `gate` because it downloads ruff, and a registry
-        # hiccup must not hold every Rust job; a prose diff cannot reach it.
-        # The glob is `tools/`, not `tools/mt5/`: a Python file that lands
-        # anywhere under tools/ is linted the moment it exists, rather than when
-        # somebody remembers to widen this line. `tools/heatmap-lab/` arrived
-        # that way.
         run: pipx run ruff check --select F tools/ bridge/mt5/
       - name: Supply chain (bans, licenses, advisories)
-        # `bans` and `licenses` are pure functions of the committed `Cargo.lock`.
-        # `advisories` reads the RustSec database, which moves on its own, so a
-        # PR can go red for a dependency it never touched; that cost is accepted
-        # so a PR that brings a vulnerable dependency cannot merge. The daily run
-        # in `supply-chain.yml` stays for new advisories against unchanged code.
-        # `deny.toml` owns the policy both read.
         uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
         with:
           command: check bans licenses advisories
       - uses: ./.github/actions/rust-setup
         with:
-          # The job that builds the whole workspace is the job that saves the
-          # cache: its target directory is the complete one, and a harness job
-          # holding only the app's feature builds must never overwrite it.
           save-cache: "true"
           verbose-toolchain: "true"
       - name: Windows test coverage
-        # The two Windows test jobs must still be complements. Both the guard
-        # and its own cases read `cargo metadata` for the member list, so they
-        # run after the toolchain rather than beside the cargo-free suites.
         run: |
           python3 tools/ci/test_windows_test_coverage.py
           python3 tools/ci/windows_test_coverage.py
       - name: Affected-crates tests
-        # The fast draft job's crate selection. Its workspace cases compare the
-        # reverse-dependency closure with `cargo tree --invert`, so they run
-        # after the toolchain is installed.
         run: python3 tools/ci/test_affected_crates.py
       - name: Lint
-        # No `-D warnings` here any more. The levels live in the
-        # `[workspace.lints]` table in the root `Cargo.toml`, which every crate
-        # inherits, so `cargo clippy -p <crate>` on a laptop fails on exactly
-        # what this step fails on. While the flag lived here, a session could
-        # get a clean local run and a red CI out of the same code, and spend
-        # itself looking for the difference in its own diff.
         run: cargo clippy --workspace --all-targets
       - name: Build
         run: cargo build --workspace
       - name: Default binary names no harness hook
-        # The shipped bytes, not the source: `Build` just made the default
-        # binary, and nothing has rebuilt it with a feature yet. The
-        # composition root's declared configuration must be present — the
-        # control that proves the scan can see a name at all; every other
-        # registry name is a harness hook and must be absent.
         run: python3 tools/ci/binary_hook_scan.py
       - name: Headless core wasm32 check
-        # Proves the "portable core" claim mechanically: every headless crate
-        # named in CLAUDE.md compiles for wasm32-unknown-unknown with no UI,
-        # network, async runtime, or native OS dependencies.
-        #
-        # Desktop-only exclusions from the headless list:
-        # - quantick-control-local (OS file-permission checks and loopback IPC)
-        # - quantick-mcp (links quantick-control-local and runs a stdio server)
-        # Shell/IO crates (ui-egui, platform, feed*, broker-mt5, gateway) and
-        # repo tooling (guards, test-support) are intentionally excluded.
         run: |
           rustup target add wasm32-unknown-unknown
           cargo check --target wasm32-unknown-unknown \
@@ -452,22 +244,27 @@ jobs:
             -p quantick-stores \
             -p quantick-session \
             -p quantick-backtest
+      - name: Engine goldens run on wasm32
+        env:
+          WASMTIME_VERSION: v48.0.11
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: |
+          rustup target add wasm32-wasip1
+          curl -sSfL "https://github.com/bytecodealliance/wasmtime/releases/download/${WASMTIME_VERSION}/wasmtime-${WASMTIME_VERSION}-x86_64-linux.tar.xz" \
+            | tar -xJ -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/wasmtime-${WASMTIME_VERSION}-x86_64-linux:$PATH"
+          cargo test --target wasm32-wasip1 -p quantick-engine --test '*'
       - name: Headless CLI golden
-        # The running proof of the portable core: a second shell executes the
-        # engine on a committed fixture and its CSV must match the golden.
         run: |
           cargo run -q -p quantick-cli -- crates/cli/tests/fixtures/trades.csv tick:3 \
             | diff - crates/cli/tests/fixtures/tick3_golden.csv
       - name: Headless CLI replay and control goldens
-        # The same second shell over the session and the control plane: a
-        # played session's bars and a control-plane read, each against its golden.
         run: |
           cargo run -q -p quantick-cli -- replay crates/cli/tests/fixtures/session.csv tick:3 \
             | diff - crates/cli/tests/fixtures/replay_tick3_golden.csv
           cargo run -q -p quantick-cli -- control chart.summary crates/cli/tests/fixtures/session.csv tick:3 \
             | diff - crates/cli/tests/fixtures/control_chart_summary_golden.json
       - name: Install nightly Rust and cargo-fuzz
-        # Not the default: `rust-toolchain.toml` outranks it; `+nightly` reaches it.
         run: rustup toolchain install nightly --profile minimal
       - name: Cache cargo-fuzz
         id: cargo-fuzz
@@ -478,20 +275,12 @@ jobs:
       - if: steps.cargo-fuzz.outputs.cache-hit != 'true'
         run: cargo install cargo-fuzz --locked
       - name: Fuzz smoke run
-        # Each target executes for 20 s; the long daily runs: `supply-chain.yml`.
         run: |
           for t in pine_parse feed_binance_decode feed_hyperliquid_decode feed_mt5_decode; do
             cargo +nightly fuzz run "$t" --fuzz-dir fuzz -- -max_total_time=20
           done
 
-  # `cargo test --workspace` was 263s of the 508s `ci` took, and it is one
-  # command: nothing inside `ci` could overlap with it, and everything else in
-  # that job — the hook suite, the Python tool suites, the supply-chain check,
-  # fmt, clippy, the workspace build and the binary scan — adds up to less.
-  # Handing the run its own runner makes both halves shorter than the job they
-  # came from. It is the same command with the same arguments, and it is still
-  # `--workspace`, so a crate added on Monday is tested on Monday with no guard
-  # needed; the Windows side has three selectors and therefore has one.
+  # Every workspace test on Linux.
   linux-tests:
     needs: classify
     if: *full-ci
@@ -508,12 +297,7 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
-  # The app's harness feature sets. Only `cfg(feature)` code differs between
-  # them, and every set lists the same tests (`cargo test -- --list`), so one
-  # test run under `harness`, the union, executes all of them; each other set
-  # is compiled with its tests by a `cargo check`, a tenth of a relink, so a
-  # gate that only compiles under one family still fails here. The drawings
-  # crate gets its own harness test because no app run executes its tests.
+  # The UI harness feature sets: their tests, the capture binary and a check of each set.
   harness:
     needs: classify
     if: *full-ci
@@ -524,8 +308,6 @@ jobs:
       - name: Test all app harness families
         run: cargo test -p quantick-ui-egui --features harness
       - name: Build the capture binary
-        # What `ui-harness` launches: every family, outside `cfg(test)`. The
-        # test run has just compiled that feature set, so this is a link.
         run: cargo build -p quantick-ui-egui --features harness
       - name: Test the drawings harness
         run: cargo test -p quantick-drawings --features drawing-harness
@@ -548,14 +330,7 @@ jobs:
             echo "::endgroup::"
           done
 
-  # The second operating system the README is allowed to claim. It exists so
-  # that sentence is backed by a workflow file rather than by memory: the
-  # trader runs quantick on Windows every day, and until this job every line of
-  # evidence for that was a screenshot.
-  #
-  # Full verification parity, not merely a cross-platform compile. Retain the
-  # named control-local diagnostic for real Windows owner/ACL/junction cases.
-  # These tests need no GPU, window or MetaTrader terminal.
+  # Windows format, clippy, build and the local transport tests.
   windows:
     needs: classify
     if: *full-ci
@@ -566,8 +341,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
         with:
-          # No apt on this runner, and this is the Windows job that builds the
-          # whole workspace, so it is the one that saves the Windows cache.
           desktop-deps: "false"
           cache-key: windows
           save-cache: "true"
@@ -580,36 +353,9 @@ jobs:
       - name: Build
         run: cargo build --workspace
       - name: Test Windows descriptor authority and local transport
-        # Keep test names and token-free fixture prerequisites in exact-head logs.
         run: cargo test -p quantick-control-local -- --nocapture
 
-  # `cargo test --workspace` was 8m 53s of the Windows job's 15m 08s, and one
-  # crate owns most of it. The three jobs below are a partition of the
-  # workspace — the crates that pull the network stack plus enough small ones
-  # to fill the job, everything else but quantick-ui-egui, and quantick-ui-egui — so
-  # together they run exactly what the single `--workspace` run ran, each crate
-  # once.
-  #
-  # The `--exclude` list and the `-p` list are the same seven names, read in
-  # opposite directions, which is exactly the pair that rots when one side is
-  # edited. Nothing in a workflow file checks that, so
-  # `tools/ci/windows_test_coverage.py` reads the selectors back out of this
-  # file and compares them with `cargo metadata`: it fails on a crate no share
-  # tests and on a crate two shares both test. A share is a step named `Test`,
-  # which is why `windows` above may run one crate again under a step named for
-  # the diagnostic it is. The guard runs in `ci`.
-  #
-  # The seven were chosen by measurement, over two wrong guesses. A Windows
-  # test job spends its time in two places: compiling the crates a selector
-  # reaches, and linking one executable per test target. Dealing on binary
-  # count alone gave 138s against 369s, because the four feed crates are the
-  # only ones outside `app` that pull tokio, reqwest and tungstenite, and that
-  # stack costs about 135s to compile whichever share holds it. Moving them
-  # across with six link-heavy crates then gave 416s against 245s, because the
-  # same share was paying both costs. So the feed crates keep the compile and
-  # take only the small crates with them, while every link-heavy crate sits in
-  # the share that compiles no network at all. Rebalancing is a one-line edit
-  # on each side, which the guard re-proves.
+  # Windows tests for the network-stack feed crates plus three small ones; tools/ci/windows_test_coverage.py proves the split misses no crate.
   windows-heavy-tests:
     needs: classify
     if: *full-ci
@@ -633,6 +379,7 @@ jobs:
       - name: Test
         run: cargo test -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5
 
+  # Windows tests for every crate the other two Windows test jobs leave out.
   windows-tests:
     needs: classify
     if: *full-ci
@@ -648,6 +395,7 @@ jobs:
       - name: Test
         run: cargo test --workspace --exclude quantick-ui-egui --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5
 
+  # Windows tests for the app crate.
   windows-app-tests:
     needs: classify
     if: *full-ci
@@ -663,13 +411,7 @@ jobs:
       - name: Test
         run: cargo test -p quantick-ui-egui
 
-  # One check that carries the full-CI verdict, so a branch rule can require a
-  # single name. It runs whatever its needs concluded, prose-only and draft
-  # heads included, and asks `full_ci.sh verify`, the rule the gate's ready
-  # flip uses, `rust-skip` excuse and all. A failed need in its own run fails
-  # it even when an earlier run at the head was green. It never skips, because
-  # a branch rule reads a skipped job as passing: an unrelated label reports
-  # the head's earlier verdict, and a cancelled run reports red.
+  # The one required check: fails if any needed job failed, then verifies full CI at this head.
   ci-ok:
     needs: [classify, gate, ci, linux-tests, harness, windows, windows-tests, windows-heavy-tests, windows-app-tests, rust-skip]
     if: always()

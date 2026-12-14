@@ -309,4 +309,4 @@ Before the corresponding tier ships, this document must be extended for:
 
 - [Control contract](control-contract.md)
 - [ADR 0001](adr-0001-local-transport-and-instance-discovery.md)
-- [Development plan](../mcp-control-plane-development-plan.md)
+- [Development plan](../design/mcp-control-plane-development-plan.md)

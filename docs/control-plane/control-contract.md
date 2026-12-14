@@ -880,7 +880,7 @@ fixed by PR 0:
 
 ## References
 
-- [Development plan](../mcp-control-plane-development-plan.md)
+- [Development plan](../design/mcp-control-plane-development-plan.md)
 - [Capability inventory](capability-inventory.md)
 - [ADR 0001](adr-0001-local-transport-and-instance-discovery.md)
 - [Observer threat model](observer-threat-model.md)
