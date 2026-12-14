@@ -178,39 +178,6 @@ pub const CANVAS_MODULE_ID: &str = "canvas";
 pub const ORDERFLOW_MODULE_ID: &str = "orderflow";
 pub const ORDERFLOW_BUBBLES_SCOPE_ID: &str = "orderflow.bubbles";
 
-/// Names that once meant something and now split, with what replaced each, and
-/// which of those are named ahead of being built (none today).
-/// A caller holding an old name is told where to go rather than that nothing
-/// by that name ever existed.
-pub const RETIRED_CAPABILITIES: &[(&str, &[&str], &[&str])] =
-    &[("workspace.save", &["desk.save", "workspace.save_to"], &[])];
-
-/// The refusal for a retired name, naming its successors in the message and in
-/// `details.successors`; `None` for any other name.
-#[must_use]
-pub fn retired_capability(id: &str) -> Option<quantick_control::error::ControlError> {
-    use quantick_control::{error::ControlError, error::codes, id::ErrorCode};
-    let (_, successors, planned) = RETIRED_CAPABILITIES
-        .iter()
-        .find(|(name, _, _)| *name == id)?;
-    let not_built = if planned.is_empty() {
-        String::new()
-    } else {
-        format!(", of which {} is not built yet", planned.join(", "))
-    };
-    let mut refusal = ControlError::new(
-        static_id(ErrorCode::new(codes::CAPABILITY_RETIRED)),
-        format!(
-            "{id} is retired; its successors are {}{not_built}",
-            successors.join(", ")
-        ),
-        false,
-    );
-    refusal.context.details =
-        Some(serde_json::json!({ "successors": successors, "planned": planned }));
-    Some(refusal)
-}
-
 /// The Home tab: what the central canvas shows instead of a market.
 pub const HOME_MODULE_ID: &str = "home";
 pub const SETTINGS_MODULE_ID: &str = "settings";
