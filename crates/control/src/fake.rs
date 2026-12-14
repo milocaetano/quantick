@@ -545,10 +545,8 @@ impl FakeHost {
             .capability(&request.capability_id, request.capability_version)
             .cloned()
         else {
-            return failure(ControlError::known(
-                codes::CAPABILITY_UNKNOWN,
-                "capability ID or version is not registered",
-                false,
+            return failure(crate::error::unregistered_capability(
+                request.capability_id.as_str(),
             ));
         };
         if !descriptor

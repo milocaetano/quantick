@@ -219,6 +219,26 @@ fn an_unregistered_id_or_version_is_capability_unknown() {
     }
 }
 
+/// The lookup and the gateway are one door: a retired name answers the same
+/// refusal in both, with its successors, not a bare "unknown".
+#[test]
+fn a_retired_id_is_capability_retired_with_its_successors() {
+    let result = call(
+        &mut catalog(),
+        SEARCH_CAPABILITIES,
+        json!({ "capability_id": "workspace.save" }),
+    )
+    .expect("a refusal is a tool result");
+    assert!(result.is_error);
+    let error = structured(result)["error"].clone();
+    assert_eq!(error["code"], codes::CAPABILITY_RETIRED);
+    assert!(error["message"].as_str().unwrap().contains("desk.save"));
+    assert_eq!(
+        error["details"]["successors"],
+        json!(["desk.save", "workspace.save_to"])
+    );
+}
+
 #[test]
 fn malformed_lookup_arguments_are_refused_before_discovery() {
     for arguments in [
