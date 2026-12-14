@@ -23,8 +23,8 @@ use std::collections::BTreeMap;
 
 use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
-use quantick_paper::account::{AccountEnv, TimelineReset};
-use quantick_paper::desk::{CmdTradingSettings, Desk, TradeBar};
+use quantick_paper::account::{AccountEnv, CaptureOrders, TimelineReset};
+use quantick_paper::desk::{CmdPreviewForce, CmdTradingSettings, Desk, TradeBar};
 use quantick_paper::format::PositionSummary;
 use quantick_paper::risk_sizing::RiskState;
 use quantick_trading::{Bracket, ClosedTrade, Command, EntryKind, Order, VenueEvent};
@@ -90,6 +90,29 @@ pub struct TabPaper<A = PaperAccount> {
     /// The shared settings this tab's own surfaces changed, oldest first and
     /// each once, until the host fans them out (`Self::take_shared`).
     shared: Vec<SharedChange>,
+    /// A capture run's resting orders, rested on the first print that has a
+    /// mark (`Self::on_trade`); `None` once they rest.
+    capture_orders: Option<CaptureOrders>,
+}
+
+/// The values a capture run's launch hooks carry, read by the host from its
+/// environment and told here, so the staging is decided without a window.
+/// Each field names the hook whose value it is; why each exists is the hook
+/// registry's (`docs/ui-harness/hook-prose.md`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CaptureHooks<'a> {
+    /// `QUANTICK_CMD_PREVIEW`: `buy`/`sell`, optionally `@<0..1>`.
+    pub cmd_preview: Option<&'a str>,
+    /// `QUANTICK_PAPER_ORDER_HOVER=1`: every tag opens with no pointer.
+    pub order_hover: bool,
+    /// `QUANTICK_PAPER_ORDERS`: the rungs to rest on the first mark.
+    pub orders: Option<&'a str>,
+    /// `QUANTICK_PAPER_ORDER_BRACKET=1`: each rung carries a stop and target.
+    pub bracket: bool,
+    /// `QUANTICK_PAPER_STRATEGY_EDITOR=1`: the strategy editor opens.
+    pub strategy_editor: bool,
+    /// `QUANTICK_PAPER_RULER_TICKS`: where the ruler stands, clamped.
+    pub ruler_ticks: Option<&'a str>,
 }
 
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
@@ -101,7 +124,35 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             account,
             gate: None,
             shared: Vec::new(),
+            capture_orders: None,
         }
+    }
+
+    /// Stage a capture run's hooks over the fresh desk. A value a hook
+    /// cannot read is refused and said in the log, never guessed.
+    pub fn stage_capture(&mut self, hooks: CaptureHooks<'_>) {
+        self.desk.gesture.cmd_preview_force = hooks.cmd_preview.and_then(|value| {
+            let force = CmdPreviewForce::parse(value);
+            if force.is_none() {
+                tracing::warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "CMD_PREVIEW_AUTOSTART_UNKNOWN",
+                    value = %value,
+                    "QUANTICK_CMD_PREVIEW wants `buy` or `sell`, optionally `@<0..1>`"
+                );
+            }
+            force
+        });
+        self.desk.gesture.order_hover_force = hooks.order_hover;
+        self.capture_orders = hooks
+            .orders
+            .and_then(|value| CaptureOrders::parse(value, hooks.bracket));
+        self.desk.strategy_editor.open = hooks.strategy_editor;
+        let notches = hooks
+            .ruler_ticks
+            .and_then(|value| value.trim().parse().ok());
+        self.desk.ruler.set_ticks(notches.unwrap_or(0));
     }
 
     /// The account, as its host holds it.
@@ -232,6 +283,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     pub fn on_trade(&mut self, trade: &Trade) {
         self.tape_arrived();
         self.core_mut().on_trade(trade);
+        if let Some(orders) = self.capture_orders
+            && self.core_mut().rest_capture_orders(orders)
+        {
+            self.capture_orders = None;
+        }
     }
 
     /// Seed the mark from a print without trading on it.

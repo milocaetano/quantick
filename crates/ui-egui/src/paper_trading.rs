@@ -18,14 +18,10 @@
 //! them, reads the window's input into plain values for the desk, and
 //! carries out the command a press comes back with.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use eframe::egui;
 use quantick_engine::Trade;
-#[cfg(any(feature = "scenario-harness", test))]
-use quantick_paper::desk::CmdPreviewForce;
-#[cfg(any(feature = "scenario-harness", test))]
-use quantick_paper::desk::ruler::RULER_MAX_NOTCHES;
 use quantick_session::paper::TabPaper;
 // The words every order surface speaks, decided beside the account.
 use quantick_paper::format::{kind_word, side_word_upper};
@@ -52,52 +48,9 @@ pub(crate) mod paint_ctx;
 mod strategies;
 mod ticket;
 
-/// `=<rungs>` rests entry orders around the mark as soon as the tape has
-/// one, so the in-plot order tag can be photographed at all. The scripted
-/// demo's own order is 220 prints away and sits 0.4 % out — far enough to
-/// fall outside an autoscaled price range, and close enough that a lively
-/// tape fills it before the shutter. Each rung is a **buy limit below and
-/// a sell limit above**: a move in either direction can fill only one side
-/// of it, so a resting tag always survives on screen.
-#[cfg(any(feature = "scenario-harness", test))]
-const PAPER_ORDERS_ENV: &str = "QUANTICK_PAPER_ORDERS";
-/// `=1` gives every order `QUANTICK_PAPER_ORDERS` rests a protective stop
-/// and target, so the working-order bracket — its two dashed leg lines,
-/// their gutter chips and their tags — can be photographed without a hand
-/// to drag them into being. Pairs with `QUANTICK_PAPER_ORDER_HOVER`, which
-/// opens one order's tag and with it the labelled `SL`/`TP` handles for the
-/// legs it does *not* have; set both and one capture holds every state the
-/// bracket has.
-#[cfg(any(feature = "scenario-harness", test))]
-const PAPER_ORDER_BRACKET_ENV: &str = "QUANTICK_PAPER_ORDER_BRACKET";
 /// What the strategy selector calls "no strategy" - the bare order.
 const STRATEGY_NONE: &str = "<None>";
 
-/// Opens the strategy editor on launch, so a capture run can photograph it
-/// without a hand on the mouse. See `docs/ux/paper-trading.md`.
-#[cfg(any(feature = "scenario-harness", test))]
-const STRATEGY_EDITOR_ENV: &str = "QUANTICK_PAPER_STRATEGY_EDITOR";
-/// Stands the ruler at this many ticks on launch.
-///
-/// The ruler is walked with the wheel, and a scripted run has no wheel — so
-/// without this the projected pair, its distance in points and ticks and the
-/// `1:1` it reads are unreachable from a capture. Pair with
-/// `QUANTICK_CMD_PREVIEW`, which supplies the aim the ruler measures from.
-#[cfg(any(feature = "scenario-harness", test))]
-const RULER_TICKS_ENV: &str = "QUANTICK_PAPER_RULER_TICKS";
-/// `=buy`/`=sell` forces the cmd-trading preview for a capture run, and an
-/// optional `@<fraction>` parks the virtual pointer at that fraction of the
-/// band's width (`buy@0.15` aims near the left edge). The held modifier and
-/// the hand that moves the mouse are the two inputs a run with nobody at
-/// the keyboard cannot supply (the ParkedHand rule) — and now that the
-/// label rides the pointer, its x is a state of its own to capture.
-#[cfg(any(feature = "scenario-harness", test))]
-const CMD_PREVIEW_ENV: &str = "QUANTICK_CMD_PREVIEW";
-/// Forces every resting order's in-plot tag, and every bracket leg's, to its
-/// expanded form for a capture run — the same ParkedHand problem: the
-/// compact pill opens under a pointer no scripted run has.
-#[cfg(any(feature = "scenario-harness", test))]
-const PAPER_ORDER_HOVER_ENV: &str = "QUANTICK_PAPER_ORDER_HOVER";
 /// What the Trading tab asked of its host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TradingTabAction {
@@ -130,11 +83,6 @@ pub struct ChartInput<'a> {
 /// The app-side trading host: the tab's paper (desk and account), the
 /// capture hooks, and the paint and widgets around both.
 pub struct PaperTrading {
-    /// Harness override: the resting orders to place on the first mark
-    /// (`QUANTICK_PAPER_ORDERS`, `QUANTICK_PAPER_ORDER_BRACKET`); `None`
-    /// once they rest.
-    #[cfg_attr(not(any(feature = "scenario-harness", test)), allow(dead_code))]
-    capture_orders: Option<quantick_paper::account::CaptureOrders>,
     /// The tab's desk and account, and the decisions that join them
     /// (`quantick_session::paper`). The account is held with the report and
     /// the export threads beside it; everything the ticket, the dock and the
@@ -190,7 +138,6 @@ impl PaperTrading {
         )]
         let host = Self {
             paper: TabPaper::new(crate::paper_account::PaperAccount::with_trades_dir(dir)),
-            capture_orders: None,
         };
         #[cfg(any(feature = "scenario-harness", test))]
         let host = host.with_launch_hooks();
@@ -203,30 +150,22 @@ impl PaperTrading {
     /// (or under test).
     #[cfg(any(feature = "scenario-harness", test))]
     fn with_launch_hooks(mut self) -> Self {
-        self.paper.desk.gesture.cmd_preview_force = crate::hooks::captured::var(CMD_PREVIEW_ENV)
-            .and_then(|value| {
-                CmdPreviewForce::parse(&value).or_else(|| {
-                    tracing::warn!(
-                        target: "quantick::app",
-                        schema_version = 1_u8,
-                        event_code = "CMD_PREVIEW_AUTOSTART_UNKNOWN",
-                        value = %value,
-                        "QUANTICK_CMD_PREVIEW wants `buy` or `sell`, optionally `@<0..1>`"
-                    );
-                    None
-                })
+        let var = crate::hooks::captured::var;
+        let on = |name| var(name).is_some_and(|value| value == "1");
+        let (preview, orders, ticks) = (
+            var("QUANTICK_CMD_PREVIEW"),
+            var("QUANTICK_PAPER_ORDERS"),
+            var("QUANTICK_PAPER_RULER_TICKS"),
+        );
+        self.paper
+            .stage_capture(quantick_session::paper::CaptureHooks {
+                cmd_preview: preview.as_deref(),
+                order_hover: on("QUANTICK_PAPER_ORDER_HOVER"),
+                orders: orders.as_deref(),
+                bracket: on("QUANTICK_PAPER_ORDER_BRACKET"),
+                strategy_editor: on("QUANTICK_PAPER_STRATEGY_EDITOR"),
+                ruler_ticks: ticks.as_deref(),
             });
-        self.paper.desk.gesture.order_hover_force =
-            crate::hooks::captured::var(PAPER_ORDER_HOVER_ENV).is_some_and(|value| value == "1");
-        let bracket =
-            crate::hooks::captured::var(PAPER_ORDER_BRACKET_ENV).is_some_and(|v| v == "1");
-        self.capture_orders = crate::hooks::captured::var(PAPER_ORDERS_ENV)
-            .and_then(|value| quantick_paper::account::CaptureOrders::parse(&value, bracket));
-        self.paper.desk.strategy_editor.open =
-            crate::hooks::captured::var(STRATEGY_EDITOR_ENV).is_some_and(|value| value == "1");
-        self.paper.desk.ruler.notches = crate::hooks::captured::var(RULER_TICKS_ENV)
-            .and_then(|value| value.trim().parse::<u32>().ok())
-            .map_or(0, |notches| notches.min(RULER_MAX_NOTCHES));
         self
     }
 
@@ -245,13 +184,6 @@ impl PaperTrading {
     pub fn on_trade(&mut self, trade: &Trade) {
         self.paper.on_trade(trade);
         self.paper.account.follow_journal();
-        // `capture_orders` is a harness field, so its orders rest from here.
-        #[cfg(any(feature = "scenario-harness", test))]
-        if let Some(orders) = self.capture_orders
-            && self.paper.account.rest_capture_orders(orders)
-        {
-            self.capture_orders = None;
-        }
     }
 }
 
@@ -262,29 +194,6 @@ impl quantick_ui_model::pane_live_trade::PrintPaper for PaperTrading {
     }
     fn tab_paper(&mut self) -> &mut TabPaper<Self::Account> {
         &mut self.paper
-    }
-}
-
-/// Open `path` in the platform's file manager — created first, so the
-/// reveal never points at nothing on a fresh install.
-pub(crate) fn reveal_folder(path: &Path) {
-    let _ = std::fs::create_dir_all(path);
-    let launcher = if cfg!(target_os = "windows") {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    if let Err(error) = std::process::Command::new(launcher).arg(path).spawn() {
-        tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "FOLDER_REVEAL_FAILED",
-            path = %path.display(),
-            %error,
-            "could not open a folder in the file manager"
-        );
     }
 }
 

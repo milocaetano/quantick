@@ -82,7 +82,7 @@ impl WorkspaceBundleAdapter<'_> {
         // table: two of them means the next fix lands on one and misses the
         // other. Best effort — the path is on the status line either way, so
         // a system with no file manager still answers the question.
-        crate::paper_trading::reveal_folder(&home);
+        quantick_platform::folders::reveal(&home);
     }
 }
 

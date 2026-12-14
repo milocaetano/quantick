@@ -17,8 +17,7 @@ use quantick_paper::desk::ticket::context_entries;
 use quantick_paper::format::order_row_text;
 
 use super::{
-    ArmedPlacement, PaperTrading, TradingTabAction, cmd, kind_word, reveal_folder, side_word_upper,
-    strategies,
+    ArmedPlacement, PaperTrading, TradingTabAction, cmd, kind_word, side_word_upper, strategies,
 };
 use crate::paper_chrome::{caption, financial_text, pill_toggle, pnl_mode_switch, points_color};
 use crate::paper_report::LedgerAction;
@@ -467,7 +466,7 @@ impl PaperTrading {
                 ))
                 .clicked()
             {
-                reveal_folder(self.paper.account.trades_dir());
+                quantick_platform::folders::reveal(self.paper.account.trades_dir());
             }
         });
         action
