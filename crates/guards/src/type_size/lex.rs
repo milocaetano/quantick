@@ -368,7 +368,8 @@ fn test_attributes(code: &[char], opener: &str) -> Vec<(usize, usize)> {
 }
 
 /// `test_spans`: the offset range of every `#[cfg(test)]` item, or field or
-/// variant inside a record body, attribute included; an inner `#![cfg(test)]` makes the whole file test code.
+/// variant inside a record body, attribute included; an inner
+/// `#![cfg(test)]` makes the whole file test code.
 fn test_spans(code: &[char]) -> Vec<(usize, usize)> {
     if !test_attributes(code, "#![cfg(").is_empty() {
         return vec![(0, code.len())];
@@ -400,33 +401,42 @@ fn test_spans(code: &[char]) -> Vec<(usize, usize)> {
     spans
 }
 
-/// Whether `at` sits directly in the braced body of a `struct`, `enum` or
-/// `union`, where a `#[cfg(test)]` governs one field or variant: the
-/// innermost unclosed `{` before it ends a header naming one of those words.
+/// Whether `at` sits directly in the body of a `struct`, `enum` or `union`,
+/// where a `#[cfg(test)]` governs one field or variant: the innermost
+/// unclosed `{` before it, or an unclosed `(` of a tuple struct, ends a
+/// header naming one of those words. Any other unclosed `(`, such as a tuple
+/// variant's, is looked through.
 fn in_record_body(code: &[char], at: usize) -> bool {
-    let mut depth = 0usize;
+    let (mut braces, mut parens) = (0usize, 0usize);
     for index in (0..at).rev() {
         match code[index] {
-            '}' => depth += 1,
-            '{' if depth > 0 => depth -= 1,
-            '{' => {
-                let header_start = code[..index]
-                    .iter()
-                    .rposition(|c| matches!(c, ';' | '{' | '}'))
-                    .map_or(0, |boundary| boundary + 1);
-                let header = &code[header_start..index];
-                return ["struct", "enum", "union"]
-                    .iter()
-                    .any(|keyword| find_word(header, keyword, 0).is_some());
-            }
+            '}' => braces += 1,
+            ')' => parens += 1,
+            '{' if braces > 0 => braces -= 1,
+            '(' if parens > 0 => parens -= 1,
+            '(' if names_record(code, index, &["struct"]) => return true,
+            '{' => return names_record(code, index, &["struct", "enum", "union"]),
             _ => {}
         }
     }
     false
 }
 
-/// `field_end`: past the `,` ending a field or variant, or at the `}`
-/// closing the body it sits in when it is the last one without a comma.
+/// Whether the header before the opener at `open`, back to the last `;`,
+/// `{` or `}`, holds one of `keywords` as a word.
+fn names_record(code: &[char], open: usize, keywords: &[&str]) -> bool {
+    let header_start = code[..open]
+        .iter()
+        .rposition(|c| matches!(c, ';' | '{' | '}'))
+        .map_or(0, |boundary| boundary + 1);
+    let header = &code[header_start..open];
+    keywords
+        .iter()
+        .any(|keyword| find_word(header, keyword, 0).is_some())
+}
+
+/// `field_end`: past the `,` ending a field or variant, or at the closer of
+/// the body or tuple it sits in when it is the last one without a comma.
 /// Commas nested in `()`, `[]`, `{}` or a type's `<>` belong to it; the `>`
 /// of a `->` closes nothing.
 fn field_end(code: &[char], start: usize) -> usize {
@@ -434,9 +444,8 @@ fn field_end(code: &[char], start: usize) -> usize {
     for (index, c) in code.iter().enumerate().skip(start) {
         match c {
             '(' | '[' | '{' => nesting += 1,
-            ')' | ']' => nesting -= 1,
-            '}' if nesting == 0 => return index,
-            '}' => nesting -= 1,
+            ')' | ']' | '}' if nesting == 0 => return index,
+            ')' | ']' | '}' => nesting -= 1,
             '<' => angles += 1,
             '>' if code[..index].last() != Some(&'-') => angles = (angles - 1).max(0),
             ',' if nesting == 0 && angles == 0 => return index + 1,

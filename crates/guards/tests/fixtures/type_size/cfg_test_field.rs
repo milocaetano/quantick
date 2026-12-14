@@ -22,6 +22,15 @@ pub enum Kind {
     #[cfg(test)]
     Fake { a: u8, b: u8 },
 }
+pub enum Shape {
+    A(#[cfg(test)] u8),
+    B,
+}
+impl Shape {
+}
+pub struct Probe(ReportScroll, #[cfg(test)] u8);
+impl Probe {
+}
 #[cfg(test)]
 fn helper(a: u8, b: u8) -> u8 {
     a + b
