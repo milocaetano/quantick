@@ -29,17 +29,19 @@ terminal on **Windows**, and is the one part CI cannot exercise end to end.
 
 [release.yml](../.github/workflows/release.yml) runs only when a tag `v*` is
 pushed, never on a PR or on `main`. It builds `quantick-app.exe` with the pinned
-toolchain on a Windows runner, zips it with `config/`, `LICENSE` and `README.md`,
+toolchain on a Windows runner, zips it with `quantick.example.toml` (the feed catalog; rename it `quantick.toml`
+next to the exe to replace the built-in one), `LICENSE` and `README.md`,
 writes a SHA-256 file, and uploads both to a **draft** GitHub Release named
 after the tag. Nothing is published until a human does it.
 
-1. On an up-to-date `main` whose CI is green: `git tag v0.1.0 origin/main`, then
+1. On an up-to-date `main` whose CI is green (the workflow refuses a tag that is
+   not on `main` or has no green `ci-ok`): `git tag v0.1.0 origin/main`, then
    `git push origin v0.1.0` (pick the next version).
 2. Wait for the "Release" run to finish: `gh run list --workflow release.yml`.
 3. Review the draft under the repository's Releases page (`gh release view v0.1.0`):
    the zip, the `.sha256` (`Get-FileHash <zip> -Algorithm SHA256` must match),
    and the generated notes. Unzip it and start `quantick-app.exe` once.
-4. Publish: `gh release edit v0.1.0 --draft=false`. To discard: `gh release delete v0.1.0`,
+4. Publish: `gh release edit v0.1.0 --draft=false`. A failed run can be re-run; it reuses the draft. To discard: `gh release delete v0.1.0`,
    then `git push origin :refs/tags/v0.1.0`.
 
 Windows only; Linux and macOS users build from source. The workflow can only be exercised by a real tag push; its first run is the first proof.

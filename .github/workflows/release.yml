@@ -20,6 +20,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Tagged commit is on main with green CI
+        # A tag from a branch or a red commit stops here, before any build.
+        shell: bash
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$TAG is not on main"; exit 1; }
+          ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=ci-ok&per_page=100" \
+            --jq '[.check_runs[].conclusion] | index("success")')
+          [ "$ok" != "null" ] || { echo "::error::no green ci-ok on $GITHUB_SHA"; exit 1; }
       - uses: ./.github/actions/rust-setup
         with:
           desktop-deps: "false"
@@ -33,7 +44,7 @@ jobs:
           $name = "quantick-$env:TAG-windows-x86_64"
           New-Item -ItemType Directory -Path $name | Out-Null
           Copy-Item target/release/quantick-app.exe $name/
-          Copy-Item crates/ui-egui/config $name/config -Recurse
+          Copy-Item crates/ui-egui/config/feeds.toml $name/quantick.example.toml
           Copy-Item LICENSE, README.md $name/
           Compress-Archive -Path $name -DestinationPath "$name.zip"
           $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
@@ -41,4 +52,11 @@ jobs:
           "ASSET=$name.zip" | Add-Content $env:GITHUB_ENV
       - name: Draft release
         shell: pwsh
-        run: gh release create "$env:TAG" "$env:ASSET" "$env:ASSET.sha256" --draft --title "$env:TAG" --generate-notes --verify-tag
+        # Re-runnable: a failed first run leaves a draft, which this reuses.
+        run: |
+          gh release view "$env:TAG" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "$env:TAG" "$env:ASSET" "$env:ASSET.sha256" --clobber
+          } else {
+            gh release create "$env:TAG" "$env:ASSET" "$env:ASSET.sha256" --draft --title "$env:TAG" --generate-notes --verify-tag
+          }
