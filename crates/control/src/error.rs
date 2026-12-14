@@ -140,3 +140,52 @@ impl ControlError {
         Self::known(codes::PAGE_STALE, message, true)
     }
 }
+
+/// Names that once meant something and now split, with what replaced each, and
+/// which of those are named ahead of being built (none today).
+/// A caller holding an old name is told where to go rather than that nothing
+/// by that name ever existed.
+pub const RETIRED_CAPABILITIES: &[(&str, &[&str], &[&str])] =
+    &[("workspace.save", &["desk.save", "workspace.save_to"], &[])];
+
+/// The refusal for a retired name, naming its successors in the message and in
+/// `details.successors`; `None` for any other name.
+#[must_use]
+pub fn retired_capability(id: &str) -> Option<ControlError> {
+    let (_, successors, planned) = RETIRED_CAPABILITIES
+        .iter()
+        .find(|(name, _, _)| *name == id)?;
+    let not_built = if planned.is_empty() {
+        String::new()
+    } else {
+        format!(", of which {} is not built yet", planned.join(", "))
+    };
+    let mut refusal = ControlError::known(
+        codes::CAPABILITY_RETIRED,
+        format!(
+            "{id} is retired; its successors are {}{not_built}",
+            successors.join(", ")
+        ),
+        false,
+    );
+    refusal.context.details =
+        Some(serde_json::json!({ "successors": successors, "planned": planned }));
+    Some(refusal)
+}
+
+/// The one refusal for an ID the registry does not hold: the retired answer
+/// when the name is retired, else `control.capability_unknown`.
+#[must_use]
+pub fn unregistered_capability(id: &str) -> ControlError {
+    retired_capability(id).unwrap_or_else(|| {
+        ControlError::known(
+            codes::CAPABILITY_UNKNOWN,
+            "capability ID or version is not registered",
+            false,
+        )
+    })
+}
+
+#[cfg(test)]
+#[path = "error_tests.rs"]
+mod error_tests;

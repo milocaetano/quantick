@@ -140,7 +140,7 @@ pub(crate) fn context(
         market: MarketRef {
             source: crate::strategy_anchors::TabCore::alert_source(
                 &tab.core.active,
-                crate::tab::Tab::replay_path(&tab.link),
+                tab.link.replay_path(),
             )
             .to_context(),
             symbol: tab.core.active.1.clone(),

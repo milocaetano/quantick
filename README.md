@@ -90,7 +90,7 @@ A Cargo workspace in `crates/`, each named `quantick-<folder>`. Dependencies poi
 
 ## Paper by default, local only
 
-Orders fill against a simulated paper account unless you enable `[broker.metatrader]` (`enabled = false` by default). A real account is then armed only by holding its row in the Trading panel for about a second, and every route disarms on restart or a lost link. Agents cannot place broker orders unless `allow_agent_orders` is set, and cannot place any order without the `trader` profile, which is denied by default and which the MCP adapter never requests. quantick runs on your machine and keeps your data in local files.
+Orders fill against a simulated paper account unless you enable `[broker.metatrader]` (`enabled = false` by default). A real account is then armed only by holding its row in the Trading panel for about a second, and every route disarms on restart, a lost link, a terminal logged into another account, or a chart whose source cannot route orders. Agents cannot place broker orders unless `allow_agent_orders` is set, and today cannot place any order at all: that needs the `trader` profile, which nothing grants (the access panel does not offer it and the MCP adapter never requests it). quantick runs on your machine and keeps your data in local files.
 
 Not yet built: depth replay for the heatmap, routing to other brokers, Python bindings and a C API.
 

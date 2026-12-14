@@ -1,5 +1,5 @@
-//! Wrapping 28 px status rows: provenance, data honesty and frame performance
-//! (`docs/ux/ui-design-model.md` §8). Readings over their thresholds use `warn`.
+//! Wrapping 28 px status rows: provenance, data honesty and frame performance.
+//! Readings over their thresholds use `warn`.
 //! The feed word opens the recovery popup; a desync pause offers Reconnect
 //! beside the tape cell. See [`quantick_chart::connection_state`] and
 //! [`crate::feed_notice`]. Values arrive in a precomputed [`StatusModel`].
@@ -173,7 +173,7 @@ impl<'a> StatusLead<'a> {
                 .link
                 .rolled
                 .as_ref()
-                .map(quantick_feed::link::Rolled::sentence),
+                .map(quantick_session::feed_state::Rolled::sentence),
             gate: (tab.paper.trade_gate()).filter(|gate| gate.offers_reconnect()),
         }
     }

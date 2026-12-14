@@ -65,7 +65,7 @@ pub fn snap_bar_to_tape(bar: f32, total: usize) -> f32 {
 
 /// The OHLC of `candle` nearest the pointer on screen, when the pointer is on
 /// the candle or within `reach_px` of its span (not of each print, or a
-/// pointer inside a tall body would miss) (§D6). `None` otherwise: the free
+/// pointer inside a tall body would miss). `None` otherwise: the free
 /// price is used.
 #[must_use]
 pub fn magnet_price_of(

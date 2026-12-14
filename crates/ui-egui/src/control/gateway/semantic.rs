@@ -38,7 +38,7 @@ impl SemanticTab for TabRead<'_> {
     }
     fn replay(&self) -> Option<(bool, bool)> {
         let replay = self.tab.link.replay.as_ref()?;
-        Some((replay.status.is_playing(), replay.status.is_finished()))
+        Some((replay.status.playing, replay.status.finished))
     }
     /// [`Tab::panes`] and not a local `Vec`: walked on every frame, in the
     /// order both analysis scopes publish.

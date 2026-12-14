@@ -1,4 +1,4 @@
-//! The time pane's header row (`docs/ux/ui-design-model.md` §11): its bars
+//! The time pane's header row: its bars
 //! control and indicators button, and the interval drag its bars menu offers.
 //!
 //! This row governs the time pane and nothing else, wherever focus sits. It

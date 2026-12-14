@@ -341,7 +341,7 @@ fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency()
 
 /// Finding (B0 review, blocker): the drains stamped prints with the tick's
 /// start, so a print that landed after it read a negative delay and every
-/// intake-lag sample also counted the frame and each earlier tab's drain.
+/// drain-time sample also counted the frame and each earlier tab's drain.
 /// A tab's drain is told the time it begins, and its ages are judged there.
 #[test]
 fn a_drain_stamps_its_prints_with_the_time_told_at_its_start_not_the_tick() {

@@ -1,5 +1,5 @@
 //! The context toolbar: *what am I looking at* on the left, *what is drawn
-//! on it* on the right (`docs/ux/ui-design-model.md` §6).
+//! on it* on the right.
 //!
 //! Left to right, each group behind a full-height separator: `≡`, a second
 //! door to the window menu the title bar's `⋮` opens; the tab's market as a

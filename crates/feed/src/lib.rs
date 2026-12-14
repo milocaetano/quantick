@@ -39,12 +39,12 @@ pub use quantick_sources::seams;
 pub mod hooks;
 pub mod hyperliquid;
 mod idle_timeout;
-pub mod link;
 pub mod log_sink;
 pub mod metatrader;
 pub mod mt5_bridge;
 pub mod ohlcv_plan;
 pub mod plugin;
+pub mod port;
 pub mod rates;
 pub mod replay;
 pub mod replay_desk;
@@ -70,8 +70,8 @@ use crate::config::{FeedCapabilities, MetaTraderSettings, ProviderKind};
 use quantick_sources::link_request::{BookCommand, FeedRequest, LinkRequest};
 
 pub use continuity::{FeedContinuity, FeedIntegrity, ResumeSeam};
-pub use link::FeedLink;
 pub use metatrader::forced_latency_split;
+pub use port::FeedPort;
 pub use replay::{ReplayControl, ReplayLink, ReplayOptions, ReplayRequest};
 
 // A plain reading with no runtime in it, so it lives headless where the

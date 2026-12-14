@@ -1,6 +1,6 @@
 //! The Settings window as data: its sections and the rows each one holds.
 //!
-//! The brief is `docs/ux/window-menu-and-workspace-tabs.md`. The app paints this
+//! The app paints this
 //! table and carries out what a row asks; nothing here knows a pixel.
 
 use schemars::JsonSchema;

@@ -104,7 +104,7 @@ impl HealthCounters {
                 tab.core.feed_display_name(config).to_owned()
             },
             symbol: tab.core.symbol.clone(),
-            replay: tab.link.replay.as_ref().map(|link| (&*link.status).into()),
+            replay: tab.link.replay.as_ref().map(|link| (&link.status).into()),
             feed_arrival_ms: tab.link.trade_arrival_ms(),
             feed_latency: tab.link.latency_split(),
             tape_age_ms: tab.tape_age_at(metrics::wall_clock_ms()),
@@ -162,11 +162,11 @@ fn reading<'a>(
     let tab = runtime.active_tab();
     let pane = tab.focused_pane();
     let replay = tab.link.replay.as_ref().map(|link| ReplayFigures {
-        speed: link.status.speed(),
-        playing: link.status.is_playing(),
+        speed: link.status.speed,
+        playing: link.status.playing,
         progress: link.status.progress(),
-        played: link.status.played(),
-        total: link.status.total(),
+        played: link.status.played,
+        total: link.status.total,
     });
     HealthReading {
         tab_count: runtime.tabs.len(),
@@ -192,7 +192,7 @@ fn reading<'a>(
             .sum(),
         book,
         book_updates_per_s,
-        book_queue_len: tab.link.book_events.len(),
+        book_queue_len: tab.port.book_queue_len(),
         book_channel_closed: tab.link.book.channel_closed_reported,
         style: &runtime.style,
         style_revision: runtime.style_revision,

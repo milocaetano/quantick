@@ -1,6 +1,6 @@
 //! The `⋮` window menu as data: its groups, its rows and what each row is.
 //!
-//! The brief is `docs/ux/window-menu-and-workspace-tabs.md`. The app paints this
+//! The app paints this
 //! table and carries out what a row asks; nothing here knows a pixel. Every row
 //! names the behaviour it reaches, so a row without a named command cannot be
 //! written and a menu cannot quietly become mouse-only. The rows that open a

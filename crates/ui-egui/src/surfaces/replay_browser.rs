@@ -11,7 +11,8 @@ use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_feed::ReplayControl;
 use quantick_feed::replay_desk::SessionLoader;
-use quantick_feed::{ReplayLink, ReplayOptions, ReplayRequest};
+use quantick_feed::{ReplayOptions, ReplayRequest};
+use quantick_session::feed_state::ReplayView;
 use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
 use quantick_replay::{clock::SPEEDS, format, library};
 use quantick_ui_model::error::ModelError;
@@ -39,7 +40,7 @@ impl Default for ReplayIo {
 pub(crate) struct View {
     pub(crate) io: ReplayIo,
     pub(crate) scrub: Option<f32>,
-    pass_link: Option<ReplayLink>,
+    pass_link: Option<ReplayView>,
     transport: Option<ReplayAction>,
 }
 /// Every ordinary intent executes one local operation, then settles its terminal receipt.
@@ -199,7 +200,7 @@ pub(crate) trait ReplayBrowserExt {
     fn download_provider(&self) -> crate::config::ProviderKind;
     fn take_folder_change(&mut self) -> Option<Option<String>>;
     fn take_day_before_change(&mut self) -> Option<bool>;
-    fn bind_pass(&mut self, link: Option<&ReplayLink>, market: &MarketMenu<'_>);
+    fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>);
     #[cfg(test)]
     fn browser_is_open(&self) -> bool;
 }
@@ -260,7 +261,7 @@ impl ReplayBrowserExt for ReplayBrowser {
     fn take_day_before_change(&mut self) -> Option<bool> {
         self.dispatch(Intent::TakeDayBeforeChange).day_before_change
     }
-    fn bind_pass(&mut self, link: Option<&ReplayLink>, market: &MarketMenu<'_>) {
+    fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>) {
         self.view.pass_link = link.cloned();
         self.model_state
             .observe_market(market.current, &market.catalogue);
@@ -677,7 +678,7 @@ impl View {
     pub(crate) fn draw_transport(
         &mut self,
         ui: &mut egui::Ui,
-        link: &ReplayLink,
+        link: &ReplayView,
     ) -> Option<ReplayAction> {
         let ctx = &ui.ctx().clone();
         let palette = theme::get(ctx);
@@ -706,7 +707,7 @@ impl View {
                     // The button states what it does, rather than toggling
                     // blind: it reads the same status it draws, so a click
                     // cannot invert a state that changed between frames.
-                    let playing = status.is_playing() && !status.is_finished();
+                    let playing = status.playing && !status.finished;
                     let (label, hint, control) = if playing {
                         (icons::PAUSE, "Pause (Space)", ReplayControl::Pause)
                     } else {
@@ -741,7 +742,7 @@ impl View {
                     );
 
                     for speed in SPEEDS {
-                        let selected = (status.speed() - speed).abs() < f32::EPSILON;
+                        let selected = (status.speed - speed).abs() < f32::EPSILON;
                         if speed_chip(ui, speed, selected).clicked() {
                             action = Some(ReplayAction::Control(ReplayControl::SetSpeed(speed)));
                         }
@@ -772,7 +773,7 @@ impl View {
         &mut self,
         ui: &mut egui::Ui,
         ctx: &egui::Context,
-        link: &ReplayLink,
+        link: &ReplayView,
     ) -> Option<ReplayAction> {
         let (palette, status, mut action) = (theme::get(ctx), &link.status, None);
         // Counted over the session being rehearsed, like the

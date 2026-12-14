@@ -46,7 +46,7 @@ struct Owners {
     flow: ChartPane,
     context: Vec<ChartPane>,
     events: VecDeque<FeedEvent>,
-    depth: VecDeque<DepthPull<u32>>,
+    depth: VecDeque<Pull<u32>>,
     capturing: bool,
     closed_reported: bool,
     calls: Vec<Call>,
@@ -168,8 +168,8 @@ impl DrainOwners for Owners {
     fn history_rebuilding(&mut self, rebuilding: bool) {
         self.calls.push(Call::Rebuilding(rebuilding));
     }
-    fn next_depth(&mut self) -> DepthPull<u32> {
-        self.depth.pop_front().unwrap_or(DepthPull::Empty)
+    fn next_depth(&mut self) -> Pull<u32> {
+        self.depth.pop_front().unwrap_or(Pull::Empty)
     }
     fn apply_depth(&mut self, event: u32, received_at_ms: i64) {
         self.calls.push(Call::Depth(event, received_at_ms));
@@ -437,14 +437,14 @@ fn a_printless_drain_refolds_once_when_venue_candles_are_held() {
 #[test]
 fn the_book_drain_stops_at_its_budget_and_reports_a_closed_channel_once() {
     let mut owners = Owners::holding(&[]);
-    owners.depth = (1..=3).map(DepthPull::Event).collect();
+    owners.depth = (1..=3).map(Pull::Item).collect();
     drain_book(&mut owners, 2, NOW);
     assert_eq!(owners.calls, [Call::Depth(1, NOW), Call::Depth(2, NOW)]);
     assert_eq!(owners.depth.len(), 1);
     for (row, capturing, reported) in [("recording", true, true), ("idle", false, false)] {
         let mut owners = Owners::holding(&[]);
         owners.capturing = capturing;
-        owners.depth = VecDeque::from([DepthPull::Closed, DepthPull::Closed]);
+        owners.depth = VecDeque::from([Pull::Closed, Pull::Closed]);
         drain_book(&mut owners, 8, NOW);
         assert_eq!(
             owners.depth.len(),

@@ -33,7 +33,7 @@ impl HealthTab for FakeTab {
     fn latency_split(&self) -> Option<FeedLatency> {
         self.split
     }
-    fn intake_lag(&self) -> Option<IntakeLagSnapshot> {
+    fn drain_time(&self) -> Option<DrainTimeSnapshot> {
         None
     }
     fn trade_gate(&self) -> Option<&Desync> {

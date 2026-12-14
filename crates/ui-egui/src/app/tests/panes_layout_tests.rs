@@ -754,11 +754,24 @@ fn the_popup_belongs_to_the_tab_whose_chip_opened_it() {
     );
 }
 
-/// The latency port, end to end through a tab: a provider that publishes a
-/// split, one that cannot, and a recording that has no chain to attribute.
+/// The latency port, end to end through a tab: what the provider publishes
+/// on its port reaches the tab's state only when the window tells it, and a
+/// provider that stops splitting its chain takes the split away again.
 #[test]
 fn a_tab_reads_the_split_its_provider_publishes_and_nothing_more() {
     let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
+    let (latency_tx, latency) = tokio::sync::watch::channel(None);
+    let (_evt_tx, events) = mpsc::channel(8);
+    let (commands, _commands) = mpsc::channel(8);
+    app.active_tab_mut().attach_for_test(FeedHandle {
+        events,
+        book_events: mpsc::channel(8).1,
+        notices: feed::silent_notices(),
+        capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
+        latency,
+        commands,
+        replay: None,
+    });
     assert_eq!(
         app.active_tab().link.latency_split(),
         None,
@@ -773,14 +786,19 @@ fn a_tab_reads_the_split_its_provider_publishes_and_nothing_more() {
         hop: Some("MT5"),
         prints: 64,
     };
-    app.active_tab_mut().publish_latency_for_test(Some(split));
-    // The cell the trader reads takes it from there:
-    // `quantick_feed::timing`'s tests name the hop.
+    latency_tx.send(Some(split)).unwrap();
+    assert_eq!(
+        app.active_tab().link.latency_split(),
+        None,
+        "the state holds what it was told, not what the port says now"
+    );
+    app.active_tab_mut().tell_feed();
     assert_eq!(app.active_tab().link.latency_split(), Some(split));
 
     // A provider that cannot cut its own chain leaves the cell exactly as
     // it has always been — never a breakdown of zeros nobody measured.
-    app.active_tab_mut().publish_latency_for_test(None);
+    latency_tx.send(None).unwrap();
+    app.active_tab_mut().tell_feed();
     assert_eq!(app.active_tab().link.latency_split(), None);
 }
 

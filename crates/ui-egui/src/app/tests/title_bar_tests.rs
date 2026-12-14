@@ -428,7 +428,7 @@ fn minimized_nonzero_client_preserves_canvas_while_feeds_and_workers_progress() 
         .runtime
         .tabs
         .iter()
-        .map(|tab| tab.link.commands.clone())
+        .map(|tab| tab.port_commands().clone())
         .collect();
     app.active_tab_mut()
         .tape_mut()
@@ -458,7 +458,7 @@ fn minimized_nonzero_client_preserves_canvas_while_feeds_and_workers_progress() 
     {
         assert_eq!(before.instance, after.instance);
         assert!(after.counts.retired > before.counts.retired);
-        assert!(channel.same_channel(&tab.link.commands));
+        assert!(channel.same_channel(tab.port_commands()));
     }
     assert_eq!(
         app.runtime

@@ -18,6 +18,8 @@ quantick-backpressure = { path = "../backpressure" }
 quantick-drawings = { path = "../drawings" }
 quantick-indicators = { path = "../indicators" }
 quantick-engine = { path = "../engine" }
+# The drain-time window a tab's feed state keeps (`feed_state`).
+quantick-operability = { path = "../operability" }
 # The desk and account a tab trades on (`paper`).
 quantick-paper = { path = "../paper" }
 # The candle vocabulary, the history reach and the run that pages toward it.

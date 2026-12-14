@@ -3,6 +3,7 @@
 //! link, the panes, the paper account and the book.
 
 use quantick_session::Act;
+use quantick_session::link::LinkPort;
 use quantick_session::link::{LinkRequest, ResumeSeam};
 use quantick_session::tab_core::source::{
     self, RecordingNote, SourceCommand, SourceFacts, SourceOutcome, SourceOwners, SourceParts,
@@ -72,6 +73,7 @@ impl SourceOwners for TabSource<'_, '_> {
     }
     fn detach_recording(&mut self) {
         self.tab.link.replay = None;
+        self.tab.port.detach_recording();
     }
     fn flatten_paper(&mut self) {
         self.tab.paper.on_timeline_reset();
@@ -123,7 +125,7 @@ impl SourceOwners for TabSource<'_, '_> {
     fn send_resume_seam(&mut self) {
         let tape = self.tab.flow_pane.series.state.trades();
         if let Some(seam) = ResumeSeam::of_tape(tape) {
-            let _ = self.tab.link.request(LinkRequest::ResumeAfter(seam));
+            let _ = self.tab.port.request(LinkRequest::ResumeAfter(seam));
         }
     }
 }
