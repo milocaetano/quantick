@@ -16,6 +16,41 @@ pub const EVENT: &str = "indicator.native.changed";
 pub const SLOT_SET_CAPABILITY_ID: &str = "indicator.slot.set";
 pub const SLOT_EVENT: &str = "indicator.slot.changed";
 pub const MAX_PAGE: usize = 64;
+
+/// Why a native indicator request is refused; `Display` is the wording the call answers with.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum WireError {
+    #[error("unknown source")]
+    UnknownSource,
+    #[error("invalid type or value for input {name}")]
+    InvalidInput { name: String },
+    #[error("plot width must be in 0.5..=8")]
+    PlotWidth,
+    #[error("unknown native indicator")]
+    UnknownNative,
+    #[error("unknown native input name")]
+    UnknownInputName,
+    #[error("limit must be in 1..=64")]
+    PageLimit,
+    #[error("close indicator settings before control edits")]
+    SettingsOpen,
+    #[error("unknown native slot")]
+    UnknownSlot,
+    #[error("unknown plot index")]
+    UnknownPlot,
+    #[error("wait for indicator to load")]
+    NotLoaded,
+    #[error(
+        "not a saved indicator slot; operator-attached overlays are removed with indicator.script.detach"
+    )]
+    NotSavedSlot,
+}
+
+impl From<WireError> for crate::indicator_host::IndicatorRefusal {
+    fn from(error: WireError) -> Self {
+        Self::Rejected(error.to_string())
+    }
+}
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
@@ -52,7 +87,7 @@ impl Value {
             InputValue::Source(v) => Self::Source(v.as_str().into()),
         }
     }
-    pub fn validate(&self, spec: &InputSpec) -> Result<InputValue, String> {
+    pub fn validate(&self, spec: &InputSpec) -> Result<InputValue, WireError> {
         let value = match (self, spec) {
             (
                 Self::Int(v),
@@ -90,9 +125,13 @@ impl Value {
                 SourceId::ALL
                     .into_iter()
                     .find(|s| s.as_str() == v)
-                    .ok_or("unknown source")?,
+                    .ok_or(WireError::UnknownSource)?,
             ),
-            _ => return Err(format!("invalid type or value for input {}", spec.name())),
+            _ => {
+                return Err(WireError::InvalidInput {
+                    name: spec.name().to_owned(),
+                });
+            }
         };
         Ok(value)
     }
@@ -107,12 +146,12 @@ pub struct PlotStyle {
     pub width: Option<f32>,
 }
 impl PlotStyle {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), WireError> {
         if self
             .width
             .is_some_and(|w| !w.is_finite() || !(0.5..=8.0).contains(&w))
         {
-            return Err("plot width must be in 0.5..=8".into());
+            return Err(WireError::PlotWidth);
         }
         Ok(())
     }
@@ -223,15 +262,15 @@ pub fn inputs(
     native_id: &str,
     saved: &[InputValue],
     patch: &BTreeMap<String, Value>,
-) -> Result<Vec<InputValue>, String> {
+) -> Result<Vec<InputValue>, WireError> {
     let specs = quantick_indicators::native::native(native_id)
-        .ok_or("unknown native indicator")?
+        .ok_or(WireError::UnknownNative)?
         .default_inputs();
     if patch
         .keys()
         .any(|key| !specs.iter().any(|s| s.name() == key))
     {
-        return Err("unknown native input name".into());
+        return Err(WireError::UnknownInputName);
     }
     specs
         .iter()
@@ -339,10 +378,10 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[
 pub fn capture(
     input: ListInput,
     saved: Vec<(u64, quantick_stores::indicator_state::SavedIndicator, bool)>,
-) -> Result<ListResult, String> {
+) -> Result<ListResult, WireError> {
     use quantick_stores::indicator_state::{SavedInputExt, SavedKind};
     if input.limit == 0 || input.limit > MAX_PAGE {
-        return Err("limit must be in 1..=64".into());
+        return Err(WireError::PageLimit);
     }
     let entries: Vec<_> = saved
         .into_iter()
@@ -411,15 +450,15 @@ pub fn prepare(
     operation: Operation,
     entry: Option<&Entry>,
     settings_open: bool,
-) -> Result<Prepared, String> {
+) -> Result<Prepared, WireError> {
     if settings_open {
-        return Err(SETTINGS_OPEN.into());
+        return Err(WireError::SettingsOpen);
     }
     if let Operation::Add { native_id } = operation {
-        quantick_indicators::native::native(&native_id).ok_or("unknown native indicator")?;
+        quantick_indicators::native::native(&native_id).ok_or(WireError::UnknownNative)?;
         return Ok(Prepared::Add(native_id));
     }
-    let entry = entry.ok_or("unknown native slot")?;
+    let entry = entry.ok_or(WireError::UnknownSlot)?;
     Ok(match operation {
         Operation::SetInputs { values, .. } => {
             let saved = inputs(&entry.native_id, &[], &entry.inputs)?;
@@ -428,12 +467,12 @@ pub fn prepare(
         Operation::SetPlotStyle { plot, style, .. } => {
             style.validate()?;
             let native = quantick_indicators::native::native(&entry.native_id)
-                .ok_or("unknown native indicator")?;
+                .ok_or(WireError::UnknownNative)?;
             if plot >= native.build().descriptor().plots.len() {
-                return Err("unknown plot index".into());
+                return Err(WireError::UnknownPlot);
             }
             if !entry.loaded {
-                return Err("wait for indicator to load".into());
+                return Err(WireError::NotLoaded);
             }
             Prepared::Style(plot, style)
         }
@@ -451,22 +490,19 @@ pub fn prepare_slot(
     op: SlotOp,
     loaded: Option<bool>,
     settings_open: bool,
-) -> Result<Prepared, String> {
+) -> Result<Prepared, WireError> {
     if settings_open {
-        return Err(SETTINGS_OPEN.into());
+        return Err(WireError::SettingsOpen);
     }
-    slot_effect(op, loaded.ok_or(
-        "not a saved indicator slot; operator-attached overlays are removed with indicator.script.detach",
-    )?)
+    slot_effect(op, loaded.ok_or(WireError::NotSavedSlot)?)
 }
-fn slot_effect(op: SlotOp, loaded: bool) -> Result<Prepared, String> {
+fn slot_effect(op: SlotOp, loaded: bool) -> Result<Prepared, WireError> {
     Ok(match op {
-        SlotOp::SetHidden { .. } if !loaded => return Err("wait for indicator to load".into()),
+        SlotOp::SetHidden { .. } if !loaded => return Err(WireError::NotLoaded),
         SlotOp::SetHidden { hidden } => Prepared::Hidden(hidden),
         SlotOp::Remove {} => Prepared::Remove,
     })
 }
-const SETTINGS_OPEN: &str = "close indicator settings before control edits";
 
 #[cfg(test)]
 #[path = "native_indicator_wire_tests.rs"]
