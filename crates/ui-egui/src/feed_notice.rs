@@ -1,6 +1,5 @@
 //! What the interface says about the feed, and where it says it
-//! (`docs/ux/ui-design-model.md` §8 — provenance, told at the size the news
-//! deserves).
+//! (provenance, told at the size the news deserves).
 //!
 //! An empty chart is ambiguous. It looks the same whether the market is quiet,
 //! MetaTrader is closed, the Python package was never installed, or the

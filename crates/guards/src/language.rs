@@ -80,8 +80,6 @@ const ALLOWED: &[&str] = &[
     // localisation resource.
     "crates/guards/src/language.rs",
     "crates/guards/src/language_tests.rs",
-    // A full UX specification written in Portuguese, ~46 non-English lines.
-    "docs/ux/drawing-tools-ux-spec.html",
     // Doc comments quoting the trader's own bug reports verbatim. These are
     // exempt under the quotation rule anyway — translating a report would put
     // words in the reporter's mouth — and are listed so a future reader does

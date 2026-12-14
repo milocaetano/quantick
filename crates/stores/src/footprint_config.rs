@@ -1,4 +1,4 @@
-//! The footprint layer's tunables (docs/footprint-design.md): imbalance ratio and
+//! The footprint layer's tunables: imbalance ratio and
 //! its min-qty floor (adaptive by default: a percentile of what is printing), the
 //! stack length of a zone, the POC line and the extreme ratio badges.
 //!

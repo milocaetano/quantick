@@ -1,5 +1,4 @@
-//! The market tab strip and the source picker behind its `+`
-//! (`docs/ux/ui-design-model.md` §11).
+//! The market tab strip and the source picker behind its `+`.
 //!
 //! One chip per open market in the native title strip. The picker shares the
 //! toolbar's configured source catalog.
