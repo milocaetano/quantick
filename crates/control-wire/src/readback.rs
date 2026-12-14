@@ -10,6 +10,36 @@ use quantick_control::registry::IdempotencyPolicy;
 use quantick_control_host::authority::SNAPSHOT_CAPABILITY_ID;
 use quantick_control_host::events::READ_CAPABILITY_ID as EVENTS_READ_CAPABILITY_ID;
 
+/// Why a sample cannot be filled.
+#[derive(Debug)]
+pub enum FillError {
+    /// A `{name}` outside [`PLACEHOLDERS`].
+    UnknownPlaceholder(String),
+    /// The filled text is not JSON.
+    NotJson { input: String, source: serde_json::Error },
+}
+
+impl std::fmt::Display for FillError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownPlaceholder(name) => write!(
+                f,
+                "`{name}` is not a sample placeholder; use one of {PLACEHOLDERS:?}"
+            ),
+            Self::NotJson { input, source } => write!(f, "`{input}` is not JSON: {source}"),
+        }
+    }
+}
+
+impl std::error::Error for FillError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::UnknownPlaceholder(_) => None,
+            Self::NotJson { source, .. } => Some(source),
+        }
+    }
+}
+
 /// The transport test proving no production grant reaches a trade-tier
 /// capability: the proof every `trade.*` row and `strategy.script.action.set`
 /// cite, here because both a handler family and a wire family name it.
@@ -141,7 +171,7 @@ impl SampleFacts {
     /// `input` with each placeholder replaced by its fact, parsed. Refuses a
     /// placeholder outside [`PLACEHOLDERS`]: a `{` opening a name rather than
     /// a JSON object.
-    pub fn fill(&self, input: &str) -> Result<serde_json::Value, String> {
+    pub fn fill(&self, input: &str) -> Result<serde_json::Value, FillError> {
         let facts = [
             &self.tab_id,
             &self.pane_id,
@@ -168,16 +198,16 @@ impl SampleFacts {
             }
             let Some(index) = PLACEHOLDERS.iter().position(|name| rest.starts_with(name)) else {
                 let end = rest.find('}').map_or(rest.len(), |close| close + 1);
-                return Err(format!(
-                    "`{}` is not a sample placeholder; use one of {PLACEHOLDERS:?}",
-                    &rest[..end]
-                ));
+                return Err(FillError::UnknownPlaceholder(rest[..end].to_owned()));
             };
             text.push_str(&facts[index].to_string());
             rest = &rest[PLACEHOLDERS[index].len()..];
         }
         text.push_str(rest);
-        serde_json::from_str(&text).map_err(|error| format!("`{input}` is not JSON: {error}"))
+        serde_json::from_str(&text).map_err(|source| FillError::NotJson {
+            input: input.to_owned(),
+            source,
+        })
     }
 }
 
