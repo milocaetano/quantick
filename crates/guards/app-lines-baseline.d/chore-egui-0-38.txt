@@ -1,10 +1,11 @@
-# egui/eframe 0.29.1 -> 0.38 (#1762). The +296 is the compat code 0.38 forces
+# egui/eframe 0.29.1 -> 0.38 (#1762). The +372 is the growth the ratchet delta
+# measures from the merge base (296 over the old ceiling, 76 of base slack); it is the compat code 0.38 forces
 # to keep the app looking and behaving as on 0.29: the 0.29 menu close rule,
 # placement and style on egui::Popup (menus.rs), popup geometry and panel room
 # (popup.rs), the raw wheel delta 0.38 dropped (widgets.rs), the 0.29 style
 # pins (theme/chrome.rs), panel and frame edges (panel_chrome.rs), the
 # screenshot callback, and rustfmt reflows of longer egui paths. Measured after
 # trimming what was cheap. Payback lane:
-# E2b: move non-drawing egui 0.38 compat (menu close rule, popup geometry, scroll-delta math) into the headless owner crate, then --tighten
-crates/ui-egui +296
-!budget +296
+# E2b (#1770): move non-drawing egui 0.38 compat (menu close rule, popup geometry, scroll-delta math) into the headless owner crate, then --tighten
+crates/ui-egui +372
+!budget +372
