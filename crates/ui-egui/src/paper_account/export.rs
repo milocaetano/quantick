@@ -6,7 +6,7 @@
 //! the rows it closed this session, the CSV it spells them in, and the
 //! journal home it copies into.
 
-use quantick_paper::account::{JournalExport, journal_export};
+use quantick_paper::account::journal_export;
 use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
 
 use super::{PaperAccount, elide_path};
@@ -85,17 +85,13 @@ impl PaperAccount {
             self.set_toast("SIM: nothing to export yet - close a trade first.".to_owned());
             return;
         };
-        let JournalExport {
-            file_name,
-            text,
-            count,
-        } = export;
+        let count = export.count;
         let dir = self.trades_dir().to_path_buf();
-        let path = dir.join(file_name);
+        let path = dir.join(export.file_name);
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let result = std::fs::create_dir_all(&dir)
-                .and_then(|()| std::fs::write(&path, text))
+                .and_then(|()| std::fs::write(&path, export.text))
                 .map(|()| (path, count));
             let _ = sender.send(result);
         });
