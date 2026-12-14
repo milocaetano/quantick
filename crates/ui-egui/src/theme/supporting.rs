@@ -38,6 +38,8 @@ pub fn preset_input(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Respon
             let border = egui::Stroke::new(1.0_f32, palette.text_support());
             ui.visuals_mut().widgets.inactive.bg_stroke = border;
             ui.visuals_mut().widgets.hovered.bg_stroke = border;
+            // 0.38 paints a hint in the weak text colour, whatever its own.
+            ui.visuals_mut().weak_text_color = Some(palette.text_support());
         }
         ui.add(edit)
     })

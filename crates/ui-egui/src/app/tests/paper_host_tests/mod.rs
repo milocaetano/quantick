@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 // The paper host's window-side tests: what `crate::paper_trading` paints and
 // how it reads the window's input. What the tab's paper decides alone - the
 // reversal, the ticket's refusal, the ruler following the symbol - is tested
@@ -303,7 +304,7 @@ fn layer_output(
     scale: &PriceScale,
     pointer: Option<egui::Pos2>,
 ) -> Vec<egui::epaint::ClippedShape> {
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         paper.draw_layer(
             &painter,
@@ -348,7 +349,7 @@ fn the_overlay_resolves_in_the_pane_surface_palette() {
             _ => None,
         })
         .collect();
-    let accent = egui::epaint::ColorMode::Solid(surface.accent());
+    let accent = surface.accent();
     assert!(
         !lines.is_empty() && lines.iter().all(|color| *color == accent),
         "{lines:?}"

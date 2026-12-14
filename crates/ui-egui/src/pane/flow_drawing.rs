@@ -5,7 +5,7 @@
 use crate::scene_painter::{self, FontMeasure, egui_mesh, flow_rect};
 use eframe::egui::{
     self,
-    util::cache::{ComputerMut, FrameCache},
+    cache::{ComputerMut, FrameCache},
 };
 use quantick_appearance::scene::ScenePrim;
 use quantick_chart::flow_execution::{FlowExecutionGeometry, FlowPresentation, FlowRunCache};
@@ -45,7 +45,7 @@ struct Key<'a> {
 }
 impl Key<'_> {
     /// All but the frame and the camera: what a drawing keeps the runs of the one before by.
-    fn look(&self) -> impl Hash {
+    fn look(&self) -> impl Hash + std::fmt::Debug {
         let (min, max) = (self.clip.min, self.clip.max);
         let corners = [min.x, min.y, max.x, max.y].map(f32::to_bits);
         let tick = self.tick.map(|(style, theme)| (style.fingerprint(), theme));
@@ -98,9 +98,9 @@ pub(crate) fn cached_flow(
         density: tick.map(|_| painter.ctx().pixels_per_point().to_bits()),
     };
     let ctx = painter.ctx();
-    let entry = ctx.memory_mut(|memory| memory.caches.cache::<Cache>().get(key));
-    let slot = egui::Id::new("quantick_flow_last_painted");
-    let look = egui::Id::new(key.look()).value();
+    let entry = ctx.memory_mut(|memory| Arc::clone(memory.caches.cache::<Cache>().get(key)));
+    let slot = egui::Id::unique("quantick_flow_last_painted");
+    let look = egui::Id::unique(key.look()).value();
     // Build outside the Context memory lock. Logical sector vertices use only
     // WHITE_UV, independent of pixel density and the growing font atlas.
     Arc::clone(entry.mesh.get_or_init(|| {
@@ -232,11 +232,11 @@ impl FlowDrawing {
 /// into one buffer each frame, but moves runs drawn on the two in turn. White under
 /// `WHITE_UV`, like the font atlas's texel, so every triangle paints its vertex colour.
 pub(crate) fn flow_texels(ctx: &egui::Context) -> [egui::TextureId; 2] {
-    let id = egui::Id::new("flow white texels");
+    let id = egui::Id::unique("flow white texels");
     if let Some(held) = ctx.data(|data| data.get_temp::<[egui::TextureHandle; 2]>(id)) {
         return held.each_ref().map(egui::TextureHandle::id);
     }
-    let white = || egui::ColorImage::new([1, 1], egui::Color32::WHITE);
+    let white = || egui::ColorImage::filled([1, 1], egui::Color32::WHITE);
     let options = egui::TextureOptions::LINEAR;
     let held = ["flow texel", "flow texel 2"].map(|name| ctx.load_texture(name, white(), options));
     ctx.data_mut(|data| data.insert_temp(id, held.clone()));

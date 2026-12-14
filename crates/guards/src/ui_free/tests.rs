@@ -1,4 +1,5 @@
 use super::*;
+use crate::lines;
 use crate::scratch_dir::ScratchDir;
 use std::fs;
 
@@ -14,7 +15,8 @@ fn ui_free(count: usize) -> String {
 }
 
 /// A scratch workspace holding `crates/ui-egui/src` with `files`, the baseline
-/// recording `ceiling` for both the entry and the budget, and `exemptions`.
+/// recording `ceiling` for both the entry and the budget, opened by the
+/// `!exempt` lines `exemptions`.
 fn tree(files: &[(&str, String)], ceiling: usize, exemptions: &str) -> ScratchDir {
     let root = ScratchDir::new("ui-free");
     fs::create_dir_all(root.join("crates/ui-egui/src")).expect("app source is creatable");
@@ -22,8 +24,7 @@ fn tree(files: &[(&str, String)], ceiling: usize, exemptions: &str) -> ScratchDi
     for (path, source) in files {
         write(&root, path, source);
     }
-    write_baseline(&root, ceiling, ceiling);
-    fs::write(root.join(EXEMPTIONS_FILE), exemptions).expect("exemptions are writable");
+    write_baseline(&root, ceiling, ceiling, exemptions);
     root
 }
 
@@ -33,20 +34,9 @@ fn write(root: &ScratchDir, path: &str, source: &str) {
     fs::write(path, source).expect("source is writable");
 }
 
-fn write_baseline(root: &ScratchDir, entry: usize, budget: usize) {
-    fs::write(
-        root.join(BASELINE_FILE),
-        format!("# fixture\n!budget {budget}\n{ENTRY} {entry}\n"),
-    )
-    .expect("baseline is writable");
-}
-
-fn lines(findings: &[Finding]) -> String {
-    findings
-        .iter()
-        .map(|finding| finding.line.as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
+fn write_baseline(root: &ScratchDir, entry: usize, budget: usize, exemptions: &str) {
+    let text = format!("{exemptions}# fixture\n!budget {budget}\n{ENTRY} {entry}\n");
+    fs::write(root.join(BASELINE_FILE), text).expect("baseline is writable");
 }
 
 #[test]
@@ -191,7 +181,7 @@ fn an_exempt_file_is_not_charged() {
     let root = tree(
         &[("scratch.rs", ui_free(30)), ("free.rs", ui_free(2))],
         2,
-        "# comment\ncrates/ui-egui/src/scratch.rs test scratch directories, required by the scratch guard\n",
+        "# comment\n!exempt crates/ui-egui/src/scratch.rs test scratch directories, required by the scratch guard\n",
     );
     assert_eq!(measured(&root), Ok(2));
     assert_eq!(check(&root), Vec::new());
@@ -202,15 +192,27 @@ fn an_exemption_without_a_reason_is_a_finding() {
     let root = tree(
         &[("scratch.rs", ui_free(3))],
         0,
-        "crates/ui-egui/src/scratch.rs\n",
+        "!exempt crates/ui-egui/src/scratch.rs\n",
     );
     let findings = check(&root);
     let found = lines(&findings);
-    assert!(found.contains("ui-free-exemptions.txt:1"), "{found}");
+    assert!(found.contains("ui-free-baseline.txt:1"), "{found}");
     assert!(found.contains("no reason"), "{found}");
     assert_eq!(findings[0].remedy, EXEMPTION_REMEDY);
     // A malformed line exempts nothing, so a typo cannot widen the list.
     assert!(found.contains("crates/ui-egui: 3"), "{found}");
+}
+
+/// An exemption written without its directive is not quietly dropped: the
+/// ratchet reads it as a malformed entry, and nothing is checked until it is
+/// fixed.
+#[test]
+fn an_exemption_without_its_directive_is_a_malformed_baseline() {
+    let bare = "crates/ui-egui/src/scratch.rs test scratch\n";
+    let root = tree(&[("scratch.rs", ui_free(3))], 0, bare);
+    let findings = check(&root);
+    assert_eq!(findings.len(), 1, "{}", lines(&findings));
+    assert_eq!(findings[0].remedy, BASELINE_REMEDY);
 }
 
 #[test]
@@ -218,7 +220,7 @@ fn an_exemption_outside_the_app_source_is_a_finding() {
     let root = tree(
         &[],
         0,
-        "crates/engine/src/lib.rs headless by construction\n",
+        "!exempt crates/engine/src/lib.rs headless by construction\n",
     );
     let found = lines(&check(&root));
     assert!(found.contains("not under crates/ui-egui/src/"), "{found}");
@@ -229,7 +231,7 @@ fn an_exemption_listed_twice_is_a_finding() {
     let root = tree(
         &[("scratch.rs", ui_free(3))],
         0,
-        "crates/ui-egui/src/scratch.rs one\ncrates/ui-egui/src/scratch.rs two\n",
+        "!exempt crates/ui-egui/src/scratch.rs one\n!exempt crates/ui-egui/src/scratch.rs two\n",
     );
     let found = lines(&check(&root));
     assert!(found.contains("already exempt on line 1"), "{found}");
@@ -239,7 +241,11 @@ fn an_exemption_listed_twice_is_a_finding() {
 /// which the next author reads as precedent.
 #[test]
 fn an_exemption_for_a_file_that_is_gone_is_stale() {
-    let root = tree(&[], 0, "crates/ui-egui/src/gone.rs was wiring once\n");
+    let root = tree(
+        &[],
+        0,
+        "!exempt crates/ui-egui/src/gone.rs was wiring once\n",
+    );
     let found = lines(&check(&root));
     assert!(found.contains("crates/ui-egui/src/gone.rs"), "{found}");
     assert!(found.contains("delete the line"), "{found}");
@@ -250,7 +256,7 @@ fn an_exemption_for_a_file_charged_nothing_is_stale() {
     let root = tree(
         &[("chart.rs", UI_FILE.to_owned())],
         0,
-        "crates/ui-egui/src/chart.rs wiring\n",
+        "!exempt crates/ui-egui/src/chart.rs wiring\n",
     );
     let found = lines(&check(&root));
     assert!(found.contains("is charged nothing"), "{found}");
@@ -359,9 +365,9 @@ fn a_unit_naming_the_ui_is_charged_nothing_and_the_rest_in_full() {
 }
 
 #[test]
-fn a_missing_exemption_file_is_a_finding_and_no_measurement() {
+fn a_missing_baseline_is_a_finding_and_no_measurement() {
     let root = tree(&[("free.rs", ui_free(2))], 2, "");
-    fs::remove_file(root.join(EXEMPTIONS_FILE)).expect("exemptions removable");
+    fs::remove_file(root.join(BASELINE_FILE)).expect("baseline removable");
     assert!(!check(&root).is_empty());
     assert!(measured(&root).is_err());
 }
@@ -369,7 +375,7 @@ fn a_missing_exemption_file_is_a_finding_and_no_measurement() {
 #[test]
 fn a_raise_nobody_paid_for_is_over_budget() {
     let root = tree(&[("free.rs", ui_free(14))], 10, "");
-    write_baseline(&root, 14, 10);
+    write_baseline(&root, 14, 10, "");
     let found = lines(&check(&root));
     assert!(
         found.contains("total is 14, over the !budget of 10"),
@@ -396,7 +402,7 @@ fn a_total_far_below_its_ceiling_asks_for_tighten_and_tighten_lowers_both() {
 #[test]
 fn a_budget_left_far_above_the_entry_asks_to_follow_it_down() {
     let root = tree(&[("free.rs", ui_free(10))], 10, "");
-    write_baseline(&root, 10, 10 + SLACK + 1);
+    write_baseline(&root, 10, 10 + SLACK + 1, "");
     let findings = check(&root);
     assert_eq!(findings.len(), 1, "{}", lines(&findings));
     assert_eq!(findings[0].remedy, BUDGET_SLACK_REMEDY);
@@ -479,11 +485,10 @@ fn a_source_that_does_not_decode_has_no_measurement_and_tightens_nothing() {
 }
 
 #[test]
-fn only_app_source_and_the_two_data_files_trigger_the_edit_time_check() {
+fn only_app_source_and_the_baseline_trigger_the_edit_time_check() {
     let root = tree(&[("free.rs", ui_free(4))], 2, "");
     assert!(!check_file(&root, "crates/ui-egui/src/free.rs").is_empty());
     assert!(!check_file(&root, BASELINE_FILE).is_empty());
-    assert!(!check_file(&root, EXEMPTIONS_FILE).is_empty());
     assert!(check_file(&root, "crates/engine/src/lib.rs").is_empty());
     assert!(check_file(&root, "crates/ui-egui/tests/it.rs").is_empty());
     assert!(check_file(&root, "docs/notes.md").is_empty());

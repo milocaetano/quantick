@@ -93,7 +93,7 @@ pub(crate) fn placed(
 /// A Ui on the layer `slot` floats on, registered for this frame at `rect`
 /// so it stands above the canvas and takes the pointer there.
 pub(crate) fn layer(ctx: &egui::Context, (tab, slot): (u64, PaneSlot), rect: Rect) -> egui::Ui {
-    let id = egui::Id::new(("floating_pane", tab, slot));
+    let id = egui::Id::unique(("floating_pane", tab, slot));
     let shown = egui::Area::new(id)
         .order(egui::Order::Middle)
         .fixed_pos(rect.min)
@@ -101,13 +101,10 @@ pub(crate) fn layer(ctx: &egui::Context, (tab, slot): (u64, PaneSlot), rect: Rec
         .show(ctx, |ui| {
             _ = ui.allocate_exact_size(rect.size(), Sense::hover())
         });
-    let builder = egui::UiBuilder::new().max_rect(rect);
-    let mut ui = egui::Ui::new(
-        ctx.clone(),
-        shown.response.layer_id,
-        id.with("body"),
-        builder,
-    );
+    let builder = egui::UiBuilder::new()
+        .layer_id(shown.response.layer_id)
+        .max_rect(rect);
+    let mut ui = egui::Ui::new(ctx.clone(), id.with("body"), builder);
     ui.set_clip_rect(rect.expand(RESIZE_GRIP_PX + 8.0));
     ui
 }
@@ -124,7 +121,7 @@ pub(crate) fn frame(
     let pointer = floats.pointer(ui.ctx()).map(model_point);
     let from = model_rect(rect);
     let ring = rect.expand(RESIZE_GRIP_PX);
-    let edge = ui.interact(ring, ui.id().with("edges"), Sense::drag());
+    let edge = ui.interact(ring, ui.scope_id().with("edges"), Sense::drag());
     let edges = pointer.and_then(|pointer| ResizeEdges::at(from, pointer).zip(Some(pointer)));
     if let (true, Some((edges, start))) = (edge.drag_started(), edges) {
         floats.held = Some(FloatGesture::Resize {
@@ -174,7 +171,7 @@ pub(crate) fn preview(
         return;
     };
     let (area, at) = (model_rect(canvas), model_point(pointer));
-    let window = model_rect(ctx.screen_rect());
+    let window = model_rect(ctx.content_rect());
     let released = ctx.input(|input| !input.pointer.primary_down());
     #[cfg(any(feature = "scenario-harness", test))]
     let released = released && floats.pinned.is_none();
@@ -187,10 +184,11 @@ pub(crate) fn preview(
         return;
     }
     let palette = theme::get(ctx);
-    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("canvas_drop"));
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("canvas_drop"));
     let slot = held.drop_preview(state, area, window, at);
     let guides = canvas_guides::guides(state, area, held.slot(), at);
-    let (dark, typography) = (ctx.style().visuals.dark_mode, &palette.resolved.typography);
+    let dark = ctx.global_style().visuals.dark_mode;
+    let typography = &palette.resolved.typography;
     let measure = FontMeasure(ctx, &palette);
     let prims = canvas_guides::drop_scene(&guides, area, slot, dark, typography, &measure);
     scene_painter::paint(
@@ -217,15 +215,15 @@ pub(crate) fn os_window(
         .with_inner_size([rect.w, rect.h])
         .with_min_inner_size([MIN_FLOAT_SIZE.0, MIN_FLOAT_SIZE.1]);
     ctx.show_viewport_immediate(id, builder, |child, class| {
-        if class == egui::ViewportClass::Embedded {
+        if class == egui::ViewportClass::EmbeddedWindow {
             egui::Window::new("Quantick chart")
-                .id(egui::Id::new(("embedded_pane", tab, slot)))
+                .id(egui::Id::unique(("embedded_pane", tab, slot)))
                 .default_rect(screen_rect(rect))
                 .show(child, |ui| draw(ui));
             return WindowEvents::default();
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(theme::get(child).chrome()))
+            .frame(egui::Frame::NONE.fill(theme::get(child).chrome()))
             .show(child, |ui| draw(ui));
         let (outer, inner, closed) = child.input(|input| {
             let viewport = input.viewport();

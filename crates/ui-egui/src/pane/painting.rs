@@ -26,7 +26,7 @@ pub fn draw_live_chip(painter: &egui::Painter, rect: egui::Rect) {
 
 /// Convert an explicit unmultiplied RGBA style colour to egui.
 pub fn color32([r, g, b, a]: [u8; 4]) -> egui::Color32 {
-    egui::Color32::from_rgba_unmultiplied(r, g, b, a)
+    crate::theme::unmultiplied(r, g, b, a)
 }
 
 /// The canvas background colour `style` asks for.

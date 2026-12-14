@@ -36,7 +36,7 @@ pub(super) fn dialogs(
 
 /// An area centred over the window.
 fn centred(order: Order) -> egui::Area {
-    let area = egui::Area::new(egui::Id::new(("workspace_sheet", order))).order(order);
+    let area = egui::Area::new(egui::Id::unique(("workspace_sheet", order))).order(order);
     area.anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
 }
 
@@ -55,7 +55,7 @@ fn name(
     );
     let esc = ctx.input_mut(|i| i.consume_key(Mods::NONE, Key::Escape));
     // Its top stays where it opens at rest; Custom grows it downward.
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let (top, room) = marks::name_place(book, &held, [screen.top(), screen.bottom()]);
     let view =
         |measure: Measure<'_>| marks::capped(marks::name_dialog(book, &held, dark, measure), room);

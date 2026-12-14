@@ -34,11 +34,11 @@ fn short_inspector_keeps_compact_alert_action_clear_of_its_body() {
     app.surfaces.drawing_chrome.forget_context_bar_rect();
     let output = run_frame_sized(&mut app, &ctx, size, vec![], egui::Modifiers::NONE);
     let inspector = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .unwrap();
     let pane_id = app.active_tab().flow_pane.id;
     let action = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new(("drawing_alert", pane_id))))
+        .memory(|memory| memory.area_rect(egui::Id::unique(("drawing_alert", pane_id))))
         .unwrap();
     assert!(painted_text_center(&output, "Create alert").is_some());
     assert!(

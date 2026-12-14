@@ -62,6 +62,8 @@ fn wheel(app: &mut QuantickApp, ctx: &egui::Context, at: egui::Pos2) {
         vec![
             egui::Event::PointerMoved(at),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 80.0),
                 modifiers: egui::Modifiers::NONE,

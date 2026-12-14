@@ -170,7 +170,7 @@ fn draw_preset_rows(
         })
         .inner;
     ui.horizontal_wrapped(|ui| {
-        let name_id = ui.id().with(format!("{salt}-preset-name"));
+        let name_id = ui.scope_id().with(format!("{salt}-preset-name"));
         let mut name: String = ui.data_mut(|data| data.get_temp(name_id).unwrap_or_default());
         crate::theme::preset_input(
             ui,
@@ -200,13 +200,13 @@ fn draw_preset_rows(
 /// whether Apply changed `payload`.
 pub(super) fn preset_picker(
     ui: &mut egui::Ui,
-    salt: impl std::hash::Hash,
+    salt: impl std::hash::Hash + std::fmt::Debug,
     host: &mut dyn PresetHost,
     tool_id: &str,
     payload: &mut dyn DrawingPayload,
 ) -> (Option<String>, bool) {
     let customs = host.custom_preset_names(tool_id);
-    let selected_id = ui.id().with(salt);
+    let selected_id = ui.scope_id().with(salt);
     let mut selected: String = ui.data_mut(|data| data.get_temp(selected_id).unwrap_or_default());
     egui::ComboBox::from_id_salt(selected_id)
         .selected_text(if selected.is_empty() {

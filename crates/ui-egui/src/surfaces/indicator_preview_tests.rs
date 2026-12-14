@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 use super::*;
 use std::time::Instant;
 
@@ -19,7 +20,7 @@ fn registered_preview_paints_words_and_authoritative_geometry_in_same_frame() {
             "QUANTICK_INDICATOR_PREVIEW",
             if forced { "1" } else { "0" },
         )]));
-        let output = ctx.run(Default::default(), |ctx| {
+        let output = ctx.test_pass(Default::default(), |ctx| {
             registry.draw_all(
                 ctx,
                 &SurfaceEnv {

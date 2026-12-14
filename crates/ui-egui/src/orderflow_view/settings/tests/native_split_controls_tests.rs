@@ -8,7 +8,7 @@ const NATIVE_TAPE: &str = "Native tape (execution time and price)";
 
 /// Every check mark painted: egui draws one as a three-point open line.
 fn check_marks(view: &mut OrderflowView, ctx: &egui::Context) -> Vec<egui::Rect> {
-    let output = ctx.run(
+    let output = ctx.test_pass(
         egui::RawInput {
             time: Some(ctx.input(|input| input.time) + 1.0 / 60.0),
             screen_rect: Some(egui::Rect::from_min_size(
@@ -18,7 +18,7 @@ fn check_marks(view: &mut OrderflowView, ctx: &egui::Context) -> Vec<egui::Rect>
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 _ = view.edit_panel(|panel| draw_bubble_controls(panel, ui))
             });
         },

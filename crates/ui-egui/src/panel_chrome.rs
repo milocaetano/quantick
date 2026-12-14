@@ -4,7 +4,7 @@
 //! captions. The order-flow settings panel and the TRADES · SIM dock both
 //! call these, so the two cannot drift apart.
 
-use eframe::egui;
+use eframe::egui::{self, CornerRadius};
 use quantick_appearance::panel_chrome::band_scene::{self, BandState};
 use quantick_appearance::panel_chrome::{
     self as chrome, BLOCK_EDGE_PX, BLOCK_PAD_PX, BLOCK_RADIUS_PX, CAPTION_GAP_PX, CAPTION_SIZE,
@@ -19,12 +19,29 @@ use crate::theme;
 /// A panel's own frame: the ground behind its blocks, inside the margin a
 /// full-bleed plate reaches back across.
 pub(crate) fn ground(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(*theme::get(ctx).get(chrome::GROUND.fill))
-        .inner_margin(egui::Margin::symmetric(
+        .inner_margin(egui::epaint::MarginF32::symmetric(
             PANEL_MARGIN_X_PX,
             PANEL_MARGIN_Y_PX,
         ))
+}
+
+/// A panel frame with egui 0.29's edge: 0.38 books the separator line a pixel
+/// outside the frame, where 0.29 painted it over the panel's last pixel. `edge`
+/// sets the resize side's outer margin to -1, giving that pixel back.
+pub(crate) fn line_inside(
+    mut frame: egui::Frame,
+    edge: impl FnOnce(&mut egui::Margin),
+) -> egui::Frame {
+    edge(&mut frame.outer_margin);
+    frame
+}
+
+/// A stroked frame laid out as egui 0.29's: 0.31 (#5575) counts the stroke
+/// inside the frame, so the inner margin gives its width back.
+pub(crate) fn stroke_inside(frame: egui::Frame) -> egui::Frame {
+    frame.inner_margin(frame.inner_margin - frame.stroke.width.round() as i8)
 }
 
 /// What `add` draws on a plate of `surface` reaching `bleed` past the ui's
@@ -33,20 +50,24 @@ fn plate<R>(
     ui: &mut egui::Ui,
     surface: Plate,
     [x, top, bottom]: [f32; 3],
-    rounding: egui::Rounding,
+    rounding: egui::CornerRadius,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     let palette = theme::get(ui.ctx());
-    let bleed = egui::Margin {
+    let bleed: egui::Margin = egui::epaint::MarginF32 {
         left: -x,
         right: -x,
         top: -top,
         bottom: -bottom,
-    };
-    egui::Frame::none()
+    }
+    .into();
+    egui::Frame::NONE
         .fill(*palette.get(surface.fill))
-        .rounding(rounding)
-        .inner_margin(egui::Margin::symmetric(PLATE_PAD_X_PX, PLATE_PAD_Y_PX))
+        .corner_radius(rounding)
+        .inner_margin(egui::epaint::MarginF32::symmetric(
+            PLATE_PAD_X_PX,
+            PLATE_PAD_Y_PX,
+        ))
         .outer_margin(bleed)
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -60,7 +81,7 @@ fn plate<R>(
 /// plate's ink, framed by it, and the band's fill under the pointer.
 pub(crate) fn title_plate<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let reach = [PANEL_MARGIN_X_PX, PANEL_MARGIN_Y_PX, 0.0];
-    plate(ui, chrome::TITLE_PLATE, reach, egui::Rounding::ZERO, |ui| {
+    plate(ui, chrome::TITLE_PLATE, reach, CornerRadius::ZERO, |ui| {
         let palette = theme::get(ui.ctx());
         let ink = *palette.get(chrome::TITLE_PLATE.ink);
         let widgets = &mut ui.visuals_mut().widgets;
@@ -82,7 +103,7 @@ pub(crate) fn title_plate<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) 
 /// under it.
 pub(crate) fn filter_bar<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let reach = [PANEL_MARGIN_X_PX, 0.0, 0.0];
-    let inner = plate(ui, chrome::FILTER_BAR, reach, egui::Rounding::ZERO, add);
+    let inner = plate(ui, chrome::FILTER_BAR, reach, CornerRadius::ZERO, add);
     let rect = ui.min_rect().expand2(egui::vec2(PANEL_MARGIN_X_PX, 0.0));
     rule(
         ui,
@@ -96,19 +117,20 @@ pub(crate) fn filter_bar<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -
 /// The panel's footer plate, across its sides.
 pub(crate) fn panel_footer<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let reach = [PANEL_MARGIN_X_PX, 0.0, 0.0];
-    plate(ui, chrome::FOOTER, reach, egui::Rounding::ZERO, add)
+    plate(ui, chrome::FOOTER, reach, CornerRadius::ZERO, add)
 }
 
 /// A block's footer plate: the last thing in a [`band`]'s body, reaching
 /// the block's edges and its rounded foot.
 pub(crate) fn block_footer<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let foot = BLOCK_RADIUS_PX - BLOCK_EDGE_PX;
-    let rounding = egui::Rounding {
+    let rounding: egui::CornerRadius = egui::epaint::CornerRadiusF32 {
         nw: 0.0,
         ne: 0.0,
         sw: foot,
         se: foot,
-    };
+    }
+    .into();
     let reach = [BLOCK_PAD_PX, 0.0, BLOCK_PAD_PX];
     plate(ui, chrome::FOOTER, reach, rounding, add)
 }
@@ -116,19 +138,21 @@ pub(crate) fn block_footer<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)
 /// A white block inside its edge, holding what `add` draws.
 pub(crate) fn block<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let palette = theme::get(ui.ctx());
-    egui::Frame::none()
-        .fill(*palette.get(chrome::BLOCK.fill))
-        .stroke(egui::Stroke::new(
-            BLOCK_EDGE_PX,
-            *palette.get(chrome::BLOCK_EDGE),
-        ))
-        .rounding(BLOCK_RADIUS_PX)
-        .inner_margin(BLOCK_EDGE_PX)
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            add(ui)
-        })
-        .inner
+    crate::panel_chrome::stroke_inside(
+        egui::Frame::NONE
+            .fill(*palette.get(chrome::BLOCK.fill))
+            .stroke(egui::Stroke::new(
+                BLOCK_EDGE_PX,
+                *palette.get(chrome::BLOCK_EDGE),
+            ))
+            .corner_radius(BLOCK_RADIUS_PX)
+            .inner_margin(BLOCK_EDGE_PX),
+    )
+    .show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        add(ui)
+    })
+    .inner
 }
 
 /// A section's header band across the top of its [`block`]: the fold
@@ -155,7 +179,7 @@ pub(crate) fn band<R>(
     );
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let kind = egui::WidgetType::CollapsingHeader;
+    let kind = egui::Role::DisclosureTriangle;
     response.widget_info(|| egui::WidgetInfo::labeled(kind, ui.is_enabled(), title));
     if ui.is_rect_visible(rect) {
         let shown = BandState {
@@ -169,7 +193,7 @@ pub(crate) fn band<R>(
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
     let shown = fold.show_body_unindented(ui, |ui| {
-        egui::Frame::none()
+        egui::Frame::NONE
             .inner_margin(BLOCK_PAD_PX)
             .show(ui, body)
             .inner

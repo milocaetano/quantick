@@ -1,5 +1,6 @@
 //! Drive the actual toolbar and native choice through the harness RawInput path.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_appearance::Builtin;
 use quantick_stores::appearance::AppearanceStore;
 
@@ -16,7 +17,7 @@ fn drive(app: &mut QuantickApp, ctx: &egui::Context, token: &str) -> Vec<String>
         };
         eframe::App::raw_input_hook(app, ctx, &mut input);
         let now = frame_instant(ctx);
-        let output = ctx.run(input, |ctx| app.draw_frame(ctx, now));
+        let output = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
         text = painted_text(&output);
     }
     text

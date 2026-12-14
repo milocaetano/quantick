@@ -452,11 +452,11 @@ impl QuantickApp {
 }
 
 impl eframe::App for QuantickApp {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if let Some(cpu) = frame.info().cpu_usage {
             self.health.cpu_frames.record(cpu * 1000.0);
         }
-        self.draw_frame(ctx, Instant::now());
+        self.draw_frame(ui, Instant::now());
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

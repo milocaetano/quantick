@@ -1,5 +1,6 @@
 //! Native chart and stdio MCP both use the window's conversation.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use crate::surfaces::strategy_describe::provider::{Settings, Worker};
 use quantick_control::error::ControlError;
 use quantick_ui_model::strategy_describe::{Command, Intent, Phase, Status};
@@ -198,9 +199,9 @@ fn keyboard_shortcuts_remain_available_outside_the_focused_chat_edit() {
     let ctx = egui::Context::default();
     app.dispatch(Intent::Command(Command::Open)).unwrap();
     run_frame(&mut app, &ctx);
-    let field = egui::Id::new("strategy_describe").with("message");
+    let field = egui::Id::unique("strategy_describe").with("message");
     ctx.memory_mut(|memory| memory.request_focus(field));
-    let output = run_frame_with_events(
+    run_frame_with_events(
         &mut app,
         &ctx,
         vec![
@@ -208,6 +209,8 @@ fn keyboard_shortcuts_remain_available_outside_the_focused_chat_edit() {
             key_press(egui::Key::F10),
         ],
     );
+    // egui 0.38's edit still paints its hint on the pass its first text arrives.
+    let output = run_frame(&mut app, &ctx);
     assert!(painted_text_center(&output, "Ring at close").is_some());
     assert!(
         !app.chrome.window_menu.open,
@@ -234,7 +237,7 @@ fn literal_key_is_rejected_at_native_send_and_chart_capture_without_losing_the_c
     let clean = app.dispatch(Intent::Command(Command::Read)).unwrap();
     assert_eq!(clean.phase, Phase::Ready);
     run_frame(&mut app, &ctx);
-    ctx.memory_mut(|m| m.request_focus(egui::Id::new("strategy_describe").with("message")));
+    ctx.memory_mut(|m| m.request_focus(egui::Id::unique("strategy_describe").with("message")));
     let output = run_frame_with_events(
         &mut app,
         &ctx,
@@ -302,7 +305,9 @@ fn sibling_presentation_keeps_pending_work_and_transferring_the_tab_rebinds_its_
         };
         input.viewports.entry(id).or_default();
         let now = frame_instant(&ctx);
-        ctx.run(input, |ctx| native_windows::paint(app, ctx, window, now))
+        ctx.test_pass(input, |ctx| {
+            ctx.root_ui(|ui| native_windows::paint(app, ui, window, now))
+        })
     };
     paint(&mut app, child, vec![]);
     let dialog = paint(&mut app, child, vec![]);

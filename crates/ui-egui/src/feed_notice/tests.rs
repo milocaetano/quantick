@@ -1,4 +1,6 @@
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use quantick_feed::{FeedNotice, stall::Stall};
 
 /// A feed with nothing of its own to say, so the stall is the whole story.
@@ -46,7 +48,7 @@ fn with_painter<R>(f: impl FnOnce(&egui::Painter) -> R) -> R {
     // move a consumed closure or quietly overwrite the answer.
     let mut once = Some(f);
     let mut out = None;
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         if let Some(f) = once.take() {
             out = Some(f(&painter));
@@ -107,8 +109,8 @@ fn every_popup_offers_both_ways_out() {
         FeedNotice::reconnecting("Hyperliquid disconnected — reconnecting"),
         FeedNotice::attention("MetaTrader does not list WINQ26", "Add it to Market Watch."),
     ];
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(900.0, 600.0));
             for notice in &notices {
                 for stall in [None, Some(&stall)] {
@@ -153,8 +155,8 @@ fn both_surfaces_lay_out_against_a_real_context() {
     ];
     for notice in &notices {
         for _ in 0..2 {
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     let area =
                         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(900.0, 600.0));
                     let report = report(notice, None).expect("something to say");
@@ -188,8 +190,8 @@ fn both_buttons_report_a_real_click() {
         // Frame 1: draw, and capture where the buttons were put.
         let mut target = egui::Rect::NOTHING;
         let mut expected = NoticeAction::None;
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let action = popup_at(ui, area, &report);
                 assert_eq!(action, NoticeAction::None, "nothing was pressed yet");
                 let geometry = geometry_in(ui.painter(), area, &report);
@@ -228,8 +230,8 @@ fn both_buttons_report_a_real_click() {
             ..Default::default()
         };
         let mut action = NoticeAction::None;
-        let _ = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.test_pass(input, |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 action = popup_at(ui, area, &report);
             });
         });
@@ -258,8 +260,8 @@ fn a_long_instruction_stays_inside_a_narrow_popup() {
     // 44 px buttons plus their gap did not fit the text column, and the
     // second one was drawn over the chart outside the popup.
     for chart_width in [900.0_f32, 420.0, 300.0, 180.0, 120.0, 90.0] {
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let area =
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(chart_width, 600.0));
                 let geometry = geometry_in(ui.painter(), area, &report);
@@ -274,7 +276,7 @@ fn a_long_instruction_stays_inside_a_narrow_popup() {
                 let palette = theme::get(ui.ctx());
                 let wrap_width = |text: &str, size: f32| {
                     ui.ctx()
-                        .fonts(|f| {
+                        .fonts_mut(|f| {
                             f.layout(
                                 text.to_owned(),
                                 palette.body_font(size),
@@ -334,8 +336,8 @@ fn the_popup_stays_inside_the_chart_it_explains() {
         // And one narrower than the popup wants to be.
         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(240.0, 300.0)),
     ];
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             for chart in charts {
                 for stall in [None, Some(&stall)] {
                     let report = report(&notice, stall).expect("something to say");
@@ -361,8 +363,8 @@ fn a_narrow_chart_does_not_overflow_the_popup() {
     let ctx = egui::Context::default();
     let notice = FeedNotice::attention("headline", "step");
     let report = report(&notice, None).expect("a named reason speaks");
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(200.0, 150.0));
             assert_eq!(popup_at(ui, area, &report), NoticeAction::None);
             // The popup is clamped to the chart, and its buttons with it.
@@ -404,7 +406,7 @@ fn a_long_contract_name_fits_its_roll_button_and_the_pair_stays() {
         with_painter(|painter| {
             let geometry = geometry_in(painter, area, &report);
             let roll = geometry.roll.expect("a roll on offer gets a button");
-            let font = egui::TextStyle::Button.resolve(&painter.ctx().style());
+            let font = egui::TextStyle::Button.resolve(&painter.ctx().global_style());
             let label = painter.layout_no_wrap(roll_label(target), font, egui::Color32::WHITE);
             let text_right = geometry.popup.right() - PAD_PX;
             assert!(
@@ -440,7 +442,7 @@ fn a_long_contract_name_fits_its_roll_button_and_the_pair_stays() {
     with_painter(|painter| {
         let label = painter.layout_no_wrap(
             roll_label("WINFUT_Z26"),
-            egui::TextStyle::Button.resolve(&painter.ctx().style()),
+            egui::TextStyle::Button.resolve(&painter.ctx().global_style()),
             egui::Color32::WHITE,
         );
         let roll = geometry_in(painter, area, &long).roll.unwrap();

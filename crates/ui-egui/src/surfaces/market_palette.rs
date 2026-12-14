@@ -225,22 +225,22 @@ impl super::View<Model> for View {
         };
         let ctx = target.context();
         let colors = theme::get(ctx);
-        let id = egui::Id::new(self.id());
+        let id = egui::Id::unique(self.id());
         let Some(data) = env.markets.filter(|_| session.state().is_open()) else {
             return;
         };
         session.update(Intent::Refresh(Arc::clone(data)));
         let query_id = id.with("query");
         let cursor = egui::TextEdit::load_state(ctx, query_id).and_then(|s| s.cursor.char_range());
-        let cursor = cursor.map(|range| (range.primary.index, range.secondary.index));
+        let cursor = cursor.map(|range| (range.primary.index.0, range.secondary.index.0));
         let at_end = list::delete_removes_row(session.state().palette().query(), cursor);
         let (escape, keys) = read_keys(
             ctx,
             session.state().palette().focus() == PaletteFocus::Field && at_end,
         );
-        let (screen, window) = (ctx.available_rect(), ctx.screen_rect());
+        let (screen, window) = (crate::popup::panel_room(ctx), ctx.content_rect());
         // A click that only dismisses a footer dropdown leaves the palette up.
-        let dropdown_open = ctx.memory(|memory| memory.any_popup_open());
+        let dropdown_open = egui::Popup::is_any_open(ctx);
         // Modal over the whole window, chrome included: a click on the scrim
         // closes the palette as Escape does.
         let scrim = egui::Area::new(id.with("scrim")).order(egui::Order::Foreground);
@@ -256,14 +256,14 @@ impl super::View<Model> for View {
         let at = egui::pos2(screen.center().x - width / 2.0, screen.top() + TOP_PX);
         let shown = area.fixed_pos(at).show(ctx, |ui| {
             let frame = egui::Frame::popup(ui.style()).fill(colors.chrome());
-            frame.rounding(10.0_f32).show(ui, |ui| {
+            frame.corner_radius(10.0_f32).show(ui, |ui| {
                 ui.set_width(width);
                 let mut query = session.state().palette().query().to_owned();
                 let field = egui::TextEdit::singleline(&mut query)
                     .id(query_id)
                     .hint_text(list::PLACEHOLDER)
                     .font(FontId::proportional(15.0))
-                    .frame(false)
+                    .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)))
                     .desired_width(f32::INFINITY);
                 let field = ui.add(field);
                 focus_stop(session, &field, PaletteFocus::Field);

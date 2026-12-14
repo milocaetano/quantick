@@ -14,6 +14,7 @@ use quantick_control::{
     wire::{ActorContext, WireU64},
 };
 use quantick_control_host::authority::spec_descriptor;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::{HistoryAct, HistoryOutcome, HistoryReply};
 use quantick_sources::history_reach::{HistoryReach, MAX_REACH_HOURS, MAX_REACH_SESSIONS};
 use quantick_sources::history_run::{Cancelled, Press, RunStatus};
@@ -156,6 +157,35 @@ pub fn snapshot(status: RunStatus, main: HistoryReach) -> HistoryLoadSnapshot {
         pages: progress.map(|progress| progress.pages),
     }
 }
+
+/// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "history.candles.load_older",
+        title: "Fetch another span of older venue candles",
+        reach: "toolbar history caret",
+        keys: &[(Source::ToolbarAction, "LoadOlderCandles")],
+        mapping: Mapping::Excluded {
+            class: quantick_operability::ExclusionClass::PendingCapability,
+            reason: "no capability fetches older venue candles; trade history loads through \
+                     feed.history.load. Tracked in issue 401",
+        },
+    },
+    UiBehaviour {
+        id: "history.trades.cancel",
+        title: "Stop loading history and keep what arrived",
+        reach: "the loading History button, its menu's Cancel loading, or an Esc no draft, selection or armed tool wants",
+        keys: &[(Source::ToolbarAction, "CancelHistory")],
+        mapping: Mapping::Capabilities(&["feed.history.cancel"]),
+    },
+    UiBehaviour {
+        id: "history.trades.load",
+        title: "Load the chart back by hours of trading or to a previous session's open",
+        reach: "toolbar History button (repeats the last target) and its menu's targets",
+        keys: &[(Source::ToolbarAction, "LoadHistory")],
+        mapping: Mapping::Capabilities(&["feed.history.load"]),
+    },
+];
 
 #[cfg(test)]
 #[path = "history_tests.rs"]

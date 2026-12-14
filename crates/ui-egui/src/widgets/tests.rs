@@ -1,4 +1,6 @@
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 /// Every string one frame painted, so a test can ask what reached the
 /// screen rather than what the builder was handed.
@@ -53,8 +55,8 @@ fn a_vector_icon_paints_the_letter_it_was_given() {
     };
     let ctx = egui::Context::default();
     let draw = |with_letter: Option<crate::drawings::IconLetter>| {
-        ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        ctx.test_pass(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 IconButton::new("", TOOLRAIL_ICON)
                     .vector_icon(strokes, &[], with_letter)
                     .show(ui);
@@ -201,8 +203,8 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
             ..Default::default()
         };
         let mut clicked = false;
-        let output = ctx.run(input, |ctx| {
-            let bar = egui::Area::new(egui::Id::new("context_bar"));
+        let output = ctx.test_pass(input, |ctx| {
+            let bar = egui::Area::new(egui::Id::unique("context_bar"));
             bar.order(egui::Order::Foreground)
                 .fixed_pos(egui::Pos2::ZERO)
                 .show(ctx, |ui| {
@@ -217,7 +219,7 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
     let (_, output) = frame(Vec::new());
     let center = ctx.layer_id_at(screen.center()).expect("a layer");
     assert_eq!(center.order, egui::Order::Tooltip, "the prompt is on top");
-    assert_eq!(center.id, egui::Id::new("close"));
+    assert_eq!(center.id, egui::Id::unique("close"));
     let mut texts = Vec::new();
     for clipped in &output.shapes {
         if let egui::Shape::Text(text) = &clipped.shape {
@@ -250,7 +252,100 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
     let center = ctx.layer_id_at(screen.center()).expect("a layer");
     assert_eq!(
         center.id,
-        egui::Id::new("close"),
+        egui::Id::unique("close"),
         "and the prompt stays on top"
     );
+}
+
+/// egui 0.38's `lost_focus` holds for two passes; [`lost_focus`] reports the
+/// loss on the pass it happened, as 0.29 did, and never again.
+#[test]
+fn a_focus_loss_is_reported_on_one_pass() {
+    let ctx = egui::Context::default();
+    let mut text = String::new();
+    let mut let_go = false;
+    let mut pass = |enter: bool| {
+        let_go |= enter;
+        let events = if enter {
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        } else {
+            Vec::new()
+        };
+        let mut seen = (false, false);
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.test_pass(input, |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
+                let response = ui.add(egui::TextEdit::singleline(&mut text).id_salt("field"));
+                if !let_go && !response.has_focus() {
+                    response.request_focus();
+                }
+                seen = (response.lost_focus(), lost_focus(&response));
+            });
+        });
+        seen
+    };
+    for _ in 0..3 {
+        pass(false);
+    }
+    assert_eq!(pass(true), (true, true), "the pass the box lets go");
+    assert_eq!(
+        pass(false),
+        (true, false),
+        "0.38 reports it again; the helper does not"
+    );
+    assert_eq!(pass(false), (false, false));
+}
+
+#[test]
+fn every_wheel_event_counts_whatever_its_source_or_phase() {
+    use egui::{MouseWheelSource as Source, TouchPhase as Phase};
+    let wheel = |phase, source, unit, delta: egui::Vec2| egui::Event::MouseWheel {
+        unit,
+        delta,
+        phase,
+        source,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let ctx = egui::Context::default();
+    for source in [
+        Source::Unknown,
+        Source::Wheel,
+        Source::Trackpad,
+        Source::Momentum,
+    ] {
+        for phase in [Phase::Start, Phase::Move, Phase::End, Phase::Cancel] {
+            for (unit, delta, expected) in [
+                (
+                    egui::MouseWheelUnit::Point,
+                    egui::vec2(0.0, 7.0),
+                    egui::vec2(0.0, 7.0),
+                ),
+                (
+                    egui::MouseWheelUnit::Line,
+                    egui::vec2(0.0, -1.0),
+                    egui::vec2(0.0, -40.0),
+                ),
+            ] {
+                let input = egui::RawInput {
+                    events: vec![
+                        wheel(phase, source, unit, delta),
+                        wheel(phase, source, unit, delta),
+                    ],
+                    ..Default::default()
+                };
+                let mut seen = egui::Vec2::ZERO;
+                let _ = ctx.test_pass(input, |ctx| seen = ctx.input(raw_scroll_delta));
+                assert_eq!(seen, 2.0 * expected, "{source:?} {phase:?} {unit:?}");
+            }
+        }
+    }
 }

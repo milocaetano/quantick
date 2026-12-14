@@ -22,6 +22,7 @@ use quantick_control::{error::ControlError, registry::RegistryError, wire::Actor
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
 mod error;
@@ -284,6 +285,23 @@ fn journal<A: NotifyAccess>(access: &mut A, actor: &ActorContext, payload: Value
         payload,
     ));
 }
+
+/// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "tab.market.roll",
+    title: "Roll the active tab to its next configured contract",
+    reach: "the toolbar's market button, then the roll row of the palette in switch mode; \
+                the feed notice popup's Roll button on a contract the venue no longer lists, \
+                and the same Roll beside the status word and on the empty chart",
+    keys: &[
+        (
+            Source::Authored,
+            "the roll row is drawn from the headless market list, not an action enum",
+        ),
+        (Source::NoticeAction, "Roll"),
+    ],
+    mapping: Mapping::Capabilities(&["feed.contract.roll"]),
+}];
 
 #[cfg(test)]
 mod tests;

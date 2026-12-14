@@ -1,9 +1,11 @@
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 #[test]
 fn first_sync_installs_text_roles_even_after_an_early_palette_read() {
     let ctx = egui::Context::default();
     let early = get(&ctx);
-    ctx.style_mut(|style| {
+    ctx.global_style_mut(|style| {
         style
             .text_styles
             .get_mut(&egui::TextStyle::Body)
@@ -12,7 +14,7 @@ fn first_sync_installs_text_roles_even_after_an_early_palette_read() {
     });
     sync(&ctx, &Appearance::default());
     assert_eq!(
-        ctx.style().text_styles[&egui::TextStyle::Body],
+        ctx.global_style().text_styles[&egui::TextStyle::Body],
         early.font(FontRole::Body)
     );
 }
@@ -25,8 +27,8 @@ fn configured_painter_fonts_and_axis_reservations_grow_together() {
     sync(&ctx, &state);
     let dark = get(&ctx);
     let mut original_width = 0.0;
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
-        original_width = ctx.fonts(|fonts| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+        original_width = ctx.fonts_mut(|fonts| {
             fonts
                 .layout_no_wrap(
                     "12345.67".into(),
@@ -42,8 +44,8 @@ fn configured_painter_fonts_and_axis_reservations_grow_together() {
         .unwrap();
     sync(&ctx, &state);
     let large = get(&ctx);
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
-        let width = ctx.fonts(|fonts| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+        let width = ctx.fonts_mut(|fonts| {
             fonts
                 .layout_no_wrap(
                     "12345.67".into(),
@@ -89,14 +91,17 @@ fn typography_updates_preserve_icon_font_definitions() {
         .unwrap();
     sync(&ctx, &state);
     assert!(!Arc::ptr_eq(&original, &get(&ctx)));
-    assert_eq!(ctx.style().text_styles[&egui::TextStyle::Body].size, 13.5);
+    assert_eq!(
+        ctx.global_style().text_styles[&egui::TextStyle::Body].size,
+        13.5
+    );
     // No set_fonts call is made by the adapter; this named fallback remains registered.
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             ui.label(egui_phosphor::regular::GEAR);
-            let font = &ctx.style().text_styles[&egui::TextStyle::Body];
+            let font = &ctx.global_style().text_styles[&egui::TextStyle::Body];
             assert_eq!(font.family, egui::FontFamily::Monospace);
-            ctx.fonts(|fonts| {
+            ctx.fonts_mut(|fonts| {
                 assert!(fonts.has_glyphs(font, egui_phosphor::regular::GEAR));
                 assert!(fonts.has_glyphs(font, "\u{0394}\u{00b1}"));
             });

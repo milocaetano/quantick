@@ -210,7 +210,7 @@ pub(super) fn draw(
     let rect = egui::Rect::from_min_size(position, size);
     let mut clicked = None;
     let mut action_rects = [None; ACTION_COUNT];
-    egui::Area::new(egui::Id::new(BAR_ID))
+    egui::Area::new(egui::Id::unique(BAR_ID))
         .order(egui::Order::Foreground)
         .fixed_pos(position)
         .interactable(true)

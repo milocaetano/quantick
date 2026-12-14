@@ -72,8 +72,9 @@ fn row(ui: &mut egui::Ui, line: &Line) {
 
 /// A script's order settings behind its action word, drafted in egui memory.
 fn action_chip(ui: &mut egui::Ui, line: &Line, start: &ActionDraft) {
-    let id = egui::Id::new(start);
-    ui.menu_button(word(ui, (&line.chip, line.action.1)), |ui| {
+    let id = egui::Id::unique(start);
+    let chip = egui::Button::new(word(ui, (&line.chip, line.action.1)));
+    crate::menus::button(ui, chip, |ui| {
         let mut draft = ui.data(|data| data.get_temp(id).unwrap_or_else(|| start.clone()));
         for (label, on) in draft.switches() {
             ui.checkbox(on, label);
@@ -87,7 +88,7 @@ fn action_chip(ui: &mut egui::Ui, line: &Line, start: &ActionDraft) {
             apply.on_disabled_hover_text(sent.as_ref().err().map_or("", ModelError::message));
         sent.iter().for_each(|sent| send_on(&apply, sent));
         ui.data_mut(|data| data.insert_temp(id, draft));
-        apply.clicked().then(|| ui.close_menu());
+        apply.clicked().then(|| ui.close());
     });
 }
 
@@ -119,7 +120,7 @@ pub(super) fn take(ctx: &egui::Context) -> Option<Sent> {
 }
 
 fn key() -> egui::Id {
-    egui::Id::new("strategy_rail_sent")
+    egui::Id::unique("strategy_rail_sent")
 }
 
 fn word(ui: &egui::Ui, (text, tone): (&str, Ink)) -> RichText {

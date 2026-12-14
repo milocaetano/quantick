@@ -1,5 +1,6 @@
 //! Real egui pointer routing for the native viewport resize border.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use egui::viewport::ResizeDirection as D;
 
 fn resize_commands(output: &egui::FullOutput) -> Vec<D> {
@@ -167,7 +168,9 @@ fn native_resize_is_disabled_for_maximized_minimized_and_fullscreen_viewports() 
                 viewport.maximized = Some(state == "maximized");
                 viewport.minimized = Some(state == "minimized");
                 viewport.fullscreen = Some(state == "fullscreen");
-                let output = ctx.run(input, |ctx| app.draw_frame(ctx, frame_instant(ctx)));
+                let output = ctx.test_pass(input, |ctx| {
+                    ctx.root_ui(|ui| app.draw_frame(ui, frame_instant(ctx)))
+                });
                 assert!(resize_commands(&output).is_empty(), "{state} at {at:?}");
             }
         }

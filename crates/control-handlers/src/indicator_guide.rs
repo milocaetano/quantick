@@ -9,6 +9,7 @@ use quantick_control::{error::ControlError, registry::RegistryError, wire::Actor
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::SCRIPT_MODULE_ID;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::Value;
 
 /// Dock the guide call.
@@ -49,6 +50,17 @@ fn set<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
         &result,
     )
 }
+
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "indicator.mouse_vertical_line.toggle",
+    title: "Mirror price hover into one non-price indicator pane",
+    reach: "right-click menu on an indicator pane",
+    keys: &[(
+        Source::Authored,
+        "the indicator pane's Mouse vertical line checkbox",
+    )],
+    mapping: Mapping::Capabilities(&["indicator.mouse_vertical_line.set"]),
+}];
 
 #[cfg(test)]
 #[path = "indicator_guide_tests.rs"]

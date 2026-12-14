@@ -91,7 +91,7 @@ pub(crate) fn pill_toggle(ui: &mut egui::Ui, label: &str, on: bool, hover: &str)
         egui::Button::new(egui::RichText::new(label).color(ink).small())
             .fill(fill)
             .stroke(stroke)
-            .rounding(egui::Rounding::same(9.0)),
+            .corner_radius(egui::CornerRadius::same(9)),
     )
     .on_hover_text(hover)
 }

@@ -72,7 +72,7 @@ pub fn draw(
     scroll.floating = true;
     scroll.bar_width = SCROLLBAR_WIDTH_PX;
     scroll.floating_allocated_width = 0.0;
-    let active_memory = egui::Id::new(("layout_strip_active", salt));
+    let active_memory = egui::Id::unique(("layout_strip_active", salt));
     let reveal_active = ui.ctx().data_mut(|data| {
         let changed = data.get_temp::<LayoutId>(active_memory) != Some(model.active);
         data.insert_temp(active_memory, model.active);
@@ -82,7 +82,7 @@ pub fn draw(
         .id_salt(("layout_strip_tabs", salt))
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .auto_shrink([false, false])
-        .drag_to_scroll(true)
+        .scroll_source(egui::scroll_area::ScrollSource::ALL)
         .show(&mut content, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = TAB_GAP_PX;
@@ -147,17 +147,17 @@ fn draw_tab(
     } else if response.clicked() && !active {
         actions.push(StripAction::Switch(layout.id));
     }
-    response.context_menu(|ui| {
+    crate::menus::context_menu(&response, |ui| {
         if ui.button("Rename").clicked() {
             actions.push(StripAction::BeginRename(layout.id));
-            ui.close_menu();
+            ui.close();
         }
         let delete = ui
             .add_enabled(can_delete, egui::Button::new("Delete"))
             .on_disabled_hover_text("The last layout stays");
         if delete.clicked() {
             actions.push(StripAction::Delete(layout.id));
-            ui.close_menu();
+            ui.close();
         }
     });
 }
@@ -173,7 +173,8 @@ fn draw_rename_box(
         .font(egui::TextStyle::Body)
         .hint_text("Layout name");
     let response = ui.add(edit);
-    if !response.has_focus() && !response.lost_focus() {
+    let lost = crate::widgets::lost_focus(&response);
+    if !response.has_focus() && !lost {
         response.request_focus();
     }
     // Consumed, not read: a key the box answered must not fall through to
@@ -185,11 +186,11 @@ fn draw_rename_box(
     if response.changed() {
         session.update(Intent::Edit(draft.clone()));
     }
-    if escape || enter || response.lost_focus() {
+    if escape || enter || lost {
         session.update(Intent::Finish {
             escaped: escape,
             enter,
-            lost_focus: response.lost_focus(),
+            lost_focus: lost,
         });
     }
 }

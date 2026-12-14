@@ -61,13 +61,13 @@ pub(crate) fn hang(
         return;
     };
     let muted = theme::get(ctx).text_muted();
-    let shown = egui::Area::new(egui::Id::new("add_widget_menu"))
+    let shown = egui::Area::new(egui::Id::unique("add_widget_menu"))
         .order(egui::Order::Foreground)
         .fixed_pos(door.right_bottom() + vec2(0.0, 4.0))
         .pivot(Align2::RIGHT_TOP)
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
-                .inner_margin(egui::Margin::symmetric(6.0, 8.0))
+                .inner_margin(egui::Margin::symmetric(6, 8))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let font = egui::FontId::proportional(11.0);
@@ -102,10 +102,7 @@ fn row(
 ) -> bool {
     let ready = why.is_none();
     let palette = theme::get(ui.ctx());
-    let sense = Sense {
-        click: ready,
-        ..Sense::hover()
-    };
+    let sense = if ready { Sense::CLICK } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(
         vec2(chrome_widgets::ADD_MENU_PX, chrome_widgets::ADD_ROW_PX),
         sense,

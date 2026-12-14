@@ -1,4 +1,6 @@
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use quantick_ui_model::launch_scenario::Replay as _;
 type ReplayView = ReplayBrowser;
@@ -27,7 +29,7 @@ fn frame(
     width: f32,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
-    ctx.run(
+    ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -71,6 +73,8 @@ fn replay_format_paragraphs_and_csv_selection_survive_real_browser_scrolling() {
                     vec![
                         egui::Event::PointerMoved(pointer),
                         egui::Event::MouseWheel {
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Unknown,
                             unit: egui::MouseWheelUnit::Point,
                             delta: egui::vec2(0.0, -70.0),
                             modifiers: egui::Modifiers::NONE,
@@ -117,7 +121,12 @@ fn replay_format_paragraphs_and_csv_selection_survive_real_browser_scrolling() {
                         }
                     }
                     let copied_output = frame(&mut view, &ctx, width, vec![egui::Event::Copy]);
-                    let selected = copied_output.platform_output.copied_text;
+                    let selected = (copied_output.platform_output.commands.iter())
+                        .find_map(|command| match command {
+                            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_default();
                     copied = !selected.is_empty() && format::FORMAT_HELP.contains(&selected);
                 }
             }
@@ -146,7 +155,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                 None,
             );
             view.model_state.show_format = true;
-            let output = ctx.run(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -155,7 +164,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         view.with_updates(
                             |_| {},
                             |view, session| {
@@ -215,8 +224,8 @@ fn track_frame(
         ..Default::default()
     };
     let mut sought = None;
-    let _ = ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = ctx.test_pass(input, |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             sought = seek_track(ui, 0.0, scrub);
         });
     });

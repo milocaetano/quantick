@@ -197,7 +197,7 @@ pub(super) fn read_shortcuts(
     if pressed(&DOCK_SHORTCUT) {
         commands.push(MenuCommand::window(WindowAct::ToggleDock));
     }
-    if chart_on_screen && !ctx.wants_keyboard_input() {
+    if chart_on_screen && !ctx.egui_wants_keyboard_input() {
         for layer in [ChartLayer::Bubbles, ChartLayer::Footprint] {
             if let Some(shortcut) = crate::chart_layers::shortcuts::binding(layer)
                 && pressed(&shortcut)
@@ -249,7 +249,7 @@ pub(super) fn read_shortcuts(
     // Trading hotkeys, swallowed only while no text field owns the
     // keyboard. Market entries use the ticket's quantity and offsets,
     // exactly like the toolbar buttons they twin.
-    if chart_on_screen && !ctx.wants_keyboard_input() {
+    if chart_on_screen && !ctx.egui_wants_keyboard_input() {
         let market = |side| TradeCommand::Market { side };
         for (shortcut, command) in [
             (PAPER_BUY_SHORTCUT, market(quantick_engine::Side::Buy)),

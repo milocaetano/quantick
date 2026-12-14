@@ -239,14 +239,6 @@ jobs:
         # Drives export_session.py end to end against a fake terminal: no
         # MetaTrader, no network, no credentials, nothing to install.
         run: python3 tools/mt5/test_export_session.py
-      - name: Read-cost tests
-        # The calculator: explicit Git revisions, Rust module layouts,
-        # direct-only reference scope, deduplication, and delete/rename
-        # pre-images. Then what is done with its answer - the sticky comment,
-        # the ledger rows, the median the ceiling came from, and the advisory
-        # `pr-gate` prints. Discovered rather than named, so a suite added
-        # beside these runs the moment it exists.
-        run: python3 -m unittest discover -s tools/read_cost -p 'test_*.py'
       - name: Binary hook scan tests
         # The scan below reads a half-gigabyte binary, so its own cases run
         # against fixtures instead: the boundary rule, the prose exemption, and
@@ -256,8 +248,6 @@ jobs:
         run: python3 tools/ci/test_ratchet_delta.py
       - name: Prose classifier tests
         run: python3 tools/ci/test_prose_only.py
-      - name: Edit-loop safety fixtures
-        run: python3 -m unittest discover -s tools/edit_loop -p 'test_*.py'
       - name: Bridge tests
         # Same shape, for the bridge itself: a fake terminal, no MetaTrader.
         # It covers which ticks the live pump asks for, how "load older" walks
@@ -347,109 +337,6 @@ jobs:
         run: cargo clippy ${{ steps.affected.outputs.packages }} --all-targets
       - name: Test
         run: cargo test ${{ steps.affected.outputs.packages }}
-
-  read-cost:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      # The measurement's whole point is to reach the author, and it reaches
-      # them as a comment on the pull request they are already reading.
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          # The calculator reads both immutable PR objects. A shallow checkout
-          # can contain only GitHub's synthetic merge commit and would make a
-          # missing base look like a zero-cost change.
-          fetch-depth: 0
-          # Execute the calculator and frozen production lexer from the exact
-          # head named in the artifact, not from a synthetic merge worktree.
-          ref: ${{ github.event.pull_request.head.sha }}
-      - name: Measure direct source read cost
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          mkdir -p artifacts
-          python3 tools/read_cost/measure.py \
-            --repo . --base "$BASE_SHA" --head "$HEAD_SHA" \
-            > artifacts/read-cost.json
-          cat artifacts/read-cost.json
-      - name: Upload SHA-bound read cost
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: read-cost-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-          path: artifacts/read-cost.json
-          if-no-files-found: error
-      - name: Post the sticky read-cost comment
-        # One comment per pull request, updated in place. The marker in the
-        # rendered body is the key: a comment per push would bury the number
-        # it exists to show, and the artifact above is already the evidence
-        # nobody opens.
-        #
-        # Failing here would redden a pull request over a comment, so the step
-        # reports and continues. The artifact and the ledger are unaffected.
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          python3 tools/read_cost/report.py comment \
-            --json artifacts/read-cost.json \
-            --ledger docs/quality/read-cost/ledger.md > artifacts/read-cost.md
-          python3 - <<'PY' > artifacts/read-cost-comment.json
-          import json, pathlib
-          body = pathlib.Path("artifacts/read-cost.md").read_text(encoding="utf-8")
-          print(json.dumps({"body": body}))
-          PY
-          # The key comes from the renderer, never from a copy spelled here:
-          # a stale copy stops matching and every build posts a new comment.
-          MARKER=$(python3 tools/read_cost/report.py marker)
-          export MARKER
-          # Written out and then read, rather than piped into `head`: closing
-          # the pipe early kills `gh` with SIGPIPE, and under a pipefail shell
-          # that turns "the comment exists" into "the step failed".
-          gh api --paginate \
-            "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-            --jq '.[] | select(.body | startswith(env.MARKER)) | .id' \
-            > artifacts/read-cost-comment-ids.txt
-          existing=$(head -n 1 artifacts/read-cost-comment-ids.txt)
-          if [ -n "$existing" ]; then
-            gh api --method PATCH \
-              "repos/$GITHUB_REPOSITORY/issues/comments/$existing" \
-              --input artifacts/read-cost-comment.json > /dev/null
-            echo "updated comment $existing"
-          else
-            gh api --method POST \
-              "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-              --input artifacts/read-cost-comment.json > /dev/null
-            echo "posted a new comment"
-          fi
-
-  # Main history owns the ledger. A maintenance PR can retain this artifact;
-  # capability branches never append rows or move their reviewed heads for it.
-  read-cost-ledger:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-      - name: Generate the ledger from main history
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # A rerun stays bound to this push even after main advances.
-          git update-ref refs/remotes/origin/main "$GITHUB_SHA"
-          python3 tools/read_cost/ledger.py backfill --repo .
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: read-cost-ledger-${{ github.sha }}
-          path: docs/quality/read-cost/ledger.md
 
   ci:
     needs: classify
@@ -677,8 +564,6 @@ jobs:
       QUANTICK_BUBBLES: ${{ github.workspace }}/crates/ui-egui/config/bubbles.toml
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Edit-loop Windows safety fixtures
-        run: python -m unittest discover -s tools/edit_loop -p 'test_*.py'
       - uses: ./.github/actions/rust-setup
         with:
           # No apt on this runner, and this is the Windows job that builds the

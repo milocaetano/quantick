@@ -29,7 +29,7 @@ use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotI
 use quantick_chart::indicator_style::{PlotOverride, StyleOverride};
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
 use quantick_control_handlers::indicator_host::IndicatorRefusal;
-use quantick_control_handlers::wire::native_indicator as wire;
+use quantick_control_handlers::native_indicator_wire as wire;
 use quantick_indicators::InputValue;
 use quantick_stores::indicator_state::{SavedInputExt as _, SavedPlotStyleExt as _};
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary, script_title};

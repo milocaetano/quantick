@@ -13,10 +13,11 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::error::GuardError;
-use crate::ratchet::Policy;
+use crate::ratchet::{Policy, SHAPE_DIRECTIVE, directive};
 
-pub const SHAPES_FILE: &str = "crates/guards/extension-shapes-baseline.txt";
-pub const BUDGET_FILE: &str = "crates/guards/extension-roots-baseline.txt";
+/// The root caps with their `!budget`, and one `!shape <target>\t<shape>`
+/// line per protected declaration with its amendment notes beside it.
+pub const BASELINE_FILE: &str = "crates/guards/extension-roots-baseline.txt";
 /// The source trees the protected roots live in: the window, and the
 /// headless chart crate `ChartState` moved to. Both are walked as one tree,
 /// so a root keeps its cap and its shape wherever its declaration sits.
@@ -26,7 +27,7 @@ const REMEDY: &str = "Keep focused operation code behind its existing port. Rest
     growth between roots. Unsupported scope must be diagnosed, not exempted.";
 
 pub const POLICY: Policy = Policy {
-    baseline_file: BUDGET_FILE,
+    baseline_file: BASELINE_FILE,
     threshold: 0,
     slack: 0,
     budget_slack: 0,
@@ -131,18 +132,18 @@ fn walk(root: &Path, relative: &str, paths: &mut Vec<String>) -> Result<(), Guar
 }
 
 fn shapes(root: &Path) -> Result<BTreeMap<String, String>, GuardError> {
-    let text = fs::read_to_string(root.join(SHAPES_FILE)).map_err(|error| {
-        GuardError::located(SHAPES_FILE, format!("unreadable baseline: {error}"))
+    let text = fs::read_to_string(root.join(BASELINE_FILE)).map_err(|error| {
+        GuardError::located(BASELINE_FILE, format!("unreadable baseline: {error}"))
     })?;
     let mut result = BTreeMap::new();
     for (line, content) in text.lines().enumerate() {
-        if content.is_empty() || content.starts_with('#') {
+        let Some(content) = directive(content, SHAPE_DIRECTIVE) else {
             continue;
-        }
+        };
         let (name, shape) = content.split_once('\t').ok_or_else(|| {
             GuardError::located(
-                format!("{SHAPES_FILE}:{}", line + 1),
-                "expected target TAB normalized shape",
+                format!("{BASELINE_FILE}:{}", line + 1),
+                "expected `!shape target TAB normalized shape`",
             )
         })?;
         if !scan::TARGETS.contains(&name)
@@ -151,7 +152,7 @@ fn shapes(root: &Path) -> Result<BTreeMap<String, String>, GuardError> {
             || result.insert(name.into(), shape.into()).is_some()
         {
             return Err(GuardError::located(
-                format!("{SHAPES_FILE}:{}", line + 1),
+                format!("{BASELINE_FILE}:{}", line + 1),
                 format!("corrupt/duplicate target {name}"),
             ));
         }
@@ -159,7 +160,7 @@ fn shapes(root: &Path) -> Result<BTreeMap<String, String>, GuardError> {
     for target in scan::TARGETS {
         if !result.contains_key(target) {
             return Err(GuardError::located(
-                SHAPES_FILE,
+                BASELINE_FILE,
                 format!("missing target {target}"),
             ));
         }
@@ -176,7 +177,7 @@ fn baseline(root: &Path) -> Result<crate::ratchet::Baseline, GuardError> {
         || baseline.budget.is_none()
     {
         return Err(GuardError::located(
-            BUDGET_FILE,
+            BASELINE_FILE,
             "exactly two root entries and one budget are required",
         ));
     }
@@ -228,7 +229,6 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     if SOURCES
         .iter()
         .any(|source| relative.starts_with(&format!("{source}/")))
-        || relative == SHAPES_FILE
         || POLICY.owns(relative)
     {
         check(root)

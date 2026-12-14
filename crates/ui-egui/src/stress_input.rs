@@ -99,6 +99,8 @@ fn to_egui(event: HandEvent) -> egui::Event {
         HandEvent::Press { x, y } => button(x, y, true),
         HandEvent::Release { x, y } => button(x, y, false),
         HandEvent::Wheel { dy } => egui::Event::MouseWheel {
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, dy),
             modifiers: egui::Modifiers::default(),

@@ -171,9 +171,9 @@ impl RailPaint<'_, '_> {
         // The wheel moves the band without asking us, so the offset is read
         // back rather than assumed.
         let scrolled = if vertical {
-            output.state.offset.y
+            output.state.unclamped_offset().y
         } else {
-            output.state.offset.x
+            output.state.unclamped_offset().x
         };
         self.view.band_offset = scrolled.clamp(0.0, max_offset);
         // The window this draw actually showed, written down for the same

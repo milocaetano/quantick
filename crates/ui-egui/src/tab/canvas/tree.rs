@@ -158,7 +158,7 @@ impl Tab {
                 continue;
             }
             let row = seam.axis == SplitAxis::Row;
-            let id = egui::Id::new(("tree_seam", tab_id, &seam.address));
+            let id = egui::Id::unique(("tree_seam", tab_id, &seam.address));
             let grab = rect(seam.grab(CANVAS_DIVIDER_HANDLE_PX));
             let mut handle = ui.interact(grab, id, egui::Sense::drag());
             if let Some(at) = seam.rail.and_then(|rail| of(rail.slot)) {

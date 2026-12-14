@@ -38,6 +38,10 @@ indicator-presets.toml
 .claude/evidence/
 docs/evidence/
 docs/workflow/evidence/
+# Per-task evidence dossiers; the Windows authority record is a maintained
+# test description, not one run's evidence.
+docs/**/*-evidence.md
+!docs/control-plane/windows-authority-evidence.md
 
 # Session scratch: the investigation record before it becomes an archive.
 .claude/laudo-scratch.md

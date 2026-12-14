@@ -58,22 +58,15 @@ fn every_row_carries_an_identifier_a_title_a_reach_and_a_reason() {
 }
 
 /// A family docking its rows by its manifest row's `ui: BEHAVIOURS` joins
-/// them after every family file's rows, each once.
+/// them, each once.
 #[test]
-fn docked_rows_join_after_the_family_files() {
-    let files = quantick_operability::registry::total(super::FAMILIES);
+fn docked_rows_join_once() {
     for docked in crate::drawing_object::BEHAVIOURS {
-        let at: Vec<usize> = UI_BEHAVIOURS
+        let n = UI_BEHAVIOURS
             .iter()
-            .enumerate()
-            .filter(|(_, row)| row.id == docked.id)
-            .map(|(at, _)| at)
-            .collect();
-        assert!(
-            matches!(at[..], [at] if at >= files),
-            "{} sits at {at:?}, not once after the {files} family file rows",
-            docked.id
-        );
+            .filter(|row| row.id == docked.id)
+            .count();
+        assert_eq!(n, 1, "{} is joined {n} times", docked.id);
     }
 }
 

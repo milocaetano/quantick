@@ -6,9 +6,10 @@ mod scratch_dir;
 use std::fs;
 use std::process::Command;
 
+use quantick_guards::type_size::{fields, spread};
 use quantick_guards::{
-    GUARDS, app_lines, direct_paint, extension_boundary as boundary, impl_spread, panic_hygiene,
-    single_consumer, struct_width, test_modules, ui_free, window_reach,
+    GUARDS, app_lines, direct_paint, extension_boundary as boundary, graph, panic_hygiene,
+    test_modules, ui_free, window_reach,
 };
 use scratch_dir::ScratchDir;
 
@@ -37,11 +38,14 @@ pub trait IndicatorHost {
 // Written independently of inventory(), including literal caps: one declaration
 // line and three implementation lines per root in SOURCE.
 const SHAPES: &str = "\
-QuantickApp\tpub|struct |window : usize
-ChartState\tpub|struct |bars : usize
-IndicatorRegistry\tpub|struct |kinds : Vec < Kind >|operators : Set < Target >|files : Vec < File >|hidden : Vec < Target >|styles : Vec < Style >
-IndicatorHost\tpub|trait |fn add ( & mut self , source : IndicatorSource ) -> SlotId ;|fn remove ( & mut self , slot : SlotId ) ;
+!shape QuantickApp\tpub|struct |window : usize
+!shape ChartState\tpub|struct |bars : usize
+!shape IndicatorRegistry\tpub|struct |kinds : Vec < Kind >|operators : Set < Target >|files : Vec < File >|hidden : Vec < Target >|styles : Vec < Style >
+!shape IndicatorHost\tpub|trait |fn add ( & mut self , source : IndicatorSource ) -> SlotId ;|fn remove ( & mut self , slot : SlotId ) ;
 ";
+
+/// The root caps, written after [`SHAPES`] into the one baseline.
+const CAPS: &str = "!budget 8\nQuantickApp 4\nChartState 4\n";
 
 /// The window-reach ratchet runs beside this one in the CLI with no slack, so
 /// each specimen is signed at its own reach just before the CLI reads it. A
@@ -64,7 +68,7 @@ fn fixture() -> ScratchDir {
     // The second tree the guard walks; the specimens keep every root in app.
     fs::create_dir_all(root.join("crates/chart/src")).unwrap();
     fs::create_dir_all(root.join("crates/guards")).unwrap();
-    // The compiled CLI also checks instruction links. Supply a valid independent
+    // The compiled CLI's context guard also checks instruction links. Supply a valid independent
     // documentation tree so boundary assertions cannot fail on missing inputs.
     for dir in [".github", ".claude/skills", ".agents", "docs"] {
         fs::create_dir_all(root.join(dir)).unwrap();
@@ -88,7 +92,6 @@ fn fixture() -> ScratchDir {
         format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     )
     .unwrap();
-    fs::write(root.join(ui_free::EXEMPTIONS_FILE), "").unwrap();
     // The absolute app-lines ratchet: the same ceiling-equals-slack trick.
     let ceiling = app_lines::SLACK;
     fs::write(
@@ -101,7 +104,7 @@ crates/ui-egui {ceiling}
     )
     .unwrap();
     fs::write(
-        root.join(struct_width::BASELINE_FILE),
+        root.join(fields::BASELINE_FILE),
         "!budget 0
 ",
     )
@@ -118,22 +121,17 @@ crates/ui-egui {ceiling}
     fs::write(root.join(test_modules::BASELINE_FILE), "!budget 0\n").unwrap();
     // No crate in the fixture reaches the impl-spread size, so no ceiling.
     fs::write(
-        root.join(impl_spread::BASELINE_FILE),
+        root.join(spread::BASELINE_FILE),
         "!budget 0
 ",
     )
     .unwrap();
-    fs::write(root.join(single_consumer::EXEMPTIONS_FILE), "").unwrap();
+    fs::write(root.join(graph::EXEMPTIONS_FILE), "").unwrap();
     fs::write(root.join("crates/ui-egui/src/app.rs"), SOURCE).unwrap();
     // Lexical tokens deliberately keep & and the lifetime separate.
     fs::write(
-        root.join(boundary::SHAPES_FILE),
-        SHAPES.replace("&'a", "& 'a"),
-    )
-    .unwrap();
-    fs::write(
-        root.join(boundary::BUDGET_FILE),
-        "!budget 8\nQuantickApp 4\nChartState 4\n",
+        root.join(boundary::BASELINE_FILE),
+        SHAPES.replace("&'a", "& 'a") + CAPS,
     )
     .unwrap();
     root
@@ -495,34 +493,38 @@ fn malformed_missing_and_unsupported_source_never_clear() {
 fn corrupt_or_unreadable_inputs_are_findings() {
     for (path, bytes, evidence) in [
         (
-            boundary::SHAPES_FILE,
-            b"bad\n".as_slice(),
-            "expected target",
+            boundary::BASELINE_FILE,
+            format!("!shape bad\n{CAPS}").into_bytes(),
+            "expected `!shape target",
         ),
-        (boundary::SHAPES_FILE, b"".as_slice(), "missing target"),
         (
-            boundary::BUDGET_FILE,
-            b"!budget 8\nQuantickApp oops\n".as_slice(),
+            boundary::BASELINE_FILE,
+            CAPS.as_bytes().to_vec(),
+            "missing target",
+        ),
+        (
+            boundary::BASELINE_FILE,
+            format!("{SHAPES}!budget 8\nQuantickApp oops\n").into_bytes(),
             "not a count",
         ),
         (
-            boundary::BUDGET_FILE,
-            b"!budget 8\nQuantickApp 4\nQuantickApp 4\n".as_slice(),
+            boundary::BASELINE_FILE,
+            format!("{SHAPES}!budget 8\nQuantickApp 4\nQuantickApp 4\n").into_bytes(),
             "already recorded",
         ),
         (
             "crates/ui-egui/src/app.rs",
-            b"\xff".as_slice(),
+            b"\xff".to_vec(),
             "unreadable source",
         ),
     ] {
         let root = fixture();
         fs::write(root.join(path), bytes).unwrap();
         assert!(findings(&root).contains(evidence));
-        assert_cli_rejected(&root, boundary::BUDGET_FILE, evidence);
+        assert_cli_rejected(&root, boundary::BASELINE_FILE, evidence);
     }
     let root = fixture();
-    fs::remove_file(root.join(boundary::SHAPES_FILE)).unwrap();
+    fs::remove_file(root.join(boundary::BASELINE_FILE)).unwrap();
     assert!(findings(&root).contains("unreadable baseline"));
     let missing = ScratchDir::new("extension-missing-root");
     assert!(

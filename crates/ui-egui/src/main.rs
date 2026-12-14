@@ -56,8 +56,14 @@ mod orderflow_view;
 mod orderflow_worker;
 mod pane;
 use surfaces::{pane_header, toolrail};
+#[cfg(test)]
+mod eframe_features_tests;
+mod menus;
 mod pane_menu;
 mod panel_chrome;
+#[cfg(test)]
+#[path = "panel_test_support_tests.rs"]
+mod panel_test_support;
 mod paper_account;
 mod paper_calendar;
 mod paper_chrome;

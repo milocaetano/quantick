@@ -68,18 +68,18 @@ pub fn draw_button(
                 .min_size(egui::vec2(REC_BUTTON_MIN_WIDTH_PX, 0.0))
                 .fill(fill)
                 .stroke(egui::Stroke::new(1.0_f32, border))
-                .rounding(egui::Rounding::same(3.0)),
+                .corner_radius(egui::CornerRadius::same(3)),
         )
         .on_hover_text(view.headline());
 
     let id = popup_id(ui);
     if request_open {
-        ui.memory_mut(|memory| memory.open_popup(id));
+        egui::Popup::open_id(ui.ctx(), id);
     }
     if button.clicked() {
-        ui.memory_mut(|memory| memory.toggle_popup(id));
+        egui::Popup::toggle_id(ui.ctx(), id);
     }
-    egui::popup::popup_below_widget(
+    crate::popup::below_widget(
         ui,
         id,
         &button,
@@ -204,7 +204,7 @@ fn draw_popover(
                     .clicked()
                 {
                     *action = Some(DealRecordingAction::Stop);
-                    ui.close_menu();
+                    ui.close();
                 }
             }
             RecState::Off | RecState::Recorded => {
@@ -220,7 +220,7 @@ fn draw_popover(
                     .clicked()
                 {
                     *action = Some(DealRecordingAction::Start);
-                    ui.close_menu();
+                    ui.close();
                 }
             }
             RecState::Unsupported => {
@@ -237,7 +237,7 @@ fn draw_popover(
             && ui.button("Show as trades").clicked()
         {
             *action = Some(DealRecordingAction::ShowAsTrades);
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("Open the folder").clicked() {
             *action = Some(DealRecordingAction::OpenFolder);

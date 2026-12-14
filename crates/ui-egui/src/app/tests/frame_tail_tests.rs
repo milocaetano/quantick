@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel_test_support::TestPass as _;
 
 const WINDOW: egui::Vec2 = egui::vec2(2000.0, 1200.0);
 
@@ -20,7 +21,7 @@ fn frame(
     late: bool,
 ) -> egui::FullOutput {
     let now = frame_instant(ctx);
-    ctx.run(
+    ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, WINDOW)),
             events,
@@ -29,24 +30,28 @@ fn frame(
         |ctx| {
             if late {
                 use quantick_chart_interaction::frame_tail_plan::FrameTailStage::*;
-                app.draw_frame_test_order(
-                    ctx,
-                    now,
-                    spawn,
-                    [
-                        SettlePaperPanels,
-                        DrawPaperReport,
-                        ApplyNoticeAction,
-                        PublishFeedPopup,
-                    ],
-                );
+                ctx.root_ui(|ui| {
+                    app.draw_frame_test_order(
+                        ui,
+                        now,
+                        spawn,
+                        [
+                            SettlePaperPanels,
+                            DrawPaperReport,
+                            ApplyNoticeAction,
+                            PublishFeedPopup,
+                        ],
+                    )
+                });
             } else {
-                app.draw_frame_test_order(
-                    ctx,
-                    now,
-                    spawn,
-                    quantick_chart_interaction::frame_tail_plan::FrameTailPlan::stages(),
-                );
+                ctx.root_ui(|ui| {
+                    app.draw_frame_test_order(
+                        ui,
+                        now,
+                        spawn,
+                        quantick_chart_interaction::frame_tail_plan::FrameTailPlan::stages(),
+                    )
+                });
             }
         },
     )
@@ -54,7 +59,7 @@ fn frame(
 
 fn report_text(ctx: &egui::Context, output: &egui::FullOutput) -> Vec<String> {
     let area = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("Simulated performance")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("Simulated performance")))
         .expect("the real report window is visible");
     assert!(area.is_positive(), "actual report area: {area:?}");
     fn collect(shape: &egui::Shape, area: egui::Rect, clip: egui::Rect, found: &mut Vec<String>) {
@@ -169,7 +174,7 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
             .any(|s| s == "No saved trades for this filter.")
     );
     let before_click = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("Simulated performance")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("Simulated performance")))
         .unwrap();
     let at = painted_text_center(&output, "Reload").expect("actual popup Reload button");
     output = frame(&mut app, &ctx, Vec::new(), &mut spawn, late);
@@ -483,7 +488,7 @@ fn frame_tail_none_settles_every_tab_and_preserves_toast_priority() {
     app.runtime.tabs.select(0);
     app.runtime.tabs.runtime_mut(1).core.symbol = "BACKGROUND".to_owned();
     let run = |app: &mut QuantickApp| {
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             let mut drawn = Default::default();
             app.surfaces
                 .feed_notice
@@ -616,7 +621,7 @@ fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
         });
     };
     arm(&mut app, false);
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         assert!(app.run_report_tail_test(ctx, [DrawPaperReport]).is_empty());
     });
     assert_eq!(
@@ -641,7 +646,7 @@ fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
             .as_deref(),
         Some("background untouched")
     );
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         assert!(app.run_report_tail_test(ctx, [DrawPaperReport]).is_empty());
     });
     assert_eq!(
@@ -653,7 +658,7 @@ fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
     // In the actual production order the refusal waits for the existing later
     // settlement. A reordered test iterator proves settlement precedes its next item.
     arm(&mut app, false);
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         assert!(
             app.run_report_tail_test(ctx, [SettlePaperPanels, DrawPaperReport])
                 .is_empty()
@@ -665,7 +670,7 @@ fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
         Some(REFUSAL)
     );
     arm(&mut app, false);
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         assert!(
             app.run_report_tail_test(ctx, [DrawPaperReport, SettlePaperPanels])
                 .is_empty()
@@ -686,7 +691,7 @@ fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
             egui::ViewportId::from_hash_of("paper-tail-elsewhere"),
         )
         .unwrap();
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         assert!(app.run_report_tail_test(ctx, [DrawPaperReport]).is_empty());
     });
     assert_eq!(app.surfaces.paper_tail_probe.model_state.visits, visits);
@@ -715,7 +720,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
         mixed: true,
     });
     let mut retained = Vec::new();
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         retained = app.run_report_tail_test(ctx, [DrawPaperReport]);
     });
     let expected = SurfaceResponse {

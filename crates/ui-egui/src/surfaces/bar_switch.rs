@@ -25,7 +25,7 @@ impl super::View<Model> for View {
         };
         let ctx = target.context();
         let id = self.id();
-        let query_id = egui::Id::new(id).with("query");
+        let query_id = egui::Id::unique(id).with("query");
         let idle = session.state().open().is_none() && !ctx.memory(|m| m.focused().is_some());
         let text = if idle { typed_text(ctx) } else { String::new() };
         let address_changed = session
@@ -57,7 +57,7 @@ impl super::View<Model> for View {
             )
         });
         let mut window = egui::Window::new("Bars")
-            .id(egui::Id::new(id))
+            .id(egui::Id::unique(id))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)

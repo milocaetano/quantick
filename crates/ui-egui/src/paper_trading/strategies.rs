@@ -109,11 +109,11 @@ pub(super) fn draw_strategy_editor(
     );
     let mut changed = false;
     let mut open = true;
-    let id = egui::Id::new("Exit strategies");
+    let id = egui::Id::unique("Exit strategies");
     crate::popup::centred(egui::Window::new("Exit strategies"), id, ctx)
         .open(&mut open)
         .resizable(true)
-        .default_width(520.0)
+        .default_width(crate::popup::window_width(ctx, 520.0))
         .show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.vertical(|ui| {

@@ -36,18 +36,18 @@ impl Paint<'_, '_> {
         }
         let mut open = true;
         let mut toggle_list = false;
-        let style = ctx.style();
+        let style = ctx.global_style();
         let title = egui::TextStyle::Heading.resolve(&style);
         let title_height = ctx
-            .fonts(|fonts| fonts.row_height(&title))
+            .fonts_mut(|fonts| fonts.row_height(&title))
             .max(style.spacing.interact_size.y);
         let frame = egui::Frame::window(&style);
-        let max_height = (ctx.available_rect().height()
+        let max_height = (crate::popup::panel_room(ctx).height()
             - title_height
             - frame.total_margin().sum().y
             - frame.inner_margin.sum().y)
             .max(0.0);
-        let id = egui::Id::new("Simulated performance");
+        let id = egui::Id::unique("Simulated performance");
         crate::popup::centred(egui::Window::new("Trading performance"), id, ctx)
             .open(&mut open)
             .collapsible(false)
@@ -58,8 +58,11 @@ impl Paint<'_, '_> {
             // Wide enough for every column of the trade list and tall
             // enough for the tiles, the curve and a readable page of it.
             // Both are still only a starting size — the window resizes.
-            .default_size(egui::vec2(REPORT_DEFAULT_W_PX, REPORT_DEFAULT_H_PX))
-            .min_width(REPORT_MIN_WIDTH_PX)
+            .default_size(crate::popup::window_size(
+                ctx,
+                egui::vec2(REPORT_DEFAULT_W_PX, REPORT_DEFAULT_H_PX),
+            ))
+            .min_width(crate::popup::window_width(ctx, REPORT_MIN_WIDTH_PX))
             .min_height(REPORT_MIN_HEIGHT_PX.min(max_height))
             .show(ctx, |ui| {
                 #[cfg(any(feature = "scenario-harness", test))]
@@ -188,7 +191,7 @@ impl Paint<'_, '_> {
                     .small(),
             );
             // A menu, not a combo: it stays open while symbols are ticked.
-            ui.menu_button(self.symbols_summary(), |ui| {
+            crate::menus::button(ui, egui::Button::new(self.symbols_summary()), |ui| {
                 for (symbol, mut on, label) in self.symbol_choices(env.pnl) {
                     if ui.checkbox(&mut on, label).changed() {
                         self.update(Intent::ToggleSymbol(symbol));
@@ -238,7 +241,7 @@ impl Paint<'_, '_> {
             if custom_text != self.report_custom_text() {
                 self.update(Intent::CustomText(custom_text));
             }
-            if response.lost_focus() {
+            if crate::widgets::lost_focus(&response) {
                 self.update(Intent::SubmitCustom {
                     enter: ui.input(|input| input.key_pressed(egui::Key::Enter)),
                 });
@@ -349,7 +352,7 @@ impl Paint<'_, '_> {
     }
 
     fn popover(&mut self, ui: &mut egui::Ui, from: egui::Rect, today: CivilDate) -> egui::Response {
-        egui::Area::new(egui::Id::new("paper_report_dates_popover"))
+        egui::Area::new(egui::Id::unique("paper_report_dates_popover"))
             .order(egui::Order::Foreground)
             .fixed_pos(from.left_bottom() + egui::vec2(0.0, 4.0))
             .show(ui.ctx(), |ui| {

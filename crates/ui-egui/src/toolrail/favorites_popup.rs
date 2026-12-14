@@ -34,7 +34,7 @@ impl RailPaint<'_, '_> {
                         | egui::Event::Cut
                         | egui::Event::Paste(_)
                 )
-            }) || input.raw_scroll_delta != egui::Vec2::ZERO
+            }) || crate::widgets::raw_scroll_delta(input) != egui::Vec2::ZERO
                 || input.zoom_delta() != 1.0,
             pressed_outside: input.pointer.any_pressed()
                 && input
@@ -66,7 +66,7 @@ impl RailPaint<'_, '_> {
         };
         self.view.popup_anchor = Some(anchor);
         let palette = crate::theme::get(ctx);
-        let area = egui::Area::new(egui::Id::new((ctx.viewport_id(), "favorites_popup")))
+        let area = egui::Area::new(egui::Id::unique((ctx.viewport_id(), "favorites_popup")))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor + egui::Vec2::splat(POPUP_POINTER_GAP_PX))
             .constrain(true)

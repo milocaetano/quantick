@@ -260,7 +260,7 @@ fn candle_aggression_paints_after_co_enabled_footprint_plates() {
             .filter(|(_, shape)| shape.clip_rect == chart)
         {
             if let egui::Shape::Rect(plate) = &shape.shape
-                && plate.rounding == egui::Rounding::same(2.0)
+                && plate.corner_radius == egui::CornerRadius::same(2)
                 && plate.fill != egui::Color32::TRANSPARENT
                 && plate.rect.contains(dot.center)
             {

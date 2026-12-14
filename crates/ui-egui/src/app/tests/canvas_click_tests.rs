@@ -156,12 +156,13 @@ fn a_real_double_click_on_a_candle_opens_its_settings() {
 }
 
 /// Over the tape the double click returns the tape to live and leaves the
-/// candles; the third click, even on the candles' canvas, zooms the tape it
-/// returned. Once live, each double click on the tape zooms it again.
+/// candles; the third click zooms the tape it returned. Once live, each
+/// double click on the tape zooms it again. (egui 0.34, #7817: a click more
+/// than `max_click_dist` away starts a new run, so the third lands on the tape.)
 #[test]
 fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_only() {
     let ctx = egui::Context::default();
-    let (mut app, tape, candles) = split_app(&ctx);
+    let (mut app, tape, _) = split_app(&ctx);
     let manual = (90.455, 111.545);
     let pane = &mut app.active_tab_mut().flow_pane;
     assert!(pane.price_view.set_manual_range(manual.0, manual.1));
@@ -185,7 +186,7 @@ fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_on
         window,
         "no zoom yet"
     );
-    click(&mut app, &ctx, candles);
+    click(&mut app, &ctx, tape);
     assert!(ctx.input(|input| input.pointer.button_triple_clicked(PRIMARY)));
     run_frame(&mut app, &ctx);
     let zoomed = app.active_tab().tape().live_lane_window();
@@ -214,8 +215,9 @@ fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_on
 }
 
 /// A click, then a real double click past one double-click delay but inside
-/// two: the toolkit counts the pair's second click as the run's third. It is
-/// still the double click: back to live, the price centred, no zoom.
+/// two: egui 0.29 counted the pair's second click as the run's third; 0.37
+/// (#7915) counts it two. It is the double click: back to live, the price
+/// centred, no zoom.
 #[test]
 fn a_single_click_then_a_quick_real_double_click_still_centres() {
     let ctx = egui::Context::default();
@@ -230,8 +232,8 @@ fn a_single_click_then_a_quick_real_double_click_still_centres() {
     assert!(!app.active_tab().flow_pane.model.viewport.follows_live());
     click(&mut app, &ctx, at);
     assert!(
-        ctx.input(|input| input.pointer.button_triple_clicked(PRIMARY)),
-        "the toolkit counted three"
+        ctx.input(|input| input.pointer.button_double_clicked(PRIMARY)),
+        "the toolkit counted two"
     );
     let pane = &app.active_tab().flow_pane;
     assert!(

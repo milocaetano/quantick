@@ -51,6 +51,7 @@ use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Posture, Spec, TRADE_EFFECT_ID, TRANSIENT};
 use quantick_engine::civil::TzOffset;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
@@ -934,6 +935,95 @@ pub const READBACKS: &[Readback] = &[
         "the ticket is armed with the strategy asked for",
         &[TRADE_UNREACHABLE_TEST],
     ),
+];
+
+/// The UI behaviours these calls perform, joined into the matrix by the manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "trade.aim.bracket",
+        title: "Send an entry with its stop and target attached",
+        reach: "the ticket's bracket fields, and the aim on the chart",
+        keys: &[(
+            Source::Authored,
+            "the ticket bracket fields and the aim on the chart",
+        )],
+        mapping: Mapping::Capabilities(&["trade.order.bracket"]),
+    },
+    UiBehaviour {
+        id: "trade.instrument.money.set",
+        title: "Declare what one point of an instrument is worth",
+        reach: "the Trading panel's instrument section",
+        keys: &[(Source::Authored, "the Trading panel instrument section")],
+        mapping: Mapping::Capabilities(&["trade.instrument.set_money"]),
+    },
+    UiBehaviour {
+        id: "trade.market.buy",
+        title: "Buy at market, simulated",
+        reach: "toolbar trade group, Trading panel, Shift+B",
+        keys: &[
+            (Source::ToolbarAction, "PaperBuy"),
+            (Source::Hotkey, "PAPER_BUY_SHORTCUT"),
+        ],
+        mapping: Mapping::Capabilities(&["trade.order.place"]),
+    },
+    UiBehaviour {
+        id: "trade.market.sell",
+        title: "Sell at market, simulated",
+        reach: "toolbar trade group, Trading panel, Shift+S",
+        keys: &[
+            (Source::ToolbarAction, "PaperSell"),
+            (Source::Hotkey, "PAPER_SELL_SHORTCUT"),
+        ],
+        mapping: Mapping::Capabilities(&["trade.order.place"]),
+    },
+    UiBehaviour {
+        id: "trade.order.place_at_price",
+        title: "Rest an order at the price under the pointer",
+        reach: "the canvas right-click menu's trade section",
+        keys: &[(
+            Source::Authored,
+            "the canvas right-click menu trade section, resolved per click",
+        )],
+        mapping: Mapping::Capabilities(&["trade.order.place"]),
+    },
+    UiBehaviour {
+        id: "trade.position.flatten",
+        title: "Close the position and cancel every working order",
+        reach: "Trading panel, Shift+F",
+        keys: &[(Source::Hotkey, "PAPER_FLATTEN_SHORTCUT")],
+        mapping: Mapping::Capabilities(&["trade.position.flatten"]),
+    },
+    UiBehaviour {
+        id: "trade.position.reverse",
+        title: "Reverse the simulated position",
+        reach: "toolbar trade group, Trading panel, Shift+R",
+        keys: &[
+            (Source::Hotkey, "PAPER_REVERSE_SHORTCUT"),
+            (Source::ToolbarAction, "PaperReverse"),
+        ],
+        mapping: Mapping::Capabilities(&["trade.position.reverse"]),
+    },
+    UiBehaviour {
+        id: "trade.ticket.risk.set",
+        title: "Say what one trade may lose",
+        reach: "the Trading panel's risk section",
+        keys: &[(Source::Authored, "the Trading panel risk field")],
+        mapping: Mapping::Capabilities(&["trade.risk.set"]),
+    },
+    UiBehaviour {
+        id: "trade.ticket.ruler.set",
+        title: "Walk the projected stop and target out from the aim",
+        reach: "the ruler wheel on the chart's aim",
+        keys: &[(Source::Authored, "the ruler wheel on the chart aim")],
+        mapping: Mapping::Capabilities(&["trade.ruler.set"]),
+    },
+    UiBehaviour {
+        id: "trade.ticket.strategy.select",
+        title: "Choose the ticket's exit ladder",
+        reach: "the Trading panel's strategy selector",
+        keys: &[(Source::Authored, "the Trading panel strategy selector")],
+        mapping: Mapping::Capabilities(&["trade.strategy.select"]),
+    },
 ];
 
 #[cfg(test)]

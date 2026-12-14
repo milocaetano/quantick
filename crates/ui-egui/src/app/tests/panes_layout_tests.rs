@@ -538,6 +538,8 @@ fn scrolling_a_pane_axis_zooms_that_pane() {
         vec![
             egui::Event::PointerMoved(over),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 120.0),
                 modifiers: egui::Modifiers::NONE,

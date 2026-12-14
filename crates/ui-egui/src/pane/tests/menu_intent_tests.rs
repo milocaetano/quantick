@@ -40,14 +40,14 @@ fn menu_frame_over(
 ) -> Vec<PaneMenuIntent> {
     with_chrome_over(Tool::Pointer, strategies, |chrome| {
         let mut intents = Vec::new();
-        let _ = ctx.run(
+        let _ = ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(SCREEN),
                 events,
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     let strategies = chrome.strategies.pane(pane.id);
                     let (menu, model, view) = pane.menu_parts(
                         chrome.capabilities,

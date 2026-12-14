@@ -28,6 +28,10 @@ use quantick_workspace::workspace_book::RevertOutcome;
 use schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
 
+use super::manage_wire::{
+    WORKSPACE_DELETE_UNDO, WORKSPACE_DIALOG_OPEN, WorkspaceDeleteUndoInput,
+    WorkspaceDeleteUndoResult, WorkspaceDialogOpenInput, WorkspaceDialogOpenResult,
+};
 use super::shapes::*;
 use super::{
     WorkspaceBookHost, WorkspaceOwner, autosave_journaled, book, close_tab, colour_journaled,
@@ -42,10 +46,6 @@ use crate::wire::workspace_colour::{
     ColourWarningDto, WORKSPACE_COLOUR_PALETTE, WORKSPACE_COLOUR_POPOVER,
     WorkspaceColourPaletteInput, WorkspaceColourPaletteResult, WorkspaceColourPopoverInput,
     WorkspaceColourPopoverResult,
-};
-use crate::wire::workspace_manage::{
-    WORKSPACE_DELETE_UNDO, WORKSPACE_DIALOG_OPEN, WorkspaceDeleteUndoInput,
-    WorkspaceDeleteUndoResult, WorkspaceDialogOpenInput, WorkspaceDialogOpenResult,
 };
 
 /// A workspace call: its spec, and what it runs on the book the host lends.

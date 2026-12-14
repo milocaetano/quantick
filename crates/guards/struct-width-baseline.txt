@@ -1,5 +1,5 @@
 # Field-count ceilings for the wide structs (30 or more fields when recorded).
-# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/struct_width.rs.
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/type_size/fields.rs.
 !budget 253
 control-wire::OrderflowHealthSnapshot 31
 feed::FeedLink 28

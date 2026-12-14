@@ -1,3 +1,5 @@
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use crate::theme;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_layers::OrderflowSwitch;
@@ -747,14 +749,15 @@ fn the_drawing_section_of_the_menu_acts_on_the_clicked_object() {
 
     let menu_frame = |app: &mut QuantickApp, events: Vec<egui::Event>| {
         with_flow_pane(app, |pane, chrome| {
-            let _ = ctx.run(
+            let _ = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     events,
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+                    egui::CentralPanel::default()
+                        .show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
                 },
             );
         });
@@ -862,13 +865,13 @@ fn a_rebuilt_timeline_does_not_stack_old_marks_on_its_edge() {
     // measurements is not what this test is about.
     let marks = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.run(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         let area = ui.available_rect_before_wrap();
                         pane.draw_chart(ui.painter(), area, chrome);
                     });
@@ -1417,7 +1420,7 @@ fn a_theme_switch_reaches_the_marks_through_the_painted_canvas() {
 
 /// The reported flicker, root cause.
 ///
-/// The pinned inspector is a `SidePanel::right` laid out *before* the
+/// The pinned inspector is a `Panel::right` laid out *before* the
 /// central panel, so the frame a selection appears is the frame the
 /// canvas narrows by the panel's width — and every drawing slides left
 /// with it. Press on frame N (wide canvas) selects; release on frame N+1
@@ -1792,7 +1795,7 @@ fn a_press_on_the_inspector_never_grabs_the_stroke_beneath_it() {
     // hand. What this proves is pointer routing over an opaque panel, not
     // where the panel opens.
     let inspector = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("placing the selected line opens its inspector");
     app.surfaces.drawing_chrome.set_inspector_moved(true);
     app.surfaces
@@ -1803,7 +1806,7 @@ fn a_press_on_the_inspector_never_grabs_the_stroke_beneath_it() {
         )));
     run_frame(&mut app, &ctx);
     let inspector = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is still open");
     let line_y = anchor.y;
     let start = egui::pos2(inspector.center().x, line_y);
@@ -1840,7 +1843,7 @@ fn a_canvas_drag_keeps_running_while_crossing_the_inspector() {
     open_inspector(&mut app, &ctx);
 
     let inspector = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is open");
     let start = canvas_point_clear_of_inspector(&mut app, &ctx, 300.0);
     assert!(
@@ -1873,7 +1876,7 @@ fn drawing_actions_visible_without_scroll_at_360px() {
     open_inspector(&mut app, &ctx);
     let output = run_frame(&mut app, &ctx);
     let inspector = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is open");
     assert!(
         inspector.width() >= INSPECTOR_MIN_WIDTH_PX - 1.0,
@@ -2065,8 +2068,14 @@ fn giving_the_placement_back_is_saved_as_well() {
     );
 
     let popup = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("still open");
+    // egui 0.34 (#7817) pairs a click with the last one anywhere: wait until
+    // the clicks that opened the popup can no longer make this a triple.
+    let seconds = ctx.options(|options| 2.0 * options.input_options.max_double_click_delay);
+    for _ in 0..(seconds / f64::from(ctx.input(|input| input.predicted_dt))).ceil() as usize {
+        run_frame(&mut app, &ctx);
+    }
     let grip = egui::pos2(popup.left() + 60.0, popup.top() + 14.0);
     run_frame_with_events(
         &mut app,
@@ -2203,7 +2212,7 @@ fn a_narrow_chart_opens_the_inspector_pinned_until_the_pin_is_touched() {
     run_sized_frame(&mut app, &ctx, narrow, Vec::new());
     run_sized_frame(&mut app, &ctx, narrow, Vec::new());
     let floating = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("unpinning reopens the floating inspector");
     assert_ne!(
         floating.min, DRAWING_INSPECTOR_DEFAULT_POSITION,
@@ -2266,7 +2275,7 @@ fn a_position_that_no_longer_fits_is_repaired_for_drawing_and_kept_in_the_file()
         .chart_area
         .expect("the pane has been laid out");
     let popup = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the properties popup is open");
     assert!(
         chart.contains(popup.min),
@@ -2294,7 +2303,7 @@ fn hovering_the_inspector_sets_no_chart_cursor() {
     open_inspector(&mut app, &ctx);
 
     let inspector = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is open");
     // Parked over the stroke by hand: automatic placement now clears the
     // object on purpose (§D3), and this proof needs the overlap.
@@ -2307,7 +2316,7 @@ fn hovering_the_inspector_sets_no_chart_cursor() {
         )));
     run_frame(&mut app, &ctx);
     let inspector = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is still open");
     // Over the inspector AND over the selected line's stroke: without
     // the chrome gate this hover would show a Move cursor.
@@ -2339,7 +2348,7 @@ fn the_object_manager_opens_beside_the_rail() {
     run_frame(&mut app, &ctx);
 
     let manager = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_manager")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_manager")))
         .expect("the manager is open");
     let chart = app.focused_pane().frame.chart_area.expect("chart laid out");
     // Default dock is Left: the manager opens one gap inboard of the
@@ -2511,7 +2520,7 @@ fn the_field_stays_anchored_when_a_note_has_no_room_above_it() {
     );
 
     let editor = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("inline-text-editor")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("inline-text-editor")))
         .expect("the editor retains its chart position");
     assert!(
         editor.top() < chart.top(),
@@ -2683,7 +2692,7 @@ fn selecting_a_drawing_raises_the_context_bar_not_the_panel() {
         );
     }
     assert!(
-        ctx.memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        ctx.memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
             .is_none(),
         "no inspector window exists before the gear is pressed"
     );
@@ -2969,7 +2978,7 @@ fn rectangle_anchor_resizes_while_the_settings_window_stays_non_modal() {
     // It opens beside the rectangle, never on it (§D3), even though its
     // drawn width is not the one the first placement assumed.
     let panel = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is open");
     let drawn = egui::Rect::from_two_pos(first_anchor, second_anchor);
     assert!(
@@ -3166,7 +3175,7 @@ fn the_fib_inspector_mounts_its_level_editor_tab() {
     // still be *reachable* — which is what the panel's scroll is for, and
     // what a silent cut at the window edge used to deny.
     let inspector = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is open");
     let over = inspector.center();
     let mut texts = painted_text(&run_frame(&mut app, &ctx));
@@ -3180,6 +3189,8 @@ fn the_fib_inspector_mounts_its_level_editor_tab() {
             vec![
                 egui::Event::PointerMoved(over),
                 egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -120.0),
                     modifiers: egui::Modifiers::NONE,
@@ -4507,6 +4518,8 @@ fn an_armed_tool_leaves_the_chart_navigable() {
         vec![
             egui::Event::PointerMoved(over),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 120.0),
                 modifiers: egui::Modifiers::NONE,
@@ -4535,6 +4548,8 @@ fn an_armed_tool_leaves_the_chart_navigable() {
         vec![
             egui::Event::PointerMoved(over_candles),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 120.0),
                 modifiers: egui::Modifiers::NONE,
@@ -4599,8 +4614,8 @@ fn manager_rows_reach_the_marks_they_name_through_the_headless_router() {
             events,
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.test_pass(input, |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 for row in &rows {
                     out.push(crate::surfaces::drawing_chrome::object_row::object_row(
                         ui, row,

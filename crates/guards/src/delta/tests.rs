@@ -228,3 +228,39 @@ fn empty_and_canonical_head_base_paths_fail_closed() {
         );
     }
 }
+
+/// One guard may run two ratchets; a loose base in one must not excuse the
+/// other's cleanup, so a cleanup is settled by the ratchet that raised it.
+#[test]
+fn a_cleanup_belongs_to_the_ratchet_that_raised_it() {
+    let stale = fields::POLICY.stale("ui-egui::Tab");
+    assert!(fields::POLICY.cleaned(&stale));
+    assert!(!spread::POLICY.cleaned(&stale));
+    let over = fields::POLICY.verdict(None, "ui-egui::Tab", 99).unwrap();
+    assert!(!fields::POLICY.cleaned(&over), "growth is never a cleanup");
+}
+
+/// A `!shape` or `!exempt` line moves no number: amending one beside a
+/// signed raise is not a baseline edit. Any number edit beside a raise is.
+#[test]
+fn a_directive_amendment_beside_a_raise_passes_but_a_number_edit_does_not() {
+    let base = tree(500);
+    let head = tree(501);
+    let signed = |root: &Path, shape: &str, ceiling: usize| {
+        let text = format!("!shape Root\t{shape}\n!budget {ceiling}\ncrates/ui-egui {ceiling}\n");
+        fs::write(root.join(app_lines::BASELINE_FILE), text).unwrap();
+    };
+    signed(base.path(), "pub|struct |a : u8", 1000);
+    fragment(head.path(), "branch.txt", "crates/ui-egui +1\n!budget +1\n");
+    for shape in ["pub|struct |a : u8|b : u8", "x\n# #123: Root gains b"] {
+        signed(head.path(), shape, 1000);
+        let found = check(head.path(), base.path(), guard());
+        assert!(found.is_empty(), "{shape}: {found:?}");
+    }
+    signed(head.path(), "pub|struct |a : u8|b : u8", 1001);
+    let found = crate::lines(&check(head.path(), base.path(), guard()));
+    assert!(
+        found.contains("baseline changed outside a downward fold"),
+        "{found}"
+    );
+}

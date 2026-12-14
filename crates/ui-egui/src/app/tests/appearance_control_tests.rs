@@ -61,7 +61,7 @@ fn appearance_gateway_publishes_every_owner_atomically_and_replays_durable_retry
     );
     assert_eq!(app.runtime.style.candles.fill_opacity, 1.0);
     let revision = app.runtime.style_revision;
-    let fonts = ctx.style().text_styles.clone();
+    let fonts = ctx.global_style().text_styles.clone();
     let formatted = format!("# same semantics\n{LIGHT}");
     let (same, _) = unkeyed_call(
         &mut app,
@@ -126,7 +126,7 @@ fn appearance_gateway_publishes_every_owner_atomically_and_replays_durable_retry
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert!(std::sync::Arc::ptr_eq(&palette, &crate::theme::get(&ctx)));
-    assert_eq!(ctx.style().text_styles, fonts);
+    assert_eq!(ctx.global_style().text_styles, fonts);
     assert_eq!(app.runtime.style_revision, revision);
     for input in [
         json!({}),

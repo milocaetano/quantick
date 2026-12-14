@@ -217,7 +217,7 @@ pub(super) fn apply_alert_request(
 pub(super) fn after_dock(
     runtime: &mut super::workspace_runtime::WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
-    ctx: &eframe::egui::Context,
+    ui: &mut eframe::egui::Ui,
 ) -> Vec<quantick_ui_model::HandCall> {
     if surfaces.dock.tab().is_some() {
         surfaces.alerts.close_manager();
@@ -234,7 +234,7 @@ pub(super) fn after_dock(
     );
     let response = crate::surfaces::alerts::draw_manager_panel(
         &mut surfaces.alerts,
-        ctx,
+        ui,
         &runtime.alerts.core.book,
         runtime.alerts.core.error.as_ref(),
         Some(&context),

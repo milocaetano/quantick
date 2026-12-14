@@ -20,6 +20,7 @@ use quantick_control::wire::ActorContext;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID};
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::PaperAccount;
 use quantick_session::paper::{
     CANCEL_ALL_EVENT_KIND, CLOSE_EVENT_KIND, CancelAllInput, ClosePositionInput,
@@ -241,6 +242,48 @@ pub const READBACKS: &[Readback] = &[
         "the position carries the stop and target asked for, and a ladder it had is gone",
         &[TRADE_UNREACHABLE_TEST],
     ),
+];
+
+/// The UI behaviours these calls perform, joined into the matrix by the manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "trade.orders.cancel_all",
+        title: "Cancel every working order without trading",
+        reach: "Trading panel, Shift+X",
+        keys: &[(Source::Hotkey, "PAPER_CANCEL_SHORTCUT")],
+        mapping: Mapping::Capabilities(&["trade.order.cancel_all"]),
+    },
+    UiBehaviour {
+        id: "trade.position.breakeven",
+        title: "Move the position's stop to its entry while in profit",
+        reach: "the Trading panel's position card",
+        keys: &[(Source::Authored, "the position card Breakeven button")],
+        mapping: Mapping::Capabilities(&["trade.position.protect"]),
+    },
+    UiBehaviour {
+        id: "trade.position.bracket",
+        title: "Set or remove the open position's stop and target",
+        reach: "the Trading panel's position card SL and TP rows",
+        keys: &[(
+            Source::Authored,
+            "the position card SL and TP rows, their Set and clear buttons",
+        )],
+        mapping: Mapping::Capabilities(&["trade.position.protect"]),
+    },
+    UiBehaviour {
+        id: "trade.position.close",
+        title: "Exit the open position at the next print",
+        reach: "toolbar trade group, Trading panel",
+        keys: &[(Source::ToolbarAction, "PaperClose")],
+        mapping: Mapping::Capabilities(&["trade.position.close"]),
+    },
+    UiBehaviour {
+        id: "trade.position.close_half",
+        title: "Close half the open position at the next print",
+        reach: "the Trading panel's position card",
+        keys: &[(Source::Authored, "the position card Close 50% button")],
+        mapping: Mapping::Capabilities(&["trade.position.close"]),
+    },
 ];
 
 #[cfg(test)]

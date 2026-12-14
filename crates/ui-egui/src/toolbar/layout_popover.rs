@@ -39,12 +39,15 @@ pub fn draw(
     (current, tab): (Option<&'static LayoutPreset>, u64),
 ) -> (Drawn, Seen) {
     let ours = |r: Rect| model::Rect::new(r.left(), r.top(), r.width(), r.height());
-    let spot = model::place_under(ours(button), ours(ctx.screen_rect()));
-    let frame = egui::Frame::popup(&ctx.style()).inner_margin(model::BORDER_PT);
-    let frame = frame.fill(rgba(picker.ground)).rounding(model::RADIUS_PT);
+    let spot = model::place_under(ours(button), ours(ctx.content_rect()));
+    // egui 0.31 lays the border inside the frame: it is the whole margin.
+    let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(0);
+    let frame = frame
+        .fill(rgba(picker.ground))
+        .corner_radius(model::RADIUS_PT);
     let frame = frame.stroke((model::BORDER_PT, rgba(picker.edge)));
     let (mut drawn, mut over, at) = (Drawn::default(), None, egui::pos2(spot.x, spot.y));
-    let (id, scroll) = (egui::Id::new(ID), egui::ScrollArea::vertical());
+    let (id, scroll) = (egui::Id::unique(ID), egui::ScrollArea::vertical());
     let area = egui::Area::new(id).order(egui::Order::Foreground);
     let area = area.constrain(false).fixed_pos(at).show(ctx, |ui| {
         frame.show(ui, |ui| {
@@ -63,7 +66,7 @@ pub fn draw(
                 paint(ui.painter(), origin, &picker.marks);
                 let mut hit = |at: model::Rect, key: &str, target: Target| {
                     let response =
-                        ui.interact(place(origin, at), ui.id().with(key), Sense::click());
+                        ui.interact(place(origin, at), ui.scope_id().with(key), Sense::click());
                     over = over.or(response.contains_pointer().then_some(target));
                     response
                 };

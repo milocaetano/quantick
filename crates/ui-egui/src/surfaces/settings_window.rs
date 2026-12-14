@@ -48,11 +48,11 @@ fn paint_window(state: &State, ctx: &egui::Context) -> Vec<Intent> {
     };
     let mut open = true;
     egui::Window::new("Settings")
-        .id(egui::Id::new("window_settings"))
+        .id(egui::Id::unique("window_settings"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(SETTINGS_SIZE_PX)
+        .fixed_size(crate::popup::window_size(ctx, SETTINGS_SIZE_PX.into()))
         .default_pos([16.0, super::chrome_title_bar::HEIGHT + 16.0])
         .show(ctx, |ui| {
             ui.horizontal_top(|ui| {
@@ -159,9 +159,9 @@ fn row_control(state: &State, ui: &mut egui::Ui, row: SettingRow, intent: &mut V
 
 /// The bundled themes; a pick asks the appearance owner to apply it.
 fn theme_menu(ui: &mut egui::Ui, state: &State, current: Option<Builtin>, intent: &mut Vec<Intent>) {
-    let menu = ui.menu_button("Theme", |ui| {
+    let menu = crate::menus::button(ui, egui::Button::new("Theme"), |ui| {
         if state.theme_landed() {
-            ui.close_menu();
+            ui.close();
             intent.push(Intent::ThemeMenuClosed);
         }
         if current.is_none() {
@@ -196,7 +196,7 @@ fn switch(ui: &mut egui::Ui, on: &mut bool, enabled: bool, row: SettingRow) -> e
     }
     let value = *on;
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, value, row.label())
+        egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, value, row.label())
     });
     let prims = quantick_appearance::chrome_scene::toggle_switch(
         crate::scene_painter::boxed(rect),

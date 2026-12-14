@@ -8,7 +8,7 @@ fn preview_uses_bookmap_surface_and_preserves_outer_light_ui() {
     crate::theme::sync(&ctx, &appearance);
     let root = crate::theme::get(&ctx);
     let surface = crate::theme::bookmap(&ctx);
-    let visuals = ctx.style().visuals.clone();
+    let visuals = ctx.global_style().visuals.clone();
     let look = PreviewLook::new(&ctx, &HeatmapConfig::default(), false);
     assert_eq!(look.style.canvas_background, surface.canvas().to_array());
     assert_ne!(look.style.canvas_background, root.canvas().to_array());
@@ -17,5 +17,5 @@ fn preview_uses_bookmap_surface_and_preserves_outer_light_ui() {
         surface.resolved.orderflow.legend_text
     );
     assert_eq!(crate::theme::get(&ctx).canvas(), root.canvas());
-    assert_eq!(ctx.style().visuals, visuals);
+    assert_eq!(ctx.global_style().visuals, visuals);
 }

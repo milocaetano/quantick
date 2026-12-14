@@ -1,11 +1,12 @@
 use super::*;
+use crate::panel_test_support::TestPass as _;
 
 fn frame(ctx: &egui::Context, size: egui::Vec2, run: impl FnMut(&egui::Context)) {
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), size)),
         ..egui::RawInput::default()
     };
-    let _ = ctx.run(input, run);
+    let _ = ctx.test_pass(input, run);
 }
 
 const ID: &str = "settings-under-test";
@@ -14,11 +15,14 @@ const ID: &str = "settings-under-test";
 /// and an optional position a drag left behind.
 fn show(ctx: &egui::Context, height: f32, toolbar: bool, dragged: Option<egui::Pos2>) {
     if toolbar {
-        egui::TopBottomPanel::top("toolbar")
-            .exact_height(100.0)
-            .show(ctx, |_| {});
+        ctx.root_ui(|ui| {
+            egui::Panel::top("toolbar")
+                .exact_size(100.0)
+                .show(ui, |_| {});
+            note_panel_room(ui);
+        });
     }
-    let mut window = centred(egui::Window::new("Settings"), egui::Id::new(ID), ctx);
+    let mut window = centred(egui::Window::new("Settings"), egui::Id::unique(ID), ctx);
     if let Some(at) = dragged {
         window = window.current_pos(at);
     }
@@ -28,7 +32,7 @@ fn show(ctx: &egui::Context, height: f32, toolbar: bool, dragged: Option<egui::P
 }
 
 fn rect(ctx: &egui::Context) -> egui::Rect {
-    ctx.memory(|memory| memory.area_rect(egui::Id::new(ID)))
+    ctx.memory(|memory| memory.area_rect(egui::Id::unique(ID)))
         .expect("the window was laid out")
 }
 

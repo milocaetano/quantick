@@ -76,7 +76,7 @@ fn alert_target_binding_bottom_edge_button_commits_selected_rectangle() {
         "bottom-edge action remains inside its chart: {button:?}"
     );
     assert!(
-        button.y < chart.bottom() - ctx.style().spacing.interact_size.y,
+        button.y < chart.bottom() - ctx.global_style().spacing.interact_size.y,
         "bottom-edge action leaves the chart annotation line clear: {button:?}"
     );
     click_chart(&mut app, &ctx, button);

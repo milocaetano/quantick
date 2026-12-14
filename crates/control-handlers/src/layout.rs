@@ -33,6 +33,7 @@ use quantick_control::{
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec};
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::canvas_layout::{self, LayoutPreset};
 use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};
 use schemars::JsonSchema;
@@ -1036,6 +1037,146 @@ pub const READBACKS: &[Readback] = &[
         "the pane the call named (the active tab's focused pane unless `tab_id`/`pane` say otherwise) carries the layout asked for",
         LAYOUT_TAB_PROOF,
     ).replays_stateful(),
+];
+
+/// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "chart.bars.set_spec",
+        title: "Change what one bar is — kind and size",
+        reach: "each pane header's bars control, typing a number over the chart",
+        keys: &[(
+            Source::Authored,
+            "the bar-kind and size controls are pane header widgets, not entries in an action enum",
+        )],
+        mapping: Mapping::Capabilities(&["layout.pane.set_bar_spec", "layout.pane.set_interval"]),
+    },
+    UiBehaviour {
+        id: "layout.context.collapse",
+        title: "Put the context charts away, or bring them back",
+        reach: "window menu, Ctrl+0",
+        keys: &[(Source::Hotkey, "COLLAPSE_CONTEXT_SHORTCUT")],
+        mapping: Mapping::Capabilities(&["layout.pane.collapse", "layout.pane.expand"]),
+    },
+    UiBehaviour {
+        id: "layout.flow.collapse",
+        title: "Put the flow chart away, or bring it back",
+        reach: "drag the vertical canvas divider toward the right edge or drag its rail left",
+        keys: &[(Source::Authored, "the right-side canvas rail and divider")],
+        mapping: Mapping::Capabilities(&["layout.flow.collapse", "layout.flow.expand"]),
+    },
+    UiBehaviour {
+        id: "layout.pane.focus",
+        title: "Make another chart the focused one",
+        reach: "click anywhere on a chart",
+        keys: &[(
+            Source::Authored,
+            "a click anywhere on a pane; the focus follows it without a named control",
+        )],
+        mapping: Mapping::Capabilities(&["layout.focus.set"]),
+    },
+    UiBehaviour {
+        id: "layout.pane.move",
+        title: "Move a context chart up or down the column",
+        reach: "window menu, Workspace, Move chart, and the drag the menu entry exists to replace",
+        keys: &[(Source::MenuEntry, "Move chart")],
+        mapping: Mapping::Capabilities(&["layout.pane.move"]),
+    },
+    UiBehaviour {
+        id: "layout.pane.resize",
+        title: "Resize columns or adjacent context charts",
+        reach: "drag the horizontal or vertical divider between two charts",
+        keys: &[(Source::Authored, "a drag on the divider between two panes")],
+        mapping: Mapping::Capabilities(&["layout.pane.resize", "layout.pane.resize_pair"]),
+    },
+    UiBehaviour {
+        id: "layout.preset.apply",
+        title: "Switch the canvas to another arrangement",
+        reach: "the capsule's layout popover (arrows, Enter, Ctrl+Z back), window menu, Workspace, Layout, Ctrl+Shift+1 … Ctrl+Shift+9",
+        keys: &[
+            (Source::ToolbarAction, "SetLayout"),
+            (Source::ToolbarAction, "ToggleLayoutPopover"),
+            (Source::LayoutPreset, "flow"),
+            (Source::LayoutPreset, "time+flow"),
+            (Source::LayoutPreset, "time+time+flow"),
+            (Source::LayoutPreset, "stack2+flow"),
+            (Source::LayoutPreset, "stack3+flow"),
+            (Source::LayoutPreset, "grid4+flow"),
+            (Source::LayoutPreset, "flow-over-time"),
+            (Source::LayoutPreset, "flow-over-2time"),
+            (Source::LayoutPreset, "time"),
+            (Source::LayoutPreset, "charts-2"),
+            (Source::LayoutPreset, "charts-3"),
+            (Source::LayoutPreset, "charts-4"),
+            (Source::LayoutPreset, "charts-5"),
+            (Source::LayoutPreset, "charts-6"),
+            (Source::LayoutPreset, "charts-7"),
+            (Source::LayoutPreset, "charts-8"),
+            (Source::Hotkey, "LAYOUT_PRESET_KEYS"),
+            (Source::MenuEntry, "Layout"),
+        ],
+        mapping: Mapping::Capabilities(&[
+            "layout.preset.apply",
+            "canvas.layout.pick",
+            "canvas.layout.picker",
+        ]),
+    },
+    UiBehaviour {
+        id: "layout.tab.create",
+        title: "Add a layout tab",
+        reach: "layout strip +, window menu, Workspace, Layouts",
+        keys: &[
+            (Source::StripAction, "Create"),
+            (Source::MenuEntry, "New layout"),
+        ],
+        mapping: Mapping::Capabilities(&["layout.tab.create"]),
+    },
+    UiBehaviour {
+        id: "layout.tab.delete",
+        title: "Delete a layout tab",
+        reach: "layout strip context menu, window menu, Workspace, Layouts",
+        keys: &[
+            (Source::StripAction, "Delete"),
+            (Source::MenuEntry, "Delete layout"),
+        ],
+        mapping: Mapping::Excluded {
+            class: quantick_operability::ExclusionClass::UiOnlyByDecision,
+            reason: "`crates/control-handlers/src/layout.rs` states it: `layout.tab.delete` is \
+             deliberately not registered, because deleting a layout destroys its indicator set and every \
+             drawing under it and no effect policy in the control contract allows a \
+             destructive capability yet. The trader deletes from the strip or the window menu",
+        },
+    },
+    UiBehaviour {
+        id: "layout.tab.rename",
+        title: "Rename a layout tab",
+        reach: "layout strip double-click, window menu, Workspace, Layouts",
+        keys: &[
+            (Source::StripAction, "BeginRename"),
+            (Source::StripAction, "CommitRename"),
+            (Source::MenuEntry, "Rename layout…"),
+        ],
+        mapping: Mapping::Capabilities(&["layout.tab.rename"]),
+    },
+    UiBehaviour {
+        id: "layout.tab.rename.cancel",
+        title: "Abandon a rename in progress",
+        reach: "Escape, or clicking away from the strip's rename box",
+        keys: &[(Source::StripAction, "CancelRename")],
+        mapping: Mapping::Excluded {
+            class: quantick_operability::ExclusionClass::UiOnlyByDecision,
+            reason: "`layout.tab.rename` is atomic: a caller sends the new name or sends nothing, so \
+             there is no half-finished rename for it to abandon. The begin/cancel pair is the \
+             in-place editor's own state and has no remote counterpart by construction",
+        },
+    },
+    UiBehaviour {
+        id: "layout.tab.switch",
+        title: "Show another layout on the focused chart",
+        reach: "layout strip, window menu, Workspace, Layouts, Alt+1 … Alt+9",
+        keys: &[(Source::StripAction, "Switch")],
+        mapping: Mapping::Capabilities(&["layout.tab.switch"]),
+    },
 ];
 
 #[cfg(test)]
