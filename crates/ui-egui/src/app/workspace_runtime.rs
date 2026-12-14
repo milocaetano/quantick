@@ -106,6 +106,9 @@ impl WorkspaceRuntime {
             tab.paper.account_mut().set_trading_lock(lock.clone());
             let before = tab.link.live_trades;
             let policy = self.history.policy(self.tz, tab_id == active);
+            // Told when its own drain begins, not at the tick's start: the
+            // stamp its prints and depth take, and what its ages are judged at.
+            tab.core.now.wall_ms = crate::metrics::wall_clock_ms();
             tab.drain_frame_observed(tab_id, config, policy, &mut self.alerts);
             trades += tab.link.live_trades - before;
         }

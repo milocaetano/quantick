@@ -146,7 +146,7 @@ impl Tab {
             alarms: self.labels.on(SourceRef::Live("feed"), SYMBOL),
             drawings_key: |pane| pane.key.as_ref(),
         };
-        (self.market).execute_live_trade(&trade, LiveTradePlan::stages(), &mut owners, || 0);
+        (self.market).execute_live_trade(&trade, LiveTradePlan::stages(), &mut owners, 0);
         self.log.take()
     }
 

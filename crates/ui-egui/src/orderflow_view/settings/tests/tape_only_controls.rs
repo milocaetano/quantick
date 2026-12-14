@@ -38,6 +38,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
                     replay: None,
                 },
                 crate::scratch::thread_dir("bubble-panel-readability"),
+                crate::metrics::test_now(),
             );
             let config: crate::config::AppConfig =
                 toml::from_str(include_str!("../../../../config/feeds.toml")).unwrap();

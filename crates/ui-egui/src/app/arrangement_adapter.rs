@@ -148,6 +148,7 @@ impl ArrangementAdapter<'_> {
             inherit.spec,
             feed,
             trades_dir,
+            crate::metrics::now(std::time::Instant::now()),
         );
         // The ticket settings are app-wide (`SharedSettings`): the new tab
         // starts with the ones the tab beside it carries.

@@ -31,7 +31,11 @@ pub(crate) fn config() -> AppConfig {
 }
 
 fn core() -> TabCore<DrawingId> {
-    TabCore::new("alpha".to_owned(), "AAA".to_owned())
+    TabCore::new(
+        "alpha".to_owned(),
+        "AAA".to_owned(),
+        crate::tab_core::test_now(),
+    )
 }
 
 #[test]

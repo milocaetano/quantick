@@ -24,11 +24,11 @@ use smallvec::SmallVec;
 use crate::canvas_layout::PaneIdAllocator;
 use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::{LoadingTask, LoadingTracker};
-use crate::metrics;
 use crate::pane::{ChartPane, PaneIndex, PaneSide};
 use crate::paper_trading::PaperTrading;
 use crate::state::BarConfiguration;
 use quantick_feed::{FeedHandle, FeedLink};
+pub use quantick_session::tab_core::Now;
 use std::path::PathBuf;
 
 pub(crate) mod alerts;
@@ -175,18 +175,19 @@ impl Tab {
         spec: impl Into<BarConfiguration>,
         feed: FeedHandle,
         trades_dir: PathBuf,
+        now: Now,
     ) -> Self {
         let mut loading = LoadingTracker::new();
         // The feed starts backfilling the moment it is spawned, so the tab
         // opens with that one load already in flight.
         loading.begin(LoadingTask::History);
         Self {
-            link: FeedLink::new(feed, metrics::wall_clock_ms()),
+            link: FeedLink::new(feed, now.wall_ms),
             loading,
             paper: PaperTrading::with_trades_dir(trades_dir),
             paper_drag_pane: None,
             flow_pane: ChartPane::flow(flow_pane_id, spec, symbol.clone()),
-            core: crate::strategy_anchors::TabCore::new(feed_id, symbol),
+            core: crate::strategy_anchors::TabCore::new(feed_id, symbol, now),
             time_panes: Vec::new(),
             canvas: layout::TabCanvas::default(),
             focus: PaneSide::Flow,
@@ -244,7 +245,7 @@ impl Tab {
             self.loading.set_active(LoadingTask::History, false);
             self.link.feed_integrity.feed_replaced();
         }
-        self.link.attach(handle, metrics::wall_clock_ms());
+        self.link.attach(handle, self.core.now.wall_ms);
         // The journal records where a session's trades came from; the
         // attached handle is the single truth for that.
         self.paper.account_mut().set_feed(&self.core.feed_id);

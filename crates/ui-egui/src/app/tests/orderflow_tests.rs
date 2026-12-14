@@ -99,30 +99,6 @@ fn a_quiet_tape_reads_as_stale_while_arrival_stays_frozen() {
     );
 }
 
-#[test]
-fn one_book_drain_uses_one_clock_observation() {
-    use std::cell::Cell;
-
-    let (mut app, _evt_tx, _cmd_rx, book_tx) = test_app();
-    for _ in 0..2 {
-        book_tx
-            .try_send(DepthEvent::Status {
-                symbol: "TESTUSDT".to_owned(),
-                generation: 1,
-                status: quantick_orderbook::DepthStatus::Connecting,
-            })
-            .unwrap();
-    }
-    let clock_calls = Cell::new(0_u32);
-
-    app.active_tab_mut().drain_book_feed_with_clock(|| {
-        clock_calls.set(clock_calls.get() + 1);
-        10_000
-    });
-
-    assert_eq!(clock_calls.get(), 1, "one wall-clock read per UI drain");
-}
-
 /// A source with no book must never write the trader's answer for them.
 ///
 /// The saved file outranks the shipped default from the next launch on, so

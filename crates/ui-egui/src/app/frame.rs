@@ -63,7 +63,8 @@ struct FrameScratch {
     /// readings a millisecond apart could disagree about whether a budget
     /// had run out.
     stall: Option<Stall>,
-    /// The one wall-clock reading the connection surfaces share this frame.
+    /// The tick's one wall-clock reading, as the tabs were told it: the
+    /// connection surfaces and the pane headers speak from the same time.
     now_ms: i64,
     status: statusbar::StatusResponse,
     canvas: canvas::CanvasAnswers,
@@ -93,6 +94,8 @@ pub(super) fn process(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     // Every viewport shares this context; the appearance publishes once a frame.
     app.presentation.context = Some(ctx.clone());
     sync_appearance(Some(ctx), &mut app.runtime, &mut app.drawings.presets);
+    let told = crate::metrics::now(now);
+    (app.runtime.tabs.iter_mut()).for_each(|tab| tab.core.now = told);
     run_scope(app, ui, now, StageScope::Tick);
 }
 
@@ -319,7 +322,7 @@ impl QuantickApp {
 
     fn draw_status_line(&mut self, ui: &mut egui::Ui, scratch: &mut FrameScratch) {
         let ctx = &ui.ctx().clone();
-        let now_ms = crate::metrics::wall_clock_ms();
+        let now_ms = self.active_tab().core.now.wall_ms;
         scratch.now_ms = now_ms;
         scratch.stall = self.active_tab().stall_at(&self.config, now_ms);
         let stall = scratch.stall.as_ref();

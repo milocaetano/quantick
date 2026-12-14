@@ -46,6 +46,7 @@ mod shared_routing_tests {
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
                     .to_string(),
             ),
+            crate::metrics::test_now(),
         );
         for slot in 0..context {
             tab.time_panes.push(ChartPane::time(
@@ -166,6 +167,7 @@ mod move_pane_tests {
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
                     .to_string(),
             ),
+            crate::metrics::test_now(),
         );
         (tab, evt_tx)
     }
@@ -269,6 +271,7 @@ mod collapse_path_tests {
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
                     .to_string(),
             ),
+            crate::metrics::test_now(),
         )
     }
 

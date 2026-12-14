@@ -26,8 +26,7 @@ fn a_spec_change_rebuilds_its_pane_when_only_the_neighbour_prefix_moves() {
     events
         .try_send(FeedEvent::Backfilled((1..=400).map(trade).collect()))
         .unwrap();
-    app.active_tab_mut()
-        .drain_feed_with_clock(tab_id, || 100_000);
+    app.active_tab_mut().drain_feed(tab_id);
     app.active_tab_mut().deliver_ohlcv_slice(
         tab_id,
         quantick_feed::OHLCV_BASE_INTERVAL_MS,
@@ -78,8 +77,7 @@ fn indicator_rows_cut_under_another_rule_heal_once_the_worker_settles() {
     events
         .try_send(FeedEvent::Backfilled((1..=400).map(trade).collect()))
         .unwrap();
-    app.active_tab_mut()
-        .drain_feed_with_clock(tab_id, || 100_000);
+    app.active_tab_mut().drain_feed(tab_id);
     let flow = &mut app.active_tab_mut().flow_pane;
     flow.add_indicator(crate::indicator_worker::IndicatorSource::Script {
         name: "Rows".to_owned(),
@@ -111,8 +109,7 @@ fn a_context_pane_spec_change_rebuilds_it_when_only_the_flow_prefix_moves() {
     events
         .try_send(FeedEvent::Backfilled((1..=400).map(trade).collect()))
         .unwrap();
-    app.active_tab_mut()
-        .drain_feed_with_clock(tab_id, || 100_000);
+    app.active_tab_mut().drain_feed(tab_id);
     app.active_tab_mut().deliver_ohlcv_slice(
         tab_id,
         quantick_feed::OHLCV_BASE_INTERVAL_MS,

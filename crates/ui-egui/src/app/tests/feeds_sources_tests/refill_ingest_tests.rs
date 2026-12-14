@@ -11,8 +11,8 @@ fn tape(ids: std::ops::RangeInclusive<u64>) -> Vec<quantick_engine::Trade> {
 
 fn drain(app: &mut QuantickApp) {
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut()
-        .drain_feed_with_clock(tab_id, || NOW_MS);
+    app.active_tab_mut().core.now.wall_ms = NOW_MS;
+    app.active_tab_mut().drain_feed(tab_id);
 }
 
 /// Finding (review round 2, B2): a refill left the tape's newest print

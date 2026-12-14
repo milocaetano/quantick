@@ -6,10 +6,10 @@
 //! panes, the alert cache — behind [`LiveTradeOwners`]. The market walks the
 //! [`LiveTradePlan`](quantick_chart_interaction::live_trade_plan::LiveTradePlan)
 //! stages: each bar a pane closes is queued for the strategies armed on that
-//! pane's id, the clock is read only when a strategy carries an alarm, and
-//! the sounds the sweep raises are parked here until the window drains them
-//! once per frame. Told the time by the clock it is handed, never reading
-//! one itself.
+//! pane's id, the told `now_ms` is used only when a strategy carries an
+//! alarm (a print is judged at 0 otherwise), and the sounds the sweep raises
+//! are parked here until the window drains them once per frame. Told the
+//! time, never reading a clock itself.
 
 use quantick_chart_interaction::live_trade_plan::LiveTradeStage;
 use quantick_engine::Trade;
@@ -60,7 +60,7 @@ impl<D: Copy + PartialEq> TabMarket<D> {
         trade: &Trade,
         stages: impl IntoIterator<Item = LiveTradeStage>,
         owners: &mut impl LiveTradeOwners<Drawing = D>,
-        mut clock: impl FnMut() -> i64,
+        now_ms: i64,
     ) {
         for stage in stages {
             match stage {
@@ -77,9 +77,9 @@ impl<D: Copy + PartialEq> TabMarket<D> {
                     }
                 }
                 LiveTradeStage::StrategyEvaluation => {
-                    // The per-print alarm gate: an idle chart never reads a clock.
+                    // The per-print alarm gate: an idle chart is judged at zero.
                     let now_ms = if self.strategies.any_alarm() {
-                        u64::try_from(clock()).unwrap_or(0)
+                        u64::try_from(now_ms).unwrap_or(0)
                     } else {
                         0
                     };
