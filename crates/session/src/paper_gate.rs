@@ -1,6 +1,6 @@
 //! New entries wait while the chart is out of sync with its feed.
 //!
-//! The host judges its feed (`quantick_feed::sync`) and tells the tab's
+//! The host judges its feed (`quantick_sources::sync`) and tells the tab's
 //! paper before anything can trade in a frame ([`TabPaper::set_trade_gate`]).
 //! While a gate stands, every door an order comes through — a command, a
 //! chart placement or reprice, an armed strategy — is asked one question:

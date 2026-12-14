@@ -33,7 +33,7 @@ impl HealthTab for Tab {
     fn intake_lag(&self) -> Option<IntakeLagSnapshot> {
         self.link.intake_lag.summary().map(Into::into)
     }
-    fn trade_gate(&self) -> Option<&quantick_feed::sync::Desync> {
+    fn trade_gate(&self) -> Option<&quantick_session::link::Desync> {
         self.paper.trade_gate()
     }
     fn visit_panes(&self, visit: &mut dyn FnMut(&mut dyn Iterator<Item = PaneHealthRead<'_>>)) {

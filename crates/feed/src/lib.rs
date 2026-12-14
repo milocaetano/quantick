@@ -43,7 +43,6 @@ pub mod link;
 pub mod log_sink;
 pub mod metatrader;
 pub mod mt5_bridge;
-pub mod notice_report;
 pub mod ohlcv_plan;
 pub mod plugin;
 pub mod rates;
@@ -54,7 +53,6 @@ pub mod replay_download;
 #[path = "scratch_tests.rs"]
 mod scratch;
 pub mod stall;
-pub mod sync;
 mod venue_loop;
 
 use std::path::PathBuf;
