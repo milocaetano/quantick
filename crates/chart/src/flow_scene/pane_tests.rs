@@ -354,6 +354,7 @@ fn a_book_projected_on_an_older_window_paints_under_the_dots_of_its_instant() {
             tape_live: true,
             pointer: None,
             bbo_lines: false,
+            bubbles: None,
         });
         let cell_left = depth
             .iter()
