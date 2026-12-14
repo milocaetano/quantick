@@ -67,7 +67,7 @@ impl<T: WorkerThreads> FlowRunner for FlowThread<T> {
             .map_err(|error| match error {
                 mpsc::TrySendError::Full(Message::Chunk(chunk))
                 | mpsc::TrySendError::Disconnected(Message::Chunk(chunk)) => Box::new(chunk),
-                _ => unreachable!(),
+                _ => unreachable!("submit only sends Message::Chunk"),
             })
     }
     fn finished(&self) -> Option<Arc<FlowTapeFrame>> {
