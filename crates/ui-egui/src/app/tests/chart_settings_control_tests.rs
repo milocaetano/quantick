@@ -33,10 +33,9 @@ fn addressed_style(app: &mut QuantickApp) -> ChartStyle {
 /// the same gesture on an axis does not.
 #[test]
 fn a_double_click_on_the_candles_opens_the_candles_tab() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    let (app, _commands) = app_with_history(200);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state();
     let pane = &app.active_tab().flow_pane;
     let pane_id = pane.id;
     let chart = pane.frame.chart_area.expect("the canvas laid out").egui();
@@ -62,9 +61,10 @@ fn a_double_click_on_the_candles_opens_the_candles_tab() {
         pane.model.viewport.px_per_bar(),
         pane.model.viewport.follows_live(),
     );
-    click_chart(&mut app, &ctx, at);
-    click_chart(&mut app, &ctx, at);
-    run_frame(&mut app, &ctx);
+    click_at(&mut h, at);
+    click_at(&mut h, at);
+    h.step();
+    let app = h.state_mut();
     assert!(
         app.surfaces
             .chart_settings

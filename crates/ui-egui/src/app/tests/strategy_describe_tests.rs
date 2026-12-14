@@ -274,8 +274,10 @@ fn sibling_presentation_keeps_pending_work_and_transferring_the_tab_rebinds_its_
     };
     let fixture = http::provider(vec![]);
     let mut app = app_with_worker(configured(&fixture.endpoint, "key='fixture-credential'"));
-    let ctx = egui::Context::default();
-    let _second = open_second_tab(&mut app, &ctx, "ETHUSDT");
+    let _second = adopt_second_tab(&mut app, "ETHUSDT");
+    let mut h = app_harness(app, TEST_WINDOW);
+    // Raw passes from here on: no harness step may follow, its input is stale.
+    let (ctx, app) = (h.ctx.clone(), h.state_mut());
     let pinned = TabId(app.runtime.tabs.active_id());
     let opened = app.dispatch(Intent::Command(Command::Open)).unwrap();
     // Hold the issued effect at the transport boundary until after a focus change.
@@ -309,10 +311,10 @@ fn sibling_presentation_keeps_pending_work_and_transferring_the_tab_rebinds_its_
             ctx.root_ui(|ui| native_windows::paint(app, ui, window, now))
         })
     };
-    paint(&mut app, child, vec![]);
-    let dialog = paint(&mut app, child, vec![]);
+    paint(app, child, vec![]);
+    let dialog = paint(app, child, vec![]);
     assert!(painted_text_center(&dialog, "Waiting for the provider").is_some());
-    let sibling = paint(&mut app, WindowId::ROOT, vec![key_press(egui::Key::F10)]);
+    let sibling = paint(app, WindowId::ROOT, vec![key_press(egui::Key::F10)]);
     assert!(painted_text_center(&sibling, "Waiting for the provider").is_none());
     assert!(
         app.chrome.window_menu.open,
@@ -328,7 +330,7 @@ fn sibling_presentation_keeps_pending_work_and_transferring_the_tab_rebinds_its_
         .tabs
         .transfer_tab(pinned, TransferTarget::Window(root), 0)
         .unwrap();
-    paint(&mut app, root, vec![]);
+    paint(app, root, vec![]);
     assert_eq!(
         app.surfaces.strategy_describe.view.viewport,
         native_windows::viewport(root)
@@ -339,7 +341,7 @@ fn sibling_presentation_keeps_pending_work_and_transferring_the_tab_rebinds_its_
         .transfer_tab(pinned, TransferTarget::NewWindow, 0)
         .unwrap()
         .destination;
-    paint(&mut app, child, vec![]);
+    paint(app, child, vec![]);
     app.runtime.tabs.focus_window(root).unwrap();
     let cancelled = app.dispatch(Intent::Command(Command::Read)).unwrap();
     assert_eq!(cancelled.phase, Phase::Cancelled);

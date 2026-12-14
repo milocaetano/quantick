@@ -31,8 +31,8 @@ fn legacy(app: &mut QuantickApp) -> DrawingSelector {
 fn alert_target_binding_bridge() {
     let (mut app, ..) = test_app();
     let selector = legacy(&mut app);
-    let ctx = egui::Context::default();
-    let _other_channels = open_second_tab(&mut app, &ctx, "OTHERUSDT");
+    // `legacy` runs the frame that follows the `+`.
+    let _other_channels = adopt_second_tab(&mut app, "OTHERUSDT");
     let other_selector = legacy(&mut app);
     assert_eq!(selector.drawing_id, other_selector.drawing_id);
     let other_target = app

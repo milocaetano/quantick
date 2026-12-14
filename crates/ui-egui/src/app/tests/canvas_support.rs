@@ -543,6 +543,13 @@ pub(in crate::app) fn split_state(count: u64) -> (QuantickApp, mpsc::Receiver<Fe
     (h.into_state(), commands)
 }
 
+/// `open_second_tab` under kittest: the `+`'s bookkeeping, then one frame.
+pub(super) fn open_second_tab_on(h: &mut AppHarness, symbol: &str) -> TabEnds {
+    let ends = adopt_second_tab(h.state_mut(), symbol);
+    h.step();
+    ends
+}
+
 /// A point inside the pane on `side`, for a click that focuses it.
 pub(in crate::app) fn pane_point(app: &QuantickApp, side: PaneSide) -> egui::Pos2 {
     app.active_tab()
