@@ -367,8 +367,8 @@ fn test_attributes(code: &[char], opener: &str) -> Vec<(usize, usize)> {
     found
 }
 
-/// `test_spans`: the offset range of every `#[cfg(test)]` item, attribute
-/// included; an inner `#![cfg(test)]` makes the whole file test code.
+/// `test_spans`: the offset range of every `#[cfg(test)]` item, or field or
+/// variant inside a record body, attribute included; an inner `#![cfg(test)]` makes the whole file test code.
 fn test_spans(code: &[char]) -> Vec<(usize, usize)> {
     if !test_attributes(code, "#![cfg(").is_empty() {
         return vec![(0, code.len())];
@@ -390,9 +390,60 @@ fn test_spans(code: &[char]) -> Vec<(usize, usize)> {
             };
             item = close + 1;
         }
-        spans.push((start, item_end(code, item)));
+        let end = if in_record_body(code, start) {
+            field_end(code, item)
+        } else {
+            item_end(code, item)
+        };
+        spans.push((start, end));
     }
     spans
+}
+
+/// Whether `at` sits directly in the braced body of a `struct`, `enum` or
+/// `union`, where a `#[cfg(test)]` governs one field or variant: the
+/// innermost unclosed `{` before it ends a header naming one of those words.
+fn in_record_body(code: &[char], at: usize) -> bool {
+    let mut depth = 0usize;
+    for index in (0..at).rev() {
+        match code[index] {
+            '}' => depth += 1,
+            '{' if depth > 0 => depth -= 1,
+            '{' => {
+                let header_start = code[..index]
+                    .iter()
+                    .rposition(|c| matches!(c, ';' | '{' | '}'))
+                    .map_or(0, |boundary| boundary + 1);
+                let header = &code[header_start..index];
+                return ["struct", "enum", "union"]
+                    .iter()
+                    .any(|keyword| find_word(header, keyword, 0).is_some());
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// `field_end`: past the `,` ending a field or variant, or at the `}`
+/// closing the body it sits in when it is the last one without a comma.
+/// Commas nested in `()`, `[]`, `{}` or a type's `<>` belong to it; the `>`
+/// of a `->` closes nothing.
+fn field_end(code: &[char], start: usize) -> usize {
+    let (mut nesting, mut angles) = (0i64, 0i64);
+    for (index, c) in code.iter().enumerate().skip(start) {
+        match c {
+            '(' | '[' | '{' => nesting += 1,
+            ')' | ']' => nesting -= 1,
+            '}' if nesting == 0 => return index,
+            '}' => nesting -= 1,
+            '<' => angles += 1,
+            '>' if code[..index].last() != Some(&'-') => angles = (angles - 1).max(0),
+            ',' if nesting == 0 && angles == 0 => return index + 1,
+            _ => {}
+        }
+    }
+    code.len()
 }
 
 /// `item_end`: past the item's closing brace or its `;`.
