@@ -1269,8 +1269,7 @@ fn save_as_rebinds_drawings_before_an_immediate_annotation() {
 /// Drawing writes use the frame/close wiring even while workspace configuration waits.
 #[test]
 fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut app, _commands) = split_state(200);
     app.book_mut().set_autosave(false);
     app.runtime
         .workspace
@@ -1556,8 +1555,7 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_an_extra_pane() {
 /// lands the saved bar rule; Undo Revert brings that same key back.
 #[test]
 fn workspace_revert_and_undo_keep_a_pending_drawing_on_its_timeframe() {
-    let ctx = egui::Context::default();
-    let (mut app, _) = split_app(&ctx, 200);
+    let (mut app, _) = split_state(200);
     let tab = app.runtime.tabs.active_id();
     let side = PaneSide::Time(0);
     app.active_tab_mut()
@@ -1630,8 +1628,7 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_its_timeframe() {
 /// not the trader editing the drawing: nothing marks and nothing is held.
 #[test]
 fn a_flow_bar_size_change_never_counts_as_a_drawing_edit() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut app, _commands) = split_state(200);
     let layouts = crate::scratch::ScratchFile::new("workspace-recut-drawing", "layouts.toml");
     app.runtime
         .workspace
@@ -1692,8 +1689,7 @@ fn a_flow_bar_size_change_never_counts_as_a_drawing_edit() {
 /// B on 1m and Tick 500; switching back to A reopens 5m and Tick 2000.
 #[test]
 fn a_workspace_switch_restores_the_timeframes_it_saved() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 50);
+    let (mut app, _commands) = split_state(50);
     let tab = app.runtime.tabs.active_id();
     app.book_mut().set_autosave(false);
     let put = |app: &mut QuantickApp, flow: &str, time: &str| {
@@ -1748,8 +1744,7 @@ fn a_workspace_switch_restores_the_timeframes_it_saved() {
 /// remembers, as it opens its flow chart on the market's bar.
 #[test]
 fn a_new_tab_on_a_market_opens_on_the_timeframe_it_remembers() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 50);
+    let (mut app, _commands) = split_state(50);
     let hour = quantick_engine::bar_registry::BUILTIN_BARS.parse("time:3600000");
     app.active_tab_mut()
         .set_pane_bar_spec(1, hour.expect("a time bar"))

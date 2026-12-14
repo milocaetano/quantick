@@ -989,8 +989,8 @@ fn hiding_the_heatmap_never_stops_the_recorder() {
 /// worker, draw a lane, or claim strip pixels.
 #[test]
 fn the_time_pane_has_no_tape_and_no_flow_layers() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
+    let app = h.state_mut();
 
     app.active_tab_mut().flow_pane.set_layer_visible(
         quantick_layers::ChartLayer::LiveStrip,
@@ -1007,7 +1007,8 @@ fn the_time_pane_has_no_tape_and_no_flow_layers() {
         true,
         &mut Default::default(),
     );
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
 
     let time = app.active_tab().time_pane().expect("time pane");
     assert!(

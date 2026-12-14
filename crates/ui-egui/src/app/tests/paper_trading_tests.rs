@@ -934,22 +934,23 @@ fn a_reset_that_failed_leaves_the_entry_live() {
 /// either pane gave them.
 #[test]
 fn removing_a_slot_on_one_pane_removes_its_layout_position_everywhere() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
 
-    let point = pane_point(&app, PaneSide::Flow);
-    click_chart(&mut app, &ctx, point);
+    let point = pane_point(h.state(), PaneSide::Flow);
+    click_at(&mut h, point);
+    let app = h.state_mut();
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
     app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
     assert_eq!(
         app.runtime.indicators.registry.slot_kinds().len(),
         4,
         "two indicators, mirrored onto two panes"
     );
 
-    let point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, point);
+    let point = pane_point(app, PaneSide::Time(0));
+    click_at(&mut h, point);
+    let app = h.state_mut();
     let time_cvd = app
         .active_tab()
         .time_pane()
@@ -1469,8 +1470,7 @@ fn the_aim_is_echoed_in_the_other_pane_of_the_split() {
         shift: true,
         ..Default::default()
     };
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
     for (aimed, other) in [
         (PaneSide::Flow, PaneSide::Time(0)),
         (PaneSide::Time(0), PaneSide::Flow),
@@ -1517,20 +1517,23 @@ fn the_aim_is_echoed_in_the_other_pane_of_the_split() {
                     "the chip sits at the echo's price, {chips:?} vs {line}"
                 );
             };
-        let point = pane_point(&app, aimed) - egui::vec2(0.0, 40.0);
-        let idle = move_chart_with(&mut app, &ctx, point, egui::Modifiers::NONE);
+        let point = pane_point(h.state(), aimed) - egui::vec2(0.0, 40.0);
+        let idle = move_with(&mut h, point, egui::Modifiers::NONE);
+        let app = h.state_mut();
         assert!(
-            aim_echo_ys(&idle, rect(&app, other)).is_empty(),
+            aim_echo_ys(&idle, rect(app, other)).is_empty(),
             "no aim, no echo in {other:?}"
         );
 
-        let first = move_chart_with(&mut app, &ctx, point, shift);
-        assert_echo(&app, &first, point);
-        assert_chip(&app, &idle, &first);
+        let first = move_with(&mut h, point, shift);
+        let app = h.state_mut();
+        assert_echo(app, &first, point);
+        assert_chip(app, &idle, &first);
 
-        let released = move_chart_with(&mut app, &ctx, point, egui::Modifiers::NONE);
+        let released = move_with(&mut h, point, egui::Modifiers::NONE);
+        let app = h.state_mut();
         assert!(
-            aim_echo_ys(&released, rect(&app, other)).is_empty(),
+            aim_echo_ys(&released, rect(app, other)).is_empty(),
             "the echo leaves {other:?} the frame the key is let go"
         );
     }

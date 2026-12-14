@@ -19,8 +19,7 @@ fn assert_one_indicator_save(app: &mut QuantickApp) {
 
 #[test]
 fn human_script_operations_mirror_two_panes_and_save_once() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
+    let (mut app, _commands) = split_state(40);
     let tab = app.runtime.tabs.active_id();
     let layout = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
     assert_eq!(
@@ -82,8 +81,7 @@ fn human_script_operations_mirror_two_panes_and_save_once() {
 
 #[test]
 fn operator_script_operations_preserve_human_mirrors_and_saved_content() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
+    let (mut app, _commands) = split_state(40);
     app.apply_toolbar_action(ToolbarAction::AddScriptIndicator(0));
     settle_indicators(&mut app);
     let saved = app.runtime.layout_state().layouts().clone();
@@ -142,8 +140,7 @@ fn operator_script_operations_preserve_human_mirrors_and_saved_content() {
 
 #[test]
 fn invalid_control_script_leaves_both_panes_layout_and_save_intent_unchanged() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
+    let (mut app, _commands) = split_state(40);
     app.apply_toolbar_action(ToolbarAction::AddScriptIndicator(0));
     settle_indicators(&mut app);
     let before = app.runtime.layout_state().layouts().clone();
@@ -184,8 +181,7 @@ fn invalid_control_script_leaves_both_panes_layout_and_save_intent_unchanged() {
 
 #[test]
 fn invalid_library_script_retains_mirrored_error_slots_for_repair() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
+    let (mut app, _commands) = split_state(40);
     let directory = crate::scratch::ScratchDir::new("f1-broken-script");
     std::fs::write(
         directory.path().join("broken.pine"),
@@ -231,8 +227,7 @@ fn invalid_library_script_retains_mirrored_error_slots_for_repair() {
 #[test]
 fn native_toolbar_operations_mirror_two_panes_and_save_once() {
     for (id, has_error) in [("native.ema", false), ("native.nonesuch", true)] {
-        let ctx = egui::Context::default();
-        let (mut app, _commands) = split_app(&ctx, 40);
+        let (mut app, _commands) = split_state(40);
         let tab = app.runtime.tabs.active_id();
         let layout = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
         assert_eq!(
@@ -279,8 +274,8 @@ fn native_toolbar_operations_mirror_two_panes_and_save_once() {
 /// it and every other pane on that layout follows.
 #[test]
 fn canvas_menu_hide_mirrors_two_panes_and_records_the_layout_entry() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
+    let (mut h, _commands) = split_harness(40);
+    let app = h.state_mut();
     let tab = app.runtime.tabs.active_id();
     assert_eq!(
         app.runtime.layout_state().pane_layout(tab, PaneSide::Flow),
@@ -289,25 +284,26 @@ fn canvas_menu_hide_mirrors_two_panes_and_records_the_layout_entry() {
             .pane_layout(tab, PaneSide::Time(0))
     );
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
     app.runtime.workspace.files.layouts_mut().take_flush();
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
-    with_flow_pane(&mut app, |pane, chrome| {
+    with_flow_pane(app, |pane, chrome| {
         pane.apply_menu_intent(
             quantick_chart_interaction::pane::MenuIntent::ToggleIndicatorHidden(slot.0),
             chrome,
         );
     });
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     for side in [PaneSide::Flow, PaneSide::Time(0)] {
         let views = app.active_tab().pane(side).indicators.all();
         assert!(views[0].hidden, "{side:?} hides with the menu's pane");
     }
     assert!(
-        pane_set(&app, PaneSide::Flow)[0].hidden,
+        pane_set(app, PaneSide::Flow)[0].hidden,
         "the layout entry says hidden"
     );
-    assert_one_indicator_save(&mut app);
+    assert_one_indicator_save(app);
 }
 
 /// A hide asked on the tab another window shows is applied in that window's
@@ -315,13 +311,16 @@ fn canvas_menu_hide_mirrors_two_panes_and_records_the_layout_entry() {
 #[test]
 fn a_canvas_menu_hide_on_another_windows_tab_is_applied_in_its_frame() {
     use quantick_workspace::arrangement::{TabId, windows::TransferTarget};
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
+    let (mut h, _commands) = split_harness(40);
+    let app = h.state_mut();
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
     let first = app.runtime.tabs.active_id();
-    open_second_tab(&mut app, &ctx, "ETHUSDT");
+    adopt_second_tab(app, "ETHUSDT");
+    h.step();
+    // Raw passes from here on: no harness step may follow, its input is stale.
+    let (ctx, app) = (h.ctx.clone(), h.state_mut());
     let child = (app.runtime.tabs)
         .transfer_tab(TabId(first), TransferTarget::NewWindow, 0)
         .unwrap()
@@ -342,7 +341,7 @@ fn a_canvas_menu_hide_on_another_windows_tab_is_applied_in_its_frame() {
         .native_pixels_per_point = Some(1.0);
     let now = frame_instant(&ctx);
     let _ = ctx.test_pass(input, |ctx| {
-        ctx.root_ui(|ui| super::super::native_windows::paint(&mut app, ui, child, now))
+        ctx.root_ui(|ui| super::super::native_windows::paint(app, ui, child, now))
     });
     let tab = app.runtime.tabs.by_id_mut(first).expect("the moved tab");
     assert!(

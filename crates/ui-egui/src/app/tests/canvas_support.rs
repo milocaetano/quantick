@@ -374,7 +374,7 @@ pub(super) fn press_at(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
 
 /// A primary click at `at`, a frame for the press and one for the release:
 /// kittest clicks widgets by label, never at a point.
-pub(super) fn click_at(harness: &mut AppHarness, at: egui::Pos2) {
+pub(in crate::app) fn click_at(harness: &mut AppHarness, at: egui::Pos2) {
     step_with(harness, [press_at(at, true), press_at(at, false)]);
 }
 
@@ -426,46 +426,6 @@ pub(in crate::app) fn click_chart(
     position: egui::Pos2,
 ) {
     click_sized(app, ctx, TEST_WINDOW, position);
-}
-
-/// A click with a modifier held, and the move that carries the pointer
-/// there — the click-move-click half of a placement, as opposed to a drag.
-pub(super) fn click_chart_with(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    position: egui::Pos2,
-    modifiers: egui::Modifiers,
-) {
-    for pressed in [true, false] {
-        run_frame_sized(
-            app,
-            ctx,
-            TEST_WINDOW,
-            vec![
-                egui::Event::PointerMoved(position),
-                pointer_button(position, pressed),
-            ],
-            modifiers,
-        );
-    }
-}
-
-/// Move the pointer without pressing anything, and answer what got
-/// painted — the frames between two clicks, which is where a placement
-/// gesture does all of its talking.
-pub(super) fn move_chart_with(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    position: egui::Pos2,
-    modifiers: egui::Modifiers,
-) -> egui::FullOutput {
-    run_frame_sized(
-        app,
-        ctx,
-        TEST_WINDOW,
-        vec![egui::Event::PointerMoved(position)],
-        modifiers,
-    )
 }
 
 pub(super) fn drag_chart(
@@ -564,22 +524,8 @@ pub(super) fn time_zoom(app: &QuantickApp) -> f32 {
     pane.model.viewport.px_per_bar()
 }
 
-/// An app with `count` trades of history, split, and laid out by two real
-/// frames so both panes have reported their rects.
-pub(in crate::app) fn split_app(
-    ctx: &egui::Context,
-    count: u64,
-) -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
-    let (mut app, commands) = app_with_history(count);
-    run_frame(&mut app, ctx);
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, ctx);
-    run_frame(&mut app, ctx);
-    (app, commands)
-}
-
-/// [`split_app`] under kittest: `count` trades of history, split, and two
-/// frames so both panes have reported their rects.
+/// `count` trades of history under kittest, split, and two frames so both
+/// panes have reported their rects.
 pub(in crate::app) fn split_harness(count: u64) -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     let (app, commands) = app_with_history(count);
     let mut h = app_harness(app, TEST_WINDOW);
@@ -587,6 +533,14 @@ pub(in crate::app) fn split_harness(count: u64) -> (AppHarness, mpsc::Receiver<F
     tab.set_layout(CanvasLayout::TimeAndFlow);
     h.run_steps(2);
     (h, commands)
+}
+
+/// [`split_harness`]'s app, for a test that drives no frame after the split.
+/// The harness runs two frames before the split where `split_app` ran one;
+/// the two after it are unchanged.
+pub(in crate::app) fn split_state(count: u64) -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
+    let (h, commands) = split_harness(count);
+    (h.into_state(), commands)
 }
 
 /// A point inside the pane on `side`, for a click that focuses it.

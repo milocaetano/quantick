@@ -216,31 +216,32 @@ fn inspected(app: &mut QuantickApp, client: &mut LocalClient, target: &Value) ->
 /// `quantick-control-handlers`.
 #[test]
 fn the_settings_call_reaches_the_window_and_the_addressed_panes_look_only() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 20);
+    let (mut h, _commands) = split_harness(20);
+    let app = h.state_mut();
     let tab_id = app.runtime.tabs.active_id().to_string();
     let time_pane = app.active_tab().time_pane().unwrap().id.to_string();
     let target = json!({"tab_id": tab_id, "pane_id": time_pane});
     let sibling = json!({"tab_id": tab_id,
         "pane_id": app.active_tab().flow_pane.id.to_string()});
-    let directory = open_cockpit_gateway(&mut app, &ctx, "chart-settings-wiring");
+    let directory = cockpit_gateway_on(&mut h, "chart-settings-wiring");
+    let app = h.state_mut();
     let mut cockpit = cockpit_client(&directory);
     let legacy = app.runtime.style;
-    let sibling_before = inspected(&mut app, &mut cockpit, &sibling);
+    let sibling_before = inspected(app, &mut cockpit, &sibling);
     let open = json!({"action":"open", "tab":"footprint", "target":target});
-    success_result(&settings_call(&mut app, &mut cockpit, open));
+    success_result(&settings_call(app, &mut cockpit, open));
     let window = &app.surfaces.chart_settings.model_state;
     assert!(window.is_open_on(ChartSettingsTab::Footprint));
 
-    let mut style = inspected(&mut app, &mut cockpit, &target);
+    let mut style = inspected(app, &mut cockpit, &target);
     style["candles"]["gap_px"] = json!("5");
     let revision = app.runtime.style_revision;
     let update = json!({"action":"update_candles", "target":target, "style":style});
-    success_result(&settings_call(&mut app, &mut cockpit, update));
+    success_result(&settings_call(app, &mut cockpit, update));
     assert!(app.runtime.style_revision > revision);
-    assert_eq!(inspected(&mut app, &mut cockpit, &target), style);
+    assert_eq!(inspected(app, &mut cockpit, &target), style);
     assert_eq!(
-        inspected(&mut app, &mut cockpit, &sibling),
+        inspected(app, &mut cockpit, &sibling),
         sibling_before,
         "the sibling pane keeps its look"
     );
@@ -249,7 +250,7 @@ fn the_settings_call_reaches_the_window_and_the_addressed_panes_look_only() {
         "local settings preserve the legacy global seed"
     );
     let save = json!({"action":"save_candle_preset", "name":"night", "target":target});
-    success_result(&settings_call(&mut app, &mut cockpit, save));
+    success_result(&settings_call(app, &mut cockpit, save));
     let night: ChartStyle =
         quantick_control_handlers::wire::chart_settings::style_wire::decode(style)
             .unwrap()
@@ -263,9 +264,9 @@ fn the_settings_call_reaches_the_window_and_the_addressed_panes_look_only() {
         "the saved look is in the app's presets file"
     );
     let close = json!({"action":"close"});
-    success_result(&settings_call(&mut app, &mut cockpit, close));
+    success_result(&settings_call(app, &mut cockpit, close));
     assert!(!app.surfaces.chart_settings.model_state.is_open());
-    close_test_gateway(&mut app, &ctx, &directory);
+    gateway_off(&mut h, &directory);
 }
 
 /// A double click on the lane divider is a grab of the handle, not a request

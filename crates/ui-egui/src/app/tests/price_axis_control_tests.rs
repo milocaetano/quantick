@@ -449,13 +449,13 @@ fn summary_panes(app: &mut QuantickApp, client: &mut LocalClient) -> Vec<Value> 
 /// market only, and an unknown tab or pane is refused and keeps nothing.
 #[test]
 fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
-    let directory = open_cockpit_gateway(&mut app, &ctx, "price-tag-progress");
+    let (mut h, _commands) = split_harness(40);
+    let directory = cockpit_gateway_on(&mut h, "price-tag-progress");
+    let app = h.state_mut();
     let mut client = cockpit_client(&directory);
     let tab = app.runtime.tabs.active_id().to_string();
     let time = app.active_tab().pane(PaneSide::Time(0)).id.to_string();
-    for pane in summary_panes(&mut app, &mut client) {
+    for pane in summary_panes(app, &mut client) {
         assert_eq!(pane["price_tag_progress"], true, "on by default");
         let progress = &pane["bar_progress"];
         assert!(
@@ -464,15 +464,15 @@ fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
         );
     }
     let off = json!({"tab_id": tab, "pane_id": time, "on": false});
-    let (first, _) = unkeyed_call(&mut app, &mut client, PROGRESS, off.clone());
+    let (first, _) = unkeyed_call(app, &mut client, PROGRESS, off.clone());
     assert_eq!(success_result(&first)["changed"], true);
-    let (again, _) = unkeyed_call(&mut app, &mut client, PROGRESS, off);
+    let (again, _) = unkeyed_call(app, &mut client, PROGRESS, off);
     assert_eq!(
         success_result(&again)["changed"],
         false,
         "the same value is no change"
     );
-    for pane in summary_panes(&mut app, &mut client) {
+    for pane in summary_panes(app, &mut client) {
         assert_eq!(
             pane["price_tag_progress"], false,
             "the whole market follows: {pane}"
@@ -493,7 +493,7 @@ fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
         (tab.clone(), u64::MAX.to_string()),
     ] {
         let stale = json!({"tab_id": tab_id, "pane_id": pane_id, "on": true});
-        let (unknown, _) = unkeyed_call(&mut app, &mut client, PROGRESS, stale);
+        let (unknown, _) = unkeyed_call(app, &mut client, PROGRESS, stale);
         assert_eq!(error_code(&unknown), Some(codes::INVALID_REQUEST));
     }
     let market = app.runtime.workspace.files.layouts().market();
@@ -507,27 +507,28 @@ fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
         ),
     ] {
         let input = json!({"tab_id": tab, "pane_id": time, "choice": choice});
-        let (answer, _) = unkeyed_call(&mut app, &mut client, "chart.pane_menu.invoke", input);
+        let (answer, _) = unkeyed_call(app, &mut client, "chart.pane_menu.invoke", input);
         assert_eq!(success_result(&answer)["choice"], choice);
-        let panes = summary_panes(&mut app, &mut client);
+        let panes = summary_panes(app, &mut client);
         let pane = panes.iter().find(|pane| pane["pane_id"] == time).unwrap();
         assert_eq!(pane.pointer(read), Some(&json!(true)), "{choice}");
     }
     // A tape row on a pane without a tape is refused, not answered as applied.
     let lane = json!({"tab_id": tab, "pane_id": time, "choice": {"set_lane_window": "90s"}});
-    let (refused, _) = unkeyed_call(&mut app, &mut client, "chart.pane_menu.invoke", lane);
+    let (refused, _) = unkeyed_call(app, &mut client, "chart.pane_menu.invoke", lane);
     assert_eq!(error_code(&refused), Some(codes::INVALID_REQUEST));
-    disable_test_gateway(&mut app, &ctx);
+    gateway_off(&mut h, &directory);
 }
 
 /// The axis menu's switch lands in the market settings of the tab's market
 /// on the next frame, and never as a layout edit.
 #[test]
 fn the_axis_menu_switch_is_kept_for_that_market_only() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
+    let (mut h, _commands) = split_harness(40);
+    let app = h.state_mut();
     let (venue, symbol) = app.active_tab().core.active.clone();
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     let layouts = app.runtime.workspace.files.layouts().revision();
     app.runtime
         .workspace
@@ -535,7 +536,8 @@ fn the_axis_menu_switch_is_kept_for_that_market_only() {
         .layers_mut()
         .actions
         .bar_progress = Some(false);
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     let market = app.runtime.workspace.files.layouts().market();
     assert!(!market.bar_progress_on(&venue, &symbol));
     assert!(market.bar_progress_on("another venue", &symbol));
@@ -559,8 +561,7 @@ fn the_axis_menu_switch_is_kept_for_that_market_only() {
 /// rather than dropping it with the rest of the taken actions.
 #[test]
 fn every_drain_of_the_layer_actions_writes_the_progress_switch() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
+    let (mut app, _commands) = split_state(40);
     let (venue, symbol) = app.active_tab().core.active.clone();
     app.runtime
         .workspace
