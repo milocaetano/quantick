@@ -34,8 +34,7 @@ fn profile_app() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(app.active_tab().flow_pane.series.state.bars().len(), 200);
-    let mut h = app_harness(app, TEST_WINDOW);
-    pin_frame_clock(&h.ctx);
+    let mut h = pinned_harness(app, TEST_WINDOW);
     let tool = crate::drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == crate::frvp::TOOL_ID)

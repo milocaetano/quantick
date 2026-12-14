@@ -10,7 +10,7 @@ fn strip_app() -> (AppHarness, egui::Rect, egui::Rect) {
 fn strip_app_with(launch: AppLaunch) -> (AppHarness, egui::Rect, egui::Rect) {
     let (mut app, _commands) = app_with_history_and_launch(50, launch);
     app.surfaces.toolrail.arm(crate::toolrail::Tool::Crosshair);
-    let mut h = app_harness(app, TEST_WINDOW);
+    let mut h = pinned_harness(app, TEST_WINDOW);
     h.step();
     let pane = &h.state().active_tab().flow_pane;
     let history = pane.frame.time_strip.expect("the draw published the strip");

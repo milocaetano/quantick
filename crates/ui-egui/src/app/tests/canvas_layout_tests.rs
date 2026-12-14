@@ -243,8 +243,7 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
     use quantick_control_handlers::layout::LayoutTab as _;
     use quantick_workspace::canvas::{COLLAPSED_PANE_WIDTH_PX, PaneKind, tree_rails, tree_seams};
     let (app, _evt, _cmd, _book) = test_app();
-    let mut h = app_harness(app, TEST_WINDOW);
-    pin_frame_clock(&h.ctx);
+    let mut h = pinned_harness(app, TEST_WINDOW);
     let preset = (LAYOUT_PRESETS.iter())
         .find(|preset| preset.id == "time+time+flow")
         .expect("the 2 TF + Flow preset is registered");

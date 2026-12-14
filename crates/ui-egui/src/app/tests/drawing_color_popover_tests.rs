@@ -24,7 +24,7 @@ fn settle(h: &mut AppHarness) {
 /// the bar no longer is, and the click dismisses the bar instead.
 fn rectangle_with_open_palette() -> AppHarness {
     let (app, _commands) = app_with_history(200);
-    let mut h = app_harness(app, TEST_WINDOW);
+    let mut h = pinned_harness(app, TEST_WINDOW);
     settle(&mut h);
     h.state_mut()
         .surfaces

@@ -240,12 +240,22 @@ pub(super) type AppHarness = egui_kittest::Harness<'static, QuantickApp>;
 /// double-click timing holds; and the app paints the whole window, not
 /// kittest's inset panel. Accessibility checks wait for accessible names.
 pub(super) fn app_harness(app: QuantickApp, size: egui::Vec2) -> AppHarness {
+    harness_with(app, size, |_| {})
+}
+
+/// [`app_harness`] on a [`pin_frame_clock`]ed context from its first frame.
+pub(super) fn pinned_harness(app: QuantickApp, size: egui::Vec2) -> AppHarness {
+    harness_with(app, size, pin_frame_clock)
+}
+
+fn harness_with(app: QuantickApp, size: egui::Vec2, setup: fn(&egui::Context)) -> AppHarness {
     egui_kittest::Harness::builder()
         .with_size(size)
         .with_step_dt(1.0 / 60.0)
         .with_max_steps(0)
         .with_accessibility_check(false)
         .allow_missing_glyphs()
+        .with_context_setup(setup)
         .build_ui_state(
             |ui, app: &mut QuantickApp| {
                 let window = egui::UiBuilder::new().max_rect(ui.ctx().content_rect());
