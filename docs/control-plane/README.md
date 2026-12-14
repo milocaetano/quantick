@@ -74,7 +74,7 @@ reviewed contract change with a capability version bump and a schema snapshot
 diff, in that order — never a code change the documents catch up with later.
 
 **Scope** belongs to the [development
-plan](../mcp-control-plane-development-plan.md), which states intent, not
+plan](../design/mcp-control-plane-development-plan.md), which states intent, not
 delivery. For delivery, ask the registry.
 
 ## Change policy
