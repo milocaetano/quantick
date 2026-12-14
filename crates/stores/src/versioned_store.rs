@@ -323,6 +323,15 @@ pub fn notices() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
+/// Every notice this session recorded as one line, in path order, for the one
+/// toast slot: separate toasts would overwrite each other. `None` when no
+/// store file was set aside.
+#[must_use]
+pub fn notices_line() -> Option<String> {
+    let all: Vec<String> = notices().into_iter().map(|(_, notice)| notice).collect();
+    (!all.is_empty()).then(|| all.join(" \u{b7} "))
+}
+
 /// Whether writes to `path` are refused: its file stays in place (it could
 /// not be moved aside, or a newer quantick wrote it), so a write would destroy it.
 fn refused(path: &Path) -> bool {

@@ -422,7 +422,7 @@ impl QuantickApp {
         if let Some(notice) = crate::store_home::rescue_notice() {
             app.runtime.tabs.runtime_mut(0).paper.show_toast(notice);
         }
-        for (_, notice) in set_aside_notices() {
+        if let Some(notice) = set_aside_notices() {
             crate::surfaces::toast::note(&mut app.surfaces.toast, notice, Instant::now());
         }
         if let Some(summary) = consolidated

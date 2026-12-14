@@ -267,4 +267,9 @@ fn every_path_set_aside_or_refused_is_listed_in_path_order_and_a_clean_load_is_n
         "{}",
         listed[1].1
     );
+    let line = notices_line().expect("two notices are recorded");
+    assert!(
+        line.contains(&listed[0].1) && line.contains(&listed[1].1) && !line.contains('\n'),
+        "one line holding both notices: {line}"
+    );
 }
