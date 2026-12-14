@@ -13,6 +13,7 @@ use tracing::{debug, info, warn};
 
 use crate::book::{BookOutput, OrderBookState, PluginBookLevelWire};
 use crate::cedro_client::{CedroConfig, CedroConnection, ConnectError};
+use crate::coalesce::FillCoalescer;
 use crate::protocol::{
     Aggressor, CedroMessage, RawCandle, RawTrade, cmd_fetch_candles, cmd_subscribe_book,
     cmd_subscribe_quote, cmd_subscribe_trades, cmd_unsubscribe_book, cmd_unsubscribe_quote,
@@ -59,7 +60,7 @@ impl Default for PluginCapabilitiesWire {
             book_capture: true,
             history_paging: false,
             traded_volume: true,
-            deal_counter: false,
+            deal_counter: true,
             ohlcv_history: true,
             ohlcv_aggressor_split: false,
             native_candle_intervals: true,
@@ -292,6 +293,7 @@ struct BridgeState {
     quote_subs: BTreeSet<String>,
     tape_snapshot_done: BTreeSet<String>,
     pending_tape_backfill: BTreeMap<String, Vec<PluginTradeWire>>,
+    fills: FillCoalescer,
     books: BTreeMap<String, OrderBookState>,
     book_seq: BTreeMap<String, u64>,
     quotes: BTreeMap<String, SymbolQuoteState>,
@@ -312,6 +314,7 @@ impl BridgeState {
             quote_subs: BTreeSet::new(),
             tape_snapshot_done: BTreeSet::new(),
             pending_tape_backfill: BTreeMap::new(),
+            fills: FillCoalescer::default(),
             books: BTreeMap::new(),
             book_seq: BTreeMap::new(),
             quotes: BTreeMap::new(),
@@ -452,6 +455,10 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
                 match cedro_msg {
                     Some(msg) => {
                         let action = handle_cedro_message(msg, &mut state, &mut host_write).await?;
+                        // Read-batch end: nothing queued behind this line, so a held print leaves now.
+                        if cedro_conn.as_ref().is_none_or(|conn| conn.rx.is_empty()) {
+                            flush_prints(&mut state, &mut host_write).await?;
+                        }
                         match action {
                             CedroLoopAction::Continue => {}
                             CedroLoopAction::StopLockedOut => {
@@ -882,6 +889,9 @@ async fn handle_cedro_message(
     state: &mut BridgeState,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
 ) -> Result<CedroLoopAction, String> {
+    if !matches!(msg, CedroMessage::TradeAdd(_)) {
+        flush_prints(state, host_write).await?;
+    }
     match msg {
         CedroMessage::Empty | CedroMessage::Connected => {}
 
@@ -953,24 +963,10 @@ async fn handle_cedro_message(
         }
 
         CedroMessage::TradeAdd(raw) => {
-            let symbol = raw.symbol.clone();
-            let date = state.effective_session_date(&symbol);
+            let date = state.effective_session_date(&raw.symbol);
             let wire = raw_trade_to_wire(&raw, date);
-            if state.tape_snapshot_done.contains(&symbol) {
-                send_host_msg(
-                    host_write,
-                    &PluginToHostMsg::Trade {
-                        symbol,
-                        trade: wire,
-                    },
-                )
-                .await?;
-            } else {
-                state
-                    .pending_tape_backfill
-                    .entry(symbol)
-                    .or_default()
-                    .push(wire);
+            if let Some(print) = state.fills.push(&raw.symbol, wire) {
+                route_print(raw.symbol, print, state, host_write).await?;
             }
         }
 
@@ -1135,6 +1131,39 @@ async fn handle_cedro_message(
     Ok(CedroLoopAction::Continue)
 }
 
+/// Release every print the coalescer holds: on a non-trade message and at each read-batch end.
+async fn flush_prints(
+    state: &mut BridgeState,
+    host_write: &mut tokio::net::tcp::OwnedWriteHalf,
+) -> Result<(), String> {
+    for (symbol, print) in state.fills.drain() {
+        route_print(symbol, print, state, host_write).await?;
+    }
+    Ok(())
+}
+
+/// Send a print live once the symbol's tape snapshot ended; until then it joins the backfill.
+async fn route_print(
+    symbol: String,
+    print: PluginTradeWire,
+    state: &mut BridgeState,
+    host_write: &mut tokio::net::tcp::OwnedWriteHalf,
+) -> Result<(), String> {
+    if state.tape_snapshot_done.contains(&symbol) {
+        let msg = PluginToHostMsg::Trade {
+            symbol,
+            trade: print,
+        };
+        return send_host_msg(host_write, &msg).await;
+    }
+    state
+        .pending_tape_backfill
+        .entry(symbol)
+        .or_default()
+        .push(print);
+    Ok(())
+}
+
 async fn emit_book_output(
     symbol: String,
     sequence: u64,
@@ -1169,7 +1198,7 @@ fn raw_trade_to_wire(raw: &RawTrade, session_date: CivilDate) -> PluginTradeWire
         quantity: raw.qty.normalize(),
         side: raw.aggressor,
         trade_id: non_empty(&raw.trade_id),
-        deal_count: None,
+        deal_count: Some(1),
     }
 }
 
@@ -1290,7 +1319,7 @@ mod tests {
         assert_eq!(val["capabilities"]["book_capture"], true);
         assert_eq!(val["capabilities"]["history_paging"], false);
         assert_eq!(val["capabilities"]["traded_volume"], true);
-        assert_eq!(val["capabilities"]["deal_counter"], false);
+        assert_eq!(val["capabilities"]["deal_counter"], true);
         assert_eq!(val["capabilities"]["ohlcv_history"], true);
         assert_eq!(val["capabilities"]["ohlcv_aggressor_split"], false);
         assert_eq!(val["capabilities"]["native_candle_intervals"], true);
