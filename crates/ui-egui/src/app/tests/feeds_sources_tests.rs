@@ -1409,7 +1409,10 @@ fn a_respawn_and_its_next_frame_send_feed_commands_in_order() {
     assert_eq!(
         [at_reconnect, at_reload, at_press, sent(&mut commands)],
         [
-            vec!["resume_after 2400".to_owned()],
+            vec![
+                "resume_after 2400".to_owned(),
+                "book_capture true".to_owned()
+            ],
             vec!["book_capture true".to_owned()],
             vec![],
             vec!["load_older 2000".to_owned()],

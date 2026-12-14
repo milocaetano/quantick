@@ -64,11 +64,15 @@ pub trait BookOwners {
 /// Idempotent, so the frame loop can call it as a heartbeat: already
 /// recording sends nothing and burns no generation.
 pub fn ensure(facts: BookFacts<'_>, owners: &mut impl BookOwners) {
-    if !facts.supported || *owners.session_asked() {
+    if !facts.supported {
         return;
     }
+    // A stopped tape (a reset) restarts whoever was asked before; only a
+    // tape still recording skips a session that already has its book.
     if owners.capturing() {
-        resume(facts, owners);
+        if !*owners.session_asked() {
+            resume(facts, owners);
+        }
         return;
     }
     request(facts, true, owners);
