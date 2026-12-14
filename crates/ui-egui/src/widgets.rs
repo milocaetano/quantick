@@ -351,8 +351,7 @@ pub fn accent_button(palette: &theme::Palette, label: &str) -> egui::Button<'sta
 #[cfg(test)]
 mod tests;
 
-/// The wheel travel this frame in points, before egui's smoothing, by
-/// [`quantick_ui_model::wheel::travel`].
+/// [`quantick_ui_model::wheel::travel`] over this frame's wheel events.
 pub(crate) fn raw_scroll_delta(input: &egui::InputState) -> egui::Vec2 {
     use quantick_ui_model::wheel::{WheelStep, WheelUnit};
     let steps = input.events.iter().filter_map(|event| match event {

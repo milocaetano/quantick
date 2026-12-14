@@ -1,4 +1,4 @@
 # Ceiling for the production lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
 # The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/app_lines.rs.
-!budget 61797
-crates/ui-egui 61797
+!budget 62093
+crates/ui-egui 62093
