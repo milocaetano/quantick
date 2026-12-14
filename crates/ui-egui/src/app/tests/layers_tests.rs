@@ -588,37 +588,16 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
     );
 }
 
-/// Section 11 keeps the tape on the flow pane, so the time pane's menu says the
-/// flow layers are drawn elsewhere instead of offering dead switches.
+/// Wiring only: a time pane hands the layer policy `flow_pane = false`.
 #[test]
 fn the_time_pane_offers_the_flow_layers_as_drawn_elsewhere() {
     let (app, _events, _commands, _book) = test_app();
     let capabilities = app.active_tab().capabilities(&app.config);
     let time = ChartPane::time(99, 60_000);
-    for layer in [
-        ChartLayer::Heatmap,
-        ChartLayer::Bubbles,
-        ChartLayer::LiveStrip,
-        ChartLayer::LaneMarks,
-        ChartLayer::DepthGaps,
-    ] {
-        assert_eq!(
-            time.layer_blocked(layer, capabilities)
-                .map(|block| block.explanation),
-            Some("the order-flow layers are drawn on the flow pane"),
-            "{} has no machinery on a time pane",
-            layer.id()
-        );
-        assert!(!time.layer_visible(layer, &app.runtime.style));
-    }
-    for layer in [
-        ChartLayer::Grid,
-        ChartLayer::LastPrice,
-        ChartLayer::Crosshair,
-        ChartLayer::Drawings,
-    ] {
-        assert!(time.layer_blocked(layer, capabilities).is_none());
-    }
+    assert_eq!(
+        time.layer_blocked(ChartLayer::Heatmap, capabilities),
+        Some(quantick_layers::blocks::WRONG_PANE)
+    );
 }
 
 /// A switched-off layer really stops painting.
@@ -1195,31 +1174,15 @@ fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
     let ids = scene_control_ids(&scene);
     let caps = app.active_tab().capabilities(&app.config);
     let flow = &app.active_tab().flow_pane;
-    for (layer, id, code) in [
-        (
-            ChartLayer::Bubbles,
-            "layer.bubbles",
-            "source_prints_no_traded_volume",
-        ),
-        (
-            ChartLayer::Heatmap,
-            "layer.heatmap",
-            "source_captures_no_order_book",
-        ),
-        // The strip takes either a book or traded volume and this source has
-        // neither, so it is blocked too, with its own code.
-        (
-            ChartLayer::LiveStrip,
-            "layer.live_strip",
-            "source_publishes_neither_book_nor_traded_volume",
-        ),
-    ] {
+    for id in ["layer.bubbles", "layer.heatmap", "layer.live_strip"] {
         assert!(!ids.contains(&header_id(id)), "{id} is not painted");
-        assert_eq!(
-            flow.layer_blocked(layer, caps).map(|block| block.code),
-            Some(code)
-        );
     }
+    // Wiring only: the source's capabilities reach the layer gate.
+    assert_eq!(
+        flow.layer_blocked(ChartLayer::Bubbles, caps)
+            .map(|block| block.code),
+        Some("source_prints_no_traded_volume")
+    );
 
     // The contrast: a control nothing gates is available with no reason at
     // all, rather than a reason saying "fine".

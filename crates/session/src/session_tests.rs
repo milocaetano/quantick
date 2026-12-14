@@ -687,3 +687,63 @@ fn a_page_under_the_resume_floor_is_the_reply_only_while_one_is_owed() {
         "the live edge replayed"
     );
 }
+
+/// A progressive answer installs each slice as it lands, older ones in
+/// front; the wait ends only on the closing slice and nothing is asked again.
+#[test]
+fn progressive_slices_grow_the_prefix_and_the_wait_ends_on_the_last() {
+    use quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
+    let mut session = TabSession::new();
+    let mut shell = Shell::new(&[Some(MINUTE)]);
+    poll(&mut shell, &mut session);
+    let asked = shell.sent.len();
+    let last = OhlcvSlice::Last { complete: true };
+    for (index, slice) in [OhlcvSlice::More, OhlcvSlice::More, last]
+        .into_iter()
+        .enumerate()
+    {
+        let newest = 20 * DAY - index as i64 * 20 * MINUTE;
+        let bars = minutes_before(newest, 20);
+        answer(
+            &mut shell,
+            &mut session,
+            OHLCV_BASE_INTERVAL_MS,
+            bars,
+            slice,
+        );
+        assert_eq!(shell.prefixes, [20 * (index + 1)], "slice {index}");
+        let waiting = shell.waits.last() == Some(&(Wait::VenueCandles, WaitChange::Begin));
+        assert_eq!(waiting, slice != last, "slice {index}: the wait");
+    }
+    poll(&mut shell, &mut session);
+    assert_eq!(shell.sent.len(), asked, "a finished run is not asked again");
+}
+
+/// A timeframe change refolds the minutes already held without asking the
+/// venue; an interval no whole number of minutes makes takes the prefix away
+/// rather than approximating, and a foldable one brings it back.
+#[test]
+fn an_interval_change_refolds_the_held_minutes_without_asking() {
+    use quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
+    let mut session = TabSession::new();
+    let mut shell = Shell::new(&[Some(MINUTE)]);
+    poll(&mut shell, &mut session);
+    let held = minutes_before(20 * DAY, 120);
+    let whole = OhlcvSlice::Last { complete: true };
+    answer(
+        &mut shell,
+        &mut session,
+        OHLCV_BASE_INTERVAL_MS,
+        held,
+        whole,
+    );
+    assert_eq!(shell.prefixes, [120]);
+    let asked = shell.sent.len();
+    for (interval_ms, prefix) in [(5 * MINUTE, 24), (90_000, 0), (5 * MINUTE, 24)] {
+        shell.intervals[0] = Some(interval_ms);
+        shell.dispatch(&mut session, Act::Refold, Instant::now());
+        poll(&mut shell, &mut session);
+        assert_eq!(shell.prefixes, [prefix], "{interval_ms}");
+    }
+    assert_eq!(shell.sent.len(), asked, "the venue was not asked again");
+}
