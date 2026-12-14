@@ -1,4 +1,4 @@
-use quantick_control_handlers::wire::ui_behaviours::UI_BEHAVIOURS;
+use quantick_control_handlers::ui_behaviour_matrix::UI_BEHAVIOURS;
 use quantick_operability::registry::NOT_A_BEHAVIOUR;
 use quantick_operability::{Source, drift, registered_capability_ids};
 

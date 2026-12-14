@@ -2,6 +2,7 @@
 //! without a window.
 use super::*;
 use quantick_appearance::contrast::contrast_ratio;
+use quantick_stores::workspaces::WorkspaceLook;
 use quantick_workspace::canvas::preset;
 use quantick_workspace::workspace_colour::{PRESETS, WorkspaceColour};
 
@@ -43,10 +44,10 @@ fn themes() -> [&'static ResolvedTheme; 2] {
 
 const VIOLET: WorkspaceColour = WorkspaceColour::Preset(3);
 
-fn view<'a>(state: &'a State, marks: LayoutMarks) -> View<'a> {
+fn view<'a>(state: &'a State, marks: LayoutMarks, theme: &ResolvedTheme) -> View<'a> {
     View {
         workspace: "Flow",
-        colour: Some(VIOLET),
+        look: Some(WorkspaceLook::of(VIOLET, theme)),
         marks,
         state,
     }
@@ -75,7 +76,7 @@ fn cell<'a>(picker: &'a Picker, id: &str) -> &'a Cell {
 fn the_sixteen_cells_sit_on_one_grid_of_equal_cells() {
     let state = State::default();
     for theme in themes() {
-        let picker = picker(&view(&state, marks("flow", "flow", false)), theme);
+        let picker = picker(&view(&state, marks("flow", "flow", false), theme), theme);
         assert_eq!(picker.cells.len(), LAYOUT_PRESETS.len());
         assert_eq!(picker.cells.len(), COLUMNS * ROWS);
         let mut xs: Vec<f32> = picker.cells.iter().map(|cell| cell.at.x).collect();
@@ -159,7 +160,7 @@ fn the_size_is_the_contents_in_every_state() {
     for theme in themes() {
         for state in &states {
             for unsaved in [false, true] {
-                let picker = picker(&view(state, marks("time", "flow", unsaved)), theme);
+                let picker = picker(&view(state, marks("time", "flow", unsaved), theme), theme);
                 assert_eq!(picker.size, SIZE);
             }
         }
@@ -179,13 +180,19 @@ fn current_hover_pressed_and_focus_differ_visibly() {
             focus: preset("charts-3"),
             ..State::default()
         };
-        let pressed_picker = picker(&view(&state, marks("time+flow", "flow", true)), theme);
+        let pressed_picker = picker(
+            &view(&state, marks("time+flow", "flow", true), theme),
+            theme,
+        );
         let hover_state = State {
             hover: preset("charts-2").map(Target::Cell),
             focus: preset("charts-3"),
             ..State::default()
         };
-        let hover_picker = picker(&view(&hover_state, marks("time+flow", "flow", true)), theme);
+        let hover_picker = picker(
+            &view(&hover_state, marks("time+flow", "flow", true), theme),
+            theme,
+        );
         let look = look::chrome(theme.dark);
         let ink = |token| theme.color(token).to_array();
         let fills = |cell: &Cell| -> Vec<[u8; 4]> {
@@ -309,7 +316,7 @@ fn one_display_name_per_layout_in_cell_header_and_read() {
             saved: Some(preset),
             layout_unsaved: false,
         };
-        let shown = view(&state, marks);
+        let shown = view(&state, marks, theme);
         let picker = picker(&shown, theme);
         let drawn = cell(&picker, preset.id);
         assert!(drawn.marks.iter().any(|mark| matches!(mark,
@@ -333,7 +340,7 @@ fn one_display_name_per_layout_in_cell_header_and_read() {
 fn the_header_never_hides_the_unsaved_state() {
     let theme = ResolvedTheme::bundled(true);
     let rest = State::default();
-    let saved = picker(&view(&rest, marks("flow", "flow", false)), theme);
+    let saved = picker(&view(&rest, marks("flow", "flow", false), theme), theme);
     assert_eq!(saved.header.status, "Saved: Flow");
     assert_eq!(saved.header.line, HINT);
     let after = State {
@@ -344,7 +351,10 @@ fn the_header_never_hides_the_unsaved_state() {
         }),
         ..State::default()
     };
-    let unsaved = picker(&view(&after, marks("time+time+flow", "flow", true)), theme);
+    let unsaved = picker(
+        &view(&after, marks("time+time+flow", "flow", true), theme),
+        theme,
+    );
     assert_eq!(unsaved.header.status, NOT_SAVED);
     assert_eq!(unsaved.header.line, "Changed to 2 TF + Flow");
     let undo = unsaved
@@ -588,7 +598,10 @@ fn the_header_status_lines_end_together_and_was_underlines_on_hover() {
         }),
         ..State::default()
     };
-    let shown = picker(&view(&state, marks("charts-2", "time+flow", true)), theme);
+    let shown = picker(
+        &view(&state, marks("charts-2", "time+flow", true), theme),
+        theme,
+    );
     let right = |wanted: &str| {
         shown.marks.iter().find_map(|mark| match mark {
             Mark::Words(words) if words.text.starts_with(wanted) => Some(words.clone()),
@@ -604,7 +617,10 @@ fn the_header_status_lines_end_together_and_was_underlines_on_hover() {
         hover: None,
         ..state
     };
-    let calm = picker(&view(&rest, marks("charts-2", "time+flow", true)), theme);
+    let calm = picker(
+        &view(&rest, marks("charts-2", "time+flow", true), theme),
+        theme,
+    );
     let calm_was = calm.marks.iter().find_map(|mark| match mark {
         Mark::Words(words) if words.text.starts_with("was ") => Some(words.clone()),
         _ => None,

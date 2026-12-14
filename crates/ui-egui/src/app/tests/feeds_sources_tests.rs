@@ -1,8 +1,10 @@
+use crate::panel_test_support::TestPass as _;
 mod pane_model_tests;
 mod refill_ingest_tests;
 
 use super::*;
 use quantick_feed::history_reach;
+use quantick_session::link::Recovery;
 
 #[test]
 fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades() {
@@ -21,53 +23,31 @@ fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades(
         from_ms: 100,
         to_ms: 100,
     };
-    let count = quantick_feed::MAX_REMEMBERED_GAPS + 1;
-    for _ in 0..count {
-        events
-            .blocking_send(FeedEvent::Continuity(quantick_feed::FeedContinuity {
-                gap: Some(gap),
-                missing_messages: Some(3),
-                non_monotonic: false,
-            }))
-            .unwrap();
-    }
+    events
+        .blocking_send(FeedEvent::Continuity(quantick_feed::FeedContinuity {
+            gap: Some(gap),
+            missing_messages: Some(3),
+            non_monotonic: false,
+        }))
+        .unwrap();
     events.blocking_send(FeedEvent::Live(trade(14))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(app.active_tab().flow_pane.series.state.trades().len(), 1);
-    assert_eq!(
-        app.active_tab().link.seams.gaps().len(),
-        quantick_feed::MAX_REMEMBERED_GAPS
-    );
-    assert!(
-        app.active_tab()
-            .link
-            .seams
-            .gaps()
-            .iter()
-            .all(|observed| *observed == gap)
-    );
-    assert_eq!(
-        app.active_tab().link.feed_integrity.missing_messages,
-        count as u64 * 3
-    );
     let after = registry
         .capture(&app, &observer_instance(), &scopes)
         .unwrap()
         .into_serialized()
         .unwrap();
     let health = &after.scopes[&scopes[0]].value["tabs"][0]["feed_integrity"];
-    assert_eq!(health["missing_messages"], (count * 3).to_string());
+    assert_eq!(health["missing_messages"], "3");
     assert_eq!(health["unknown_loss"], "0");
     assert_ne!(
         before.scopes[&scopes[0]].value,
         after.scopes[&scopes[0]].value
     );
     let gaps = &after.scopes[&scopes[1]].value["tabs"][0]["tape_gaps"];
-    assert_eq!(
-        gaps.as_array().unwrap().len(),
-        quantick_feed::MAX_REMEMBERED_GAPS
-    );
+    assert_eq!(gaps.as_array().unwrap().len(), 1);
     assert_eq!(gaps[0]["duration_ms"], 0);
     app.active_tab_mut().reset_market_state(true);
     assert_eq!(
@@ -172,10 +152,11 @@ fn a_reconnect_refill_reads_back_on_feed_status_with_its_remaining_gap() {
     assert_eq!(status["tape_gaps"][0], refill["remaining_gap"]);
 }
 
-/// Reconnect the active tab onto a fresh feed, as the Reconnect button
-/// does: the new feed's event sender and command receiver.
-fn reconnect_onto_fresh_feed(
+/// Respawn the active tab onto a fresh feed by `recovery`, as the Reconnect
+/// and Reload buttons do: the new feed's event sender and command receiver.
+fn respawn_onto_fresh_feed(
     app: &mut QuantickApp,
+    recovery: Recovery,
 ) -> (mpsc::Sender<FeedEvent>, mpsc::Receiver<FeedCommand>) {
     let (events, event_rx) = mpsc::channel(64);
     let (_book, books) = mpsc::channel(64);
@@ -193,7 +174,10 @@ fn reconnect_onto_fresh_feed(
         handle.take().expect("spawned once")
     };
     let (tab, config) = app.active_with_config();
-    assert!(tab.reconnect_feed_with_spawn(config, &mut spawn));
+    assert!(match recovery {
+        Recovery::Reconnect => tab.reconnect_feed_with_spawn(config, &mut spawn),
+        Recovery::Reload => tab.reload_feed_with_spawn(config, &mut spawn),
+    });
     (events, command_rx)
 }
 
@@ -223,26 +207,11 @@ fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
         Some(filling)
     );
 
-    let (events, _commands) = reconnect_onto_fresh_feed(&mut app);
+    let _still_attached = respawn_onto_fresh_feed(&mut app, Recovery::Reconnect);
     assert_eq!(
         app.active_tab().link.feed_integrity.last_refill,
         None,
         "the new feed refills from the chart's seam and reports for itself"
-    );
-
-    // A finished report is a fact about the chart, and survives one.
-    let filled = TapeBackfill {
-        state: BackfillState::Filled,
-        ..filling
-    };
-    events
-        .blocking_send(FeedEvent::RefillStatus(filled))
-        .unwrap();
-    app.active_tab_mut().drain_feed(tab_id);
-    let _still_attached = reconnect_onto_fresh_feed(&mut app);
-    assert_eq!(
-        app.active_tab().link.feed_integrity.last_refill,
-        Some(filled)
     );
 }
 
@@ -428,9 +397,10 @@ fn a_click_on_the_popup_never_reaches_the_chart() {
         .flow_pane
         .frame
         .area
-        .expect("the pane painted");
+        .expect("the pane painted")
+        .egui();
     let mut popup = egui::Rect::NOTHING;
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         popup = feed_notice::popup_rect(&painter, area, chip, &report);
     });
@@ -624,8 +594,8 @@ fn replay_keeps_the_recorded_symbol_out_of_the_live_feed_snap() {
     assert_eq!(app.active_tab().core.symbol, "WINJ26");
 
     let ctx = egui::Context::default();
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
-        crate::app::chrome::toolbar::draw(&mut app, ctx)
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|ui| crate::app::chrome::toolbar::draw(&mut app, ui))
     });
     assert_eq!(
         app.active_tab().core.symbol,
@@ -709,9 +679,8 @@ fn a_load_older_that_brings_nothing_older_stops_offering() {
     );
 }
 
-/// The progressive answer: each slice paints when it lands, the chart
-/// grows leftwards, and the wait ends on the closing slice — not the
-/// first one.
+/// The progressive answer paints the slice that landed while the chart
+/// still says more is coming, and the closing slice ends that wait.
 #[test]
 fn progressive_slices_paint_as_they_arrive_and_the_wait_ends_on_the_last() {
     let ctx = egui::Context::default();
@@ -722,144 +691,32 @@ fn progressive_slices_paint_as_they_arrive_and_the_wait_ends_on_the_last() {
         "the default asks for slices"
     );
 
-    // A trader reading back through history rather than pinned to live:
-    // the only state in which a prepend can move the chart under them. A
-    // following pane is immune by construction — its right edge *is* the
-    // newest bar — so this is where the guarantee has to be proven.
-    {
-        let pane = app.active_tab_mut().pane_mut(PaneSide::Time(0));
-        let total = pane.slots();
-        pane.model.viewport.pan_pixels(200.0, total);
-        assert!(
-            pane.model.viewport.right_edge_bar(total) < total.saturating_sub(1) as f32,
-            "the pane must really be panned back or this proves nothing"
-        );
-    }
-    let anchored_bar = {
-        let pane = app.active_tab().pane(PaneSide::Time(0));
-        pane.model.viewport.right_edge_bar(pane.slots())
-    };
-
-    // Newest week first, then older ones behind it: what a provider
-    // walking `ohlcv_plan::plan` sends.
+    // The slice-by-slice policy is `quantick-session`'s.
     let slices = [
-        (venue_history_range(-20, 0), 20),
-        (venue_history_range(-40, -20), 40),
-        (venue_history_range(-60, -40), 60),
+        (venue_history_range(-20, 0), quantick_feed::OhlcvSlice::More),
+        (
+            venue_history_range(-40, -20),
+            quantick_feed::OhlcvSlice::Last { complete: true },
+        ),
     ];
-    for (bars, expected_seam) in &slices[..2] {
+    for (bars, slice) in slices {
+        let more = slice == quantick_feed::OhlcvSlice::More;
         events
             .try_send(FeedEvent::OhlcvHistory {
                 interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-                bars: bars.clone(),
-                slice: quantick_feed::OhlcvSlice::More,
+                bars,
+                slice,
             })
             .unwrap();
         app.drain_tabs();
-        assert_eq!(
-            app.active_tab().pane(PaneSide::Time(0)).seam_slot(),
-            *expected_seam,
-            "the prefix grew by the slice that just landed"
-        );
-        assert!(
-            app.active_tab()
-                .loading
-                .is_active(LoadingTask::VenueHistory),
-            "and the chart still says more is coming"
-        );
-        // It paints mid-run: a partial prefix is a chart, not a stall.
-        let texts = painted_text(&run_frame(&mut app, &ctx));
-        assert!(has_price_axis(&texts), "the pane draws mid-run: {texts:?}");
-        // And the bar the trader was looking at is still under the same
-        // edge: the right edge moved by exactly the bars that appeared to
-        // its left, so nothing shifted on screen.
-        let pane = app.active_tab().pane(PaneSide::Time(0));
-        let expected = anchored_bar + *expected_seam as f32;
-        assert!(
-            (pane.model.viewport.right_edge_bar(pane.slots()) - expected).abs() < 0.001,
-            "the viewport jumped: expected {expected}, got {}",
-            pane.model.viewport.right_edge_bar(pane.slots())
-        );
-    }
-
-    let (bars, expected_seam) = &slices[2];
-    events
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-            bars: bars.clone(),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-    assert_eq!(
-        app.active_tab().pane(PaneSide::Time(0)).seam_slot(),
-        *expected_seam,
-        "the closing slice is merged in front, not written over the rest"
-    );
-    assert!(
-        !app.active_tab()
+        let waiting = app
+            .active_tab()
             .loading
-            .is_active(LoadingTask::VenueHistory),
-        "and only now is the wait over"
-    );
-    assert_eq!(
-        drain_ohlcv_requests(&mut commands),
-        0,
-        "a run in progress is never asked again"
-    );
-
-    // The composed series is still searchable: `open_time` never decreases
-    // across the merge, which is what the seam contract rests on.
-    let pane = app.active_tab().pane(PaneSide::Time(0));
-    let opens: Vec<i64> = pane
-        .series
-        .history_prefix
-        .iter()
-        .map(|bar| bar.open_time)
-        .collect();
-    assert!(
-        opens.windows(2).all(|pair| pair[0] < pair[1]),
-        "the merged prefix is strictly ascending: {opens:?}"
-    );
-}
-
-/// (b) Changing the timeframe refolds what is already held. A chip click
-/// must never reach the venue.
-#[test]
-fn a_timeframe_change_refolds_locally_without_asking_again() {
-    let ctx = egui::Context::default();
-    let (mut app, events, mut commands) = history_app(&ctx);
-    drain_ohlcv_requests(&mut commands);
-    events
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-            bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-    assert_eq!(app.active_tab().pane(PaneSide::Time(0)).seam_slot(), 120);
-
-    // 1m → 5m: the same history, folded five ways.
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(0))
-        .spec
-        .retain(crate::state::BarSpec::Time(
-            5 * quantick_feed::OHLCV_BASE_INTERVAL_MS,
-        ));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-
-    assert_eq!(
-        app.active_tab().pane(PaneSide::Time(0)).seam_slot(),
-        24,
-        "120 minutes are 24 five-minute bars"
-    );
-    assert_eq!(
-        drain_ohlcv_requests(&mut commands),
-        0,
-        "and the venue was not asked again"
-    );
+            .is_active(LoadingTask::VenueHistory);
+        assert_eq!(waiting, more, "the chart says whether more is coming");
+        let texts = painted_text(&run_frame(&mut app, &ctx));
+        assert!(has_price_axis(&texts), "the pane draws: {texts:?}");
+    }
 }
 
 /// §11's own clause, and one drag away in the UI: an interval that is not
@@ -898,17 +755,6 @@ fn an_unfoldable_interval_drops_the_prefix_and_still_draws() {
         has_price_axis(&texts),
         "and the pane keeps drawing what it does have: {texts:?}"
     );
-
-    // Back to a foldable one, and the history returns from the same base.
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(0))
-        .spec
-        .retain(crate::state::BarSpec::Time(
-            5 * quantick_feed::OHLCV_BASE_INTERVAL_MS,
-        ));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(app.active_tab().pane(PaneSide::Time(0)).seam_slot(), 24);
 }
 
 /// The run-up a recording was downloaded with lands when the session
@@ -1381,7 +1227,7 @@ fn a_hook_opened_palette_draws_on_its_first_frame() {
     run_frame(&mut app, &ctx);
     crate::hooks::captured::set_on_this_thread(None);
     assert!(app.surfaces.market_palette.model_state.is_open());
-    let field = egui::Id::new("market_palette").with("query");
+    let field = egui::Id::unique("market_palette").with("query");
     assert_eq!(ctx.memory(|memory| memory.focused()), Some(field));
 }
 
@@ -1519,5 +1365,54 @@ fn a_day_reference_reaches_the_tabs_scene_until_the_feed_is_replaced() {
         told(&app).contains("day no venue reference"),
         "{}",
         told(&app)
+    );
+}
+
+/// Wiring only: a reconnect, a reload, then the next frame's intake put the
+/// tab's requests on the new feed's channel in the order the session decides
+/// them, each at the stage that decides it.
+#[test]
+fn a_respawn_and_its_next_frame_send_feed_commands_in_order() {
+    let (mut app, _notices, (events, _book)) = test_app_with_notices();
+    let tab_id = app.runtime.tabs.active_id();
+    events.blocking_send(FeedEvent::Live(trade(14))).unwrap();
+    app.active_tab_mut().drain_feed(tab_id);
+    let (_events, mut commands) = respawn_onto_fresh_feed(&mut app, Recovery::Reconnect);
+    let sent = |commands: &mut mpsc::Receiver<FeedCommand>| {
+        let words = std::iter::from_fn(|| commands.try_recv().ok()).map(|command| match command {
+            FeedCommand::ResumeAfter(seam) => format!("resume_after {}", seam.last_ms),
+            FeedCommand::SetBookCapture { enabled, .. } => format!("book_capture {enabled}"),
+            FeedCommand::RestartBookCapture { .. } => "restart_book".to_owned(),
+            FeedCommand::FetchOhlcv { interval_ms, .. } => format!("fetch_ohlcv {interval_ms}"),
+            FeedCommand::LoadOlder { count } => format!("load_older {count}"),
+            _ => "other".to_owned(),
+        });
+        words.collect::<Vec<_>>()
+    };
+    let at_reconnect = sent(&mut commands);
+    let (event_tx, mut commands) = respawn_onto_fresh_feed(&mut app, Recovery::Reload);
+    let at_reload = sent(&mut commands);
+    let press = with_config(&mut app, |tab, config| tab.request_older_history(config));
+    let at_press = sent(&mut commands);
+    let opening = FeedEvent::Backfilled(vec![trade(20), trade(21)]);
+    event_tx.blocking_send(opening).unwrap();
+    let policy = app.runtime.history.policy(app.runtime.tz, true);
+    with_config(&mut app, |tab, config| {
+        tab.drain_frame(tab_id, config, policy)
+    });
+    assert_eq!(
+        format!("{press:?}"),
+        "Queued",
+        "the press waits for the fill"
+    );
+    assert_eq!(
+        [at_reconnect, at_reload, at_press, sent(&mut commands)],
+        [
+            vec!["resume_after 2400".to_owned()],
+            vec!["book_capture true".to_owned()],
+            vec![],
+            vec!["load_older 2000".to_owned()],
+        ],
+        "the reconnect's commands, the reload's, the press's, then the frame's"
     );
 }

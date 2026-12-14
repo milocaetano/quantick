@@ -7,27 +7,16 @@ use quantick_feed::history_reach;
 
 /// Hold one primary-button gesture across several frames, as a slow hand does.
 fn slow_primary_drag(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
+    h: &mut AppHarness,
     start: egui::Pos2,
     step: egui::Vec2,
     steps: usize,
 ) -> egui::Pos2 {
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(start),
-            pointer_button(start, true),
-        ],
-    );
-    let mut pointer = start;
-    for _ in 0..steps {
-        pointer += step;
-        run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(pointer)]);
-    }
-    run_frame_with_events(app, ctx, vec![pointer_button(pointer, false)]);
-    pointer
+    let end = start + step * steps as f32;
+    let moves = (1..=steps).map(|n| vec![egui::Event::PointerMoved(start + step * n as f32)]);
+    step_with(h, [press_at(start, true)].into_iter().chain(moves));
+    step_events(h, vec![pointer_button(end, false)]);
+    end
 }
 
 /// Drag a pane's top edge and that pane resizes — the grammar the canvas
@@ -302,7 +291,7 @@ fn dragging_the_price_gutter_leaves_every_pane_alone() {
     let gutter = {
         let pane = &app.active_tab().flow_pane;
         plot_split(
-            pane.frame.plot_area.expect("a frame has been drawn"),
+            pane.frame.plot_area.expect("a frame has been drawn").egui(),
             pane.live_strip_width(app.active_tab().capabilities(&app.config)),
             pane.indicators.pane_sizing(
                 &mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES],
@@ -344,7 +333,8 @@ fn dragging_the_price_gutter_through_the_flip_turns_the_chart_over() {
         .flow_pane
         .frame
         .price_gutter
-        .expect("the draw published the gutter");
+        .expect("the draw published the gutter")
+        .egui();
     assert!(!app.active_tab().flow_pane.price_view.is_inverted());
 
     // The flow pane opens with "Flip on drag" off: the gutter hands its drag
@@ -421,7 +411,8 @@ fn the_axis_menu_hook_lands_on_the_gutter() {
         .flow_pane
         .frame
         .price_gutter
-        .expect("the draw published the gutter");
+        .expect("the draw published the gutter")
+        .egui();
     let position = context_menu_point(ContextMenuPane::Axis, &app.active_tab().flow_pane)
         .expect("one frame published it");
     assert!(gutter.contains(position));
@@ -430,7 +421,8 @@ fn the_axis_menu_hook_lands_on_the_gutter() {
         .flow_pane
         .frame
         .chart_rect
-        .expect("the canvas laid out");
+        .expect("the canvas laid out")
+        .egui();
     assert!(
         position.x > chart.right(),
         "the axis, not the canvas: {position:?} vs {chart:?}"
@@ -456,7 +448,8 @@ fn the_time_menu_hook_lands_on_the_time_strip() {
         .flow_pane
         .frame
         .time_strip
-        .expect("the draw published the strip");
+        .expect("the draw published the strip")
+        .egui();
     let position = context_menu_point(ContextMenuPane::Time, &app.active_tab().flow_pane)
         .expect("one frame published it");
     assert!(strip.contains(position));
@@ -465,7 +458,8 @@ fn the_time_menu_hook_lands_on_the_time_strip() {
         .flow_pane
         .frame
         .chart_rect
-        .expect("the canvas laid out");
+        .expect("the canvas laid out")
+        .egui();
     assert!(
         position.y > chart.bottom(),
         "the axis, not the canvas: {position:?} vs {chart:?}"
@@ -488,6 +482,7 @@ fn right_clicking_the_price_gutter_offers_inverted_chart() {
         .frame
         .price_gutter
         .expect("the draw published the gutter")
+        .egui()
         .center();
     run_frame_with_events(
         &mut app,
@@ -538,6 +533,8 @@ fn scrolling_a_pane_axis_zooms_that_pane() {
         vec![
             egui::Event::PointerMoved(over),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 120.0),
                 modifiers: egui::Modifiers::NONE,
@@ -663,8 +660,17 @@ fn the_notice_lands_on_the_pane_that_is_waiting() {
     run_frame(&mut app, &ctx);
 
     let tab = app.active_tab();
-    let flow = tab.flow_pane.frame.area.expect("the flow pane painted");
-    let time = tab.time_panes[0].frame.area.expect("the time pane painted");
+    let flow = tab
+        .flow_pane
+        .frame
+        .area
+        .expect("the flow pane painted")
+        .egui();
+    let time = tab.time_panes[0]
+        .frame
+        .area
+        .expect("the time pane painted")
+        .egui();
     assert_eq!(
         tab.empty_panes_rect(),
         Some(flow),
@@ -832,21 +838,15 @@ fn unsharing_removes_the_copy_from_the_other_pane() {
 /// the point the hand chose is repaired for drawing, never overwritten.
 #[test]
 fn a_parked_context_bar_is_repaired_into_the_pane_it_reappears_on() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    let line = place_drawing(
-        &mut app,
-        &ctx,
-        "horizontal-line",
-        &[egui::pos2(700.0, 300.0)],
-    );
-    app.surfaces.toolrail.arm(Tool::Pointer);
-    app.drawing_pane_mut().drawings.select(Some(line));
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let line = place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
+    h.state_mut().surfaces.toolrail.arm(Tool::Pointer);
+    h.state_mut().drawing_pane_mut().drawings.select(Some(line));
+    h.step();
 
     // Parked far to the right of what either pane of a split will offer.
     let parked = egui::pos2(1200.0, 780.0);
+    let app = h.state_mut();
     app.surfaces
         .drawing_chrome
         .context_bar_mut()
@@ -857,15 +857,16 @@ fn a_parked_context_bar_is_repaired_into_the_pane_it_reappears_on() {
     // here the full-width rect, which would satisfy the assertion below
     // with the repair never having run.
     app.surfaces.drawing_chrome.forget_context_bar_rect();
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    h.run_steps(2);
 
+    let app = h.state();
     let chart = app
         .active_tab()
         .drawing_pane()
         .frame
         .chart_area
-        .expect("the pane holding the selection drew");
+        .expect("the pane holding the selection drew")
+        .egui();
     let bar = app
         .surfaces
         .drawing_chrome
@@ -922,7 +923,8 @@ fn the_time_panes_own_x_axis_zooms_the_time_pane_and_only_it() {
         .expect("the split has a time pane")
         .frame
         .plot_area
-        .expect("laid out by the frames above");
+        .expect("laid out by the frames above")
+        .egui();
     // The time pane carries no tape and no indicator panes, so its own
     // layout call reduces to this.
     let strip = plot_split(plot, 0.0, &[]).time_strip;
@@ -971,19 +973,19 @@ fn the_time_panes_own_x_axis_zooms_the_time_pane_and_only_it() {
 /// (and with it the simulator's pointer) to the pane it landed in.
 #[test]
 fn the_focused_pane_hands_the_pointer_to_the_simulator() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.apply_toolbar_action(ToolbarAction::PaperBuy);
+    let (mut h, _commands) = split_harness(200);
+    h.state_mut().apply_toolbar_action(ToolbarAction::PaperBuy);
     let fill = trade(4);
-    app.active_tab_mut().ingest_live_trade_at(&fill, 0);
-    run_frame(&mut app, &ctx);
+    (h.state_mut().active_tab_mut()).ingest_live_trade_at(&fill, 0);
+    h.step();
     assert!(
-        app.active_tab().paper.status_cell().is_some(),
+        h.state().active_tab().paper.status_cell().is_some(),
         "this proof needs an open simulated position to grab"
     );
     // Both legs set, so the entry-line press blocks instead of starting
     // a bracket-creating drag — the no-pan consequence stays provable.
-    app.active_tab_mut()
+    h.state_mut()
+        .active_tab_mut()
         .paper
         .apply_sim_command_for_tests(quantick_trading::Command::SetBracket {
             stop_loss: Some(fill.price - rust_decimal::Decimal::from(10)),
@@ -993,27 +995,24 @@ fn the_focused_pane_hands_the_pointer_to_the_simulator() {
         rust_decimal::prelude::ToPrimitive::to_f64(&fill.price).expect("the fill price is finite");
 
     for side in [PaneSide::Time(0), PaneSide::Flow] {
-        app.active_tab_mut().pane_mut(side).price_view.reset();
-        let chart = app
-            .active_tab()
-            .pane(side)
-            .frame
-            .chart_area
-            .expect("the pane reported its rect");
-        let start = egui::pos2(chart.center().x, price_y(&app, side, entry));
+        (h.state_mut().active_tab_mut().pane_mut(side).price_view).reset();
+        let chart = (h.state().active_tab().pane(side).frame.chart_area)
+            .expect("the pane reported its rect")
+            .egui();
+        let start = egui::pos2(chart.center().x, price_y(h.state(), side, entry));
         assert!(
             chart.contains(start),
             "{side:?}: the entry line must cross this pane to be grabbed"
         );
-        drag_chart(&mut app, &ctx, start, start + egui::vec2(0.0, 40.0));
+        drag_on(&mut h, start, start + egui::vec2(0.0, 40.0));
 
         assert!(
-            app.active_tab().pane(side).price_view.is_auto(),
+            h.state().active_tab().pane(side).price_view.is_auto(),
             "{side:?}: the entry line owns the gesture on the pane the \
                  press focused — the chart must not pan under it"
         );
         assert_eq!(
-            app.active_tab().focused_side(),
+            h.state().active_tab().focused_side(),
             side,
             "the press that traded is the press that focused"
         );
@@ -1024,22 +1023,17 @@ fn the_focused_pane_hands_the_pointer_to_the_simulator() {
 /// their own laid-out rects, side by side, and a divider between them.
 #[test]
 fn enabling_the_split_lays_out_two_panes_and_a_divider() {
-    let ctx = egui::Context::default();
-    let (app, _commands) = split_app(&ctx, 200);
+    let (h, _commands) = split_harness(200);
 
-    let time = app
-        .active_tab()
-        .time_pane()
+    let time = ((h.state().active_tab().time_pane())
         .expect("Time + Flow builds the time pane")
-        .frame
+        .frame)
         .chart_area
-        .expect("the time pane was laid out");
-    let flow = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("the flow pane was laid out");
+        .expect("the time pane was laid out")
+        .egui();
+    let flow = (h.state().active_tab().flow_pane.frame.chart_area)
+        .expect("the flow pane was laid out")
+        .egui();
     assert!(
         time.right() <= flow.left(),
         "time pane left, flow pane right: {time:?} vs {flow:?}"
@@ -1056,10 +1050,9 @@ fn enabling_the_split_lays_out_two_panes_and_a_divider() {
 /// timeframes beside it (§11).
 #[test]
 fn both_panes_paint_and_the_time_pane_names_its_interval() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
 
-    let texts = painted_text(&run_frame(&mut app, &ctx));
+    let texts = painted_text(&frame(&mut h));
     assert!(
         has_price_axis(&texts),
         "the split canvas still paints a chart: {texts:?}"
@@ -1116,13 +1109,12 @@ fn enabling_the_split_paints_before_it_seeds() {
 /// print per pane, which the worker then had to collapse again.
 #[test]
 fn a_batch_of_prints_publishes_one_forming_bar_per_pane() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    settle_indicators(&mut app);
+    let (mut h, _commands) = split_harness(200);
+    settle_indicators(h.state_mut());
 
     let (evt_tx, evt_rx) = mpsc::channel(64);
     let (cmd_tx, _cmd_rx) = mpsc::channel(16);
-    app.active_tab_mut().attach_for_test(FeedHandle {
+    h.state_mut().active_tab_mut().attach_for_test(FeedHandle {
         events: evt_rx,
         book_events: mpsc::channel(8).1,
         notices: feed::silent_notices(),
@@ -1134,24 +1126,15 @@ fn a_batch_of_prints_publishes_one_forming_bar_per_pane() {
     let batch: Vec<_> = (700..710).map(trade).collect();
     let before: Vec<usize> = [PaneSide::Flow, PaneSide::Time(0)]
         .into_iter()
-        .map(|side| {
-            app.active_tab()
-                .pane(side)
-                .indicator_worker
-                .partial_updates_for_test()
-        })
+        .map(|side| (h.state().active_tab().pane(side).indicator_worker).partial_updates_for_test())
         .collect();
     evt_tx.try_send(FeedEvent::LiveBatch(batch)).unwrap();
 
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
+    let tab_id = h.state().runtime.tabs.active_id();
+    h.state_mut().active_tab_mut().drain_feed(tab_id);
 
     for (side, before) in [PaneSide::Flow, PaneSide::Time(0)].into_iter().zip(before) {
-        let sent = app
-            .active_tab()
-            .pane(side)
-            .indicator_worker
-            .partial_updates_for_test()
+        let sent = (h.state().active_tab().pane(side).indicator_worker).partial_updates_for_test()
             - before;
         assert_eq!(
             sent, 1,
@@ -1160,39 +1143,19 @@ fn a_batch_of_prints_publishes_one_forming_bar_per_pane() {
     }
 }
 
-/// Seeding a pane opened mid-session must not relabel live prints as
-/// history: the backfill divider is a data-honesty mark, not a decoration.
+/// The split seeds a late pane with the flow pane's backfill count; the boundary
+/// itself is `quantick_session`'s `a_pane_opened_late_keeps_the_backfill_boundary_honest`.
 #[test]
-fn a_pane_opened_late_keeps_the_backfill_boundary_honest() {
+fn a_pane_opened_late_is_seeded_with_the_flow_panes_backfill_count() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(100);
-    // Everything so far is backfill; now three prints arrive live.
-    for id in 101..=103 {
-        let trade = trade(id);
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
+    let live = trade(101);
+    (app.active_tab_mut()).ingest_live_trade_at(&live, live.timestamp_ms);
     run_frame(&mut app, &ctx);
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    // The seed runs on the frame after the click; see
-    // `enabling_the_split_paints_before_it_seeds`.
     run_frame(&mut app, &ctx);
-
     let time = app.active_tab().time_pane().expect("time pane");
-    assert_eq!(
-        time.series.state.trades().len(),
-        103,
-        "the new pane opens showing the market, not an empty chart"
-    );
-    assert_eq!(
-        time.series.state.backfill_trade_count(),
-        app.active_tab()
-            .flow_pane
-            .series
-            .state
-            .backfill_trade_count(),
-        "the live prints must not become history in the second view"
-    );
+    assert_eq!(time.series.state.backfill_trade_count(), 100);
 }
 
 /// (c) The time pane's header governs the time pane and nothing else; the
@@ -1200,39 +1163,42 @@ fn a_pane_opened_late_keeps_the_backfill_boundary_honest() {
 /// menu: the interval button, then the preset.
 #[test]
 fn the_time_panes_bars_menu_moves_only_its_own_spec() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let flow_spec = *app.active_tab().flow_pane.series.state.spec();
+    let (mut h, _commands) = split_harness(200);
+    let flow_spec = *h.state().active_tab().flow_pane.series.state.spec();
     assert_eq!(
-        app.active_tab().pane(PaneSide::Time(0)).series.state.spec(),
+        (h.state().active_tab().pane(PaneSide::Time(0)).series)
+            .state
+            .spec(),
         &BarSpec::Time(time_header::DEFAULT_INTERVAL_MS),
         "the time pane opens on M1, not on the flow selector's interval"
     );
 
     let (label, expected_ms) = quantick_engine::bar_registry::TIME_PRESETS[2];
-    let menu = crate::pane_header::menu_id(app.active_tab().pane(PaneSide::Time(0)).id);
-    let control: egui::Rect = ctx
+    let menu = crate::pane_header::menu_id(h.state().active_tab().pane(PaneSide::Time(0)).id);
+    let control: egui::Rect = (h.ctx)
         .data(|data| data.get_temp(menu))
         .expect("the header drew");
-    click_chart(&mut app, &ctx, control.center());
-    let open = run_frame(&mut app, &ctx);
+    click_at(&mut h, control.center());
+    let open = frame(&mut h);
     let button = format!("1m {}", egui_phosphor::regular::CARET_DOWN);
     let button = painted_text_center(&open, &button).expect("the menu names the interval");
-    click_chart(&mut app, &ctx, button);
-    let list = run_frame(&mut app, &ctx);
+    click_at(&mut h, button);
+    let list = frame(&mut h);
     let row = painted_text_center(&list, label).expect("the list offers the preset");
-    click_chart(&mut app, &ctx, row);
+    click_at(&mut h, row);
     // The spec change is deferred one frame, exactly as the toolbar's is.
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    h.step();
+    h.step();
 
     assert_eq!(
-        app.active_tab().pane(PaneSide::Time(0)).series.state.spec(),
+        (h.state().active_tab().pane(PaneSide::Time(0)).series)
+            .state
+            .spec(),
         &BarSpec::Time(expected_ms),
         "clicking {label} must re-cut the time pane"
     );
     assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
+        h.state().active_tab().flow_pane.series.state.spec(),
         &flow_spec,
         "and must leave the chart beside it alone"
     );
@@ -1297,6 +1263,7 @@ fn a_three_chart_canvas_resizes_its_context_rows_up_and_down() {
             .frame
             .area
             .expect("the context chart was drawn")
+            .egui()
             .height()
     };
     let drag_seam_to = |app: &mut QuantickApp, y: f32| {
@@ -1757,26 +1724,20 @@ fn a_new_tab_takes_the_feeds_declared_defaults_over_inheritance() {
 
 #[test]
 fn a_slow_drag_widens_an_open_column_from_its_drawn_floor() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.active_tab_mut().canvas.split_fraction = 0.072;
-    run_frame(&mut app, &ctx);
-    let divider = app
-        .active_tab()
-        .canvas_divider_rect()
-        .expect("the split has a divider");
+    let (mut h, _commands) = split_harness(200);
+    h.state_mut().active_tab_mut().canvas.split_fraction = 0.072;
+    h.step();
+    let divider = (h.state().active_tab().canvas_divider_rect()).expect("the split has a divider");
     let before = divider.center().x;
 
-    slow_primary_drag(&mut app, &ctx, divider.center(), egui::vec2(5.0, 0.0), 8);
-    run_frame(&mut app, &ctx);
+    slow_primary_drag(&mut h, divider.center(), egui::vec2(5.0, 0.0), 8);
+    h.step();
 
     assert!(
-        !app.active_tab().canvas.folds().0,
+        !h.state().active_tab().canvas.folds().0,
         "a stale fraction must not snap an open column shut"
     );
-    let after = app
-        .active_tab()
-        .canvas_divider_rect()
+    let after = (h.state().active_tab().canvas_divider_rect())
         .expect("the divider remains available")
         .center()
         .x;
@@ -1788,50 +1749,43 @@ fn a_slow_drag_widens_an_open_column_from_its_drawn_floor() {
 
 #[test]
 fn clicks_on_the_context_rail_and_divider_never_toggle_collapse() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.active_tab_mut().canvas.fold(false, true);
-    run_frame(&mut app, &ctx);
-    let rail = app
-        .active_tab()
-        .collapsed_rail_rect()
-        .expect("the collapsed column leaves a rail");
-    click_chart(&mut app, &ctx, rail.center());
+    let (mut h, _commands) = split_harness(200);
+    h.state_mut().active_tab_mut().canvas.fold(false, true);
+    h.step();
+    let rail =
+        (h.state().active_tab().collapsed_rail_rect()).expect("the collapsed column leaves a rail");
+    click_at(&mut h, rail.center());
     assert!(
-        app.active_tab().canvas.folds().0,
+        h.state().active_tab().canvas.folds().0,
         "a rail click opened the column"
     );
 
-    app.active_tab_mut().canvas.fold(false, false);
-    run_frame(&mut app, &ctx);
-    let divider = app
-        .active_tab()
-        .canvas_divider_rect()
-        .expect("the open column has a divider");
-    click_chart(&mut app, &ctx, divider.center());
+    h.state_mut().active_tab_mut().canvas.fold(false, false);
+    h.step();
+    let divider =
+        (h.state().active_tab().canvas_divider_rect()).expect("the open column has a divider");
+    click_at(&mut h, divider.center());
     assert!(
-        !app.active_tab().canvas.folds().0,
+        !h.state().active_tab().canvas.folds().0,
         "a divider click closed the column"
     );
 }
 
 #[test]
 fn ctrl_zero_reopens_a_stale_fraction_at_the_drawn_floor() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.active_tab_mut().canvas.split_fraction = 0.072;
-    app.active_tab_mut().canvas.fold(false, true);
-    run_frame(&mut app, &ctx);
+    let (mut h, _commands) = split_harness(200);
+    h.state_mut().active_tab_mut().canvas.split_fraction = 0.072;
+    h.state_mut().active_tab_mut().canvas.fold(false, true);
+    h.step();
 
-    run_frame_with_modifiers(
-        &mut app,
-        &ctx,
+    frame_with_modifiers(
+        &mut h,
         vec![key_press_with(egui::Key::Num0, egui::Modifiers::CTRL)],
         egui::Modifiers::CTRL,
     );
-    run_frame(&mut app, &ctx);
+    h.step();
 
-    let tab = app.active_tab();
+    let tab = h.state().active_tab();
     assert!(!tab.canvas.folds().0, "Ctrl+0 remains the reopen path");
     assert!(
         tab.canvas.split_fraction * tab.last_canvas_width()
@@ -1853,30 +1807,29 @@ fn ctrl_zero_reopens_a_stale_fraction_at_the_drawn_floor() {
 /// hand does — repeatedly, leftward — and asserts the column gives way.
 #[test]
 fn dragging_the_divider_to_the_edge_collapses_the_column() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
     assert!(
-        !app.active_tab().canvas.folds().0,
+        !h.state().active_tab().canvas.folds().0,
         "the split opens with its context column shown"
     );
 
     for _ in 0..8 {
-        let Some(divider) = app.active_tab().canvas_divider_rect() else {
+        let Some(divider) = h.state().active_tab().canvas_divider_rect() else {
             break;
         };
         let grab = divider.center();
-        drag_chart(&mut app, &ctx, grab, egui::pos2(grab.x - 400.0, grab.y));
-        run_frame(&mut app, &ctx);
+        drag_on(&mut h, grab, egui::pos2(grab.x - 400.0, grab.y));
+        h.step();
     }
 
     assert!(
-        app.active_tab().canvas.folds().0,
+        h.state().active_tab().canvas.folds().0,
         "dragging the divider to the edge must dismiss the column, not              stall against a floor the gesture can never cross"
     );
     // And the width it springs back to survived the gesture that put it
     // away, which is the whole promise of the rail.
     assert!(
-        app.active_tab().canvas.split_fraction > 0.0,
+        h.state().active_tab().canvas.split_fraction > 0.0,
         "the collapse spent the width it was meant to remember"
     );
 }
@@ -1888,42 +1841,39 @@ fn dragging_the_divider_to_the_edge_collapses_the_column() {
 /// [`crate::pane`] states for panes.
 #[test]
 fn a_divider_drag_does_not_follow_a_tab_switch() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
     // A second market, split as well, so both tabs register a divider.
-    app.arrangement_adapter().adopt_tab(
+    h.state_mut().arrangement_adapter().adopt_tab(
         "binance".to_owned(),
         "ETHUSDT".to_owned(),
         stub_feed().0,
         None,
     );
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let untouched = app.runtime.tabs[1].canvas.split_fraction;
+    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeAndFlow);
+    h.step();
+    h.step();
+    let untouched = h.state().runtime.tabs[1].canvas.split_fraction;
 
     // Back to the first tab, and press its divider.
-    app.runtime.tabs.select(0);
-    run_frame(&mut app, &ctx);
-    let grab = app
-        .active_tab()
-        .canvas_divider_rect()
+    h.state_mut().runtime.tabs.select(0);
+    h.step();
+    let grab = (h.state().active_tab().canvas_divider_rect())
         .expect("the first tab's divider was registered")
         .center();
-    run_frame_with_events(
-        &mut app,
-        &ctx,
+    step_events(
+        &mut h,
         vec![egui::Event::PointerMoved(grab), pointer_button(grab, true)],
     );
 
     // Ctrl+Tab mid-gesture, with the button still down.
-    app.arrangement_adapter().cycle_tab(1);
+    h.state_mut().arrangement_adapter().cycle_tab(1);
     let moved = egui::pos2(grab.x + 120.0, grab.y);
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(moved)]);
-    run_frame_with_events(&mut app, &ctx, vec![pointer_button(moved, false)]);
+    step_events(&mut h, vec![egui::Event::PointerMoved(moved)]);
+    step_events(&mut h, vec![pointer_button(moved, false)]);
 
     assert_eq!(
-        app.runtime.tabs[1].canvas.split_fraction, untouched,
+        h.state().runtime.tabs[1].canvas.split_fraction,
+        untouched,
         "the second tab's divider must not inherit the first tab's drag"
     );
 }
@@ -1933,45 +1883,38 @@ fn a_divider_drag_does_not_follow_a_tab_switch() {
 /// the chart beside it.
 #[test]
 fn the_keyboard_deletes_from_the_focused_pane() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
 
     for side in [PaneSide::Flow, PaneSide::Time(0)] {
-        app.surfaces
-            .toolrail
-            .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-        let point = pane_point(&app, side);
-        click_chart(&mut app, &ctx, point);
-        set_scope_on(&mut app, side, DrawingScope::ThisChart);
+        (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+        let point = pane_point(h.state(), side);
+        click_at(&mut h, point);
+        set_scope_on(h.state_mut(), side, DrawingScope::ThisChart);
     }
-    run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
+    h.step();
+    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
     assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .drawings
+        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
             .items()
             .len(),
         1
     );
     assert_eq!(
-        app.active_tab().focused_side(),
+        h.state().active_tab().focused_side(),
         PaneSide::Time(0),
         "the last click was on the time pane"
     );
 
-    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Delete)]);
+    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
 
     assert!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .drawings
+        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
             .items()
             .is_empty(),
         "Delete removes the focused pane's selection"
     );
     assert_eq!(
-        app.active_tab().flow_pane.drawings.items().len(),
+        h.state().active_tab().flow_pane.drawings.items().len(),
         1,
         "and leaves the pane beside it untouched"
     );
@@ -1981,17 +1924,16 @@ fn the_keyboard_deletes_from_the_focused_pane() {
 /// it always describes the chart the user is working in.
 #[test]
 fn the_status_bar_follows_the_focused_pane() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let time = app.active_tab_mut().pane_mut(PaneSide::Time(0));
+    let (mut h, _commands) = split_harness(200);
+    let time = h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0));
     assert!(time.price_view.set_manual_range(99.0, 103.0));
 
-    let point = pane_point(&app, PaneSide::Flow);
-    click_chart(&mut app, &ctx, point);
-    let flow_status = app.status_model();
-    let point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, point);
-    let time_status = app.status_model();
+    let point = pane_point(h.state(), PaneSide::Flow);
+    click_at(&mut h, point);
+    let flow_status = h.state().status_model();
+    let point = pane_point(h.state(), PaneSide::Time(0));
+    click_at(&mut h, point);
+    let time_status = h.state().status_model();
 
     assert!(flow_status.price_auto, "the flow pane still auto-fits");
     assert!(!time_status.price_auto, "the time pane was set by hand");
@@ -2006,25 +1948,16 @@ fn the_status_bar_follows_the_focused_pane() {
 /// to every pane; switched off, it leaves at once.
 #[test]
 fn all_windows_shows_a_mark_on_a_pane_of_another_layout() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
     let time = PaneSide::Time(0);
-    let point = pane_point(&app, time);
-    click_chart(&mut app, &ctx, point);
-    let first = app
-        .active_tab()
-        .pane(time)
-        .layout
-        .layout_id()
-        .expect("a layout");
-    let levels = app
-        .layout_adapter()
-        .create_layout(Some("levels"))
-        .expect("second");
-    run_frame(&mut app, &ctx);
-    place_level(&mut app, time, 100.0);
-    set_scope_on(&mut app, time, DrawingScope::AllCharts);
-    run_frame(&mut app, &ctx);
+    let point = pane_point(h.state(), time);
+    click_at(&mut h, point);
+    let first = (h.state().active_tab().pane(time).layout.layout_id()).expect("a layout");
+    let levels = (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("second");
+    h.step();
+    place_level(h.state_mut(), time, 100.0);
+    set_scope_on(h.state_mut(), time, DrawingScope::AllCharts);
+    h.step();
     let painted_on = |app: &QuantickApp, side: PaneSide| {
         let tab = app.active_tab();
         let viewer = tab.pane(side).drawings.layout();
@@ -2043,8 +1976,8 @@ fn all_windows_shows_a_mark_on_a_pane_of_another_layout() {
     };
     let painted = |app: &QuantickApp| painted_on(app, PaneSide::Flow);
     let own = |app: &QuantickApp| app.active_tab().pane(time).drawings.shown_count();
-    assert_eq!(own(&app), 1, "its own pane shows it");
-    assert_eq!(painted(&app), 0, "the flow pane shows another layout");
+    assert_eq!(own(h.state()), 1, "its own pane shows it");
+    assert_eq!(painted(h.state()), 0, "the flow pane shows another layout");
 
     let toggle = |app: &mut QuantickApp| {
         app.active_tab_mut().pane_mut(time).drawings.select(Some(0));
@@ -2057,59 +1990,61 @@ fn all_windows_shows_a_mark_on_a_pane_of_another_layout() {
         };
         resolve_drawing_response(app, ask, std::time::Instant::now());
     };
-    toggle(&mut app);
-    run_frame(&mut app, &ctx);
-    assert_eq!(painted(&app), 1, "All windows reaches the other layout");
-    let flow = &app.active_tab().pane(PaneSide::Flow).drawings;
+    toggle(h.state_mut());
+    h.step();
+    assert_eq!(
+        painted(h.state()),
+        1,
+        "All windows reaches the other layout"
+    );
+    let flow = &h.state().active_tab().pane(PaneSide::Flow).drawings;
     assert_eq!(flow.shown_count(), 0, "lent, never copied");
 
-    let tab = app.runtime.tabs.active_id();
+    let tab = h.state().runtime.tabs.active_id();
     let switch = |app: &mut QuantickApp, to| {
         let switched = app.layout_adapter().switch_pane_layout(tab, time, to);
         switched.expect("switched");
     };
-    switch(&mut app, first);
-    run_frame(&mut app, &ctx);
+    switch(h.state_mut(), first);
+    h.step();
     for side in [PaneSide::Flow, time] {
-        assert_eq!(painted_on(&app, side), 1, "no pane holds levels: {side:?}");
-        let own = app.active_tab().pane(side).drawings.shown_count();
+        assert_eq!(
+            painted_on(h.state(), side),
+            1,
+            "no pane holds levels: {side:?}"
+        );
+        let own = h.state().active_tab().pane(side).drawings.shown_count();
         assert_eq!(own, 0, "lent, never copied: {side:?}");
     }
-    switch(&mut app, levels);
-    run_frame(&mut app, &ctx);
+    switch(h.state_mut(), levels);
+    h.step();
 
-    toggle(&mut app);
-    run_frame(&mut app, &ctx);
-    assert_eq!(painted(&app), 0, "switched off, it leaves at once");
+    toggle(h.state_mut());
+    h.step();
+    assert_eq!(painted(h.state()), 0, "switched off, it leaves at once");
 }
 
 /// Deleting a layout settles the pane onto its neighbour without carrying
 /// a selection or drawing that belongs to the retired layout.
 #[test]
 fn deleting_a_panes_layout_clears_its_old_selection_and_visible_marks() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
     let time = PaneSide::Time(0);
-    let point = pane_point(&app, time);
-    click_chart(&mut app, &ctx, point);
-    let levels = app
-        .layout_adapter()
-        .create_layout(Some("levels"))
-        .expect("second");
-    place_level(&mut app, time, 100.0);
-    set_scope_on(&mut app, time, DrawingScope::AllCharts);
-    run_frame(&mut app, &ctx);
-    app.active_tab_mut().pane_mut(time).drawings.select(Some(0));
+    let point = pane_point(h.state(), time);
+    click_at(&mut h, point);
+    let levels = (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("second");
+    place_level(h.state_mut(), time, 100.0);
+    set_scope_on(h.state_mut(), time, DrawingScope::AllCharts);
+    h.step();
+    (h.state_mut().active_tab_mut().pane_mut(time).drawings).select(Some(0));
 
-    app.layout_adapter().delete_layout(levels).expect("deleted");
-    run_frame(&mut app, &ctx);
-    let drawings = &app.active_tab().pane(time).drawings;
+    (h.state_mut().layout_adapter().delete_layout(levels)).expect("deleted");
+    h.step();
+    let drawings = &h.state().active_tab().pane(time).drawings;
     assert_eq!(drawings.selected(), None);
     assert!(drawings.items().is_empty());
     assert_ne!(
-        app.runtime
-            .layout_state()
-            .pane_layout(app.runtime.tabs.active_id(), time),
+        (h.state().runtime.layout_state()).pane_layout(h.state().runtime.tabs.active_id(), time),
         levels,
     );
 }
@@ -2121,70 +2056,68 @@ fn deleting_a_panes_layout_clears_its_old_selection_and_visible_marks() {
 /// `indicator_layout`'s.
 #[test]
 fn two_panes_show_two_layouts_side_by_side() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
-    let first = app.runtime.layout_state().layouts().active_id();
-    assert_eq!(pane_set(&app, PaneSide::Flow).len(), 1);
+    let (mut h, _commands) = split_harness(200);
+    h.state_mut()
+        .apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
+    settle_indicators(h.state_mut());
+    let first = h.state().runtime.layout_state().layouts().active_id();
+    assert_eq!(pane_set(h.state(), PaneSide::Flow).len(), 1);
 
     // Focus the time pane and give it a layout of its own.
-    let point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, point);
-    let second = app
-        .layout_adapter()
-        .create_layout(Some("levels"))
-        .expect("second");
-    assert_eq!(app.runtime.layout_state().focused_pane_layout(), second);
+    let point = pane_point(h.state(), PaneSide::Time(0));
+    click_at(&mut h, point);
+    let second = (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("second");
     assert_eq!(
-        app.runtime
-            .layout_state()
-            .pane_layout(app.runtime.tabs.active_id(), PaneSide::Flow),
+        h.state().runtime.layout_state().focused_pane_layout(),
+        second
+    );
+    assert_eq!(
+        (h.state().runtime.layout_state())
+            .pane_layout(h.state().runtime.tabs.active_id(), PaneSide::Flow),
         first,
         "the flow pane kept its layout"
     );
     assert!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .indicators
+        (h.state().active_tab().pane(PaneSide::Time(0)).indicators)
             .all()
             .is_empty(),
         "the new layout is empty on the pane that took it"
     );
     assert_eq!(
-        app.active_tab().flow_pane.indicators.all().len(),
+        h.state().active_tab().flow_pane.indicators.all().len(),
         1,
         "and the flow pane still shows layout 1's EMA"
     );
     assert_eq!(
-        app.runtime.indicators.registry.slot_kinds().len(),
+        h.state().runtime.indicators.registry.slot_kinds().len(),
         1,
         "the time pane's registration went with the layout it left, and              only the flow pane's is left"
     );
 
     // A pane that opens takes the focused pane's layout.
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "ETHUSDT".to_owned(), None);
-    run_frame(&mut app, &ctx);
-    let opened = app.runtime.tabs.active_id();
+    (h.state_mut().arrangement_adapter()).open_tab(
+        "binance".to_owned(),
+        "ETHUSDT".to_owned(),
+        None,
+    );
+    h.step();
+    let opened = h.state().runtime.tabs.active_id();
     assert_eq!(
-        app.runtime
-            .layout_state()
-            .pane_layout(opened, PaneSide::Flow),
+        (h.state().runtime.layout_state()).pane_layout(opened, PaneSide::Flow),
         second
     );
-    assert_eq!(app.active_tab().flow_pane.layout.label, "levels");
+    assert_eq!(h.state().active_tab().flow_pane.layout.label, "levels");
 
     // Switching the time pane back brings layout 1's set to it alone.
-    app.arrangement_adapter().cycle_tab(-1);
-    let point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, point);
-    assert_eq!(app.layout_adapter().switch_layout(first), Ok(true));
-    settle_indicators(&mut app);
-    let labels: Vec<String> = app
-        .active_tab()
-        .pane(PaneSide::Time(0))
-        .indicators
+    h.state_mut().arrangement_adapter().cycle_tab(-1);
+    let point = pane_point(h.state(), PaneSide::Time(0));
+    click_at(&mut h, point);
+    assert_eq!(
+        h.state_mut().layout_adapter().switch_layout(first),
+        Ok(true)
+    );
+    settle_indicators(h.state_mut());
+    let labels: Vec<String> = (h.state().active_tab().pane(PaneSide::Time(0)).indicators)
         .all()
         .iter()
         .map(|view| view.label().to_owned())
@@ -2199,12 +2132,13 @@ fn two_panes_show_two_layouts_side_by_side() {
     // count but shifts every later edit's layout index by one, so a
     // mirrored remove would take the wrong indicator on the other panes.
     assert_eq!(
-        app.runtime
+        h.state()
+            .runtime
             .indicators
             .registry
             .slot_kinds()
             .iter()
-            .filter(|(owner, _)| owner.tab == app.runtime.tabs.active_id()
+            .filter(|(owner, _)| owner.tab == h.state().runtime.tabs.active_id()
                 && owner.side == PaneSide::Time(0))
             .count(),
         1,
@@ -2217,74 +2151,60 @@ fn two_panes_show_two_layouts_side_by_side() {
 /// pane-to-layout assignment.
 #[test]
 fn every_visible_pane_keeps_its_own_layout_strip_when_focus_moves() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let tab = app.runtime.tabs.active_id();
-    let first = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
+    let (mut h, _commands) = split_harness(200);
+    let tab = h.state().runtime.tabs.active_id();
+    let first = (h.state().runtime.layout_state()).pane_layout(tab, PaneSide::Flow);
 
-    let time_point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, time_point);
-    let second = app
-        .layout_adapter()
-        .create_layout(Some("levels"))
-        .expect("second layout");
-    run_frame(&mut app, &ctx);
+    let time_point = pane_point(h.state(), PaneSide::Time(0));
+    click_at(&mut h, time_point);
+    let second =
+        (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("second layout");
+    h.step();
 
-    let flow_strip = app
-        .active_tab()
-        .flow_pane
-        .frame
+    let flow_strip = (h.state().active_tab().flow_pane.frame.layout_strip)
+        .expect("flow footer")
+        .egui();
+    let time_strip = (h.state().active_tab().pane(PaneSide::Time(0)).frame)
         .layout_strip
-        .expect("flow footer");
-    let time_strip = app
-        .active_tab()
-        .pane(PaneSide::Time(0))
-        .frame
-        .layout_strip
-        .expect("time footer");
+        .expect("time footer")
+        .egui();
     assert_ne!(flow_strip, time_strip, "each pane publishes its own footer");
     assert_eq!(
-        app.active_tab()
-            .flow_pane
-            .frame
-            .area
+        (h.state().active_tab().flow_pane.frame.area)
             .expect("flow body")
+            .egui()
             .bottom()
             + quantick_chart::flow_band::FRAME_PX,
         flow_strip.top(),
         "the frame closes the body above its footer"
     );
     assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .frame
-            .area
+        ((h.state().active_tab().pane(PaneSide::Time(0)).frame.area)
             .expect("time body")
-            .bottom(),
+            .egui())
+        .bottom(),
         time_strip.top()
     );
 
-    let flow_point = pane_point(&app, PaneSide::Flow);
-    click_chart(&mut app, &ctx, flow_point);
-    run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().focused_side(), PaneSide::Flow);
+    let flow_point = pane_point(h.state(), PaneSide::Flow);
+    click_at(&mut h, flow_point);
+    h.step();
+    assert_eq!(h.state().active_tab().focused_side(), PaneSide::Flow);
     assert_eq!(
-        app.runtime.layout_state().pane_layout(tab, PaneSide::Flow),
+        (h.state().runtime.layout_state()).pane_layout(tab, PaneSide::Flow),
         first
     );
     assert_eq!(
-        app.runtime
-            .layout_state()
-            .pane_layout(tab, PaneSide::Time(0)),
+        (h.state().runtime.layout_state()).pane_layout(tab, PaneSide::Time(0)),
         second
     );
     assert_eq!(
-        app.active_tab().flow_pane.frame.layout_strip,
-        Some(flow_strip)
+        h.state().active_tab().flow_pane.frame.layout_strip,
+        Some(crate::scene_painter::pixel_rect(flow_strip))
     );
     assert_eq!(
-        app.active_tab().pane(PaneSide::Time(0)).frame.layout_strip,
-        Some(time_strip),
+        (h.state().active_tab().pane(PaneSide::Time(0)).frame).layout_strip,
+        Some(crate::scene_painter::pixel_rect(time_strip)),
         "focus changes neither footer's identity nor assignment"
     );
 }
@@ -2294,82 +2214,67 @@ fn every_visible_pane_keeps_its_own_layout_strip_when_focus_moves() {
 /// neighbour has focus; shared catalogue edits remain shared.
 #[test]
 fn pane_local_strip_actions_target_the_footer_that_raised_them() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let tab = app.runtime.tabs.active_id();
-    let first = app.runtime.layout_state().layouts().active_id();
-    app.active_tab_mut().focus = PaneSide::Flow;
-    let second = app
-        .layout_adapter()
-        .create_layout(Some("levels"))
-        .expect("second layout");
+    let (mut h, _commands) = split_harness(200);
+    let tab = h.state().runtime.tabs.active_id();
+    let first = h.state().runtime.layout_state().layouts().active_id();
+    h.state_mut().active_tab_mut().focus = PaneSide::Flow;
+    let second =
+        (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("second layout");
     assert_eq!(
-        app.runtime.layout_state().pane_layout(tab, PaneSide::Flow),
+        (h.state().runtime.layout_state()).pane_layout(tab, PaneSide::Flow),
         second
     );
 
-    app.layout_adapter().apply_strip_action_at(
+    h.state_mut().layout_adapter().apply_strip_action_at(
         tab,
         PaneSide::Time(0),
         crate::layout_strip::StripAction::Switch(first),
     );
-    assert_eq!(app.active_tab().focused_side(), PaneSide::Time(0));
+    assert_eq!(h.state().active_tab().focused_side(), PaneSide::Time(0));
     assert_eq!(
-        app.runtime
-            .layout_state()
-            .pane_layout(tab, PaneSide::Time(0)),
+        (h.state().runtime.layout_state()).pane_layout(tab, PaneSide::Time(0)),
         first
     );
     assert_eq!(
-        app.runtime.layout_state().pane_layout(tab, PaneSide::Flow),
+        (h.state().runtime.layout_state()).pane_layout(tab, PaneSide::Flow),
         second,
         "the neighboring pane is untouched"
     );
 
-    app.layout_adapter().apply_strip_action_at(
+    h.state_mut().layout_adapter().apply_strip_action_at(
         tab,
         PaneSide::Time(0),
         crate::layout_strip::StripAction::Create,
     );
-    let third = app.runtime.layout_state().layouts().active_id();
+    let third = h.state().runtime.layout_state().layouts().active_id();
     assert_ne!(third, first);
     assert_ne!(third, second);
     assert_eq!(
-        app.runtime
-            .layout_state()
-            .pane_layout(tab, PaneSide::Time(0)),
+        (h.state().runtime.layout_state()).pane_layout(tab, PaneSide::Time(0)),
         third
     );
     assert_eq!(
-        app.runtime.layout_state().pane_layout(tab, PaneSide::Flow),
+        (h.state().runtime.layout_state()).pane_layout(tab, PaneSide::Flow),
         second
     );
 
-    app.layout_adapter().apply_strip_action_at(
+    h.state_mut().layout_adapter().apply_strip_action_at(
         tab,
         PaneSide::Time(0),
         crate::layout_strip::StripAction::BeginRename(second),
     );
-    let rename = app
-        .surfaces
-        .layout_dialogs
-        .model_state
-        .rename()
-        .expect("rename editor");
+    let rename = (h.state().surfaces.layout_dialogs.model_state.rename()).expect("rename editor");
     assert_eq!(
         (rename.tab, rename.pane, rename.layout),
         (tab, PaneSide::Time(0), second)
     );
-    app.layout_adapter().apply_strip_action_at(
+    h.state_mut().layout_adapter().apply_strip_action_at(
         tab,
         PaneSide::Time(0),
         crate::layout_strip::StripAction::CommitRename(second, "shared".to_owned()),
     );
     assert_eq!(
-        app.runtime
-            .layout_state()
-            .layouts()
-            .get(second)
+        (h.state().runtime.layout_state().layouts().get(second))
             .expect("shared layout")
             .name,
         "shared"
@@ -2378,22 +2283,19 @@ fn pane_local_strip_actions_target_the_footer_that_raised_them() {
 /// Desk Save keeps each pane's named layout while configuration autosave is off.
 #[test]
 fn desk_save_restores_per_pane_layouts_in_manual_mode() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    assert!(!app.book().autosave());
-    let first = app.runtime.layout_state().layouts().active_id();
-    let point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, point);
-    let second = app
-        .layout_adapter()
-        .create_layout(Some("levels"))
-        .expect("second");
-    app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
-    settle_indicators(&mut app);
-    place_level(&mut app, PaneSide::Time(0), 100.0);
-    run_frame(&mut app, &ctx);
-    app.layout_adapter().flush_layouts();
-    let answer = app
+    let (mut h, _commands) = split_harness(200);
+    assert!(!h.state().book().autosave());
+    let first = h.state().runtime.layout_state().layouts().active_id();
+    let point = pane_point(h.state(), PaneSide::Time(0));
+    click_at(&mut h, point);
+    let second = (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("second");
+    h.state_mut()
+        .apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
+    settle_indicators(h.state_mut());
+    place_level(h.state_mut(), PaneSide::Time(0), 100.0);
+    h.step();
+    h.state_mut().layout_adapter().flush_layouts();
+    let answer = (h.state_mut())
         .control_action(
             "desk.save",
             1,
@@ -2402,16 +2304,17 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
         )
         .unwrap();
     assert_eq!(answer["written"], true);
-    let tabs = ui_state::load(app.runtime.workspace.files.ui_state_path()).tabs;
+    let tabs = ui_state::load(h.state().runtime.workspace.files.ui_state_path()).tabs;
     // The desk names the tab's own copies, so its edits come back as its own.
     let flow = crate::layouts::LayoutId(tabs[0].flow_layout.expect("named"));
     let context = crate::layouts::LayoutId(tabs[0].context_layouts[0]);
-    let book = app.runtime.layout_state().layouts();
+    let book = h.state().runtime.layout_state().layouts();
     assert_eq!(book.strip_layout(flow), first);
     assert_eq!(book.strip_layout(context), second);
 
-    let path = app.runtime.workspace.files.layouts().path().to_path_buf();
-    let (mut again, _commands2) = split_app(&ctx, 200);
+    let path = (h.state().runtime.workspace.files.layouts().path()).to_path_buf();
+    let (mut reopened, _commands2) = split_harness(200);
+    let again = reopened.state_mut();
     again.runtime.workspace.set_layouts_path(path.to_path_buf());
     again
         .active_tab_mut()
@@ -2427,7 +2330,7 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
     again.layout_adapter().begin_layout_rename(editing);
     again.layout_adapter().reload_layouts(&["market_settings"]);
     assert!(again.surfaces.layout_dialogs.model_state.rename().is_none());
-    settle_indicators(&mut again);
+    settle_indicators(again);
     assert_eq!(
         again
             .runtime
@@ -2453,7 +2356,7 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
         again.active_tab().pane(PaneSide::Time(0)).layout.label,
         "levels"
     );
-    assert_eq!(drawings_on(&again, PaneSide::Time(0)), vec![100.0]);
+    assert_eq!(drawings_on(again, PaneSide::Time(0)), vec![100.0]);
 }
 
 /// With configuration autosave enabled the whole book survives a restart:
@@ -2461,29 +2364,21 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
 /// drawings. A fresh app on the same cockpit home opens on it.
 #[test]
 fn layouts_come_back_after_a_restart_with_configuration_autosave() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.book_mut().set_autosave(true);
-    app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
-    app.layout_adapter().apply_pending_indicator_state();
-    place_level(&mut app, PaneSide::Time(0), 100.0);
-    run_frame(&mut app, &ctx);
-    let copy = app
-        .active_tab()
-        .pane(PaneSide::Time(0))
-        .layout_id()
-        .expect("the tab's copy");
-    let second = app
-        .layout_adapter()
-        .create_layout(Some("levels"))
-        .expect("second");
-    app.layout_adapter()
-        .rename_layout(second, "open")
-        .expect("renamed");
-    app.layout_adapter().flush_layouts();
+    let (mut h, _commands) = split_harness(200);
+    h.state_mut().book_mut().set_autosave(true);
+    h.state_mut()
+        .apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
+    settle_indicators(h.state_mut());
+    (h.state_mut().layout_adapter()).apply_pending_indicator_state();
+    place_level(h.state_mut(), PaneSide::Time(0), 100.0);
+    h.step();
+    let copy =
+        (h.state().active_tab().pane(PaneSide::Time(0)).layout_id()).expect("the tab's copy");
+    let second = (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("second");
+    (h.state_mut().layout_adapter().rename_layout(second, "open")).expect("renamed");
+    h.state_mut().layout_adapter().flush_layouts();
 
-    let path = app.runtime.workspace.files.layouts().path().to_path_buf();
+    let path = (h.state().runtime.workspace.files.layouts().path()).to_path_buf();
     let quantick_stores::layouts::Loaded::Book(book) = quantick_stores::layouts::load(&path) else {
         panic!("the book was written");
     };
@@ -2493,18 +2388,15 @@ fn layouts_come_back_after_a_restart_with_configuration_autosave() {
     assert_eq!(book.get(copy).expect("kept").indicators.len(), 1);
     assert!(!book.has_legacy_drawings(), "the layouts hold no drawing");
     assert_eq!(
-        app.runtime
-            .workspace
-            .files
-            .layouts()
-            .market()
+        (h.state().runtime.workspace.files.layouts().market())
             .settings()
             .drawing_count(),
         1
     );
 
     // A second app on the same home — the same file — opens on the book.
-    let (mut again, _commands2) = split_app(&ctx, 200);
+    let (mut reopened, _commands2) = split_harness(200);
+    let again = reopened.state_mut();
     again.runtime.workspace.set_layouts_path(path.to_path_buf());
     // As a desk that names the tab's copy brings it back.
     again
@@ -2513,7 +2405,7 @@ fn layouts_come_back_after_a_restart_with_configuration_autosave() {
         .request_opening_layout(Some(copy));
     again.layout_adapter().reload_layouts(&["market_settings"]);
     assert_eq!(again.runtime.layout_state().layouts().active().name, "open");
-    settle_indicators(&mut again);
+    settle_indicators(again);
     assert_eq!(
         again
             .active_tab()
@@ -2524,7 +2416,7 @@ fn layouts_come_back_after_a_restart_with_configuration_autosave() {
         1,
         "the EMA is back on the restored layout"
     );
-    assert_eq!(drawings_on(&again, PaneSide::Time(0)), vec![100.0]);
+    assert_eq!(drawings_on(again, PaneSide::Time(0)), vec![100.0]);
 }
 
 /// Known gap: the desk names only the copies a pane holds, so a tab's copy of
@@ -2533,27 +2425,25 @@ fn layouts_come_back_after_a_restart_with_configuration_autosave() {
 #[test]
 #[ignore = "follow-up: the desk names only held copies, so a tab's unheld copy is lost on restart"]
 fn an_edit_on_layout_1_survives_a_switch_to_layout_2_and_a_restart() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let tab = app.runtime.tabs.active_id();
-    let first = app.runtime.layout_state().layouts().active_id();
-    app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
-    let second = app
-        .layout_adapter()
-        .create_layout(Some("levels"))
-        .expect("second");
+    let (mut h, _commands) = split_harness(200);
+    let tab = h.state().runtime.tabs.active_id();
+    let first = h.state().runtime.layout_state().layouts().active_id();
+    h.state_mut()
+        .apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
+    settle_indicators(h.state_mut());
+    let second = (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("second");
     for side in [PaneSide::Flow, PaneSide::Time(0)] {
-        app.layout_adapter()
+        (h.state_mut().layout_adapter())
             .switch_pane_layout(tab, side, second)
             .expect("switched");
     }
-    run_frame(&mut app, &ctx);
-    app.layout_adapter().flush_layouts();
-    let (tabs, _chrome) = app.workspace_state().capture_arrangement();
-    let path = app.runtime.workspace.files.layouts().path().to_path_buf();
+    h.step();
+    h.state_mut().layout_adapter().flush_layouts();
+    let (tabs, _chrome) = h.state().workspace_state().capture_arrangement();
+    let path = (h.state().runtime.workspace.files.layouts().path()).to_path_buf();
 
-    let (mut again, _commands2) = split_app(&ctx, 200);
+    let (mut reopened, _commands2) = split_harness(200);
+    let again = reopened.state_mut();
     again.runtime.workspace.set_layouts_path(path);
     let flow = tabs[0].flow_layout.map(crate::layouts::LayoutId);
     let context = tabs[0].context_layouts.first().copied();
@@ -2566,13 +2456,13 @@ fn an_edit_on_layout_1_survives_a_switch_to_layout_2_and_a_restart() {
         .pane_mut(PaneSide::Time(0))
         .request_opening_layout(context.map(crate::layouts::LayoutId));
     again.layout_adapter().reload_layouts(&[]);
-    settle_indicators(&mut again);
+    settle_indicators(again);
     let tab = again.runtime.tabs.active_id();
     again
         .layout_adapter()
         .switch_pane_layout(tab, PaneSide::Flow, first)
         .expect("back on Layout 1");
-    settle_indicators(&mut again);
+    settle_indicators(again);
     assert_eq!(
         again.active_tab().flow_pane.indicators.all().len(),
         1,
@@ -2585,28 +2475,26 @@ fn an_edit_on_layout_1_survives_a_switch_to_layout_2_and_a_restart() {
 /// another chart or in the file.
 #[test]
 fn a_previewed_input_never_reaches_the_layout() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
-    let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
+    let (mut h, _commands) = split_harness(200);
+    h.state_mut()
+        .apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
+    settle_indicators(h.state_mut());
+    let slot = h.state().active_tab().flow_pane.indicators.all()[0].slot;
     let target = TabSlot {
         workspace: crate::app::WORKSPACE_ID,
-        pane: app.active_tab().flow_pane.id,
-        tab: app.runtime.tabs.active_id(),
+        pane: h.state().active_tab().flow_pane.id,
+        tab: h.state().runtime.tabs.active_id(),
         side: PaneSide::Flow,
         slot,
     };
-    app.indicator_wiring().apply_indicator_legend_action(
-        target.tab,
-        target.side,
-        crate::indicator_legend::LegendAction::OpenSettings(target.slot),
-    );
-    app.surfaces
-        .indicator_settings
-        .model_state
-        .dialog()
-        .expect("dialog");
+    h.state_mut()
+        .indicator_wiring()
+        .apply_indicator_legend_action(
+            target.tab,
+            target.side,
+            crate::indicator_legend::LegendAction::OpenSettings(target.slot),
+        );
+    (h.state().surfaces.indicator_settings.model_state.dialog()).expect("dialog");
     for (index, value) in [
         quantick_indicators::InputValue::Int(50),
         quantick_indicators::InputValue::Source(quantick_indicators::SourceId::Close),
@@ -2615,24 +2503,24 @@ fn a_previewed_input_never_reaches_the_layout() {
     .enumerate()
     {
         update_indicator_settings(
-            &mut app,
+            h.state_mut(),
             quantick_ui_model::indicator_settings::Intent::EditInput { index, value },
         );
     }
     update_indicator_settings(
-        &mut app,
+        h.state_mut(),
         quantick_ui_model::indicator_settings::Intent::Preview,
     );
     assert!(
-        pane_set(&app, PaneSide::Flow)[0].inputs.is_empty(),
+        pane_set(h.state(), PaneSide::Flow)[0].inputs.is_empty(),
         "a preview is not a commit"
     );
     update_indicator_settings(
-        &mut app,
+        h.state_mut(),
         quantick_ui_model::indicator_settings::Intent::Apply,
     );
     assert_eq!(
-        pane_set(&app, PaneSide::Flow)[0].inputs[0],
+        pane_set(h.state(), PaneSide::Flow)[0].inputs[0],
         quantick_stores::indicator_state::SavedInput::Int(50),
         "Apply is"
     );
@@ -2643,37 +2531,34 @@ fn a_previewed_input_never_reaches_the_layout() {
 /// `quantick_workspace`'s `deleting_a_strip_layout_moves_the_panes_on_its_copies`.
 #[test]
 fn deleting_a_layout_moves_the_panes_on_its_copies_and_the_dialog_counts_them() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let tab = app.runtime.tabs.active_id();
-    let first = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
-    let point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, point);
-    let second = app
-        .layout_adapter()
-        .create_layout(Some("levels"))
-        .expect("second");
-    run_frame(&mut app, &ctx);
+    let (mut h, _commands) = split_harness(200);
+    let tab = h.state().runtime.tabs.active_id();
+    let first = (h.state().runtime.layout_state()).pane_layout(tab, PaneSide::Flow);
+    let point = pane_point(h.state(), PaneSide::Time(0));
+    click_at(&mut h, point);
+    let second = (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("second");
+    h.step();
     let held = |app: &QuantickApp, side| app.active_tab().pane(side).layout_id();
-    let copy = held(&app, PaneSide::Time(0)).expect("a layout");
+    let copy = held(h.state(), PaneSide::Time(0)).expect("a layout");
     assert!(
-        app.runtime.layout_state().layouts().is_private(copy),
+        h.state().runtime.layout_state().layouts().is_private(copy),
         "a copy"
     );
     assert_eq!(
-        quantick_ui_model::layout_ops::panes_on_count(&app.layout_adapter(), second),
+        quantick_ui_model::layout_ops::panes_on_count(&h.state_mut().layout_adapter(), second),
         1,
         "counted"
     );
 
-    app.layout_adapter()
+    (h.state_mut().layout_adapter())
         .apply_strip_action(crate::layout_strip::StripAction::Delete(second));
-    app.layout_adapter().confirm_layout_delete();
-    assert_eq!(app.runtime.layout_state().layouts().layouts().len(), 1);
+    h.state_mut().layout_adapter().confirm_layout_delete();
     assert_eq!(
-        app.runtime
-            .layout_state()
-            .pane_layout(tab, PaneSide::Time(0)),
+        h.state().runtime.layout_state().layouts().layouts().len(),
+        1
+    );
+    assert_eq!(
+        (h.state().runtime.layout_state()).pane_layout(tab, PaneSide::Time(0)),
         first,
         "moved to the neighbour"
     );
@@ -2683,44 +2568,33 @@ fn deleting_a_layout_moves_the_panes_on_its_copies_and_the_dialog_counts_them() 
 /// what the user built on it, and it must keep following the market.
 #[test]
 fn leaving_the_split_keeps_the_time_panes_work_and_its_bars() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    let point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, point);
+    let (mut h, _commands) = split_harness(200);
+    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    let point = pane_point(h.state(), PaneSide::Time(0));
+    click_at(&mut h, point);
     assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .drawings
+        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
             .items()
             .len(),
         1
     );
 
-    app.active_tab_mut().set_layout(CanvasLayout::Single);
-    run_frame(&mut app, &ctx);
+    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::Single);
+    h.step();
     assert_eq!(
-        app.active_tab().focused_side(),
+        h.state().active_tab().focused_side(),
         PaneSide::Flow,
         "a single canvas is the flow pane, whatever had focus"
     );
 
-    let before = app
-        .active_tab()
-        .pane(PaneSide::Time(0))
-        .series
+    let before = (h.state().active_tab().pane(PaneSide::Time(0)).series)
         .state
         .trades()
         .len();
     let trade = trade(700);
-    app.active_tab_mut()
-        .ingest_live_trade_at(&trade, trade.timestamp_ms);
+    (h.state_mut().active_tab_mut()).ingest_live_trade_at(&trade, trade.timestamp_ms);
     assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .series
+        (h.state().active_tab().pane(PaneSide::Time(0)).series)
             .state
             .trades()
             .len(),
@@ -2728,11 +2602,9 @@ fn leaving_the_split_keeps_the_time_panes_work_and_its_bars() {
         "a hidden pane keeps draining, so showing it again never catches up"
     );
 
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
+    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeAndFlow);
     assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .drawings
+        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
             .items()
             .len(),
         1,
@@ -2758,7 +2630,8 @@ fn the_single_layout_still_gives_the_flow_pane_the_whole_canvas() {
         .flow_pane
         .frame
         .chart_area
-        .expect("laid out");
+        .expect("laid out")
+        .egui();
     // The canvas the pane was given, reconstructed from the rect it kept:
     // wider than half the window, so nothing was carved off for a divider.
     assert!(
@@ -2778,70 +2651,53 @@ fn the_single_layout_still_gives_the_flow_pane_the_whole_canvas() {
 /// chart, and the manager's list flipped under the click that opened it.
 #[test]
 fn a_press_on_a_floating_window_does_not_move_pane_focus() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
 
     // A mark on the time pane, then delete it: the toast comes up with an
     // Undo that acts on whatever pane has focus.
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    let point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, point);
-    assert_eq!(app.active_tab().focused_side(), PaneSide::Time(0));
+    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    let point = pane_point(h.state(), PaneSide::Time(0));
+    click_at(&mut h, point);
+    assert_eq!(h.state().active_tab().focused_side(), PaneSide::Time(0));
     assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .drawings
+        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
             .items()
             .len(),
         1
     );
 
-    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Delete)]);
+    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
     assert!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .drawings
+        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
             .items()
             .is_empty()
     );
     // A fresh egui Area sizes itself on its first frame.
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let undo = app
-        .surfaces
-        .toast
-        .view
-        .undo_rect()
-        .expect("the toast offers Undo");
-    let divider = app
-        .active_tab()
-        .canvas_divider_rect()
-        .expect("the split is on");
+    h.step();
+    h.step();
+    let undo = (h.state().surfaces.toast.view.undo_rect()).expect("the toast offers Undo");
+    let divider = (h.state().active_tab().canvas_divider_rect()).expect("the split is on");
     assert!(
         undo.center().x > divider.right(),
         "the regression needs the toast's button to float over the *other* pane"
     );
 
-    click_chart(&mut app, &ctx, undo.center());
+    click_at(&mut h, undo.center());
 
     assert_eq!(
-        app.active_tab().focused_side(),
+        h.state().active_tab().focused_side(),
         PaneSide::Time(0),
         "a press routed to the toast is not a click on the pane behind it"
     );
     assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .drawings
+        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
             .items()
             .len(),
         1,
         "so Undo puts back the mark it was offered for"
     );
     assert!(
-        app.active_tab().flow_pane.drawings.items().is_empty(),
+        h.state().active_tab().flow_pane.drawings.items().is_empty(),
         "and touches nothing on the pane the button happens to float over"
     );
 }
@@ -3394,102 +3250,83 @@ fn the_status_bar_follows_the_active_tab() {
 
 #[test]
 fn layout_rename_text_and_finish_keys_reach_the_same_owner() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let id = app.runtime.layout_state().layouts().active_id();
-    let original = app
-        .runtime
-        .layout_state()
-        .layouts()
-        .get(id)
+    let (mut h, _commands) = split_harness(200);
+    let id = h.state().runtime.layout_state().layouts().active_id();
+    let original = (h.state().runtime.layout_state().layouts().get(id))
         .unwrap()
         .name
         .clone();
     let edited = format!("{original}Edited footer");
     for cancel in [true, false] {
-        app.active_tab_mut().focus = PaneSide::Flow;
-        app.layout_adapter().begin_layout_rename(id);
-        run_frame(&mut app, &ctx);
-        run_frame(&mut app, &ctx);
-        run_sized_frame(
-            &mut app,
-            &ctx,
-            TEST_WINDOW,
-            vec![egui::Event::Text("Edited footer".into())],
-        );
+        h.state_mut().active_tab_mut().focus = PaneSide::Flow;
+        h.state_mut().layout_adapter().begin_layout_rename(id);
+        h.step();
+        h.step();
+        step_events(&mut h, vec![egui::Event::Text("Edited footer".into())]);
         assert_eq!(
-            app.surfaces
-                .layout_dialogs
-                .model_state
-                .rename()
+            (h.state().surfaces.layout_dialogs.model_state.rename())
                 .unwrap()
                 .draft,
             edited
         );
-        app.active_tab_mut().focus = PaneSide::Time(0);
+        h.state_mut().active_tab_mut().focus = PaneSide::Time(0);
         let mut events = vec![key_press(egui::Key::Enter)];
         if cancel {
             events.push(key_press(egui::Key::Escape));
         }
-        run_sized_frame(&mut app, &ctx, TEST_WINDOW, events);
-        assert!(app.surfaces.layout_dialogs.model_state.rename().is_none());
+        step_with(&mut h, [events]);
+        assert!((h.state().surfaces.layout_dialogs.model_state.rename()).is_none());
         assert_eq!(
-            app.active_tab().focused_side(),
+            h.state().active_tab().focused_side(),
             PaneSide::Flow,
             "finish restores the original footer address"
         );
         assert_eq!(
-            &app.runtime.layout_state().layouts().get(id).unwrap().name,
+            &(h.state().runtime.layout_state().layouts().get(id))
+                .unwrap()
+                .name,
             if cancel { &original } else { &edited }
         );
-        assert!(!ctx.input(|input| input.key_pressed(egui::Key::Escape)));
+        assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Escape)));
         if !cancel {
-            assert!(!ctx.input(|input| input.key_pressed(egui::Key::Enter)));
+            assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Enter)));
         }
     }
 }
 
 #[test]
 fn layout_delete_prompt_preserves_keyboard_choice_precedence() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let id = app
-        .layout_adapter()
+    let (mut h, _commands) = split_harness(200);
+    let id = (h.state_mut().layout_adapter())
         .create_layout(Some("Prompt fixture"))
         .unwrap();
-    app.layout_adapter()
+    (h.state_mut().layout_adapter())
         .apply_strip_action(crate::layout_strip::StripAction::Delete(id));
-    run_frame(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
+    h.step();
+    let output = frame(&mut h);
     assert!(painted_text_center(&output, "Delete layout").is_some());
     assert!(painted_text_center(&output, "Delete \"Prompt fixture\"?").is_some());
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
+    step_events(
+        &mut h,
         vec![key_press(egui::Key::Enter), key_press(egui::Key::Escape)],
     );
     assert!(
-        app.surfaces
-            .layout_dialogs
-            .model_state
+        (h.state().surfaces.layout_dialogs.model_state)
             .pending_delete()
             .is_none()
     );
     assert!(
-        app.runtime.layout_state().layouts().get(id).is_some(),
+        h.state().runtime.layout_state().layouts().get(id).is_some(),
         "Escape wins Enter"
     );
-    assert!(!ctx.input(|input| input.key_pressed(egui::Key::Escape)));
-    app.layout_adapter()
+    assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Escape)));
+    (h.state_mut().layout_adapter())
         .apply_strip_action(crate::layout_strip::StripAction::Delete(id));
-    run_frame(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
+    h.step();
+    let output = frame(&mut h);
     let cancel = painted_text_center(&output, "Cancel").expect("actual cancel button");
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
+    step_events(
+        &mut h,
         vec![
             egui::Event::PointerMoved(cancel),
             egui::Event::PointerButton {
@@ -3500,10 +3337,8 @@ fn layout_delete_prompt_preserves_keyboard_choice_precedence() {
             },
         ],
     );
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
+    step_events(
+        &mut h,
         vec![
             egui::Event::PointerButton {
                 pos: cancel,
@@ -3515,17 +3350,15 @@ fn layout_delete_prompt_preserves_keyboard_choice_precedence() {
         ],
     );
     assert!(
-        app.runtime.layout_state().layouts().get(id).is_none(),
+        h.state().runtime.layout_state().layouts().get(id).is_none(),
         "Enter wins pointer Cancel"
     );
     assert!(
-        app.surfaces
-            .layout_dialogs
-            .model_state
+        (h.state().surfaces.layout_dialogs.model_state)
             .pending_delete()
             .is_none()
     );
-    assert!(!ctx.input(|input| input.key_pressed(egui::Key::Enter)));
+    assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Enter)));
 }
 
 /// The registered loader result reaches the active host tab, then the frame

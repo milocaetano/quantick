@@ -209,26 +209,6 @@ impl PaperAccount {
 
 #[cfg(test)]
 impl PaperAccount {
-    /// Test-only: the report state this host holds.
-    ///
-    /// The report's own tests moved out with the report, and a handful of
-    /// them still need a host that journals to a real folder, because they
-    /// are about the journal rather than the arithmetic. Reading, not
-    /// reaching: the state's fields stay private to its own module, so a
-    /// test in `paper_report` gets at them exactly the way that module
-    /// does.
-    pub(crate) fn report_state(&self) -> &crate::paper_report::ReportState {
-        &self.report
-    }
-
-    /// Test-only: the report state, mutably.
-    pub(crate) fn report_state_mut(&mut self) -> &mut crate::paper_report::ReportState {
-        &mut self.report
-    }
-}
-
-#[cfg(test)]
-impl PaperAccount {
     /// Apply a raw simulator command through the normal event funnel
     /// (tests only) — for arranging sim state the UI would need gestures
     /// to reach.

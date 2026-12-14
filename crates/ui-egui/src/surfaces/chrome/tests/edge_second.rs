@@ -1,4 +1,5 @@
 //! Test-only edge panel registered through the shared catalog.
+use crate::panel_test_support::ShowInTarget as _;
 use eframe::egui;
 use quantick_ui_model::chrome_edge_second::{Effects, Intent, Model, State};
 #[derive(Default)]
@@ -20,13 +21,11 @@ impl crate::surfaces::View<Model> for View {
             return None;
         }
         self.painted = Some(
-            egui::TopBottomPanel::top(self.id())
-                .exact_height(29.0)
+            egui::Panel::top(self.id())
+                .exact_size(29.0)
                 .resizable(false)
-                .frame(egui::Frame::none())
-                .show(target.context(), |_| {})
-                .response
-                .rect,
+                .frame(egui::Frame::NONE)
+                .show_in_target(target),
         );
         Some(Intent::Add(1))
     }

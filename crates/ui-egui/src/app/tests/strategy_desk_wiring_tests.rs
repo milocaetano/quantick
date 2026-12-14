@@ -50,18 +50,16 @@ fn rail_pause_sends_the_desk_command() {
     assert_eq!(states(&mut app), [DeskState::Watching, DeskState::Watching]);
 
     app.surfaces.dock.open_tab(crate::dock::DockTab::Strategies);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
+    let mut h = app_harness(app, TEST_WINDOW);
     // The asset header's pause first, then one per row.
-    let pauses = painted_at(&output, egui_phosphor::regular::PAUSE);
+    let pauses = painted_at(h.output(), egui_phosphor::regular::PAUSE);
     assert_eq!(pauses.len(), 3, "one asset pause and two row pauses");
-    click_chart(&mut app, &ctx, pauses[1]);
+    click_at(&mut h, pauses[1]);
     // The click is kept on its frame and sent at the next one's settle.
-    run_frame(&mut app, &ctx);
+    h.step();
 
     assert_eq!(
-        states(&mut app),
+        states(h.state_mut()),
         [DeskState::Paused, DeskState::Watching],
         "the first row's pause paused that instance alone, once"
     );
@@ -70,7 +68,7 @@ fn rail_pause_sends_the_desk_command() {
 /// The painted popup follows the real frame's speaker and TabRuntime routes.
 #[test]
 fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
-    use quantick_ui_model::strategy_popup::{Field, Intent, TextField};
+    use quantick_ui_model::strategy_popup::{Field, Intent};
     struct RefusingSpeaker(Arc<Mutex<Vec<crate::audio::Cue>>>);
     impl crate::audio::AlertSink for RefusingSpeaker {
         fn play(&mut self, cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
@@ -78,9 +76,9 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
             Err("fixture speaker refused")
         }
     }
-    let (mut app, _commands) = app_with_history(30);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let (app, _commands) = app_with_history(30);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state_mut();
     let calls = Arc::new(Mutex::new(Vec::new()));
     app.audio.alerts = Box::new(RefusingSpeaker(calls.clone()));
     let rectangle = drawings::DRAWING_TOOLS
@@ -106,21 +104,18 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
         drawing,
         form: Box::new(form),
     });
-    run_frame(&mut app, &ctx);
-    let painted = run_frame(&mut app, &ctx);
-    click_chart(
-        &mut app,
-        &ctx,
-        painted_text_center(&painted, "Test").expect("audition button painted"),
-    );
+    h.run_steps(2);
+    let test = painted_text_center(h.output(), "Test");
+    click_at(&mut h, test.expect("audition button painted"));
+    let app = h.state();
     assert_eq!(*calls.lock().unwrap(), vec![expected_cue]);
     assert_eq!(
         app.audio.alert_failure.as_deref(),
         Some("fixture speaker refused")
     );
     // Let the anchored window settle after the new error row changes its height.
-    run_frame(&mut app, &ctx);
-    let painted = run_frame(&mut app, &ctx);
+    h.run_steps(2);
+    let app = h.state();
     assert_eq!(
         app.surfaces
             .strategy_popup
@@ -129,11 +124,9 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
             .as_deref(),
         Some("fixture speaker refused")
     );
-    click_chart(
-        &mut app,
-        &ctx,
-        painted_text_center(&painted, "Arm").expect("arm footer painted"),
-    );
+    let arm = painted_text_center(h.output(), "Arm");
+    click_at(&mut h, arm.expect("arm footer painted"));
+    let app = h.state();
     let popup = app
         .surfaces
         .strategy_popup
@@ -148,17 +141,13 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
             .for_drawing(drawing)
             .is_none()
     );
-    app.surfaces
-        .strategy_popup
-        .update(Intent::Edit(Field::Text(TextField::Quantity, "2".into())));
+    let popup = &mut h.state_mut().surfaces.strategy_popup;
+    popup.update(Intent::Edit(Field::Text("quantity", "2".into())));
     // The host refusal also adds a row; measure the retry after it settles.
-    run_frame(&mut app, &ctx);
-    let painted = run_frame(&mut app, &ctx);
-    click_chart(
-        &mut app,
-        &ctx,
-        painted_text_center(&painted, "Arm").unwrap(),
-    );
+    h.run_steps(2);
+    let arm = painted_text_center(h.output(), "Arm").unwrap();
+    click_at(&mut h, arm);
+    let app = h.state();
     assert!(
         !app.surfaces.strategy_popup.model_state.is_open(),
         "real TabRuntime success settles the dialog: {:?}",

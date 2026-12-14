@@ -4,10 +4,11 @@ use quantick_control_handlers::market_windows::NativeWindowHost;
 
 #[test]
 fn market_window_operations_validate_authority_preserve_identity_and_replay_safely() {
-    let ctx = egui::Context::default();
     let (mut app, _, _, _) = test_app();
-    let _second = open_second_tab(&mut app, &ctx, "ETHUSDT");
-    let _third = open_second_tab(&mut app, &ctx, "BTCUSDT");
+    let _second = adopt_second_tab(&mut app, "ETHUSDT");
+    let mut h = app_harness(app, TEST_WINDOW);
+    let _third = open_second_tab_on(&mut h, "BTCUSDT");
+    let app = h.state();
     let ids: Vec<_> = app.runtime.tabs.iter_with_ids().map(|(id, _)| id).collect();
     let identities = |app: &QuantickApp| {
         app.runtime
@@ -22,8 +23,9 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
             })
             .collect::<Vec<_>>()
     };
-    let before = identities(&app);
-    let directory = open_cockpit_gateway(&mut app, &ctx, "market-window-control");
+    let before = identities(app);
+    let directory = cockpit_gateway_on(&mut h, "market-window-control");
+    let app = h.state_mut();
     let mut observer = connect(&directory, &options("observer", &[]));
     let mut client = cockpit_client(&directory);
     let calls = [
@@ -56,9 +58,9 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     ];
     let baseline = app.market_windows();
     for (capability, input) in &calls {
-        let (denied, _) = unkeyed_call(&mut app, &mut observer, capability, input.clone());
+        let (denied, _) = unkeyed_call(app, &mut observer, capability, input.clone());
         assert!(matches!(denied.outcome, ResponseOutcome::Failure { .. }));
-        let (missing_key, _) = unkeyed_call(&mut app, &mut client, capability, input.clone());
+        let (missing_key, _) = unkeyed_call(app, &mut client, capability, input.clone());
         assert!(matches!(
             missing_key.outcome,
             ResponseOutcome::Failure { .. }
@@ -71,7 +73,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     }
     let begin = json!({"tab_id":ids[0].to_string()});
     let (begun, _) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "begin",
         "layout.market_tab.drag.begin",
@@ -85,7 +87,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
         "staging cannot transfer ownership"
     );
     let (cancelled, _) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "cancel",
         "layout.market_tab.drag.cancel",
@@ -94,7 +96,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     );
     assert_eq!(success_result(&cancelled)["drag"]["cancelled"], true);
     let (retry, repeated) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "cancel-again",
         "layout.market_tab.drag.cancel",
@@ -107,7 +109,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
 
     let reorder = json!({"tab_id":ids[2].to_string(),"position":"0"});
     let (first, _) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "reorder",
         "layout.market_tab.reorder",
@@ -115,7 +117,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
         "reorder-key",
     );
     let (retry, repeated) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "reorder-again",
         "layout.market_tab.reorder",
@@ -130,7 +132,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     );
     let detach = json!({"tab_id":ids[1].to_string()});
     let (detached, _) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "detach",
         "layout.market_tab.detach",
@@ -139,7 +141,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     );
     let window = success_result(&detached)["window_id"].clone();
     let (retry, repeated) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "detach-again",
         "layout.market_tab.detach",
@@ -151,7 +153,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     assert_eq!(app.market_windows().windows.len(), 2);
     let placement = json!({"window_id":window,"placement":{"x_px":-1700,"y_px":180,"width_px":900,"height_px":600}});
     let (placed, _) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "place",
         "layout.window.placement.set",
@@ -160,7 +162,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     );
     assert_eq!(success_result(&placed)["requested"]["x_px"], -1700);
     let (retry, repeated) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "place-again",
         "layout.window.placement.set",
@@ -171,7 +173,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     assert!(repeated.iter().all(|request| !request.began));
     let selection = app.market_windows().windows[1].selected_tab_id;
     let (selected, _) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "select",
         "layout.market_tab.select",
@@ -180,7 +182,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     );
     success_result(&selected);
     let (retry, repeated) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "select-again",
         "layout.market_tab.select",
@@ -204,7 +206,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     .enumerate()
     {
         let (refused, _) = keyed_call(
-            &mut app,
+            app,
             &mut client,
             &format!("invalid-{number}"),
             "layout.market_tab.attach",
@@ -215,7 +217,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
         assert_eq!(app.market_windows(), state);
     }
     let (attached, _) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "attach",
         "layout.market_tab.attach",
@@ -224,7 +226,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     );
     success_result(&attached);
     let (retry, repeated) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "attach-again",
         "layout.market_tab.attach",
@@ -235,7 +237,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     assert!(repeated.iter().all(|request| !request.began));
     assert_eq!(app.market_windows().windows.len(), 1);
     let (detached, _) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "detach-root",
         "layout.market_tab.detach",
@@ -245,7 +247,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     let survivor = success_result(&detached)["window_id"].clone();
     assert_ne!(window, survivor, "retired native IDs are not reused");
     let (closed, _) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "close-root",
         "layout.window.close",
@@ -254,7 +256,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     );
     assert_eq!(success_result(&closed)["window_id"], survivor);
     let (retry, repeated) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "close-root-again",
         "layout.window.close",
@@ -267,7 +269,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     assert_eq!(snapshot.windows.len(), 1);
     assert_eq!(snapshot.windows[0].ordered_tab_ids.len(), 3);
     let (exit, _) = keyed_call(
-        &mut app,
+        app,
         &mut client,
         "no-exit",
         "layout.window.close",
@@ -277,9 +279,9 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     assert!(matches!(exit.outcome, ResponseOutcome::Failure { .. }));
     assert_eq!(app.market_windows(), snapshot);
     assert_eq!(
-        identities(&app),
+        identities(app),
         before,
         "no runtime or indicator worker is recreated"
     );
-    disable_test_gateway(&mut app, &ctx);
+    gateway_off(&mut h, &directory);
 }

@@ -64,12 +64,5 @@ pub fn parse_book_message(json: &str) -> Result<BookMessage, serde_json::Error> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn acknowledgement_with_extra_fields_is_accepted() {
-        let text = r#"{"channel":"subscriptionResponse","data":{"method":"subscribe","subscription":{"type":"l2Book","coin":"BTC","nSigFigs":null}}}"#;
-        assert_eq!(parse_book_message(text).unwrap(), BookMessage::Subscribed);
-    }
-}
+#[path = "wire_tests.rs"]
+mod wire_tests;

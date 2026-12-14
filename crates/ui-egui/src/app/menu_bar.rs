@@ -9,8 +9,8 @@
 use super::GatewayPort;
 use super::arrangement_adapter::StripAsk;
 use crate::orderflow_panel as panel;
-use crate::surfaces::MarketPaletteSurface;
 use crate::surfaces::toast;
+use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, ViewContext};
 use crate::{chart_layers::shortcuts, tabstrip::TabAction, timezone::TzOffset};
 use eframe::egui;
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
@@ -242,7 +242,8 @@ impl QuantickApp {
     /// Two doors, one set of commands: the shortcuts are carried out before
     /// the strip is drawn, so it shows what they did, and whatever the menu
     /// and the tab strip record is carried out once it is drawn.
-    pub(super) fn draw_menu_bar(&mut self, ctx: &egui::Context) {
+    pub(super) fn draw_menu_bar(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         let mut commands = Vec::new();
         let layout = self.active_tab().canvas.layout;
         let context_column = layout.shows_time() && layout.shows_flow();
@@ -262,7 +263,7 @@ impl QuantickApp {
             .as_ref()
             .is_some_and(crate::control::ControlAccess::is_enabled);
         let action = super::title_bar::draw(
-            ctx,
+            ui,
             (&self.runtime, &self.config),
             &mut self.chrome.title_bar,
             &mut self.surfaces,
@@ -288,6 +289,13 @@ impl QuantickApp {
         for command in commands {
             apply_menu_command_on(self, ctx, command);
         }
+        self.surfaces.draw_slot_unscoped_with_env(
+            quantick_ui_model::Slot::MenuDialogs,
+            &mut ViewContext { ctx, ui: None },
+            Some(&mut BorrowedSurfaceEnv::Access(AccessPanelEnv {
+                access: self.control.control_access.as_mut(),
+            })),
+        );
     }
 }
 

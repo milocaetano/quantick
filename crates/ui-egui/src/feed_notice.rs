@@ -149,7 +149,7 @@ fn geometry(
     let wrap_height = |text: &str, size: f32| {
         painter
             .ctx()
-            .fonts(|f| {
+            .fonts_mut(|f| {
                 f.layout(
                     text.to_owned(),
                     palette.body_font(size),
@@ -169,11 +169,11 @@ fn geometry(
     // As wide as its label, which names a contract of any length, and never
     // wider than the column: a clipped name is a roll to who knows where.
     let roll = report.roll_target().map(|target| {
-        let font = egui::TextStyle::Button.resolve(&painter.ctx().style());
+        let font = egui::TextStyle::Button.resolve(&painter.ctx().global_style());
         let label = painter
             .ctx()
-            .fonts(|f| f.layout_no_wrap(roll_label(target), font, egui::Color32::PLACEHOLDER));
-        let pad = 2.0 * painter.ctx().style().spacing.button_padding.x;
+            .fonts_mut(|f| f.layout_no_wrap(roll_label(target), font, egui::Color32::PLACEHOLDER));
+        let pad = 2.0 * painter.ctx().global_style().spacing.button_padding.x;
         let width = (label.size().x + pad).max(BUTTON_SIZE_PX.x);
         egui::vec2(width.min(text_width), BUTTON_SIZE_PX.y)
     });
@@ -271,7 +271,7 @@ pub fn draw_popup(
 
     let _ = ui.interact(
         popup,
-        ui.id().with("feed_recovery_popup"),
+        ui.scope_id().with("feed_recovery_popup"),
         egui::Sense::click_and_drag(),
     );
 

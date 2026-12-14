@@ -1,5 +1,6 @@
 //! Native binding exercises over the actual workspace, feeds and frame adapters.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::indicator_host::{IndicatorRefusal, ScriptsPort};
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_workspace::lifetime::{ResourceError, WorkspaceId};
@@ -18,13 +19,15 @@ fn native_frame(
     let now = frame_instant(ctx);
     // This fixture deliberately binds one view to an arbitrary native ID;
     // exercise the placement-aware stages without the root viewport scheduler.
-    ctx.run(input, |ctx| {
-        app.draw_frame_stage_test_order(
-            ctx,
-            now,
-            &mut quantick_feed::spawn_live,
-            super::super::frame::FramePlan::stages(),
-        )
+    ctx.test_pass(input, |ctx| {
+        ctx.root_ui(|ui| {
+            app.draw_frame_stage_test_order(
+                ui,
+                now,
+                &mut quantick_feed::spawn_live,
+                super::super::frame::FramePlan::stages(),
+            )
+        })
     })
 }
 
@@ -39,7 +42,10 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
             .try_send(FeedEvent::Backfilled((0..200).map(trade).collect()))
             .unwrap();
     }
-    settled_frame(&mut app, &ctx);
+    for _ in 0..2 {
+        settle_workers(&mut app);
+        native_frame(&mut app, &ctx, egui::ViewportId::ROOT);
+    }
     let scratch = crate::scratch::ScratchDir::new("workspace-rebind");
     app.active_tab_mut()
         .paper

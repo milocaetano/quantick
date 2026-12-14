@@ -1,4 +1,5 @@
 //! A real catalog row borrowing the same owner as its independent peer.
+use crate::panel_test_support::ShowInTarget as _;
 use crate::surfaces::{BorrowedSurfaceEnv, SurfaceEnv, SurfaceResponse, ViewContext};
 use eframe::egui;
 use quantick_ui_model::borrowed_first::{Effects, Intent, Model, State};
@@ -46,14 +47,12 @@ impl crate::surfaces::View<Model> for View {
         settings.enabled = !observed;
         env.paper.set_cmd_trading(settings);
         self.painted = Some(
-            egui::SidePanel::left(self.id())
-                .min_width(0.0)
-                .exact_width(37.0)
+            egui::Panel::left(self.id())
+                .min_size(0.0)
+                .exact_size(37.0)
                 .resizable(false)
-                .frame(egui::Frame::none())
-                .show(target.context(), |_| {})
-                .response
-                .rect,
+                .frame(egui::Frame::NONE)
+                .show_in_target(target),
         );
         let mut response = effects(Effects(Some((observed, "returned"))));
         response.model_effects.push(crate::surfaces::HostEffect::PaperPanel(crate::surfaces::PaperPanelEffects {

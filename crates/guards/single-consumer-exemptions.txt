@@ -1,28 +1,5 @@
-# Signed exceptions to the single-consumer rule (`crates/guards/src/single_consumer.rs`).
-#
-#   <crate directory under crates/> <reason>
-#
-# A crate listed here has exactly one shipped consumer (`[dependencies]` or a
-# target-specific variant; dev and build dependencies do not count) and the
-# rule lets it stand. Lines beginning with `#` are comments. An entry for a
-# crate that is gone, or no longer has exactly one consumer, is itself a
-# finding: delete the line.
-#
-# The two below are what remains of the five recorded when the guard landed,
-# at main bcfb5f19, so that change could land green (`paper` left when
-# `control-handlers` began listing and editing journal sessions through it).
-# They are the finding, not
-# a verdict that each is fine: every one is a crate that left `app`'s line
-# count without yet giving a second consumer anything to link. A line leaves
-# when its crate gains a consumer or folds back into the one it has.
-#
-# The five after them were recorded when campaign #542 (outside-eight) and the
-# guard (#544) met on main at 712180fb: each crate left `app` in the campaign
-# and the guard had not seen it. `control-host` and `orderflow` left the list
-# the same day, having gained a second consumer: `control-schema` in both
-# cases. What their lines said was still open stays open — neither `mcp` nor
-# `backtest` consumes them yet, and that, not a sibling of `app`, is what the
-# split is for.
+# Crates with exactly one consumer, signed for: `<crate> <reason>`, no count.
+# The rule is in crates/guards/src/graph.rs.
 
 feed consumed by `ui-egui` only; it is the one crate below `ui-egui` allowed runtimes, threads and the wall clock, and isolating that exception is its reason to exist. Open: `backtest` reads recorded sessions through `replay`, not through the feed host.
 gateway consumed by `ui-egui` only; the loopback control listener, its connection threads and its clock, kept out of the window crate the way `feed` keeps the venues' runtimes out of it. One consumer is the design: only the window opens the door an agent connects through, and `mcp` dials it through `control-local`, never links it.

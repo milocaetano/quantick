@@ -1,25 +1,5 @@
-# A raise is never an edit here: it is a new file in crates/guards/cycle-baseline.d/ named for the
-# branch, holding signed deltas (`path +N`, `!budget +N`) and a comment
-# saying why. The guard adds them to these numbers, and `--tighten` writes its
-# cuts there too. One file per branch is what keeps two open branches
-# from conflicting on the same line.
-#
-# The recorded ceiling, in module cycles, for every crate that has one. One
-# `path ceiling` pair per line; `#` starts a comment.
-#
-# A module cycle is two or more of a crate's top-level modules that import
-# each other, directly or the long way round. Cargo forbids this between
-# crates and permits it inside one, so nothing in a green build says it has
-# happened — which is how the repository acquired the three below without
-# anyone deciding to.
-#
-# Every crate not listed here is capped at zero. That is the point of the
-# file: a new cycle anywhere fails the build in the change that introduces
-# it, instead of being found by hand months later.
-#
-# These are defects, not budgets. The only direction an entry should ever
-# move is down, and `cargo run -p quantick-guards -- --tighten` writes the
-# lower number once a cycle is actually broken.
+# Module-cycle ceilings per crate; a crate not listed is capped at zero.
+# Each entry carries the reason it still exists; the `!budget` line plus the `*.d/` fragments give the effective number. Rule: crates/guards/src/cycle.rs.
 
 # `app.rs` defines `QuantickApp`, which every control-plane call operates on;
 # `QuantickApp` draws `surfaces`; and `surfaces/agent_popup.rs` reaches back

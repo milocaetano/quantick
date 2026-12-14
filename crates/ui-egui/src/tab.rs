@@ -24,11 +24,11 @@ use smallvec::SmallVec;
 use crate::canvas_layout::PaneIdAllocator;
 use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::{LoadingTask, LoadingTracker};
-use crate::metrics;
 use crate::pane::{ChartPane, PaneIndex, PaneSide};
 use crate::paper_trading::PaperTrading;
 use crate::state::BarConfiguration;
-use quantick_feed::{FeedHandle, FeedLink};
+use crate::tab_link::{FeedHandle, FeedLink};
+pub use quantick_session::tab_core::Now;
 use std::path::PathBuf;
 
 pub(crate) mod alerts;
@@ -80,14 +80,6 @@ pub(crate) struct CanvasCollapseRestore<'a> {
     pub heights: &'a [f32],
     pub collapsed_slots: &'a [bool],
 }
-
-pub(crate) type LiveFeedSpawn<'a> = dyn FnMut(
-        quantick_feed::config::ProviderKind,
-        &str,
-        &quantick_feed::config::MetaTraderSettings,
-        Option<std::path::PathBuf>,
-    ) -> quantick_feed::FeedHandle
-    + 'a;
 
 /// One open market. See the module docs for what does and does not live here.
 pub struct Tab {
@@ -175,18 +167,19 @@ impl Tab {
         spec: impl Into<BarConfiguration>,
         feed: FeedHandle,
         trades_dir: PathBuf,
+        now: Now,
     ) -> Self {
         let mut loading = LoadingTracker::new();
         // The feed starts backfilling the moment it is spawned, so the tab
         // opens with that one load already in flight.
         loading.begin(LoadingTask::History);
         Self {
-            link: FeedLink::new(feed, metrics::wall_clock_ms()),
+            link: FeedLink::new(feed, now.wall_ms),
             loading,
             paper: PaperTrading::with_trades_dir(trades_dir),
             paper_drag_pane: None,
             flow_pane: ChartPane::flow(flow_pane_id, spec, symbol.clone()),
-            core: crate::strategy_anchors::TabCore::new(feed_id, symbol),
+            core: crate::strategy_anchors::TabCore::new(feed_id, symbol, now),
             time_panes: Vec::new(),
             canvas: layout::TabCanvas::default(),
             focus: PaneSide::Flow,
@@ -244,7 +237,7 @@ impl Tab {
             self.loading.set_active(LoadingTask::History, false);
             self.link.feed_integrity.feed_replaced();
         }
-        self.link.attach(handle, metrics::wall_clock_ms());
+        self.link.attach(handle, self.core.now.wall_ms);
         // The journal records where a session's trades came from; the
         // attached handle is the single truth for that.
         self.paper.account_mut().set_feed(&self.core.feed_id);
@@ -334,7 +327,7 @@ impl Tab {
 
     /// Publish a latency reading as the attached feed would, for a test that
     /// needs the tab to have read one.
-    pub fn publish_latency_for_test(&mut self, split: Option<quantick_feed::FeedLatency>) {
+    pub fn publish_latency_for_test(&mut self, split: Option<quantick_session::link::FeedLatency>) {
         let (tx, rx) = tokio::sync::watch::channel(split);
         self.link.feed_latency = rx;
         // The sender is dropped on purpose: a `watch` receiver keeps serving

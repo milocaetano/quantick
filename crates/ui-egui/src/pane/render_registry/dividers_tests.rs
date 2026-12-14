@@ -2,6 +2,7 @@
 //! axes'. Placement and colour per theme are pinned by
 //! `quantick_chart::divider_scene`'s goldens.
 use super::{DividerPass, RenderRegistry, dividers::PACKAGE};
+use crate::panel_test_support::TestPass as _;
 use eframe::egui;
 use quantick_appearance::{Appearance, LIGHT};
 
@@ -20,7 +21,7 @@ fn the_seam_resolves_in_the_pane_surface_palette_not_the_axes() {
     let _scope = crate::theme::scope(&ctx, surface.clone());
     let registry = RenderRegistry::new(&[PACKAGE]).unwrap();
     let viewport = crate::viewport::Viewport::new();
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         registry.seam(&mut DividerPass {
             painter: &painter,

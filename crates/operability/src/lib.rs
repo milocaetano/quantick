@@ -13,7 +13,7 @@
 //! "what can the mouse do that a script cannot?" had to read the interface.
 //!
 //! This module is that enumeration.
-//! `quantick_control_handlers::wire::ui_behaviours::UI_BEHAVIOURS` holds one row
+//! `quantick_control_handlers::ui_behaviour_matrix::UI_BEHAVIOURS` holds one row
 //! per behaviour: what the trader does, where it is reachable, and either the
 //! capability identifiers that perform it or a classified exclusion with its
 //! reason. `docs/control-plane/ui-behaviour-matrix.md` is that table rendered,
@@ -63,7 +63,7 @@
 //! bounded per-print window the feed link records into on every live print
 //! and the health diagnostics read, told the time.
 
-// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+// Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod hooks;
@@ -352,7 +352,7 @@ impl Drift {
             Self::Unclaimed { source, key } => format!(
                 "`{}` registers `{key}`, and no row in `UI_BEHAVIOURS` claims it. Add a row \
                  mapping it to a capability, or to a recorded exclusion, in its \
-                 family file under crates/control-handlers/src/wire/ui_behaviours/",
+                 `BEHAVIOURS` of its handler module",
                 source.as_str()
             ),
             Self::Orphan {
@@ -507,11 +507,13 @@ pub fn drift(
 }
 
 /// Why the capability inventory could not be read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InventoryError {
     /// The crate does not sit where the workspace root is found from.
+    #[error("crates/operability sits two levels below the workspace root")]
     Layout,
     /// The inventory file cannot be read.
+    #[error("cannot read {path}: {reason}")]
     Unreadable {
         /// The inventory path.
         path: String,
@@ -519,25 +521,9 @@ pub enum InventoryError {
         reason: String,
     },
     /// The file holds no capability row; the path.
+    #[error("{0} carries no capability rows; the parse is broken, not the inventory")]
     Empty(String),
 }
-
-impl std::fmt::Display for InventoryError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Layout => {
-                f.write_str("crates/operability sits two levels below the workspace root")
-            }
-            Self::Unreadable { path, reason } => write!(f, "cannot read {path}: {reason}"),
-            Self::Empty(path) => write!(
-                f,
-                "{path} carries no capability rows; the parse is broken, not the inventory"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for InventoryError {}
 
 /// The capability identifiers the application registers.
 ///

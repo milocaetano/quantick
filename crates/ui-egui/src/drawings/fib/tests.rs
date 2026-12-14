@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 use eframe::egui;
 use quantick_drawings::{
     FIB_EXTENSION_DOTS, FIB_EXTENSION_ICON, FIB_EXTENSION_LETTER, FIB_RETRACEMENT_DOTS,
@@ -64,7 +65,7 @@ fn nothing_the_fib_icons_paint_reaches_the_letter_beside_it() {
     let ctx = egui::Context::default();
     // Fonts are built on the first frame; `layout_no_wrap` before one has
     // nothing to measure with.
-    let _ = ctx.run(egui::RawInput::default(), |_| {});
+    let _ = ctx.test_pass(egui::RawInput::default(), |_| {});
     for box_px in [
         crate::widgets::TOOLRAIL_ICON.glyph,
         crate::toolrail::FLYOUT_ICON_BOX_PX,
@@ -86,7 +87,7 @@ fn nothing_the_fib_icons_paint_reaches_the_letter_beside_it() {
                 FIB_EXTENSION_LETTER,
             ),
         ] {
-            let galley = ctx.fonts(|fonts| {
+            let galley = ctx.fonts_mut(|fonts| {
                 fonts.layout_no_wrap(
                     letter.text.to_owned(),
                     egui::FontId::proportional(box_px * letter.height),

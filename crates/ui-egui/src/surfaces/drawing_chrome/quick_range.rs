@@ -5,7 +5,6 @@ use super::{DrawingChromeAsk, DrawingEnv};
 use crate::drawings::{self, ChartPoint, DrawingBand, NewDrawing};
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use core::PRICE_ONLY_REASON;
-use core::conversion_plan::{ConversionReadback, PendingConversion, PlacementOutcome};
 use eframe::egui;
 pub(crate) use quantick_chart_interaction::quick_range::Action;
 use quantick_chart_interaction::quick_range::{self as core, Phase};
@@ -178,23 +177,6 @@ impl QuickRange<'_> {
     pub(crate) fn convert(&mut self, action: Action) -> Option<Box<PendingRangePlacement>> {
         self.emit(Intent::Convert(action)).place_quick_range
     }
-
-    #[allow(
-        clippy::expect_used,
-        reason = "a conversion completion is a host operation, so its readback is always produced"
-    )]
-    pub fn finish_conversion(
-        &mut self,
-        conversion: PendingConversion,
-        outcome: PlacementOutcome,
-    ) -> ConversionReadback {
-        self.emit(Intent::FinishConversion {
-            conversion,
-            outcome,
-        })
-        .take_quick_range_readback()
-        .expect("conversion completion is a host operation")
-    }
 }
 
 pub(super) fn draw(
@@ -228,7 +210,7 @@ pub(super) fn draw(
     let rect = egui::Rect::from_min_size(position, size);
     let mut clicked = None;
     let mut action_rects = [None; ACTION_COUNT];
-    egui::Area::new(egui::Id::new(BAR_ID))
+    egui::Area::new(egui::Id::unique(BAR_ID))
         .order(egui::Order::Foreground)
         .fixed_pos(position)
         .interactable(true)

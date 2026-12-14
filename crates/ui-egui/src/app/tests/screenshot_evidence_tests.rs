@@ -23,9 +23,10 @@ fn capture_fixture(
     run_frames_until_capture_parks(app, ctx);
     let tab = app.active_tab_mut();
     assert_eq!(tab.time_panes.len(), 2);
-    tab.time_panes[0].frame.chart_area = rectangles[0];
-    tab.time_panes[1].frame.chart_area = rectangles[1];
-    tab.flow_pane.frame.chart_area = rectangles[2];
+    let rect = |at: Option<egui::Rect>| at.map(crate::scene_painter::pixel_rect);
+    tab.time_panes[0].frame.chart_area = rect(rectangles[0]);
+    tab.time_panes[1].frame.chart_area = rect(rectangles[1]);
+    tab.flow_pane.frame.chart_area = rect(rectangles[2]);
     let mut access = app.control.control_access.take().unwrap();
     access.publish_screenshot_for_test(app, image);
     // Serve before another draw overwrites the deliberately synthetic bounds.

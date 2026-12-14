@@ -61,7 +61,11 @@ impl Owners {
             pane.ingest_backfill(charted);
         }
         Self {
-            core: TabCore::new("feed".to_owned(), "TEST".to_owned()),
+            core: TabCore::new(
+                "feed".to_owned(),
+                "TEST".to_owned(),
+                crate::tab_core::test_now(),
+            ),
             seams: TimelineSeams::default(),
             integrity: FeedIntegrity::default(),
             quote: VenueQuote::default(),
@@ -76,15 +80,10 @@ impl Owners {
         }
     }
 
-    /// Receive `events`, the clock reading `now` and counting its reads.
-    fn receive(&mut self, events: impl IntoIterator<Item = FeedEvent>) -> (bool, usize) {
+    /// Receive `events` at [`NOW`].
+    fn receive(&mut self, events: impl IntoIterator<Item = FeedEvent>) -> bool {
         self.events.extend(events);
-        let mut reads = 0;
-        let live = receive_available(self, TAB, || {
-            reads += 1;
-            NOW
-        });
-        (live, reads)
+        receive_available(self, TAB, NOW)
     }
 
     /// A charted tab whose *load older* press is out, then reconnected
@@ -222,7 +221,7 @@ fn a_resumed_window_keeps_only_what_is_past_the_floor_on_any_event() {
     for (row, event, ends_loading) in rows {
         let mut owners = Owners::holding(&charted());
         owners.seams.arm(Some(FLOOR));
-        let (live, reads) = owners.receive([event]);
+        let live = owners.receive([event]);
         assert!(live, "{row}: the fresh print counts as ingested");
         assert!(
             !owners.seams.armed(),
@@ -234,7 +233,6 @@ fn a_resumed_window_keeps_only_what_is_past_the_floor_on_any_event() {
         };
         assert_eq!(owners.seams.gaps(), [gap], "{row}: the silence is marked");
         assert_eq!(owners.lives(), [] as [i64; 0], "{row}: never the live path");
-        assert_eq!(reads, 0, "{row}: no arrival time is read");
         assert_eq!(owners.core.history_trades, 1, "{row}: only the fresh print");
         assert_eq!(owners.latest_trade_ms, Some(fresh), "{row}");
         assert!(owners.calls.contains(&Call::Seed(fresh)), "{row}: the mark");
@@ -259,7 +257,7 @@ fn a_resumed_window_keeps_only_what_is_past_the_floor_on_any_event() {
 fn the_floor_lives_for_one_event_even_an_empty_one() {
     let mut owners = Owners::holding(&charted());
     owners.seams.arm(Some(FLOOR));
-    let (live, reads) = owners.receive([
+    let live = owners.receive([
         FeedEvent::Backfilled(Vec::new()),
         FeedEvent::HistoryPrepended(prints(&[10, 20])),
         FeedEvent::Live(trade(FLOOR + 1_000)),
@@ -269,7 +267,6 @@ fn the_floor_lives_for_one_event_even_an_empty_one() {
     assert_eq!(owners.acts("HistoryPage"), 1, "the page is the run's");
     assert_eq!(owners.core.history_trades, 2);
     assert_eq!(owners.lives(), [FLOOR + 1_000]);
-    assert_eq!(reads, 1);
     assert!(
         owners.seams.gaps().is_empty(),
         "nothing fresh, nothing marked"
@@ -291,7 +288,7 @@ fn a_gap_is_marked_only_past_the_floor() {
     ] {
         let mut owners = Owners::holding(&charted());
         owners.seams.arm(Some(FLOOR));
-        let (live, _) = owners.receive([FeedEvent::Backfilled(prints(&window))]);
+        let live = owners.receive([FeedEvent::Backfilled(prints(&window))]);
         assert_eq!(live, window.last() > Some(&FLOOR), "{row}");
         let marked: Vec<_> = owners.seams.gaps().iter().map(|g| g.to_ms).collect();
         assert_eq!(marked, Vec::from_iter(gap), "{row}");
@@ -299,18 +296,17 @@ fn a_gap_is_marked_only_past_the_floor() {
 }
 
 /// History only seeds the mark — filling against the past would be
-/// look-ahead — and every live print of a drain shares one arrival reading.
+/// look-ahead — and every live print of a drain shares the drain's time.
 #[test]
-fn history_seeds_the_mark_and_live_prints_share_one_clock_read() {
+fn history_seeds_the_mark_and_live_prints_share_the_drains_time() {
     let mut owners = Owners::holding(&[]);
-    let (live, reads) = owners.receive([
+    let live = owners.receive([
         FeedEvent::Backfilled(prints(&[1_000, 2_000])),
         FeedEvent::Live(trade(3_000)),
         FeedEvent::LiveBatch(Vec::new()),
         FeedEvent::LiveBatch(prints(&[4_000, 5_000])),
     ]);
     assert!(live);
-    assert_eq!(reads, 1, "one clock read per drain");
     assert_eq!(owners.core.history_trades, 2);
     assert!(owners.calls.contains(&Call::Seed(2_000)));
     let lives = owners.calls.iter().filter(|c| matches!(c, Call::Live(..)));
@@ -328,7 +324,7 @@ fn history_seeds_the_mark_and_live_prints_share_one_clock_read() {
 #[test]
 fn the_runs_reply_under_a_floor_is_paged_not_filtered() {
     let mut owners = Owners::pressed_under_floor();
-    let (live, _) = owners.receive([FeedEvent::HistoryPrepended(prints(&[10, 20]))]);
+    let live = owners.receive([FeedEvent::HistoryPrepended(prints(&[10, 20]))]);
     assert!(!live);
     assert!(
         owners.seams.armed(),
@@ -347,7 +343,7 @@ fn a_refill_disarms_the_floor_and_waits_past_its_budget() {
     owners.seams.arm(Some(FLOOR));
     let budget = i64::try_from(REFILL_PRINTS_PER_DRAIN).expect("fits");
     let hole: Vec<_> = (1..=budget).map(|n| trade(FLOOR + n)).collect();
-    let (live, _) = owners.receive([
+    let live = owners.receive([
         FeedEvent::Refilled(hole),
         FeedEvent::Refilled(vec![trade(FLOOR + budget + 1)]),
     ]);
@@ -436,24 +432,20 @@ fn a_printless_drain_refolds_once_when_venue_candles_are_held() {
     }
 }
 
-/// The book drain stops at its budget with one arrival reading, and a closed
+/// The book drain stops at its budget at the drain's time, and a closed
 /// channel is reported once, only while the book is recorded.
 #[test]
 fn the_book_drain_stops_at_its_budget_and_reports_a_closed_channel_once() {
     let mut owners = Owners::holding(&[]);
     owners.depth = (1..=3).map(DepthPull::Event).collect();
-    let mut reads = 0;
-    drain_book(&mut owners, 2, || {
-        reads += 1;
-        NOW
-    });
+    drain_book(&mut owners, 2, NOW);
     assert_eq!(owners.calls, [Call::Depth(1, NOW), Call::Depth(2, NOW)]);
-    assert_eq!((reads, owners.depth.len()), (1, 1));
+    assert_eq!(owners.depth.len(), 1);
     for (row, capturing, reported) in [("recording", true, true), ("idle", false, false)] {
         let mut owners = Owners::holding(&[]);
         owners.capturing = capturing;
         owners.depth = VecDeque::from([DepthPull::Closed, DepthPull::Closed]);
-        drain_book(&mut owners, 8, || NOW);
+        drain_book(&mut owners, 8, NOW);
         assert_eq!(
             owners.depth.len(),
             1,
@@ -472,7 +464,7 @@ fn the_source_drain_walks_its_stages_as_given() {
         SourceDrainStage::ReceiveAvailable,
         SourceDrainStage::PrepareSymbol,
     ];
-    drain_source(&mut owners, TAB, stages, || NOW);
+    drain_source(&mut owners, TAB, stages, NOW);
     assert_eq!(
         owners.calls,
         [Call::Tick, Call::Rebuilding(false), Call::SetSymbol]
@@ -499,7 +491,7 @@ fn the_recovery_window_is_not_taken_for_the_runs_reply() {
 
 /// One frame's publication walk, with nothing new on the feed.
 fn publish(owners: &mut Owners) {
-    drain_source(owners, TAB, [SourceDrainStage::ReceiveAvailable], || NOW);
+    drain_source(owners, TAB, [SourceDrainStage::ReceiveAvailable], NOW);
 }
 
 /// A failed rebuild brings both waits down and tells the session, and no
@@ -568,4 +560,34 @@ fn pages_held_for_a_running_run_are_not_a_rebuild() {
         [Call::Rebuilding(true)],
         "the same pages, no run"
     );
+}
+
+/// A confirmed loss lands on the integrity report and the remembered gaps,
+/// never on the tape; a refill report is kept as the feed last sent it.
+#[test]
+fn continuity_and_refill_reports_reach_integrity_and_seams_but_not_the_tape() {
+    use quantick_sources::config::{BackfillState, TapeBackfill};
+    use quantick_sources::feed_event::FeedContinuity;
+    let mut owners = Owners::holding(&charted());
+    let held = owners.flow.series.state.trades().len();
+    let gap = FeedGap {
+        from_ms: 100,
+        to_ms: 100,
+    };
+    let loss = FeedContinuity {
+        gap: Some(gap),
+        missing_messages: Some(3),
+        non_monotonic: false,
+    };
+    let refill = TapeBackfill {
+        from_ms: 100,
+        to_ms: 900,
+        state: BackfillState::Filling,
+        received: 0,
+    };
+    owners.receive([FeedEvent::Continuity(loss), FeedEvent::RefillStatus(refill)]);
+    assert_eq!(owners.seams.gaps(), [gap]);
+    assert_eq!(owners.integrity.missing_messages, 3);
+    assert_eq!(owners.integrity.last_refill, Some(refill));
+    assert_eq!(owners.flow.series.state.trades().len(), held, "no print");
 }

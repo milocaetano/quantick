@@ -1,4 +1,6 @@
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 fn test_capsule() -> quantick_ui_model::chrome_toolbar::Capsule {
     quantick_ui_model::chrome_toolbar::Capsule {
@@ -29,7 +31,7 @@ fn trade_actions_keep_readable_labels() {
                 }
             });
             let mut actions = Vec::new();
-            let output = ctx.run(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -55,13 +57,15 @@ fn trade_actions_keep_readable_labels() {
                 },
                 |ctx| {
                     egui::CentralPanel::default()
-                        .show(ctx, |ui| draw_trade(ui, &flat_trade(ready), &mut actions));
+                        .show_in_root(ctx, |ui| draw_trade(ui, &flat_trade(ready), &mut actions));
                 },
             );
             assert!(actions.is_empty());
             if state == 2 {
                 let id = ctx
-                    .data(|data| data.get_temp::<egui::Id>(egui::Id::new("toolbar_buy_response")))
+                    .data(|data| {
+                        data.get_temp::<egui::Id>(egui::Id::unique("toolbar_buy_response"))
+                    })
                     .unwrap();
                 assert_eq!(
                     ctx.memory(|memory| memory.has_focus(id)),
@@ -232,7 +236,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
     let mut history_menu_rect = None;
     for replaying in [false, true] {
         for _ in 0..2 {
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
                 let mut capsule_rects = capsule::CapsuleRects::default();
                 let mut model = ToolbarModel {
                     window_menu: WindowMenuDoor {
@@ -240,7 +244,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                         hover: String::new(),
                         rect: &mut None,
                     },
-                    capsule: capsule::tests::model(),
+                    capsule: capsule::capsule_tests::model(),
                     capsule_rects: &mut capsule_rects,
                     deal_recording_menu: false,
                     history_menu_rect: &mut history_menu_rect,
@@ -276,7 +280,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                         discipline: None,
                     },
                 };
-                let actions = draw(ctx, &mut model);
+                let actions = ctx.root_ui(|ui| draw(ui, &mut model));
                 assert!(actions.is_empty(), "no clicks, no actions");
             });
         }
@@ -291,7 +295,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
     let ctx = egui::Context::default();
     let mut history_menu_rect = None;
     for _ in 0..2 {
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             let mut capsule_rects = capsule::CapsuleRects::default();
             let mut model = ToolbarModel {
                 window_menu: WindowMenuDoor {
@@ -299,7 +303,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                     hover: String::new(),
                     rect: &mut None,
                 },
-                capsule: capsule::tests::model(),
+                capsule: capsule::capsule_tests::model(),
                 capsule_rects: &mut capsule_rects,
                 deal_recording_menu: false,
                 history_menu_rect: &mut history_menu_rect,
@@ -330,7 +334,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                     discipline: None,
                 },
             };
-            let actions = draw(ctx, &mut model);
+            let actions = ctx.root_ui(|ui| draw(ui, &mut model));
             assert!(actions.is_empty(), "no clicks, no actions");
         });
     }
@@ -395,7 +399,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
     };
     let mut shapes = Vec::new();
     for _ in 0..2 {
-        let output = ctx.run(input(), |ctx| {
+        let output = ctx.test_pass(input(), |ctx| {
             let mut capsule_rects = capsule::CapsuleRects::default();
             let mut model = ToolbarModel {
                 window_menu: WindowMenuDoor {
@@ -403,7 +407,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                     hover: String::new(),
                     rect: &mut None,
                 },
-                capsule: capsule::tests::model(),
+                capsule: capsule::capsule_tests::model(),
                 capsule_rects: &mut capsule_rects,
                 deal_recording_menu: false,
                 history_menu_rect: &mut history_menu_rect,
@@ -436,7 +440,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                     discipline: None,
                 },
             };
-            let actions = draw(ctx, &mut model);
+            let actions = ctx.root_ui(|ui| draw(ui, &mut model));
             assert!(actions.is_empty(), "no clicks, no actions");
         });
         shapes = output.shapes;
@@ -470,8 +474,8 @@ fn paint_trade(paper: &PaperTradeModel) -> (TradeRects, Vec<(String, bool)>) {
     };
     let mut shapes = Vec::new();
     for _ in 0..2 {
-        let output = ctx.run(input(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = ctx.test_pass(input(), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 // Left to right, as in the toolbar's left run.
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
                     let mut actions = Vec::new();
@@ -660,8 +664,8 @@ fn click_trade(paper: &PaperTradeModel, at: egui::Pos2) -> Vec<ToolbarAction> {
             events,
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.test_pass(input, |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let row = egui::Layout::left_to_right(egui::Align::Min);
                 ui.with_layout(row, |ui| draw_trade(ui, paper, &mut actions));
             });

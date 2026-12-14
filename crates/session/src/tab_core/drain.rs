@@ -8,7 +8,7 @@
 //! decision is made here, once: a resumed session's window through the
 //! timeline seams, the run's own reply passing under the floor, history
 //! seeding the paper mark and never filling, the refill budget per frame and
-//! one clock read per drain. Told the time by the clock it is handed.
+//! one arrival time per drain. Told the time, never reading it.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -103,7 +103,7 @@ pub fn drain_source<O: DrainOwners>(
     owners: &mut O,
     tab_id: u64,
     stages: impl IntoIterator<Item = SourceDrainStage>,
-    mut clock: impl FnMut() -> i64,
+    now_ms: i64,
 ) {
     let mut live = false;
     for stage in stages {
@@ -111,7 +111,7 @@ pub fn drain_source<O: DrainOwners>(
             // Before ingress: the first new print belongs to this market.
             SourceDrainStage::PrepareSymbol => owners.paper_set_symbol(),
             SourceDrainStage::ReceiveAvailable => {
-                live = receive_available(owners, tab_id, &mut clock);
+                live = receive_available(owners, tab_id, now_ms);
                 publish_history(owners);
             }
             // Additional final publication; event handlers retain their own sends.
@@ -141,14 +141,9 @@ pub fn drain_source<O: DrainOwners>(
 }
 
 /// Route every waiting event; answers whether a print reached the panes, so
-/// the caller publishes one final partial. The clock is read at most once.
-fn receive_available<O: DrainOwners>(
-    owners: &mut O,
-    tab_id: u64,
-    mut clock: impl FnMut() -> i64,
-) -> bool {
-    let mut live = false;
-    let (mut received_at_ms, mut refilled) = (None, 0);
+/// the caller publishes one final partial. Every live print arrived at `now_ms`.
+fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -> bool {
+    let (mut live, mut refilled) = (false, 0);
     // Venue candles landing before the first print meet it at the seam.
     let printless = oldest_print_ms(owners).is_none();
     while let Some(event) = owners.next_event() {
@@ -230,8 +225,7 @@ fn receive_available<O: DrainOwners>(
                     live |= ingest_resumed(owners, std::slice::from_ref(&trade));
                     continue;
                 }
-                let received_at_ms = *received_at_ms.get_or_insert_with(&mut clock);
-                owners.live_trade(&trade, received_at_ms);
+                owners.live_trade(&trade, now_ms);
                 live = true;
             }
             FeedEvent::LiveBatch(trades) if !trades.is_empty() => {
@@ -239,9 +233,8 @@ fn receive_available<O: DrainOwners>(
                     live |= ingest_resumed(owners, &trades);
                     continue;
                 }
-                let received_at_ms = *received_at_ms.get_or_insert_with(&mut clock);
                 for trade in &trades {
-                    owners.live_trade(trade, received_at_ms);
+                    owners.live_trade(trade, now_ms);
                 }
                 live = true;
             }
@@ -419,14 +412,10 @@ fn ingest_unheard<O: DrainOwners>(owners: &mut O, trades: &[Trade], to_strategie
 
 /// Drain at most `budget` depth events. One frame's burst shares one
 /// observation time, and a closed channel is reported once while recording.
-pub fn drain_book<O: DrainOwners>(owners: &mut O, budget: usize, mut clock: impl FnMut() -> i64) {
-    let mut received_at_ms = None;
+pub fn drain_book<O: DrainOwners>(owners: &mut O, budget: usize, now_ms: i64) {
     for _ in 0..budget {
         match owners.next_depth() {
-            DepthPull::Event(event) => {
-                let received_at_ms = *received_at_ms.get_or_insert_with(&mut clock);
-                owners.apply_depth(event, received_at_ms);
-            }
+            DepthPull::Event(event) => owners.apply_depth(event, now_ms),
             DepthPull::Empty => break,
             DepthPull::Closed => {
                 if owners.capturing_depth()

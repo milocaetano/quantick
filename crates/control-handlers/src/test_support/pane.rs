@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use crate::axis_pane::{AxisPane, NativeTape};
 use crate::bubble_pane::{AssetSave, BubbleLook, BubblePane, TickSpherePane};
 use crate::chart_layer::LayerBlocked;
@@ -22,7 +20,7 @@ use rust_decimal::Decimal;
 
 /// One pane of a fake tab: a real chart model, an optional venue prefix, and
 /// the framing a frame would have laid out.
-pub(crate) struct FakePane {
+pub struct FakePane {
     pub id: u64,
     pub state: ChartState,
     /// The bar rule the series reads beside `state`.
@@ -56,7 +54,7 @@ pub(crate) struct FakePane {
 
 /// A fake native tape: what it was last moved to, and the frame it reports.
 #[derive(Default)]
-pub(crate) struct FakeTape {
+pub struct FakeTape {
     pub window: Option<(LaneWindow, bool)>,
     pub end: Option<TapeEnd>,
     pub frame: Option<TapeViewSnapshot>,
@@ -64,7 +62,7 @@ pub(crate) struct FakeTape {
 
 /// A fake order-flow view's bubble look: what it last wore and its asset.
 #[derive(Default)]
-pub(crate) struct FakeBubbles {
+pub struct FakeBubbles {
     /// The whole look last worn, and whether it brought its spheres.
     pub preset: Option<(String, bool)>,
     pub worn: Option<Option<String>>,
@@ -240,7 +238,7 @@ pub(super) fn fake_viewport(pane: &FakePane) -> ViewportSnapshot {
 /// A fake order-flow view's config door: a real config, and how many edits
 /// changed it. "Changed" is whole-config equality, as the app's view answers.
 #[derive(Default)]
-pub(crate) struct FakeDoor {
+pub struct FakeDoor {
     pub config: HeatmapConfig,
     pub commits: usize,
 }

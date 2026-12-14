@@ -28,7 +28,7 @@
 //! [`Trade`](quantick_engine::Trade) and the civil day a stored rate belongs
 //! to, and on nothing else in the workspace.
 
-// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+// Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod broker;
@@ -63,6 +63,6 @@ pub use order::{
     Bracket, EntryKind, ExitPart, LadderError, MAX_EXIT_PARTS, OcoId, Order, OrderId, OrderRole,
 };
 pub use origin::TradeOrigin;
-pub use position::{ClosedTrade, Position, signed_points};
+pub use position::{Book, ClosedTrade, Position, signed_points};
 pub use venue::TradingVenue;
 pub use wire::{ActionEntryKind, ActionSide};

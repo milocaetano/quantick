@@ -1,6 +1,6 @@
 //! Length-prefixed JSON framing with pre-allocation and structural limits.
 
-use std::{fmt, io, io::Read, io::Write};
+use std::{io, io::Read, io::Write};
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -490,167 +490,39 @@ impl Write for LimitedWriter {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum CodecError {
+    #[error("codec limits exceed the reviewed control contract")]
     InvalidLimits,
     /// The reader's timeout elapsed before any byte of the next frame arrived:
     /// an idle peer, not a broken frame. Only a reader with a timeout set can
     /// observe this.
+    #[error("no frame arrived before the read timeout")]
     IdleTimeout,
+    #[error("control frame header is truncated")]
     TruncatedHeader,
-    PayloadTooLarge {
-        declared: usize,
-        limit: usize,
-    },
-    TruncatedPayload {
-        declared: usize,
-        available: usize,
-    },
+    #[error("declared payload is {declared} bytes; limit is {limit}")]
+    PayloadTooLarge { declared: usize, limit: usize },
+    #[error("declared payload is {declared} bytes but only {available} are available")]
+    TruncatedPayload { declared: usize, available: usize },
+    #[error("frame has {0} trailing bytes")]
     TrailingBytes(usize),
-    JsonTooDeep {
-        depth: usize,
-        max_depth: usize,
-    },
-    StringTooLarge {
-        bytes: usize,
-        limit: usize,
-    },
+    #[error("JSON depth {depth} exceeds limit {max_depth}")]
+    JsonTooDeep { depth: usize, max_depth: usize },
+    #[error("JSON string is {bytes} bytes; limit is {limit}")]
+    StringTooLarge { bytes: usize, limit: usize },
+    #[error("floating-point JSON numbers are forbidden")]
     FloatingPointNumber,
+    #[error("external request contains a reserved actor field")]
     ReservedActorField,
+    #[error("invalid JSON: {0}")]
     Json(String),
+    #[error("invalid envelope: {0}")]
     Envelope(String),
+    #[error("frame I/O failed: {0}")]
     Io(String),
 }
 
-impl fmt::Display for CodecError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::IdleTimeout => formatter.write_str("no frame arrived before the read timeout"),
-            Self::InvalidLimits => {
-                formatter.write_str("codec limits exceed the reviewed control contract")
-            }
-            Self::TruncatedHeader => formatter.write_str("control frame header is truncated"),
-            Self::PayloadTooLarge { declared, limit } => {
-                write!(
-                    formatter,
-                    "declared payload is {declared} bytes; limit is {limit}"
-                )
-            }
-            Self::TruncatedPayload {
-                declared,
-                available,
-            } => write!(
-                formatter,
-                "declared payload is {declared} bytes but only {available} are available"
-            ),
-            Self::TrailingBytes(bytes) => write!(formatter, "frame has {bytes} trailing bytes"),
-            Self::JsonTooDeep { depth, max_depth } => {
-                write!(formatter, "JSON depth {depth} exceeds limit {max_depth}")
-            }
-            Self::StringTooLarge { bytes, limit } => {
-                write!(formatter, "JSON string is {bytes} bytes; limit is {limit}")
-            }
-            Self::FloatingPointNumber => {
-                formatter.write_str("floating-point JSON numbers are forbidden")
-            }
-            Self::ReservedActorField => {
-                formatter.write_str("external request contains a reserved actor field")
-            }
-            Self::Json(message) => write!(formatter, "invalid JSON: {message}"),
-            Self::Envelope(message) => write!(formatter, "invalid envelope: {message}"),
-            Self::Io(message) => write!(formatter, "frame I/O failed: {message}"),
-        }
-    }
-}
-
-impl std::error::Error for CodecError {}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct HeaderThenPanic {
-        header: io::Cursor<[u8; FRAME_HEADER_BYTES]>,
-        payload_read_attempted: bool,
-    }
-
-    impl Read for HeaderThenPanic {
-        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-            let read = self.header.read(buffer)?;
-            if read == 0 {
-                self.payload_read_attempted = true;
-                panic!("codec read payload after rejecting its declared length");
-            }
-            Ok(read)
-        }
-    }
-
-    #[test]
-    fn oversized_header_is_rejected_before_payload_read_or_allocation() {
-        let codec = BoundedCodec::with_limits(32, 16, 32, 8, 16).unwrap();
-        let mut reader = HeaderThenPanic {
-            header: io::Cursor::new(17u32.to_be_bytes()),
-            payload_read_attempted: false,
-        };
-        let result = codec.read::<Value>(FrameRole::Request, &mut reader);
-        assert_eq!(
-            result,
-            Err(CodecError::PayloadTooLarge {
-                declared: 17,
-                limit: 16
-            })
-        );
-        assert!(!reader.payload_read_attempted);
-    }
-
-    #[test]
-    fn pre_authentication_codec_uses_the_smaller_handshake_ceiling() {
-        let codec = BoundedCodec::handshake();
-        let declared = u32::try_from(CONTROL_HANDSHAKE_MAX_BYTES + 1).unwrap();
-        let mut reader = HeaderThenPanic {
-            header: io::Cursor::new(declared.to_be_bytes()),
-            payload_read_attempted: false,
-        };
-        assert_eq!(
-            codec.read::<Value>(FrameRole::Request, &mut reader),
-            Err(CodecError::PayloadTooLarge {
-                declared: CONTROL_HANDSHAKE_MAX_BYTES + 1,
-                limit: CONTROL_HANDSHAKE_MAX_BYTES,
-            })
-        );
-        assert!(!reader.payload_read_attempted);
-    }
-
-    #[test]
-    fn codec_rejects_floats_and_excess_depth() {
-        let codec = BoundedCodec::with_limits(128, 128, 128, 2, 32).unwrap();
-        assert_eq!(
-            codec.encode(FrameRole::Request, &serde_json::json!(1.5)),
-            Err(CodecError::FloatingPointNumber)
-        );
-        assert!(matches!(
-            codec.encode(FrameRole::Request, &serde_json::json!({"a": {"b": {}}})),
-            Err(CodecError::JsonTooDeep { .. })
-        ));
-        let short_strings = BoundedCodec::with_limits(128, 128, 128, 2, 4).unwrap();
-        assert!(matches!(
-            short_strings.encode(FrameRole::Request, &serde_json::json!("12345")),
-            Err(CodecError::StringTooLarge { .. })
-        ));
-    }
-
-    #[test]
-    fn custom_limits_cannot_raise_a_reviewed_hard_bound() {
-        assert_eq!(
-            BoundedCodec::with_limits(
-                CONTROL_PROTOCOL_MAX_FRAME_BYTES + 1,
-                CONTROL_MAX_REQUEST_BYTES,
-                CONTROL_MAX_RESPONSE_BYTES,
-                CONTROL_MAX_JSON_DEPTH,
-                CONTROL_MAX_STRING_BYTES,
-            )
-            .unwrap_err(),
-            CodecError::InvalidLimits
-        );
-    }
-}
+#[path = "codec_tests.rs"]
+mod codec_tests;

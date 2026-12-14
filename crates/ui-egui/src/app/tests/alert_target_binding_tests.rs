@@ -31,8 +31,8 @@ fn legacy(app: &mut QuantickApp) -> DrawingSelector {
 fn alert_target_binding_bridge() {
     let (mut app, ..) = test_app();
     let selector = legacy(&mut app);
-    let ctx = egui::Context::default();
-    let _other_channels = open_second_tab(&mut app, &ctx, "OTHERUSDT");
+    // `legacy` runs the frame that follows the `+`.
+    let _other_channels = adopt_second_tab(&mut app, "OTHERUSDT");
     let other_selector = legacy(&mut app);
     assert_eq!(selector.drawing_id, other_selector.drawing_id);
     let other_target = app
@@ -50,36 +50,50 @@ fn alert_target_binding_bridge() {
     assert!(contents.contains(&target.incarnation));
 }
 
-#[test]
-fn alert_target_binding_bottom_edge_button_commits_selected_rectangle() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    let index = place_drawing(
-        &mut app,
-        &ctx,
-        "rectangle",
-        &[egui::pos2(500.0, 300.0), egui::pos2(650.0, 420.0)],
-    );
+/// `anchors` placed as `tool`, selected under the pointer tool, two frames
+/// later; answers its index and where its "Create alert" action sits.
+fn selected_with_alert(
+    h: &mut AppHarness,
+    tool: &str,
+    anchors: &[egui::Pos2],
+    bar_at: Option<egui::Pos2>,
+) -> (usize, Option<egui::Pos2>) {
+    let index = place_drawing(h, tool, anchors);
+    let app = h.state_mut();
     app.surfaces.toolrail.arm(Tool::Pointer);
     app.drawing_pane_mut().drawings.select(Some(index));
-    app.surfaces
-        .drawing_chrome
-        .context_bar_mut()
-        .set_manual(egui::pos2(500.0, 10000.0));
-    run_frame(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
-    let button = painted_text_center(&output, "Create alert").expect("visible alert action");
-    let chart = app.active_tab().drawing_pane().frame.chart_area.unwrap();
+    if let Some(at) = bar_at {
+        app.surfaces.drawing_chrome.context_bar_mut().set_manual(at);
+    }
+    h.run_steps(2);
+    (index, painted_text_center(h.output(), "Create alert"))
+}
+
+#[test]
+fn alert_target_binding_bottom_edge_button_commits_selected_rectangle() {
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let rectangle = [egui::pos2(500.0, 300.0), egui::pos2(650.0, 420.0)];
+    let bottom = Some(egui::pos2(500.0, 10000.0));
+    let (index, button) = selected_with_alert(&mut h, "rectangle", &rectangle, bottom);
+    let button = button.expect("visible alert action");
+    let chart = h
+        .state()
+        .active_tab()
+        .drawing_pane()
+        .frame
+        .chart_area
+        .unwrap()
+        .egui();
     assert!(
         chart.contains(button),
         "bottom-edge action remains inside its chart: {button:?}"
     );
     assert!(
-        button.y < chart.bottom() - ctx.style().spacing.interact_size.y,
+        button.y < chart.bottom() - h.ctx.global_style().spacing.interact_size.y,
         "bottom-edge action leaves the chart annotation line clear: {button:?}"
     );
-    click_chart(&mut app, &ctx, button);
+    click_at(&mut h, button);
+    let app = h.state_mut();
     let target = app.active_tab().drawing_pane().drawings.items()[index]
         .durable_identity
         .clone()
@@ -97,18 +111,12 @@ fn alert_target_binding_offers_every_straight_line() {
             &[egui::pos2(500.0, 300.0), egui::pos2(650.0, 360.0)][..],
         ),
     ] {
-        let ctx = egui::Context::default();
-        let (mut app, _commands) = app_with_history(200);
-        run_frame(&mut app, &ctx);
-        let index = place_drawing(&mut app, &ctx, tool, anchors);
-        app.surfaces.toolrail.arm(Tool::Pointer);
-        app.drawing_pane_mut().drawings.select(Some(index));
-        run_frame(&mut app, &ctx);
-        let output = run_frame(&mut app, &ctx);
-        let button = painted_text_center(&output, "Create alert")
-            .unwrap_or_else(|| panic!("{tool}: selected line offers an alert"));
-        click_chart(&mut app, &ctx, button);
-        run_frame(&mut app, &ctx);
+        let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+        let (index, button) = selected_with_alert(&mut h, tool, anchors, None);
+        let button = button.unwrap_or_else(|| panic!("{tool}: selected line offers an alert"));
+        click_at(&mut h, button);
+        h.step();
+        let app = h.state();
         let pane = app.active_tab().drawing_pane();
         let target = pane.drawings.items()[index]
             .durable_identity

@@ -1,7 +1,7 @@
 //! Canvas popovers borrow current geometry at the existing toolbar settlement.
 use crate::toolbar::layout_popover as popover;
 use eframe::egui;
-use quantick_stores::workspaces::WorkspaceColour;
+use quantick_stores::workspaces::{WorkspaceColour, WorkspaceLook};
 use quantick_ui_model::canvas_popovers::{Effects, Intent, Model};
 use quantick_ui_model::layout_picker as picker;
 use quantick_workspace::canvas::LayoutMarks;
@@ -31,7 +31,8 @@ impl CanvasPopoversView {
             return popover::Drawn::default();
         }
         let (palette, before) = (crate::theme::get(ctx), session.state().picker().clone());
-        let shown = picker::View::new(workspace, colour, marks, &before);
+        let look = colour.map(|c| WorkspaceLook::of(c, &palette.resolved));
+        let shown = picker::View::new(workspace, look, marks, &before);
         let shown = picker::picker(&shown, &palette.resolved);
         let (drawn, seen) = popover::draw(ctx, anchor, &shown, (marks.current, tab));
         session.update(Intent::Layout(seen));

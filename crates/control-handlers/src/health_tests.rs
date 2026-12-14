@@ -241,7 +241,7 @@ fn feed_integrity_counts_are_carried_whole() {
         non_monotonic: 1,
         last_refill: None,
     };
-    let read = FeedIntegritySnapshot::from(integrity);
+    let read = super::feed_integrity_snapshot(integrity);
     let counts = [
         read.anomalies,
         read.missing_messages,

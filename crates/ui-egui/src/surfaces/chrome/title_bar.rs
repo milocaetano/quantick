@@ -167,7 +167,7 @@ fn window_button(ui: &mut egui::Ui, glyph: WindowButton, hint: &str) -> egui::Re
         egui::Button::new("").frame(false),
     );
     response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), hint));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), hint));
     let hot = response.hovered() || response.has_focus();
     let rect = scene_painter::bounds(response.rect);
     let prims = chrome_scene::window_button(glyph, rect, hot, &palette.resolved);

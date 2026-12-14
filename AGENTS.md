@@ -19,7 +19,7 @@ Load only relevant `.agents/skills/` adapters.
 | `backtest` | Recorded sessions to performance. |
 | `mcp` | The MCP adapter; stdout carries MCP frames only. |
 | `guards` | Ratchets and scans. |
-| `control-handlers` | Port handlers; `wire`: wire schemas, UI rows. |
+| `control-handlers` | Port handlers; `control-wire`: schemas, UI rows. |
 | `stores` | Cockpit documents; alert observer cache. |
 | `ui-model` | UI contracts and catalog. |
 | `session` | Candles, paging, draft choices. |

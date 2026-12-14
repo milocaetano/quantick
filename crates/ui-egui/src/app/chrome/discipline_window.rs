@@ -20,7 +20,7 @@ pub(in crate::app) fn harness(
 ) {
     use quantick_control_handlers::window_act::WindowOwner as _;
     if calls.chrome.harness.take_discipline_card() {
-        ctx.memory_mut(|memory| memory.open_popup(crate::toolbar::discipline_signal::card_id()))
+        egui::Popup::open_id(ctx, crate::toolbar::discipline_signal::card_id());
     }
     for act in calls.chrome.harness.take_windows() {
         calls.act(act);
@@ -56,7 +56,7 @@ fn unreadable(window: &mut impl GatewayPort, ctx: &egui::Context) {
     let Some(banner) = discipline::UnreadableBanner::read(&lock) else {
         return;
     };
-    let area = egui::Area::new(egui::Id::new("lock-unreadable"));
+    let area = egui::Area::new(egui::Id::unique("lock-unreadable"));
     let area = area.anchor(egui::Align2::CENTER_TOP, [0.0, 96.0]);
     let [restore, settings] = area.show(ctx, |ui| banner_body(ui, &banner)).inner;
     let id = quantick_control_handlers::trade_lock::RESTORE_CAPABILITY_ID;

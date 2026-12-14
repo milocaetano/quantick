@@ -56,8 +56,14 @@ mod orderflow_view;
 mod orderflow_worker;
 mod pane;
 use surfaces::{pane_header, toolrail};
+#[cfg(test)]
+mod eframe_features_tests;
+mod menus;
 mod pane_menu;
 mod panel_chrome;
+#[cfg(test)]
+#[path = "panel_test_support_tests.rs"]
+mod panel_test_support;
 mod paper_account;
 mod paper_calendar;
 mod paper_chrome;
@@ -72,11 +78,10 @@ mod replay_get_data;
 mod replay_home;
 mod replay_view;
 mod risk_sizing;
-#[cfg(test)]
-mod scratch {
-    quantick_test_support::scratch!();
-}
 mod scene_painter;
+#[cfg(test)]
+#[path = "main_tests.rs"]
+mod scratch;
 mod statusbar;
 mod store_home;
 mod strategy_anchors;
@@ -85,6 +90,7 @@ mod strategy_desk;
 mod stress_input;
 mod surfaces;
 mod tab;
+mod tab_link;
 mod tabstrip;
 mod theme;
 mod time_header;

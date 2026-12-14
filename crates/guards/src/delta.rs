@@ -6,15 +6,14 @@ use std::path::Path;
 
 use crate::error::GuardError;
 use crate::ratchet::{Baseline, Policy};
-use crate::{
-    Finding, Guard, app_lines, extension_boundary, impl_spread, struct_width, ui_free, window_reach,
-};
+use crate::type_size::{fields, spread};
+use crate::{Finding, Guard, Ratchet, app_lines, extension_boundary, ui_free, window_reach};
 
 const REMEDY: &str = "Compare with the checked-out merge base and add this branch's signed \
     growth to a new baseline fragment. Existing fragments and base data must remain intact; \
     use --tighten --fold for a downward-only consolidation.";
 
-/// Only these six aggregate guards add a delta check, and drop cleanup
+/// Only these six aggregate ratchets add a delta check, and drop their cleanup
 /// findings when the base was already loose.
 pub fn selected(name: &str) -> bool {
     matches!(
@@ -28,6 +27,11 @@ pub fn selected(name: &str) -> bool {
     )
 }
 
+/// Whether any of a guard's ratchets takes a delta check.
+pub fn applies(guard: &Guard) -> bool {
+    guard.ratchets.iter().any(|ratchet| selected(ratchet.name))
+}
+
 fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, GuardError> {
     let scalar = |label: &str, value: Result<usize, crate::ratchet::Unmeasured>| {
         value
@@ -38,12 +42,12 @@ fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, GuardError
         "app-lines" => scalar(app_lines::ENTRY, app_lines::measured(root)),
         "app-ui-free" => scalar(ui_free::ENTRY, ui_free::measured(root)),
         "window-reach" => scalar(window_reach::LABEL, window_reach::measured(root)),
-        "impl-spread" => scalar(impl_spread::LABEL, impl_spread::measured(root)),
+        "impl-spread" => scalar(spread::LABEL, spread::measured(root)),
         "extension-boundary" => Ok(extension_boundary::inventory(root)?
             .counts
             .into_iter()
             .collect()),
-        "struct-width" => struct_width::counts(root)
+        "struct-width" => fields::counts(root)
             .map(|counts| counts.into_iter().collect())
             .map_err(|error| GuardError::invalid(error.to_string())),
         _ => Err(GuardError::located(name, "not an aggregate delta ratchet")),
@@ -52,12 +56,13 @@ fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, GuardError
 
 /// Existing absolute and structural checks remain authoritative. A cleanup
 /// finding is this branch's to pay only when the base was clean: once a
-/// branch's shrink takes a guard more than its slack below the ceiling, it
+/// branch's shrink takes a ratchet more than its slack below the ceiling, it
 /// is asked for `--tighten`. Drift a loose base already carried is legacy,
-/// so its cleanup findings are dropped as before.
+/// so its cleanup findings are dropped as before — per ratchet, so one
+/// ratchet's loose base never excuses another's cleanup in the same guard.
 pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
     let mut findings = (guard.check)(root);
-    if !selected(guard.name) {
+    if !applies(guard) {
         return findings;
     }
     let base = match renamed::view(base) {
@@ -68,21 +73,25 @@ pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
         }
     };
     let base = base.as_path();
-    // Compared first, so the base is a valid separate checkout before it is scanned.
-    let compared = compare(root, base, guard);
-    if compared.is_ok()
-        && findings.iter().any(|finding| finding.cleanup)
-        && (guard.check)(base).iter().any(|finding| finding.cleanup)
-    {
-        findings.retain(|finding| !finding.cleanup);
-    }
-    if let Err(error) = compared {
-        findings.push(Finding::new(error.to_string(), REMEDY));
+    let mut base_findings = None;
+    for ratchet in guard.ratchets.iter().filter(|r| selected(r.name)) {
+        // Compared first, so the base is a valid separate checkout before it is scanned.
+        let compared = compare(root, base, ratchet);
+        let policy = ratchet.policy;
+        if compared.is_ok() && findings.iter().any(|finding| policy.cleaned(finding)) {
+            let base_findings = base_findings.get_or_insert_with(|| (guard.check)(base));
+            if base_findings.iter().any(|finding| policy.cleaned(finding)) {
+                findings.retain(|finding| !policy.cleaned(finding));
+            }
+        }
+        if let Err(error) = compared {
+            findings.push(Finding::new(error.to_string(), REMEDY));
+        }
     }
     findings
 }
 
-fn compare(root: &Path, base: &Path, guard: &Guard) -> Result<(), GuardError> {
+fn compare(root: &Path, base: &Path, ratchet: &Ratchet) -> Result<(), GuardError> {
     if base.as_os_str().is_empty() {
         return Err(GuardError::invalid("base root must not be empty"));
     }
@@ -97,15 +106,11 @@ fn compare(root: &Path, base: &Path, guard: &Guard) -> Result<(), GuardError> {
             "base root must be a separate checkout from the head",
         ));
     }
-    let policy = guard
-        .ratchet
-        .as_ref()
-        .ok_or_else(|| GuardError::invalid("delta guard has no ratchet"))?
-        .policy;
+    let policy = ratchet.policy;
     let before = policy.baseline(base)?;
     let after = policy.baseline(root)?;
-    let old_counts = counts(base, guard.name)?;
-    let new_counts = counts(root, guard.name)?;
+    let old_counts = counts(base, ratchet.name)?;
+    let new_counts = counts(root, ratchet.name)?;
     let folded = validate_fragments(root, base, policy, &before, &after)?;
     for entry in &after.entries {
         if before.entry(&entry.path).is_none()
@@ -113,7 +118,7 @@ fn compare(root: &Path, base: &Path, guard: &Guard) -> Result<(), GuardError> {
             && !new_counts.contains_key(&entry.path)
         {
             return Err(GuardError::located(
-                guard.name,
+                ratchet.name,
                 format!("fragment names an unmeasured entry {}", entry.path),
             ));
         }
@@ -146,7 +151,7 @@ fn compare(root: &Path, base: &Path, guard: &Guard) -> Result<(), GuardError> {
         if growth > allowance {
             problems.push(format!(
                 "{}: {key} grew by {growth}, this branch signed {permission}",
-                guard.name
+                ratchet.name
             ));
         }
     }
@@ -163,6 +168,18 @@ fn ceiling(baseline: &Baseline, key: &str) -> i128 {
 
 fn read(root: &Path, relative: &str) -> Result<Vec<u8>, GuardError> {
     fs::read(root.join(relative)).map_err(|error| GuardError::io(relative, error))
+}
+
+/// A baseline's `!budget` and entry lines, as the ratchet parser reads them:
+/// comments, blanks, `!shape` and `!exempt` lines move no number.
+fn numbers(root: &Path, relative: &str) -> Result<Vec<String>, GuardError> {
+    let text = String::from_utf8_lossy(&read(root, relative)?).into_owned();
+    let kept = text.lines().filter(|line| !crate::ratchet::foreign(line));
+    let content = kept.map(|line| line.split('#').next().unwrap_or("").trim());
+    Ok(content
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect())
 }
 
 fn validate_fragments(
@@ -182,7 +199,8 @@ fn validate_fragments(
         .as_ref()
         .ok_or_else(|| GuardError::invalid("head has no !budget"))?
         .allowed;
-    let baseline_changed = read(root, policy.baseline_file)? != read(base, policy.baseline_file)?;
+    let file = policy.baseline_file;
+    let baseline_changed = numbers(root, file)? != numbers(base, file)?;
     // A fold consumes all fragments into one baseline, preserving or lowering
     // every effective ceiling. It cannot authorize any growth.
     let unchanged_fold = !before.raise_files.is_empty()

@@ -1,5 +1,0 @@
-# `narrow` and `present` are the two places a compiler-bounded conversion or a
-# value the same pass just recorded is unwrapped: one justified expect each
-# replaces scattered `try_from(..).expect(..)` and `pop().expect(..)` sites.
-crates/pine/src/invariant.rs +2
-!budget +2

@@ -46,11 +46,11 @@ fn show_help(menu: &mut WindowMenuState, ctx: &egui::Context) {
     };
     let mut open = true;
     egui::Window::new(page.label.trim_end_matches('\u{2026}'))
-        .id(egui::Id::new("window_help"))
+        .id(egui::Id::unique("window_help"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .default_width(WINDOW_WIDTH_PX)
+        .default_width(crate::popup::window_width(ctx, WINDOW_WIDTH_PX))
         .show(ctx, |ui| match page.id {
             KEYBOARD_SHORTCUTS => shortcuts_body(ui),
             ABOUT_WORKSPACES => {

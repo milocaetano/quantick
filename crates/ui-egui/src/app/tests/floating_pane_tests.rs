@@ -8,12 +8,6 @@ use quantick_workspace::canvas::{
     CanvasRect, Corner, FloatHost, PARK_MARGIN_PX, PaneKind, PaneMode, WIDGETS, park_rect,
 };
 
-fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) {
-    for _ in 0..count {
-        run_frame_at(app, ctx, TEST_WINDOW);
-    }
-}
-
 /// Where the toolbar or the tab published the control `id`.
 fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
     let toolbar = app.chrome.toolbar_controls.iter();
@@ -23,52 +17,55 @@ fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
 }
 
 /// Press what was painted as `id`, and let what it opens settle.
-fn press(app: &mut QuantickApp, ctx: &egui::Context, id: &str) {
-    let rect = drawn(app, id).unwrap_or_else(|| panic!("{id} was not drawn"));
-    click_sized(app, ctx, TEST_WINDOW, rect.center());
-    frames(app, ctx, 3);
+fn press(h: &mut AppHarness, id: &str) {
+    let rect = drawn(h.state(), id).unwrap_or_else(|| panic!("{id} was not drawn"));
+    click_at(h, rect.center());
+    h.run_steps(3);
 }
 
 /// A tab on `id`, its charts built, saved with auto save off.
-fn saved_tab(id: &str) -> (QuantickApp, egui::Context) {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let ctx = egui::Context::default();
-    frames(&mut app, &ctx, 2);
+fn saved_tab(id: &str) -> AppHarness {
+    let (app, _evt, _cmd, _book) = test_app();
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state_mut();
     app.runtime
         .workspace
         .files
         .book_mut()
         .book_mut()
         .set_autosave(false);
-    _ = crate::tab::layout::pick(app.active_tab_mut(), preset(id).unwrap());
-    frames(&mut app, &ctx, 6);
-    save(&mut app, &ctx);
-    (app, ctx)
+    _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset(id).unwrap());
+    h.run_steps(6);
+    save(&mut h);
+    h
 }
 
-fn save(app: &mut QuantickApp, ctx: &egui::Context) {
-    let keys = vec![key_press_with(egui::Key::S, egui::Modifiers::CTRL)];
-    run_sized_frame(app, ctx, TEST_WINDOW, keys);
-    frames(app, ctx, 2);
+fn save(h: &mut AppHarness) {
+    step_with(
+        h,
+        [vec![key_press_with(egui::Key::S, egui::Modifiers::CTRL)]],
+    );
+    h.run_steps(2);
 }
 
 /// Put the tab back on its workspace as saved, as opening it does.
-fn reload(app: &mut QuantickApp, ctx: &egui::Context) {
+fn reload(h: &mut AppHarness) {
+    let app = h.state_mut();
     let id = app.runtime.tabs.active_id();
     let book = app.runtime.workspace.files.book();
     let saved = book.book().recipe(&book.tab_row(id).0).cloned();
     let recipe = saved.expect("the tab's workspace is saved");
     quantick_workspace::book_upkeep::show_recipe(&mut app.workspace_calls(), id, &recipe);
-    frames(app, ctx, 6);
+    h.run_steps(6);
 }
 
 /// Add a timeframe chart from the + menu, as a trader does; its slot.
-fn add_chart(app: &mut QuantickApp, ctx: &egui::Context) -> u32 {
-    let before = app.active_tab().canvas.state.panes();
-    press(app, ctx, "toolbar.add_widget");
-    press(app, ctx, "add_widget.timeframe-chart");
-    frames(app, ctx, 6);
-    let after = app.active_tab().canvas.state.panes();
+fn add_chart(h: &mut AppHarness) -> u32 {
+    let before = h.state().active_tab().canvas.state.panes();
+    press(h, "toolbar.add_widget");
+    press(h, "add_widget.timeframe-chart");
+    h.run_steps(6);
+    let after = h.state().active_tab().canvas.state.panes();
     let added = after.iter().find(|pane| !before.contains(pane));
     added.expect("the + menu added a chart").0
 }
@@ -87,19 +84,13 @@ fn grip(app: &QuantickApp, slot: u32) -> egui::Pos2 {
 #[test]
 fn a_manually_sized_indicator_stays_visible_after_adding_a_horizontal_chart() {
     let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
     let indicator = add_pane_indicator(&mut app, "cvd", (0..200).map(f64::from).collect());
-    frames(&mut app, &ctx, 2);
-    let edge = pane_slots(&app)[0].rect.center_top();
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        edge,
-        edge - egui::vec2(0.0, 150.0),
-    );
-    frames(&mut app, &ctx, 2);
-    let requested = app
+    let mut h = app_harness(app, TEST_WINDOW);
+    let edge = pane_slots(h.state())[0].rect.center_top();
+    drag_on(&mut h, edge, edge - egui::vec2(0.0, 150.0));
+    h.run_steps(2);
+    let requested = h
+        .state()
         .active_tab()
         .flow_pane
         .indicators
@@ -113,18 +104,19 @@ fn a_manually_sized_indicator_stays_visible_after_adding_a_horizontal_chart() {
         crate::indicators::PaneSizing::Manual(_)
     ));
 
-    let added = add_chart(&mut app, &ctx);
-    let canvas = app.active_tab().canvas.last_canvas;
-    let from = grip(&app, added);
+    let added = add_chart(&mut h);
+    let canvas = h.state().active_tab().canvas.last_canvas;
+    let from = grip(h.state(), added);
     let bottom = egui::pos2(canvas.center().x, canvas.bottom() - 8.0);
-    drag_sized(&mut app, &ctx, TEST_WINDOW, from, bottom);
-    frames(&mut app, &ctx, 4);
+    drag_on(&mut h, from, bottom);
+    h.run_steps(4);
     assert_eq!(
-        app.active_tab().canvas.state.mode(added),
+        h.state().active_tab().canvas.state.mode(added),
         Some(PaneMode::Docked)
     );
     assert_eq!(
-        app.active_tab()
+        h.state()
+            .active_tab()
             .flow_pane
             .indicators
             .all()
@@ -135,7 +127,7 @@ fn a_manually_sized_indicator_stays_visible_after_adding_a_horizontal_chart() {
         requested
     );
     assert!(
-        !pane_slots(&app)[0].collapsed,
+        !pane_slots(h.state())[0].collapsed,
         "the existing indicator keeps its curve after the + and dock gestures"
     );
 }
@@ -144,32 +136,34 @@ fn a_manually_sized_indicator_stays_visible_after_adding_a_horizontal_chart() {
 /// floating chart centred over the canvas, drawn on its own layer.
 #[test]
 fn add_widget_opens_a_centred_floating_chart() {
-    let (mut app, ctx) = saved_tab("time+flow");
-    press(&mut app, &ctx, "toolbar.add_widget");
+    let mut h = saved_tab("time+flow");
+    press(&mut h, "toolbar.add_widget");
     assert!(
-        app.surfaces
+        h.state()
+            .surfaces
             .canvas_popovers
             .model_state
             .projection()
             .add_open,
         "the + opens ADD TO CANVAS"
     );
-    let rows: Vec<_> = (app.chrome.add_menu.drawn.iter())
+    let rows: Vec<_> = (h.state().chrome.add_menu.drawn.iter())
         .map(|control| control.id.trim_start_matches("add_widget.").to_owned())
         .collect();
     let registry: Vec<_> = WIDGETS.iter().map(|widget| widget.id.to_owned()).collect();
     assert_eq!(rows, registry, "one row per WIDGETS entry");
-    press(&mut app, &ctx, "add_widget.timeframe-chart");
+    press(&mut h, "add_widget.timeframe-chart");
     assert!(
-        !app.surfaces
+        !h.state()
+            .surfaces
             .canvas_popovers
             .model_state
             .projection()
             .add_open,
         "a pick closes the menu"
     );
-    frames(&mut app, &ctx, 6);
-    let tab = app.active_tab();
+    h.run_steps(6);
+    let tab = h.state().active_tab();
     let floating = tab.canvas.state.floating();
     assert_eq!(floating.len(), 1);
     assert_eq!(floating[0].kind, PaneKind::Time);
@@ -192,7 +186,7 @@ fn add_widget_opens_a_centred_floating_chart() {
     assert!(band.is_some(), "the floating chart is drawn: {bands:?}");
     let slot = floating[0].slot;
     assert!(
-        drawn(&app, &format!("pane_menu.{slot}")).is_some(),
+        drawn(h.state(), &format!("pane_menu.{slot}")).is_some(),
         "it wears its ⋯"
     );
 }
@@ -203,57 +197,57 @@ fn add_widget_opens_a_centred_floating_chart() {
 /// back in place.
 #[test]
 fn left_edge_docks_corner_parks_reload_restores() {
-    let (mut app, ctx) = saved_tab("time+flow");
-    let docked = add_chart(&mut app, &ctx);
-    let canvas = app.active_tab().canvas.last_canvas;
+    let mut h = saved_tab("time+flow");
+    let docked = add_chart(&mut h);
+    let canvas = h.state().active_tab().canvas.last_canvas;
     let left = egui::pos2(canvas.left() + 8.0, canvas.center().y);
-    let from = grip(&app, docked);
-    drag_sized(&mut app, &ctx, TEST_WINDOW, from, left);
-    frames(&mut app, &ctx, 4);
-    let state = &app.active_tab().canvas.state;
+    let from = grip(h.state(), docked);
+    drag_on(&mut h, from, left);
+    h.run_steps(4);
+    let state = &h.state().active_tab().canvas.state;
     assert_eq!(state.mode(docked), Some(PaneMode::Docked));
     assert_eq!(
         state.preset().map(|preset| preset.id),
         Some("time+time+flow")
     );
-    let ring =
-        (app.chrome.toolbar_controls.iter()).find(|control| control.id == "toolbar.capsule.layout");
+    let ring = (h.state().chrome.toolbar_controls.iter())
+        .find(|control| control.id == "toolbar.capsule.layout");
     assert_eq!(
         ring.map(|control| control.label.as_str()),
         Some("2 TF + Flow")
     );
 
-    let parked = add_chart(&mut app, &ctx);
-    let Some(FloatHost::Canvas { rect: before }) = host(&app, parked) else {
+    let parked = add_chart(&mut h);
+    let Some(FloatHost::Canvas { rect: before }) = host(h.state(), parked) else {
         panic!("floating");
     };
     let corner = egui::pos2(canvas.right() - 6.0, canvas.bottom() - 6.0);
-    let from = grip(&app, parked);
-    drag_sized(&mut app, &ctx, TEST_WINDOW, from, corner);
-    frames(&mut app, &ctx, 4);
+    let from = grip(h.state(), parked);
+    drag_on(&mut h, from, corner);
+    h.run_steps(4);
     let area = crate::floating_panes::model_rect(canvas);
     let expected = park_rect(area, Corner::BottomRight, (before.w, before.h), &[]);
     assert_eq!(
-        host(&app, parked),
+        host(h.state(), parked),
         Some(FloatHost::Canvas { rect: expected })
     );
     assert_eq!(area.right() - expected.right(), PARK_MARGIN_PX);
 
-    let floating = add_chart(&mut app, &ctx);
-    let placed = host(&app, floating);
-    save(&mut app, &ctx);
+    let floating = add_chart(&mut h);
+    let placed = host(h.state(), floating);
+    save(&mut h);
     let moved = CanvasRect::new(100.0, 140.0, 400.0, 300.0);
-    let tab = app.active_tab_mut();
+    let tab = h.state_mut().active_tab_mut();
     tab.canvas.state.float(floating, moved).unwrap();
     tab.canvas.state.float(parked, moved).unwrap();
-    reload(&mut app, &ctx);
-    assert_eq!(host(&app, floating), placed, "restored in place");
+    reload(&mut h);
+    assert_eq!(host(h.state(), floating), placed, "restored in place");
     assert_eq!(
-        host(&app, parked),
+        host(h.state(), parked),
         Some(FloatHost::Canvas { rect: expected })
     );
     assert_eq!(
-        app.active_tab().canvas.state.mode(docked),
+        h.state().active_tab().canvas.state.mode(docked),
         Some(PaneMode::Docked)
     );
 }
@@ -264,49 +258,41 @@ fn left_edge_docks_corner_parks_reload_restores() {
 /// gone back over the canvas.
 #[test]
 fn pop_out_and_return_round_trip() {
-    let (mut app, ctx) = saved_tab("time+flow");
-    let slot = add_chart(&mut app, &ctx);
-    press(&mut app, &ctx, &format!("pane_menu.{slot}"));
-    press(
-        &mut app,
-        &ctx,
-        &format!("pane_menu.{slot}.open_in_new_window"),
-    );
-    let state = &app.active_tab().canvas.state;
+    let mut h = saved_tab("time+flow");
+    let slot = add_chart(&mut h);
+    press(&mut h, &format!("pane_menu.{slot}"));
+    press(&mut h, &format!("pane_menu.{slot}.open_in_new_window"));
+    let state = &h.state().active_tab().canvas.state;
     assert_eq!(state.mode(slot), Some(PaneMode::OsWindow));
-    frames(&mut app, &ctx, 4);
-    press(&mut app, &ctx, &format!("pane_menu.{slot}"));
-    let rows: Vec<_> = (app.active_tab().canvas.menus.drawn.iter())
+    h.run_steps(4);
+    press(&mut h, &format!("pane_menu.{slot}"));
+    let rows: Vec<_> = (h.state().active_tab().canvas.menus.drawn.iter())
         .filter(|control| control.id.starts_with(&format!("pane_menu.{slot}.")))
         .map(|control| control.label.clone())
         .collect();
     assert_eq!(rows, ["Return to canvas", "Remove chart"]);
-    press(
-        &mut app,
-        &ctx,
-        &format!("pane_menu.{slot}.return_to_canvas"),
-    );
+    press(&mut h, &format!("pane_menu.{slot}.return_to_canvas"));
     assert_eq!(
-        app.active_tab().canvas.state.mode(slot),
+        h.state().active_tab().canvas.state.mode(slot),
         Some(PaneMode::Floating)
     );
 
-    let gone = add_chart(&mut app, &ctx);
+    let gone = add_chart(&mut h);
     let out = CanvasRect::new(3000.0, 200.0, 640.0, 420.0);
-    let tab = app.active_tab_mut();
-    let primary = quantick_control_handlers::canvas::PRIMARY_MONITOR;
+    let tab = h.state_mut().active_tab_mut();
+    let primary = quantick_workspace::canvas::PRIMARY_MONITOR;
     tab.canvas.state.pop_out(slot, primary, out).unwrap();
     tab.canvas
         .state
         .pop_out(gone, "a monitor long unplugged", out)
         .unwrap();
-    frames(&mut app, &ctx, 2);
-    save(&mut app, &ctx);
+    h.run_steps(2);
+    save(&mut h);
     let moved = CanvasRect::new(40.0, 60.0, 500.0, 300.0);
-    let tab = app.active_tab_mut();
+    let tab = h.state_mut().active_tab_mut();
     tab.canvas.state.pop_out(slot, primary, moved).unwrap();
-    reload(&mut app, &ctx);
-    let state = &app.active_tab().canvas.state;
+    reload(&mut h);
+    let state = &h.state().active_tab().canvas.state;
     let (monitor, rect) = (primary.to_owned(), out);
     let saved = FloatHost::OsWindow { monitor, rect };
     assert_eq!(state.host(slot), Some(&saved), "its monitor is there");
@@ -333,16 +319,17 @@ fn canvas_hooks_add_hold_and_open_the_menu() {
     ];
     quantick_feed::hooks::captured::set_on_this_thread(Some(&hooks));
     let (mut app, _evt, _cmd, _book) = test_app();
-    let ctx = egui::Context::default();
     _ = crate::tab::layout::pick(app.active_tab_mut(), preset("time+flow").unwrap());
-    frames(&mut app, &ctx, 6);
+    let mut h = app_harness(app, TEST_WINDOW);
+    h.run_steps(4);
     quantick_feed::hooks::captured::set_on_this_thread(None);
-    let tab = app.active_tab();
+    let tab = h.state().active_tab();
     let floating = tab.canvas.state.floating();
     assert_eq!(floating.len(), 1, "{:?}", tab.canvas.state.panes());
     assert_eq!(floating[0].slot, 2, "the slot the hook holds");
     assert!(
-        app.surfaces
+        h.state()
+            .surfaces
             .canvas_popovers
             .model_state
             .projection()
@@ -351,7 +338,7 @@ fn canvas_hooks_add_hold_and_open_the_menu() {
     );
     assert!(tab.canvas.floats.held.is_some(), "the chart is held");
     assert!(
-        drawn(&app, "canvas.dock.left").is_some(),
+        drawn(h.state(), "canvas.dock.left").is_some(),
         "the drop targets"
     );
 }
@@ -379,48 +366,48 @@ fn seats(app: &mut QuantickApp) -> Vec<(u32, Option<Option<usize>>)> {
 /// the seam moves only the panes beside it.
 #[test]
 fn canvas_dock_minimize_restore_resize_round_trip() {
-    let (mut app, ctx) = saved_tab("time+time+flow");
-    let added = add_chart(&mut app, &ctx);
-    let first = model_rects(&app);
-    let below = drawn(&app, "canvas.dock.beside.1.bottom")
+    let mut h = saved_tab("time+time+flow");
+    let added = add_chart(&mut h);
+    let first = model_rects(h.state());
+    let below = drawn(h.state(), "canvas.dock.beside.1.bottom")
         .expect("bottom guide")
         .center();
-    let from = grip(&app, added);
-    drag_sized(&mut app, &ctx, TEST_WINDOW, from, below);
-    frames(&mut app, &ctx, 4);
-    let docked = model_rects(&app);
+    let from = grip(h.state(), added);
+    drag_on(&mut h, from, below);
+    h.run_steps(4);
+    let docked = model_rects(h.state());
     let at =
         |rects: &[(u32, CanvasRect)], held| rects.iter().find(|(slot, _)| *slot == held).unwrap().1;
     let (top, under) = (at(&docked, 1), at(&docked, added));
     assert_eq!(
-        app.active_tab().canvas.state.mode(added),
+        h.state().active_tab().canvas.state.mode(added),
         Some(PaneMode::Docked)
     );
     assert_eq!((under.x, under.w), (top.x, top.w), "below chart 1");
     assert_eq!(top.bottom(), under.y, "chart 1 split top over bottom");
     assert_eq!(at(&docked, 0), at(&first, 0), "chart 0 is unchanged");
-    let seated = seats(&mut app);
+    let seated = seats(h.state_mut());
 
-    press(&mut app, &ctx, &format!("pane_menu.{added}"));
-    press(&mut app, &ctx, &format!("pane_menu.{added}.minimize"));
+    press(&mut h, &format!("pane_menu.{added}"));
+    press(&mut h, &format!("pane_menu.{added}.minimize"));
     assert_eq!(
-        app.active_tab().canvas.state.mode(added),
+        h.state().active_tab().canvas.state.mode(added),
         Some(PaneMode::Minimized)
     );
-    press(&mut app, &ctx, &format!("pane_menu.{added}.strip"));
+    press(&mut h, &format!("pane_menu.{added}.strip"));
     assert_eq!(
-        app.active_tab().canvas.state.mode(added),
+        h.state().active_tab().canvas.state.mode(added),
         Some(PaneMode::Docked)
     );
     assert_eq!(
-        model_rects(&app),
+        model_rects(h.state()),
         docked,
         "the restore puts every pane back"
     );
-    assert_eq!(seats(&mut app), seated, "every pane keeps its seat");
+    assert_eq!(seats(h.state_mut()), seated, "every pane keeps its seat");
 
-    let area = crate::floating_panes::model_rect(app.active_tab().canvas.last_canvas);
-    let state = &app.active_tab().canvas.state;
+    let area = crate::floating_panes::model_rect(h.state().active_tab().canvas.last_canvas);
+    let state = &h.state().active_tab().canvas.state;
     let seams = quantick_workspace::canvas::tree_seams(state, area, CANVAS_DIVIDER_PX);
     let seam = (seams.iter())
         .find(|seam| seam.axis == quantick_workspace::canvas::SplitAxis::Row && seam.resizable)
@@ -429,17 +416,11 @@ fn canvas_dock_minimize_restore_resize_round_trip() {
         seam.rect.x + seam.rect.w / 2.0,
         seam.rect.y + seam.rect.h / 2.0,
     );
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        grab,
-        grab + egui::vec2(30.0, 0.0),
-    );
-    frames(&mut app, &ctx, 2);
-    let moved = model_rects(&app);
+    drag_on(&mut h, grab, grab + egui::vec2(30.0, 0.0));
+    h.run_steps(2);
+    let moved = model_rects(h.state());
     assert_ne!(moved, docked, "the seam moved");
-    assert_eq!(seats(&mut app), seated, "a seam drag keeps every seat");
+    assert_eq!(seats(h.state_mut()), seated, "a seam drag keeps every seat");
     let flow = seated
         .iter()
         .find(|(_, seat)| *seat == Some(None))
@@ -460,42 +441,47 @@ fn canvas_dock_minimize_restore_resize_round_trip() {
 /// trade places, both docked; a click still opens the menu.
 #[test]
 fn a_dragged_menu_button_lifts_and_swaps_a_docked_chart() {
-    let (mut app, ctx) = saved_tab("time+time+flow");
-    let panes = app.active_tab().canvas.state.panes();
+    let mut h = saved_tab("time+time+flow");
+    let panes = h.state().active_tab().canvas.state.panes();
     let kind = |want| panes.iter().find(|pane| pane.1 == want).unwrap().0;
     let (chart, flow) = (kind(PaneKind::Time), kind(PaneKind::Flow));
-    let before = model_rects(&app);
+    let before = model_rects(h.state());
     let at = |held| before.iter().find(|(slot, _)| *slot == held).unwrap().1;
-    let button = drawn(&app, &format!("pane_menu.{chart}")).expect("the chart wears its ⋯");
-    let frame = |app: &mut QuantickApp, events| {
-        run_frame_sized(app, &ctx, TEST_WINDOW, events, egui::Modifiers::NONE);
-    };
+    let button = drawn(h.state(), &format!("pane_menu.{chart}")).expect("the chart wears its ⋯");
     let press = button.center();
-    frame(
-        &mut app,
-        vec![
+    step_with(
+        &mut h,
+        [vec![
             egui::Event::PointerMoved(press),
             pointer_button(press, true),
-        ],
+        ]],
     );
-    frame(
-        &mut app,
-        vec![egui::Event::PointerMoved(press + egui::vec2(0.0, 60.0))],
+    step_with(
+        &mut h,
+        [vec![egui::Event::PointerMoved(
+            press + egui::vec2(0.0, 60.0),
+        )]],
     );
-    let held = app.active_tab().canvas.floats.held.map(|held| held.slot());
+    let held = h
+        .state()
+        .active_tab()
+        .canvas
+        .floats
+        .held
+        .map(|held| held.slot());
     assert_eq!(held, Some(chart), "held");
     let place = at(flow);
     let centre = egui::pos2(place.x + place.w / 2.0, place.y + place.h / 2.0);
-    frame(&mut app, vec![egui::Event::PointerMoved(centre)]);
-    frame(
-        &mut app,
-        vec![
+    step_with(&mut h, [vec![egui::Event::PointerMoved(centre)]]);
+    step_with(
+        &mut h,
+        [vec![
             egui::Event::PointerMoved(centre),
             pointer_button(centre, false),
-        ],
+        ]],
     );
-    frames(&mut app, &ctx, 3);
-    let state = &app.active_tab().canvas.state;
+    h.run_steps(3);
+    let state = &h.state().active_tab().canvas.state;
     assert_eq!(
         state.mode(chart),
         Some(PaneMode::Docked),
@@ -503,24 +489,31 @@ fn a_dragged_menu_button_lifts_and_swaps_a_docked_chart() {
         state.panes()
     );
     assert_eq!(state.mode(flow), Some(PaneMode::Docked));
-    let after = model_rects(&app);
+    let after = model_rects(h.state());
     let now = |held| after.iter().find(|(slot, _)| *slot == held).unwrap().1;
     assert_eq!(
         (now(chart), now(flow)),
         (place, at(chart)),
         "they traded places"
     );
-    let id = app.runtime.tabs.active_id();
+    let id = h.state().runtime.tabs.active_id();
     assert!(
-        app.surfaces.remove_chart.scoped(id).0.menu_open().is_none(),
+        h.state_mut()
+            .surfaces
+            .remove_chart
+            .scoped(id)
+            .0
+            .menu_open()
+            .is_none(),
         "a drag opens no menu"
     );
-    press_menu_opens(&mut app, &ctx, chart);
+    press_menu_opens(&mut h, chart);
 }
 
 /// A click on the ⋯ still opens the chart's menu.
-fn press_menu_opens(app: &mut QuantickApp, ctx: &egui::Context, slot: u32) {
-    press(app, ctx, &format!("pane_menu.{slot}"));
+fn press_menu_opens(h: &mut AppHarness, slot: u32) {
+    press(h, &format!("pane_menu.{slot}"));
+    let app = h.state_mut();
     let id = app.runtime.tabs.active_id();
     assert_eq!(
         app.surfaces.remove_chart.scoped(id).0.menu_open(),
@@ -531,9 +524,10 @@ fn press_menu_opens(app: &mut QuantickApp, ctx: &egui::Context, slot: u32) {
 #[test]
 fn docked_title_space_lifts_the_addressed_pane_and_publishes_the_hovered_guides() {
     for (layout, moving_kind) in [("charts-2", PaneKind::Time), ("time+flow", PaneKind::Flow)] {
-        let (mut app, ctx) = saved_tab(layout);
-        let panes = model_rects(&app);
-        let source = app
+        let mut h = saved_tab(layout);
+        let panes = model_rects(h.state());
+        let source = h
+            .state()
             .active_tab()
             .canvas
             .state
@@ -546,35 +540,33 @@ fn docked_title_space_lifts_the_addressed_pane_and_publishes_the_hovered_guides(
             .into_iter()
             .find(|(slot, _)| *slot != source)
             .expect("destination pane");
-        let header = drawn(&app, &format!("pane_title.{source}")).expect("title drag region");
+        let header = drawn(h.state(), &format!("pane_title.{source}")).expect("title drag region");
         let start = header.center();
-        run_sized_frame(
-            &mut app,
-            &ctx,
-            TEST_WINDOW,
-            vec![
+        step_with(
+            &mut h,
+            [vec![
                 egui::Event::PointerMoved(start),
                 pointer_button(start, true),
-            ],
+            ]],
         );
-        run_sized_frame(
-            &mut app,
-            &ctx,
-            TEST_WINDOW,
-            vec![egui::Event::PointerMoved(start + egui::vec2(0.0, 50.0))],
+        step_with(
+            &mut h,
+            [vec![egui::Event::PointerMoved(
+                start + egui::vec2(0.0, 50.0),
+            )]],
         );
         assert_eq!(
-            app.active_tab().canvas.floats.held.map(|held| held.slot()),
+            h.state()
+                .active_tab()
+                .canvas
+                .floats
+                .held
+                .map(|held| held.slot()),
             Some(source)
         );
         let center = egui::pos2(target.x + target.w / 2.0, target.y + target.h / 2.0);
-        run_sized_frame(
-            &mut app,
-            &ctx,
-            TEST_WINDOW,
-            vec![egui::Event::PointerMoved(center)],
-        );
-        let controls = &app.active_tab().canvas.menus.drawn;
+        step_with(&mut h, [vec![egui::Event::PointerMoved(center)]]);
+        let controls = &h.state().active_tab().canvas.menus.drawn;
         let swap = controls
             .iter()
             .find(|control| control.id == format!("canvas.dock.swap.{destination}"))
@@ -585,14 +577,9 @@ fn docked_title_space_lifts_the_addressed_pane_and_publishes_the_hovered_guides(
                 .iter()
                 .any(|control| control.id == format!("canvas.dock.swap.{source}"))
         );
-        run_sized_frame(
-            &mut app,
-            &ctx,
-            TEST_WINDOW,
-            vec![pointer_button(center, false)],
-        );
+        step_with(&mut h, [vec![pointer_button(center, false)]]);
         assert!(
-            app.active_tab().canvas.floats.held.is_none(),
+            h.state().active_tab().canvas.floats.held.is_none(),
             "release settles the gesture"
         );
     }

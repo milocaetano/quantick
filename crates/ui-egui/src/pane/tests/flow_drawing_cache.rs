@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_chart::viewport::Viewport;
 use quantick_engine::{Side, Trade};
 use quantick_orderflow::projection::{
@@ -87,7 +88,7 @@ fn paint_at_density(
         .unwrap()
         .native_pixels_per_point = Some(pixels_per_point);
     let mut entry = None;
-    let output = ctx.run(input, |ctx| {
+    let output = ctx.test_pass(input, |ctx| {
         let painter = ctx
             .layer_painter(egui::LayerId::background())
             .with_clip_rect(key.clip);
@@ -109,7 +110,7 @@ fn paint_at_density(
         );
         drawing.paint(&painter, false);
         drawing.paint(&painter, true);
-        entry = Some(ctx.memory_mut(|memory| memory.caches.cache::<Cache>().get(actual)));
+        entry = Some(ctx.memory_mut(|memory| memory.caches.cache::<Cache>().get(actual).clone()));
     });
     let entry = entry.unwrap();
     assert!(
@@ -386,7 +387,7 @@ fn cache_holds_only_weak_source_ownership_and_evicts_unused_geometry() {
     let frame = frame();
     let source = Arc::downgrade(&frame);
     let mut cache = Cache::default();
-    let entry = cache.get(key(&frame));
+    let entry = cache.get(key(&frame)).clone();
     assert_eq!(Arc::strong_count(&frame), 1);
     let retained = Arc::downgrade(&entry);
     drop(frame);
@@ -396,12 +397,12 @@ fn cache_holds_only_weak_source_ownership_and_evicts_unused_geometry() {
     );
     assert!(entry._source.upgrade().is_none());
     drop(entry);
-    cache.evice_cache();
+    cache.evict_cache();
     assert!(
         retained.upgrade().is_some(),
         "used geometry survives the current frame"
     );
-    cache.evice_cache();
+    cache.evict_cache();
     assert!(
         retained.upgrade().is_none(),
         "unused geometry leaves with the next frame"
@@ -413,11 +414,11 @@ fn two_flow_panes_keep_independent_cache_entries_within_one_frame() {
     let first = frame();
     let second = frame();
     let mut cache = Cache::default();
-    let a = cache.get(key(&first));
-    let b = cache.get(key(&second));
+    let a = cache.get(key(&first)).clone();
+    let b = cache.get(key(&second)).clone();
     assert!(!Arc::ptr_eq(&a, &b));
-    assert!(Arc::ptr_eq(&a, &cache.get(key(&first))));
-    assert!(Arc::ptr_eq(&b, &cache.get(key(&second))));
+    assert!(Arc::ptr_eq(&a, cache.get(key(&first))));
+    assert!(Arc::ptr_eq(&b, cache.get(key(&second))));
 }
 
 #[test]
@@ -438,8 +439,8 @@ fn sector_mesh_uses_only_white_uv_and_survives_font_atlas_growth() {
             .iter()
             .all(|vertex| vertex.uv == egui::epaint::WHITE_UV)
     );
-    let before_size = ctx.fonts(|fonts| fonts.font_image_size());
-    ctx.fonts(|fonts| {
+    let before_size = ctx.fonts(|fonts| fonts.font_image_resolution());
+    ctx.fonts_mut(|fonts| {
         let text: String = ('!'..='~').collect();
         let _ = fonts.layout_no_wrap(
             text,
@@ -447,7 +448,10 @@ fn sector_mesh_uses_only_white_uv_and_survives_font_atlas_growth() {
             egui::Color32::WHITE,
         );
     });
-    assert_ne!(ctx.fonts(|fonts| fonts.font_image_size()), before_size);
+    assert_ne!(
+        ctx.fonts(|fonts| fonts.font_image_resolution()),
+        before_size
+    );
     let (after, after_shapes) = paint(&ctx, key(&frame));
     assert!(Arc::ptr_eq(&entry, &after));
     assert_eq!(before_shapes, after_shapes);

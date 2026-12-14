@@ -4,9 +4,9 @@
 use super::*;
 use quantick_control_handlers::layout::LayoutOwner as _;
 
-const EDIT: &str = quantick_control_handlers::wire::native_indicator::EDIT_CAPABILITY_ID;
-const LIST: &str = quantick_control_handlers::wire::native_indicator::LIST_CAPABILITY_ID;
-const CHANGED: &str = quantick_control_handlers::wire::native_indicator::EVENT;
+const EDIT: &str = quantick_control_handlers::native_indicator_wire::EDIT_CAPABILITY_ID;
+const LIST: &str = quantick_control_handlers::native_indicator_wire::LIST_CAPABILITY_ID;
+const CHANGED: &str = quantick_control_handlers::native_indicator_wire::EVENT;
 
 /// The active tab's id and its two visible panes' ids, as `workspace.summary`
 /// names them.
@@ -72,8 +72,8 @@ fn changes_since(app: &mut QuantickApp, client: &mut LocalClient, cursor: &Value
 
 #[test]
 fn an_agent_flips_a_native_slot_and_reconciles_it_from_reads_alone() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
+    let (mut h, _commands) = split_harness(40);
+    let app = h.state_mut();
     // Two panes on two layouts, each with the same native in the same
     // pane-local slot, so only the exact target can tell them apart.
     app.active_tab_mut().focus = PaneSide::Time(0);
@@ -84,22 +84,23 @@ fn an_agent_flips_a_native_slot_and_reconciles_it_from_reads_alone() {
         app.active_tab_mut().focus = side;
         app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
     }
-    settle_indicators(&mut app);
-    run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("native-operator");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.indicators");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    settle_indicators(app);
+    h.step();
+    let app = h.state_mut();
+    grant_annotate_for_test(app, "all-reads,cockpit,cockpit.indicators");
+    let directory = gateway_on(&mut h, "native-operator");
+    let app = h.state_mut();
     let mut agent = connect(
         &directory,
         &options("cockpit", &["cockpit", "cockpit.indicators"]),
     );
 
-    let (tab_id, panes) = resolve_panes(&mut app, &mut agent);
+    let (tab_id, panes) = resolve_panes(app, &mut agent);
     let targets: Vec<_> = panes
         .iter()
         .map(|pane_id| json!({ "tab_id": tab_id, "pane_id": pane_id }))
         .collect();
-    let (response, _) = unkeyed_call(&mut app, &mut agent, LIST, json!({ "target": targets[0] }));
+    let (response, _) = unkeyed_call(app, &mut agent, LIST, json!({ "target": targets[0] }));
     let entry = success_result(&response)["entries"]
         .as_array()
         .expect("entries")
@@ -109,35 +110,24 @@ fn an_agent_flips_a_native_slot_and_reconciles_it_from_reads_alone() {
         .clone();
     let slot = entry["slot_id"].clone();
     let wanted = !entry["hidden"].as_bool().expect("hidden state");
-    let target_before = committed(&mut app, &mut agent, &targets[0]);
-    let other_before = committed(&mut app, &mut agent, &targets[1]);
+    let target_before = committed(app, &mut agent, &targets[0]);
+    let other_before = committed(app, &mut agent, &targets[1]);
     assert!(
         other_before.iter().any(|other| other["slot_id"] == slot),
         "the other pane holds the same slot id: {other_before:?}"
     );
 
-    let (response, _) = unkeyed_call(
-        &mut app,
-        &mut agent,
-        "events.read",
-        json!({ "start": "latest" }),
-    );
+    let (response, _) = unkeyed_call(app, &mut agent, "events.read", json!({ "start": "latest" }));
     let cursor = success_result(&response)["next_cursor"].clone();
     let payload = json!({
         "target": targets[0],
         "operation": { "action": "set_hidden", "slot_id": slot, "hidden": wanted },
     });
-    let (_receipt, served) = keyed_call(
-        &mut app,
-        &mut agent,
-        "flip-first",
-        EDIT,
-        payload.clone(),
-        "flip",
-    );
+    let (_receipt, served) =
+        keyed_call(app, &mut agent, "flip-first", EDIT, payload.clone(), "flip");
     assert!(served.iter().any(|request| request.began), "the edit ran");
 
-    let target_after = committed(&mut app, &mut agent, &targets[0]);
+    let target_after = committed(app, &mut agent, &targets[0]);
     let expected: Vec<_> = target_before
         .iter()
         .cloned()
@@ -153,11 +143,11 @@ fn an_agent_flips_a_native_slot_and_reconciles_it_from_reads_alone() {
         "only the named slot's hidden state moved"
     );
     assert_eq!(
-        committed(&mut app, &mut agent, &targets[1]),
+        committed(app, &mut agent, &targets[1]),
         other_before,
         "the other pane keeps its slot ids and committed settings"
     );
-    let changes = changes_since(&mut app, &mut agent, &cursor);
+    let changes = changes_since(app, &mut agent, &cursor);
     assert_eq!(changes.len(), 1, "one change event: {changes:?}");
     let changed = &changes[0]["payload"]["native_indicator"];
     assert_eq!(
@@ -167,13 +157,13 @@ fn an_agent_flips_a_native_slot_and_reconciles_it_from_reads_alone() {
 
     // The descriptor's retry claim: the same key on the same connection
     // replays the first answer and does not run the edit again.
-    let (retry, served) = keyed_call(&mut app, &mut agent, "flip-retry", EDIT, payload, "flip");
+    let (retry, served) = keyed_call(app, &mut agent, "flip-retry", EDIT, payload, "flip");
     assert_eq!(success_result(&retry)["slot_id"], slot);
     assert!(
         served.iter().all(|request| !request.began),
         "the retry is replayed, not run"
     );
-    assert_eq!(changes_since(&mut app, &mut agent, &cursor).len(), 1);
-    assert_eq!(committed(&mut app, &mut agent, &targets[0]), target_after);
-    close_test_gateway(&mut app, &ctx, &directory);
+    assert_eq!(changes_since(app, &mut agent, &cursor).len(), 1);
+    assert_eq!(committed(app, &mut agent, &targets[0]), target_after);
+    gateway_off(&mut h, &directory);
 }

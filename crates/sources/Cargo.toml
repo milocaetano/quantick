@@ -14,6 +14,7 @@ serde = { workspace = true }
 # A venue's day reference is an exact price.
 rust_decimal = { workspace = true }
 # Marked gaps and dropped resume overlap are logged as reviewable events.
+thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

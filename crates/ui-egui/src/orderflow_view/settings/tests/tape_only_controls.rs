@@ -1,6 +1,8 @@
 //! The settings surface must describe the projection currently being painted.
+use crate::panel_test_support::TestPass as _;
 
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::{BubbleSizeReference, LaneWindow};
 
@@ -36,6 +38,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
                     replay: None,
                 },
                 crate::scratch::thread_dir("bubble-panel-readability"),
+                crate::metrics::test_now(),
             );
             let config: crate::config::AppConfig =
                 toml::from_str(include_str!("../../../../config/feeds.toml")).unwrap();
@@ -54,7 +57,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
             (tab.tape_mut().settings_panel).open_on(Some(crate::ui_state::PanelSection::Bubbles));
             let mut reached = false;
             for frame in 0..30 {
-                let output = ctx.run(
+                let output = ctx.test_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -64,7 +67,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
                             let chart = ui.max_rect();
                             crate::orderflow_panel::draw(&mut tab, ui, chart, &mut folds);
                         });
@@ -97,7 +100,7 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
         let mut view = view(false);
         view.set_preset_name_draft_for_test("");
         let mut draw = |events, enabled| {
-            ctx.run(
+            ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -108,7 +111,7 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         ui.add_enabled_ui(enabled, |ui| {
                             _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui, false))
                         });
@@ -164,8 +167,8 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
             .cursor
             .char_range()
             .unwrap()
-            .sorted();
-        assert_eq!((range[0].index, range[1].index), (0, 8));
+            .sorted_cursors();
+        assert_eq!((range[0].index.0, range[1].index.0), (0, 8));
         ctx.memory_mut(|memory| memory.surrender_focus(id));
         for pressed in [true, false] {
             draw(
@@ -210,7 +213,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                 false,
             );
             view.bind_asset(binding, &settings);
-            let output = ctx.run(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -219,7 +222,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui, false))
                     });
                 },
@@ -258,7 +261,7 @@ fn collect_text(shape: egui::Shape, text: &mut PaintedText) {
 }
 
 fn paint(view: &mut OrderflowView, ctx: &egui::Context, events: Vec<egui::Event>) -> PaintedText {
-    let output = ctx.run(
+    let output = ctx.test_pass(
         egui::RawInput {
             time: Some(ctx.input(|input| input.time) + 1.0 / 60.0),
             screen_rect: Some(egui::Rect::from_min_size(
@@ -269,7 +272,7 @@ fn paint(view: &mut OrderflowView, ctx: &egui::Context, events: Vec<egui::Event>
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 _ = view.edit_panel(|panel| draw_bubble_controls(panel, ui))
             });
         },
@@ -283,7 +286,7 @@ fn paint(view: &mut OrderflowView, ctx: &egui::Context, events: Vec<egui::Event>
 
 fn open_controls(view: &mut OrderflowView) -> (egui::Context, PaintedText) {
     let ctx = egui::Context::default();
-    ctx.style_mut(|style| {
+    ctx.global_style_mut(|style| {
         style.animation_time = 0.0;
         style.interaction.tooltip_delay = 0.0;
         style.interaction.show_tooltips_only_when_still = false;
@@ -482,11 +485,13 @@ fn fixed_native_size_control_edits_the_drawn_reference_and_preserves_grouping() 
                 .iter()
                 .any(|(label, _)| label.starts_with("dot full size qty"))
         );
-        let control = text
+        // 0.38's DragValue paints its prefix and number as separate atoms.
+        let at = text
             .iter()
-            .find(|(label, _)| label.starts_with("Tape full size qty"))
+            .position(|(label, _)| label.starts_with("Tape full size qty"))
             .expect("the effective Tape reference is editable");
-        assert!(control.0.contains('8'));
+        let control = &text[at];
+        assert!(text[at + 1].0.contains('8'));
         let pos = control.1.center();
         for pressed in [true, false] {
             let _ = paint(

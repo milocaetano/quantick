@@ -1,4 +1,6 @@
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use quantick_workspace::market_list::PaletteIntent;
 
 /// Test probes reading the typed host effects a response carries.
@@ -54,7 +56,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
     ) -> (SurfaceResponse, egui::Rect) {
         let mut response = SurfaceResponse::default();
         let mut canvas = egui::Rect::NOTHING;
-        let _ = ctx.run(
+        let _ = ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -63,14 +65,12 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
                 ..Default::default()
             },
             |ctx| {
-                response = registry.draw_slot_unscoped_with_env(
-                    slot,
-                    &mut ViewContext { ctx, ui: None },
-                    env.as_deref_mut(),
-                );
+                response = crate::panel_test_support::in_root(ctx, |target| {
+                    registry.draw_slot_unscoped_with_env(slot, target, env.as_deref_mut())
+                });
                 egui::CentralPanel::default()
-                    .frame(egui::Frame::none())
-                    .show(ctx, |ui| {
+                    .frame(egui::Frame::NONE)
+                    .show_in_root(ctx, |ui| {
                         canvas = ui.max_rect();
                     });
             },
@@ -134,12 +134,11 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
         );
         assert!(paper_output.close_replay && paper_output.open_replay_browser);
         assert!(paper_output.pick_trades_dir);
-        let dock_body = egui::containers::panel::PanelState::load(
+        let dock_body = crate::panel_test_support::root_panel_rect(
             &ctx,
-            egui::Id::new((ctx.viewport_id(), "dock_body", 0usize)),
+            egui::Id::unique((ctx.viewport_id(), "dock_body", 0usize)),
         )
-        .expect("real Dock row runs between the paper probes")
-        .rect;
+        .expect("real Dock row runs between the paper probes");
         let first = registry.borrowed_first.view.painted.unwrap();
         let second = registry.borrowed_second.view.painted.unwrap();
         assert_eq!(
@@ -251,17 +250,18 @@ fn edge_panels_dock_in_catalog_order_before_canvas() {
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
     let mut canvas = egui::Rect::NOTHING;
     let mut response = SurfaceResponse::default();
-    let _ = ctx.run(
+    let _ = ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(screen),
             ..Default::default()
         },
         |ctx| {
-            response =
-                registry.draw_slot_unscoped(Slot::EdgePanels, &mut ViewContext { ctx, ui: None });
+            response = crate::panel_test_support::in_root(ctx, |target| {
+                registry.draw_slot_unscoped(Slot::EdgePanels, target)
+            });
             egui::CentralPanel::default()
-                .frame(egui::Frame::none())
-                .show(ctx, |ui| {
+                .frame(egui::Frame::NONE)
+                .show_in_root(ctx, |ui| {
                     canvas = ui.max_rect();
                 });
         },
@@ -311,17 +311,18 @@ fn edge_panels_dock_in_catalog_order_before_canvas() {
     registry
         .chrome_edge_first
         .update(chrome_edge_first::Intent::Show(false));
-    let _ = ctx.run(
+    let _ = ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(screen),
             ..Default::default()
         },
         |ctx| {
-            response =
-                registry.draw_slot_unscoped(Slot::EdgePanels, &mut ViewContext { ctx, ui: None });
+            response = crate::panel_test_support::in_root(ctx, |target| {
+                registry.draw_slot_unscoped(Slot::EdgePanels, target)
+            });
             egui::CentralPanel::default()
-                .frame(egui::Frame::none())
-                .show(ctx, |ui| {
+                .frame(egui::Frame::NONE)
+                .show_in_root(ctx, |ui| {
                     canvas = ui.max_rect();
                 });
         },
@@ -372,7 +373,7 @@ fn early_edge_panels_dispatch_in_order_before_rail_and_dock() {
     let mut effects = Vec::new();
     let mut dock = egui::Rect::NOTHING;
     let mut canvas = egui::Rect::NOTHING;
-    let _ = ctx.run(
+    let _ = ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -382,27 +383,29 @@ fn early_edge_panels_dispatch_in_order_before_rail_and_dock() {
         },
         |ctx| {
             effects.extend(
-                registry
-                    .draw_slot_unscoped(Slot::EarlyEdgePanels, &mut ViewContext { ctx, ui: None })
-                    .model_effects,
+                crate::panel_test_support::in_root(ctx, |target| {
+                    registry.draw_slot_unscoped(Slot::EarlyEdgePanels, target)
+                })
+                .model_effects,
             );
             assert!(
                 registry.chrome_edge_first.view.painted.is_none(),
                 "the drawing rail stage has not run"
             );
             effects.extend(
-                registry
-                    .draw_slot_unscoped(Slot::EdgePanels, &mut ViewContext { ctx, ui: None })
-                    .model_effects,
+                crate::panel_test_support::in_root(ctx, |target| {
+                    registry.draw_slot_unscoped(Slot::EdgePanels, target)
+                })
+                .model_effects,
             );
-            dock = egui::SidePanel::right("probe-dock")
-                .frame(egui::Frame::none())
-                .show(ctx, |_| {})
+            dock = egui::Panel::right("probe-dock")
+                .frame(egui::Frame::NONE)
+                .show_in_root(ctx, |_| {})
                 .response
                 .rect;
             egui::CentralPanel::default()
-                .frame(egui::Frame::none())
-                .show(ctx, |ui| {
+                .frame(egui::Frame::NONE)
+                .show_in_root(ctx, |ui| {
                     canvas = ui.max_rect();
                 });
         },
@@ -415,12 +418,11 @@ fn early_edge_panels_dispatch_in_order_before_rail_and_dock() {
     assert_eq!(second.left(), first.right());
     assert_eq!(second.top(), 0.0);
     assert_eq!(second.height(), 29.0);
-    let drawing_rail = egui::containers::panel::PanelState::load(
+    let drawing_rail = crate::panel_test_support::root_panel_rect(
         &ctx,
-        egui::Id::new((ctx.viewport_id(), "drawing_toolbox_left")),
+        egui::Id::unique((ctx.viewport_id(), "drawing_toolbox_left")),
     )
-    .expect("the real registered drawing rail reserves its panel")
-    .rect;
+    .expect("the real registered drawing rail reserves its panel");
     assert_eq!(drawing_rail.left(), first.right());
     assert_eq!(drawing_rail.top(), second.bottom());
     assert_eq!(
@@ -465,8 +467,8 @@ fn scoped_catalog_keeps_panes_independent_and_reclaims_removed_owners() {
     let ctx = egui::Context::default();
     registry.first.scoped(10).1.enabled = true;
     registry.first.scoped(10).1.intent = Some((5, 17));
-    let _ = ctx.run(Default::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             let target = &mut ViewContext { ctx, ui: Some(ui) };
             assert!(
                 !registry
@@ -513,7 +515,7 @@ fn registered_view_routes_intents() {
     registry.second.view.intent = Some((4, 17));
     let ctx = egui::Context::default();
     let mut effects = SurfaceResponse::default();
-    let output = ctx.run(Default::default(), |ctx| {
+    let output = ctx.test_pass(Default::default(), |ctx| {
         assert!(!registry.draw_all(ctx, &env()).undo_drawing());
         for slot in [
             quantick_ui_model::Slot::PaneHeader,
@@ -532,7 +534,7 @@ fn registered_view_routes_intents() {
                 "other slots cannot consume an intent"
             );
         }
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             effects = registry.draw_slot(
                 quantick_ui_model::Slot::Toolbar,
                 &mut ViewContext { ctx, ui: Some(ui) },
@@ -545,8 +547,8 @@ fn registered_view_routes_intents() {
     assert_eq!(registry.second.model_state, 8);
     assert_eq!(registry.first.model_state, 0);
     assert!(effects.undo_drawing());
-    let _ = ctx.run(Default::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             assert!(
                 !registry
                     .draw_slot(
@@ -586,7 +588,7 @@ fn an_outside_typed_view_delivers_boolean_and_value_requests() {
     assert_eq!(adapter.view.id(), "first-fixture");
     let ctx = egui::Context::default();
     let mut response = SurfaceResponse::default();
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         response = drive(&mut adapter, ctx, &env());
     });
     assert!(response.undo_drawing());
@@ -599,7 +601,7 @@ fn an_outside_typed_view_delivers_boolean_and_value_requests() {
     );
     assert_eq!(adapter.view.painted, Some(0));
     adapter.view.intent = Some((1, 18));
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         response = drive(&mut adapter, ctx, &env());
     });
     assert!(
@@ -607,7 +609,7 @@ fn an_outside_typed_view_delivers_boolean_and_value_requests() {
         "a value request does not imply Undo"
     );
     assert_eq!(response.model_effects, vec![HostEffect::First((9, 18))]);
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         assert_eq!(drive(&mut adapter, ctx, &env()), SurfaceResponse::default());
     });
 }
@@ -626,7 +628,7 @@ fn a_shipped_surface_and_an_outside_typed_view_take_the_same_path() {
     assert_eq!(outside.view.id(), "second-fixture");
     assert_eq!(outside.view.apply_env_hook(&env()), None);
     assert_eq!(outside.model_state, 0);
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         assert_eq!(drive(&mut real, ctx, &env()), SurfaceResponse::default());
         assert_eq!(drive(&mut outside, ctx, &env()), SurfaceResponse::default());
     });

@@ -56,8 +56,7 @@ and to run the script only with their consent. It never blocks.
   the same file names in every worktree, so concurrent builds overwrite each
   other's artifacts and rebuild in turn. They also serialise on one build lock.
 - **Set global `CARGO_*` or `RUST*` variables, sccache or a linker.**
-  `tools/edit_loop` rejects inherited build overrides, because a measurement
-  taken under one would not be comparable. `build.jobs` in the config file is
-  the one knob it tolerates, because it passes its own `CARGO_BUILD_JOBS`.
+  They change every build on the machine, including the ones whose timings
+  you compare.
 - **Change the `dev` profile.** The trader debugs that profile. CI trims
   debuginfo through its own environment instead.

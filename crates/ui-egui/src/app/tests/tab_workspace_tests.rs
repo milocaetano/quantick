@@ -2,9 +2,10 @@
 //! edit that stays on its tab until Save to, and a first run no one can see.
 use super::*;
 use crate::app::tab_workspaces::live_recipe;
+use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_handlers::workspace_book::{save_tab_to, set_tab_workspace};
-use quantick_stores::workspaces::{WorkspaceBook, WorkspaceBookStore};
+use quantick_stores::workspaces::{WorkspaceBook, WorkspaceBookStore, WorkspaceLook};
 
 /// The window's workspace book and its store, as the tests here read them.
 pub(super) trait Books {
@@ -279,6 +280,7 @@ fn opening_drawing_ownership_defers_native_placement_until_adoption() {
             .frame
             .chart_area
             .unwrap()
+            .egui()
             .contains(position)
     );
     assert!(app.book().tab_state(tab).is_none());
@@ -291,6 +293,7 @@ fn opening_drawing_ownership_defers_native_placement_until_adoption() {
         .frame
         .chart_area
         .unwrap()
+        .egui()
         .center();
     click_chart(&mut app, &ctx, position);
     assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
@@ -511,17 +514,13 @@ fn two_workspaces_on_one_market_wear_two_colours() {
     assert_eq!(chips[0].workspace, "Scalp");
     assert_ne!(chips[1].workspace, "Scalp");
     let book = app.book();
-    let resolved = |tab| book.tab_colour(tab).map(|colour| colour.rgb(true));
-    assert_eq!(chips[0].symbol_ink, resolved(first));
-    assert!(chips[1].symbol_ink.is_some());
-    assert_ne!(chips[0].symbol_ink, chips[1].symbol_ink);
     let light = quantick_appearance::ResolvedTheme::parse(quantick_appearance::LIGHT).unwrap();
     let lit = crate::app::title_bar::chips_of(market(&app), &[0, 1], &light);
-    for (chips, dark) in [(&chips, true), (&lit, false)] {
-        let corner = |tab| book.tab_colour(tab).map(|colour| colour.rgb(dark));
-        assert_eq!(chips[0].corner, corner(first), "dark {dark}");
-        assert_eq!(chips[1].corner, corner(second), "dark {dark}");
-        assert!(chips[1].corner.is_some() && chips[0].corner != chips[1].corner);
+    for (chips, theme) in [(&chips, &dark), (&lit, &light)] {
+        let look = |tab| (book.tab_colour(tab)).map(|c| WorkspaceLook::of(c, theme));
+        assert_eq!(chips[0].look, look(first), "{}", theme.name);
+        assert_eq!(chips[1].look, look(second), "{}", theme.name);
+        assert!(chips[1].look.is_some() && chips[0].look != chips[1].look);
     }
     assert_eq!(
         chips[0].venue_code,
@@ -1101,7 +1100,7 @@ fn the_cell_menu_in_a_torn_off_window_acts_on_that_windows_tab() {
     assert_eq!(app.runtime.tabs.active_id(), second);
     let cell = egui::Rect::from_min_size(egui::pos2(10.0, 700.0), egui::vec2(90.0, 20.0));
     let ctx = egui::Context::default();
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         crate::app::menu_bar::workspace_cell(&mut app, ctx, Some(cell), true);
     });
     let menu = &app.chrome.window_menu.tab_workspace;
@@ -1270,8 +1269,7 @@ fn save_as_rebinds_drawings_before_an_immediate_annotation() {
 /// Drawing writes use the frame/close wiring even while workspace configuration waits.
 #[test]
 fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut app, _commands) = split_state(200);
     app.book_mut().set_autosave(false);
     app.runtime
         .workspace
@@ -1557,8 +1555,7 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_an_extra_pane() {
 /// lands the saved bar rule; Undo Revert brings that same key back.
 #[test]
 fn workspace_revert_and_undo_keep_a_pending_drawing_on_its_timeframe() {
-    let ctx = egui::Context::default();
-    let (mut app, _) = split_app(&ctx, 200);
+    let (mut app, _) = split_state(200);
     let tab = app.runtime.tabs.active_id();
     let side = PaneSide::Time(0);
     app.active_tab_mut()
@@ -1631,8 +1628,7 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_its_timeframe() {
 /// not the trader editing the drawing: nothing marks and nothing is held.
 #[test]
 fn a_flow_bar_size_change_never_counts_as_a_drawing_edit() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut app, _commands) = split_state(200);
     let layouts = crate::scratch::ScratchFile::new("workspace-recut-drawing", "layouts.toml");
     app.runtime
         .workspace
@@ -1693,8 +1689,7 @@ fn a_flow_bar_size_change_never_counts_as_a_drawing_edit() {
 /// B on 1m and Tick 500; switching back to A reopens 5m and Tick 2000.
 #[test]
 fn a_workspace_switch_restores_the_timeframes_it_saved() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 50);
+    let (mut app, _commands) = split_state(50);
     let tab = app.runtime.tabs.active_id();
     app.book_mut().set_autosave(false);
     let put = |app: &mut QuantickApp, flow: &str, time: &str| {
@@ -1749,8 +1744,7 @@ fn a_workspace_switch_restores_the_timeframes_it_saved() {
 /// remembers, as it opens its flow chart on the market's bar.
 #[test]
 fn a_new_tab_on_a_market_opens_on_the_timeframe_it_remembers() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 50);
+    let (mut app, _commands) = split_state(50);
     let hour = quantick_engine::bar_registry::BUILTIN_BARS.parse("time:3600000");
     app.active_tab_mut()
         .set_pane_bar_spec(1, hour.expect("a time bar"))
@@ -2217,7 +2211,7 @@ fn open_workspace_submenu(
     run_frame(app, ctx);
     let output = run_frame(app, ctx);
     let pane = |level: usize| {
-        let id = egui::Id::new(("window_menu_pane", level));
+        let id = egui::Id::unique(("window_menu_pane", level));
         ctx.memory(|memory| memory.area_rect(id)).expect("a pane")
     };
     (pane(0), pane(1), output)
@@ -2261,7 +2255,7 @@ fn the_window_menu_covers_its_workspace_submenu_and_lists_nine_whole() {
         let top = ctx.layer_id_at(overlap.center()).expect("a layer");
         let menu_layer = egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new(("window_menu_pane", 0)),
+            egui::Id::unique(("window_menu_pane", 0)),
         );
         assert_eq!(top, menu_layer, "the submenu draws over the menu");
     }

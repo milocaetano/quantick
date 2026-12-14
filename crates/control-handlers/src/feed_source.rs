@@ -14,6 +14,7 @@ use quantick_control_host::authority::{Spec, TAB_MODULE_ID};
 use quantick_control_host::projection::{
     CaptureContext, ProjectionRegistry, ProjectionRegistryError,
 };
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use std::collections::BTreeMap;
 
 use quantick_control::registry::IdempotencyPolicy::Optional;
@@ -903,6 +904,46 @@ pub fn register_scope<H: ?Sized + 'static, L: FeedLens<H>>(
         |host: &H, context: CaptureContext| L::feed(host, Some(context.captured_at_unix_ms)),
     )
 }
+
+/// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "tab.market.source.set",
+        title: "Switch the active tab to another configured feed and symbol",
+        reach: "the toolbar's market button, then Enter on a row of the palette in switch mode",
+        keys: &[(Source::ToolbarAction, "SwitchMarket")],
+        mapping: Mapping::Capabilities(&["tab.market.set", "feed.source.set"]),
+    },
+    UiBehaviour {
+        id: "feed.reconnect",
+        title: "Respawn the transport and keep the timeline",
+        reach: "the feed notice popup; the connection overlay's Reconnect; the status bar's \
+                Reconnect while the chart holds bars",
+        keys: &[(Source::NoticeAction, "Reconnect")],
+        mapping: Mapping::Capabilities(&["feed.reconnect"]),
+    },
+    UiBehaviour {
+        id: "feed.reload",
+        title: "Throw the timeline away and rebuild the chart",
+        reach: "the feed notice popup",
+        keys: &[(Source::NoticeAction, "Reload")],
+        mapping: Mapping::Capabilities(&["feed.reload"]),
+    },
+    UiBehaviour {
+        id: "feed.connection_state",
+        title: "Read what the chart says about its feed, book, trades and current job",
+        reach: "the flow header's chip and slot, the connection overlay, the status word",
+        keys: &[(
+            Source::Authored,
+            "a readout painted from one state, with no control of its own",
+        )],
+        mapping: Mapping::Excluded {
+            class: quantick_operability::ExclusionClass::UiOnlyByDecision,
+            reason: "nothing to perform: the state is readable as `connection` on the `feed.status` \
+             scope, and the recovery it offers is `feed.reconnect` and `feed.reload`",
+        },
+    },
+];
 
 #[cfg(test)]
 mod tests;

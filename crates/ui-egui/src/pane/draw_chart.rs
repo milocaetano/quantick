@@ -31,9 +31,10 @@ mod lane_boundary_tests;
 use crate::bands::{Band, Bands};
 use crate::chart::PriceScale;
 use crate::config::FeedCapabilities;
+use crate::drawings::pos;
 use crate::orderflow_view::{LiveLane, OrderflowView};
 use crate::plot_area::{PlotAreas, split_time_strip};
-use crate::scene_painter::{EguiRect, FontMeasure, flow_rect};
+use crate::scene_painter::{EguiRect, FontMeasure, flow_rect, pixel_rect};
 use crate::theme;
 use crate::toolrail::Tool;
 use quantick_chart::day_turn::DayTurn;
@@ -89,7 +90,7 @@ impl ChartPane {
             .frame
             .price_gutter
             .zip(self.frame.time_strip)
-            .map(|(gutter, strip)| (flow_rect(gutter), flow_rect(strip)));
+            .map(|(gutter, strip)| (flow_rect(gutter.egui()), flow_rect(strip.egui())));
         let background_prims = quantick_chart::pane_scene::canvas_background_prims(
             flow_rect(area),
             gutter_and_strip,
@@ -284,8 +285,9 @@ impl ChartPane {
             grid,
         );
         flow.aggressions(self.core.orderflow.as_ref());
-        self.frame.flow_legend =
-            flow.legend(self.core.orderflow.as_ref(), self.legend_inset(chrome));
+        self.frame.flow_legend = flow
+            .legend(self.core.orderflow.as_ref(), self.legend_inset(chrome))
+            .map(pixel_rect);
         flow.strip(
             self.core.orderflow.as_mut(),
             &frame,
@@ -301,7 +303,9 @@ impl ChartPane {
         }
         self.frame.bands = carved;
         super::lane_rail::paint_lane_rail(self, painter, chart_rect);
-        self.paper_hud_anchor = self.paint_paper(&frame, layout.areas.price_gutter, chrome);
+        self.paper_hud_anchor = self
+            .paint_paper(&frame, layout.areas.price_gutter, chrome)
+            .map(|(rect, scale)| (pixel_rect(rect), scale));
         self.paint_axis_marks(&frame, axis_x, &levels, time_chip, chrome, &time_marks);
         let clock = layout
             .native_tape
@@ -334,7 +338,7 @@ impl ChartPane {
         self.frame.flow_legend = None;
         // Published before anything can return early, so an empty pane still
         // says where it is.
-        self.frame.area = Some(area);
+        self.frame.area = Some(pixel_rect(area));
         let canvas_background = background_color(chrome.style);
 
         // The ladders accumulate only while something consumes them: the
@@ -415,10 +419,10 @@ impl ChartPane {
         // Indicator panes claimed the bottom band inside `plot_split`, so the
         // rect the candles scale to is the same one the input handler uses.
         let chart_rect = areas.chart;
-        self.frame.price_gutter = Some(areas.price_gutter);
+        self.frame.price_gutter = Some(pixel_rect(areas.price_gutter));
         let indicator_guide_x = self
             .hover_pos
-            .filter(|position| chart_rect.contains(*position))
+            .filter(|position| chart_rect.contains(pos(*position)))
             .map(|position| position.x);
         // Tape only: the tape is the whole canvas and the candles get none of
         // it, even before the tape has a live edge to run to. The native tape
@@ -504,7 +508,7 @@ impl ChartPane {
             .orderflow
             .as_ref()
             .map_or(0.0, |view| view.lane_width_px(chart_rect.width()));
-        self.frame.chart_rect = Some(chart_rect);
+        self.frame.chart_rect = Some(pixel_rect(chart_rect));
         let rungs = lane_rungs(lane_px);
         if self.core.lane.set_rungs(rungs) {
             let command = self.core.lane.command(
@@ -536,8 +540,8 @@ impl ChartPane {
     ) -> (egui::Rect, Option<egui::Rect>) {
         let divider = pane_split::divider(flow_rect(areas.chart), super::lane_rail::lane(self));
         let (history_strip, lane_strip) = split_time_strip(areas.time_strip, divider);
-        self.frame.time_strip = Some(history_strip);
-        self.frame.lane_time_strip = lane_strip;
+        self.frame.time_strip = Some(pixel_rect(history_strip));
+        self.frame.lane_time_strip = lane_strip.map(pixel_rect);
         (history_strip, lane_strip)
     }
 
@@ -726,7 +730,7 @@ impl ChartPane {
             gutter,
             scale: frame.scale,
             reserved_chip_y,
-            pointer: self.hover_pos.filter(|_| !drawing),
+            pointer: self.hover_pos.map(pos).filter(|_| !drawing),
             takes_input: chrome.paper_takes_input,
             hud_here: chrome.paper_hud_here,
             hud_anchor: &mut hud_anchor,
@@ -807,7 +811,7 @@ impl ChartPane {
                 None
             };
             super::PointerCompass::resolve(
-                self.hover_pos.map(<[f32; 2]>::from),
+                self.hover_pos.map(|at| [at.x, at.y]),
                 flow_rect(chart_rect),
                 &scale,
                 bar,
@@ -843,7 +847,7 @@ impl ChartPane {
         // other and the axis stands aside for it too.
         if chrome.toolrail.tool() == Tool::Crosshair
             && self.layer_visible(ChartLayer::Crosshair, chrome.style)
-            && let Some(pointer) = self.hover_pos.filter(|pos| chart_rect.contains(*pos))
+            && let Some(pointer) = self.hover_pos.filter(|at| chart_rect.contains(pos(*at)))
         {
             price_claims.extend(on_axis(pointer.y));
         }
@@ -1100,7 +1104,7 @@ impl ChartPane {
                     chart_rect,
                     axis_x,
                     scale: &scale,
-                    pointer: self.hover_pos,
+                    pointer: self.hover_pos.map(pos),
                     armed: chrome.toolrail.tool() == crate::toolrail::Tool::Crosshair,
                 });
         }

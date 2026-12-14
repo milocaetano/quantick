@@ -4,6 +4,7 @@
 use std::cmp::Ordering;
 
 use quantick_session::tab_quote::{DayChange, TabIcon, TabQuote};
+use quantick_stores::workspaces::WorkspaceLook;
 use quantick_workspace::arrangement::strip::TabFeed;
 
 use super::*;
@@ -98,7 +99,6 @@ fn chip(feed: TabFeed) -> Chip {
         feed,
         workspace: "Default".into(),
         venue_code: "MT5".into(),
-        symbol_ink: Some([0x12, 0x34, 0x56]),
         tag_fill: None,
         icon: TabIcon {
             glyph: "W".into(),
@@ -111,7 +111,12 @@ fn chip(feed: TabFeed) -> Chip {
                 sign: Ordering::Greater,
             }),
         },
-        corner: Some([0xAA, 0x00, 0x11]),
+        look: Some(WorkspaceLook {
+            ink: [0xAA, 0x00, 0x11],
+            symbol_ink: [0x12, 0x34, 0x56],
+            capsule_fill: [0; 4],
+            lit_fill: [0; 4],
+        }),
     }
 }
 

@@ -8,33 +8,31 @@
 //! has no print. Written against the `FeedEvent` channel alone, so a replay
 //! and a live venue take the same path through it.
 
+use crate::scene_painter::EguiRect;
 use std::time::Instant;
 
 use eframe::egui;
 use quantick_chart_interaction::live_trade_plan::{LiveTradePlan, LiveTradeStage};
 use quantick_chart_interaction::tab_drain_plan::{TabDrainPlan, TabDrainStage};
-use tokio::sync::mpsc;
 
 use super::{BOOK_DRAIN_BUDGET, CanvasLayout, HistoryPolicy, Tab};
 use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::LoadingTask;
-use crate::metrics;
 use crate::pane::PaneSide;
 use crate::strategy_anchors::TabCore;
+use crate::tab_link::{self, FeedLink, ReplayRequest};
 use quantick_engine::Trade;
-use quantick_feed as feed;
-use quantick_feed::history_reach::HistoryReach;
-use quantick_feed::history_run::{Cancelled, Press};
-use quantick_feed::stall::Stall;
-use quantick_feed::{FeedCommand, FeedEvent};
 use quantick_layers::ChartLayer;
+use quantick_session::link::{BookCommand, Delivery, FeedRequest, LinkRequest};
+use quantick_session::link::{Cancelled, HistoryReach, Press, Stall};
+use quantick_session::link::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_session::live_sync::LiveSync;
 use quantick_session::pane_stack::PaneStackMut;
-use quantick_session::tab_core::book::{self, BookCommand, BookFacts, BookOwners};
+use quantick_session::tab_core::book::{self, BookFacts, BookOwners};
 use quantick_session::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
 use quantick_session::tab_core::drain::{self, DepthPull, DrainOwners, DrainParts, DrainReset};
 use quantick_session::tab_core::source::{SourceCommand, SourceOutcome};
-use quantick_session::{Act, Delivery, FeedRequest, OlderCandles, Wait, WaitChange};
+use quantick_session::{Act, OlderCandles, Wait, WaitChange};
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
 use quantick_ui_model::pane_live_trade::StackPrint;
 
@@ -48,7 +46,7 @@ struct TabDrain<'a> {
 impl DrainOwners for TabDrain<'_> {
     type Pane = crate::pane::ChartPane;
     type Drawing = crate::drawings::DrawingId;
-    type Depth = quantick_feed::DepthEvent;
+    type Depth = tab_link::DepthEvent;
     fn parts(&mut self) -> DrainParts<'_, Self::Pane, Self::Drawing> {
         let Tab {
             core,
@@ -114,11 +112,7 @@ impl DrainOwners for TabDrain<'_> {
         (self.tab.loading).set_active(LoadingTask::HistoryRebuild, rebuilding);
     }
     fn next_depth(&mut self) -> DepthPull<Self::Depth> {
-        match self.tab.link.book_events.try_recv() {
-            Ok(event) => DepthPull::Event(event),
-            Err(mpsc::error::TryRecvError::Empty) => DepthPull::Empty,
-            Err(mpsc::error::TryRecvError::Disconnected) => DepthPull::Closed,
-        }
+        tab_link::next_depth(&mut self.tab.link)
     }
     fn apply_depth(&mut self, event: Self::Depth, received_at_ms: i64) {
         self.tab.link.observe_book_arrival(received_at_ms);
@@ -139,12 +133,11 @@ impl Tab {
     pub(crate) fn drain_feed_test_order(
         &mut self,
         tab_id: u64,
-        wall_clock_ms: impl FnMut() -> i64,
         stages: impl IntoIterator<
             Item = quantick_chart_interaction::source_drain_plan::SourceDrainStage,
         >,
     ) {
-        self.drain_feed_with_stages(tab_id, wall_clock_ms, stages, &mut ());
+        self.drain_feed_with_stages(tab_id, stages, &mut ());
     }
     /// A tab intake whose stages run in the given order, for the
     /// mutant-order proofs; production drains only through the validated plan.
@@ -164,7 +157,7 @@ impl Tab {
         tab_id: u64,
         capabilities: FeedCapabilities,
     ) -> bool {
-        let judged = Judged::new(None, &self.core.feed_id, capabilities, Instant::now());
+        let judged = Judged::new(None, &self.core.feed_id, capabilities, self.core.now.at);
         let act = Act::LoadOlderCandles { tab_id };
         bus::carry_out(&mut TabBus { tab: self }, judged, act).sent
     }
@@ -176,16 +169,15 @@ impl Tab {
         &mut self,
         trade: &Trade,
         stages: impl IntoIterator<Item = LiveTradeStage>,
-        clock: impl FnMut() -> i64,
     ) {
-        self.ingest_live_trade_with_stages(trade, trade.timestamp_ms, stages, clock, &mut ());
+        self.ingest_live_trade_with_stages(trade, trade.timestamp_ms, stages, &mut ());
     }
 }
 
 /// The window's half of book capture ([`book::BookOwners`]): the feed's
 /// command channel and the tape.
 struct TabBook<'a> {
-    link: &'a mut feed::FeedLink,
+    link: &'a mut FeedLink,
     tape: &'a mut crate::orderflow_view::OrderflowView,
 }
 
@@ -197,23 +189,7 @@ impl BookOwners for TabBook<'_> {
         &mut self.link.book.capture_epoch
     }
     fn send(&mut self, command: BookCommand) -> Delivery {
-        let command = match command {
-            BookCommand::SetCapture {
-                enabled,
-                initial_generation,
-            } => FeedCommand::SetBookCapture {
-                enabled,
-                initial_generation,
-            },
-            BookCommand::Restart { initial_generation } => {
-                FeedCommand::RestartBookCapture { initial_generation }
-            }
-        };
-        match self.link.commands.try_send(command) {
-            Ok(()) => Delivery::Sent,
-            Err(mpsc::error::TrySendError::Full(_)) => Delivery::Busy,
-            Err(mpsc::error::TrySendError::Closed(_)) => Delivery::Gone,
-        }
+        self.link.request(LinkRequest::Book(command))
     }
     fn set_enabled(&mut self, enabled: bool, generation: u64) {
         self.tape.set_enabled(enabled, generation);
@@ -273,7 +249,7 @@ impl Tab {
     /// ([`SourceCommand::Switch`]), answering the source owner's outcome.
     pub fn maybe_switch_feed(&mut self, config: &AppConfig) -> SourceOutcome {
         let switch = SourceCommand::Switch;
-        super::source_owners::execute(self, config, switch, &mut feed::spawn_live)
+        super::source_owners::execute(self, config, switch, &mut tab_link::spawn_live)
     }
 
     /// Bring the arrived-at asset's own bubble settings on screen, filing the
@@ -397,11 +373,8 @@ impl Tab {
         self.drain_frame_with_stages(tab_id, config, policy, TabDrainPlan::stages(), observer);
         super::alerts::observe_alert_lifecycle(self, observer);
         let offline = self.core.connection.is_offline();
-        let (limits, now) = (
-            config.sync_limits(&self.core.feed_id),
-            metrics::wall_clock_ms(),
-        );
-        let gate = self.link.sync_at(&self.core.symbol, offline, limits, now);
+        let limits = config.sync_limits(&self.core.feed_id);
+        let gate = (self.link).sync_at(&self.core.symbol, offline, limits, self.core.now.wall_ms);
         self.paper.follow_feed(LiveSync::Gate(gate));
     }
 
@@ -418,7 +391,6 @@ impl Tab {
                 TabDrainStage::ReceiveSource => {
                     self.drain_feed_with_stages(
                         tab_id,
-                        metrics::wall_clock_ms,
                         quantick_chart_interaction::source_drain_plan::SourceDrainPlan::stages(),
                         observer,
                     );
@@ -453,36 +425,27 @@ impl Tab {
         }
     }
 
+    /// The source drain through the validated plan, at the tab's told time.
     #[cfg(test)]
     pub fn drain_feed(&mut self, tab_id: u64) {
-        self.drain_feed_with_clock(tab_id, metrics::wall_clock_ms);
-    }
-
-    /// Clock-injected drain used to prove that one UI cycle is one observation.
-    #[cfg(test)]
-    pub fn drain_feed_with_clock(&mut self, tab_id: u64, wall_clock_ms: impl FnMut() -> i64) {
-        self.drain_feed_with_stages(
-            tab_id,
-            wall_clock_ms,
-            quantick_chart_interaction::source_drain_plan::SourceDrainPlan::stages(),
-            &mut (),
-        );
+        let stages = quantick_chart_interaction::source_drain_plan::SourceDrainPlan::stages();
+        self.drain_feed_with_stages(tab_id, stages, &mut ());
     }
 
     fn drain_feed_with_stages(
         &mut self,
         tab_id: u64,
-        wall_clock_ms: impl FnMut() -> i64,
         stages: impl IntoIterator<
             Item = quantick_chart_interaction::source_drain_plan::SourceDrainStage,
         >,
         observer: &mut dyn super::alerts::Observer,
     ) {
+        let now_ms = self.core.now.wall_ms;
         let mut owners = TabDrain {
             tab: self,
             observer,
         };
-        drain::drain_source(&mut owners, tab_id, stages, wall_clock_ms);
+        drain::drain_source(&mut owners, tab_id, stages, now_ms);
     }
 
     /// Take the newest feed notice, if the feed sent any this frame.
@@ -491,7 +454,7 @@ impl Tab {
     /// a burst of bridge output must not queue up cards to show one by one.
     /// A closed channel (a feed with nothing to report) simply yields nothing.
     pub fn drain_notices(&mut self) {
-        self.link.drain_notices_at(metrics::wall_clock_ms());
+        self.link.drain_notices_at(self.core.now.wall_ms);
     }
 
     /// The one rect the connection overlay covers: the whole canvas while nothing
@@ -503,15 +466,16 @@ impl Tab {
         if self.core.connection.overlay_owns_canvas() {
             return Some(self.canvas.last_canvas);
         }
+        let area = |pane: &crate::pane::ChartPane| pane.frame.area.map(EguiRect::egui);
         let empty = || {
             self.panes()
-                .filter_map(|(p, _)| p.frame.area.filter(|_| p.slots() == 0))
+                .filter_map(|(p, _)| area(p).filter(|_| p.slots() == 0))
         };
         let union = empty().reduce(egui::Rect::union);
         let largest = empty().min_by(|a, b| b.area().total_cmp(&a.area()));
         let crosses_a_chart = union.is_some_and(|whole| {
             self.panes().any(|(pane, _)| {
-                pane.slots() > 0 && pane.frame.area.is_some_and(|rect| rect.intersects(whole))
+                pane.slots() > 0 && area(pane).is_some_and(|rect| rect.intersects(whole))
             })
         });
         if crosses_a_chart { largest } else { union }
@@ -545,13 +509,8 @@ impl Tab {
         received_at_ms: i64,
         observer: &mut dyn super::alerts::Observer,
     ) {
-        self.ingest_live_trade_with_stages(
-            trade,
-            received_at_ms,
-            LiveTradePlan::stages(),
-            metrics::wall_clock_ms,
-            observer,
-        );
+        let stages = LiveTradePlan::stages();
+        self.ingest_live_trade_with_stages(trade, received_at_ms, stages, observer);
     }
 
     fn ingest_live_trade_with_stages(
@@ -559,7 +518,6 @@ impl Tab {
         trade: &Trade,
         received_at_ms: i64,
         stages: impl IntoIterator<Item = LiveTradeStage>,
-        clock: impl FnMut() -> i64,
         observer: &mut dyn super::alerts::Observer,
     ) {
         super::alerts::observe_alert_lifecycle(self, observer);
@@ -569,6 +527,7 @@ impl Tab {
         // a tab the user is not looking at, whose position keeps marking
         // against its own tape.
         let core = &mut self.core;
+        let now_ms = core.now.wall_ms;
         let source = TabCore::alert_source(&core.active, Self::replay_path(&self.link));
         let mut owners = StackPrint {
             alarms: core.alarm_labels.on(source, &core.symbol),
@@ -581,28 +540,22 @@ impl Tab {
             received_at_ms,
             drawings_key: |pane| pane.layout.drawings_key.as_ref(),
         };
-        (core.market).execute_live_trade(trade, stages, &mut owners, clock);
+        (core.market).execute_live_trade(trade, stages, &mut owners, now_ms);
     }
 
     /// Drain a bounded number of synchronized depth events. The separate
     /// channel and budget ensure heatmap work cannot block candle ingestion.
     pub fn drain_book_feed(&mut self) {
-        self.drain_book_feed_with_clock(metrics::wall_clock_ms);
-    }
-
-    /// Clock-injected depth drain; a burst handled by one UI frame has one
-    /// observation time, matching the trade-side metric and avoiding O(n)
-    /// system-clock reads.
-    pub fn drain_book_feed_with_clock(&mut self, wall_clock_ms: impl FnMut() -> i64) {
+        let now_ms = self.core.now.wall_ms;
         let mut owners = TabDrain {
             tab: self,
             observer: &mut (),
         };
-        drain::drain_book(&mut owners, BOOK_DRAIN_BUDGET, wall_clock_ms);
+        drain::drain_book(&mut owners, BOOK_DRAIN_BUDGET, now_ms);
     }
 
     /// How old the newest event on the tape is, right now; see
-    /// [`FeedLink::tape_age_at`](quantick_feed::FeedLink::tape_age_at).
+    /// [`FeedLink::tape_age_at`].
     pub fn tape_age_at(&self, now_ms: i64) -> Option<i64> {
         self.link.tape_age_at(self.tape().last_event_ms(), now_ms)
     }
@@ -617,15 +570,15 @@ impl Tab {
 
     /// Make a recorded session the chart's source
     /// ([`SourceCommand::OpenRecording`]); the live selection is untouched.
-    pub fn open_replay(&mut self, config: &AppConfig, request: quantick_feed::ReplayRequest) {
+    pub fn open_replay(&mut self, config: &AppConfig, request: ReplayRequest) {
         let open = SourceCommand::OpenRecording(request);
-        let _ = super::source_owners::execute(self, config, open, &mut feed::spawn_live);
+        let _ = super::source_owners::execute(self, config, open, &mut tab_link::spawn_live);
     }
 
     /// Leave replay and put the live feed back; `None` when none was playing.
     pub fn close_replay(&mut self, config: &AppConfig) -> Option<()> {
         let close = SourceCommand::CloseRecording;
-        (super::source_owners::execute(self, config, close, &mut feed::spawn_live).applied())
+        (super::source_owners::execute(self, config, close, &mut tab_link::spawn_live).applied())
             .then_some(())
     }
 
@@ -634,13 +587,13 @@ impl Tab {
     /// respawned: a caller told `true` when nothing happened is the
     /// inferred-versus-observed lie the honesty rule forbids.
     pub fn reconnect_feed(&mut self, config: &AppConfig) -> bool {
-        self.reconnect_feed_with_spawn(config, &mut feed::spawn_live)
+        self.reconnect_feed_with_spawn(config, &mut tab_link::spawn_live)
     }
 
     pub(crate) fn reconnect_feed_with_spawn(
         &mut self,
         config: &AppConfig,
-        spawn: &mut super::LiveFeedSpawn<'_>,
+        spawn: &mut tab_link::LiveFeedSpawn<'_>,
     ) -> bool {
         (super::source_owners::execute(self, config, SourceCommand::Reconnect, spawn)).applied()
     }
@@ -650,13 +603,13 @@ impl Tab {
     /// position and disarmed strategies included. Returns whether the chart
     /// was really rebuilt.
     pub fn reload_feed(&mut self, config: &AppConfig) -> bool {
-        self.reload_feed_with_spawn(config, &mut feed::spawn_live)
+        self.reload_feed_with_spawn(config, &mut tab_link::spawn_live)
     }
 
     pub(crate) fn reload_feed_with_spawn(
         &mut self,
         config: &AppConfig,
-        spawn: &mut super::LiveFeedSpawn<'_>,
+        spawn: &mut tab_link::LiveFeedSpawn<'_>,
     ) -> bool {
         (super::source_owners::execute(self, config, SourceCommand::Reload, spawn)).applied()
     }
@@ -669,7 +622,6 @@ impl Tab {
         stall: Option<&Stall>,
     ) {
         use quantick_chart::connection_state::{ConnectionFacts, Transport, Verdict};
-        use quantick_feed::{FeedConnectionState, FeedNotice};
         let report = crate::feed_notice::report(&self.link.notice, stall)
             .filter(crate::feed_notice::Report::is_offline);
         let verdict = match (&self.link.notice, report) {
@@ -756,20 +708,7 @@ impl BusOwners for TabBus<'_> {
         self.tab.loading.is_active(LoadingTask::History)
     }
     fn deliver(&mut self, request: FeedRequest) -> Delivery {
-        let command = match request {
-            FeedRequest::Candles { ask, .. } => FeedCommand::FetchOhlcv {
-                interval_ms: ask.interval_ms,
-                span_ms: ask.span_ms,
-                slice_ms: ask.slice_ms,
-                before_ms: ask.before_ms,
-            },
-            FeedRequest::OlderTrades { count } => FeedCommand::LoadOlder { count },
-        };
-        match self.tab.link.commands.try_send(command) {
-            Ok(()) => Delivery::Sent,
-            Err(mpsc::error::TrySendError::Full(_)) => Delivery::Busy,
-            Err(mpsc::error::TrySendError::Closed(_)) => Delivery::Gone,
-        }
+        self.tab.link.request(LinkRequest::Feed(request))
     }
     fn wait(&mut self, wait: Wait, change: WaitChange) {
         let task = match wait {
@@ -793,7 +732,7 @@ fn first_visible(pane: &crate::pane::ChartPane) -> Option<usize> {
 impl Tab {
     /// Hand the session `act` now, and carry out what it decides.
     pub fn run_session(&mut self, config: Option<&AppConfig>, act: Act<'_>) -> SessionRun {
-        self.run_session_at(config, act, Instant::now())
+        self.run_session_at(config, act, self.core.now.at)
     }
 
     /// [`Self::run_session`], told the time. Without a `config` the act is
@@ -879,7 +818,7 @@ impl Tab {
         tab_id: u64,
         interval_ms: i64,
         bars: Vec<quantick_engine::Bar>,
-        slice: quantick_feed::OhlcvSlice,
+        slice: quantick_session::link::OhlcvSlice,
     ) {
         let act = Act::DeliverCandles {
             tab_id,

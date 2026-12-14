@@ -238,14 +238,15 @@ fn pane_health(pane: &PaneHealthRead<'_>) -> PaneHealthSnapshot {
     )
 }
 
-impl From<quantick_sources::feed_event::FeedIntegrity> for FeedIntegritySnapshot {
-    fn from(integrity: quantick_sources::feed_event::FeedIntegrity) -> Self {
-        Self {
-            anomalies: WireU64::new(integrity.anomalies),
-            missing_messages: WireU64::new(integrity.missing_messages),
-            unknown_loss: WireU64::new(integrity.unknown_loss),
-            non_monotonic: WireU64::new(integrity.non_monotonic),
-        }
+/// A feed's integrity counters as the health scope reports them.
+pub fn feed_integrity_snapshot(
+    integrity: quantick_sources::feed_event::FeedIntegrity,
+) -> FeedIntegritySnapshot {
+    FeedIntegritySnapshot {
+        anomalies: WireU64::new(integrity.anomalies),
+        missing_messages: WireU64::new(integrity.missing_messages),
+        unknown_loss: WireU64::new(integrity.unknown_loss),
+        non_monotonic: WireU64::new(integrity.non_monotonic),
     }
 }
 

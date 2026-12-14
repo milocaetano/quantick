@@ -65,7 +65,7 @@ const LOGOS: [(&str, &[u8]); 2] = [
 /// Paint a logo whole into `rect`: untinted, pixel-snapped, mipmapped.
 pub(crate) fn paint_logo(ui: &egui::Ui, rect: egui::Rect, logo: Logo) {
     let ctx = ui.ctx();
-    let id = egui::Id::new(("logo", logo));
+    let id = egui::Id::unique(("logo", logo));
     let cached = ctx.data_mut(|data| data.get_temp::<egui::TextureHandle>(id));
     let texture = cached.unwrap_or_else(|| {
         let mipmaps = Some(egui::TextureFilter::Linear);
@@ -76,7 +76,7 @@ pub(crate) fn paint_logo(ui: &egui::Ui, rect: egui::Rect, logo: Logo) {
     });
     let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
     let painter = ui.painter();
-    let rect = painter.round_rect_to_pixels(rect);
+    let rect = egui::emath::GuiRounding::round_to_pixels(rect, painter.pixels_per_point());
     painter.image(texture.id(), rect, uv, egui::Color32::WHITE);
 }
 

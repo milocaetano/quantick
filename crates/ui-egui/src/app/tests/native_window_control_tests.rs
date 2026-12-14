@@ -1,5 +1,6 @@
 //! Native presentation has explicit authority and keyed delivery.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 
 #[test]
 fn native_window_requests_validate_authority_and_retry_without_repeating_the_effect() {
@@ -53,7 +54,9 @@ fn native_window_requests_validate_authority_and_retry_without_repeating_the_eff
         .get_mut(&egui::ViewportId::ROOT)
         .unwrap()
         .maximized = Some(true);
-    let _ = ctx.run(input, |ctx| app.draw_frame(ctx, frame_instant(ctx)));
+    let _ = ctx.test_pass(input, |ctx| {
+        ctx.root_ui(|ui| app.draw_frame(ui, frame_instant(ctx)))
+    });
     let scene = observer_scene(&app);
     assert_eq!(
         scene_control(&scene, "tab_strip.maximize")["selected"],
@@ -83,7 +86,9 @@ fn native_window_requests_validate_authority_and_retry_without_repeating_the_eff
         .get_mut(&egui::ViewportId::ROOT)
         .unwrap()
         .minimized = Some(true);
-    let output = ctx.run(input, |ctx| app.draw_frame(ctx, frame_instant(ctx)));
+    let output = ctx.test_pass(input, |ctx| {
+        ctx.root_ui(|ui| app.draw_frame(ui, frame_instant(ctx)))
+    });
     assert!(
         client.reply_pending(GATEWAY_TEST_WAIT),
         "minimized frame services the gateway"

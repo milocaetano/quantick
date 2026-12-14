@@ -62,41 +62,32 @@ impl fmt::Display for ScriptFault {
 }
 
 /// Why a script cannot be armed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ArmRefusal {
     /// The script does not compile; the first error.
+    #[error("the script does not compile: {0}")]
     Compile(ScriptFault),
     /// No `alertcondition` at all: nothing could ever ring.
+    #[error("the script has no alertcondition, so it can never ring")]
     NoAlerts,
     /// An `alertcondition` with no title fires under a default that names
     /// no side.
+    #[error(
+        "an alertcondition has no title; its first word must be bull, buy, long, bear, sell or short"
+    )]
     DefaultTitle,
     /// A title computed per bar: its side cannot be checked before it fires.
+    #[error(
+        "line {line}: an alertcondition title is computed per bar; write it as a string \
+             literal whose first word names the side"
+    )]
     ComputedTitle { line: usize },
     /// A literal title whose first word names no side.
+    #[error(
+        "alertcondition title `{0}` names no side; its first word must be bull, buy, long, bear, sell or short"
+    )]
     UnsidedTitle(String),
 }
-
-impl fmt::Display for ArmRefusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let sides = "its first word must be bull, buy, long, bear, sell or short";
-        match self {
-            Self::Compile(fault) => write!(f, "the script does not compile: {fault}"),
-            Self::NoAlerts => f.write_str("the script has no alertcondition, so it can never ring"),
-            Self::DefaultTitle => write!(f, "an alertcondition has no title; {sides}"),
-            Self::ComputedTitle { line } => write!(
-                f,
-                "line {line}: an alertcondition title is computed per bar; write it as a string \
-                 literal whose first word names the side"
-            ),
-            Self::UnsidedTitle(title) => {
-                write!(f, "alertcondition title `{title}` names no side; {sides}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for ArmRefusal {}
 
 /// A script that compiled and whose every alert title names a side.
 #[derive(Clone)]
@@ -207,23 +198,5 @@ fn input_text(value: &InputValue) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_title_s_first_word_names_the_side_in_any_case() {
-        for (title, side) in [
-            ("Bull flip", Some(Side::Buy)),
-            ("BUY the dip", Some(Side::Buy)),
-            ("long", Some(Side::Buy)),
-            ("Bear flip", Some(Side::Sell)),
-            ("sell rally", Some(Side::Sell)),
-            ("  Short squeeze", Some(Side::Sell)),
-            ("Bullish engulfing", None),
-            ("Flip bull", None),
-            ("", None),
-        ] {
-            assert_eq!(side_of_title(title), side, "{title:?}");
-        }
-    }
-}
+#[path = "compiled_tests.rs"]
+mod compiled_tests;

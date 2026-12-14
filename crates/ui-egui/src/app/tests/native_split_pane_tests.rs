@@ -21,12 +21,12 @@ fn facts(app: &QuantickApp) -> LayerFacts {
 
 #[test]
 fn the_native_tape_sits_beside_the_candles_behind_a_draggable_divider() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
     native_split(&mut app);
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state();
     let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.expect("the canvas laid out");
+    let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let divider = pane
         .frame
         .lane_divider_x
@@ -37,7 +37,7 @@ fn the_native_tape_sits_beside_the_candles_behind_a_draggable_divider() {
         divider - chart.left() >= chart.width() * 0.5,
         "the candles keep their side of the pane"
     );
-    let facts = facts(&app);
+    let facts = facts(app);
     assert!(facts.native_tape && !facts.tape_only);
     for layer in [
         ChartLayer::Footprint,
@@ -54,18 +54,16 @@ fn the_native_tape_sits_beside_the_candles_behind_a_draggable_divider() {
 
     // The divider is laid out by the first frame's draw, after that frame's
     // gestures ran, so its handle is first registered by the second frame. A
-    // press is hit-tested against the handles of the frame before it: one
-    // frame with the handle on screen is what a trader always has.
-    run_frame(&mut app, &ctx);
+    // press is hit-tested against the handles of the frame before it: the
+    // harness's two frames leave the handle on screen, as a trader always has.
     let y = chart.center().y;
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
+    drag_on(
+        &mut h,
         egui::pos2(divider, y),
         egui::pos2(divider - 100.0, y),
     );
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state();
     let wider = app.active_tab().tape().lane_width_px(chart.width());
     assert!(
         (wider - (lane + 100.0)).abs() < 2.0,
@@ -79,16 +77,16 @@ fn the_native_tape_sits_beside_the_candles_behind_a_draggable_divider() {
 /// never moves the tape's time. The tape off, the original chart.
 #[test]
 fn dragging_the_candles_pans_them_and_the_shared_axis_but_never_the_tapes_time() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
     native_split(&mut app);
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state();
     let (chart, divider, total) = {
         let pane = &app.active_tab().flow_pane;
         let total =
             pane.series.state.bars().len() + usize::from(pane.series.state.partial().is_some());
         (
-            pane.frame.chart_rect.unwrap(),
+            pane.frame.chart_rect.unwrap().egui(),
             pane.frame.lane_divider_x.unwrap(),
             total,
         )
@@ -102,8 +100,9 @@ fn dragging_the_candles_pans_them_and_the_shared_axis_but_never_the_tapes_time()
         .model
         .viewport
         .right_edge_bar(total);
-    drag_sized(&mut app, &ctx, TEST_WINDOW, start, end);
-    run_frame(&mut app, &ctx);
+    drag_on(&mut h, start, end);
+    h.step();
+    let app = h.state();
     let pane = &app.active_tab().flow_pane;
     assert!(
         pane.model.viewport.right_edge_bar(total) < edge,
@@ -118,17 +117,18 @@ fn dragging_the_candles_pans_them_and_the_shared_axis_but_never_the_tapes_time()
     assert_eq!(tape.live_lane_window(), window);
 
     // Tape off: the original tick chart, candle fit and original gestures.
-    switch_layer(&mut app, ChartLayer::TapeChart, false);
-    run_frame(&mut app, &ctx);
+    switch_layer(h.state_mut(), ChartLayer::TapeChart, false);
+    h.step();
+    let app = h.state();
     let off = &app.active_tab().flow_pane.frame;
     let rail = off.candles_right.map(|x| chart.right() - x);
     assert_eq!(off.lane_divider_x, None, "no lane, only its rail");
     assert_eq!(rail, Some(quantick_orderflow::LANE_FOLD_RAIL_PX));
-    assert!(!facts(&app).native_tape);
-    drag_sized(&mut app, &ctx, TEST_WINDOW, start, end);
-    run_frame(&mut app, &ctx);
+    assert!(!facts(app).native_tape);
+    drag_on(&mut h, start, end);
+    h.step();
     assert!(
-        !app.active_tab().flow_pane.price_view.is_auto(),
+        !h.state().active_tab().flow_pane.price_view.is_auto(),
         "without the tape a vertical drag pans prices, as it always did"
     );
 }
@@ -138,19 +138,21 @@ fn dragging_the_candles_pans_them_and_the_shared_axis_but_never_the_tapes_time()
 #[test]
 fn candles_only_time_labels_stand_under_their_bars() {
     let (mut app, _commands) = app_with_history(50);
-    let ctx = egui::Context::default();
-    pin_frame_clock(&ctx);
     switch_layer(&mut app, ChartLayer::TapeChart, false);
-    run_frame(&mut app, &ctx);
+    let mut h = pinned_harness(app, TEST_WINDOW);
     // A spacing the rail's 8 px is no whole number of bars of, so a shifted label
     // cannot land on a neighbour.
     let px_per_bar = 11.0;
-    let flow = &mut app.active_tab_mut().flow_pane;
+    let flow = &mut h.state_mut().active_tab_mut().flow_pane;
     flow.model.viewport.set_px_per_bar(px_per_bar);
-    let output = run_frame(&mut app, &ctx);
-    let pane = &app.active_tab().flow_pane;
+    h.step();
+    let output = h.output();
+    let pane = &h.state().active_tab().flow_pane;
     let frame = &pane.frame;
-    let strip = frame.time_strip.expect("the draw published the strip");
+    let strip = frame
+        .time_strip
+        .expect("the draw published the strip")
+        .egui();
     let candles_right = frame.candles_right.expect("the rail");
     assert!(
         candles_right < strip.right(),
@@ -204,26 +206,28 @@ fn the_native_split_tape_runs_on_the_market_clock() {
 /// its own fit, as entering it from the ordinary lane always did.
 #[test]
 fn entering_tape_only_from_the_split_starts_at_the_tapes_own_fit() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
     native_split(&mut app);
-    run_frame(&mut app, &ctx);
-    let auto = app
-        .active_tab()
+    let mut h = app_harness(app, TEST_WINDOW);
+    let auto = (h.state().active_tab())
         .flow_pane
         .frame
         .auto_range
         .expect("the split fits its axis");
-    app.active_tab_mut().flow_pane.price_view.pan(25.0, auto);
-    run_frame(&mut app, &ctx);
+    h.state_mut()
+        .active_tab_mut()
+        .flow_pane
+        .price_view
+        .pan(25.0, auto);
+    h.step();
     assert!(
-        !app.active_tab().flow_pane.price_view.is_auto(),
+        !h.state().active_tab().flow_pane.price_view.is_auto(),
         "the split keeps the trader's own Y"
     );
-    switch_layer(&mut app, ChartLayer::TapeOnly, true);
-    run_frame(&mut app, &ctx);
+    switch_layer(h.state_mut(), ChartLayer::TapeOnly, true);
+    h.step();
     assert!(
-        app.active_tab().flow_pane.price_view.is_auto(),
+        h.state().active_tab().flow_pane.price_view.is_auto(),
         "tape only opens at the tape's own fit"
     );
 }
@@ -243,35 +247,28 @@ fn main_flip_travel_px() -> f32 {
 /// market going quiet a third of the way in — a burst at one price, two
 /// minutes on, so the prints the tape held age out of its window. Returns
 /// the travel at which the chart turned over, `None` if 2000px never did.
-fn flip_travel(app: &mut QuantickApp) -> Option<f32> {
-    let ctx = &egui::Context::default();
+fn flip_travel(mut app: QuantickApp) -> Option<f32> {
     for agg_id in 201..=400 {
         app.active_tab_mut()
             .ingest_live_trade_at(&trade(agg_id), 10_000 + agg_id as i64);
     }
-    run_frame(app, ctx);
-    app.active_tab_mut().tape_mut().flush_for_test();
-    run_frame(app, ctx);
-    run_frame(app, ctx);
-    assert!(app.active_tab().flow_pane.price_view.is_auto());
+    let mut h = app_harness(app, TEST_WINDOW);
+    h.state_mut().active_tab_mut().tape_mut().flush_for_test();
+    h.run_steps(2);
+    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
+    assert!(pane.price_view.is_auto());
     // The flow pane opens with "Flip on drag" off; the flip is what this measures.
-    let price_view = &mut app.active_tab_mut().flow_pane.price_view;
-    price_view.set_flip_on_drag(true);
-    let gutter = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .price_gutter
-        .expect("the draw published the gutter");
-    let start = gutter.center();
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(start),
-            pointer_button(start, true),
-        ],
-    );
+    pane.price_view.set_flip_on_drag(true);
+    let gutter = pane.frame.price_gutter;
+    let start = gutter
+        .expect("the draw published the gutter")
+        .egui()
+        .center();
+    let press = vec![
+        egui::Event::PointerMoved(start),
+        pointer_button(start, true),
+    ];
+    step_with(&mut h, [press]);
     let mut travel = 0.0;
     while travel < 2000.0 {
         travel += DRAG_STEP_PX;
@@ -280,14 +277,14 @@ fn flip_travel(app: &mut QuantickApp) -> Option<f32> {
                 let mut print = trade(agg_id);
                 print.timestamp_ms += 120_000;
                 print.price = Decimal::from(101);
-                app.active_tab_mut()
-                    .ingest_live_trade_at(&print, 130_000 + agg_id as i64);
+                let tab = h.state_mut().active_tab_mut();
+                tab.ingest_live_trade_at(&print, 130_000 + agg_id as i64);
             }
-            app.active_tab_mut().tape_mut().flush_for_test();
+            h.state_mut().active_tab_mut().tape_mut().flush_for_test();
         }
         let at = start + egui::vec2(0.0, travel);
-        run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(at)]);
-        if app.active_tab().flow_pane.price_view.is_inverted() {
+        step_with(&mut h, [vec![egui::Event::PointerMoved(at)]]);
+        if h.state().active_tab().flow_pane.price_view.is_inverted() {
             return Some(travel);
         }
     }
@@ -305,8 +302,8 @@ fn flip_travel(app: &mut QuantickApp) -> Option<f32> {
 fn an_expanding_gutter_drag_flips_only_after_mains_travel_with_the_tape_on_or_off() {
     let main = main_flip_travel_px();
 
-    let (mut app, _commands) = app_with_history(200);
-    let off = flip_travel(&mut app).expect("the tape off, the drag flips");
+    let (app, _commands) = app_with_history(200);
+    let off = flip_travel(app).expect("the tape off, the drag flips");
     assert!(
         off >= main && off <= main + 3.0 * DRAG_STEP_PX,
         "the tape off flips at main's travel: {off}px, main {main}px"
@@ -314,7 +311,7 @@ fn an_expanding_gutter_drag_flips_only_after_mains_travel_with_the_tape_on_or_of
 
     let (mut app, _commands) = app_with_history(200);
     native_split(&mut app);
-    let on = flip_travel(&mut app).expect("beside the tape, the drag still flips");
+    let on = flip_travel(app).expect("beside the tape, the drag still flips");
     assert!(
         on >= main,
         "beside the tape the flip waits for main's travel: {on}px, main {main}px"

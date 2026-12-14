@@ -23,6 +23,7 @@ rust_decimal = { workspace = true }
 
 # The paper account's second consumer is proved by a test here
 # (`tests/paper_account.rs`); the harness itself does not trade through it yet.
+thiserror = { workspace = true }
 [dev-dependencies]
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }

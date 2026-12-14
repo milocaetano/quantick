@@ -108,7 +108,7 @@ impl RailPaint<'_, '_> {
             return;
         }
 
-        let screen = ctx.screen_rect();
+        let screen = ctx.content_rect();
         let height =
             TOOLBOX_FLYOUT_ROW_HEIGHT_PX * (members.len() + 1) as f32 + 2.0 * TOOLBOX_ITEM_GAP_PX;
         let position = match self.dock {
@@ -124,14 +124,14 @@ impl RailPaint<'_, '_> {
         );
         let position = position.clamp(screen.min, max_position);
 
-        let area = egui::Area::new(egui::Id::new("toolbox_family_flyout"))
+        let area = egui::Area::new(egui::Id::unique("toolbox_family_flyout"))
             .order(egui::Order::Foreground)
             .fixed_pos(position)
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style())
                     .fill(palette.control())
                     .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                    .rounding(egui::Rounding::same(FLYOUT_CORNER_RADIUS_PX))
+                    .corner_radius(egui::CornerRadius::same(FLYOUT_CORNER_RADIUS_PX as u8))
                     .show(ui, |ui| {
                         ui.set_width(TOOLBOX_FLYOUT_WIDTH_PX - 2.0 * TOOLBOX_ITEM_GAP_PX);
                         ui.label(

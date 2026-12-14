@@ -24,7 +24,7 @@ pub const GENERATED_MARKER: &str =
 /// The committed contents of `docs/control-plane/ui-behaviour-matrix.md`.
 ///
 /// Deterministic by construction: `behaviours` is the joined `const` table
-/// (`quantick_control_handlers::wire::ui_behaviours::UI_BEHAVIOURS`) rendered in its
+/// (`quantick_control_handlers::ui_behaviour_matrix::UI_BEHAVIOURS`) rendered in its
 /// own order, so two runs on the same tree cannot disagree and the committed
 /// copy can be compared byte for byte instead of parsed.
 pub fn ui_behaviour_matrix_markdown(behaviours: &[UiBehaviour]) -> String {
@@ -54,10 +54,9 @@ fn preamble() -> String {
         "  > docs/control-plane/ui-behaviour-matrix.md\n",
         "```\n",
         "\n",
-        "The rows live one file per family under\n",
-        "`crates/control-handlers/src/wire/ui_behaviours/`, or in the `ui` entry\n",
-        "of a declared control call, joined by `FAMILIES` in\n",
-        "`crates/control-handlers/src/wire/ui_behaviours.rs`; the guard that compares\n",
+        "The rows live in the `BEHAVIOURS` of the handler module whose\n",
+        "declared control call performs them, joined by its manifest `ui:`\n",
+        "entry; the guard that compares\n",
         "them against the interface and against the capability registry runs as\n",
         "`cargo test -p quantick-ui-egui operability`.\n",
         "\n",
@@ -176,49 +175,5 @@ fn appendix(behaviours: &[UiBehaviour]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    use super::super::{Drift, ExclusionClass, Registered, drift};
-    use super::*;
-
-    /// A hygiene check the drift function performs and nothing else would:
-    /// two rows may not claim the same registry entry, and a row may not claim
-    /// an `authored` key.
-    #[test]
-    fn the_guard_catches_a_contested_claim() {
-        let capabilities: BTreeSet<String> = BTreeSet::new();
-        let rows = [
-            super::super::UiBehaviour {
-                id: "fixture.one",
-                title: "One",
-                reach: "nowhere",
-                keys: &[(Source::Hotkey, "FIXTURE_SHORTCUT")],
-                mapping: Mapping::Excluded {
-                    class: ExclusionClass::PendingCapability,
-                    reason: "a fixture, long enough for the legibility check to accept it",
-                },
-            },
-            super::super::UiBehaviour {
-                id: "fixture.two",
-                title: "Two",
-                reach: "nowhere",
-                keys: &[(Source::Hotkey, "FIXTURE_SHORTCUT")],
-                mapping: Mapping::Excluded {
-                    class: ExclusionClass::PendingCapability,
-                    reason: "a fixture, long enough for the legibility check to accept it",
-                },
-            },
-        ];
-        let registered = [Registered::new(Source::Hotkey, "FIXTURE_SHORTCUT")];
-        let findings = drift(&rows, &registered, &[], &capabilities);
-        assert_eq!(
-            findings,
-            vec![Drift::DuplicateClaim {
-                source: Source::Hotkey,
-                key: "FIXTURE_SHORTCUT".to_owned(),
-                behaviours: ["fixture.one", "fixture.two"],
-            }]
-        );
-    }
-}
+#[path = "matrix_tests.rs"]
+mod matrix_tests;

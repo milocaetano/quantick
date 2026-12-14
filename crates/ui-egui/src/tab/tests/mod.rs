@@ -3,13 +3,12 @@
 //! The four suites that were inline in `tab.rs`, kept under their own names.
 
 use super::*;
-use quantick_feed::FeedEvent;
+use quantick_session::link::FeedEvent;
 
 #[cfg(test)]
 mod shared_routing_tests {
     use super::*;
     use crate::state::BarSpec;
-    use quantick_feed as feed;
     use tokio::sync::mpsc;
 
     /// Hands each test tab its own trades directory. A tab opens a
@@ -20,24 +19,12 @@ mod shared_routing_tests {
     /// A tab with `context` context panes stacked beside its flow pane.
     fn tab_with_context_panes(context: usize) -> Tab {
         let (_evt_tx, evt_rx) = mpsc::channel(8);
-        let (_book_tx, book_rx) = mpsc::channel(8);
-        let (cmd_tx, _cmd_rx) = mpsc::channel(8);
         let mut tab = Tab::new(
             0,
             "binance".to_owned(),
             "BTCUSDT".to_owned(),
             BarSpec::Tick(50),
-            FeedHandle {
-                events: evt_rx,
-                book_events: book_rx,
-                notices: feed::silent_notices(),
-                capabilities: feed::fixed_capabilities(
-                    crate::config::ProviderKind::Binance.capabilities(),
-                ),
-                latency: feed::unsplit_latency(),
-                commands: cmd_tx,
-                replay: None,
-            },
+            crate::tab_link::test_handle(evt_rx),
             // Its own directory, never the shared temp root: a tab opens a
             // paper-trading ledger, and pointing every test tab at one folder
             // makes them read each other's trades.
@@ -46,6 +33,7 @@ mod shared_routing_tests {
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
                     .to_string(),
             ),
+            crate::metrics::test_now(),
         );
         for slot in 0..context {
             tab.time_panes.push(ChartPane::time(
@@ -123,7 +111,6 @@ mod shared_routing_tests {
 mod move_pane_tests {
     use super::*;
     use crate::state::BarSpec;
-    use quantick_feed as feed;
     use tokio::sync::mpsc;
 
     static NEXT_DIR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1000);
@@ -143,29 +130,18 @@ mod move_pane_tests {
     /// it and drain them the way a frame does.
     fn tab_with_feed() -> (Tab, mpsc::Sender<FeedEvent>) {
         let (evt_tx, evt_rx) = mpsc::channel(64);
-        let (_book_tx, book_rx) = mpsc::channel(8);
-        let (cmd_tx, _cmd_rx) = mpsc::channel(8);
         let tab = Tab::new(
             0,
             "binance".to_owned(),
             "BTCUSDT".to_owned(),
             BarSpec::Tick(50),
-            FeedHandle {
-                events: evt_rx,
-                book_events: book_rx,
-                notices: feed::silent_notices(),
-                capabilities: feed::fixed_capabilities(
-                    crate::config::ProviderKind::Binance.capabilities(),
-                ),
-                latency: feed::unsplit_latency(),
-                commands: cmd_tx,
-                replay: None,
-            },
+            crate::tab_link::test_handle(evt_rx),
             crate::scratch::thread_dir("opening-test").join(
                 NEXT_DIR
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
                     .to_string(),
             ),
+            crate::metrics::test_now(),
         );
         (tab, evt_tx)
     }
@@ -239,36 +215,24 @@ mod move_pane_tests {
 mod collapse_path_tests {
     use super::*;
     use crate::state::BarSpec;
-    use quantick_feed as feed;
     use tokio::sync::mpsc;
 
     static NEXT_DIR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(2000);
 
     fn tab() -> Tab {
         let (_evt_tx, evt_rx) = mpsc::channel(8);
-        let (_book_tx, book_rx) = mpsc::channel(8);
-        let (cmd_tx, _cmd_rx) = mpsc::channel(8);
         Tab::new(
             0,
             "binance".to_owned(),
             "BTCUSDT".to_owned(),
             BarSpec::Tick(50),
-            FeedHandle {
-                events: evt_rx,
-                book_events: book_rx,
-                notices: feed::silent_notices(),
-                capabilities: feed::fixed_capabilities(
-                    crate::config::ProviderKind::Binance.capabilities(),
-                ),
-                latency: feed::unsplit_latency(),
-                commands: cmd_tx,
-                replay: None,
-            },
+            crate::tab_link::test_handle(evt_rx),
             crate::scratch::thread_dir("collapse-test").join(
                 NEXT_DIR
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
                     .to_string(),
             ),
+            crate::metrics::test_now(),
         )
     }
 

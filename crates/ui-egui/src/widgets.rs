@@ -280,7 +280,11 @@ impl<'a> IconButton<'a> {
 /// Paint `prompt` centred over a scrim, above every overlay (a drawing's bar
 /// too), buttons right, Enter's in the accent; Esc and Enter press theirs.
 pub fn ask(ctx: &egui::Context, prompt: &quantick_session::prompt::Prompt) -> Option<usize> {
-    let (id, screen, mut chosen) = (egui::Id::new(prompt.id.as_str()), ctx.screen_rect(), None);
+    let (id, screen, mut chosen) = (
+        egui::Id::unique(prompt.id.as_str()),
+        ctx.content_rect(),
+        None,
+    );
     let palette = theme::get(ctx);
     let scrim = egui::Area::new(id.with("scrim")).order(egui::Order::Tooltip);
     scrim.fixed_pos(screen.min).show(ctx, |ui| {
@@ -304,8 +308,8 @@ pub fn ask(ctx: &egui::Context, prompt: &quantick_session::prompt::Prompt) -> Op
             let (font, gap) = (egui::TextStyle::Button.resolve(ui.style()), ui.spacing());
             let pad = gap.button_padding.x * 2.0 + gap.item_spacing.x;
             let wide = |label: &String| {
-                let galley =
-                    ui.fonts(|f| f.layout_no_wrap(label.clone(), font.clone(), palette.accent()));
+                let galley = ui
+                    .fonts_mut(|f| f.layout_no_wrap(label.clone(), font.clone(), palette.accent()));
                 galley.size().x + pad
             };
             let width = prompt.buttons.iter().map(wide).sum::<f32>();
@@ -345,3 +349,33 @@ pub fn accent_button(palette: &theme::Palette, label: &str) -> egui::Button<'sta
 
 #[cfg(test)]
 mod tests;
+
+/// [`quantick_ui_model::wheel::travel`] over this frame's wheel events.
+pub(crate) fn raw_scroll_delta(input: &egui::InputState) -> egui::Vec2 {
+    use quantick_ui_model::wheel::{WheelStep, WheelUnit};
+    let steps = input.events.iter().filter_map(|event| match event {
+        egui::Event::MouseWheel {
+            unit,
+            delta,
+            modifiers,
+            ..
+        } => Some(WheelStep {
+            unit: match unit {
+                egui::MouseWheelUnit::Point => WheelUnit::Point,
+                egui::MouseWheelUnit::Line => WheelUnit::Line,
+                egui::MouseWheelUnit::Page => WheelUnit::Page,
+            },
+            delta: [delta.x, delta.y],
+            shift: modifiers.shift,
+        }),
+        _ => None,
+    });
+    let [x, y] = quantick_ui_model::wheel::travel(steps, input.content_rect().height());
+    egui::vec2(x, y)
+}
+
+/// egui 0.29's focus loss, reported on one pass: 0.38's `lost_focus` also
+/// fires the pass after (`id_two_frames_ago`), which would commit twice.
+pub(crate) fn lost_focus(response: &egui::Response) -> bool {
+    response.lost_focus() && response.ctx.memory(|m| m.had_focus_last_frame(response.id))
+}

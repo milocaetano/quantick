@@ -9,13 +9,14 @@
 //! while the chart is out of sync with it. [`ohlcv`], [`candles`] and
 //! [`candle_base`] are the venue-candle vocabulary: the bases a chart folds
 //! from, the folds themselves, and which base a chart is after. [`feed_event`]
-//! is what a feed says to the chart it serves, and [`seams`] where its tape
+//! is what a feed says to the chart it serves, [`link_request`] what a tab
+//! asks of its feed, and [`seams`] where its tape
 //! resumes and which silences it marks. All are headless — no runtime,
 //! no thread, no clock — so the config document in `quantick-stores` and the
 //! feed host in `quantick-feed` share them without the first linking the
 //! second's network stack.
 
-// Panic hygiene, ahead of the workspace: crates/guards/panic-hygiene-baseline.txt.
+// Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod candle_base;
@@ -27,6 +28,7 @@ pub mod error;
 pub mod feed_event;
 pub mod history_reach;
 pub mod history_run;
+pub mod link_request;
 pub mod ohlcv;
 pub mod perpetual;
 pub mod plugin;

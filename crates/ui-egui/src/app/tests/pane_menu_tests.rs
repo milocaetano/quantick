@@ -315,13 +315,14 @@ fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
 
 #[test]
 fn refused_remove_still_consumes_the_pending_answer() {
-    use quantick_control_handlers::canvas::{CanvasAct, CanvasHost};
+    use quantick_control_handlers::canvas::CanvasHost;
+    use quantick_workspace::canvas::CanvasCommand;
     let (mut app, ctx) = saved_tab("time+flow");
     let (time, flow) = (slot_of(&app, PaneKind::Time), slot_of(&app, PaneKind::Flow));
     press(&mut app, &ctx, &format!("pane_menu.{time}"));
     press(&mut app, &ctx, &format!("pane_menu.{time}.remove"));
     app.as_window()
-        .act_on_canvas(CanvasAct::Remove {
+        .act_on_canvas(CanvasCommand::Remove {
             slot: flow,
             confirm: true,
         })

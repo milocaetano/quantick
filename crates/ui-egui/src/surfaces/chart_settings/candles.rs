@@ -51,10 +51,10 @@ pub(crate) fn draw(
             if label.clicked() {
                 session.update(Intent::SelectCandle(name.clone(), now));
             }
-            label.context_menu(|ui| {
+            crate::menus::context_menu(&label, |ui| {
                 if ui.button("Delete").clicked() {
                     session.update(Intent::DeleteCandle(name.clone()));
-                    ui.close_menu();
+                    ui.close();
                 }
             });
         }

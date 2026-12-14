@@ -40,14 +40,14 @@ fn menu_frame_over(
 ) -> Vec<PaneMenuIntent> {
     with_chrome_over(Tool::Pointer, strategies, |chrome| {
         let mut intents = Vec::new();
-        let _ = ctx.run(
+        let _ = ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(SCREEN),
                 events,
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     let strategies = chrome.strategies.pane(pane.id);
                     let (menu, model, view) = pane.menu_parts(
                         chrome.capabilities,
@@ -76,6 +76,7 @@ fn click_entry(pane: &mut ChartPane, ctx: &egui::Context, label: &str) -> Vec<Pa
         .find(|(entry, _)| *entry == label)
         .unwrap_or_else(|| panic!("{label} is offered"))
         .1
+        .egui()
         .center();
     let button = |pressed| egui::Event::PointerButton {
         pos,
@@ -428,6 +429,7 @@ fn traced(pane: &ChartPane, label: &str) -> egui::Pos2 {
         .find(|(name, _)| *name == label)
         .unwrap_or_else(|| panic!("{label} is painted"))
         .1
+        .egui()
         .center()
 }
 #[test]
@@ -471,6 +473,7 @@ fn native_tape_menu_real_widgets_emit_layer_preset_and_custom_duration_intents()
         .find(|(l, _)| *l == layer)
         .expect("tape switch")
         .1
+        .egui()
         .center();
     let _ = menu_frame(&mut pane, &ctx, pointer_events(pos, true));
     let intents = menu_frame(&mut pane, &ctx, pointer_events(pos, false));
@@ -502,6 +505,7 @@ fn native_tape_menu_real_widgets_emit_layer_preset_and_custom_duration_intents()
         .nth(1)
         .expect("10 s preset")
         .1
+        .egui()
         .center();
     let _ = menu_frame(&mut pane, &ctx, pointer_events(preset, true));
     let intents = menu_frame(&mut pane, &ctx, pointer_events(preset, false));

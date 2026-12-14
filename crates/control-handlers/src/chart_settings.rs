@@ -13,6 +13,7 @@ use quantick_control::error::{ControlError, codes};
 use quantick_control::wire::{ActorContext, WireU64};
 use quantick_control::{id::ErrorCode, registry::RegistryError};
 use quantick_control_host::authority::spec_descriptor;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
@@ -299,6 +300,46 @@ fn preset_error(error: PresetError) -> ControlError {
         }
     }
 }
+
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "appearance.dialog.toggle",
+        title: "Open the chart settings on the Candles tab — candles, canvas, grid",
+        reach: "Settings window, a double click on a candle",
+        keys: &[(Source::MenuEntry, "Appearance…")],
+        mapping: Mapping::Capabilities(&["chart.settings.set"]),
+    },
+    UiBehaviour {
+        id: "appearance.candle_presets",
+        title: "Apply, save, delete or reset a candle preset",
+        reach: "the chart settings window's Candles tab",
+        keys: &[(
+            Source::Authored,
+            "the Candles tab's preset row, save field and Reset are widgets, not registry entries",
+        )],
+        mapping: Mapping::Capabilities(&["chart.settings.set"]),
+    },
+    UiBehaviour {
+        id: "chart.drawings.autosave.set",
+        title: "Save drawing changes independently of workspace configuration",
+        reach: "Save drawing checkbox in the chart context menu",
+        keys: &[(
+            Source::Authored,
+            "the chart menu's SetDrawingAutosave intent",
+        )],
+        mapping: Mapping::Capabilities(&["chart.drawings.autosave.set"]),
+    },
+    UiBehaviour {
+        id: "layer.footprint.settings.open",
+        title: "Open the footprint's settings window",
+        reach: "right-click the capsule's footprint glyph; the pane's footprint menu",
+        keys: &[(
+            Source::Authored,
+            "a capsule glyph's right click and the pane menu's entry, not entries in the toolbar's action enum",
+        )],
+        mapping: Mapping::Capabilities(&["chart.settings.set"]),
+    },
+];
 
 #[cfg(test)]
 mod tests;

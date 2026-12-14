@@ -23,9 +23,8 @@ pub mod market_settings_store;
 pub mod orderflow_panel;
 pub mod pane_layout;
 #[cfg(test)]
-mod scratch {
-    quantick_test_support::scratch!();
-}
+#[path = "lib_tests.rs"]
+mod scratch;
 pub mod session;
 pub mod workspace_book;
 pub mod workspace_colour;

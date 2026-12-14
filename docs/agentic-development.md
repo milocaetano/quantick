@@ -64,7 +64,7 @@ to `main`, plus five steps the workspace cannot see: the guardrails' own
 test script, `ruff check --select F` over the Python under `tools/mt5/` and
 `bridge/mt5/`, the session exporter's tests, the MT5 bridge's paging
 tests — whose own comment records that without that step a revert ships
-green — and `cargo deny check bans licenses`. A PR with red CI is never
+green — and `cargo deny check bans licenses advisories`. A PR with red CI is never
 merged.
 
 The clippy line carries no `-D warnings`, and used to. The levels moved into
@@ -243,8 +243,8 @@ A goal's plan stays outside Git (ignored `.claude/GOAL.md` or a file beside
 the worktrees). After delivery, the PR body keeps the outcome, the measured
 size and the review and CI evidence. Raw goal files and execution evidence do
 not accumulate in the repository:
-the `evidence` guard fails a tracked goal file, evidence folder or `docs/`
-dossier, because prose alone did not hold the rule.
+`.gitignore` keeps goal files, evidence folders and `docs/` dossiers out of
+`git add`.
 
 ## What this does not claim
 

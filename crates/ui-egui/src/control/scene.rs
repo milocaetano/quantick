@@ -6,6 +6,7 @@
 //! `egui::Rect` into a [`ScreenRect`], and resolves the words that come from
 //! the UI model, so the scene and the screen cannot disagree.
 
+use crate::scene_painter::EguiRect;
 use crate::toolrail::ToolRailExt as _;
 pub(crate) use quantick_control_handlers::wire::scene::*;
 
@@ -111,7 +112,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
                 pane_id: pane.id,
                 side,
                 shown: pane.flow_header_state().map(|state| state.shown_view),
-                rect: pane.frame.chart_area.map(screen),
+                rect: pane.frame.chart_area.map(|chart| screen(chart.egui())),
             });
         }
     }

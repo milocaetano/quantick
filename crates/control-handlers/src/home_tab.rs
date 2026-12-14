@@ -8,6 +8,7 @@ use crate::wire::scene::ActiveSurfaceDto;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::arrangement::strip::{MarketShown, StripSurface};
 use serde_json::Value;
 
@@ -114,6 +115,31 @@ fn leave<H: HomeTabHost + ?Sized, A>(
         active_surface: ActiveSurfaceDto::Market,
     })
 }
+
+/// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "home.show",
+        title: "Show the Home tab",
+        reach: "first tab of the market title strip, Ctrl+1, Ctrl+Shift+H",
+        keys: &[
+            (Source::TabAction, "Home"),
+            (Source::Hotkey, "HOME_SHORTCUT"),
+            (Source::Hotkey, "HOME_ALT_SHORTCUT"),
+        ],
+        mapping: Mapping::Capabilities(&["home.show"]),
+    },
+    UiBehaviour {
+        id: "home.leave",
+        title: "Leave the Home tab",
+        reach: "the active market's chip, Ctrl+Tab and Ctrl+Shift+Tab while Home shows",
+        keys: &[(
+            Source::Authored,
+            "market chip click and tab cycling while Home shows",
+        )],
+        mapping: Mapping::Capabilities(&["home.leave"]),
+    },
+];
 
 #[cfg(test)]
 #[path = "home_tab_tests.rs"]

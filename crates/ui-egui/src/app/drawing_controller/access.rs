@@ -3,6 +3,7 @@
 use crate::app::arrangement_host::ArrangementHost;
 use crate::drawings;
 use crate::pane::{ChartPane, PaneSide};
+use crate::scene_painter::EguiRect;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use quantick_drawings::TextSpacing;
 
@@ -90,7 +91,7 @@ impl DrawingReadAccess<'_> {
         &self.pane().drawings
     }
     pub(super) fn chart_area(&self) -> Option<eframe::egui::Rect> {
-        self.pane().frame.chart_area
+        self.pane().frame.chart_area.map(EguiRect::egui)
     }
     /// What `drawing` paints on `chart`, grown by the anchor radius.
     pub(super) fn painted_bounds(
@@ -117,14 +118,15 @@ impl DrawingReadAccess<'_> {
             tab: self.tabs.active_id(),
             side: self.tabs[self.tabs.active_index()].drawing_side(),
             pane_id: pane.id,
-            chart_area: pane.frame.chart_area,
-            focused_chart_area: self.focused().frame.chart_area,
+            chart_area: pane.frame.chart_area.map(EguiRect::egui),
+            focused_chart_area: self.focused().frame.chart_area.map(EguiRect::egui),
             candles_right: pane.frame.candles_right,
             legends: pane
                 .frame
                 .flow_legend
                 .into_iter()
                 .chain(pane.frame.indicator_legend)
+                .map(EguiRect::egui)
                 .reduce(|a, b| a.union(b)),
             auto_range: pane.frame.auto_range,
             press_pick: pane.gestures.press_pick,
@@ -196,23 +198,6 @@ impl<'a> DrawingAccess<'a> {
             pane.drawings.select(None);
         }
         let _ = tab.pane_mut(focused).drawings.paste(drawing, offset);
-    }
-    /// Seed a draft on one pane; refused when its tab is gone or its
-    /// drawing scope is not ready.
-    pub(super) fn seed_draft(
-        &mut self,
-        tab: u64,
-        side: PaneSide,
-        tool: drawings::DrawingTool,
-        band: &drawings::DrawingBand,
-        points: &[drawings::ChartPoint],
-        opening: drawings::NewDrawing,
-    ) -> bool {
-        let Some(tab) = self.tabs.by_id_mut(tab) else {
-            return false;
-        };
-        let pane = tab.pane_mut(side);
-        pane.layout.drawing_scope_ready() && pane.drawings.seed_draft(tool, band, points, opening)
     }
     pub(crate) fn remove_authored(&mut self) -> usize {
         let mut removed = 0;
@@ -354,6 +339,21 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
                 pane.model.viewport.center_on_bar(mid, chart.width(), slots);
             }
         }
+    }
+    fn seed_draft(
+        &mut self,
+        tab: u64,
+        side: PaneSide,
+        tool: drawings::DrawingTool,
+        band: &drawings::DrawingBand,
+        points: &[drawings::ChartPoint],
+        opening: drawings::NewDrawing,
+    ) -> bool {
+        let Some(tab) = self.tabs.by_id_mut(tab) else {
+            return false;
+        };
+        let pane = tab.pane_mut(side);
+        pane.layout.drawing_scope_ready() && pane.drawings.seed_draft(tool, band, points, opening)
     }
     fn watching_strategies(
         &self,

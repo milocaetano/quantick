@@ -68,13 +68,16 @@ pub enum SyncApplyOutcome {
 }
 
 /// An update that cannot be safely applied.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DepthApplyError {
     /// No snapshot has been installed.
+    #[error("a depth snapshot is required")]
     SnapshotRequired,
     /// A futures update omitted the mandatory previous-event link.
+    #[error("futures depth update has no previous update id")]
     MissingPreviousUpdate,
     /// A message from a different symbol reached this raw stream.
+    #[error("depth symbol mismatch: expected {expected}, got {got}")]
     SymbolMismatch {
         /// Configured symbol.
         expected: String,
@@ -82,6 +85,9 @@ pub enum DepthApplyError {
         got: String,
     },
     /// At least one update id was missed.
+    #[error(
+        "depth sequence gap: expected {expected_update_id}, got [{got_first_update_id}, {got_final_update_id}]"
+    )]
     Gap {
         /// Current local-book update id.
         current_update_id: u64,
@@ -93,34 +99,9 @@ pub enum DepthApplyError {
         got_final_update_id: u64,
     },
     /// The generic order-book rejected the snapshot or delta.
+    #[error("order-book error: {0}")]
     Book(BookError),
 }
-
-impl std::fmt::Display for DepthApplyError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::SnapshotRequired => write!(f, "a depth snapshot is required"),
-            Self::MissingPreviousUpdate => {
-                write!(f, "futures depth update has no previous update id")
-            }
-            Self::SymbolMismatch { expected, got } => {
-                write!(f, "depth symbol mismatch: expected {expected}, got {got}")
-            }
-            Self::Gap {
-                expected_update_id,
-                got_first_update_id,
-                got_final_update_id,
-                ..
-            } => write!(
-                f,
-                "depth sequence gap: expected {expected_update_id}, got [{got_first_update_id}, {got_final_update_id}]"
-            ),
-            Self::Book(error) => write!(f, "order-book error: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for DepthApplyError {}
 
 impl From<BookError> for DepthApplyError {
     fn from(error: BookError) -> Self {
@@ -379,120 +360,5 @@ impl DepthSynchronizer {
 }
 
 #[cfg(test)]
-mod tests {
-    use rust_decimal::Decimal;
-
-    use super::*;
-    use crate::depth::DepthLevel;
-
-    fn level(price: i64, quantity: i64) -> DepthLevel {
-        DepthLevel {
-            price: Decimal::from(price),
-            quantity: Decimal::from(quantity),
-        }
-    }
-
-    fn snapshot(last_update_id: u64) -> DepthSnapshot {
-        DepthSnapshot {
-            last_update_id,
-            bids: vec![level(99, 5)],
-            asks: vec![level(101, 7)],
-        }
-    }
-
-    fn update(first: u64, final_id: u64, bids: Vec<DepthLevel>) -> DepthUpdate {
-        DepthUpdate {
-            event_time_ms: 1_000,
-            symbol: "BTCUSDT".to_string(),
-            first_update_id: first,
-            final_update_id: final_id,
-            previous_update_id: None,
-            bids,
-            asks: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn snapshot_waits_for_a_bridging_update() {
-        let mut sync = DepthSynchronizer::new("btcusdt", 7);
-        let installed = sync.install_snapshot(&snapshot(100), 5_000).unwrap();
-        assert_eq!(installed.snapshot_update_id, 100);
-        assert_eq!(
-            sync.phase(),
-            SyncPhase::AwaitingBridge {
-                snapshot_update_id: 100
-            }
-        );
-
-        let outcome = sync.apply(&update(99, 101, vec![level(99, 4)])).unwrap();
-        assert!(matches!(
-            outcome,
-            SyncApplyOutcome::Applied {
-                bridged_snapshot: true,
-                final_update_id: 101,
-                ..
-            }
-        ));
-        assert_eq!(
-            sync.phase(),
-            SyncPhase::Synchronized {
-                current_update_id: 101
-            }
-        );
-    }
-
-    #[test]
-    fn stale_event_is_ignored_without_mutation() {
-        let mut sync = DepthSynchronizer::new("BTCUSDT", 1);
-        sync.install_snapshot(&snapshot(100), 100).unwrap();
-        let outcome = sync.apply(&update(90, 100, vec![level(99, 999)])).unwrap();
-        assert_eq!(
-            outcome,
-            SyncApplyOutcome::Stale {
-                final_update_id: 100,
-                current_update_id: 100
-            }
-        );
-        assert_eq!(sync.book().best_bid().unwrap().quantity(), Decimal::from(5));
-    }
-
-    #[test]
-    fn gap_is_typed_and_does_not_advance_the_book() {
-        let mut sync = DepthSynchronizer::new("BTCUSDT", 1);
-        sync.install_snapshot(&snapshot(100), 100).unwrap();
-        let error = sync
-            .apply(&update(102, 103, vec![level(99, 1)]))
-            .unwrap_err();
-        assert_eq!(
-            error,
-            DepthApplyError::Gap {
-                current_update_id: 100,
-                expected_update_id: 101,
-                got_first_update_id: 102,
-                got_final_update_id: 103
-            }
-        );
-        assert_eq!(sync.book().last_update_id(), Some(100));
-        assert_eq!(sync.book().best_bid().unwrap().quantity(), Decimal::from(5));
-    }
-
-    #[test]
-    fn zero_quantity_removes_a_level() {
-        let mut sync = DepthSynchronizer::new("BTCUSDT", 1);
-        sync.install_snapshot(&snapshot(100), 100).unwrap();
-        sync.apply(&update(101, 101, vec![level(99, 0)])).unwrap();
-        assert_eq!(sync.book().bid_count(), 0);
-    }
-
-    #[test]
-    fn different_symbol_is_rejected() {
-        let mut sync = DepthSynchronizer::new("BTCUSDT", 1);
-        sync.install_snapshot(&snapshot(100), 100).unwrap();
-        let mut wrong = update(101, 101, Vec::new());
-        wrong.symbol = "ETHUSDT".to_string();
-        assert!(matches!(
-            sync.apply(&wrong),
-            Err(DepthApplyError::SymbolMismatch { .. })
-        ));
-    }
-}
+#[path = "sync_tests.rs"]
+mod sync_tests;

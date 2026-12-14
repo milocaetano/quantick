@@ -1,6 +1,7 @@
 //! Native shell adapter for the workspace's headless alert owner.
 use super::workspace_calls::WorkspaceCalls;
 use crate::metrics::wall_clock_ms;
+use crate::tab::alerts::{Facts, Observation, Observer, Source};
 use quantick_alerts::{AlertError, DurableDrawingRef};
 use quantick_control_handlers::wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_ui_model::alerts::requests;
@@ -31,6 +32,24 @@ impl Runtime {
         self.cache.end(
             &mut self.core,
             wall_clock_ms(),
+            self.clock_origin.elapsed().as_millis() as u64,
+        );
+    }
+}
+
+impl Observer for Runtime {
+    fn reset(&mut self, reason: quantick_alerts::ResetReason) {
+        self.cache.reset(&mut self.core, reason);
+    }
+    fn source(&mut self, source: Source<'_>) {
+        self.cache.source(source);
+    }
+    fn pane(&mut self, facts: Facts<'_>, observation: Option<Observation<'_>>) {
+        self.cache.pane(
+            &mut self.core,
+            facts,
+            observation,
+            wall_clock_ms,
             self.clock_origin.elapsed().as_millis() as u64,
         );
     }
@@ -217,7 +236,7 @@ pub(super) fn apply_alert_request(
 pub(super) fn after_dock(
     runtime: &mut super::workspace_runtime::WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
-    ctx: &eframe::egui::Context,
+    ui: &mut eframe::egui::Ui,
 ) -> Vec<quantick_ui_model::HandCall> {
     if surfaces.dock.tab().is_some() {
         surfaces.alerts.close_manager();
@@ -234,7 +253,7 @@ pub(super) fn after_dock(
     );
     let response = crate::surfaces::alerts::draw_manager_panel(
         &mut surfaces.alerts,
-        ctx,
+        ui,
         &runtime.alerts.core.book,
         runtime.alerts.core.error.as_ref(),
         Some(&context),
@@ -243,18 +262,10 @@ pub(super) fn after_dock(
 }
 
 /// The context bar's Create alert: open the editor on the resolved drawing.
-/// The wiring is borrowed only when the ask carries a target.
-pub(super) fn open_drawing_target<'a>(
-    ask: &mut crate::surfaces::drawing_chrome::DrawingChromeAsk,
-    wiring: impl FnOnce() -> super::indicator_wiring::IndicatorWiring<'a>,
+pub(super) fn open_drawing_target(
+    selector: DrawingSelector,
+    wiring: super::indicator_wiring::IndicatorWiring<'_>,
 ) {
-    let Some(selector) = ask
-        .readbacks
-        .as_mut()
-        .and_then(|back| back.alert_target.take())
-    else {
-        return;
-    };
-    let (mut host, model) = request_adapter(wiring());
+    let (mut host, model) = request_adapter(wiring);
     requests::open_drawing(model, &mut host, selector);
 }

@@ -108,7 +108,7 @@ pub fn face(
     };
     let rgb = |[r, g, b]: [u8; 3]| Ink::Rgba(PremultipliedRgba::from_rgb(r, g, b));
     let (ink, (disc, glyph)) = (Ink::from(tab_ink(lit)), icon_inks(chip.icon.rgb, open));
-    let own = chip.symbol_ink.filter(|_| open).map(rgb);
+    let own = chip.look.filter(|_| open).map(|look| rgb(look.symbol_ink));
     let centre = [left + face.icon.x, y + face.icon.dy];
     let fill = disc.map_or(ICON_NEUTRAL.into(), rgb);
     let mut lead = vec![ScenePrim::Circle(centre, face.icon.pt / 2.0, fill)];

@@ -37,7 +37,7 @@ impl PaneContextMenu {
         let mut open = count > 0;
         let mut answer = None;
         egui::Window::new("Clear objects")
-            .id(egui::Id::new(("clear_objects_confirm", pane)))
+            .id(egui::Id::unique(("clear_objects_confirm", pane)))
             .collapsible(false)
             .resizable(false)
             .pivot(egui::Align2::CENTER_CENTER)

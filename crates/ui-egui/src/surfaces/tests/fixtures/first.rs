@@ -1,4 +1,5 @@
 //! Test view declared through the same catalog entry shape as shipped views.
+use crate::panel_test_support::TestPass as _;
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use eframe::egui;
 
@@ -70,12 +71,12 @@ fn hook_updates_state_before_first_paint_and_folds_effects_once() {
     registry.first.view.hook_intent = Some((8, 17));
     let ctx = egui::Context::default();
     let env = SurfaceEnv::quiet(std::time::Instant::now());
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         assert!(registry.draw_all(ctx, &env).undo_drawing());
     });
     assert_eq!(registry.first.view.painted, Some(8));
     assert_eq!(registry.first.model_state, 8);
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         assert!(!registry.draw_all(ctx, &env).undo_drawing());
     });
     assert_eq!(registry.first.model_state, 8);
@@ -103,7 +104,7 @@ fn staged_input_paints_current_state_and_folds_each_effect_once_in_both_hosts() 
         let ctx = egui::Context::default();
         let env = SurfaceEnv::quiet(std::time::Instant::now());
         let mut response = SurfaceResponse::default();
-        let _ = ctx.run(Default::default(), |ctx| {
+        let _ = ctx.test_pass(Default::default(), |ctx| {
             response = if scoped {
                 registry.draw_slot_scoped(
                     42,
@@ -129,7 +130,7 @@ fn staged_input_paints_current_state_and_folds_each_effect_once_in_both_hosts() 
             (&mut registry.first.model_state, &mut registry.first.view)
         };
         assert_eq!((*state, view.painted), (8, Some(3)));
-        let _ = ctx.run(Default::default(), |ctx| {
+        let _ = ctx.test_pass(Default::default(), |ctx| {
             let response = if scoped {
                 registry.draw_slot_scoped(
                     42,

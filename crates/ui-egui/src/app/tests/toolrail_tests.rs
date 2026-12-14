@@ -1,4 +1,6 @@
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 /// A star clicked is a star kept, on the frame it was clicked. Waiting for
 /// a clean exit means one crash — or one session that ends any other way —
@@ -164,8 +166,8 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
         .runtime_mut(app.runtime.tabs.active_index());
     let drawings = &mut tab.flow_pane.drawings;
     super::super::frame::settle_rail_effects(response, drawings, &mut app.surfaces.drawing_chrome);
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |_| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |_| {
             assert!(
                 !drawings.all_hidden(),
                 "queued hide/show settles before canvas"
@@ -328,9 +330,8 @@ fn draft_uses_the_tool_selected_during_construction() {
     };
     let (mut app, _commands) = app_with_history_and_launch(200, launch);
     assert_eq!(app.surfaces.toolrail.tool().id(), "parallel-channel");
-    app.active_tab_mut().flow_pane.frame.chart_area = Some(egui::Rect::from_min_size(
-        egui::pos2(100.0, 100.0),
-        egui::vec2(800.0, 400.0),
+    app.active_tab_mut().flow_pane.frame.chart_area = Some(crate::scene_painter::pixel_rect(
+        egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(800.0, 400.0)),
     ));
     app.active_tab_mut().flow_pane.frame.auto_range = Some((90.0, 110.0));
     {

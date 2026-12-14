@@ -52,10 +52,10 @@ pub(crate) fn draw(
         let palette = crate::theme::get(ctx);
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new(("drawing_alert_marker", env.facts.pane_id)),
+            egui::Id::unique(("drawing_alert_marker", env.facts.pane_id)),
         ));
         let ink = quantick_appearance::scene::Ink::Rgba(crate::scene_painter::premultiplied(
-            ctx.style().visuals.selection.stroke.color,
+            ctx.global_style().visuals.selection.stroke.color,
         ));
         let prim = quantick_ui_model::drawing_chrome::scene::alert_marker(
             crate::scene_painter::boxed(bounds),
@@ -88,9 +88,9 @@ pub(crate) fn draw(
         drawings::context_bar::bar_size(&drawings::context_bar::slots(capabilities(&object)));
     let mut occupied = size;
     if drawing.supports_alert_target() {
-        occupied.y += ctx.style().spacing.interact_size.y;
+        occupied.y += ctx.global_style().spacing.interact_size.y;
         // Keep the action clear of the chart's bottom annotation line.
-        chart.max.y -= ctx.style().spacing.interact_size.y;
+        chart.max.y -= ctx.global_style().spacing.interact_size.y;
     }
     let inspector = inspector_rect(chrome, ctx);
     let placement = Placement::resolve(&chrome.view.bar.bar, env, chart, bbox, occupied, inspector);
@@ -100,8 +100,8 @@ pub(crate) fn draw(
         // The open inspector already owns the drawing controls. In a cramped
         // pane keep only the distinct alert action, without moving the parked bar.
         if drawing.supports_alert_target() {
-            let style = ctx.style();
-            let compact_size = ctx.fonts(|fonts| {
+            let style = ctx.global_style();
+            let compact_size = ctx.fonts_mut(|fonts| {
                 fonts
                     .layout_no_wrap(
                         "Create alert".into(),
@@ -203,7 +203,7 @@ fn pencil_bar(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
 /// The floating inspector's rect, which a bar keeps clear of.
 fn inspector_rect(chrome: &Chrome, ctx: &egui::Context) -> Option<egui::Rect> {
     (chrome.shared.open && !chrome.shared.pinned)
-        .then(|| ctx.memory(|memory| memory.area_rect(egui::Id::new(super::INSPECTOR_AREA_ID))))
+        .then(|| ctx.memory(|memory| memory.area_rect(egui::Id::unique(super::INSPECTOR_AREA_ID))))
         .flatten()
 }
 
@@ -255,7 +255,7 @@ fn alert_action(
 
 /// The "Create alert" area below the bar: part of the bar for a press.
 fn alert_area(pane_id: u64) -> egui::Id {
-    egui::Id::new(("drawing_alert", pane_id))
+    egui::Id::unique(("drawing_alert", pane_id))
 }
 
 /// This frame's raw input, read from egui for [`BarFrame`].
@@ -278,9 +278,9 @@ fn read_frame(
                         _ => None,
                     })
                 }),
-            input.raw_scroll_delta.y.abs() > f32::EPSILON
+            crate::widgets::raw_scroll_delta(input).y.abs() > f32::EPSILON
                 || (input.zoom_delta() - 1.0).abs() > f32::EPSILON,
-            input.screen_rect,
+            input.content_rect(),
             input.focused,
         )
     });

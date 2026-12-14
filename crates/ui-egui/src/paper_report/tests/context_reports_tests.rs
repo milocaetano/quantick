@@ -1,5 +1,6 @@
 //! Native input wiring: each report menu button carries the clicked row's scope.
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use quantick_paper::report::ledger_rows::SessionHead;
 use quantick_paper::report::ledger_state::SessionPress;
 use quantick_paper::report::scope::{ReportOrigin, ReportRequest};
@@ -28,7 +29,7 @@ fn frame(
     events: Vec<egui::Event>,
 ) -> (Option<SessionPress>, Vec<(String, egui::Pos2)>) {
     let mut press = None;
-    let output = ctx.run(
+    let output = ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -38,7 +39,7 @@ fn frame(
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 press = draw(ui);
             });
         },

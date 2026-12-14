@@ -5,17 +5,17 @@
 //! `quantick_session::manage_workspaces`'s, the time arrives in the intent
 //! (the window's frame) or with the call (`requested_at_unix_ms`).
 
-use crate::wire::window_menu as text;
-use crate::wire::workspace_manage::{
+use super::manage_wire::{
     WORKSPACE_DIALOG_OPENED_EVENT_KIND, WORKSPACE_RESTORED_EVENT_KIND, WorkspaceDeleteUndoInput,
     WorkspaceDeleteUndoResult, WorkspaceDialog, WorkspaceDialogOpenInput,
     WorkspaceDialogOpenResult,
 };
+use crate::wire::window_menu as text;
 use quantick_control::error::ControlError;
 use quantick_control::wire::{ActorContext, WireU64};
 use quantick_session::colour_popover::ColourIntent;
 use quantick_session::manage_workspaces::{ManageIntent, UndoRow};
-use quantick_session::workspace_menu::{NameDialog, NameDialogMode, WorkspaceMenuState};
+use quantick_session::workspace_menu::{NameDialog, NameDialogMode, WorkspaceMenuState, chosen};
 use quantick_stores::workspaces::palette::{Pick, choosing, said};
 use quantick_stores::workspaces::{
     DeleteOutcome, UndoOutcome, WorkspaceBook, WorkspaceColour, WorkspaceRefusal, hex,
@@ -24,7 +24,7 @@ use quantick_stores::workspaces::{
 use serde_json::{Value, json};
 
 use super::cell_menu::state_of;
-use super::colour_popover::{act_on, pressed};
+use super::colour_popover::act_on;
 use super::{
     Journal, WorkspaceOwner, delete_journaled, journal, refused, rename_journaled, unavailable,
     wires,
@@ -224,15 +224,6 @@ pub fn creation_colour(dialog: &NameDialog) -> Result<Option<WorkspaceColour>, C
         .ok_or_else(|| refused(&WorkspaceRefusal::ColourInvalid(dialog.palette.hex.clone())))
 }
 
-/// New uses its live custom draft. Save as uses the last applied swatch.
-#[must_use]
-pub fn chosen(dialog: &NameDialog) -> Option<WorkspaceColour> {
-    if dialog.mode == NameDialogMode::New && dialog.palette.custom {
-        return parse_typed_hex(&dialog.palette.hex).map(WorkspaceColour::Custom);
-    }
-    WorkspaceColour::parse(dialog.colour.as_deref()?)
-}
-
 /// A press in the create dialog's palette: a free swatch is chosen, a held
 /// one is locked and does nothing; Custom opens on the chosen colour and its
 /// Apply chooses the typed one when it is free. Nothing reaches the book
@@ -256,8 +247,8 @@ pub fn name_colour<H: WorkspaceOwner + ?Sized>(
             popover.open_custom(hex(rgb), rgb_hsv(rgb));
             None
         }
-        ColourIntent::Square { x, y } => pressed(popover, None, Some((x, y))).and(None),
-        ColourIntent::Hue(x) => pressed(popover, Some(x), None).and(None),
+        ColourIntent::Square { x, y } => popover.pressed(None, Some((x, y))).and(None),
+        ColourIntent::Hue(x) => popover.pressed(Some(x), None).and(None),
         ColourIntent::Close | ColourIntent::Toggle | ColourIntent::Answer(_) => {
             if dialog.mode == NameDialogMode::New
                 && popover.custom

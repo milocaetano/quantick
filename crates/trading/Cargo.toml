@@ -17,6 +17,7 @@ rust_decimal = { workspace = true }
 # The order vocabulary as the trade calls' wire says it (`wire`).
 schemars = { workspace = true }
 serde = { workspace = true }
+thiserror = { workspace = true }
 
 [lints]
 workspace = true

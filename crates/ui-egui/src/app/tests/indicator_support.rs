@@ -99,7 +99,7 @@ pub(super) fn pane_is_auto(app: &QuantickApp, slot: SlotId) -> bool {
 pub(super) fn pane_gutter(app: &QuantickApp, index: usize) -> egui::Rect {
     let pane = &app.active_tab().flow_pane;
     let areas = plot_split(
-        pane.frame.plot_area.expect("a frame has been drawn"),
+        pane.frame.plot_area.expect("a frame has been drawn").egui(),
         pane.live_strip_width(app.active_tab().capabilities(&app.config)),
         pane.indicators
             .pane_sizing(&mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES]),
@@ -112,7 +112,7 @@ pub(super) fn pane_gutter(app: &QuantickApp, index: usize) -> egui::Rect {
 pub(super) fn pane_body(app: &QuantickApp, index: usize) -> egui::Rect {
     let pane = &app.active_tab().flow_pane;
     let areas = plot_split(
-        pane.frame.plot_area.expect("a frame has been drawn"),
+        pane.frame.plot_area.expect("a frame has been drawn").egui(),
         pane.live_strip_width(app.active_tab().capabilities(&app.config)),
         pane.indicators
             .pane_sizing(&mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES]),
@@ -124,7 +124,7 @@ pub(super) fn pane_body(app: &QuantickApp, index: usize) -> egui::Rect {
 pub(super) fn pane_slots(app: &QuantickApp) -> Vec<crate::indicators::PaneSlot> {
     let pane = &app.active_tab().flow_pane;
     plot_split(
-        pane.frame.plot_area.expect("a frame has been drawn"),
+        pane.frame.plot_area.expect("a frame has been drawn").egui(),
         pane.live_strip_width(app.active_tab().capabilities(&app.config)),
         pane.indicators
             .pane_sizing(&mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES]),

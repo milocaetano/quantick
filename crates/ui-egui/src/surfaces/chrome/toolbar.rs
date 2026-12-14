@@ -46,7 +46,7 @@ impl crate::surfaces::View<Model> for View {
             deal_recording_menu: std::mem::take(&mut self.recording_menu),
             history_menu_rect: &mut self.history,
         };
-        let actions = toolbar::draw(target.context(), &mut model);
+        let actions = toolbar::draw(target.ui.as_deref_mut()?, &mut model);
         (!actions.is_empty()).then_some(Intent::Actions(actions))
     }
 }

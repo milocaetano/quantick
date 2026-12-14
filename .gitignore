@@ -38,6 +38,8 @@ indicator-presets.toml
 .claude/evidence/
 docs/evidence/
 docs/workflow/evidence/
+# Per-task evidence dossiers.
+docs/**/*-evidence.md
 
 # Session scratch: the investigation record before it becomes an archive.
 .claude/laudo-scratch.md

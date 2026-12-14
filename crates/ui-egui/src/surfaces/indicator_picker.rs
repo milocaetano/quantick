@@ -79,13 +79,13 @@ impl super::View<Model> for View {
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let mut intents = Vec::new();
         let mut open = true;
-        let available = ctx.screen_rect().size();
+        let available = ctx.content_rect().size();
         let width = (available.x - 32.0).clamp(240.0, 760.0);
         let height = (available.y - 120.0).clamp(100.0, 440.0);
         // The foreground scrim consumes pointer input before it reaches the chart.
-        let scrim = egui::Area::new(egui::Id::new("indicator-picker-scrim"))
+        let scrim = egui::Area::new(egui::Id::unique("indicator-picker-scrim"))
             .order(egui::Order::Foreground)
-            .fixed_pos(ctx.screen_rect().min)
+            .fixed_pos(ctx.content_rect().min)
             .show(ctx, |ui| {
                 let (rect, response) =
                     ui.allocate_exact_size(available, egui::Sense::click_and_drag());
@@ -97,14 +97,14 @@ impl super::View<Model> for View {
             })
             .inner;
         egui::Window::new("Indicators")
-            .id(egui::Id::new(self.id()))
+            .id(egui::Id::unique(self.id()))
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .resizable(false)
             .collapsible(false)
             .title_bar(false)
             .fixed_size(egui::vec2(width, height + 60.0))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(16.0)))
+            .frame(egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(16)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -199,7 +199,7 @@ impl super::View<Model> for View {
         // order: left alone, it would cover the window and take every click.
         ctx.move_to_top(egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new(self.id()),
+            egui::Id::unique(self.id()),
         ));
         if !open || escape || scrim.clicked() {
             intents.push(Intent::Close);
@@ -286,297 +286,5 @@ pub(crate) fn refresh(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::toolbar::ToolbarAction;
-    use crate::surfaces::Surface;
-    use std::time::Instant;
-    fn frame(
-        surface: &mut IndicatorPickerSurface,
-        ctx: &egui::Context,
-        events: Vec<egui::Event>,
-        size: egui::Vec2,
-    ) -> (egui::FullOutput, SurfaceResponse) {
-        frame_with_entries(surface, ctx, events, size, &[])
-    }
-    fn frame_with_entries(
-        surface: &mut IndicatorPickerSurface,
-        ctx: &egui::Context,
-        events: Vec<egui::Event>,
-        size: egui::Vec2,
-        entries: &[ActiveEntry],
-    ) -> (egui::FullOutput, SurfaceResponse) {
-        let mut response = SurfaceResponse::default();
-        let output = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-                events,
-                ..Default::default()
-            },
-            |ctx| {
-                let env = SurfaceEnv::quiet(Instant::now());
-                surface.update(Intent::Refresh {
-                    target: (0, 0),
-                    scripts: vec![],
-                    active: entries.to_vec(),
-                });
-                response = surface.draw(ctx, &env);
-            },
-        );
-        (output, response)
-    }
-    fn text_rect(output: &egui::FullOutput, needle: &str) -> Option<egui::Rect> {
-        output.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::epaint::Shape::Text(text) if text.galley.text() == needle => {
-                Some(text.galley.rect.translate(text.pos.to_vec2()))
-            }
-            _ => None,
-        })
-    }
-    #[test]
-    fn registered_hook_opens_before_paint_and_captures_the_next_frame() {
-        let ctx = egui::Context::default();
-        let mut registry = crate::surfaces::Surfaces::default();
-        crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_INDICATOR_PICKER", "1")]));
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            registry.capture_keyboard(ctx);
-            assert!(
-                registry
-                    .indicator_picker
-                    .model_state
-                    .picker
-                    .target
-                    .is_none()
-            );
-            registry.draw_all(ctx, &SurfaceEnv::quiet(Instant::now()));
-            assert_eq!(
-                registry.indicator_picker.model_state.picker.target,
-                Some((0, 0))
-            );
-            assert!(!registry.indicator_picker.model_state.focus_requested);
-        });
-        crate::hooks::captured::set_on_this_thread(None);
-        let _ = ctx.run(
-            egui::RawInput {
-                events: vec![egui::Event::Text("ema".into())],
-                ..Default::default()
-            },
-            |ctx| {
-                registry.capture_keyboard(ctx);
-                assert!(ctx.input(|input| input.events.is_empty()));
-                registry.draw_all(ctx, &SurfaceEnv::quiet(Instant::now()));
-            },
-        );
-        assert_eq!(registry.indicator_picker.model_state.picker.query, "ema");
-        registry.indicator_picker.update(Intent::Close);
-        let _ = ctx.run(
-            egui::RawInput {
-                events: vec![egui::Event::Text("free".into())],
-                ..Default::default()
-            },
-            |ctx| {
-                registry.capture_keyboard(ctx);
-                assert!(ctx.input(|input| {
-                    input
-                        .events
-                        .iter()
-                        .any(|event| matches!(event, egui::Event::Text(text) if text == "free"))
-                }));
-            },
-        );
-    }
-    #[test]
-    fn picker_focuses_search_filters_and_escape_dismisses_at_compact_size() {
-        let ctx = egui::Context::default();
-        let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-        surface.model_state.picker.open((0, 0));
-        let size = egui::vec2(600.0, 400.0);
-        for _ in 0..3 {
-            frame(&mut surface, &ctx, vec![], size);
-        }
-        frame(
-            &mut surface,
-            &ctx,
-            vec![egui::Event::Text("no-match".into())],
-            size,
-        );
-        assert_eq!(
-            surface.model_state.picker.query, "no-match",
-            "search owns keyboard focus"
-        );
-        let (output, _) = frame(&mut surface, &ctx, vec![], size);
-        assert!(text_rect(&output, "No indicators match your search.").is_some());
-        frame(
-            &mut surface,
-            &ctx,
-            vec![egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-            size,
-        );
-        assert!(surface.model_state.picker.target.is_none());
-    }
-    #[test]
-    fn filtered_native_click_returns_original_toolbar_action() {
-        let ctx = egui::Context::default();
-        let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-        surface.model_state.picker.open((0, 0));
-        surface.model_state.picker.query = "cVd".into();
-        let size = egui::vec2(1000.0, 700.0);
-        let mut output = frame(&mut surface, &ctx, vec![], size).0;
-        for _ in 0..3 {
-            output = frame(&mut surface, &ctx, vec![], size).0;
-        }
-        assert!(text_rect(&output, "EMA(9) on close").is_none());
-        let at = text_rect(&output, "CVD pane")
-            .expect("filtered row visible")
-            .center();
-        let pointer = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        frame(
-            &mut surface,
-            &ctx,
-            vec![egui::Event::PointerMoved(at), pointer(true)],
-            size,
-        );
-        let (_, response) = frame(&mut surface, &ctx, vec![pointer(false)], size);
-        assert_eq!(
-            response.late().indicator_actions,
-            vec![ToolbarAction::AddNative("native.cvd")]
-        );
-        assert!(surface.model_state.picker.target.is_none());
-    }
-    #[test]
-    fn picker_custom_close_dismisses_and_header_and_results_align_left() {
-        let ctx = egui::Context::default();
-        let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-        surface.model_state.picker.open((0, 0));
-        let size = egui::vec2(1000.0, 700.0);
-        let mut output = frame(&mut surface, &ctx, vec![], size).0;
-        for _ in 0..3 {
-            output = frame(&mut surface, &ctx, vec![], size).0;
-        }
-        let title = text_rect(&output, "Indicators").unwrap();
-        let category = text_rect(&output, "All indicators").unwrap();
-        let ema = text_rect(&output, "EMA(9) on close").unwrap();
-        let cvd = text_rect(&output, "CVD pane").unwrap();
-        assert!((title.left() - category.left()).abs() < 12.0);
-        assert!((ema.left() - cvd.left()).abs() < 1.0);
-        let at = text_rect(&output, icons::X).unwrap().center();
-        for pressed in [true, false] {
-            frame(&mut surface, &ctx, click(at, pressed), size);
-        }
-        assert!(surface.model_state.picker.target.is_none());
-    }
-    /// Off the window: the scrim, which covers the rest of the app.
-    const OUTSIDE: egui::Pos2 = egui::pos2(20.0, 20.0);
-    #[test]
-    fn clicking_outside_the_picker_dismisses_it_without_an_action() {
-        let ctx = egui::Context::default();
-        let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-        surface.model_state.picker.open((0, 0));
-        let size = egui::vec2(1000.0, 700.0);
-        for _ in 0..3 {
-            frame(&mut surface, &ctx, vec![], size);
-        }
-        frame(&mut surface, &ctx, click(OUTSIDE, true), size);
-        let (_, response) = frame(&mut surface, &ctx, click(OUTSIDE, false), size);
-        assert!(surface.model_state.picker.target.is_none());
-        assert!(response.late().indicator_actions.is_empty());
-    }
-    /// A press on the scrim that is no click leaves the picker open, and the
-    /// window has to stay above the scrim or the trader holds a modal nothing
-    /// can reach.
-    #[test]
-    fn a_drag_on_the_scrim_leaves_the_window_reachable() {
-        let ctx = egui::Context::default();
-        let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-        surface.model_state.picker.open((0, 0));
-        let size = egui::vec2(1000.0, 700.0);
-        let mut output = frame(&mut surface, &ctx, vec![], size).0;
-        for _ in 0..3 {
-            output = frame(&mut surface, &ctx, vec![], size).0;
-        }
-        let row = text_rect(&output, "CVD pane").unwrap().center();
-        let away = OUTSIDE + egui::vec2(60.0, 60.0);
-        frame(&mut surface, &ctx, click(OUTSIDE, true), size);
-        frame(
-            &mut surface,
-            &ctx,
-            vec![egui::Event::PointerMoved(away)],
-            size,
-        );
-        frame(&mut surface, &ctx, click(away, false), size);
-        frame(&mut surface, &ctx, vec![], size);
-        assert!(
-            surface.model_state.picker.target.is_some(),
-            "a drag is not a dismissal"
-        );
-        frame(&mut surface, &ctx, click(row, true), size);
-        let (_, response) = frame(&mut surface, &ctx, click(row, false), size);
-        assert_eq!(
-            response.late().indicator_actions,
-            vec![ToolbarAction::AddNative("native.cvd")]
-        );
-    }
-    fn click(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
-        vec![
-            egui::Event::PointerMoved(at),
-            egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            },
-        ]
-    }
-    #[test]
-    fn picker_active_controls_preserve_slot_actions_and_error_stale_status() {
-        for (icon, expected) in [
-            (icons::EYE_SLASH, ToolbarAction::ToggleIndicatorHidden(17)),
-            (icons::GEAR, ToolbarAction::OpenIndicatorSettings(17)),
-            (icons::TRASH, ToolbarAction::RemoveIndicator(17)),
-        ] {
-            let ctx = egui::Context::default();
-            let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-            surface.model_state.picker.open((0, 0));
-            surface.model_state.picker.category = Category::Active;
-            let entries = [
-                ActiveEntry {
-                    slot: 17,
-                    label: "Failed script".into(),
-                    hidden: false,
-                    errored: true,
-                    stale: false,
-                },
-                ActiveEntry {
-                    slot: 18,
-                    label: "Stale script".into(),
-                    hidden: false,
-                    errored: false,
-                    stale: true,
-                },
-            ];
-            let size = egui::vec2(1000.0, 700.0);
-            let mut output = frame_with_entries(&mut surface, &ctx, vec![], size, &entries).0;
-            for _ in 0..3 {
-                output = frame_with_entries(&mut surface, &ctx, vec![], size, &entries).0;
-            }
-            assert!(text_rect(&output, icons::WARNING_CIRCLE).is_some());
-            assert!(text_rect(&output, icons::WARNING).is_some());
-            let at = text_rect(&output, icon).unwrap().center();
-            frame_with_entries(&mut surface, &ctx, click(at, true), size, &entries);
-            let (_, response) =
-                frame_with_entries(&mut surface, &ctx, click(at, false), size, &entries);
-            assert_eq!(response.late().indicator_actions, vec![expected]);
-        }
-    }
-}
+#[path = "indicator_picker_tests.rs"]
+mod indicator_picker_tests;

@@ -19,6 +19,8 @@ use crate::loading::LoadingTask;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::pane::ChartPane;
 use crate::replay_view::ReplayAction;
+#[cfg(any(feature = "scenario-harness", test))]
+use crate::scene_painter::EguiRect;
 use crate::tab::Tab;
 
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
@@ -73,11 +75,11 @@ impl ReplayTransportPort for super::workspace_calls::WorkspaceCalls<'_> {
 #[cfg(any(feature = "scenario-harness", test))]
 pub(crate) fn context_menu_point(pane: ContextMenuPane, flow: &ChartPane) -> Option<egui::Pos2> {
     match pane {
-        ContextMenuPane::Axis => Some(flow.frame.price_gutter?.center()),
-        ContextMenuPane::Time => Some(flow.frame.time_strip?.center()),
+        ContextMenuPane::Axis => Some(flow.frame.price_gutter?.egui().center()),
+        ContextMenuPane::Time => Some(flow.frame.time_strip?.egui().center()),
         ContextMenuPane::Indicator => flow.first_indicator_pane_center(),
         ContextMenuPane::Chart | ContextMenuPane::Tape => {
-            let rect = flow.frame.chart_rect?;
+            let rect = flow.frame.chart_rect?.egui();
             let [x, y] = quantick_ui_model::harness::context_menu_canvas_position(
                 pane,
                 rect.min.into(),
@@ -108,7 +110,8 @@ impl Harness {
     /// one would park the pointer somewhere the author did not ask for.
     pub(crate) fn scripted_pointer_pos(&self, flow: &ChartPane) -> Option<egui::Pos2> {
         let [fx, fy] = self.pointer()?;
-        let candles = crate::bands::drawing_area(flow.frame.chart_rect?, flow.frame.candles_right);
+        let candles =
+            crate::bands::drawing_area(flow.frame.chart_rect?.egui(), flow.frame.candles_right);
         Some(egui::pos2(
             candles.left() + fx * candles.width(),
             candles.top() + fy * candles.height(),

@@ -5,10 +5,11 @@
 //! cross a port as an [`OwnerFault`], so a caller tells an owner's refusal from
 //! one of this crate's own and shows the sentence as it came.
 
-use std::fmt;
+use thiserror::Error;
 
 /// A refusal an owner behind a port wrote, kept verbatim.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("{0}")]
 pub struct OwnerFault(String);
 
 impl OwnerFault {
@@ -25,22 +26,6 @@ impl OwnerFault {
     }
 }
 
-impl fmt::Display for OwnerFault {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for OwnerFault {}
-
 #[cfg(test)]
-mod tests {
-    use super::OwnerFault;
-
-    #[test]
-    fn an_owner_fault_displays_the_owners_sentence_verbatim() {
-        let fault = OwnerFault::new("The tab has closed");
-        assert_eq!(fault.to_string(), "The tab has closed");
-        assert_eq!(fault.sentence(), "The tab has closed");
-    }
-}
+#[path = "owner_fault_tests.rs"]
+mod owner_fault_tests;

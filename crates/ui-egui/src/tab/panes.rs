@@ -10,7 +10,6 @@ use crate::canvas_layout::{MAX_CONTEXT_PANES, PaneIdAllocator};
 use crate::config::AppConfig;
 use crate::deal_recording::{DealChip, DealRecordingAction, RecordingView};
 use crate::loading::LoadingTask;
-use crate::metrics;
 use crate::orderflow_view::OrderflowView;
 use crate::pane::{ChartPane, PaneIndex, PaneSide, clamp_pane_fraction};
 use crate::strategy_anchors::TabCore;
@@ -235,7 +234,7 @@ impl Tab {
     }
 
     /// Route the source clock through the applied chart tape before painting:
-    /// the replay's playhead ([`quantick_feed::replay::ReplayLink::clock_after`]),
+    /// the replay's playhead (`ReplayLink::clock_after`),
     /// or the host's monotonic instant on a live feed.
     pub(crate) fn update_tape_clock_at(&mut self, monotonic_ms: u64) {
         let applied = self.flow_pane.series.state.trades();
@@ -291,7 +290,7 @@ impl Tab {
             DealOutcome::Recut(recut) => self.recut_deals(recut),
             DealOutcome::ShowAsTrades { index, spec } => self.recut_on_spec(index, spec),
             DealOutcome::Refused(refusal) => return Err(refusal),
-            DealOutcome::Reveal(dir) => crate::paper_trading::reveal_folder(&dir),
+            DealOutcome::Reveal(dir) => quantick_platform::folders::reveal(&dir),
             DealOutcome::Nothing => {}
         }
         Ok(())
@@ -299,14 +298,18 @@ impl Tab {
 
     /// See [`TabDeals::observe`].
     pub fn observe_deal_counter(&mut self, sample: DealSample) {
-        let recut = self.deals().observe(sample, metrics::wall_clock_ms());
+        let now = self.core.now.wall_ms;
+        let recut = self.deals().observe(sample, now);
         self.recut_deals(recut);
     }
 
     /// See [`TabDeals::tick`].
     pub fn tick_deal_recording(&mut self) {
-        let available = self.link.feed_capabilities.borrow().deal_counter;
-        let recut = self.deals().tick(available, metrics::wall_clock_ms());
+        let (available, now) = (
+            self.link.feed_capabilities.borrow().deal_counter,
+            self.core.now,
+        );
+        let recut = self.deals().tick(available, now.wall_ms);
         self.recut_deals(recut);
     }
 
@@ -318,7 +321,7 @@ impl Tab {
 
     /// See [`TabDeals::execute`]; the refusal is the window's to show.
     pub fn apply_deal_recording(&mut self, act: DealRecordingAction) -> Result<(), SelectionError> {
-        let (focused, now) = (self.focused_side().index(), metrics::wall_clock_ms());
+        let (focused, now) = (self.focused_side().index(), self.core.now.wall_ms);
         let capabilities = *self.link.feed_capabilities.borrow();
         let outcome = self.deals().execute(act, now, focused, capabilities);
         self.carry_out_deal(outcome)

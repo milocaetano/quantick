@@ -48,12 +48,12 @@ impl super::View<Model> for View {
             let mut open = true;
             crate::popup::centred(
                 egui::Window::new("chart settings"),
-                egui::Id::new(self.id()),
+                egui::Id::unique(self.id()),
                 target.context(),
             )
             .open(&mut open)
-            .default_width(390.0)
-            .min_width(350.0)
+            .default_width(crate::popup::window_width(target.context(), 390.0))
+            .min_width(crate::popup::window_width(target.context(), 350.0))
             .resizable(true)
             .show(target.context(), |ui| {
                 if session.state().tab == ChartSettingsTab::Candles {
@@ -76,7 +76,7 @@ impl super::View<Model> for View {
                 });
                 ui.separator();
                 egui::ScrollArea::vertical()
-                    .id_salt(egui::Id::new(self.id()).with("body"))
+                    .id_salt(egui::Id::unique(self.id()).with("body"))
                     .max_height(650.0)
                     .show(ui, |ui| match session.state().tab {
                         ChartSettingsTab::Candles => candles::draw(ui, session, env, now),

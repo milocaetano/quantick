@@ -1,5 +1,6 @@
 //! Real inspector hosts must stay narrow even when the chart note is wide.
 #![cfg(test)]
+use crate::panel_test_support::TestPass as _;
 use super::*;
 use crate::drawings::{ChartPoint, DrawingTool, Drawings, StyleColor32};
 use crate::surfaces::drawing_chrome::SelectedDrawing;
@@ -60,15 +61,15 @@ fn inspect_long_text(pinned: bool) {
                 chrome.set_inspector_pinned(pinned);
                 chrome.set_inspector_tab(InspectorTab::Extra);
                 for frame in 0..3 {
-                    let output = ctx.run(
+                    let output = ctx.test_pass(
                         egui::RawInput {
                             screen_rect: Some(screen),
                             ..Default::default()
                         },
                         |ctx| {
                             let width = if pinned {
-                                draw_pinned(&mut chrome, ctx, &env);
-                                screen.width() - ctx.available_rect().width()
+                                ctx.root_ui(|ui| draw_pinned(&mut chrome, ui, &env));
+                                screen.width() - ctx.root_ui(|ui| ui.available_rect_before_wrap()).width()
                             } else {
                                 draw_floating(&mut chrome, ctx, &env);
                                 chrome.view.inspector.size.unwrap().x

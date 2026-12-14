@@ -148,7 +148,8 @@ impl super::View<Model> for View {
         }
         .draw_browser(target.context());
         if let Some(link) = link {
-            self.transport = self.draw_transport(target.context(), &link);
+            let ui = target.ui.as_deref_mut();
+            self.transport = ui.and_then(|ui| self.draw_transport(ui, &link));
         }
     }
 }
@@ -302,8 +303,7 @@ impl BrowserPaint<'_, '_> {
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
-            .default_width(560.0)
-            .default_height(460.0)
+            .default_size(crate::popup::window_size(ctx, egui::vec2(560.0, 460.0)))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
                 ui.visuals_mut().override_text_color = Some(palette.text_primary());
@@ -440,10 +440,10 @@ impl BrowserPaint<'_, '_> {
                 .color(palette.text_muted())
                 .small(),
         );
-        let frame = egui::Frame::none()
+        let frame = egui::Frame::NONE
             .fill(palette.replay_well())
             .inner_margin(8.0)
-            .rounding(4.0);
+            .corner_radius(4.0);
 
         frame.show(ui, |ui| {
             ui.set_min_height(150.0);
@@ -573,10 +573,10 @@ impl BrowserPaint<'_, '_> {
         if !self.session.state().show_format {
             return;
         }
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(palette.replay_inset())
             .inner_margin(8.0)
-            .rounding(4.0)
+            .corner_radius(4.0)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(220.0)
@@ -603,10 +603,10 @@ impl BrowserPaint<'_, '_> {
     fn draw_start_row(&mut self, ui: &mut egui::Ui) -> bool {
         let palette = theme::get(ui.ctx());
         if let Some(error) = &self.session.state().error {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(palette.replay_error())
                 .inner_margin(8.0)
-                .rounding(4.0)
+                .corner_radius(4.0)
                 .show(ui, |ui| {
                     ui.label(egui::RichText::new(error).color(palette.warn()).small());
                 });
@@ -676,21 +676,23 @@ impl View {
     /// a session is playing — part of the status system, not an island (§8).
     pub(crate) fn draw_transport(
         &mut self,
-        ctx: &egui::Context,
+        ui: &mut egui::Ui,
         link: &ReplayLink,
     ) -> Option<ReplayAction> {
+        let ctx = &ui.ctx().clone();
         let palette = theme::get(ctx);
         let mut action = None;
         let status = &link.status;
 
-        egui::TopBottomPanel::bottom(egui::Id::new((ctx.viewport_id(), "replay_transport")))
-            .exact_height(TRANSPORT_HEIGHT)
-            .frame(
-                egui::Frame::none()
+        egui::Panel::bottom(egui::Id::unique((ctx.viewport_id(), "replay_transport")))
+            .exact_size(TRANSPORT_HEIGHT)
+            .frame(crate::panel_chrome::line_inside(
+                egui::Frame::NONE
                     .fill(palette.chrome())
-                    .inner_margin(egui::Margin::symmetric(10.0, 3.0)),
-            )
-            .show(ctx, |ui| {
+                    .inner_margin(egui::Margin::symmetric(10, 3)),
+                |m| m.top = -1,
+            ))
+            .show(ui, |ui| {
                 ui.visuals_mut().override_text_color = Some(palette.text_primary());
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
@@ -797,9 +799,10 @@ impl View {
             )));
         }
         if self.scrub.is_some() {
-            let (layer, id) = (ui.layer_id(), ui.id().with("scrub_time"));
+            let (layer, id) = (ui.layer_id(), ui.scope_id().with("scrub_time"));
             let time = link.clock_text(self.scrub);
-            egui::show_tooltip_at_pointer(ctx, layer, id, |ui| ui.monospace(time));
+            let anchor = egui::PopupAnchor::Pointer;
+            egui::Tooltip::always_open(ctx.clone(), layer, id, anchor).show(|ui| ui.monospace(time));
         }
         action
     }

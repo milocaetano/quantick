@@ -1,5 +1,0 @@
-# Callers of the stores crate now convert StoreError at the boundary: a few
-# .to_string() map_err lines and wider signatures in ui-egui.
-crates/ui-egui +3
-!budget +3
-

@@ -1,17 +1,10 @@
 # Supply-chain policy for `cargo deny`.
 #
-# Two of the three checks it configures block a pull request, and one does not,
-# and the split is the whole design:
-#
-#   * `bans` and `licenses` are pure functions of the committed `Cargo.lock`.
-#     They can only change when a commit changes the dependency graph, so they
-#     run in the pull-request job and go red only when the code changed.
-#   * `advisories` is a function of the RustSec database, which moves on its
-#     own. An advisory published overnight would otherwise redden a pull
-#     request that never touched the dependency — the exact failure this
-#     repository's pinning work exists to abolish. It runs on a schedule
-#     instead, where a new advisory opens a report rather than blocking a
-#     change that did not cause it.
+# All three checks block a pull request (`ci.yml`, job `ci`, which `ci-ok`
+# needs). `bans` and `licenses` are pure functions of the committed
+# `Cargo.lock`. `advisories` reads the RustSec database, which moves on its own,
+# so a PR can go red for a dependency it never touched; the daily run in
+# `supply-chain.yml` stays for new advisories against unchanged code.
 #
 # `.github/workflows/ci.yml` owns which command runs where.
 
@@ -79,10 +72,10 @@ allow = [
     "MPL-2.0",
     # The Open Font Licence and the Ubuntu Font Licence, both from
     # `epaint_default_fonts` — the typefaces eframe ships. Font licences, on
-    # fonts. `LicenseRef-UFL-1.0` is not an SPDX-listed identifier, so it has
-    # to be named literally.
-    "LicenseRef-UFL-1.0",
+    # fonts. egui 0.38's `epaint_default_fonts` names the Ubuntu one by its
+    # SPDX identifier, `Ubuntu-font-1.0`, where 0.29 had `LicenseRef-UFL-1.0`.
     "OFL-1.1",
+    "Ubuntu-font-1.0",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",

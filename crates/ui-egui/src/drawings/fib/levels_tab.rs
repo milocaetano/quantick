@@ -130,7 +130,7 @@ impl CustomPresetRows<'_> {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            let name_id = ui.id().with("preset-name");
+            let name_id = ui.scope_id().with("preset-name");
             let mut name: String = ui.data_mut(|data| data.get_temp(name_id).unwrap_or_default());
             crate::theme::preset_input(
                 ui,
@@ -138,7 +138,7 @@ impl CustomPresetRows<'_> {
                     .hint_text(crate::theme::supporting_text(ui, "Preset name"))
                     .desired_width(120.0),
             );
-            let confirm_id = ui.id().with("preset-overwrite");
+            let confirm_id = ui.scope_id().with("preset-overwrite");
             let pending: bool = ui.data_mut(|data| data.get_temp(confirm_id).unwrap_or(false));
             let trimmed = name.trim();
             let valid = !trimmed.is_empty() && trimmed.len() <= MAX_LEVEL_LABEL_LEN;
@@ -193,7 +193,7 @@ impl LevelList<'_> {
             payload,
             earlier_edit,
         } = self;
-        let error_id = ui.id().with("fib_level_error");
+        let error_id = ui.scope_id().with("fib_level_error");
         let sticky_error: Option<&'static str> = ui.data_mut(|data| data.get_temp(error_id));
         let mut edited = false;
         let mut error: Option<&'static str> = None;
@@ -240,7 +240,9 @@ impl LevelList<'_> {
             sticky_error
         });
         ui.data_mut(|data| match shown {
-            Some(message) => data.insert_temp(error_id, message),
+            Some(message) => {
+                data.insert_temp(error_id, message);
+            }
             None => data.remove::<&'static str>(error_id),
         });
         if let Some(message) = shown {
@@ -316,7 +318,7 @@ impl LevelRow<'_> {
                 }
             }
             // Ratio as text: ".618", "0,618" and "61.8%" all parse.
-            let ratio_id = ui.id().with(("ratio", index));
+            let ratio_id = ui.scope_id().with(("ratio", index));
             let mut buffer: String = ui.data_mut(|data| {
                 data.get_temp(ratio_id)
                     .unwrap_or_else(|| format!("{:.3}", level.ratio))
@@ -326,7 +328,7 @@ impl LevelRow<'_> {
                     .desired_width(56.0)
                     .font(egui::TextStyle::Monospace),
             );
-            if response.lost_focus() {
+            if crate::widgets::lost_focus(&response) {
                 match parse_ratio(&buffer) {
                     Some(ratio) if (ratio - level.ratio).abs() >= RATIO_DUPLICATE_TOLERANCE => {
                         out.ratio_edit = Some(ratio);
@@ -512,7 +514,7 @@ pub(crate) fn paint_defaults_row(
 /// button's initial value. Read from the style the caller stashed in the
 /// Ui's data (set by the tool impl before calling the editor).
 fn drawing_color_of(ui: &egui::Ui) -> egui::Color32 {
-    ui.data(|data| data.get_temp(egui::Id::new("fib-editor-drawing-color")))
+    ui.data(|data| data.get_temp(egui::Id::unique("fib-editor-drawing-color")))
         .unwrap_or(crate::drawings::to_color32(
             crate::drawings::DEFAULT_DRAWING_COLOR,
         ))
@@ -520,5 +522,8 @@ fn drawing_color_of(ui: &egui::Ui) -> egui::Color32 {
 
 /// Stash the drawing colour for [`drawing_color_of`].
 pub(in crate::drawings) fn remember_drawing_color(ui: &egui::Ui, color: egui::Color32) {
-    ui.data_mut(|data| data.insert_temp(egui::Id::new("fib-editor-drawing-color"), color));
+    ui.data_mut(|data| data.insert_temp(egui::Id::unique("fib-editor-drawing-color"), color));
 }
+
+#[cfg(test)]
+mod tests;

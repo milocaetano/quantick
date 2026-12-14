@@ -18,11 +18,13 @@ const SNAPSHOT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10)
 pub const MAX_DEPTH_LIMIT: u16 = 5_000;
 
 /// Snapshot fetch/decode failure.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DepthSnapshotError {
     /// Transport failure.
+    #[error("depth snapshot transport error: {0}")]
     Transport(String),
     /// Non-success HTTP response.
+    #[error("depth snapshot HTTP {status}: {body}")]
     HttpStatus {
         /// Numeric HTTP status.
         status: u16,
@@ -30,25 +32,12 @@ pub enum DepthSnapshotError {
         body: String,
     },
     /// Successful response with an invalid depth payload.
+    #[error("depth snapshot decode error: {0}")]
     Decode(DepthWireError),
     /// Invalid or absent instrument price-step metadata.
+    #[error("depth metadata error: {0}")]
     Metadata(String),
 }
-
-impl std::fmt::Display for DepthSnapshotError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Transport(error) => write!(f, "depth snapshot transport error: {error}"),
-            Self::HttpStatus { status, body } => {
-                write!(f, "depth snapshot HTTP {status}: {body}")
-            }
-            Self::Decode(error) => write!(f, "depth snapshot decode error: {error}"),
-            Self::Metadata(error) => write!(f, "depth metadata error: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for DepthSnapshotError {}
 
 /// A source of current Binance-style depth snapshots.
 #[allow(async_fn_in_trait)]
@@ -208,12 +197,5 @@ impl DepthSnapshotSource for BinanceDepthHttp {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn public_constants_match_binance_contract() {
-        assert_eq!(MAX_DEPTH_LIMIT, 5_000);
-        assert_eq!(BINANCE_DEPTH_REST_BASE, "https://api.binance.com");
-    }
-}
+#[path = "snapshot_tests.rs"]
+mod snapshot_tests;

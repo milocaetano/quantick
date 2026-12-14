@@ -17,8 +17,7 @@ use quantick_paper::desk::ticket::context_entries;
 use quantick_paper::format::order_row_text;
 
 use super::{
-    ArmedPlacement, PaperTrading, TradingTabAction, cmd, kind_word, reveal_folder, side_word_upper,
-    strategies,
+    ArmedPlacement, PaperTrading, TradingTabAction, cmd, kind_word, side_word_upper, strategies,
 };
 use crate::paper_chrome::{caption, financial_text, pill_toggle, pnl_mode_switch, points_color};
 use crate::paper_report::LedgerAction;
@@ -62,7 +61,7 @@ impl PaperTrading {
                 .on_disabled_hover_text(entry.refusal.unwrap_or_default());
             if response.clicked() {
                 self.place_resting(entry.side, entry.kind, raw_price);
-                ui.close_menu();
+                ui.close();
             }
         }
     }
@@ -452,7 +451,7 @@ impl PaperTrading {
                     )
                     .fill(palette.control())
                     .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                    .rounding(egui::Rounding::same(3.0))
+                    .corner_radius(egui::CornerRadius::same(3))
                     .wrap_mode(egui::TextWrapMode::Wrap),
                 )
                 .on_hover_text(format!(
@@ -467,7 +466,7 @@ impl PaperTrading {
                 ))
                 .clicked()
             {
-                reveal_folder(self.paper.account.trades_dir());
+                quantick_platform::folders::reveal(self.paper.account.trades_dir());
             }
         });
         action

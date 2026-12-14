@@ -19,9 +19,13 @@ fn painted_bodies(output: &egui::FullOutput, colour: egui::Color32) -> Vec<(usiz
         .collect()
 }
 
+/// [`settled_frame`] until FLOW has finished its source.
+fn flow_frame(h: &mut AppHarness) -> egui::FullOutput {
+    until_flow(|| (settled_frame(h), flow_done(h.state())))
+}
+
 #[test]
 fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbles() {
-    let ctx = egui::Context::default();
     let (mut app, events, _commands, _book) = test_app();
     app.active_tab_mut().flow_pane.set_layer_visible(
         ChartLayer::LiveStrip,
@@ -59,8 +63,9 @@ fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbl
     app.runtime.style.candles.fill_opacity = 0.6;
     app.runtime.style.ownership.fill_opacity = quantick_appearance::Inheritance::Explicit;
     app.runtime.style.candles.forming_opacity = 0.5;
-    settled_frame(&mut app, &ctx);
-    let pane = &mut app.active_tab_mut().flow_pane;
+    let mut h = app_harness(app, TEST_WINDOW);
+    settled_frame(&mut h);
+    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     pane.model.viewport.set_px_per_bar(45.0);
     assert!(pane.price_view.set_manual_range(99.0, 103.0));
     assert_eq!(pane.series.state.bars().len(), 4);
@@ -103,14 +108,15 @@ fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbl
         slot,
         frame: Some(preview),
     });
-    let output = settled_flow_frame(&mut app, &ctx);
-    let circles = regional_circles(&app, &output);
+    let output = flow_frame(&mut h);
+    let app = h.state_mut();
+    let circles = regional_circles(app, &output);
     assert!(
         !circles.is_empty(),
         "the fixture must paint regional volume"
     );
-    let context_colours = regional_colours(&app, true);
-    let peak_colours = regional_colours(&app, false);
+    let context_colours = regional_colours(app, true);
+    let peak_colours = regional_colours(app, false);
     for expected in [context_colours, peak_colours] {
         assert!(
             circles
@@ -164,9 +170,9 @@ fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbl
         "ordinary FLOW regions have no opaque foreground rims"
     );
     let colours = [
-        egui::Color32::from_rgba_unmultiplied(231, 41, 177, 153),
-        egui::Color32::from_rgba_unmultiplied(19, 73, 223, 76),
-        egui::Color32::from_rgba_unmultiplied(231, 147, 31, 38),
+        crate::theme::unmultiplied(231, 41, 177, 153),
+        crate::theme::unmultiplied(19, 73, 223, 76),
+        crate::theme::unmultiplied(231, 147, 31, 38),
     ];
     let mut overlaps_bubble = false;
     for colour in colours {
@@ -219,11 +225,12 @@ fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbl
         .view_mut(slot)
         .unwrap()
         .hidden = true;
-    let hidden = settled_flow_frame(&mut app, &ctx);
+    let hidden = flow_frame(&mut h);
+    let app = h.state_mut();
     for colour in colours {
         assert!(painted_bodies(&hidden, colour).is_empty());
     }
-    assert_eq!(regional_circles(&app, &hidden), circles);
+    assert_eq!(regional_circles(app, &hidden), circles);
     assert_eq!(
         app.active_tab().tape().flow_execution_frame().unwrap().dots,
         facts
@@ -243,11 +250,12 @@ fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbl
         .resolved(true, false)
         .fill
         .unwrap();
-    let normal = egui::Color32::from_rgba_unmultiplied(normal[0], normal[1], normal[2], normal[3]);
+    let normal = crate::theme::unmultiplied(normal[0], normal[1], normal[2], normal[3]);
     let history = pane
         .frame
         .chart_rect
         .unwrap()
+        .egui()
         .with_max_x(pane.frame.lane_divider_x.unwrap());
     assert_eq!(
         painted_bodies(&hidden, normal)
@@ -264,21 +272,22 @@ fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbl
         .unwrap()
         .hidden = false;
     app.runtime.style.candles.body_mode = crate::style::CandleBodyMode::OutlineOnly;
-    let outline = settled_flow_frame(&mut app, &ctx);
+    let outline = flow_frame(&mut h);
+    let app = h.state_mut();
     for colour in colours {
         assert!(painted_bodies(&outline, colour).is_empty());
     }
-    assert_eq!(regional_circles(&app, &outline), circles);
+    assert_eq!(regional_circles(app, &outline), circles);
     app.active_tab_mut().flow_pane.indicators.remove(slot);
-    let removed = settled_flow_frame(&mut app, &ctx);
-    assert_eq!(regional_circles(&app, &removed), circles);
+    let removed = flow_frame(&mut h);
+    let app = h.state_mut();
+    assert_eq!(regional_circles(app, &removed), circles);
 
-    assert_footprint_layering(&mut app, &ctx, circles, facts, history, plain);
+    assert_footprint_layering(&mut h, circles, facts, history, plain);
 }
 
 fn assert_footprint_layering(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
+    h: &mut AppHarness,
     circles: Vec<egui::Mesh>,
     facts: Vec<quantick_orderflow::projection::flow_tape::FlowTapeDot>,
     history: egui::Rect,
@@ -286,6 +295,7 @@ fn assert_footprint_layering(
 ) {
     // Context is beneath footprint; highlighted sectors follow it. Exactly one
     // normal candle pass stays beneath both, with every source fact and radius retained.
+    let app = h.state_mut();
     let original_colours = [regional_colours(app, true), regional_colours(app, false)];
     app.runtime.style.candles.body_mode = crate::style::CandleBodyMode::Filled;
     app.runtime.style.canvas.background = [13, 17, 23];
@@ -299,7 +309,8 @@ fn assert_footprint_layering(
             ..Default::default()
         }));
     pane.set_layer_visible(ChartLayer::Footprint, true, &mut Default::default());
-    let footprint = settled_flow_frame(app, ctx);
+    let footprint = flow_frame(h);
+    let app = h.state();
     let isolated = regional_circles(app, &footprint);
     assert_eq!(
         isolated.len(),
@@ -396,13 +407,10 @@ fn assert_footprint_layering(
         dressed.fill_opacity > 0.0 && dressed.fill_opacity < app.runtime.style.candles.fill_opacity
     );
     let [r, g, b, a] = dressed.resolved(true, false).fill.unwrap();
-    let bodies: Vec<_> = painted_bodies(
-        &footprint,
-        egui::Color32::from_rgba_unmultiplied(r, g, b, a),
-    )
-    .into_iter()
-    .filter(|(_, rect)| history.contains(rect.center()))
-    .collect();
+    let bodies: Vec<_> = painted_bodies(&footprint, crate::theme::unmultiplied(r, g, b, a))
+        .into_iter()
+        .filter(|(_, rect)| history.contains(rect.center()))
+        .collect();
     assert_eq!(
         bodies.len(),
         plain,
@@ -411,7 +419,7 @@ fn assert_footprint_layering(
     assert!(bodies.iter().all(|(index, _)| *index < first_region));
     let outline_colors = [true, false].map(|up| {
         let [r, g, b, a] = dressed.resolved(up, false).outline;
-        egui::Color32::from_rgba_unmultiplied(r, g, b, a)
+        crate::theme::unmultiplied(r, g, b, a)
     });
     let outlines: Vec<_> = footprint.shapes.iter().enumerate().filter_map(|(index, shape)| {
         matches!(&shape.shape, egui::Shape::Rect(rect) if
@@ -424,9 +432,9 @@ fn assert_footprint_layering(
 
 #[test]
 fn flow_legend_puts_no_key_on_the_tape_and_preserves_depth_and_hide_switches() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
     native_split(&mut app);
+    let mut h = app_harness(app, TEST_WINDOW);
     let keys = |output: &egui::FullOutput| {
         output
             .shapes
@@ -448,7 +456,8 @@ fn flow_legend_puts_no_key_on_the_tape_and_preserves_depth_and_hide_switches() {
             })
             .collect::<Vec<_>>()
     };
-    let frame = settled_flow_frame(&mut app, &ctx);
+    let frame = flow_frame(&mut h);
+    let app = h.state_mut();
     let divider = app.active_tab().flow_pane.frame.lane_divider_x.unwrap();
     // The tape wears no Buy/Sell key: its bubbles' colours are the key.
     let shown: Vec<_> = keys(&frame)
@@ -457,26 +466,26 @@ fn flow_legend_puts_no_key_on_the_tape_and_preserves_depth_and_hide_switches() {
         .collect();
     assert!(shown.is_empty(), "no aggression key on the pane: {shown:?}");
     app.active_tab_mut().tape_mut().set_enabled(true, 10);
-    let depth = settled_flow_frame(&mut app, &ctx);
+    let depth = flow_frame(&mut h);
     assert!(
         keys(&depth)
             .iter()
             .any(|(label, pos)| label == "liquidity" && pos.x < divider)
     );
-    app.active_tab_mut()
-        .tape_mut()
-        .switch_layer(OrderflowSwitch::Legend, false);
-    assert!(keys(&settled_flow_frame(&mut app, &ctx)).is_empty());
-    app.active_tab_mut()
-        .tape_mut()
-        .switch_layer(OrderflowSwitch::Legend, true);
-    app.active_tab_mut().flow_pane.set_layer_visible(
+    let legend = |h: &mut AppHarness, on| {
+        let tape = h.state_mut().active_tab_mut().tape_mut();
+        tape.switch_layer(OrderflowSwitch::Legend, on);
+    };
+    legend(&mut h, false);
+    assert!(keys(&flow_frame(&mut h)).is_empty());
+    legend(&mut h, true);
+    h.state_mut().active_tab_mut().flow_pane.set_layer_visible(
         ChartLayer::TapeChart,
         false,
         &mut Default::default(),
     );
     assert!(
-        keys(&settled_flow_frame(&mut app, &ctx))
+        keys(&flow_frame(&mut h))
             .iter()
             .all(|(label, _)| label != "Buy" && label != "Sell")
     );
@@ -484,7 +493,6 @@ fn flow_legend_puts_no_key_on_the_tape_and_preserves_depth_and_hide_switches() {
 
 #[test]
 fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_candles_solid() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(1400);
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     native_split(&mut app);
@@ -495,6 +503,7 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
         .retain(crate::state::BarSpec::Tick(25));
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
+    let mut h = app_harness(app, TEST_WINDOW);
     let mut dark_circles = None;
     let mut bubble_geometry = None;
     let mut geometry = None;
@@ -503,14 +512,13 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
         quantick_appearance::LIGHT,
         quantick_appearance::DARK,
     ] {
-        app.runtime
-            .appearance
-            .apply_candidate(source, false)
-            .unwrap();
-        run_frame(&mut app, &ctx);
-        let output = settled_flow_frame(&mut app, &ctx);
+        let appearance = &mut h.state_mut().runtime.appearance;
+        appearance.apply_candidate(source, false).unwrap();
+        h.step();
+        let output = flow_frame(&mut h);
+        let app = h.state();
         let pane = &app.active_tab().flow_pane;
-        let area = pane.frame.area.unwrap();
+        let area = pane.frame.area.unwrap().egui();
         let current_geometry = (
             area,
             pane.frame.chart_rect,
@@ -535,7 +543,7 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
             );
         }
         let dark = crate::style::ChartStyle::default();
-        let circles = regional_circles(&app, &output);
+        let circles = regional_circles(app, &output);
         assert!(!circles.is_empty(), "the fixture must paint bubbles");
         let current_bubble_geometry: Vec<_> = circles
             .iter()
@@ -576,10 +584,11 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
             .frame
             .chart_rect
             .unwrap()
+            .egui()
             .with_max_x(pane.frame.candles_right.unwrap());
         assert_candle_parts_beneath_regions(&output, history, dark.candles, first_region);
         let rgba = dark.candles.resolved(true, false).fill.unwrap();
-        let color = egui::Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
+        let color = crate::theme::unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
         assert!(
             painted_bodies(&output, color)
                 .iter()
@@ -595,12 +604,19 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
         let plot = if theme.dark {
             area
         } else {
-            area.with_max_x(pane.frame.price_gutter.unwrap().left())
-                .with_max_y(pane.frame.time_strip.unwrap().top())
+            area.with_max_x(pane.frame.price_gutter.unwrap().egui().left())
+                .with_max_y(pane.frame.time_strip.unwrap().egui().top())
         };
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(rect) if rect.rect == plot && rect.fill == background)));
-        let time = app.active_tab().time_pane().unwrap().frame.area.unwrap();
+        let time = app
+            .active_tab()
+            .time_pane()
+            .unwrap()
+            .frame
+            .area
+            .unwrap()
+            .egui();
         let rgba = app
             .runtime
             .style
@@ -608,14 +624,14 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
             .resolved(true, false)
             .fill
             .unwrap();
-        let color = egui::Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
+        let color = crate::theme::unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
         assert!(
             painted_bodies(&output, color)
                 .iter()
                 .any(|(_, body)| time.contains(body.center()))
         );
         assert_eq!(
-            crate::theme::get(&ctx).resolved,
+            crate::theme::get(&h.ctx).resolved,
             *theme,
             "Bookmap scope must end before other UI paints"
         );
@@ -632,7 +648,7 @@ fn assert_candle_parts_beneath_regions(
         .into_iter()
         .flat_map(|up| [true, false].map(|forming| style.resolved(up, forming)))
         .collect();
-    let color = |[r, g, b, a]: [u8; 4]| egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+    let color = |[r, g, b, a]: [u8; 4]| crate::theme::unmultiplied(r, g, b, a);
     let mut counts = [0; 3];
     for (index, shape) in output.shapes.iter().enumerate() {
         let part = match &shape.shape {
@@ -656,12 +672,9 @@ fn assert_candle_parts_beneath_regions(
                 if points[0].x == points[1].x
                     && history.contains(points[0])
                     && history.contains(points[1])
-                    && colors.iter().any(|paint| {
-                        paint
-                            .wick
-                            .map(|rgba| egui::epaint::ColorMode::Solid(color(rgba)))
-                            == Some(stroke.color.clone())
-                    }) =>
+                    && colors
+                        .iter()
+                        .any(|paint| paint.wick.map(color) == Some(stroke.color)) =>
             {
                 Some(2)
             }

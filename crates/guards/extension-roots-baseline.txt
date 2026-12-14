@@ -1,30 +1,14 @@
-# A raise is never an edit here: it is a new file in crates/guards/extension-roots-baseline.d/ named for the
-# branch, holding signed deltas (`path +N`, `!budget +N`) and a comment
-# saying why. The guard adds them to these numbers, and `--tighten` writes its
-# cuts there too. One file per branch is what keeps two open branches
-# from conflicting on the same line.
-#
-# Origin 0bd50f9b815a05e2ba8d0c9804324dbb415f6658: QuantickApp 10243; ChartState 429.
-# Separate source union caps; native ownership extraction lowers only QuantickApp.
-# Pull request #306 adds retained deal readings to ChartState and 23 lines of
-# window docking. The recording policy and window wiring remain in dedicated
-# owners; this amendment records the reviewed integration surface explicitly.
-# Synchronized into campaign #367 from main d8de9a1b (X2): measured over the
-# campaign's split and written by `--tighten`, ChartState 426 + 159 and
-# QuantickApp 10239 + 2 -- the same growth #306 recorded on main, and no more.
-# Synchronized from main 5c7b7d1a (X3, #433): `--tighten` lowers QuantickApp
-# by 1, #433's net change to the root's measured lines, as on main
-# (10242 -> 10241 there).
-# Raised by 26 lines for Renko bars (`feat/renko-bars`, review round 2):
-# live ingest and the rebuild both put the backfill boundary after the bricks
-# a builder cuts late from the prints it held, so those bricks are history
-# that no strategy acts on, and two read accessors give the chart read the
-# rule's inferred price step and its held and off-grid prints. The rule and
-# the count of late bricks live in `quantick-engine`.
-# Merged with #606 on this branch, where `fold_print` lives in
-# `footprint_series.rs` (PR #596): ChartState measures 586, 18 of the 26
-# signed above, and QuantickApp keeps PR #596's tightened 2226.
-# #526 G5: two root drawing impl modules and shared drawing/strategy operations leave the window.
-!budget 1472
+# Implementation-line caps for the ChartState and QuantickApp root types, and the
+# normalized declarations of the root and port shapes, one `!shape` line each.
+# The `!budget` line plus the `*.d/` fragments give the effective caps; amendment notes
+# sit beside the shape they changed; the rule is in crates/guards/src/extension_boundary.rs.
+!shape ChartState	pub|struct |spec : BarConfiguration|timeline_revision : u64|series_revision : u64|builder : Box < dyn BarBuilder >|trades : TradeTape|backfill_trade_count : usize|backfill_done : bool|bars : Vec < Bar >|partial : Option < Bar >|backfill_boundary : Option < usize >|footprints : FootprintSeries|price_grid : PriceGrid|tape_reference_price : Option < Decimal >|footprint_enabled : bool|deal_samples : Vec < DealSample >|readings_held : bool|venue_lead : venue_lead :: VenueLead
+!shape IndicatorHost	pub|trait |fn pane_id ( & self ) -> u64 ;|fn add ( & mut self , source : IndicatorSource ) -> SlotId ;|fn remove ( & mut self , slot : SlotId ) ;
+!shape IndicatorRegistry	pub|struct |workspace : WorkspaceId|slot_kinds : Vec < ( TabSlot , SavedKind ) >|operator_slots : BTreeSet < TabSlot >|script_files : Vec < ( TabSlot , usize , SystemTime ) >|pending_hidden : Vec < TabSlot >|pending_styles : Vec < ( TabSlot , StyleOverride ) >|pending_mouse_vertical_lines : Vec < TabSlot >
+# #505: layer_actions removed from QuantickApp; the layer session owns pending effects.
+# #526 V3 (5708762825/5709474928): ArrangementHost owns order; core owns selection and IDs.
+!shape QuantickApp	pub|struct |runtime : workspace_runtime :: WorkspaceRuntime|presentation : workspace_runtime :: WindowPresentation|chrome : chrome :: ChromeState|pane_ids : PaneIdAllocator|added_symbols : AddedSymbols|config : AppConfig|control : control_host :: ControlState|surfaces : crate :: surfaces :: Surfaces|drawings : drawing_controller :: DrawingController|audio : replay_and_history :: AlertState|health : health :: HealthCounters
+# #526 G5: DrawingController owns chrome/editor state and presets; pane stores stay distinct.
+!budget 1437
 ChartState 543
-QuantickApp 929
+QuantickApp 894

@@ -24,13 +24,12 @@ fn presets() -> impl Iterator<Item = WorkspaceColour> {
 #[test]
 fn the_capsule_name_reads_on_every_preset_tint_in_both_themes() {
     for theme in themes() {
-        assert_eq!(
-            capsule_fill(WorkspaceColour::Custom([255; 3]), &theme, false)[3],
-            255
-        );
+        let white = WorkspaceLook::of(WorkspaceColour::Custom([255; 3]), &theme);
+        assert_eq!(white.capsule_fill[3], 255);
         let ink = theme.color(Token::TextPrimary);
         for (colour, lit) in presets().flat_map(|colour| [(colour, false), (colour, true)]) {
-            let fill = PremultipliedRgba::from_premultiplied(capsule_fill(colour, &theme, lit));
+            let fill =
+                PremultipliedRgba::from_premultiplied(WorkspaceLook::of(colour, &theme).fill(lit));
             let ratio = contrast_ratio(ink, fill);
             assert!(
                 ratio >= 4.5,
@@ -50,12 +49,12 @@ fn no_preset_falls_back_on_the_open_tab_or_the_capsule_in_either_theme() {
     for theme in themes() {
         let sheet = theme.color(Token::ToolbarSheet);
         for colour in presets() {
-            let painted = colour.rgb(theme.dark);
-            let name = format!("{} {}", theme.name, colour.name());
-            assert_eq!(symbol_ink(colour, &theme), painted, "{name}");
+            let look = WorkspaceLook::of(colour, &theme);
+            let (painted, name) = (look.ink, format!("{} {}", theme.name, colour.name()));
+            assert_eq!(look.symbol_ink, painted, "{name}");
             let ratio = contrast_ratio(rgb(painted), sheet);
             assert!(ratio >= 3.0, "{name} symbol and border: {ratio}");
-            let tint = PremultipliedRgba::from_premultiplied(capsule_fill(colour, &theme, false));
+            let tint = PremultipliedRgba::from_premultiplied(look.capsule_fill);
             let ratio = contrast_ratio(rgb(painted), tint);
             assert!(ratio >= 3.0, "{name} border on its tint: {ratio}");
         }
@@ -75,7 +74,7 @@ fn a_custom_colour_below_the_floor_is_shifted_until_it_reads() {
         ("lime on light", [0x7A, 0xCA, 0x27], &light, true),
         ("navy on dark", [0x10, 0x20, 0x40], &dark, true),
     ] {
-        let ink = symbol_ink(WorkspaceColour::Custom(colour), theme);
+        let ink = WorkspaceLook::of(WorkspaceColour::Custom(colour), theme).symbol_ink;
         let ratio = contrast_ratio(rgb(ink), theme.color(Token::ToolbarSheet));
         assert!(ratio >= 3.0, "{row}: {ink:?} at {ratio}");
         assert_eq!(ink != colour, shifted, "{row}: {ink:?}");

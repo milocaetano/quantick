@@ -14,24 +14,16 @@ use std::sync::OnceLock;
 /// at launch that this build does not read. Typed, so a caller tells a
 /// refusal from an I/O failure and a reader lists the names rather than
 /// parsing a sentence.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "saving is off: {} set, which this build does not read \
+     (capture hooks need a --features harness build)",
+    .hooks.join(", ")
+)]
 pub struct WritesRefused {
     /// The unread names, sorted and unique.
     pub hooks: Vec<String>,
 }
-
-impl std::fmt::Display for WritesRefused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "saving is off: {} set, which this build does not read \
-             (capture hooks need a --features harness build)",
-            self.hooks.join(", ")
-        )
-    }
-}
-
-impl std::error::Error for WritesRefused {}
 
 impl From<WritesRefused> for String {
     fn from(refused: WritesRefused) -> Self {
@@ -127,33 +119,5 @@ pub fn guard_writes(target: &dyn std::fmt::Display) -> Result<(), WritesRefused>
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_refused_thread_writes_nothing_and_a_lifted_one_writes_again() {
-        let refused = WritesRefused {
-            hooks: vec!["QUANTICK_UI_STATE".to_owned()],
-        };
-        assert_eq!(guard_write(Path::new("ui-state.toml")), Ok(()));
-        refuse_writes_on_this_thread(Some(refused.clone()));
-        assert_eq!(guard_write(Path::new("ui-state.toml")), Err(refused));
-        refuse_writes_on_this_thread(None);
-        assert_eq!(guard_writes(&"workspace import"), Ok(()));
-    }
-
-    #[test]
-    fn a_refusal_names_every_unread_hook_and_the_build_that_reads_them() {
-        let refused = WritesRefused {
-            hooks: vec![
-                "QUANTICK_LAYOUTS".to_owned(),
-                "QUANTICK_UI_STATE".to_owned(),
-            ],
-        };
-        assert_eq!(
-            String::from(refused),
-            "saving is off: QUANTICK_LAYOUTS, QUANTICK_UI_STATE set, which this build \
-             does not read (capture hooks need a --features harness build)"
-        );
-    }
-}
+#[path = "write_refusal_tests.rs"]
+mod write_refusal_tests;

@@ -196,7 +196,7 @@ impl Paint<'_, '_> {
 
     /// The row list's layout identity: anything that moves a row changes it.
     fn ledger_layout_key(&self, env: &ReportEnv<'_>, tz: TzOffset, rows: usize) -> egui::Id {
-        egui::Id::new((
+        egui::Id::unique((
             self.ledger_layout_revision(),
             env.symbol,
             env.dir,
@@ -370,6 +370,7 @@ impl RowList<'_, '_> {
         let nests = nesting(self.rows);
         let output = egui::ScrollArea::vertical()
             .id_salt("paper_trades_ledger")
+            .scroll_source(egui::scroll_area::ScrollSource::ALL)
             .auto_shrink([false, false])
             .max_height(list_height)
             .show_viewport(ui, |ui, viewport| {
@@ -387,7 +388,7 @@ impl RowList<'_, '_> {
                 // Rows meet edge to edge, so a card's border runs unbroken;
                 // [`Self::row`] spaces the rows outside the cards.
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let cache_id = ui.id().with("measured_ledger_rows");
+                let cache_id = ui.scope_id().with("measured_ledger_rows");
                 let cached =
                     ui.data(|data| data.get_temp::<(egui::Id, std::sync::Arc<Vec<f32>>)>(cache_id));
                 if let Some((_, offsets)) = cached.filter(|(held_key, _)| *held_key == key) {
@@ -405,7 +406,7 @@ impl RowList<'_, '_> {
                         ui.max_rect().x_range(),
                         top + offsets[start]..=top + offsets[end],
                     );
-                    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                         for (index, nest) in nests.iter().enumerate().take(end).skip(start) {
                             ui.push_id(index, |ui| self.row(ui, index, *nest, &mut presses));
                         }
@@ -414,7 +415,7 @@ impl RowList<'_, '_> {
                     // Measure once per content/layout revision. Warm frames walk
                     // only the visible range, even after revealing many pages.
                     let offsets = ui
-                        .allocate_new_ui(egui::UiBuilder::new().max_rect(ui.max_rect()), |ui| {
+                        .scope_builder(egui::UiBuilder::new().max_rect(ui.max_rect()), |ui| {
                             let top = ui.cursor().top();
                             let mut offsets = Vec::with_capacity(self.rows.len() + 1);
                             offsets.push(0.0);
@@ -438,7 +439,7 @@ impl RowList<'_, '_> {
         // dock (`Dock::holds_pointer`); Esc is the inline row's only while
         // its field or button holds the keyboard.
         presses.hovered =
-            ui.rect_contains_pointer(output.inner_rect) && !ui.ctx().wants_keyboard_input();
+            ui.rect_contains_pointer(output.inner_rect) && !ui.ctx().egui_wants_keyboard_input();
         if presses.hovered {
             ui.input_mut(|input| {
                 presses.f2 = input.consume_key(egui::Modifiers::NONE, egui::Key::F2);
@@ -462,7 +463,7 @@ impl RowList<'_, '_> {
         framed(ui, &ledger_frame(dark, nest.day, nest.session), |ui| {
             self.row_body(ui, index, presses)
         });
-        let gap = ui.ctx().style().spacing.item_spacing.y;
+        let gap = ui.ctx().global_style().spacing.item_spacing.y;
         if nest.spaced {
             ui.add_space(if nest.day.is_some() { CARD_GAP_PX } else { gap });
         }
@@ -479,7 +480,9 @@ impl RowList<'_, '_> {
                 }
                 let days = ReportRequest::days(*date, origins);
                 if !origins.is_empty() {
-                    header.context_menu(|ui| report_buttons(ui, days, &mut presses.input.session));
+                    crate::menus::context_menu(&header, |ui| {
+                        report_buttons(ui, days, &mut presses.input.session)
+                    });
                 }
             }
             LedgerRow::SessionHead(head) => {
@@ -548,7 +551,7 @@ impl RowList<'_, '_> {
         let Some(session) = meta.session else {
             return;
         };
-        row.context_menu(|ui| {
+        crate::menus::context_menu(row, |ui| {
             let tags = ReportRequest::tags(session, meta.tags);
             report_buttons(ui, tags, &mut presses.input.session);
             if ui.button("Tag…").clicked() {
@@ -557,7 +560,7 @@ impl RowList<'_, '_> {
                     TradePick::Saved(saved) => presses.input.select_saved = Some(saved),
                 }
                 presses.tag = true;
-                ui.close_menu();
+                ui.close();
             }
         });
     }

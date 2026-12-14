@@ -12,6 +12,7 @@
 //!
 //! Rate class: a human or an agent rehearsing a session. Never per trade.
 
+pub mod wire;
 use crate::ids::Invariant as _;
 use std::path::{Path, PathBuf};
 
@@ -31,16 +32,16 @@ use quantick_replay::clock::{MAX_SPEED, MIN_SPEED, ReplayControl};
 use quantick_replay::library::{self, Library, MAX_DEPTH, MAX_FOLDER_NAMES, MAX_SCANNED_ENTRIES};
 use serde_json::json;
 
+use self::wire::{
+    LIBRARY_LIST_CAPABILITY_ID, LibraryListInput, LibraryListResult, LibraryProblem,
+    LibrarySession, MAX_LISTED_PROBLEMS, MAX_LISTED_SESSIONS, TRANSPORT_SET_CAPABILITY_ID,
+    TransportAction, TransportSetInput, TransportSetResult,
+};
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::lent_host;
 use crate::spec_text::spec_text;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
-use crate::wire::replay::{
-    LIBRARY_LIST_CAPABILITY_ID, LibraryListInput, LibraryListResult, LibraryProblem,
-    LibrarySession, MAX_LISTED_PROBLEMS, MAX_LISTED_SESSIONS, TRANSPORT_SET_CAPABILITY_ID,
-    TransportAction, TransportSetInput, TransportSetResult,
-};
 use crate::wire::session::RATIO_DECIMAL_PLACES;
 
 /// The details code of a transport call on a tab playing no recording.
@@ -131,12 +132,16 @@ where
     H: ReplayHost + TabDirectory + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<TransportSetInput, H, A>(registry)?;
-    dock_call::<LibraryListInput, H, A>(registry)
+    dock_call::<SetTransport, H, A>(registry)?;
+    dock_call::<ListLibrary, H, A>(registry)
 }
 
-impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for TransportSetInput {
-    type Input = Self;
+/// Set the replay transport, over [`TransportSetInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct SetTransport;
+
+impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for SetTransport {
+    type Input = TransportSetInput;
     type Answer = TransportSetResult;
 
     /// Outside every replay's trace: the trace re-running a seek would fight
@@ -144,7 +149,7 @@ impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for TransportSetInput {
     const SPEC: CallSpec = CallSpec::untraced(TRANSPORT_SET);
 
     fn run<A: JournalAccess>(
-        input: Self,
+        input: TransportSetInput,
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<TransportSetResult, ControlError> {
@@ -167,14 +172,18 @@ impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for TransportSetInput {
     }
 }
 
-impl<H: ReplayHost + ?Sized> Call<H> for LibraryListInput {
-    type Input = Self;
+/// List the replay library, over [`LibraryListInput`]: a local marker, since the wire
+/// input's crate is not this one (the orphan rule, once `Call` moves out).
+pub struct ListLibrary;
+
+impl<H: ReplayHost + ?Sized> Call<H> for ListLibrary {
+    type Input = LibraryListInput;
     type Answer = LibraryListResult;
 
     const SPEC: CallSpec = CallSpec::untraced(LIBRARY_LIST);
 
     fn run<A: JournalAccess>(
-        _input: Self,
+        _input: LibraryListInput,
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<LibraryListResult, ControlError> {
@@ -285,6 +294,50 @@ pub fn listing(library: &Library) -> LibraryListResult {
         scan_truncated: library.is_truncated(),
     }
 }
+
+use quantick_operability::{Mapping, Source, UiBehaviour};
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "replay.transport.play_pause",
+        title: "Play, pause or restart a replay",
+        reach: "the transport bar's play, pause and back-to-start buttons; Space",
+        keys: &[(
+            Source::Authored,
+            "transport bar buttons and the Space key the replay bar reads directly, not entries in an action enum",
+        )],
+        mapping: Mapping::Capabilities(&["replay.transport.set"]),
+    },
+    UiBehaviour {
+        id: "replay.transport.speed",
+        title: "Change how fast a replay plays",
+        reach: "the transport bar's speed chips",
+        keys: &[(
+            Source::Authored,
+            "speed chips the replay bar draws from the clock's speed list",
+        )],
+        mapping: Mapping::Capabilities(&["replay.transport.set"]),
+    },
+    UiBehaviour {
+        id: "replay.transport.seek",
+        title: "Jump to a point of the replayed session",
+        reach: "dragging or clicking the transport bar's seek track",
+        keys: &[(
+            Source::Authored,
+            "a pointer gesture on the seek track the replay bar handles directly",
+        )],
+        mapping: Mapping::Capabilities(&["replay.transport.set"]),
+    },
+    UiBehaviour {
+        id: "replay.library.list",
+        title: "See which sessions the replay folder holds",
+        reach: "the replay browser's session list and its problems",
+        keys: &[(
+            Source::Authored,
+            "rows of the replay browser's panel, not entries in an action enum",
+        )],
+        mapping: Mapping::Capabilities(&["replay.library.list"]),
+    },
+];
 
 #[cfg(test)]
 #[path = "replay_tests.rs"]

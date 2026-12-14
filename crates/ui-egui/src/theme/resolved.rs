@@ -117,7 +117,7 @@ impl Palettes {
 }
 type Installed = quantick_appearance::RenderCache<Palettes>;
 fn key() -> egui::Id {
-    egui::Id::new("quantick.resolved_appearance")
+    egui::Id::unique("quantick.resolved_appearance")
 }
 fn cached(data: &mut egui::util::IdTypeMap) -> &mut Installed {
     data.get_temp_mut_or_insert_with(key(), || {
@@ -144,7 +144,7 @@ pub fn axes(ctx: &egui::Context) -> Arc<Palette> {
 }
 
 fn surface_key() -> egui::Id {
-    egui::Id::new("quantick.paint_surface")
+    egui::Id::unique("quantick.paint_surface")
 }
 
 /// Scoped painter colors only: never changes widget visuals, fonts or revisions.

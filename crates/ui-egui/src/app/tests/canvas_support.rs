@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel_test_support::TestPass as _;
 
 /// The slot a stored fractional anchor sits on, asked of the one owner.
 ///
@@ -222,12 +223,168 @@ pub(super) fn run_frame_sized(
 ) -> egui::FullOutput {
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), size)),
-        events,
-        modifiers,
+        events: std::iter::once(egui::Event::ModifiersChanged(modifiers))
+            .chain(events)
+            .collect(),
         ..Default::default()
     };
     let now = frame_instant(ctx);
-    ctx.run(input, |ctx| app.draw_frame(ctx, now))
+    ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)))
+}
+
+/// The whole app driven by kittest.
+pub(super) type AppHarness = egui_kittest::Harness<'static, QuantickApp>;
+
+/// `app` under kittest in a window of `size`, after its two setup frames.
+/// Frames tick the toolkit's 60 Hz clock, as the shared drivers do, so its
+/// double-click timing holds; and the app paints the whole window, not
+/// kittest's inset panel. Accessibility checks wait for accessible names.
+pub(super) fn app_harness(app: QuantickApp, size: egui::Vec2) -> AppHarness {
+    harness_with(app, size, |_| {})
+}
+
+/// [`app_harness`] on a [`pin_frame_clock`]ed context from its first frame.
+pub(super) fn pinned_harness(app: QuantickApp, size: egui::Vec2) -> AppHarness {
+    harness_with(app, size, pin_frame_clock)
+}
+
+fn harness_with(app: QuantickApp, size: egui::Vec2, setup: fn(&egui::Context)) -> AppHarness {
+    egui_kittest::Harness::builder()
+        .with_size(size)
+        .with_step_dt(1.0 / 60.0)
+        .with_max_steps(0)
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .with_context_setup(setup)
+        .build_ui_state(
+            |ui, app: &mut QuantickApp| {
+                let window = egui::UiBuilder::new().max_rect(ui.ctx().content_rect());
+                let now = frame_instant(ui.ctx());
+                ui.scope_builder(window, |ui| app.draw_frame(ui, now));
+            },
+            app,
+        )
+}
+
+/// One frame per entry of `frames`, each carrying that entry's events.
+pub(super) fn step_with(
+    harness: &mut AppHarness,
+    frames: impl IntoIterator<Item = Vec<egui::Event>>,
+) {
+    for events in frames {
+        harness.input_mut().events.extend(events);
+        harness.step();
+    }
+}
+
+/// The bare drawing canvas under kittest: 200 trades of history, the tape
+/// chart off, in the test window.
+pub(super) fn canvas_harness() -> AppHarness {
+    app_harness(super::bare_canvas::app_with_history(200).0, TEST_WINDOW)
+}
+
+/// [`canvas_harness`] with the drawing tool `id` armed from the rail.
+pub(super) fn armed_harness(id: &str) -> AppHarness {
+    let mut h = canvas_harness();
+    arm_drawing_from_toolbox(&mut h, id);
+    h
+}
+
+/// The OS cursor of a frame with the pointer resting at `at`.
+pub(super) fn cursor_at(h: &mut AppHarness, at: egui::Pos2) -> egui::CursorIcon {
+    step_with(h, [vec![egui::Event::PointerMoved(at)]]);
+    let output = frame_with(h, vec![egui::Event::PointerMoved(at)]);
+    output.platform_output.cursor_icon
+}
+
+/// One frame and what it painted.
+pub(super) fn frame(harness: &mut AppHarness) -> egui::FullOutput {
+    harness.step();
+    harness.output().clone()
+}
+
+/// One frame carrying `events`, and what it painted.
+pub(super) fn frame_with(harness: &mut AppHarness, events: Vec<egui::Event>) -> egui::FullOutput {
+    step_with(harness, [events]);
+    harness.output().clone()
+}
+
+/// [`step_with`] with `modifiers` held through its frames and released on
+/// the frame after, as the shared drivers' next frame does.
+pub(super) fn step_with_modifiers(
+    harness: &mut AppHarness,
+    frames: impl IntoIterator<Item = Vec<egui::Event>>,
+    modifiers: egui::Modifiers,
+) {
+    let held = |events| [vec![egui::Event::ModifiersChanged(modifiers)], events].concat();
+    step_with(harness, frames.into_iter().map(held));
+    let released = egui::Event::ModifiersChanged(egui::Modifiers::NONE);
+    harness.input_mut().events.push(released);
+}
+
+/// One frame carrying `events` with `modifiers` held, and what it painted.
+pub(super) fn frame_with_modifiers(
+    harness: &mut AppHarness,
+    events: Vec<egui::Event>,
+    modifiers: egui::Modifiers,
+) -> egui::FullOutput {
+    step_with_modifiers(harness, [events], modifiers);
+    harness.output().clone()
+}
+
+/// [`click_at`] with `modifiers` held.
+pub(super) fn click_with(harness: &mut AppHarness, at: egui::Pos2, modifiers: egui::Modifiers) {
+    step_with_modifiers(
+        harness,
+        [press_at(at, true), press_at(at, false)],
+        modifiers,
+    );
+}
+
+/// The pointer moved to `at` with `modifiers` held, and what that painted.
+pub(super) fn move_with(
+    harness: &mut AppHarness,
+    at: egui::Pos2,
+    modifiers: egui::Modifiers,
+) -> egui::FullOutput {
+    frame_with_modifiers(harness, vec![egui::Event::PointerMoved(at)], modifiers)
+}
+
+/// [`drag_on`] with `modifiers` held for the whole gesture.
+pub(super) fn drag_with(
+    harness: &mut AppHarness,
+    start: egui::Pos2,
+    end: egui::Pos2,
+    modifiers: egui::Modifiers,
+) {
+    let moved = vec![egui::Event::PointerMoved(end)];
+    let frames = [press_at(start, true), moved, press_at(end, false)];
+    step_with_modifiers(harness, frames, modifiers);
+}
+
+/// One frame carrying `events`.
+pub(super) fn step_events(harness: &mut AppHarness, events: Vec<egui::Event>) {
+    step_with(harness, [events]);
+}
+
+/// The pointer at `at` and its primary button going down or up there.
+pub(super) fn press_at(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+    vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)]
+}
+
+/// A primary click at `at`, a frame for the press and one for the release:
+/// kittest clicks widgets by label, never at a point.
+pub(in crate::app) fn click_at(harness: &mut AppHarness, at: egui::Pos2) {
+    step_with(harness, [press_at(at, true), press_at(at, false)]);
+}
+
+/// A press at `start`, a move to `end` and the release there, a frame each.
+pub(super) fn drag_on(harness: &mut AppHarness, start: egui::Pos2, end: egui::Pos2) {
+    let moved = vec![egui::Event::PointerMoved(end)];
+    step_with(
+        harness,
+        [press_at(start, true), moved, press_at(end, false)],
+    );
 }
 
 /// A press-drag-release in a window of `size`.
@@ -238,43 +395,16 @@ pub(super) fn drag_sized(
     start: egui::Pos2,
     end: egui::Pos2,
 ) {
-    drag_sized_from_press(app, ctx, size, start, end);
-}
-
-/// [`drag_sized`], returning the press frame's output so a test can check
-/// what the press itself landed on.
-pub(super) fn drag_sized_from_press(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    size: egui::Vec2,
-    start: egui::Pos2,
-    end: egui::Pos2,
-) -> egui::FullOutput {
-    let press = run_frame_sized(
-        app,
-        ctx,
-        size,
+    for events in [
         vec![
             egui::Event::PointerMoved(start),
             pointer_button(start, true),
         ],
-        egui::Modifiers::NONE,
-    );
-    run_frame_sized(
-        app,
-        ctx,
-        size,
         vec![egui::Event::PointerMoved(end)],
-        egui::Modifiers::NONE,
-    );
-    run_frame_sized(
-        app,
-        ctx,
-        size,
         vec![egui::Event::PointerMoved(end), pointer_button(end, false)],
-        egui::Modifiers::NONE,
-    );
-    press
+    ] {
+        run_frame_sized(app, ctx, size, events, egui::Modifiers::NONE);
+    }
 }
 
 pub(super) fn run_frame_at(app: &mut QuantickApp, ctx: &egui::Context, size: egui::Vec2) {
@@ -295,62 +425,7 @@ pub(in crate::app) fn click_chart(
     ctx: &egui::Context,
     position: egui::Pos2,
 ) {
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, true),
-        ],
-    );
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, false),
-        ],
-    );
-}
-
-/// A click with a modifier held, and the move that carries the pointer
-/// there — the click-move-click half of a placement, as opposed to a drag.
-pub(super) fn click_chart_with(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    position: egui::Pos2,
-    modifiers: egui::Modifiers,
-) {
-    for pressed in [true, false] {
-        run_frame_sized(
-            app,
-            ctx,
-            TEST_WINDOW,
-            vec![
-                egui::Event::PointerMoved(position),
-                pointer_button(position, pressed),
-            ],
-            modifiers,
-        );
-    }
-}
-
-/// Move the pointer without pressing anything, and answer what got
-/// painted — the frames between two clicks, which is where a placement
-/// gesture does all of its talking.
-pub(super) fn move_chart_with(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    position: egui::Pos2,
-    modifiers: egui::Modifiers,
-) -> egui::FullOutput {
-    run_frame_sized(
-        app,
-        ctx,
-        TEST_WINDOW,
-        vec![egui::Event::PointerMoved(position)],
-        modifiers,
-    )
+    click_sized(app, ctx, TEST_WINDOW, position);
 }
 
 pub(super) fn drag_chart(
@@ -359,40 +434,7 @@ pub(super) fn drag_chart(
     start: egui::Pos2,
     end: egui::Pos2,
 ) {
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(start),
-            pointer_button(start, true),
-        ],
-    );
-    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(end)]);
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![egui::Event::PointerMoved(end), pointer_button(end, false)],
-    );
-}
-
-/// A press-drag-release with a modifier held for the whole gesture.
-pub(super) fn drag_chart_with(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    start: egui::Pos2,
-    end: egui::Pos2,
-    modifiers: egui::Modifiers,
-) {
-    for events in [
-        vec![
-            egui::Event::PointerMoved(start),
-            pointer_button(start, true),
-        ],
-        vec![egui::Event::PointerMoved(end)],
-        vec![egui::Event::PointerMoved(end), pointer_button(end, false)],
-    ] {
-        run_frame_sized(app, ctx, TEST_WINDOW, events, modifiers);
-    }
+    drag_sized(app, ctx, TEST_WINDOW, start, end);
 }
 
 /// The time pane's chart rect and price scale, as it last drew them.
@@ -401,7 +443,11 @@ pub(super) fn time_pane_projection(app: &QuantickApp) -> (egui::Rect, PriceScale
         .active_tab()
         .time_pane()
         .expect("the split built a time pane");
-    let chart = time_pane.frame.chart_area.expect("the time pane drew");
+    let chart = time_pane
+        .frame
+        .chart_area
+        .expect("the time pane drew")
+        .egui();
     let (lo, hi) = time_pane
         .price_view
         .resolve(time_pane.frame.auto_range.expect("the pane has a range"));
@@ -429,24 +475,13 @@ pub(super) fn click_sized(
     size: egui::Vec2,
     position: egui::Pos2,
 ) {
-    run_sized_frame(
-        app,
-        ctx,
-        size,
-        vec![
+    for pressed in [true, false] {
+        let events = vec![
             egui::Event::PointerMoved(position),
-            pointer_button(position, true),
-        ],
-    );
-    run_sized_frame(
-        app,
-        ctx,
-        size,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, false),
-        ],
-    );
+            pointer_button(position, pressed),
+        ];
+        run_sized_frame(app, ctx, size, events);
+    }
 }
 
 pub(super) fn key_press(key: egui::Key) -> egui::Event {
@@ -479,9 +514,7 @@ pub(super) fn key_release_with(key: egui::Key, modifiers: egui::Modifiers) -> eg
 /// colour reached the screen (or, negated, that a hidden object did not).
 pub(super) fn painted_line_with_color(output: &egui::FullOutput, color: egui::Color32) -> bool {
     output.shapes.iter().any(|clipped| match &clipped.shape {
-        egui::Shape::LineSegment { stroke, .. } => {
-            stroke.color == egui::epaint::ColorMode::Solid(color)
-        }
+        egui::Shape::LineSegment { stroke, .. } => stroke.color == color,
         _ => false,
     })
 }
@@ -491,18 +524,30 @@ pub(super) fn time_zoom(app: &QuantickApp) -> f32 {
     pane.model.viewport.px_per_bar()
 }
 
-/// An app with `count` trades of history, split, and laid out by two real
-/// frames so both panes have reported their rects.
-pub(in crate::app) fn split_app(
-    ctx: &egui::Context,
-    count: u64,
-) -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
-    let (mut app, commands) = app_with_history(count);
-    run_frame(&mut app, ctx);
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, ctx);
-    run_frame(&mut app, ctx);
-    (app, commands)
+/// `count` trades of history under kittest, split, and two frames so both
+/// panes have reported their rects.
+pub(in crate::app) fn split_harness(count: u64) -> (AppHarness, mpsc::Receiver<FeedCommand>) {
+    let (app, commands) = app_with_history(count);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let tab = h.state_mut().active_tab_mut();
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    h.run_steps(2);
+    (h, commands)
+}
+
+/// [`split_harness`]'s app, for a test that drives no frame after the split.
+/// The harness runs two frames before the split where `split_app` ran one;
+/// the two after it are unchanged.
+pub(in crate::app) fn split_state(count: u64) -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
+    let (h, commands) = split_harness(count);
+    (h.into_state(), commands)
+}
+
+/// `open_second_tab` under kittest: the `+`'s bookkeeping, then one frame.
+pub(super) fn open_second_tab_on(h: &mut AppHarness, symbol: &str) -> TabEnds {
+    let ends = adopt_second_tab(h.state_mut(), symbol);
+    h.step();
+    ends
 }
 
 /// A point inside the pane on `side`, for a click that focuses it.
@@ -512,6 +557,7 @@ pub(in crate::app) fn pane_point(app: &QuantickApp, side: PaneSide) -> egui::Pos
         .frame
         .chart_area
         .expect("the pane reported its rect")
+        .egui()
         .center()
 }
 
@@ -519,7 +565,11 @@ pub(in crate::app) fn pane_point(app: &QuantickApp, side: PaneSide) -> egui::Pos
 /// frame computes it.
 pub(super) fn price_y(app: &QuantickApp, side: PaneSide, price: f64) -> f32 {
     let pane = app.active_tab().pane(side);
-    let chart = pane.frame.chart_area.expect("the pane reported its rect");
+    let chart = pane
+        .frame
+        .chart_area
+        .expect("the pane reported its rect")
+        .egui();
     let auto = pane.frame.auto_range.expect("the pane fitted a range");
     let (lo, hi) = pane.price_view.resolve(auto);
     PriceScale::from_range(lo, hi, chart.top(), chart.bottom()).y(price)
@@ -539,7 +589,7 @@ pub(super) fn close_requested_frame(app: &mut QuantickApp, ctx: &egui::Context) 
         .events
         .push(egui::ViewportEvent::Close);
     let now = frame_instant(ctx);
-    let _ = ctx.run(input, |ctx| app.draw_frame(ctx, now));
+    let _ = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
 }
 
 /// Put the pointer over `slot` of the flow pane, the way the cursor tests
@@ -548,7 +598,11 @@ pub(super) fn hover_bar(app: &mut QuantickApp, ctx: &egui::Context, slot: usize)
     run_frame(app, ctx);
     let position = {
         let pane = &app.active_tab().flow_pane;
-        let chart = pane.frame.chart_area.expect("the pane reported its rect");
+        let chart = pane
+            .frame
+            .chart_area
+            .expect("the pane reported its rect")
+            .egui();
         let right = pane.frame.candles_right.unwrap_or_else(|| chart.right());
         egui::pos2(
             pane.model.viewport.x_center(slot, right, pane.slots()),

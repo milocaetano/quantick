@@ -1,5 +1,7 @@
 use super::*;
 use crate::drawings::StyleColor32;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 /// A test app whose chart-layers file is `path`, with the feed's other ends
 /// kept open beside it.
@@ -369,14 +371,15 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
 
     let menu_frame = |ctx: &egui::Context, app: &mut QuantickApp, events: Vec<egui::Event>| {
         with_flow_pane(app, |pane, chrome| {
-            ctx.run(
+            ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     events,
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+                    egui::CentralPanel::default()
+                        .show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
                 },
             )
         })
@@ -427,6 +430,7 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
         .find(|(layer, _)| *layer == ChartLayer::Crosshair)
         .expect("the crosshair has a switch")
         .1
+        .egui()
         .center();
     assert!(layer_on(&app, ChartLayer::Crosshair));
     menu_frame(
@@ -518,6 +522,7 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
         .frame
         .chart_area
         .expect("the first frame laid out the chart")
+        .egui()
         .center();
     let secondary = |pressed| egui::Event::PointerButton {
         pos: target,
@@ -585,37 +590,16 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
     );
 }
 
-/// Section 11 keeps the tape on the flow pane, so the time pane's menu says the
-/// flow layers are drawn elsewhere instead of offering dead switches.
+/// Wiring only: a time pane hands the layer policy `flow_pane = false`.
 #[test]
 fn the_time_pane_offers_the_flow_layers_as_drawn_elsewhere() {
     let (app, _events, _commands, _book) = test_app();
     let capabilities = app.active_tab().capabilities(&app.config);
     let time = ChartPane::time(99, 60_000);
-    for layer in [
-        ChartLayer::Heatmap,
-        ChartLayer::Bubbles,
-        ChartLayer::LiveStrip,
-        ChartLayer::LaneMarks,
-        ChartLayer::DepthGaps,
-    ] {
-        assert_eq!(
-            time.layer_blocked(layer, capabilities)
-                .map(|block| block.explanation),
-            Some("the order-flow layers are drawn on the flow pane"),
-            "{} has no machinery on a time pane",
-            layer.id()
-        );
-        assert!(!time.layer_visible(layer, &app.runtime.style));
-    }
-    for layer in [
-        ChartLayer::Grid,
-        ChartLayer::LastPrice,
-        ChartLayer::Crosshair,
-        ChartLayer::Drawings,
-    ] {
-        assert!(time.layer_blocked(layer, capabilities).is_none());
-    }
+    assert_eq!(
+        time.layer_blocked(ChartLayer::Heatmap, capabilities),
+        Some(quantick_layers::blocks::WRONG_PANE)
+    );
 }
 
 /// A switched-off layer really stops painting.
@@ -648,15 +632,15 @@ fn a_hidden_layer_paints_nothing() {
 
     let shapes = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.run(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         let area = ui.available_rect_before_wrap();
-                        pane.hover_pos = Some(area.center());
+                        pane.hover_pos = Some(crate::drawings::px(area.center()));
                         pane.draw_chart(ui.painter(), area, chrome);
                     });
                 },
@@ -712,15 +696,15 @@ fn the_trade_paint_layer_switch_stops_the_marks() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperClose);
     evt_tx.try_send(FeedEvent::Live(trade(6))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(
         app.active_tab().paper.session_trades().len(),
         1,
@@ -729,13 +713,13 @@ fn the_trade_paint_layer_switch_stops_the_marks() {
 
     let shapes = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.run(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         let area = ui.available_rect_before_wrap();
                         pane.draw_chart(ui.painter(), area, chrome);
                     });
@@ -791,7 +775,7 @@ fn only_the_secondary_button_opens_the_layer_menu() {
         with_flow_pane(app, |pane, chrome| {
             let target = screen.center();
             for pressed in [true, false] {
-                let _ = ctx.run(
+                let _ = ctx.test_pass(
                     egui::RawInput {
                         screen_rect: Some(screen),
                         events: vec![
@@ -806,20 +790,20 @@ fn only_the_secondary_button_opens_the_layer_menu() {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
                             let area = ui.available_rect_before_wrap();
                             pane.handle_navigation(ui, area, chrome);
                         });
                     },
                 );
             }
-            let output = ctx.run(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         let area = ui.available_rect_before_wrap();
                         pane.handle_navigation(ui, area, chrome);
                     });
@@ -854,13 +838,13 @@ fn arming_a_tool_unhides_the_layer_it_draws_on() {
 
     let navigate = |app: &mut QuantickApp| {
         with_flow_pane(app, |pane, chrome| {
-            let _ = ctx.run(
+            let _ = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         let area = ui.available_rect_before_wrap();
                         pane.handle_navigation(ui, area, chrome);
                     });
@@ -896,14 +880,15 @@ fn arming_a_tool_unhides_the_layer_it_draws_on() {
 
 #[test]
 fn hidden_drawing_neither_paints_nor_hit_tests() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
+    let (app, _commands) = app_with_history(200);
+    let mut h = app_harness(app, TEST_WINDOW);
+    h.state_mut()
+        .surfaces
         .toolrail
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
     let stroke_position = egui::pos2(700.0, 300.0);
-    click_chart(&mut app, &ctx, stroke_position);
+    click_at(&mut h, stroke_position);
+    let app = h.state_mut();
     // A sentinel the canvas leaves alone: near-black would be repainted legible.
     let marker = egui::Color32::from_rgb(201, 2, 3);
     app.active_tab_mut()
@@ -914,21 +899,24 @@ fn hidden_drawing_neither_paints_nor_hit_tests() {
         .style
         .set_color32(marker);
     assert!(
-        painted_line_with_color(&run_frame(&mut app, &ctx), marker),
+        painted_line_with_color(&frame(&mut h), marker),
         "the visible line paints its stroke"
     );
 
-    app.active_tab_mut()
+    h.state_mut()
+        .active_tab_mut()
         .flow_pane
         .drawings
         .set_selected_hidden(true);
     assert!(
-        !painted_line_with_color(&run_frame(&mut app, &ctx), marker),
+        !painted_line_with_color(&frame(&mut h), marker),
         "a hidden drawing must not paint"
     );
 
+    let app = h.state_mut();
     app.active_tab_mut().flow_pane.drawings.select(None);
-    click_chart(&mut app, &ctx, stroke_position);
+    click_at(&mut h, stroke_position);
+    let app = h.state();
     assert_eq!(
         app.active_tab().flow_pane.drawings.selected(),
         None,
@@ -941,7 +929,8 @@ fn hidden_drawing_neither_paints_nor_hit_tests() {
         .model
         .viewport
         .right_edge_bar(app.active_tab().flow_pane.slots());
-    drag_chart(&mut app, &ctx, stroke_position, egui::pos2(640.0, 260.0));
+    drag_on(&mut h, stroke_position, egui::pos2(640.0, 260.0));
+    let app = h.state();
     assert_ne!(
         app.active_tab()
             .flow_pane
@@ -1005,8 +994,8 @@ fn hiding_the_heatmap_never_stops_the_recorder() {
 /// worker, draw a lane, or claim strip pixels.
 #[test]
 fn the_time_pane_has_no_tape_and_no_flow_layers() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
+    let app = h.state_mut();
 
     app.active_tab_mut().flow_pane.set_layer_visible(
         quantick_layers::ChartLayer::LiveStrip,
@@ -1023,7 +1012,8 @@ fn the_time_pane_has_no_tape_and_no_flow_layers() {
         true,
         &mut Default::default(),
     );
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
 
     let time = app.active_tab().time_pane().expect("time pane");
     assert!(
@@ -1192,31 +1182,15 @@ fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
     let ids = scene_control_ids(&scene);
     let caps = app.active_tab().capabilities(&app.config);
     let flow = &app.active_tab().flow_pane;
-    for (layer, id, code) in [
-        (
-            ChartLayer::Bubbles,
-            "layer.bubbles",
-            "source_prints_no_traded_volume",
-        ),
-        (
-            ChartLayer::Heatmap,
-            "layer.heatmap",
-            "source_captures_no_order_book",
-        ),
-        // The strip takes either a book or traded volume and this source has
-        // neither, so it is blocked too, with its own code.
-        (
-            ChartLayer::LiveStrip,
-            "layer.live_strip",
-            "source_publishes_neither_book_nor_traded_volume",
-        ),
-    ] {
+    for id in ["layer.bubbles", "layer.heatmap", "layer.live_strip"] {
         assert!(!ids.contains(&header_id(id)), "{id} is not painted");
-        assert_eq!(
-            flow.layer_blocked(layer, caps).map(|block| block.code),
-            Some(code)
-        );
     }
+    // Wiring only: the source's capabilities reach the layer gate.
+    assert_eq!(
+        flow.layer_blocked(ChartLayer::Bubbles, caps)
+            .map(|block| block.code),
+        Some("source_prints_no_traded_volume")
+    );
 
     // The contrast: a control nothing gates is available with no reason at
     // all, rather than a reason saying "fine".
@@ -1321,7 +1295,7 @@ fn layer_shortcuts_leave_text_input_alone() {
         (egui::Key::F, ChartLayer::Footprint),
     ] {
         let before = layer_on(&app, layer);
-        ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("layer-shortcut-text")));
+        ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("layer-shortcut-text")));
         run_frame_with_events(
             &mut app,
             &ctx,

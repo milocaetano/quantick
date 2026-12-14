@@ -183,7 +183,7 @@ impl Tab {
         // the paper host mutably — inside the pass that borrow is pinned
         // behind the shared chrome.
         if let Some((rect, scale)) = self.focused_pane().paper_hud_anchor() {
-            crate::paper_hud::draw(ui.ctx(), rect, &mut self.paper, &scale);
+            crate::paper_hud::draw(ui.ctx(), rect.egui(), &mut self.paper, &scale);
         }
 
         self.draw_canvas_chrome(tab_id, ui, &frame, &rects);
@@ -315,7 +315,7 @@ impl Tab {
         drawn: impl Fn(PaneSide) -> bool,
     ) {
         let mut focus = None;
-        let now_ms = crate::metrics::wall_clock_ms();
+        let now_ms = self.core.now.wall_ms;
         let seam_words = self.core.connection.seam_line(&self.core.symbol, now_ms);
         let link = self.core.connection.spoken_link(now_ms);
         for (pane, side) in self.panes_with_sides_mut() {
@@ -422,10 +422,7 @@ impl Tab {
                 tz: chrome.tz,
                 inputs,
                 rebuilding: (self.loading).is_active(crate::loading::LoadingTask::BarRebuild),
-                link: self
-                    .core
-                    .connection
-                    .spoken_link(crate::metrics::wall_clock_ms()),
+                link: self.core.connection.spoken_link(self.core.now.wall_ms),
             };
             let pane = &mut self.flow_pane;
             chrome.surfaces.pane_header.update_scoped(
@@ -694,7 +691,7 @@ impl Tab {
         let mut walk: SmallVec<[_; MAX_CANVAS_PANES]> = context.chain(flow).collect();
         walk.sort_by_key(|&(.., side)| side != trading_pane);
         for (pane, rect, strip, side) in walk {
-            pane.frame.layout_strip = Some(strip);
+            pane.frame.layout_strip = Some(scene_painter::pixel_rect(strip));
             chrome.side = PaneSide::from_index(side);
             chrome.paper_takes_input = side == trading_pane;
             // The HUD is one card and follows focus, so it does not flicker
@@ -801,7 +798,7 @@ impl Tab {
             if !pane
                 .frame
                 .chart_area
-                .is_some_and(|chart| chart.contains(position))
+                .is_some_and(|chart| chart.egui().contains(position))
             {
                 continue;
             }
@@ -896,7 +893,7 @@ impl Tab {
             .contains(position);
         let on_capsule = |pane: &crate::pane::ChartPane| {
             let mut capsules = pane.frame.capsules.iter().flatten();
-            capsules.any(|capsule| capsule.contains(position))
+            capsules.any(|capsule| capsule.egui().contains(position))
         };
         let heights = &self.canvas.context_stack.heights;
         let facts = PressFacts {
@@ -959,7 +956,7 @@ impl Tab {
         let response = ui
             .interact(
                 hit,
-                egui::Id::new(("canvas_divider", tab_id)),
+                egui::Id::unique(("canvas_divider", tab_id)),
                 egui::Sense::drag(),
             )
             .on_hover_text(&words);
@@ -1006,7 +1003,7 @@ impl Tab {
         // next tab's the moment Ctrl+Tab switches under a held button.
         let handle = ui.interact(
             divider.expand2(egui::vec2(CANVAS_DIVIDER_HANDLE_PX, 0.0)),
-            egui::Id::new(("canvas_divider", tab_id)),
+            egui::Id::unique(("canvas_divider", tab_id)),
             egui::Sense::drag(),
         );
         if handle.hovered() || handle.dragged() {
@@ -1049,7 +1046,7 @@ impl Tab {
                             CANVAS_DIVIDER_HANDLE_PX
                         },
                     )),
-                    egui::Id::new((
+                    egui::Id::unique((
                         "context_divider",
                         tab_id,
                         self.time_panes[index].id,

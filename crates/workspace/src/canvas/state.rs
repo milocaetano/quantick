@@ -48,31 +48,61 @@ pub enum PaneMode {
 }
 
 /// Why a canvas transition was refused. `code` is stable.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CanvasRefusal {
+    #[error("the canvas holds no pane {0}")]
     UnknownPane(PaneSlot),
+    #[error("no layout is called {0}")]
     UnknownPreset(String),
+    #[error("no widget is called {0}")]
     UnknownWidget(String),
     /// The pane must be in the docked tree for this.
+    #[error("pane {0} is not docked in the canvas")]
     NotDocked(PaneSlot),
     /// The pane must be floating for this.
+    #[error("pane {0} is not floating")]
     NotFloating(PaneSlot),
     /// The pane must be in its own OS window for this.
+    #[error("pane {0} is not in its own window")]
     NotInOsWindow(PaneSlot),
     /// The canvas keeps at least one docked pane.
+    #[error("the canvas keeps at least one docked chart")]
     LastDockedPane,
     /// The canvas keeps at least one docked pane unfolded.
+    #[error("the canvas keeps at least one chart unfolded")]
     LastOpenPane,
     /// The canvas already holds [`MAX_CANVAS_PANES`].
+    #[error("the canvas holds at most {} charts", MAX_CANVAS_PANES)]
     Full,
     /// The canvas already holds an order-flow pane, and the window draws one.
+    #[error("the canvas already holds the order flow")]
     SecondFlow,
     /// No seam there can move: it needs two unfolded docked neighbours along
     /// a split, and no chart maximized over the canvas.
+    #[error(
+        "no seam there can move: it needs two unfolded docked charts side by side and none maximized"
+    )]
     NoSeam,
     /// The two charts beside the seam are narrower than the least each keeps
     /// together: the canvas has no room to move it.
+    #[error(
+        "no room to move that seam: the charts beside it are narrower than the least each keeps"
+    )]
     NoRoom,
+    /// A height resize on a column-painted tab: its stacked charts' heights
+    /// are the column painter's own, not the tree's.
+    #[error(
+        "the column painter stacks these charts by its own heights: a tree height resize moves nothing on screen"
+    )]
+    ColumnHeights,
+    /// An unconfirmed removal of a chart the saved workspace holds.
+    #[error(
+        "the saved workspace holds chart {0}: remove it with confirm true, as the trader's dialog asks first"
+    )]
+    ConfirmRequired(PaneSlot),
+    /// A widget that opens in a window of its own, not on the canvas.
+    #[error("{0} opens in a window of its own, which this host does not draw")]
+    SurfaceOnly(String),
 }
 
 impl CanvasRefusal {
@@ -92,29 +122,9 @@ impl CanvasRefusal {
             Self::SecondFlow => "canvas.second_flow",
             Self::NoSeam => "canvas.no_seam",
             Self::NoRoom => "canvas.no_room",
-        }
-    }
-}
-
-impl std::fmt::Display for CanvasRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::UnknownPane(slot) => write!(f, "the canvas holds no pane {slot}"),
-            Self::UnknownPreset(id) => write!(f, "no layout is called {id}"),
-            Self::UnknownWidget(id) => write!(f, "no widget is called {id}"),
-            Self::NotDocked(slot) => write!(f, "pane {slot} is not docked in the canvas"),
-            Self::NotFloating(slot) => write!(f, "pane {slot} is not floating"),
-            Self::NotInOsWindow(slot) => write!(f, "pane {slot} is not in its own window"),
-            Self::LastDockedPane => f.write_str("the canvas keeps at least one docked chart"),
-            Self::LastOpenPane => f.write_str("the canvas keeps at least one chart unfolded"),
-            Self::Full => write!(f, "the canvas holds at most {MAX_CANVAS_PANES} charts"),
-            Self::SecondFlow => f.write_str("the canvas already holds the order flow"),
-            Self::NoSeam => f.write_str(
-                "no seam there can move: it needs two unfolded docked charts side by side and none maximized",
-            ),
-            Self::NoRoom => f.write_str(
-                "no room to move that seam: the charts beside it are narrower than the least each keeps",
-            ),
+            Self::ColumnHeights => "canvas.column_layout",
+            Self::ConfirmRequired(_) => "canvas.confirm_required",
+            Self::SurfaceOnly(_) => "canvas.surface_only",
         }
     }
 }

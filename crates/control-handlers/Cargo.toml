@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The fake window and its tabs, for other crates' tests; a dev-dependency only.
+test-support = []
+
 [dependencies]
 quantick-alerts = { path = "../alerts" }
 # The chart model a chart pane's port hands over as it is: the bar state is
@@ -16,11 +20,13 @@ quantick-chart = { path = "../chart" }
 quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-control = { path = "../control" }
 quantick-control-host = { path = "../control-host" }
+# The wire shapes and the family manifest, re-exported as `wire`.
+quantick-control-wire = { path = "../control-wire" }
 # The marks an annotation folds into, through the same update a click makes.
 quantick-drawings = { path = "../drawings" }
 quantick-engine = { path = "../engine" }
+# The native catalog and input specs the native indicator edit validates against.
 quantick-indicators = { path = "../indicators" }
-quantick-layers = { path = "../layers" }
 quantick-operability = { path = "../operability" }
 quantick-orderbook = { path = "../orderbook" }
 # The published book, health and heatmap setup the order-flow scopes read.
@@ -28,14 +34,11 @@ quantick-orderflow = { path = "../orderflow" }
 # The trades journal's sessions: the listing, the filter and the edits the
 # ledger makes, so the capability and the gesture share one path.
 quantick-paper = { path = "../paper" }
-quantick-pine = { path = "../pine" }
 # The recorded session the replay scope describes.
 quantick-replay = { path = "../replay" }
 # The tab session the History press and its cancel are acts of: the handler
 # picks the act and judges the session's answer.
 quantick-session = { path = "../session" }
-# The order intents, brackets and venue answers a trade action speaks.
-quantick-sim = { path = "../sim" }
 # The history reach and run vocabulary the History press speaks.
 quantick-sources = { path = "../sources" }
 # The footprint setup the footprint scope reports.
@@ -50,8 +53,11 @@ rust_decimal = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
+# The simulated venue's trade history the session-report tests read.
+quantick-sim = { path = "../sim" }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The store write gate's per-thread refusal, to fail a sidecar write in memory.

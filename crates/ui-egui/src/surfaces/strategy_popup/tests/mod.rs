@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 use super::*;
 use crate::surfaces::Surface;
 use quantick_chart_interaction::pane::PaneSide;
@@ -21,8 +22,8 @@ fn an_untouched_dialog_survives_the_frame() {
     let ctx = egui::Context::default();
     let mut surface = surface();
     open(&mut surface);
-    surface.update(Intent::Edit(Field::Text(TextField::Quantity, "3".into())));
-    let _ = ctx.run(Default::default(), |ctx| {
+    surface.update(Intent::Edit(Field::Text("quantity", "3".into())));
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         let response = surface.draw(
             ctx,
             &SurfaceEnv {
@@ -50,7 +51,7 @@ fn painted_alarm_section_consumes_only_the_deferred_picker_it_reaches() {
         "closed paint retains staging"
     );
     open(&mut surface);
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         surface.with_updates(
             |response| assert_eq!(response, SurfaceResponse::default()),
             |view, session| view.paint_updated(session, &mut ViewContext { ctx, ui: None }, None),
@@ -60,7 +61,7 @@ fn painted_alarm_section_consumes_only_the_deferred_picker_it_reaches() {
         surface.model_state.sound_picker_pending(),
         "omitted environment retains staging"
     );
-    let _ = ctx.run(Default::default(), |ctx| {
+    let _ = ctx.test_pass(Default::default(), |ctx| {
         assert_eq!(
             surface.draw(ctx, &SurfaceEnv::quiet(Instant::now())),
             SurfaceResponse::default()
@@ -83,7 +84,7 @@ fn painted_alarm_section_consumes_only_the_deferred_picker_it_reaches() {
         !surface.model_state.sound_picker_pending(),
         "alarm-off section consumes before its early return"
     );
-    assert!(!ctx.memory(|memory| memory.any_popup_open()));
+    assert!(!egui::Popup::is_any_open(&ctx));
     surface.update(Intent::Cancel);
     open(&mut surface);
     surface.update(Intent::Edit(Field::Alarm(true)));
@@ -94,7 +95,7 @@ fn painted_alarm_section_consumes_only_the_deferred_picker_it_reaches() {
         );
     }
     assert!(
-        !ctx.memory(|memory| memory.any_popup_open()),
+        !egui::Popup::is_any_open(&ctx),
         "later opening does not inherit the consumed picker"
     );
 }
@@ -105,7 +106,7 @@ fn frame(
     events: Vec<egui::Event>,
 ) -> (egui::FullOutput, SurfaceResponse) {
     let mut response = SurfaceResponse::default();
-    let output = ctx.run(
+    let output = ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -194,7 +195,7 @@ fn painted_sound_test_routes_the_current_cue_without_closing() {
     // A tall viewport exposes every alarm row without a scroll gesture.
     let mut painted = None;
     for _ in 0..2 {
-        painted = Some(ctx.run(
+        painted = Some(ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -217,7 +218,7 @@ fn painted_sound_test_routes_the_current_cue_without_closing() {
     let at = text_center(&painted.unwrap(), "Test");
     let mut response = SurfaceResponse::default();
     for pressed in [true, false] {
-        let _ = ctx.run(
+        let _ = ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -265,6 +266,8 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
             std::fs::create_dir(&path).unwrap();
         }
         let ctx = egui::Context::default();
+        // The app's rows: 0.38's bare defaults are taller and scroll the bank away.
+        crate::theme::apply(&ctx);
         let mut surface = surface();
         surface.view.bank = presets::StrategyBank::load_from(path.clone());
         open(&mut surface);
@@ -295,7 +298,7 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
                     .is_some()
             );
         }
-        surface.update(Intent::Edit(Field::Text(TextField::Quantity, "25".into())));
+        surface.update(Intent::Edit(Field::Text("quantity", "25".into())));
         let (painted, _) = frame(&mut surface, &ctx, vec![]);
         click(&mut surface, &ctx, text_center(&painted, "Save preset"));
         assert_eq!(
@@ -314,4 +317,20 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
         );
         assert!(surface.model_state.is_open());
     }
+}
+
+#[test]
+fn the_staged_sound_picker_opens_the_sound_list() {
+    let ctx = egui::Context::default();
+    let mut surface = surface();
+    open(&mut surface);
+    surface.update(Intent::Edit(Field::Alarm(true)));
+    surface.update(Intent::StageSoundPicker);
+    let (_, response) = frame(&mut surface, &ctx, vec![]);
+    assert_eq!(response, SurfaceResponse::default());
+    assert!(!surface.model_state.sound_picker_pending());
+    let (painted, _) = frame(&mut surface, &ctx, vec![]);
+    assert!(egui::Popup::is_any_open(&ctx), "the hook opened the list");
+    // A heading only the open list paints.
+    text_center(&painted, SoundCategory::System.label());
 }

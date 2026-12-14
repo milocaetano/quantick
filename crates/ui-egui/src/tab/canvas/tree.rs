@@ -158,7 +158,7 @@ impl Tab {
                 continue;
             }
             let row = seam.axis == SplitAxis::Row;
-            let id = egui::Id::new(("tree_seam", tab_id, &seam.address));
+            let id = egui::Id::unique(("tree_seam", tab_id, &seam.address));
             let grab = rect(seam.grab(CANVAS_DIVIDER_HANDLE_PX));
             let mut handle = ui.interact(grab, id, egui::Sense::drag());
             if let Some(at) = seam.rail.and_then(|rail| of(rail.slot)) {
@@ -213,7 +213,7 @@ impl Tab {
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
         self.draw_flow_header(tab_id, ui, areas.band.egui(), chrome);
         rects.flow_side_row = Some((areas.side_row.egui(), bar_inputs));
-        self.flow_pane.frame.side_row = Some(areas.side_row.egui());
+        self.flow_pane.frame.side_row = Some(scene_painter::pixel_rect(areas.side_row.egui()));
         let chart = areas.chart.egui();
         rects.flow_areas = Some(PaneAreas {
             body: crate::orderflow_panel::draw(self, ui, chart, chrome.panel_folds),
@@ -272,11 +272,12 @@ impl Tab {
         let canvas_state = &mut self.canvas;
         let floats = &mut canvas_state.floats;
         floating_panes::preview(&ctx, floats, &canvas_state.model.state, canvas);
+        let cap = quantick_control_handlers::canvas::target_capability;
         let drawn = floats
             .drawn
             .drain(..)
-            .map(|(id, label, rect, capability, selected)| {
-                let (rect, capability) = (floating_panes::screen_rect(rect), Some(capability));
+            .map(|(id, label, rect, target, selected)| {
+                let (rect, capability) = (floating_panes::screen_rect(rect), Some(cap(target)));
                 crate::toolbar::DrawnControl {
                     id,
                     label,

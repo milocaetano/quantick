@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_orderflow::HeatmapConfig;
 
 /// FLOW volume uses its own palette, distinct from candle direction and native Tape.
@@ -66,7 +67,7 @@ fn painted_region_with_backing(
     config.bubbles.buy_color = Some([0, 255, 0]);
     config.bubbles.sell_color = Some([255, 0, 0]);
     let ctx = egui::Context::default();
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         draw_flow_executions(
             &ctx.layer_painter(egui::LayerId::background()),
             egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(100.0, 100.0)),
@@ -173,7 +174,7 @@ fn oversized_opening_keeps_earned_area_with_faint_sectors_and_no_opaque_backing(
     frame.dots[0].opening_oversized = true;
     frame.dots[0].radius = 120.0;
     let ctx = egui::Context::default();
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         draw_flow_executions(
             &ctx.layer_painter(egui::LayerId::background()),
             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(100.0, 100.0)),
@@ -226,7 +227,7 @@ fn common_offset_preserves_vectors_and_radii() {
     let history = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(100.0, 100.0));
     let paint = |frame: &FlowTapeFrame| {
         let ctx = egui::Context::default();
-        ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.test_pass(egui::RawInput::default(), |ctx| {
             super::draw_flow_perimeters(
                 &ctx.layer_painter(egui::LayerId::background()),
                 history,
@@ -270,7 +271,7 @@ fn oversized_opening_value_stays_inside_the_pane_even_when_its_perimeter_is_clip
     let history = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 100.0));
     for center in [history.min, history.center(), history.max] {
         let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
             super::draw_flow_perimeters(
                 &ctx.layer_painter(egui::LayerId::background()),
                 history,
@@ -414,7 +415,7 @@ fn a_drawing_after_the_one_before_copies_what_held_and_paints_the_same() {
     let mut after = before.clone();
     after.dots[3].radius *= 1.25;
     let ctx = egui::Context::default();
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         let first = dense_tick_drawing(&before, &painter, history);
         let fresh = dense_tick_drawing(&after, &painter, history);
@@ -471,7 +472,7 @@ fn a_tick_drawing_paints_each_pass_as_cached_meshes() {
     let frame = dense_tick_frame();
     let ctx = egui::Context::default();
     let mut runs = 0;
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         let drawing = dense_tick_drawing(&frame, &painter, history);
         drawing.paint(&painter, false);
@@ -513,7 +514,7 @@ fn flow_passes_tessellate_apart_from_the_candles() {
     let frame = dense_tick_frame();
     let ctx = egui::Context::default();
     let mut passes = Vec::new();
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         let candles = painter.with_clip_rect(history);
         let drawing = dense_tick_drawing(&frame, &painter, history);
@@ -534,29 +535,29 @@ fn flow_passes_tessellate_apart_from_the_candles() {
         let white = output
             .textures_delta
             .set
-            .iter()
-            .find(|(id, _)| *id == texel);
-        let Some((
-            _,
-            egui::epaint::ImageDelta {
-                image: egui::ImageData::Color(white),
-                ..
-            },
-        )) = white
+            .get(&texel)
+            .and_then(|deltas| deltas.first());
+        let Some(egui::epaint::ImageDelta {
+            image: egui::ImageData::Color(white),
+            ..
+        }) = white
         else {
             panic!("FLOW's texel is uploaded as a colour image");
         };
         assert_eq!(
-            (white.size, white.pixels.as_slice()),
+            (white.resolution(), white.pixels()),
             ([1, 1], &[egui::Color32::WHITE][..])
         );
     }
+    output.textures_delta.clear();
     let primitives: Vec<_> = ctx
         .tessellate(output.shapes, 1.0)
         .into_iter()
         .map(|primitive| match primitive.primitive {
             egui::epaint::Primitive::Mesh(mesh) => mesh,
-            egui::epaint::Primitive::Callback(_) => unreachable!("FLOW paints meshes"),
+            egui::epaint::Primitive::Callback(_) | egui::epaint::Primitive::Clear(_) => {
+                unreachable!("FLOW paints meshes")
+            }
         })
         .collect();
     let candles: Vec<_> = (0..primitives.len())
@@ -610,7 +611,7 @@ fn the_cached_drawing_paints_what_the_per_frame_path_painted() {
     let frame = dense_tick_frame();
     let ctx = egui::Context::default();
     let (mut old, mut new) = (Vec::new(), Vec::new());
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         let drawing = dense_tick_drawing(&frame, &painter, history);
         // The same drawing with every rim culled: the sectors alone.
@@ -620,6 +621,7 @@ fn the_cached_drawing_paints_what_the_per_frame_path_painted() {
         let clipped = |shape| egui::epaint::ClippedShape {
             clip_rect: history,
             shape,
+            transform_after_tessellation: egui::emath::TSTransform::IDENTITY,
         };
         for pass in [false, true] {
             let index = usize::from(pass);
@@ -653,7 +655,9 @@ fn the_cached_drawing_paints_what_the_per_frame_path_painted() {
                     .iter()
                     .map(|triangle| triangle.map(|index| mesh.vertices[index as usize]))
                     .collect::<Vec<_>>(),
-                egui::epaint::Primitive::Callback(_) => unreachable!("FLOW paints meshes"),
+                egui::epaint::Primitive::Callback(_) | egui::epaint::Primitive::Clear(_) => {
+                    unreachable!("FLOW paints meshes")
+                }
             })
             .collect::<Vec<_>>()
     };
@@ -661,7 +665,7 @@ fn the_cached_drawing_paints_what_the_per_frame_path_painted() {
     assert_eq!(triangles(old), triangles(new), "the same triangles");
 
     let labels = |cached: bool| {
-        ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.test_pass(egui::RawInput::default(), |ctx| {
             let painter = ctx.layer_painter(egui::LayerId::background());
             let drawing = dense_tick_drawing(&frame, &painter, history);
             if cached {

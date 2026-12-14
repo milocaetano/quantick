@@ -85,7 +85,7 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_required_jobs_are_every_gated_job(self):
         self.assertEqual("gate", REQUIRED[0])
-        self.assertEqual(set(REQUIRED) | {"classify", "fast", "rust-skip", "read-cost", "read-cost-ledger", "ci-ok"},
+        self.assertEqual(set(REQUIRED) | {"classify", "fast", "rust-skip", "ci-ok"},
                          set(JOB_BODIES))
         self.assertIn("RUST_SKIP_CHECK='rust-skip'", FULL)
 
@@ -141,7 +141,8 @@ class WorkflowPolicy(unittest.TestCase):
                      'python3 tools/ci/ratchet_delta.py --base "$RATCHET_BASE" --export-env "$GITHUB_ENV"',
                      "cargo test -p quantick-guards",
                      "cargo test -p quantick-control -p quantick-operability\n",
-                     "cargo test -p quantick-control-handlers --lib -- wire::",
+                     "cargo test -p quantick-control-wire --lib",
+                     "cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::",
                      "sh .claude/hooks/guardrails_test.sh",
                      "python3 tools/ci/test_workflow_policy.py",
                      "python3 tools/ci/test_prose_only.py"):

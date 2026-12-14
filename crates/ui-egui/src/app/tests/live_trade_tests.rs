@@ -116,7 +116,6 @@ fn live_trade_mutant_fills_on_the_trigger_print_instead_of_the_next_print() {
             LiveTradeStage::StrategyEvaluation,
             LiveTradeStage::PaperTrade,
         ],
-        || panic!("an ordinary trading strategy must not read the alarm clock"),
     );
     assert!(
         !canonical.active_tab().paper.is_flat(),
@@ -155,12 +154,11 @@ fn live_trade_mutant_fills_on_the_trigger_print_instead_of_the_next_print() {
 /// receives the entry its force bar asks for.
 #[test]
 fn armed_strategy_on_a_stacked_pane_reaches_paper() {
-    let ctx = egui::Context::default();
     let (mut app, _events, _commands, _book) = test_app();
     app.active_tab_mut()
         .set_layout(crate::tab::CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state_mut();
     let side = PaneSide::Time(0);
     let spec = *app.active_tab().flow_pane.series.state.spec();
     app.active_tab_mut().pane_mut(side).set_spec(spec);
@@ -196,13 +194,13 @@ fn armed_strategy_on_a_stacked_pane_reaches_paper() {
     );
 
     let trades = scenario();
-    ingest(&mut app, &trades[..200]);
+    ingest(app, &trades[..200]);
     assert!(
         !app.active_tab().paper.is_flat(),
         "the stacked chart's force bar queued the entry"
     );
-    ingest(&mut app, &trades[200..]);
-    let opened = position(&app).expect("the next print fills the entry");
+    ingest(app, &trades[200..]);
+    let opened = position(app).expect("the next print fills the entry");
     assert_eq!(opened.opened_agg_id, 201);
 }
 
@@ -306,8 +304,7 @@ fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency()
         }))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut()
-        .drain_feed_with_clock(tab_id, || panic!("refilled history is not live arrival"));
+    app.active_tab_mut().drain_feed(tab_id);
 
     let tab = app.active_tab();
     assert_eq!(
@@ -340,4 +337,34 @@ fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency()
         "a bar closed inside the hole never reaches the strategy"
     );
     assert!(position(&app).is_none());
+}
+
+/// Finding (B0 review, blocker): the drains stamped prints with the tick's
+/// start, so a print that landed after it read a negative delay and every
+/// intake-lag sample also counted the frame and each earlier tab's drain.
+/// A tab's drain is told the time it begins, and its ages are judged there.
+#[test]
+fn a_drain_stamps_its_prints_with_the_time_told_at_its_start_not_the_tick() {
+    let (mut app, events, _commands, _book) = test_app();
+    let tick_ms = 1_000_000;
+    app.active_tab_mut().core.now.wall_ms = tick_ms;
+    let print = quantick_engine::Trade {
+        timestamp_ms: tick_ms + 20,
+        ..trade(1)
+    };
+    events
+        .blocking_send(FeedEvent::LiveBatch(vec![print]))
+        .unwrap();
+    crate::metrics::pin_wall_clock(Some(tick_ms + 50));
+    app.drain_tabs();
+    crate::metrics::pin_wall_clock(None);
+
+    let tab = app.active_tab();
+    assert_eq!(tab.core.now.wall_ms, tick_ms + 50, "told at drain begin");
+    assert_eq!(
+        tab.link.latest_trade_latency_ms,
+        Some(30),
+        "stamped at drain begin, never before the print"
+    );
+    assert_eq!(tab.tape_age_at(tab.core.now.wall_ms), Some(30));
 }

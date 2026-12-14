@@ -13,7 +13,7 @@ pub(crate) use quantick_appearance::chrome_scene::LAMP_WIDTH_PX as WIDTH_PX;
 
 /// The day card's popup, which the harness opens by this id.
 pub(crate) fn card_id() -> egui::Id {
-    egui::Id::new("discipline-day-card")
+    egui::Id::unique("discipline-day-card")
 }
 
 /// Paint the signal and, while it is open, its card.
@@ -35,12 +35,12 @@ pub(crate) fn draw(ui: &mut egui::Ui, day: &DayView, actions: &mut Vec<Action>) 
     let response = response.on_hover_text(&signal.hover);
     let id = card_id();
     if response.clicked() {
-        ui.memory_mut(|memory| memory.toggle_popup(id));
+        egui::Popup::toggle_id(ui.ctx(), id);
     }
     let close = egui::PopupCloseBehavior::CloseOnClickOutside;
-    egui::popup::popup_below_widget(ui, id, &response, close, |ui| {
+    crate::popup::below_widget(ui, id, &response, close, |ui| {
         if super::discipline_card::draw(ui, &day.card) {
-            ui.memory_mut(|memory| memory.close_popup());
+            egui::Popup::close_all(ui.ctx());
             actions.push(Action::OpenDiscipline);
         }
     });

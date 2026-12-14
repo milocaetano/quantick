@@ -90,7 +90,7 @@ pub const PREAMBLE: &str = concat!(
     "\n",
     "This file is generated; a hand edit is a guard failure, not a correction.\n",
     "Each row lives beside the capability it reconciles, in that family's own\n",
-    "module under `crates/control-handlers/src/wire/` — the drawings in `analysis.rs`,\n",
+    "module under `crates/control-wire/src/` — the drawings in `analysis.rs`,\n",
     "the ticket in `trade.rs` — and `retry_matrix::rows::FAMILIES` is the list\n",
     "that joins them. The generator refuses to render while any row disagrees\n",
     "with the registry. To change a row, change it in its family module, or\n",

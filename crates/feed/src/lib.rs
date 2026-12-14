@@ -51,9 +51,8 @@ pub mod replay;
 pub mod replay_desk;
 pub mod replay_download;
 #[cfg(test)]
-mod scratch {
-    quantick_test_support::scratch!();
-}
+#[path = "scratch_tests.rs"]
+mod scratch;
 pub mod stall;
 pub mod sync;
 mod venue_loop;
@@ -70,6 +69,7 @@ use quantick_engine::Bar;
 pub use quantick_orderbook::DepthEvent;
 
 use crate::config::{FeedCapabilities, MetaTraderSettings, ProviderKind};
+use quantick_sources::link_request::{BookCommand, FeedRequest, LinkRequest};
 
 pub use continuity::{FeedContinuity, FeedIntegrity, ResumeSeam};
 pub use link::FeedLink;
@@ -95,8 +95,8 @@ pub use quantick_sources::ohlcv::{
 // host where a headless consumer can match on it; these names keep their
 // old paths.
 pub use quantick_sources::feed_event::{
-    FeedEvent, FeedGap, MAX_REMEMBERED_GAPS, MIN_MARKED_GAP_MS, REFILL_PRINTS_PER_DRAIN,
-    past_resume_floor,
+    FeedConnectionState, FeedEvent, FeedGap, FeedNotice, MAX_REMEMBERED_GAPS, MIN_MARKED_GAP_MS,
+    REFILL_PRINTS_PER_DRAIN, past_resume_floor,
 };
 
 /// A command from the UI to the feed thread.
@@ -195,6 +195,36 @@ pub enum FeedCommand {
     },
 }
 
+/// The shell's half of the typed-request port: what each request the tab
+/// phrases ([`quantick_sources::link_request`]) is on this host's channel.
+/// Candles become [`FeedCommand::FetchOhlcv`], older trades
+/// [`FeedCommand::LoadOlder`], book commands the capture pair, and a resume
+/// seam [`FeedCommand::ResumeAfter`].
+impl From<LinkRequest> for FeedCommand {
+    fn from(request: LinkRequest) -> Self {
+        match request {
+            LinkRequest::Feed(FeedRequest::Candles { ask, .. }) => Self::FetchOhlcv {
+                interval_ms: ask.interval_ms,
+                span_ms: ask.span_ms,
+                slice_ms: ask.slice_ms,
+                before_ms: ask.before_ms,
+            },
+            LinkRequest::Feed(FeedRequest::OlderTrades { count }) => Self::LoadOlder { count },
+            LinkRequest::Book(BookCommand::SetCapture {
+                enabled,
+                initial_generation,
+            }) => Self::SetBookCapture {
+                enabled,
+                initial_generation,
+            },
+            LinkRequest::Book(BookCommand::Restart { initial_generation }) => {
+                Self::RestartBookCapture { initial_generation }
+            }
+            LinkRequest::ResumeAfter(seam) => Self::ResumeAfter(seam),
+        }
+    }
+}
+
 /// Where a feed's trades come from. One variant per backend, mirroring the
 /// [`spawn`] dispatch.
 pub enum FeedSource {
@@ -214,33 +244,6 @@ pub enum FeedSource {
     },
     /// A recorded session, played back from disk.
     Replay(Box<replay::ReplayRequest>),
-}
-
-/// Provider-neutral state of the live trade transport.
-///
-/// This is deliberately independent from trade arrival latency: a quiet market
-/// says nothing about whether a socket is connected, and a latency observation
-/// made before a disconnect must not keep the status bar green.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FeedConnectionState {
-    /// The selected feed has not established its first session yet.
-    Connecting,
-    /// A previously established session ended and its reconnect loop is active.
-    Reconnecting,
-    /// The provider confirmed that the live trade transport is established.
-    Connected,
-}
-
-impl FeedConnectionState {
-    /// The wire word the feed snapshot and the agent's view say.
-    #[must_use]
-    pub const fn word(self) -> &'static str {
-        match self {
-            Self::Connecting => "connecting",
-            Self::Reconnecting => "reconnecting",
-            Self::Connected => "connected",
-        }
-    }
 }
 
 /// A gap asked for by `QUANTICK_FEED_GAP`, in milliseconds of silence.
@@ -270,56 +273,6 @@ pub fn demo_gap_ms() -> Option<i64> {
     None
 }
 
-/// What a feed wants the person watching the chart to know.
-///
-/// A feed that cannot deliver trades knows *why* — the terminal is closed, a
-/// package is missing, the contract does not exist. Before this channel that
-/// reason only ever reached a log file, and the chart stayed blank with a
-/// faint "connecting" dot: honest, but useless to anyone not reading stderr.
-///
-/// [`Connected`](Self::Connected) and [`Reconnecting`](Self::Reconnecting) are
-/// explicit transport transitions. The other variants are presentation only:
-/// [`Working`](Self::Working) is the feed's own business, still in progress;
-/// [`Attention`](Self::Attention) needs a human, and always carries the one
-/// next step in plain words. Keeping those roles separate prevents unrelated
-/// supervisor output from changing a healthy connection's state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FeedNotice {
-    /// The live trade transport is established.
-    ///
-    /// This is a control signal rather than a card: the app clears any
-    /// connection-progress notice and marks the provider-neutral transport
-    /// connected without waiting for a trade to infer it.
-    Connected,
-    /// A previously established live transport ended and is reconnecting.
-    ///
-    /// Like [`Connected`](Self::Connected), this explicitly drives the
-    /// provider-neutral connection state. The headline can also explain an
-    /// empty chart while the reconnect loop is working.
-    Reconnecting {
-        /// One line, e.g. `Hyperliquid disconnected — reconnecting`.
-        headline: String,
-    },
-    /// Whatever was being reported is over; the chart speaks for itself now.
-    Clear,
-    /// A step is under way and needs nobody: connecting, waiting, retrying.
-    Working {
-        /// One line, e.g. `starting the MetaTrader bridge`.
-        headline: String,
-    },
-    /// Something needs the person watching — a closed terminal, a missing
-    /// package, a contract this account cannot see.
-    Attention {
-        /// What went wrong, in the user's terms.
-        headline: String,
-        /// The single next step to fix it.
-        next_step: String,
-        /// The contract the venue said it does not list, from the provider's
-        /// structured report: what a configured contract roll starts from.
-        unlisted: Option<String>,
-    },
-}
-
 /// The notice channel of a feed that has nothing to say: closed at birth, so
 /// the UI reads it exactly like a feed that simply never reported trouble.
 #[must_use]
@@ -343,75 +296,6 @@ pub fn unsplit_latency() -> watch::Receiver<Option<FeedLatency>> {
 #[must_use]
 pub fn fixed_capabilities(capabilities: FeedCapabilities) -> watch::Receiver<FeedCapabilities> {
     watch::channel(capabilities).1
-}
-
-impl FeedNotice {
-    /// Stable classification and text-presence flags for privacy-preserving
-    /// diagnostics. The caller owns its disclosure policy and serialization.
-    #[must_use]
-    pub fn summary(&self) -> (&'static str, bool, bool) {
-        match self {
-            Self::Connected => ("connected", false, false),
-            Self::Reconnecting { .. } => ("reconnecting", true, false),
-            Self::Clear => ("clear", false, false),
-            Self::Working { .. } => ("working", true, false),
-            Self::Attention { .. } => ("attention", true, true),
-        }
-    }
-
-    /// Shorthand for an explicit reconnecting transport transition.
-    #[must_use]
-    pub fn reconnecting(headline: impl Into<String>) -> Self {
-        Self::Reconnecting {
-            headline: headline.into(),
-        }
-    }
-
-    /// Shorthand for a step in progress.
-    #[must_use]
-    pub fn working(headline: impl Into<String>) -> Self {
-        Self::Working {
-            headline: headline.into(),
-        }
-    }
-
-    /// Shorthand for something that needs a human.
-    #[must_use]
-    pub fn attention(headline: impl Into<String>, next_step: impl Into<String>) -> Self {
-        Self::Attention {
-            headline: headline.into(),
-            next_step: next_step.into(),
-            unlisted: None,
-        }
-    }
-
-    /// An attention notice that also names, as data, the contract the venue
-    /// does not list — `None` keeps it a plain [`Self::attention`].
-    #[must_use]
-    pub fn with_unlisted(self, symbol: Option<String>) -> Self {
-        match self {
-            Self::Attention {
-                headline,
-                next_step,
-                ..
-            } => Self::Attention {
-                headline,
-                next_step,
-                unlisted: symbol,
-            },
-            other => other,
-        }
-    }
-
-    /// The contract the venue reported it does not list, when this notice
-    /// says so: the one a roll starts from.
-    #[must_use]
-    pub fn unlisted_symbol(&self) -> Option<&str> {
-        match self {
-            Self::Attention { unlisted, .. } => unlisted.as_deref(),
-            _ => None,
-        }
-    }
 }
 
 /// Translate the boolean lifecycle emitted by a provider reconnect loop into
@@ -579,65 +463,5 @@ pub fn spawn_live(
 crate::hooks::declare_hooks!["QUANTICK_BACKFILL", "QUANTICK_FEED_GAP"];
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_provider_that_cannot_split_publishes_nothing_forever() {
-        // The other half of the port, exercised by a second implementation:
-        // three of the four providers in this repo publish exactly this, and a
-        // receiver whose sender is already gone has to keep answering `None`
-        // rather than closing or panicking on the frame that reads it.
-        let unsplit = unsplit_latency();
-        assert_eq!(*unsplit.borrow(), None);
-        assert_eq!(*unsplit.borrow(), None, "and on every frame after");
-    }
-
-    #[test]
-    fn a_provider_that_can_split_publishes_its_newest_reading() {
-        // A `watch`, not a queue: a consumer that missed three samples must
-        // read the newest one, never a backlog of readings that are no longer
-        // true. This is the behaviour the status bar and the health view both
-        // depend on, and the reason the port is a watch at all.
-        let (tx, rx) = watch::channel::<Option<FeedLatency>>(None);
-        let reading = |ms: i64| FeedLatency {
-            arrival_lag_ms: ms,
-            source_lag_ms: Some(ms - 100),
-            source_lag_peak_ms: Some(ms - 100),
-            transport_lag_ms: Some(100),
-            hop: Some("bridge"),
-            prints: 64,
-        };
-        tx.send_replace(Some(reading(9_000)));
-        tx.send_replace(Some(reading(300)));
-        assert_eq!(
-            rx.borrow().map(|split| split.arrival_lag_ms),
-            Some(300),
-            "the newest reading, not the first"
-        );
-
-        // A feed that stops leaves its last reading standing rather than
-        // closing the channel out from under a frame that is mid-draw.
-        drop(tx);
-        assert_eq!(rx.borrow().map(|split| split.arrival_lag_ms), Some(300));
-    }
-
-    #[test]
-    fn reconnect_loop_lifecycle_uses_explicit_transport_notices() {
-        let mut ever_connected = false;
-
-        assert!(matches!(
-            connection_notice(false, &mut ever_connected, "Binance"),
-            FeedNotice::Working { headline } if headline == "connecting to Binance"
-        ));
-        assert_eq!(
-            connection_notice(true, &mut ever_connected, "Binance"),
-            FeedNotice::Connected
-        );
-        assert!(matches!(
-            connection_notice(false, &mut ever_connected, "Binance"),
-            FeedNotice::Reconnecting { headline }
-                if headline == "Binance disconnected — reconnecting"
-        ));
-    }
-}
+#[path = "lib_inline_tests.rs"]
+mod lib_inline_tests;

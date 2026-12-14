@@ -170,7 +170,7 @@ fn draw_preset_rows(
         })
         .inner;
     ui.horizontal_wrapped(|ui| {
-        let name_id = ui.id().with(format!("{salt}-preset-name"));
+        let name_id = ui.scope_id().with(format!("{salt}-preset-name"));
         let mut name: String = ui.data_mut(|data| data.get_temp(name_id).unwrap_or_default());
         crate::theme::preset_input(
             ui,
@@ -200,13 +200,13 @@ fn draw_preset_rows(
 /// whether Apply changed `payload`.
 pub(super) fn preset_picker(
     ui: &mut egui::Ui,
-    salt: impl std::hash::Hash,
+    salt: impl std::hash::Hash + std::fmt::Debug,
     host: &mut dyn PresetHost,
     tool_id: &str,
     payload: &mut dyn DrawingPayload,
 ) -> (Option<String>, bool) {
     let customs = host.custom_preset_names(tool_id);
-    let selected_id = ui.id().with(salt);
+    let selected_id = ui.scope_id().with(salt);
     let mut selected: String = ui.data_mut(|data| data.get_temp(selected_id).unwrap_or_default());
     egui::ComboBox::from_id_salt(selected_id)
         .selected_text(if selected.is_empty() {
@@ -287,20 +287,5 @@ fn draw_rectangle_tab(ui: &mut egui::Ui, drawing: &mut Drawing) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A tool that declares a tab gets one, and a tab here belongs to a
-    /// tool that declares it: the two halves live in two crates now.
-    #[test]
-    fn every_declared_tab_has_its_widgets_and_no_widgets_lack_a_tool() {
-        for tool in super::super::DRAWING_TOOLS {
-            assert_eq!(
-                tool.extra_tab().is_some(),
-                tab_drawer(tool.id()).is_some(),
-                "{}: the declared tab and the window's widgets disagree",
-                tool.id()
-            );
-        }
-    }
-}
+#[path = "tool_tabs_tests.rs"]
+mod tool_tabs_tests;

@@ -92,18 +92,19 @@ fn take_home_press(input: &mut egui::InputState) -> bool {
 
 /// The canvas stage while Home is up, through the registered page adapter.
 pub(super) fn draw_stage(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     tab: &mut crate::tab::Tab,
     background: egui::Color32,
     surfaces: &mut crate::surfaces::Surfaces,
 ) -> bool {
+    let ctx = &ui.ctx().clone();
     tab.update_tape_clock_at((ctx.input(|input| input.time).max(0.0) * 1_000.0) as u64);
     for pane in tab.panes_mut() {
         pane.frame.clear_hidden();
     }
     egui::CentralPanel::default()
-        .frame(egui::Frame::none().fill(background))
-        .show(ctx, |ui| {
+        .frame(egui::Frame::NONE.fill(background))
+        .show(ui, |ui| {
             use crate::surfaces::View as _;
             let mut open = false;
             surfaces.home.with_pass(

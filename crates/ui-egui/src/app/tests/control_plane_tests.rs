@@ -288,7 +288,7 @@ fn the_scripted_click_lands_on_the_pane_it_names() {
     let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 400.0));
     {
         let pane = &mut app.active_tab_mut().flow_pane;
-        pane.frame.chart_rect = Some(rect);
+        pane.frame.chart_rect = Some(crate::scene_painter::pixel_rect(rect));
         pane.frame.lane_divider_x = Some(700.0);
     }
     let tape = context_menu_point(ContextMenuPane::Tape, &app.active_tab().flow_pane)
@@ -359,15 +359,15 @@ fn the_scripted_replay_restart_seeks_once_the_trades_are_in() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperClose);
     evt_tx.try_send(FeedEvent::Live(trade(6))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(app.active_tab().paper.session_trades().len(), 1);
 
     app.chrome
@@ -429,10 +429,8 @@ fn the_scripted_replay_restart_waits_for_a_recording() {
 /// between the clicks.
 #[test]
 fn the_channel_walks_the_gesture_a_trader_describes() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "parallel-channel");
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "parallel-channel");
 
     let (first, second, width) = (
         egui::pos2(600.0, 400.0),
@@ -441,44 +439,39 @@ fn the_channel_walks_the_gesture_a_trader_describes() {
         egui::pos2(800.0, 460.0),
     );
 
-    click_chart_with(&mut app, &ctx, first, egui::Modifiers::NONE);
+    click_at(&mut h, first);
     assert_eq!(
-        app.active_tab().flow_pane.drawings.draft_len(),
+        h.state().active_tab().flow_pane.drawings.draft_len(),
         1,
         "the first click anchors the trend line"
     );
 
     // Moving between the first and second click shows a straight line and
     // nothing else — there is no width yet to draw.
-    let output = move_chart_with(&mut app, &ctx, second, egui::Modifiers::NONE);
+    let output = move_with(&mut h, second, egui::Modifiers::NONE);
     assert_eq!(
         drawing_strokes(&output),
         1,
         "only the line between the anchor and the pointer"
     );
 
-    click_chart_with(&mut app, &ctx, second, egui::Modifiers::NONE);
+    click_at(&mut h, second);
     assert_eq!(
-        app.active_tab().flow_pane.drawings.draft_len(),
+        h.state().active_tab().flow_pane.drawings.draft_len(),
         2,
         "the second click fixes the trend line"
     );
 
     // From here every movement opens the corridor.
-    let output = move_chart_with(&mut app, &ctx, width, egui::Modifiers::NONE);
+    let output = move_with(&mut h, width, egui::Modifiers::NONE);
     assert!(
         drawing_strokes(&output) >= 2,
         "both rails follow the pointer now, painted {}",
         drawing_strokes(&output)
     );
 
-    click_chart_with(&mut app, &ctx, width, egui::Modifiers::NONE);
-    let channel = app
-        .active_tab()
-        .flow_pane
-        .drawings
-        .items()
-        .last()
+    click_at(&mut h, width);
+    let channel = (h.state().active_tab().flow_pane.drawings.items().last())
         .expect("the third click placed the channel")
         .clone();
     assert_eq!(channel.points.len(), 3);
@@ -500,64 +493,81 @@ fn the_channel_walks_the_gesture_a_trader_describes() {
 /// the ones where a hand overriding it has the most to lose.
 #[test]
 fn a_parked_popup_greets_the_avwap_and_the_profile_too() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    let avwap = place_drawing(&mut app, &ctx, "anchored-vwap", &[egui::pos2(500.0, 300.0)]);
-    let profile = place_drawing(
-        &mut app,
-        &ctx,
-        "fixed-range-profile",
-        &[egui::pos2(700.0, 300.0), egui::pos2(820.0, 420.0)],
-    );
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let avwap = place_drawing(&mut h, "anchored-vwap", &[egui::pos2(500.0, 300.0)]);
+    let profile_at = [egui::pos2(700.0, 300.0), egui::pos2(820.0, 420.0)];
+    let profile = place_drawing(&mut h, "fixed-range-profile", &profile_at);
 
     // Park it with the VWAP selected, through the title-bar gesture.
-    select_and_open_popup(&mut app, &ctx, avwap);
-    let popup = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
-        .expect("open on the VWAP");
+    select_and_open_popup(&mut h, avwap);
+    let popup = inspector_rect(&h).expect("open on the VWAP");
     let grip = egui::pos2(popup.left() + 60.0, popup.top() + 14.0);
-    drag_chart(&mut app, &ctx, grip, grip + egui::vec2(-220.0, 150.0));
-    run_frame(&mut app, &ctx);
+    drag_on(&mut h, grip, grip + egui::vec2(-220.0, 150.0));
+    h.step();
     assert!(
-        app.surfaces.drawing_chrome.inspector_moved(),
+        h.state().surfaces.drawing_chrome.inspector_moved(),
         "the drag records the manual move"
     );
-    let parked = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
-        .expect("still open")
-        .min;
+    let parked = inspector_rect(&h).expect("still open").min;
 
     assert_eq!(
-        select_and_open_popup(&mut app, &ctx, profile),
+        select_and_open_popup(&mut h, profile),
         parked,
         "the volume profile's settings open where the hand left the window"
     );
     assert_eq!(
-        select_and_open_popup(&mut app, &ctx, avwap),
+        select_and_open_popup(&mut h, avwap),
         parked,
         "and so do the VWAP's, coming back to it"
     );
 }
 
+/// Select `index` the way a click on the object does, raise the properties
+/// popup through the gear's own door, and report where it opened.
+fn select_and_open_popup(h: &mut AppHarness, index: usize) -> egui::Pos2 {
+    (h.state_mut().drawing_pane_mut().drawings).select(Some(index));
+    h.step();
+    let chrome = &mut h.state_mut().surfaces.drawing_chrome;
+    chrome.set_inspector_open(true);
+    h.run_steps(2);
+    let chrome = &h.state().surfaces.drawing_chrome;
+    // egui keeps an Area's last rect after it stops being shown: ask the
+    // app what it drew before reading egui.
+    assert!(chrome.inspector_open(), "the gear's door is open");
+    assert!(
+        !chrome.inspector_pinned(),
+        "and the popup is floating, not docked"
+    );
+    assert_eq!(
+        h.state().active_tab().drawing_pane().drawings.selected(),
+        Some(index),
+        "on the object this call selected"
+    );
+    inspector_rect(h).expect("the properties popup is open").min
+}
+
+fn inspector_rect(h: &AppHarness) -> Option<egui::Rect> {
+    h.ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
+}
+
 #[test]
 fn a_selected_drawing_exposes_its_edit_and_delete_controls() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "rectangle");
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(620.0, 300.0),
-        egui::pos2(800.0, 450.0),
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "rectangle");
+    drag_on(&mut h, egui::pos2(620.0, 300.0), egui::pos2(800.0, 450.0));
+    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
+    assert_eq!(
+        h.state().active_tab().flow_pane.drawings.selected(),
+        Some(0)
     );
-    assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
-    assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
 
-    open_inspector(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
+    open_inspector(&mut h);
+    let output = frame(&mut h);
+    assert_eq!(
+        h.state().active_tab().flow_pane.drawings.selected(),
+        Some(0)
+    );
     let texts = painted_text(&output);
     for label in [
         "Rectangle settings",
@@ -1192,11 +1202,10 @@ fn observer_modules_project_headless_state_that_matches_their_schemas() {
 /// provenance the trader can see on screen.
 #[test]
 fn observer_new_scopes_preserve_two_pane_focus_and_provenance() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 80);
-    let time_point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, time_point);
-    assert_eq!(app.active_tab().focused_side(), PaneSide::Time(0));
+    let (mut h, _commands) = split_harness(80);
+    let time_point = pane_point(h.state(), PaneSide::Time(0));
+    click_at(&mut h, time_point);
+    assert_eq!(h.state().active_tab().focused_side(), PaneSide::Time(0));
 
     let mut registry = crate::control::standard_registry().unwrap();
     let scopes = [
@@ -1208,15 +1217,15 @@ fn observer_new_scopes_preserve_two_pane_focus_and_provenance() {
         observer_scope("chart.summary"),
     ];
     let capture = registry
-        .capture(&app, &observer_instance(), &scopes)
+        .capture(h.state(), &observer_instance(), &scopes)
         .unwrap()
         .into_serialized()
         .unwrap();
 
     // The three pane-addressed scopes see both panes, and tell them apart
     // by id and by side rather than by position.
-    let flow_id = app.active_tab().pane(PaneSide::Flow).id.to_string();
-    let time_id = app.active_tab().pane(PaneSide::Time(0)).id.to_string();
+    let flow_id = h.state().active_tab().pane(PaneSide::Flow).id.to_string();
+    let time_id = (h.state().active_tab().pane(PaneSide::Time(0)).id).to_string();
     for scope in [&scopes[0], &scopes[1], &scopes[2]] {
         let panes = capture.scopes[scope].value["tabs"][0]["panes"]
             .as_array()
@@ -1245,7 +1254,7 @@ fn observer_new_scopes_preserve_two_pane_focus_and_provenance() {
     // so the two can never disagree.
     let focus = registry
         .capture(
-            &app,
+            h.state(),
             &observer_instance(),
             std::slice::from_ref(&observer_scope("interaction.selection")),
         )
@@ -2297,28 +2306,26 @@ fn gateway_observer_cannot_create_a_mark_remotely_but_reads_the_registered_actio
 
 #[test]
 fn gateway_journals_a_focus_change_the_human_made() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
-    let directory = gateway_test_directory("focus-event");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let (mut h, _commands) = split_harness(40);
+    let directory = gateway_on(&mut h, "focus-event");
     // Baseline frame, then the human focuses the other pane.
-    run_frame(&mut app, &ctx);
-    let before = app.active_tab().focused_side();
+    h.step();
+    let before = h.state().active_tab().focused_side();
     let other = match before {
         PaneSide::Time(_) => PaneSide::Flow,
         PaneSide::Flow => PaneSide::Time(0),
     };
-    let other_point = pane_point(&app, other);
-    click_chart(&mut app, &ctx, other_point);
-    assert_eq!(app.active_tab().focused_side(), other);
-    run_frame(&mut app, &ctx);
+    let other_point = pane_point(h.state(), other);
+    click_at(&mut h, other_point);
+    assert_eq!(h.state().active_tab().focused_side(), other);
+    h.step();
 
     let mut client = gateway_client(&directory, &gateway_test_options());
     let read_id = client
         .send("events.read", serde_json::json!({ "start": "oldest" }))
         .unwrap();
-    wait_for_queued_gateway_requests(&app, 1);
-    run_frame(&mut app, &ctx);
+    wait_for_queued_gateway_requests(h.state(), 1);
+    h.step();
     let page = client.read().unwrap();
     assert_eq!(page.request_id, read_id);
     let result = success_result(&page);
@@ -2338,7 +2345,7 @@ fn gateway_journals_a_focus_change_the_human_made() {
             .any(|kind| kind == "interaction.selection.changed"),
         "the selection scope changed with the focus: {kinds:?}"
     );
-    close_test_gateway(&mut app, &ctx, &directory);
+    gateway_off(&mut h, &directory);
 }
 
 #[test]
@@ -2398,7 +2405,11 @@ fn observer_cursor_resolves_the_exact_bar_under_the_pointer() {
     let expected_slot = 20usize;
     let position = {
         let pane = &app.active_tab().flow_pane;
-        let chart = pane.frame.chart_area.expect("the pane reported its rect");
+        let chart = pane
+            .frame
+            .chart_area
+            .expect("the pane reported its rect")
+            .egui();
         let right = pane.frame.candles_right.unwrap_or_else(|| chart.right());
         egui::pos2(
             pane.model
@@ -2480,7 +2491,11 @@ fn the_control_the_cursor_resolves_to_is_one_the_scene_names() {
     run_frame(&mut app, &ctx);
     let position = {
         let pane = &app.active_tab().flow_pane;
-        let chart = pane.frame.chart_area.expect("the pane reported its rect");
+        let chart = pane
+            .frame
+            .chart_area
+            .expect("the pane reported its rect")
+            .egui();
         chart.center()
     };
     run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(position)]);
@@ -2601,18 +2616,17 @@ fn a_starred_tool_is_a_button_the_scene_names_in_its_own_right() {
 fn observer_resolves_mirrored_drawings_without_leaking_user_text() {
     const CANARY: &str = "CANARY_PRIVATE_PATH_C:\\Users\\Trader\\secret";
 
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
     let slot = 100;
     let (time, price) = {
-        let pane = &app.active_tab().flow_pane;
+        let pane = &h.state().active_tab().flow_pane;
         let bar = pane.closed_bar(slot).expect("fixture bar");
         (
             pane.slot_open_time(slot).expect("fixture market time"),
             rust_decimal::prelude::ToPrimitive::to_f64(&bar.close).unwrap(),
         )
     };
-    let flow = &mut app.active_tab_mut().flow_pane;
+    let flow = &mut h.state_mut().active_tab_mut().flow_pane;
     assert!(flow.drawings.place_with(
         drawing_tool("horizontal-line"),
         &drawings::DrawingBand::Price,
@@ -2628,20 +2642,18 @@ fn observer_resolves_mirrored_drawings_without_leaking_user_text() {
         .selected_mut()
         .expect("selected drawing")
         .scope = DrawingScope::AllCharts;
-    app.active_tab_mut().link.notice = FeedNotice::attention(CANARY, CANARY);
-    run_frame(&mut app, &ctx);
+    h.state_mut().active_tab_mut().link.notice = FeedNotice::attention(CANARY, CANARY);
+    h.step();
 
-    let time_chart = app
-        .active_tab()
-        .pane(PaneSide::Time(0))
-        .frame
+    let time_chart = (h.state().active_tab().pane(PaneSide::Time(0)).frame)
         .chart_area
-        .expect("time pane reported its rect");
+        .expect("time pane reported its rect")
+        .egui();
     let position = egui::pos2(
         time_chart.center().x,
-        price_y(&app, PaneSide::Time(0), price),
+        price_y(h.state(), PaneSide::Time(0), price),
     );
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(position)]);
+    step_events(&mut h, vec![egui::Event::PointerMoved(position)]);
 
     let mut registry = crate::control::standard_registry().unwrap();
     let scopes = [
@@ -2654,7 +2666,7 @@ fn observer_resolves_mirrored_drawings_without_leaking_user_text() {
         observer_scope("analysis.drawings"),
     ];
     let capture = registry
-        .capture(&app, &observer_instance(), &scopes)
+        .capture(h.state(), &observer_instance(), &scopes)
         .unwrap()
         .into_serialized()
         .unwrap();
@@ -2700,9 +2712,9 @@ fn observer_resolves_mirrored_drawings_without_leaking_user_text() {
     let pane = &capture.scopes[&scopes[3]].value["tabs"][0]["panes"][0];
     assert_eq!(pane["layer_hidden"], false, "the layer starts drawn");
     assert_eq!(listed["hidden"], false, "and so does this object");
-    app.active_tab_mut().flow_pane.drawings.set_all_hidden(true);
+    (h.state_mut().active_tab_mut().flow_pane.drawings).set_all_hidden(true);
     let hidden = registry
-        .capture(&app, &observer_instance(), &scopes)
+        .capture(h.state(), &observer_instance(), &scopes)
         .unwrap()
         .into_serialized()
         .unwrap();

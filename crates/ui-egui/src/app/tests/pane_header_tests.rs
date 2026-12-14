@@ -1,8 +1,10 @@
 //! Every pane's header line names its own bars, view, layers, sizes and
 //! indicators, and changes them, wherever focus sits.
+use crate::panel_test_support::TestPass as _;
 
 use super::candle_aggression::context_fixture;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use crate::state::BarSpec;
 use crate::ui_state::PanelSection;
 use quantick_chart::pane_header::{BubbleSample, HeaderControl, LayerToggle};
@@ -41,7 +43,7 @@ fn the_flow_chart_starts_below_its_header() {
     run_frame(&mut app, &ctx);
     let tab = app.active_tab();
     let control = control_of(&app, &ctx, PaneSide::Flow);
-    let chart = tab.flow_pane.frame.area.expect("flow chart");
+    let chart = tab.flow_pane.frame.area.expect("flow chart").egui();
     assert!(
         control.bottom() <= chart.top(),
         "the control at {control:?} sits on the chart at {chart:?}"
@@ -112,7 +114,7 @@ fn stacked_panes_each_own_their_menu_and_focus_never_moves() {
         .collect();
     let opened: Vec<bool> = ids
         .iter()
-        .map(|id| ctx.memory(|memory| memory.is_popup_open(crate::pane_header::menu_id(*id))))
+        .map(|id| egui::Popup::is_id_open(&ctx, crate::pane_header::menu_id(*id)))
         .collect();
     assert_eq!(opened, [false, true, false]);
 
@@ -154,7 +156,7 @@ fn view_of(app: &QuantickApp) -> LaneView {
     app.active_tab().tape().cached_config().live_lane.view()
 }
 
-fn flow_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized) {
+fn flow_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized + use<>) {
     let (mut app, events, commands) = context_fixture(ctx);
     set_flow_bars(&mut app, BarSpec::Tick(2000));
     app.active_tab_mut().focus = PaneSide::Flow;
@@ -209,7 +211,13 @@ fn drag(app: &mut QuantickApp, ctx: &egui::Context, from: egui::Pos2, to: egui::
 fn each_pane_paints_only_the_controls_it_accepts() {
     let ctx = egui::Context::default();
     let (app, _ends) = flow_fixture(&ctx);
-    let area = app.active_tab().flow_pane.frame.area.expect("flow chart");
+    let area = app
+        .active_tab()
+        .flow_pane
+        .frame
+        .area
+        .expect("flow chart")
+        .egui();
     for control in [TRAIL, TAPE] {
         let rect = flow_control(&app, control);
         assert!(
@@ -226,7 +234,7 @@ fn each_pane_paints_only_the_controls_it_accepts() {
         .collect();
     assert_eq!(only, [HeaderControl::Layer(LayerToggle::Footprint)]);
     let (_, footprint) = time.header_controls[0];
-    let chart = time.area.expect("time chart");
+    let chart = time.area.expect("time chart").egui();
     let header = chart.top() - crate::time_header::HEIGHT_PX;
     assert!(
         footprint.top() >= header && footprint.bottom() <= chart.top(),
@@ -597,7 +605,7 @@ fn a_narrow_tape_keeps_its_capsule() {
     run_frame(&mut app, &ctx);
     let frame = &app.active_tab().flow_pane.frame;
     let divider = frame.lane_divider_x.expect("still beside");
-    let axis = frame.price_gutter.expect("a price axis").left();
+    let axis = frame.price_gutter.expect("a price axis").left;
     assert!(
         axis - divider < slots,
         "the tape alone cannot hold its capsule"
@@ -654,12 +662,12 @@ fn the_header_is_painted_in_all_three_views() {
         assert_eq!(view_of(&app), view);
         assert_eq!(flow_control(&app, control), button, "{view:?}");
         let flow = &app.active_tab().flow_pane;
-        let chart = flow.frame.area.expect("flow chart");
+        let chart = flow.frame.area.expect("flow chart").egui();
         assert!(button.bottom() <= chart.top(), "{view:?}: off the chart");
         let band = flow
             .frame
             .candles_right
-            .map(|x| flow.frame.chart_rect.unwrap().right() - x);
+            .map(|x| flow.frame.chart_rect.unwrap().egui().right() - x);
         let rail = (view == LaneView::CandlesOnly).then_some(quantick_orderflow::LANE_FOLD_RAIL_PX);
         if rail.is_some() {
             assert_eq!(band, rail, "{view:?}: only the rail's band is left");
@@ -719,7 +727,13 @@ fn dragging_a_sample_moves_its_own_target_and_never_the_chart() {
         1.0,
         "pointer double click resets"
     );
-    let chart = app.active_tab().flow_pane.frame.area.expect("flow chart");
+    let chart = app
+        .active_tab()
+        .flow_pane
+        .frame
+        .area
+        .expect("flow chart")
+        .egui();
     let bare = egui::pos2(chart.left() + 100.0, chart.center().y);
     drag(&mut app, &ctx, bare, bare + egui::vec2(60.0, 0.0));
     assert_ne!(
@@ -764,6 +778,8 @@ fn a_wheel_over_the_header_is_private_and_the_chart_below_it_still_zooms() {
             vec![
                 egui::Event::PointerMoved(at),
                 egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, 80.0),
                     modifiers: egui::Modifiers::NONE,
@@ -786,7 +802,7 @@ fn a_wheel_over_the_header_is_private_and_the_chart_below_it_still_zooms() {
     );
 
     let flow = &app.active_tab().flow_pane;
-    let chart = flow.frame.area.expect("flow chart");
+    let chart = flow.frame.area.expect("flow chart").egui();
     let below = egui::pos2(chart.left() + 100.0, chart.center().y);
     wheel(&mut app, below);
     assert_ne!(candle_viewport(&app).0, before.0, "the bare chart zooms");
@@ -887,7 +903,7 @@ fn a_narrow_header_never_overlaps_or_lists_a_clipped_control() {
             run_frame_at(&mut app, &ctx, egui::vec2(width as f32, 700.0));
         }
         let flow = &app.active_tab().flow_pane;
-        let Some(chart) = flow.frame.area else {
+        let Some(chart) = flow.frame.area.map(|area| area.egui()) else {
             continue;
         };
         for (control, rect) in &flow.frame.header_controls {
@@ -1022,33 +1038,31 @@ fn a_tape_closed_unlights_its_switch_and_the_switch_brings_it_back() {
     );
 }
 
-/// Another market on a reused view starts fresh both ways: no hold from the last
-/// one, and no hand's stand-down either, so its own closed spell folds.
+/// A rewound or switched source resets the tape through the tab; what the reset
+/// forgets is `quantick_ui_model`'s `a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down`.
 #[test]
-fn a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down() {
+fn a_tab_market_reset_reaches_the_tapes_hold() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = flow_fixture(&ctx);
-    run_frame(&mut app, &ctx);
     let quiet = quantick_chart::connection_state::ConnectionState {
         link: quantick_chart::connection_state::Link::Quiet,
         ..app.active_tab().core.connection.state()
     };
-    let tape = app.active_tab_mut().tape_mut();
-    tape.observe_market(quiet);
-    assert!(tape.cached_config().live_lane.market_held());
-    tape.reset_for_symbol("NEXT");
-    let hold = tape.cached_config().live_lane.market_hold;
-    assert!(!hold.held && !hold.closed_spell, "no hold carried over");
-
-    tape.observe_market(quiet);
-    assert!(tape.set_lane_fold(LaneFold::Open));
-    assert!(tape.cached_config().live_lane.market_hold.stood_down);
-    tape.reset_for_symbol("AFTER");
-    assert!(!tape.cached_config().live_lane.market_hold.stood_down);
-    tape.observe_market(quiet);
+    app.active_tab_mut().tape_mut().observe_market(quiet);
     assert!(
-        tape.cached_config().live_lane.market_held(),
-        "the new market's own closed spell folds"
+        app.active_tab()
+            .tape()
+            .cached_config()
+            .live_lane
+            .market_held()
+    );
+    app.active_tab_mut().reset_market_state(false);
+    assert!(
+        !app.active_tab()
+            .tape()
+            .cached_config()
+            .live_lane
+            .market_held()
     );
 }
 
@@ -1069,7 +1083,7 @@ fn a_rail_click_ends_a_hold_at_the_default() {
     tape.observe_market(quiet);
     assert!(tape.cached_config().live_lane.market_held());
     run_frame(&mut app, &ctx);
-    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap();
+    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap().egui();
     click_chart(
         &mut app,
         &ctx,
@@ -1128,6 +1142,8 @@ fn an_indicator_pane_gesture_in_tape_only_leaves_the_candles_following_live() {
         vec![
             egui::Event::PointerMoved(start),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 240.0),
                 modifiers: egui::Modifiers::default(),
@@ -1268,13 +1284,13 @@ fn a_narrow_pane_keeps_its_indicators_glyph_in_reach() {
     let mut painted = crate::pane_header::PaintedControls::new();
     let mut frame = |events: Vec<egui::Event>| {
         let mut clicked = false;
-        let _ = ctx.run(
+        let _ = ctx.test_pass(
             egui::RawInput {
                 events,
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     let side = crate::pane_header::SideHeader {
                         which: quantick_chart::pane_header::CapsuleSide::Candles,
                         salt: 7,
@@ -1420,7 +1436,13 @@ fn settings_call(
 fn the_gear_opens_a_panel_the_chart_shrinks_for_and_closes_it() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = flow_fixture(&ctx);
-    let wide = app.active_tab().flow_pane.frame.area.expect("flow chart");
+    let wide = app
+        .active_tab()
+        .flow_pane
+        .frame
+        .area
+        .expect("flow chart")
+        .egui();
     let gear = flow_control(&app, GEAR);
     assert_eq!(scene_selected(&app, GEAR), Some(false));
 
@@ -1428,7 +1450,13 @@ fn the_gear_opens_a_panel_the_chart_shrinks_for_and_closes_it() {
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert!(panel_open(&app));
-    let narrow = app.active_tab().flow_pane.frame.area.expect("flow chart");
+    let narrow = app
+        .active_tab()
+        .flow_pane
+        .frame
+        .area
+        .expect("flow chart")
+        .egui();
     let width = wide.width() - narrow.width();
     assert!(
         (PANEL_MIN_WIDTH_PX..=PANEL_MAX_WIDTH_PX).contains(&width),
@@ -1451,7 +1479,10 @@ fn the_gear_opens_a_panel_the_chart_shrinks_for_and_closes_it() {
     click_chart(&mut app, &ctx, gear.center());
     run_frame(&mut app, &ctx);
     assert!(!panel_open(&app));
-    assert_eq!(app.active_tab().flow_pane.frame.area, Some(wide));
+    assert_eq!(
+        app.active_tab().flow_pane.frame.area,
+        Some(crate::scene_painter::pixel_rect(wide))
+    );
     assert_eq!(
         scene_selected(&app, section_control(PanelSection::L2)),
         None
@@ -1657,7 +1688,7 @@ fn run_frame_every(app: &mut QuantickApp, ctx: &egui::Context, dt: f32) {
         ..Default::default()
     };
     let now = frame_instant(ctx);
-    let _ = ctx.run(input, |ctx| app.draw_frame(ctx, now));
+    let _ = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
 }
 
 /// Where the Bubbles header rests once scrolled to the top, under the layout
@@ -1746,6 +1777,8 @@ fn a_wheel_over_the_panel_ends_a_landing() {
         &mut app,
         &ctx,
         vec![egui::Event::MouseWheel {
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, 120.0),
             modifiers: egui::Modifiers::NONE,
@@ -1791,24 +1824,25 @@ fn the_settings_scope_reads_the_panel_without_a_paint() {
     assert_eq!(read(&app), (false, true, false), "nothing of it painted");
 }
 
-/// An old file's L2 tab behind a hidden dock was not on screen, and a tab whose flow
-/// pane is folded has nothing to attach a panel to: neither opens it.
+/// A tab whose flow pane is folded has nothing to attach an old file's L2 dock tab
+/// to, and the restore asks the tab whether it shows flow. The hidden-dock rule is
+/// `quantick_workspace`'s `an_old_dock_tab_that_was_not_showing_opens_no_panel`.
 #[test]
-fn an_old_dock_tab_that_was_not_showing_opens_no_panel() {
+fn a_folded_flow_pane_restores_no_panel_from_an_old_dock_tab() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = flow_fixture(&ctx);
     let (mut tabs, mut chrome) = app.workspace_state().capture_arrangement();
     chrome.dock_tab = Some(ui_state::SavedDockTab::L2);
-    chrome.dock_visible = false;
+    chrome.dock_visible = true;
     tabs[0].orderflow_panel = Default::default();
     let restore =
         |app: &mut QuantickApp, tabs: &[ui_state::SavedTab], chrome: &ui_state::SavedChrome| {
             let file = ui_state::Workspace::new(true, None, 0, tabs.to_vec(), Some(chrome.clone()));
             app.arrangement_adapter().restore_workspace(file);
         };
+    chrome.dock_visible = false;
     restore(&mut app, &tabs, &chrome);
     assert!(!panel_open(&app), "a hidden dock showed no tab");
-
     chrome.dock_visible = true;
     tabs[0].flow_collapsed = true;
     restore(&mut app, &tabs, &chrome);
@@ -2135,7 +2169,7 @@ fn the_flow_pane_wears_its_band_frame_and_side_headers() {
     let ctx = egui::Context::default();
     let (app, _ends) = flow_fixture(&ctx);
     let flow = &app.active_tab().flow_pane;
-    let area = flow.frame.area.expect("flow chart");
+    let area = flow.frame.area.expect("flow chart").egui();
     let row_top = area.top() - SIDE_HEADER_HEIGHT_PX;
     let band_top = row_top - BAND_HEIGHT_PX;
     for control in [TRAIL, TAPE] {
@@ -2194,7 +2228,7 @@ fn the_side_headers_follow_a_dragged_divider() {
     let (mut app, _ends) = flow_fixture(&ctx);
     let flow = &app.active_tab().flow_pane;
     let before = flow.frame.lane_divider_x.expect("the split");
-    let y = flow.frame.area.expect("flow chart").center().y;
+    let y = flow.frame.area.expect("flow chart").egui().center().y;
     drag(
         &mut app,
         &ctx,
@@ -2219,7 +2253,13 @@ fn a_closed_side_leaves_one_header_at_full_width() {
     assert_eq!(view_of(&app), LaneView::CandlesOnly);
     assert!(control_rect(&app, PaneSide::Flow, HeaderControl::TapeWindow).is_none());
     let footprint = flow_control(&app, HeaderControl::Layer(LayerToggle::Footprint));
-    let area = app.active_tab().flow_pane.frame.area.expect("flow chart");
+    let area = app
+        .active_tab()
+        .flow_pane
+        .frame
+        .area
+        .expect("flow chart")
+        .egui();
     assert!(
         area.right() - footprint.right() < 50.0,
         "at the pane's far end"
@@ -2290,8 +2330,8 @@ fn the_flow_time_axis_stands_on_the_frame_tone() {
     let axis_of = |side| {
         let frame = &app.active_tab().pane(side).frame;
         let (area, strip) = (
-            frame.area.expect("drawn"),
-            frame.time_strip.expect("an axis"),
+            frame.area.expect("drawn").egui(),
+            frame.time_strip.expect("an axis").egui(),
         );
         (area, area.with_min_y(strip.top()))
     };
@@ -2322,7 +2362,7 @@ fn the_headers_paint_no_wrapper_behind_their_icons() {
     let output = run_frame(&mut app, &ctx);
     fn rects(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
         match shape {
-            egui::Shape::Rect(rect) => found.push(*rect),
+            egui::Shape::Rect(rect) => found.push(rect.clone()),
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| rects(shape, found)),
             _ => {}
         }
@@ -2600,9 +2640,7 @@ fn the_band_reads_mark_rule_keys_and_gear_in_both_themes() {
             shapes
                 .iter()
                 .filter_map(move |shape| match shape {
-                    egui::Shape::LineSegment { points, stroke }
-                        if stroke.color == egui::epaint::ColorMode::Solid(colour) =>
-                    {
+                    egui::Shape::LineSegment { points, stroke } if stroke.color == colour => {
                         Some(*points)
                     }
                     _ => None,
@@ -2722,7 +2760,7 @@ fn the_live_strip_stands_on_the_trail() {
         run_frame(app, &ctx);
         run_frame(app, &ctx);
         let frame = &app.active_tab().flow_pane.frame;
-        let chart = frame.chart_rect.expect("flow chart");
+        let chart = frame.chart_rect.expect("flow chart").egui();
         (chart, frame.lane_divider_x, frame.candles_right)
     };
     assert_eq!(view_of(&app), LaneView::Beside);
@@ -2753,7 +2791,8 @@ fn the_live_strip_stands_on_the_trail() {
         .flow_pane
         .frame
         .price_gutter
-        .expect("gutter");
+        .expect("gutter")
+        .egui();
     assert_eq!(chart.right(), gutter.left() - width, "against the gutter");
 
     app.active_tab_mut()
@@ -2775,15 +2814,12 @@ fn the_window_list_closes_when_its_selector_goes() {
     let selector = flow_control(&app, HeaderControl::TapeWindow);
     click_chart(&mut app, &ctx, selector.center());
     run_frame(&mut app, &ctx);
-    assert!(
-        ctx.memory(|memory| memory.any_popup_open()),
-        "the list opened"
-    );
+    assert!(egui::Popup::is_any_open(&ctx), "the list opened");
     app.active_tab_mut()
         .tape_mut()
         .set_lane_view(LaneView::CandlesOnly);
     run_frame(&mut app, &ctx);
-    assert!(!ctx.memory(|memory| memory.any_popup_open()));
+    assert!(!egui::Popup::is_any_open(&ctx));
 }
 
 /// The list open, the flow pane collapses, then another tab takes the canvas: the
@@ -2797,15 +2833,12 @@ fn the_window_list_closes_when_its_pane_or_its_tab_goes() {
         let selector = flow_control(app, HeaderControl::TapeWindow);
         click_chart(app, &ctx, selector.center());
         run_frame(app, &ctx);
-        assert!(
-            ctx.memory(|memory| memory.any_popup_open()),
-            "the list opened"
-        );
+        assert!(egui::Popup::is_any_open(&ctx), "the list opened");
     };
     open(&mut app);
     assert!(app.active_tab_mut().canvas.fold(true, true));
     run_frame(&mut app, &ctx);
-    assert!(!ctx.memory(|memory| memory.any_popup_open()), "collapsed");
+    assert!(!egui::Popup::is_any_open(&ctx), "collapsed");
     app.active_tab_mut().canvas.fold(true, false);
     open(&mut app);
     let first = app.runtime.tabs.active_index();
@@ -2814,7 +2847,7 @@ fn the_window_list_closes_when_its_pane_or_its_tab_goes() {
     app.runtime.tabs.select(app.runtime.tabs.len() - 1);
     assert_ne!(app.runtime.tabs.active_index(), first);
     run_frame(&mut app, &ctx);
-    assert!(!ctx.memory(|memory| memory.any_popup_open()), "another tab");
+    assert!(!egui::Popup::is_any_open(&ctx), "another tab");
 }
 
 /// Once two panes share the canvas the focused one, flow or time, wears a
@@ -2845,6 +2878,7 @@ fn only_the_focused_pane_of_a_split_wears_the_focus_frame() {
             .frame
             .chart_area
             .expect("a drawn pane")
+            .egui()
     };
     for focused in [PaneSide::Flow, PaneSide::Time(0)] {
         app.active_tab_mut().focus = focused;

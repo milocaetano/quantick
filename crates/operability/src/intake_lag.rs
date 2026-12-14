@@ -1,7 +1,7 @@
 //! How long a live print waits inside this process before paper trading sees it.
 //!
-//! The figure is the drain's receipt stamp (`received_at_ms`, read once when
-//! a drain reaches its first live print) subtracted from the moment the
+//! The figure is the drain's receipt stamp (`received_at_ms`, told once as
+//! that tab's drain begins) subtracted from the moment the
 //! paper-trading stage runs for that print: the time a print spends inside
 //! one drain, waiting behind the prints ahead of it. Time a print sat in the
 //! feed channel before the drain began is not in it — the arrival figures
@@ -92,90 +92,5 @@ fn nearest_rank(sorted: &[i64], percent: usize) -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_empty_window_has_no_summary() {
-        assert_eq!(IntakeLag::default().summary(), None);
-    }
-
-    #[test]
-    fn one_sample_is_every_percentile() {
-        let mut lag = IntakeLag::default();
-        lag.record(1_000, 1_007);
-        assert_eq!(
-            lag.summary(),
-            Some(IntakeLagSummary {
-                p50_ms: 7,
-                p99_ms: 7,
-                max_ms: 7,
-                samples: 1,
-                clamped: 0,
-            })
-        );
-    }
-
-    #[test]
-    fn percentiles_use_nearest_rank() {
-        let mut lag = IntakeLag::default();
-        // Lags 1..=100 in reverse order: insertion order must not matter.
-        for ms in (1..=100).rev() {
-            lag.record(0, ms);
-        }
-        let summary = lag.summary().expect("samples were recorded");
-        assert_eq!(
-            (summary.p50_ms, summary.p99_ms, summary.max_ms),
-            (50, 99, 100)
-        );
-        assert_eq!(summary.samples, 100);
-    }
-
-    #[test]
-    fn the_window_keeps_only_the_newest_samples() {
-        let mut lag = IntakeLag::default();
-        lag.record(0, 9_999);
-        for _ in 0..INTAKE_LAG_WINDOW {
-            lag.record(0, 3);
-        }
-        let summary = lag.summary().expect("samples were recorded");
-        assert_eq!(summary.samples, INTAKE_LAG_WINDOW as u64);
-        assert_eq!(summary.max_ms, 3, "the oldest outlier was evicted");
-    }
-
-    #[test]
-    fn a_backwards_stamp_records_zero_and_is_counted() {
-        let mut lag = IntakeLag::default();
-        lag.record(2_000, 1_990);
-        lag.record(2_000, 2_004);
-        let summary = lag.summary().expect("samples were recorded");
-        assert_eq!((summary.p50_ms, summary.max_ms), (0, 4));
-        assert_eq!(summary.clamped, 1);
-    }
-
-    #[test]
-    fn a_clamped_sample_leaves_the_count_when_it_leaves_the_window() {
-        let mut lag = IntakeLag::default();
-        lag.record(2_000, 1_990);
-        assert_eq!(lag.summary().map(|s| s.clamped), Some(1));
-        for _ in 0..INTAKE_LAG_WINDOW {
-            lag.record(0, 1);
-        }
-        let summary = lag.summary().expect("samples were recorded");
-        assert_eq!(
-            (summary.samples, summary.clamped),
-            (INTAKE_LAG_WINDOW as u64, 0)
-        );
-    }
-
-    #[test]
-    fn clear_starts_a_fresh_window() {
-        let mut lag = IntakeLag::default();
-        lag.record(0, 1_990);
-        lag.record(5, 0);
-        lag.clear();
-        assert_eq!(lag.summary(), None);
-        lag.record(0, 2);
-        assert_eq!(lag.summary().map(|s| (s.max_ms, s.clamped)), Some((2, 0)));
-    }
-}
+#[path = "intake_lag_tests.rs"]
+mod intake_lag_tests;

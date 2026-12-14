@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 // The `toolrail.rs` unit tests, moved out of the file so a session opening
 // the rail no longer reads 1,323 lines of tests it did not ask for. The
 // rail's own `#[cfg(test)]` instrumentation -- its recorders, probe fields
@@ -9,6 +10,7 @@
 // widens no visibility in production code, and the `use super::*` below is
 // the line the module already had inline.
 
+use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use crate::drawings::DRAWING_TOOLS;
 use crate::drawings::Drawings;
@@ -49,12 +51,9 @@ impl ToolRailTestExt for ToolRail {
                 }
             },
             |view, session| {
-                crate::surfaces::View::paint_updated(
-                    view,
-                    session,
-                    &mut crate::surfaces::ViewContext { ctx, ui: None },
-                    None,
-                )
+                crate::panel_test_support::in_root(ctx, |target| {
+                    crate::surfaces::View::paint_updated(view, session, target, None)
+                })
             },
         );
     }
@@ -115,11 +114,10 @@ fn egui_modifiers_reach_the_shortcut_chord() {
             modifiers,
         };
         let input = egui::RawInput {
-            events: vec![event],
-            modifiers,
+            events: vec![egui::Event::ModifiersChanged(modifiers), event],
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| rail.handle_keys(ctx));
+        let _ = ctx.test_pass(input, |ctx| rail.handle_keys(ctx));
         rail.tool().drawing_tool().map(DrawingTool::id)
     };
     assert_eq!(
@@ -232,7 +230,7 @@ fn rail_frame_with(
         ..Default::default()
     };
     let mut manager_open = false;
-    let _ = ctx.run(input, |ctx| rail.draw(ctx, drawings, &mut manager_open));
+    let _ = ctx.test_pass(input, |ctx| rail.draw(ctx, drawings, &mut manager_open));
 }
 
 fn click_at(
@@ -455,12 +453,11 @@ fn holding_ctrl_offers_the_favorites_at_the_pointer() {
         let input = egui::RawInput {
             screen_rect: Some(screen),
             time: Some(time),
-            modifiers,
-            events,
+            events: std::iter::once(egui::Event::ModifiersChanged(modifiers)).chain(events).collect(),
             ..Default::default()
         };
         let mut manager_open = false;
-        let _ = ctx.run(input, |ctx| {
+        let _ = ctx.test_pass(input, |ctx| {
             rail.draw(ctx, &mut drawings, &mut manager_open)
         });
     };
@@ -529,7 +526,7 @@ fn holding_the_pencil_key_picks_it_once() {
             }],
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| rail.handle_keys(ctx));
+        let _ = ctx.test_pass(input, |ctx| rail.handle_keys(ctx));
     }
     assert_eq!(rail.tool().id(), "brush");
 }
@@ -669,9 +666,9 @@ fn central_rect_with_rail(screen: egui::Rect, dock: ToolboxDock, visible: bool) 
     };
     let mut drawings = Drawings::default();
     let mut manager_open = false;
-    let _ = ctx.run(input, |ctx| {
+    let _ = ctx.test_pass(input, |ctx| {
         rail.draw(ctx, &mut drawings, &mut manager_open);
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             central = ui.max_rect();
         });
     });
@@ -915,6 +912,8 @@ fn the_wheel_scrolls_the_band() {
             vec![
                 egui::Event::PointerMoved(over),
                 egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -40.0),
                     modifiers: egui::Modifiers::NONE,
@@ -1047,7 +1046,7 @@ fn top_rail_has_no_unpainted_gutter() {
                 rail.set_dock(dock);
                 for _ in 0..3 {
                     let mut remaining = egui::Rect::NOTHING;
-                    let output = ctx.run(
+                    let output = ctx.test_pass(
                         egui::RawInput {
                             screen_rect: Some(egui::Rect::from_min_size(
                                 egui::Pos2::ZERO,
@@ -1057,7 +1056,7 @@ fn top_rail_has_no_unpainted_gutter() {
                         },
                         |ctx| {
                             rail.draw(ctx, &mut drawings, &mut false);
-                            remaining = ctx.available_rect();
+                            remaining = ctx.root_ui(|ui| ui.available_rect_before_wrap());
                         },
                     );
                     if dock == ToolboxDock::Top {

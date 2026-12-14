@@ -1,6 +1,6 @@
 //! What the crate manifests are required to say, checked against them.
 //!
-//! Two rules live here, and both guard against drift nobody notices.
+//! Three rules live here, and all guard against drift nobody notices.
 //!
 //! The dependency direction `CLAUDE.md` states. That line is the contract a
 //! reviewer cites to call a reverse edge a blocker, and nothing failed when it
@@ -14,6 +14,15 @@
 //! `tokio` was declared in seven places with four different feature sets
 //! either. It simply cost a reader all seven openings to learn whether they
 //! agreed.
+//!
+//! And a crate exactly one other crate links is signed for: a crate whose
+//! one consumer is `ui-egui` is `ui-egui` with a manifest, and backtest and
+//! the bot stay as far from it as before. It fails unless [`EXEMPTIONS_FILE`]
+//! carries a `<crate> <reason>` line, and an exemption for a crate that no
+//! longer has exactly one consumer is itself a finding. A consumer is a
+//! shipped dependency ([`consumers`]), so a test line cannot buy the
+//! exemption. A shell-layer crate ([`SHELL_LAYER`]) signs one line saying its
+//! second consumer is the next shell.
 //!
 //! # Why this is a guard and not an integration test
 //!
@@ -46,6 +55,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::Finding;
+use crate::exemption;
 
 /// Every crate's rank. A crate may depend by path, in any dependency table
 /// (dev, build and target ones included), only on a crate of a strictly lower
@@ -64,6 +74,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("gateway", 7),
     ("ui-model", 7),
     ("control-handlers", 6),
+    ("control-wire", 5),
     ("backtest", 5),
     ("session", 5),
     ("drawings", 4),
@@ -78,7 +89,8 @@ pub const RANK: &[(&str, u8)] = &[
     ("feed-binance", 2),
     ("feed-hyperliquid", 2),
     ("feed-plugin", 2),
-    ("cli", 2),
+    // The second shell over the core: it links session and control-handlers, so it sits above them.
+    ("cli", 7),
     ("mcp", 2),
     ("pine", 2),
     ("sim", 2),
@@ -257,9 +269,31 @@ pub const REMEDY_LINTS: &str = "A crate does not inherit `[workspace.lints]`. Ad
      workspace, so `cargo clippy -p <crate>` can pass on code CI rejects — the whole failure the \
      lints table was introduced to end.";
 
-/// Every violation of the crate graph and of manifest hygiene.
+/// The signed single-consumer exemptions: `<crate> <reason>` per line.
+pub const EXEMPTIONS_FILE: &str = "crates/guards/single-consumer-exemptions.txt";
+
+/// What the guard asks for when a crate has one consumer and no exemption.
+pub const REMEDY_SINGLE_CONSUMER: &str = "A crate linked by exactly one other workspace crate is \
+    that crate with a manifest: it moved lines without drawing a boundary anything else can \
+    reuse. Give it a second shipped consumer (backtest, the bot, another domain crate), fold it \
+    back into its consumer, or sign for it with one `<crate> <reason>` line in \
+    crates/guards/single-consumer-exemptions.txt saying why one consumer is the design. A \
+    shell-layer crate (`SHELL_LAYER` in crates/guards/src/graph.rs) that only `ui-egui` links is \
+    that design, not a fold-back case: its second consumer is the next shell, so sign for it \
+    with that reason.";
+
+/// What the guard asks for when an exemption line is malformed or stale.
+pub const REMEDY_EXEMPTION: &str = "Every line in crates/guards/single-consumer-exemptions.txt is \
+    blank, a `#` comment, or `<crate> <reason>`: a directory under crates/ with exactly one \
+    shipped consumer, and why. An exemption for a crate that is gone, or no longer has exactly \
+    one consumer, permits nothing — delete the line.";
+
+/// Every violation of the crate graph and of manifest hygiene, and every
+/// unsigned single-consumer crate.
 pub fn check(root: &Path) -> Vec<Finding> {
-    check_against(root, APP_DEPENDENCY_CEILING)
+    let mut findings = check_against(root, APP_DEPENDENCY_CEILING);
+    findings.extend(unsigned_consumers(root));
+    findings
 }
 
 fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
@@ -279,8 +313,9 @@ fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
 
 /// The same checks narrowed to one file, for the edit-time hook.
 ///
-/// A manifest edit is the only way to move an edge, and `CLAUDE.md` is the
-/// only other file this guard reads — so those are the two paths that answer.
+/// A manifest edit is the only way to move an edge or a consumer, and
+/// `CLAUDE.md` and the exemptions are the only other files this guard reads —
+/// so those are the paths that answer.
 /// The whole-repo checks run either way: they are a few string comparisons over
 /// a dozen small files, and narrowing them would risk the hook and the scan
 /// disagreeing, which is the one thing a per-file mode must never do.
@@ -303,13 +338,14 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 fn in_scope(relative: &str) -> bool {
     relative == "CLAUDE.md"
         || relative == "Cargo.toml"
+        || relative == EXEMPTIONS_FILE
         || (relative.starts_with("crates/") && relative.ends_with("/Cargo.toml"))
 }
 
 /// One crate's manifest: the directory name and the text.
-struct Manifest {
+pub(crate) struct Manifest {
     /// The directory under `crates/`, which is how every rule names a crate.
-    name: String,
+    pub(crate) name: String,
     /// The manifest as written.
     text: String,
 }
@@ -322,7 +358,7 @@ struct Manifest {
 /// nothing claims a crate is clean that nobody opened. The tree this walks is
 /// a dozen small files in the repository being checked; a read failure over
 /// it is a broken checkout, not a rule violation.
-fn crate_manifests(root: &Path) -> Vec<Manifest> {
+pub(crate) fn crate_manifests(root: &Path) -> Vec<Manifest> {
     let mut manifests = Vec::new();
     let Ok(entries) = fs::read_dir(root.join("crates")) else {
         return manifests;
@@ -592,9 +628,10 @@ fn the_architecture_list_names_every_crate(root: &Path, manifests: &[Manifest]) 
             REMEDY_COVERAGE,
         )];
     };
+    let names: Vec<&str> = doc.split('`').skip(1).step_by(2).collect();
     manifests
         .iter()
-        .filter(|manifest| !doc.contains(&format!("`{}`", manifest.name)))
+        .filter(|manifest| !names.iter().any(|name| covers(name, &manifest.name)))
         .map(|manifest| {
             Finding::new(
                 format!(
@@ -605,6 +642,17 @@ fn the_architecture_list_names_every_crate(root: &Path, manifests: &[Manifest]) 
             )
         })
         .collect()
+}
+
+/// Whether a name `CLAUDE.md` writes in backticks covers `krate`: the crate's
+/// own name, or a family glob such as `control-*` naming every crate that
+/// starts with its prefix. A glob's prefix ends in `-`, so no stray `*` span
+/// can cover the whole workspace.
+pub(crate) fn covers(name: &str, krate: &str) -> bool {
+    name == krate
+        || name
+            .strip_suffix('*')
+            .is_some_and(|prefix| prefix.ends_with('-') && krate.starts_with(prefix))
 }
 
 /// The keys by which a dependency pins its own source, rather than inheriting
@@ -791,6 +839,59 @@ pub fn consumers(root: &Path) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// Every crate with exactly one shipped consumer, with that consumer, sorted.
+/// [`crate::report`] prints it row by row: the list is the finding, and a
+/// crate signed for in the change that added it is named there, not only in
+/// the exemption file's diff.
+pub fn single_consumers(root: &Path) -> Vec<(String, String)> {
+    consumers(root)
+        .into_iter()
+        .filter_map(|(krate, by)| match by.as_slice() {
+            [only] => Some((krate, only.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every single-consumer crate without an exemption, and every exemption
+/// that is malformed or permits nothing. A malformed line is a finding and no
+/// exemption, so a typo can never widen the list.
+fn unsigned_consumers(root: &Path) -> Vec<Finding> {
+    let read = exemption::read(root, EXEMPTIONS_FILE, None, REMEDY_EXEMPTION, &|_| None);
+    let (exempt, mut findings) = match read {
+        Ok(read) => read,
+        Err(problem) => return vec![Finding::new(problem.to_string(), REMEDY_EXEMPTION)],
+    };
+    let consumers = consumers(root);
+    for (krate, by) in &consumers {
+        if let [only] = by.as_slice()
+            && !exempt.iter().any(|e| &e.key == krate)
+        {
+            findings.push(Finding::new(
+                format!("  crates/{krate}: its only consumer is `{only}`, and it is not exempt"),
+                REMEDY_SINGLE_CONSUMER,
+            ));
+        }
+    }
+    for exemption in &exempt {
+        let stale = match consumers.iter().find(|(krate, _)| krate == &exemption.key) {
+            None => Some("is not a crate under crates/".to_owned()),
+            Some((_, by)) if by.len() != 1 => Some(format!("has {} consumers", by.len())),
+            Some(_) => None,
+        };
+        if let Some(stale) = stale {
+            findings.push(Finding::new(
+                format!(
+                    "  {EXEMPTIONS_FILE}:{}: {} {stale} — delete the line",
+                    exemption.line, exemption.key
+                ),
+                REMEDY_EXEMPTION,
+            ));
+        }
+    }
+    findings
+}
+
 /// Every path edge the manifests declare, in any table, each once.
 /// [`crate::report`] prints it, so a merge that widened the graph shows up as a
 /// moved number.
@@ -849,560 +950,5 @@ fn depth_below(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::scratch_dir::ScratchDir;
-
-    /// A manifest body that satisfies everything this guard checks except the
-    /// dependencies a caller adds.
-    fn manifest(dependencies: &str) -> String {
-        format!(
-            "[package]\nname = \"x\"\n\n[dependencies]\n{dependencies}\n[lints]\nworkspace = true\n"
-        )
-    }
-
-    /// Build a scratch workspace: one manifest per named crate, and a
-    /// `CLAUDE.md` naming each of them.
-    fn workspace(test: &str, crates: &[(&str, &str)]) -> ScratchDir {
-        let root = ScratchDir::new(test);
-        let mut doc = String::from("# fixture\n\n");
-        for (name, dependencies) in crates {
-            let dir = root.join(format!("crates/{name}"));
-            fs::create_dir_all(&dir).expect("scratch dirs are creatable");
-            fs::write(dir.join("Cargo.toml"), manifest(dependencies))
-                .expect("the manifest is writable");
-            doc.push_str(&format!("- `{name}`\n"));
-        }
-        fs::write(root.join("CLAUDE.md"), doc).expect("CLAUDE.md is writable");
-        root
-    }
-
-    /// Check a fixture workspace against the repository's ranks and the
-    /// `ui-egui` ceiling the test states.
-    fn check_fixture(root: &Path, app_ceiling: usize) -> Vec<Finding> {
-        check_against(root, app_ceiling)
-    }
-
-    /// A dependency line of the shape every `quantick-*` crate uses.
-    fn edge(name: &str) -> String {
-        format!("quantick-{name} = {{ path = \"../{name}\" }}\n")
-    }
-
-    #[test]
-    fn a_workspace_that_obeys_every_rule_is_clean() {
-        let root = workspace(
-            "graph-clean",
-            &[
-                ("engine", ""),
-                ("indicators", &edge("engine")),
-                ("pine", &edge("indicators")),
-                ("ui-egui", &edge("pine")),
-            ],
-        );
-        assert_eq!(check_fixture(root.path(), 1), Vec::new());
-    }
-
-    #[test]
-    fn a_reverse_edge_is_a_finding_that_names_the_rule() {
-        let root = workspace(
-            "graph-reverse",
-            &[
-                ("engine", &edge("pine")),
-                ("indicators", &edge("engine")),
-                ("pine", &edge("indicators")),
-                ("ui-egui", ""),
-            ],
-        );
-        let findings = check_fixture(root.path(), 0);
-        assert_eq!(
-            findings.len(),
-            1,
-            "exactly one edge reverses: {findings:#?}"
-        );
-        assert!(
-            findings[0]
-                .line
-                .starts_with("crates/engine/Cargo.toml: depends on `pine`"),
-            "the finding names the manifest and the edge: {}",
-            findings[0].line
-        );
-        assert!(
-            findings[0].line.ends_with(RULE_DIRECTION),
-            "the finding names the rule it enforces: {}",
-            findings[0].line
-        );
-    }
-
-    #[test]
-    fn a_dev_only_crate_is_refused_outside_a_dev_table() {
-        let dev = format!("\n[dev-dependencies]\n{}", edge("test-support"));
-        let build = format!("\n[build-dependencies]\n{}", edge("test-support"));
-        let root = workspace(
-            "graph-dev-only",
-            &[
-                ("test-support", ""),
-                ("engine", &dev),
-                ("orderbook", &build),
-                ("indicators", &edge("test-support")),
-                ("ui-egui", ""),
-            ],
-        );
-        let findings = dev_only_crates_stay_in_dev_tables(&crate_manifests(root.path()));
-        let lines: Vec<&str> = findings.iter().map(|f| f.line.as_str()).collect();
-        assert_eq!(
-            lines.len(),
-            2,
-            "the plain and the build edge, not the dev one: {lines:#?}"
-        );
-        assert!(
-            lines.iter().any(|l| l.starts_with("crates/indicators/"))
-                && lines.iter().any(|l| l.starts_with("crates/orderbook/")),
-            "each offending manifest is named: {lines:#?}"
-        );
-        assert!(
-            lines.iter().all(|l| l.ends_with(RULE_DEV_ONLY)),
-            "each finding names the rule it enforces: {lines:#?}"
-        );
-    }
-
-    #[test]
-    fn a_feed_may_not_reach_past_the_domain_or_another_feed() {
-        let root = workspace(
-            "graph-feeds",
-            &[
-                ("engine", ""),
-                ("orderbook", ""),
-                ("indicators", &edge("engine")),
-                ("pine", &edge("indicators")),
-                (
-                    "feed-binance",
-                    &format!("{}{}", edge("engine"), edge("orderbook")),
-                ),
-                (
-                    "feed-mt5",
-                    &format!("{}{}", edge("pine"), edge("feed-binance")),
-                ),
-                ("ui-egui", ""),
-            ],
-        );
-        let findings = feeds_reach_the_domain_only(&crate_manifests(root.path()));
-        let lines: Vec<&str> = findings.iter().map(|f| f.line.as_str()).collect();
-        assert_eq!(
-            lines.len(),
-            2,
-            "the venue that reaches the script language and the sibling feed: {lines:#?}"
-        );
-        assert!(
-            lines
-                .iter()
-                .all(|line| line.starts_with("crates/feed-mt5/")),
-            "both findings are the one offending venue: {lines:#?}"
-        );
-        assert!(
-            lines.iter().any(|line| line.contains("`pine`"))
-                && lines.iter().any(|line| line.contains("`feed-binance`")),
-            "each forbidden edge is named: {lines:#?}"
-        );
-    }
-
-    #[test]
-    fn a_crate_with_no_rule_is_reported_rather_than_left_unguarded() {
-        let root = workspace(
-            "graph-uncovered",
-            &[("engine", ""), ("ui-egui", ""), ("newcomer", "")],
-        );
-        let findings = check_fixture(root.path(), 0);
-        assert_eq!(findings.len(), 1, "one crate has no rank: {findings:#?}");
-        assert!(
-            findings[0].line.contains("crates/newcomer/Cargo.toml")
-                && findings[0].line.contains("no rank covers this crate"),
-            "the finding names the unguarded crate: {}",
-            findings[0].line
-        );
-    }
-
-    #[test]
-    fn a_crate_absent_from_the_architecture_list_is_a_finding() {
-        let root = workspace("graph-unlisted", &[("engine", ""), ("ui-egui", "")]);
-        fs::write(root.join("CLAUDE.md"), "# fixture\n\n- `ui-egui`\n")
-            .expect("CLAUDE.md is writable");
-        let findings = check_fixture(root.path(), 0);
-        assert_eq!(findings.len(), 1, "one crate is unnamed: {findings:#?}");
-        assert!(
-            findings[0].line.contains("does not name `engine`")
-                && findings[0].line.ends_with(RULE_CRATE_LIST),
-            "the finding names the crate and the rule: {}",
-            findings[0].line
-        );
-    }
-
-    #[test]
-    fn a_third_party_version_outside_the_root_manifest_is_a_finding() {
-        let root = workspace(
-            "graph-versions",
-            &[
-                (
-                    "engine",
-                    "serde = { workspace = true }\nrust_decimal=\"1\"\n",
-                ),
-                ("ui-egui", ""),
-            ],
-        );
-        let findings = check_fixture(root.path(), 0);
-        assert_eq!(
-            findings.len(),
-            1,
-            "only the pinned entry offends: {findings:#?}"
-        );
-        assert!(
-            findings[0].line.contains("rust_decimal")
-                && findings[0].line.ends_with(RULE_WORKSPACE_DEPENDENCIES),
-            "the finding names the entry and the rule: {}",
-            findings[0].line
-        );
-    }
-
-    /// An inline table written across lines hid everything below its first
-    /// line from an earlier version of this rule. The pin is on the second.
-    #[test]
-    fn a_multi_line_inline_table_cannot_hide_its_pin() {
-        let root = workspace(
-            "graph-multiline",
-            &[
-                (
-                    "engine",
-                    "tokio = {\n    features = [\"rt\"],\n    version = \"1\",\n}\n",
-                ),
-                ("ui-egui", ""),
-            ],
-        );
-        let findings = check_fixture(root.path(), 0);
-        assert_eq!(findings.len(), 1, "the pin is found: {findings:#?}");
-        assert!(
-            findings[0].line.contains("tokio"),
-            "the finding names the dependency: {}",
-            findings[0].line
-        );
-    }
-
-    /// The spelling that would have walked past the old line scan: no spaces
-    /// around the `=`, which this workspace already writes for versions.
-    #[test]
-    fn a_reverse_edge_written_without_spaces_is_still_a_finding() {
-        let root = workspace(
-            "graph-tight-spelling",
-            &[
-                (
-                    "engine",
-                    "quantick-pine={path=\"../pine\"}
-",
-                ),
-                ("indicators", &edge("engine")),
-                ("pine", &edge("indicators")),
-                ("ui-egui", ""),
-            ],
-        );
-        let findings = check_fixture(root.path(), 0);
-        assert_eq!(
-            findings.len(),
-            1,
-            "the tight spelling is read: {findings:#?}"
-        );
-        assert!(
-            findings[0]
-                .line
-                .starts_with("crates/engine/Cargo.toml: depends on `pine`"),
-            "the finding names the edge: {}",
-            findings[0].line
-        );
-    }
-
-    /// An edge in an inline table spread over several lines is one edge, and
-    /// the shared parser is what makes it visible here as it is to the
-    /// version rule.
-    #[test]
-    fn a_multi_line_path_dependency_is_still_an_edge() {
-        let root = workspace(
-            "graph-multiline-edge",
-            &[
-                (
-                    "engine",
-                    "quantick-pine = {
-    path = \"../pine\",
-    optional = true,
-}
-",
-                ),
-                ("ui-egui", ""),
-            ],
-        );
-        let findings = check_fixture(root.path(), 0);
-        assert!(
-            findings
-                .iter()
-                .any(|f| f.line.contains("depends on `pine`")),
-            "the edge is seen across the line break: {findings:#?}"
-        );
-    }
-
-    #[test]
-    fn a_crate_that_does_not_inherit_the_lints_is_a_finding() {
-        let root = workspace("graph-lints", &[("engine", ""), ("ui-egui", "")]);
-        fs::write(
-            root.join("crates/engine/Cargo.toml"),
-            "[package]\nname = \"x\"\n\n[dependencies]\n",
-        )
-        .expect("the manifest is writable");
-        let findings = check_fixture(root.path(), 0);
-        assert_eq!(findings.len(), 1, "one crate opts out: {findings:#?}");
-        assert!(
-            findings[0]
-                .line
-                .contains("does not inherit the workspace lints")
-                && findings[0].line.ends_with(RULE_WORKSPACE_LINTS),
-            "the finding names the rule: {}",
-            findings[0].line
-        );
-    }
-
-    /// The repository this crate ships in obeys its own graph. The check that
-    /// would have failed on the `feed-* → pine` edge the prose once claimed.
-    #[test]
-    fn this_workspace_obeys_the_graph() {
-        assert_eq!(check(&crate::workspace_root()), Vec::new());
-    }
-
-    #[test]
-    fn the_hook_reads_manifests_and_the_architecture_list_and_nothing_else() {
-        assert!(in_scope("crates/engine/Cargo.toml"));
-        assert!(in_scope("CLAUDE.md"));
-        assert!(in_scope("Cargo.toml"));
-        assert!(!in_scope("crates/engine/src/lib.rs"));
-        assert!(!in_scope("AGENTS.md"));
-    }
-
-    /// A sideways edge is refused as firmly as an upward one: two crates of
-    /// one rank could otherwise reach each other.
-    #[test]
-    fn an_edge_to_a_crate_of_the_same_rank_is_a_finding() {
-        let root = workspace(
-            "graph-same-rank",
-            &[
-                ("engine", ""),
-                ("indicators", &edge("engine")),
-                ("pine", &edge("indicators")),
-                ("sim", &edge("pine")),
-                ("ui-egui", ""),
-            ],
-        );
-        let findings = check_fixture(root.path(), 0);
-        assert_eq!(findings.len(), 1, "the sideways edge: {findings:#?}");
-        assert!(
-            findings[0]
-                .line
-                .starts_with("crates/sim/Cargo.toml: depends on `pine` (rank 2)")
-                && findings[0].line.contains("its own rank 2"),
-            "the finding names both ranks: {}",
-            findings[0].line
-        );
-    }
-
-    /// A test links what it names, so a dev edge counts like a shipped one.
-    #[test]
-    fn an_upward_dev_dependency_is_a_finding() {
-        let root = workspace(
-            "graph-dev-upward",
-            &[
-                ("engine", &format!("\n[dev-dependencies]\n{}", edge("pine"))),
-                ("indicators", &edge("engine")),
-                ("pine", &edge("indicators")),
-                ("ui-egui", ""),
-            ],
-        );
-        let findings = check_fixture(root.path(), 0);
-        assert_eq!(findings.len(), 1, "the dev edge: {findings:#?}");
-        assert!(
-            findings[0]
-                .line
-                .starts_with("crates/engine/Cargo.toml: depends on `pine`"),
-            "the finding names the dev edge: {}",
-            findings[0].line
-        );
-    }
-
-    /// `ui-egui`'s cap counts shipped, non-optional sibling entries once each:
-    /// a dev entry, an optional one and a crate named twice add nothing.
-    #[test]
-    fn the_app_ceiling_fails_above_and_asks_to_shrink_below() {
-        let app = format!(
-            "{}{}quantick-sim = {{ path = \"../sim\", optional = true }}\n\
-             [dev-dependencies]\n{}{}",
-            edge("engine"),
-            edge("pine"),
-            edge("pine"),
-            edge("indicators"),
-        );
-        let root = workspace(
-            "graph-ceiling",
-            &[
-                ("engine", ""),
-                ("indicators", &edge("engine")),
-                ("pine", &edge("indicators")),
-                ("sim", ""),
-                ("ui-egui", &app),
-            ],
-        );
-        assert_eq!(check_fixture(root.path(), 2), Vec::new());
-        let over = check_fixture(root.path(), 1);
-        assert!(
-            over.len() == 1
-                && over[0]
-                    .line
-                    .contains("ships with 2 sibling crates, over the ceiling of 1"),
-            "one over the cap: {over:#?}"
-        );
-        let under = check_fixture(root.path(), 3);
-        assert!(
-            under.len() == 1
-                && under[0]
-                    .line
-                    .contains("under the ceiling of 3: lower `APP_DEPENDENCY_CEILING` to 2")
-                && under[0].line.ends_with(RULE_APP_CEILING),
-            "one under the cap asks for the lower number: {under:#?}"
-        );
-    }
-
-    /// Shrink-only, pinned: a higher ceiling has to edit this test, which a
-    /// review sees.
-    #[test]
-    fn the_ceiling_only_shrinks() {
-        const { assert!(APP_DEPENDENCY_CEILING <= 24, "the app ceiling only falls") };
-    }
-
-    /// Moving wiring from `ui-egui` into a shell-layer crate costs no link: the
-    /// edge between the two is not counted, and a sibling both link counts
-    /// once.
-    #[test]
-    fn the_ceiling_counts_the_shell_layer_once() {
-        let runtime = format!("{}{}", edge("feed"), edge("engine"));
-        let app = format!("{}{}", edge("shell-runtime"), edge("engine"));
-        let root = workspace(
-            "graph-shell-layer",
-            &[
-                ("engine", ""),
-                ("feed", &edge("engine")),
-                ("shell-runtime", &runtime),
-                ("ui-egui", &app),
-            ],
-        );
-        let manifests = crate_manifests(root.path());
-        let alone: Vec<String> = links_outside_the_layer(&manifests, &["ui-egui"])
-            .into_iter()
-            .collect();
-        assert_eq!(
-            alone,
-            ["engine", "shell-runtime"],
-            "today's layer is `ui-egui`"
-        );
-        let both: Vec<String> = links_outside_the_layer(&manifests, &["ui-egui", "shell-runtime"])
-            .into_iter()
-            .collect();
-        assert_eq!(both, ["engine", "feed"], "the layer counts as one crate");
-    }
-
-    #[test]
-    fn no_crate_is_ranked_twice() {
-        let mut names: Vec<&str> = RANK.iter().map(|(name, _)| *name).collect();
-        names.sort_unstable();
-        let ranked = names.len();
-        names.dedup();
-        assert_eq!(names.len(), ranked, "no crate is ranked twice");
-    }
-
-    /// The numbers [`crate::report`] prints, on a fixture: a crate named in
-    /// two tables is one edge, and the depth is the longest chain.
-    #[test]
-    fn the_report_counts_each_edge_once_and_the_longest_chain() {
-        let root = workspace(
-            "graph-report",
-            &[
-                ("engine", ""),
-                ("indicators", &edge("engine")),
-                ("pine", &edge("indicators")),
-                (
-                    "ui-egui",
-                    &format!("{}\n[dev-dependencies]\n{}", edge("pine"), edge("pine")),
-                ),
-            ],
-        );
-        assert_eq!(edges(root.path()), 3);
-        assert_eq!(max_depth(root.path()), 3);
-    }
-
-    /// A cycle, which the direction check reports, ends the depth walk
-    /// rather than recursing forever.
-    #[test]
-    fn the_depth_walk_survives_a_cycle() {
-        let root = workspace(
-            "graph-cycle",
-            &[
-                ("engine", &edge("indicators")),
-                ("indicators", &edge("engine")),
-                ("pine", &edge("indicators")),
-            ],
-        );
-        assert_eq!(max_depth(root.path()), 2);
-    }
-
-    /// A lower rank is not enough: a leaf links to nothing above it, and the
-    /// broker venue is the feed host's and the window's alone.
-    #[test]
-    fn a_restricted_crate_linked_by_another_is_a_finding() {
-        let root = workspace(
-            "graph-consumers",
-            &[
-                ("mcp", ""),
-                ("broker-mt5", ""),
-                ("chart", &edge("mcp")),
-                ("paper", &edge("broker-mt5")),
-                ("feed", &edge("broker-mt5")),
-                ("ui-egui", ""),
-            ],
-        );
-        let findings = check_fixture(root.path(), 0);
-        let lines: Vec<&str> = findings.iter().map(|f| f.line.as_str()).collect();
-        assert_eq!(
-            lines.len(),
-            2,
-            "chart and paper offend, feed does not: {lines:#?}"
-        );
-        assert!(
-            lines[0].starts_with("crates/chart/Cargo.toml: depends on `mcp`, which no crate may link")
-                && lines[1].starts_with(
-                    "crates/paper/Cargo.toml: depends on `broker-mt5`, which only `ui-egui`, `feed` may link"
-                )
-                && lines.iter().all(|line| line.ends_with(RULE_CONSUMERS)),
-            "each names the edge and the rule: {lines:#?}"
-        );
-    }
-
-    /// A path that leads out of `crates/` has no rank to compare and is
-    /// reported rather than passing unread.
-    #[test]
-    fn a_path_dependency_outside_the_workspace_crates_is_a_finding() {
-        let root = workspace(
-            "graph-outside",
-            &[
-                ("engine", "vendored = { path = \"../../vendor/x\" }\n"),
-                ("ui-egui", ""),
-            ],
-        );
-        let findings = check_fixture(root.path(), 0);
-        assert!(
-            findings.iter().any(|f| f
-                .line
-                .contains("depends by path on `../vendor/x`, which is no ranked crate")),
-            "the stray path is named: {findings:#?}"
-        );
-    }
-}
+#[path = "graph_tests.rs"]
+mod graph_tests;

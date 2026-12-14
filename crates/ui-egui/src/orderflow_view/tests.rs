@@ -1,4 +1,6 @@
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use quantick_orderflow::{BubbleSizeReference, BubbleStyle, ConsumptionMark};
 
@@ -6,8 +8,6 @@ use crate::bubble_presets::{BubblePreset, PresetSource, embedded};
 use crate::chart::PriceScale;
 use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
-
-use crate::scene_painter::EguiRect as _;
 
 impl OrderflowView {
     pub(crate) fn published_capture_grouping_for_test(&self) -> Decimal {
@@ -24,8 +24,8 @@ fn the_bubble_tab_lays_out_every_control() {
     let ctx = egui::Context::default();
     let mut view = OrderflowView::new("BTCUSDT");
     let frame = |view: &mut OrderflowView| {
-        ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        ctx.test_pass(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 view.draw_bubbles_tab(ui, true);
                 view.draw_l2_tab(ui);
             });
@@ -78,7 +78,7 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
     }
     let ctx = egui::Context::default();
     // No open animation: the lane section's body paints the frame it opens.
-    ctx.style_mut(|style| style.animation_time = 0.0);
+    ctx.global_style_mut(|style| style.animation_time = 0.0);
     let mut view = OrderflowView::new("BTCUSDT");
     // The bubble controls are disabled while the layer is off.
     view.config.show_aggressions = true;
@@ -93,8 +93,8 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
             events,
             ..Default::default()
         };
-        ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        ctx.test_pass(input, |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 view.draw_bubbles_tab(ui, true);
             });
         })
@@ -321,7 +321,14 @@ fn semantic_pointer_resolves_the_same_heat_cell_the_renderer_projects() {
         .center();
 
     let hit = view
-        .control_flow_cell_at(chart, &viewport, 1, chart.right(), false, position)
+        .control_flow_cell_at(
+            crate::scene_painter::pixel_rect(chart),
+            &viewport,
+            1,
+            chart.right(),
+            false,
+            crate::drawings::px(position),
+        )
         .expect("the painted cell is semantically resolved");
     assert_eq!(hit.generation, cell.generation);
     assert_eq!(hit.side, cell.side);
@@ -390,7 +397,14 @@ fn forward_current_book_preview_pointer_keeps_exact_quantity_and_orientation() {
                 .egui()
                 .center();
             let hit = view
-                .control_flow_cell_at(chart, &viewport, 1, 700.0, inverted, position)
+                .control_flow_cell_at(
+                    crate::scene_painter::pixel_rect(chart),
+                    &viewport,
+                    1,
+                    700.0,
+                    inverted,
+                    crate::drawings::px(position),
+                )
                 .unwrap();
             assert!(hit.current_book_preview, "averaging {averaging}");
             assert!(!hit.time_averaged);
@@ -448,7 +462,7 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
             );
             let preview = layout.current_book_preview_rect(cell.y0, cell.y1).egui();
             assert!(preview.is_positive());
-            let output = egui::Context::default().run(egui::RawInput::default(), |ctx| {
+            let output = egui::Context::default().test_pass(egui::RawInput::default(), |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::background());
                 let background = egui::Color32::BLACK;
                 view.draw_background(
@@ -457,7 +471,14 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
             });
             let painted = format!("{:?}", output.shapes).contains("Current book preview");
             let read = view
-                .control_flow_cell_at(chart, &viewport, 1, 700.0, false, preview.center())
+                .control_flow_cell_at(
+                    crate::scene_painter::pixel_rect(chart),
+                    &viewport,
+                    1,
+                    700.0,
+                    false,
+                    crate::drawings::px(preview.center()),
+                )
                 .is_some_and(|hit| hit.current_book_preview);
             (painted, read)
         };
@@ -498,7 +519,7 @@ fn the_live_strip_paints_into_its_rect() {
     let strip = egui::Rect::from_min_max(egui::pos2(300.0, 20.0), egui::pos2(384.0, 420.0));
     let scale = PriceScale::from_range(95.0, 105.0, strip.top(), strip.bottom());
     // A bare painter, so every shape out is one the strip painted.
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = egui::Painter::new(ctx.clone(), egui::LayerId::background(), strip);
         let background = egui::Color32::BLACK;
         view.draw_live_strip(&painter, strip, &scale, background, Some(0), None);
@@ -534,7 +555,7 @@ fn the_lane_boundary_resolves_in_the_pane_surface_palette_not_the_axes() {
     let _scope = crate::theme::scope(&ctx, surface.clone());
     let view = OrderflowView::new("BTCUSDT");
     let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::background());
         view.draw_lane_boundary(&painter, rect, 200.0, egui::Color32::BLACK);
     });
@@ -542,10 +563,7 @@ fn the_lane_boundary_resolves_in_the_pane_surface_palette_not_the_axes() {
         .shapes
         .iter()
         .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::LineSegment { stroke, .. } => match stroke.color {
-                egui::epaint::ColorMode::Solid(color) => Some(color),
-                egui::epaint::ColorMode::UV(_) => None,
-            },
+            egui::Shape::LineSegment { stroke, .. } => Some(stroke.color),
             _ => None,
         })
         .collect();

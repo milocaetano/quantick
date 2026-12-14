@@ -24,27 +24,30 @@ fn switch_to(app: &QuantickApp, symbol: &str) -> PaletteIntent {
 /// on A, and the tab keeps its bar through both switches.
 #[test]
 fn a_switch_keeps_drawings_with_each_market() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    place_level(&mut app, PaneSide::Flow, 100.0);
-    run_frame(&mut app, &ctx);
+    let (mut h, _commands) = split_harness(200);
+    let app = h.state_mut();
+    place_level(app, PaneSide::Flow, 100.0);
+    h.step();
+    let app = h.state_mut();
     let bars = format!("{:?}", app.active_tab().flow_pane.spec.spec());
 
-    let intent = switch_to(&app, "ETHUSDT");
+    let intent = switch_to(app, "ETHUSDT");
     app.apply_palette_intent(intent);
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert!(
-        drawings_on(&app, PaneSide::Flow).is_empty(),
+        drawings_on(app, PaneSide::Flow).is_empty(),
         "B has none of A's"
     );
 
-    let intent = switch_to(&app, "TESTUSDT");
+    let intent = switch_to(app, "TESTUSDT");
     app.apply_palette_intent(intent);
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     assert_eq!(app.active_tab().core.active.1, "TESTUSDT");
     assert_eq!(
-        drawings_on(&app, PaneSide::Flow),
+        drawings_on(app, PaneSide::Flow),
         vec![100.0],
         "A's came back"
     );
@@ -124,10 +127,10 @@ fn the_palette_roll_is_the_capability_s_act_and_refuses_with_a_position_open() {
     evt_tx
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(!app.active_tab().paper.is_flat(), "a position is open");
 
     let roll = || PaletteIntent::Roll {
@@ -152,7 +155,7 @@ fn the_palette_roll_is_the_capability_s_act_and_refuses_with_a_position_open() {
 
     app.active_tab_mut().paper.close_position();
     evt_tx.try_send(FeedEvent::Live(trade(5))).unwrap();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(app.active_tab().paper.is_flat(), "the position closed");
     app.apply_palette_intent(roll());
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT", "flat, it rolled");

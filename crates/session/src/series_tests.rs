@@ -356,3 +356,31 @@ fn a_footprint_refold_replays_the_indicators() {
         "ladders dropped"
     );
 }
+
+/// A pane seeded late keeps the backfill boundary: live prints stay live.
+#[test]
+fn a_pane_opened_late_keeps_the_backfill_boundary_honest() {
+    let mut flow = ChartState::new(BarSpec::Tick(1));
+    flow.ingest_backfill(&prints(1, 100..200));
+    for live in prints(1_000, 200..203) {
+        flow.ingest_live(&live);
+    }
+    let mut late = PaneSeries::new(ChartState::new(BarSpec::Tick(1)));
+    let (trades, backfill) = (flow.trades(), flow.backfill_trade_count());
+    late.seed_from(
+        &mut HistoryState::default(),
+        trades,
+        backfill,
+        flow.deal_samples(),
+    );
+    assert_eq!(late.state.trades().len(), 103, "the whole market");
+    assert_eq!(
+        late.state.backfill_trade_count(),
+        100,
+        "live prints stay live"
+    );
+    assert_eq!(
+        late.state.backfill_trade_count(),
+        flow.backfill_trade_count()
+    );
+}

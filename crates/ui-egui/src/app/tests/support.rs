@@ -401,17 +401,12 @@ pub(super) fn recording_at(dir: &std::path::Path) -> quantick_replay::Session {
 
 /// A saved cockpit with configuration autosave explicitly enabled, so popup
 /// movement can update its position without creating a new arrangement.
-pub(super) fn with_a_saved_workspace(app: &mut QuantickApp, ctx: &egui::Context, name: &str) {
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state(name));
-    app.runtime
-        .workspace
-        .files
-        .session_mut()
-        .set_save_on_exit(true);
-    run_frame(app, ctx);
+pub(super) fn with_a_saved_workspace(h: &mut AppHarness, name: &str) {
+    let files = &mut h.state_mut().runtime.workspace.files;
+    files.set_ui_state_path(scratch_ui_state(name));
+    files.session_mut().set_save_on_exit(true);
+    h.step();
+    let app = h.state_mut();
     app.commit_desk(DeskWrite::Save("test"));
     app.surfaces.toast.model_state = Default::default();
     assert!(
@@ -492,6 +487,13 @@ pub(super) struct TabEnds {
 /// Open a second market the way the `+` does, minus the real feed spawn:
 /// the same bookkeeping runs, over channels the test drives.
 pub(super) fn open_second_tab(app: &mut QuantickApp, ctx: &egui::Context, symbol: &str) -> TabEnds {
+    let ends = adopt_second_tab(app, symbol);
+    run_frame(app, ctx);
+    ends
+}
+
+/// [`open_second_tab`] without its frame, for an app a harness drives.
+pub(super) fn adopt_second_tab(app: &mut QuantickApp, symbol: &str) -> TabEnds {
     app.apply_tab_action(TabAction::New);
     assert!(
         app.surfaces.market_palette.model_state.is_open(),
@@ -518,7 +520,6 @@ pub(super) fn open_second_tab(app: &mut QuantickApp, ctx: &egui::Context, symbol
         },
         None,
     );
-    run_frame(app, ctx);
     TabEnds {
         events: evt_tx,
         book: book_tx,

@@ -1,5 +1,7 @@
 #[cfg(test)]
 mod lifecycle {
+    use crate::panel_test_support::ShowInRoot as _;
+    use crate::panel_test_support::TestPass as _;
     use super::super::*;
     use crate::surfaces::View as _;
     use quantick_feed::replay_download::{
@@ -44,7 +46,7 @@ mod lifecycle {
     ) -> (SurfaceResponse, egui::FullOutput, egui::Rect) {
         let mut response = SurfaceResponse::default();
         let mut canvas = egui::Rect::NOTHING;
-        let output = ctx.run(
+        let output = ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -66,13 +68,15 @@ mod lifecycle {
                         Slot::EarlyEdgePanels,
                         |effect| response.merge(effect),
                         |view, session| {
-                            view.paint_updated(session, &mut ViewContext { ctx, ui: None }, None);
+                            crate::panel_test_support::in_root(ctx, |target| {
+                                view.paint_updated(session, target, None);
+                            });
                         },
                     )
                     .expect("registered early pass");
                 egui::CentralPanel::default()
-                    .frame(egui::Frame::none())
-                    .show(ctx, |ui| canvas = ui.max_rect());
+                    .frame(egui::Frame::NONE)
+                    .show_in_root(ctx, |ui| canvas = ui.max_rect());
             },
         );
         (response, output, canvas)
@@ -360,9 +364,10 @@ mod lifecycle {
             "menu entry settles its scan before returning"
         );
         let mut response = SurfaceResponse::default();
-        let output = ctx.run(Default::default(), |ctx| {
-            response = registry
-                .draw_slot_unscoped(Slot::EarlyEdgePanels, &mut ViewContext { ctx, ui: None });
+        let output = ctx.test_pass(Default::default(), |ctx| {
+            response = crate::panel_test_support::in_root(ctx, |target| {
+                registry.draw_slot_unscoped(Slot::EarlyEdgePanels, target)
+            });
         });
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text.contains("WINJ26") && text.galley.job.text.contains("2026-03-13"))), "completed scan is visible to the same frame's list");
         assert!(

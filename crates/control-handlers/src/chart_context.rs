@@ -5,10 +5,8 @@
 //! through [`ArmedTab`], the tab's own reading of them.
 
 use crate::call::{answer, parse};
-use crate::wire::chart_context::{
-    self as wire, Document, Drawing, Input, MAX_DRAWINGS, MAX_STRATEGIES, Strategy,
-};
-use crate::wire::native_indicator::Target;
+pub mod wire;
+use crate::native_indicator_wire::Target;
 use quantick_control::annotation::ANNOTATION_PRICE_DECIMALS;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
@@ -19,6 +17,7 @@ use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::Side;
 use quantick_session::strategy_reading::ArmedReading;
 use serde_json::Value;
+use wire::{Document, Drawing, Input, MAX_DRAWINGS, MAX_STRATEGIES, Strategy};
 
 use crate::addressed_pane::AddressedPanePort;
 use crate::annotate::annotation_band;

@@ -350,7 +350,7 @@ fn home_widget(ctx: &egui::Context, home: egui::Rect) -> egui::Id {
             .into_iter()
             .flat_map(|pass| pass.widgets.layers().flat_map(|(_, rects)| rects.iter()));
         widgets
-            .find(|widget| widget.sense.focusable && widget.rect == home)
+            .find(|widget| widget.sense.is_focusable() && widget.rect == home)
             .map(|widget| widget.id)
     })
     .expect("the Home tab is a focusable widget")
@@ -380,12 +380,12 @@ fn the_q_texture_is_premultiplied_in_srgb() {
     });
     let index = light.expect("the left half's #E6EEF6 at 0.647");
     assert!(index % 256 < 128, "a texel of the left half");
-    let got = image.pixels[index].to_array().map(i32::from);
+    let got = image.pixels()[index].to_array().map(i32::from);
     for (got, want) in got.into_iter().zip([149, 154, 159, 165]) {
         assert!(
             (got - want).abs() <= 1,
             "{got} for {want}: {:?}",
-            image.pixels[index]
+            image.pixels()[index]
         );
     }
 }
@@ -445,7 +445,7 @@ fn the_home_tab_has_no_shape_and_glows_while_shown_and_half_on_hover() {
 }
 
 /// The untextured mesh centred inside `home`: the glow behind the Q.
-fn glow_mesh(output: &egui::FullOutput, home: egui::Rect) -> Option<egui::Mesh> {
+fn glow_mesh(output: &egui::FullOutput, home: egui::Rect) -> Option<std::sync::Arc<egui::Mesh>> {
     flat_shapes(output)
         .into_iter()
         .find_map(|shape| match shape {
@@ -611,7 +611,7 @@ fn opening_a_market_or_a_new_route_leaves_home_and_the_picker_opens_from_the_pag
     );
     assert!(app.surfaces.market_palette.model_state.is_open());
     frame(&mut app, &ctx);
-    let query = egui::Id::new("market_palette").with("query");
+    let query = egui::Id::unique("market_palette").with("query");
     assert!(
         egui::TextEdit::load_state(&ctx, query).is_some(),
         "the earlier overlay stage paints the query on the following frame"
@@ -840,7 +840,7 @@ fn a_focused_button_blocks_closing_a_tab_but_not_going_home() {
     let ctx = egui::Context::default();
     let _second = two_tabs(&mut app, &ctx);
     let focus = || {
-        ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("a focused button")));
+        ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("a focused button")));
     };
 
     focus();
@@ -1110,7 +1110,10 @@ fn the_logo_is_its_own_q_only_scaled_or_plate_dropped_on_whole_pixels_at_every_z
             .expect("the logo is painted");
         let manager = ctx.tex_manager();
         let manager = manager.read();
-        let size = manager.meta(texture).expect("the logo is loaded").size;
+        let size = manager
+            .meta(texture)
+            .expect("the logo is loaded")
+            .resolution;
         assert_eq!(size, [256, 256], "assets/logo-q.png at {zoom}x");
         assert_plain_q(&output, &format!("{zoom}x"));
         let ppp = ctx.pixels_per_point();
@@ -1143,7 +1146,7 @@ fn home_strip(source: &str, ppp: f32) -> (egui::Rect, String, [usize; 2], f32) {
         .expect("loaded")
         .clone();
     let uan = painted_text(&output, "uan").pos.x;
-    (mesh.calc_bounds(), meta.name, meta.size, uan)
+    (mesh.calc_bounds(), meta.name, meta.resolution, uan)
 }
 
 /// Light paints Dark's own Q, from the same raster, in the same box, beside

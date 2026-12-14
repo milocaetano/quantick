@@ -65,6 +65,7 @@ mod day;
 mod edit;
 mod mark;
 mod report;
+mod rule_fields;
 mod rules_file;
 pub mod store;
 
@@ -75,6 +76,7 @@ pub use day::{Flattened, RouteDay};
 pub use edit::Preset;
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use report::{EditTakesEffect, LockReport, RouteLockView};
+pub use rule_fields::{RULE_FIELDS, RuleField};
 pub use rules_file::LockRulesState;
 
 /// Every route a day is kept for, in the order the read lists them.

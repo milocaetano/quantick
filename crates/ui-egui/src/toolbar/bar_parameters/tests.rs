@@ -1,5 +1,7 @@
 use super::*;
 use crate::bar_extension_fixture as seventh_bar;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarRegistry};
 use quantick_engine::{fixture, golden};
 
@@ -15,8 +17,8 @@ fn passive_decimal_editor_preserves_legacy_range_clamping() {
         let ctx = egui::Context::default();
         // An open bars menu draws this control even without input.
         // Its historical widget range is narrower than parser acceptance.
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 draw(ui, &mut selection, BarInputAvailability::PRINTS);
             });
         });
@@ -48,8 +50,8 @@ fn paint(selection: &mut BarSelection, ctx: &egui::Context, clicks: &[&str]) -> 
                 });
             }
         }
-        let output = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = ctx.test_pass(input, |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 ui.horizontal(|ui| draw(ui, selection, BarInputAvailability::PRINTS));
             });
         });
@@ -195,11 +197,11 @@ fn a_skipped_frame_resets_the_list() {
     let ctx = egui::Context::default();
     let custom = paint(&mut selection, &ctx, &["5m ", CUSTOM]);
     assert!(custom.iter().any(|text| text == "5m"), "{custom:?}");
-    let _ = ctx.run(egui::RawInput::default(), |_| {});
+    let _ = ctx.test_pass(egui::RawInput::default(), |_| {});
     let reopened = paint(&mut selection, &ctx, &[]);
     assert!(!reopened.iter().any(|text| text == "5m"), "{reopened:?}");
     paint(&mut selection, &ctx, &["5m "]);
-    let _ = ctx.run(egui::RawInput::default(), |_| {});
+    let _ = ctx.test_pass(egui::RawInput::default(), |_| {});
     let reopened = paint(&mut selection, &ctx, &[]);
     assert!(!reopened.iter().any(|text| text == "1h"), "{reopened:?}");
 }
@@ -216,8 +218,8 @@ fn a_quote_driven_feed_draws_the_menu_of_every_kind() {
     for definition in BUILTIN_BARS.definitions() {
         let mut selection = BarSelection::new(definition.default_config());
         let ctx = egui::Context::default();
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 draw_kinds(ui, &mut selection, inputs);
                 draw(ui, &mut selection, inputs);
             });
@@ -240,8 +242,8 @@ fn seventh_kind_reaches_real_editor_and_chart() {
     let ctx = egui::Context::default();
     let mut text = String::new();
     for _ in 0..2 {
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 draw(ui, &mut selection, BarInputAvailability::PRINTS);
             });
         });

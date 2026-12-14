@@ -26,7 +26,21 @@ pub enum IdErrorKind {
     InvalidEncoding,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+impl IdErrorKind {
+    const fn describe(self) -> &'static str {
+        match self {
+            Self::Empty => "value is empty",
+            Self::TooLong => "value exceeds its byte limit",
+            Self::TooManySegments => "value has too many dotted segments",
+            Self::NamespaceRequired => "value must contain a namespace",
+            Self::InvalidSyntax => "value has invalid syntax",
+            Self::InvalidEncoding => "value has invalid encoding or decoded length",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("invalid {type_name}: {}", .kind.describe())]
 pub struct IdValidationError {
     kind: IdErrorKind,
     type_name: &'static str,
@@ -41,26 +55,6 @@ impl IdValidationError {
         self.kind
     }
 }
-
-impl fmt::Display for IdValidationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "invalid {}: {}",
-            self.type_name,
-            match self.kind {
-                IdErrorKind::Empty => "value is empty",
-                IdErrorKind::TooLong => "value exceeds its byte limit",
-                IdErrorKind::TooManySegments => "value has too many dotted segments",
-                IdErrorKind::NamespaceRequired => "value must contain a namespace",
-                IdErrorKind::InvalidSyntax => "value has invalid syntax",
-                IdErrorKind::InvalidEncoding => "value has invalid encoding or decoded length",
-            }
-        )
-    }
-}
-
-impl std::error::Error for IdValidationError {}
 
 /// Unwrap the validation of an identifier literal compiled into the binary.
 ///
@@ -447,23 +441,5 @@ fn validate_printable_ascii(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn registry_ids_enforce_namespace_and_shape() {
-        assert!(CapabilityId::new("extension.operation").is_ok());
-        assert!(CapabilityId::new("operation").is_err());
-        assert!(ModuleId::new("extension").is_ok());
-        assert!(ModuleId::new("Extension").is_err());
-        assert!(ModuleId::new("extension..operation").is_err());
-    }
-
-    #[test]
-    fn runtime_id_requires_canonical_128_bit_base64url() {
-        let id = InstanceId::from_bytes([7; CONTROL_RUNTIME_ID_BYTES]);
-        assert_eq!(id.as_str().len(), 22);
-        assert_eq!(InstanceId::new(id.to_string()).unwrap(), id);
-        assert!(InstanceId::new(format!("{}=", id.as_str())).is_err());
-    }
-}
+#[path = "id_tests.rs"]
+mod id_tests;

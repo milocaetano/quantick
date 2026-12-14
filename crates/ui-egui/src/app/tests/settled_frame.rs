@@ -6,35 +6,41 @@
 //! host also changes what the time-fed readouts measure. A test that reads
 //! a position in one frame and acts on it in the next is then a test of
 //! the scheduler. These helpers take both out: every tab's tape is flushed
-//! before the frame, and a pinned context's frames advance a fixed step.
+//! before the frame, and a pinned context's frames advance a fixed step
+//! while its wall clock stands still.
 use super::*;
 
 /// The fixed step a pinned context's frames advance: one 60 Hz frame.
 const SETTLED_FRAME_STEP: std::time::Duration = std::time::Duration::from_millis(16);
 
 fn frame_clock_id() -> egui::Id {
-    egui::Id::new("quantick-test-fixed-frame-clock")
+    egui::Id::unique("quantick-test-fixed-frame-clock")
 }
 
 /// From now on, every frame driven on `ctx` by the shared drivers sees a
 /// clock that advances [`SETTLED_FRAME_STEP`] per frame instead of
-/// `Instant::now()`. Idempotent.
+/// `Instant::now()`, and a wall clock (`metrics::wall_clock_ms`) that stands
+/// at the pin: what the app measures in real time, the empty feed's overlay
+/// delay or a stall, never ages with how loaded the host is. Idempotent.
 pub(super) fn pin_frame_clock(ctx: &egui::Context) {
     ctx.data_mut(|data| {
-        data.get_temp_mut_or_insert_with(frame_clock_id(), Instant::now);
+        let real = || (Instant::now(), quantick_feed::clock::wall_clock_ms());
+        data.get_temp_mut_or_insert_with(frame_clock_id(), real);
     });
 }
 
 /// The instant the next frame on `ctx` runs at: the pinned clock's next
-/// step, or the wall clock when the context was never pinned.
+/// step, or the real one when the context was never pinned. The thread's
+/// wall clock follows the context, so no frame reads another context's pin.
 pub(super) fn frame_instant(ctx: &egui::Context) -> Instant {
-    ctx.data_mut(|data| {
-        let pinned = data.get_temp::<Instant>(frame_clock_id())?;
-        let next = pinned + SETTLED_FRAME_STEP;
+    let pinned = ctx.data_mut(|data| {
+        let (at, wall_ms) = data.get_temp::<(Instant, i64)>(frame_clock_id())?;
+        let next = (at + SETTLED_FRAME_STEP, wall_ms);
         data.insert_temp(frame_clock_id(), next);
         Some(next)
-    })
-    .unwrap_or_else(Instant::now)
+    });
+    crate::metrics::pin_wall_clock(pinned.map(|(_, wall_ms)| wall_ms));
+    pinned.map_or_else(Instant::now, |(at, _)| at)
 }
 
 /// Wait for every tab's book worker and adopt what it published, so the
@@ -48,10 +54,11 @@ pub(super) fn settle_workers(app: &mut QuantickApp) {
 /// Pin the clock, settle the workers, frame, then settle and frame once
 /// more so anything the first frame sent the workers is on screen too.
 /// Returns the settle frame's output.
-pub(super) fn settled_frame(app: &mut QuantickApp, ctx: &egui::Context) -> egui::FullOutput {
-    pin_frame_clock(ctx);
-    settle_workers(app);
-    run_frame(app, ctx);
-    settle_workers(app);
-    run_frame(app, ctx)
+pub(super) fn settled_frame(h: &mut AppHarness) -> egui::FullOutput {
+    pin_frame_clock(&h.ctx);
+    for _ in 0..2 {
+        settle_workers(h.state_mut());
+        h.step();
+    }
+    h.output().clone()
 }

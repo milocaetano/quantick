@@ -56,10 +56,10 @@ pub(super) fn draw(ui: &mut egui::Ui, drawing: &mut Drawing) -> bool {
         )
         .changed();
     let mut format = payload.format();
-    let mut layouter = move |ui: &egui::Ui, text: &str, width: f32| {
+    let mut layouter = move |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
         // The chart's wrap width belongs to the note, not this narrow editor.
         format.appearance.wrap_width_px = Some(width);
-        super::text::layout(ui.ctx(), text, format, color)
+        super::text::layout(ui.ctx(), text.as_str(), format, color)
     };
     changed |= ui
         .add(

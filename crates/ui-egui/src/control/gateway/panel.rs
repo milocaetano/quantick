@@ -56,7 +56,7 @@ fn draw_scope_section(
                     ui.add_enabled(false, eframe::egui::Checkbox::without_text(&mut selected));
                 response.widget_info(|| {
                     eframe::egui::WidgetInfo::selected(
-                        eframe::egui::WidgetType::Checkbox,
+                        eframe::egui::Role::CheckBox,
                         false,
                         selected,
                         &label,

@@ -31,7 +31,7 @@ fn rail(pane: &ChartPane, chart: egui::Rect) -> Option<FoldRail> {
 
 /// The rail this pane painted, for the scene: the side it closes and its rectangle.
 pub(crate) fn painted_rail(pane: &ChartPane) -> Option<(LaneSide, egui::Rect)> {
-    let chart = pane.frame.chart_rect?;
+    let chart = pane.frame.chart_rect?.egui();
     let rail = rail(pane, chart)?;
     Some((
         rail.side,
@@ -53,7 +53,7 @@ pub(super) fn lane_handle(pane: &ChartPane, chart: egui::Rect) -> Option<egui::R
     let rect = span(chart, hit);
     // An open divider takes the hand up through the side headers `flow_pane_layout`
     // carved, clamped as they are, and never into the band; no row, no reach.
-    let row_top = pane.frame.side_row.map_or(chart.top(), |row| row.top());
+    let row_top = pane.frame.side_row.map_or(chart.top(), |row| row.top);
     Some(match rail(pane, chart) {
         Some(_) => rect,
         None => rect.with_min_y(row_top),
@@ -112,10 +112,10 @@ pub(super) fn paint_flow_divider(
         .map(|last| last.rect.max.y);
     let prims = flow_divider_prims(
         shown,
-        (area.left(), area.right()),
+        (area.left, area.right),
         pane.frame.lane_divider_x,
         top,
-        chart.bottom(),
+        chart.bottom,
         trace_bottom,
     );
     if !prims.is_empty() {

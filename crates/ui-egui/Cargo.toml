@@ -29,6 +29,7 @@ control-harness = []
 scenario-harness = [
     "quantick-feed/harness",
     "quantick-ui-model/scenario-harness",
+    "quantick-session/scenario-harness",
 ]
 
 [dependencies]
@@ -82,13 +83,17 @@ getrandom = { workspace = true }
 # hand-rolled one.
 serde_json = { workspace = true }
 smallvec = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
 reqwest = { workspace = true }
 tracing = { workspace = true }
 eframe = { workspace = true }
+egui = { workspace = true }
 egui-phosphor = { workspace = true }
 
 [dev-dependencies]
+# Drives the whole app frame by frame: input, the clock, widget lookup by label.
+egui_kittest = { workspace = true }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The descriptor directory and answer-path seams the gateway tests start a run

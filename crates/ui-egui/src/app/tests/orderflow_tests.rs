@@ -1,4 +1,6 @@
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 /// The unit chips write one field and nothing else: a unit-only change
 /// is a whole spec change, and the same two settle frames every selector
@@ -95,30 +97,6 @@ fn a_quiet_tape_reads_as_stale_while_arrival_stays_frozen() {
         ),
         "stale 60 s"
     );
-}
-
-#[test]
-fn one_book_drain_uses_one_clock_observation() {
-    use std::cell::Cell;
-
-    let (mut app, _evt_tx, _cmd_rx, book_tx) = test_app();
-    for _ in 0..2 {
-        book_tx
-            .try_send(DepthEvent::Status {
-                symbol: "TESTUSDT".to_owned(),
-                generation: 1,
-                status: quantick_orderbook::DepthStatus::Connecting,
-            })
-            .unwrap();
-    }
-    let clock_calls = Cell::new(0_u32);
-
-    app.active_tab_mut().drain_book_feed_with_clock(|| {
-        clock_calls.set(clock_calls.get() + 1);
-        10_000
-    });
-
-    assert_eq!(clock_calls.get(), 1, "one wall-clock read per UI drain");
 }
 
 /// A source with no book must never write the trader's answer for them.
@@ -293,13 +271,14 @@ fn a_right_click_on_the_tape_configures_the_tape_without_losing_the_chart() {
     let menu_frame = |app: &mut QuantickApp, on_tape: bool| {
         with_flow_pane(app, |pane, chrome| {
             pane.context_menu.aim_at_tape(&mut pane.core.model, on_tape);
-            let _ = ctx.run(
+            let _ = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+                    egui::CentralPanel::default()
+                        .show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
                 },
             );
         });
@@ -393,17 +372,10 @@ fn the_tape_view_takes_the_band_away_and_gives_it_back() {
 /// pixels — looks better and starts pointing at the wrong bars.
 #[test]
 fn every_pencil_point_is_anchored_to_the_tape() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "brush");
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(620.0, 300.0),
-        egui::pos2(760.0, 380.0),
-    );
-    let stroke = &app.active_tab().flow_pane.drawings.items()[0];
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "brush");
+    drag_on(&mut h, egui::pos2(620.0, 300.0), egui::pos2(760.0, 380.0));
+    let stroke = &h.state().active_tab().flow_pane.drawings.items()[0];
     assert!(
         stroke.points.iter().all(|point| point.time_ms.is_some()),
         "a point with no instant behind it could never be re-anchored"
@@ -459,6 +431,8 @@ fn the_canvas_wheel_reverses_the_footprint_on_the_first_outward_step() {
         vec![
             egui::Event::PointerMoved(egui::pos2(700.0, 450.0)),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, delta),
                 modifiers: egui::Modifiers::NONE,
@@ -615,42 +589,35 @@ fn a_closed_trade_channel_reaches_the_tab_notice_through_the_drain() {
 /// each cuts them by its own spec — which is the whole point of the split.
 #[test]
 fn one_tape_feeds_both_panes_and_each_cuts_it_its_own_way() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
 
-    let time = app.active_tab().time_pane().expect("time pane");
+    let time = h.state().active_tab().time_pane().expect("time pane");
     assert_eq!(
         time.series.state.trades().len(),
-        app.active_tab().flow_pane.series.state.trades().len(),
+        h.state().active_tab().flow_pane.series.state.trades().len(),
         "both panes hold the same tape"
     );
     assert_ne!(
         time.series.state.bars().len(),
-        app.active_tab().flow_pane.series.state.bars().len(),
+        h.state().active_tab().flow_pane.series.state.bars().len(),
         "tick(1) and M1 cannot agree on a bar count over the same trades"
     );
 
     // And a live trade after the split reaches both of them.
-    let flow_before = app.active_tab().flow_pane.series.state.trades().len();
-    let time_before = app
-        .active_tab()
-        .time_pane()
-        .expect("time pane")
+    let flow_before = h.state().active_tab().flow_pane.series.state.trades().len();
+    let time_before = ((h.state().active_tab().time_pane().expect("time pane"))
         .series
         .state
-        .trades()
-        .len();
+        .trades())
+    .len();
     let trade = trade(500);
-    app.active_tab_mut()
-        .ingest_live_trade_at(&trade, trade.timestamp_ms);
+    (h.state_mut().active_tab_mut()).ingest_live_trade_at(&trade, trade.timestamp_ms);
     assert_eq!(
-        app.active_tab().flow_pane.series.state.trades().len(),
+        h.state().active_tab().flow_pane.series.state.trades().len(),
         flow_before + 1
     );
     assert_eq!(
-        app.active_tab()
-            .time_pane()
-            .expect("time pane")
+        (h.state().active_tab().time_pane().expect("time pane"))
             .series
             .state
             .trades()

@@ -5,10 +5,10 @@ use crate::{
     theme,
 };
 use eframe::egui;
-use quantick_strategy::presets;
+use quantick_strategy::presets::{self, Kind, PRESET_FIELDS, PresetField};
 use quantick_ui_model::{
     UpdateSession,
-    strategy_popup::{Effects, Field, Intent, Model, TextField},
+    strategy_popup::{Effects, Field, Intent, Model},
 };
 
 type Session<'a> = UpdateSession<'a, Model>;
@@ -31,12 +31,44 @@ impl Default for View {
 }
 /// The open dialog; only painted while it is open (`paint_updated` returns
 /// early otherwise), and a paint pass cannot close it.
-#[allow(clippy::expect_used, reason = "the dialog is painted only while open, and a paint pass cannot close it")]
+#[allow(
+    clippy::expect_used,
+    reason = "the dialog is painted only while open, and a paint pass cannot close it"
+)]
 fn popup<'a>(session: &'a Session<'_>) -> &'a quantick_ui_model::strategy_popup::Popup {
     session.state().popup().expect("painted open dialog")
 }
 fn form<'a>(session: &'a Session<'_>) -> &'a presets::StoredPreset {
     &popup(session).form
+}
+fn is_on(session: &Session<'_>, key: &str) -> bool {
+    PresetField::by_key(key).is_some_and(|row| row.is_on(form(session)))
+}
+/// A two-way row of the preset table as a checkbox; its new state when clicked.
+fn switch_row(ui: &mut egui::Ui, session: &Session<'_>, key: &str) -> Option<bool> {
+    let row = PresetField::by_key(key)?;
+    let mut on = row.is_on(form(session));
+    let response = ui.checkbox(&mut on, row.label);
+    let response = if row.hint.is_empty() {
+        response
+    } else {
+        response.on_hover_text(row.hint)
+    };
+    response.changed().then_some(on)
+}
+/// A counted row of the preset table as a drag value within its range.
+fn count_row(ui: &mut egui::Ui, session: &mut Session<'_>, key: &'static str) {
+    let Some((row, range)) = PresetField::by_key(key).and_then(|row| Some((row, row.range()?)))
+    else {
+        return;
+    };
+    let mut value = row.text(form(session)).parse().unwrap_or(*range.start());
+    if ui
+        .add(egui::DragValue::new(&mut value).range(range))
+        .changed()
+    {
+        session.update(Intent::Edit(Field::Text(key, value.to_string())));
+    }
 }
 pub(crate) fn effects(effects: Effects) -> SurfaceResponse {
     SurfaceResponse::effect_if(
@@ -83,8 +115,9 @@ impl super::View<Model> for View {
 fn paint_popup(session: &mut Session<'_>, ctx: &egui::Context) {
     let mut open = true;
     let max_body =
-        (ctx.screen_rect().height() * ARM_DIALOG_BODY_SCREEN_FRACTION).max(ARM_DIALOG_MIN_BODY_PT);
+        (ctx.content_rect().height() * ARM_DIALOG_BODY_SCREEN_FRACTION).max(ARM_DIALOG_MIN_BODY_PT);
     egui::Window::new("Arm strategy")
+        .default_size(crate::popup::window_size(ctx, egui::vec2(340.0, 420.0)))
         .collapsible(false)
         .resizable(false)
         .open(&mut open)
@@ -111,17 +144,13 @@ fn paint_popup(session: &mut Session<'_>, ctx: &egui::Context) {
 fn preset_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
     ui.horizontal(|ui| {
         ui.label("preset");
-        let current = popup(session)
-            .preset_choice
-            .as_deref()
-            .unwrap_or("custom");
+        let current = popup(session).preset_choice.as_deref().unwrap_or("custom");
         egui::ComboBox::from_id_salt("strategy_preset_pick")
             .selected_text(current)
             .show_ui(ui, |ui| {
                 for index in 0..session.state().rows().len() {
                     let name = &session.state().rows()[index].0;
-                    let picked =
-                        popup(session).preset_choice.as_ref() == Some(name);
+                    let picked = popup(session).preset_choice.as_ref() == Some(name);
                     if ui.selectable_label(picked, name).clicked() {
                         session.update(Intent::SelectPreset(name.clone()));
                     }
@@ -180,18 +209,7 @@ fn footer(ui: &mut egui::Ui, session: &mut Session<'_>) {
 fn alarm_controls(ui: &mut egui::Ui, session: &mut Session<'_>) {
     let drop_sound_list_open = session.state().sound_picker_pending();
     session.update(Intent::AlarmSection);
-    let mut alarm = form(session).alarm;
-    if ui
-        .checkbox(&mut alarm, "alarm on signal bar")
-        .on_hover_text(
-            "play a sound the moment this strategy's signal happens — the trigger \
-                 fires on your side, inside the region. It is the *signal* that alarms, \
-                 not the order: with the share option below, you hear it before the bar \
-                 closes and before any order could be placed, which is the time you need \
-                 to act on another platform.",
-        )
-        .changed()
-    {
+    if let Some(alarm) = switch_row(ui, session, "alarm") {
         session.update(Intent::Edit(Field::Alarm(alarm)));
     }
     if !form(session).alarm {
@@ -204,17 +222,8 @@ fn alarm_controls(ui: &mut egui::Ui, session: &mut Session<'_>) {
     let current = AlertSound::from_token(&form(session).alarm_sound).unwrap_or_default();
     sound_row(session, ui, current, drop_sound_list_open);
     cut_row(session, ui, current);
-    let mut only = form(session).alarm_only;
-    if ui
-        .checkbox(&mut only, "alarm only \u{2014} never place an order")
-        .on_hover_text(
-            "the instance watches, judges and alarms, and places nothing. For a \
-                 trader who executes elsewhere: a simulated position they never meant \
-                 to take would occupy the account and silence the next signal.",
-        )
-        .changed()
-    {
-        session.update(Intent::Edit(Field::AlarmOnly(only)));
+    if let Some(only) = switch_row(ui, session, "alarm_only") {
+        session.update(Intent::Edit(Field::Switch("alarm_only", only)));
     }
     if let Some(reason) = &session.state().alert_failure {
         ui.colored_label(
@@ -224,25 +233,24 @@ fn alarm_controls(ui: &mut egui::Ui, session: &mut Session<'_>) {
     }
 }
 fn when_rows(session: &mut Session<'_>, ui: &mut egui::Ui, shares_available: bool) {
-    let mut alarm_when = form(session).alarm_when.clone();
-    let mut alarm_share_percent = form(session).alarm_share_percent;
-
+    // A click always writes, so it also repairs a token that does not read.
+    let mut share = is_on(session, "alarm_when");
+    let mut clicked = false;
     ui.horizontal(|ui| {
         ui.label("when:");
-        let on_close = alarm_when != "share";
         if ui
-            .selectable_label(on_close, "bar closes")
+            .selectable_label(!share, "bar closes")
             .on_hover_text("the same instant the strategy itself judges")
             .clicked()
         {
-            alarm_when = "on_close".to_owned();
+            (share, clicked) = (false, true);
         }
         let share_button = ui.add_enabled(
             shares_available,
-            egui::SelectableLabel::new(!on_close, "part-way through the bar"),
+            egui::Button::selectable(share, "part-way through the bar"),
         );
         if share_button.clicked() {
-            alarm_when = "share".to_owned();
+            (share, clicked) = (true, true);
         }
         if !shares_available {
             share_button.on_hover_text(
@@ -251,13 +259,13 @@ fn when_rows(session: &mut Session<'_>, ui: &mut egui::Ui, shares_available: boo
             );
         }
     });
-    if alarm_when == "share" {
+    if clicked {
+        session.update(Intent::Edit(Field::AlarmWhen(share)));
+    }
+    if share {
         ui.horizontal(|ui| {
             ui.label("from");
-            ui.add(
-                egui::DragValue::new(&mut alarm_share_percent)
-                    .range(presets::MIN_ALARM_SHARE_PERCENT..=presets::MAX_ALARM_SHARE_PERCENT),
-            );
+            count_row(ui, session, "alarm_share_percent");
             ui.label("% of the bar onward").on_hover_text(
                 "on a 2000-tick chart at 70%, the alarm starts judging past tick \
                      1400. The bar is still moving, so the signal is marked \"preview\" \
@@ -265,47 +273,34 @@ fn when_rows(session: &mut Session<'_>, ui: &mut egui::Ui, shares_available: boo
             );
         });
     }
-    if alarm_when != form(session).alarm_when {
-        session.update(Intent::Edit(Field::AlarmWhen(alarm_when == "share")));
-    }
-    if alarm_share_percent != form(session).alarm_share_percent {
-        session.update(Intent::Edit(Field::AlarmShare(alarm_share_percent)));
-    }
 }
 fn repeat_row(session: &mut Session<'_>, ui: &mut egui::Ui) {
-    let mut alarm_repeat = form(session).alarm_repeat.clone();
-    let mut alarm_cooldown_secs = form(session).alarm_cooldown_secs;
-
+    // A click always writes, so it also repairs a token that does not read.
+    let mut cooldown = is_on(session, "alarm_repeat");
+    let mut clicked = false;
     ui.horizontal(|ui| {
         ui.label("repeat:");
-        let once = alarm_repeat != "cooldown";
         if ui
-            .selectable_label(once, "once per bar")
+            .selectable_label(!cooldown, "once per bar")
             .on_hover_text("one sound per bar, however many prints agree")
             .clicked()
         {
-            alarm_repeat = "once_per_bar".to_owned();
+            (cooldown, clicked) = (false, true);
         }
-        if ui.selectable_label(!once, "every").clicked() {
-            alarm_repeat = "cooldown".to_owned();
+        if ui.selectable_label(cooldown, "every").clicked() {
+            (cooldown, clicked) = (true, true);
         }
-        if alarm_repeat == "cooldown" {
-            ui.add(
-                egui::DragValue::new(&mut alarm_cooldown_secs)
-                    .range(presets::MIN_ALARM_COOLDOWN_SECS..=presets::MAX_ALARM_COOLDOWN_SECS),
-            );
+        if clicked {
+            session.update(Intent::Edit(Field::Switch("alarm_repeat", cooldown)));
+        }
+        if cooldown {
+            count_row(ui, session, "alarm_cooldown_secs");
             ui.label("s").on_hover_text(
                 "counted across bars, not reset by one closing — the rule for a \
                      trader who wants a reminder rather than one notice",
             );
         }
     });
-    if alarm_repeat != form(session).alarm_repeat {
-        session.update(Intent::Edit(Field::AlarmRepeat(alarm_repeat == "cooldown")));
-    }
-    if alarm_cooldown_secs != form(session).alarm_cooldown_secs {
-        session.update(Intent::Edit(Field::AlarmCooldown(alarm_cooldown_secs)));
-    }
 }
 fn sound_row(
     session: &mut Session<'_>,
@@ -324,13 +319,13 @@ fn sound_row(
         if drop_sound_list_open {
             // The capture hook's one click: open the list the way the
             // button's own click does. The popup id is the widget id
-            // plus "popup", and the widget id is the salt *as an `Id`*
+            // plus "popup", and the widget id is the salt *as an `IdSalt`*
             // under this `Ui` — how `ComboBox::from_id_salt` derives
             // it. The one private detail this hook depends on; a
             // capture that opens nothing is the symptom if egui moves
             // it.
-            let button_id = ui.make_persistent_id(egui::Id::new(SOUND_PICKER_ID));
-            ui.memory_mut(|memory| memory.open_popup(button_id.with("popup")));
+            let button_id = ui.make_persistent_id(egui::IdSalt::new(SOUND_PICKER_ID));
+            egui::Popup::open_id(ui.ctx(), button_id.with("popup"));
         }
         // The list scrolls inside the room under the button. egui flips
         // a combo above its button only from the size it remembered
@@ -338,7 +333,7 @@ fn sound_row(
         // rows of a dialog docked at the window's foot otherwise runs
         // off the screen; a shorter list that scrolls is the honest
         // answer, and the headings keep the scroll short.
-        let room_below = ui.ctx().screen_rect().bottom()
+        let room_below = ui.ctx().content_rect().bottom()
             - ui.next_widget_position().y
             - ui.spacing().interact_size.y
             - ui.spacing().menu_margin.sum().y;
@@ -389,9 +384,7 @@ fn sound_row(
         }
     });
     if alarm_sound != form(session).alarm_sound {
-        session.update(Intent::Edit(Field::AlarmSound(
-            AlertSound::from_token(&alarm_sound).unwrap_or_default(),
-        )));
+        session.update(Intent::Edit(Field::Text("alarm_sound", alarm_sound)));
     }
 }
 fn cut_row(session: &mut Session<'_>, ui: &mut egui::Ui, current: AlertSound) {
@@ -408,14 +401,8 @@ fn cut_row(session: &mut Session<'_>, ui: &mut egui::Ui, current: AlertSound) {
         {
             session.update(Intent::Edit(Field::AlarmCut(cut)));
         }
-        if let Some(mut secs) = form(session).alarm_play_secs {
-            ui.add(
-                egui::DragValue::new(&mut secs)
-                    .range(presets::MIN_ALARM_PLAY_SECS..=presets::MAX_ALARM_PLAY_SECS),
-            );
-            if Some(secs) != form(session).alarm_play_secs {
-                session.update(Intent::Edit(Field::AlarmSeconds(secs)));
-            }
+        if form(session).alarm_play_secs.is_some() {
+            count_row(ui, session, "alarm_play_secs");
             ui.label("s");
             if !current.can_be_cut() {
                 // Honest rather than silent: the cut is stored and
@@ -433,73 +420,40 @@ fn trade_fields(ui: &mut egui::Ui, session: &mut Session<'_>) {
         .show(ui, |ui| {
             ui.label("Side");
             ui.horizontal(|ui| {
-                let buy = form(session).side == "buy";
+                let buy = is_on(session, "side");
                 if ui.selectable_label(buy, "BUY").clicked() {
-                    session.update(Intent::Edit(Field::Side(true)));
+                    session.update(Intent::Edit(Field::Switch("side", true)));
                 }
                 if ui.selectable_label(!buy, "SELL").clicked() {
-                    session.update(Intent::Edit(Field::Side(false)));
+                    session.update(Intent::Edit(Field::Switch("side", false)));
                 }
             });
             ui.end_row();
-            for (label, field) in [
-                ("Quantity", TextField::Quantity),
-                ("Minimum body / average", TextField::MinFactor),
-                ("Maximum body / average", TextField::MaxFactor),
-                ("Minimum candle (pts)", TextField::MinRange),
-                ("TP / range ahead", TextField::TpMult),
-                ("SL / range behind", TextField::SlMult),
-            ] {
-                ui.label(label);
-                let mut text = field.read(form(session)).to_owned();
+            let grid_rows = PRESET_FIELDS
+                .iter()
+                .filter(|row| matches!(row.kind, Kind::Number(_)) || row.key == "window");
+            for row in grid_rows {
+                ui.label(row.label);
+                if !matches!(row.kind, Kind::Number(_)) {
+                    count_row(ui, session, row.key);
+                    ui.end_row();
+                    continue;
+                }
+                let mut text = row.text(form(session));
                 if ui
                     .add(egui::TextEdit::singleline(&mut text).desired_width(70.0))
                     .changed()
                 {
-                    session.update(Intent::Edit(Field::Text(field, text)));
+                    session.update(Intent::Edit(Field::Text(row.key, text)));
                 }
                 ui.end_row();
             }
-            ui.label("Average body window");
-            let mut window = form(session).window;
-            if ui
-                .add(
-                    egui::DragValue::new(&mut window)
-                        .range(1..=quantick_strategy::presets::MAX_FORCE_WINDOW),
-                )
-                .changed()
-            {
-                session.update(Intent::Edit(Field::Window(window)));
-            }
-            ui.end_row();
         });
     ui.label("The candle floor includes wicks. Zero disables the floor or a projected leg.");
-    let mut auto = form(session).rearm == "auto";
-    if ui
-        .checkbox(&mut auto, "re-arm automatically after the operation closes")
-        .on_hover_text("off = one shot per arming, the over-fire guard")
-        .changed()
-    {
-        session.update(Intent::Edit(Field::Rearm(auto)));
-    }
-    let mut retest = form(session).on_break == "retest_limit";
-    if ui
-        .checkbox(&mut retest, "on a cut: rest a limit at the region edge")
-        .on_hover_text(
-            "a trigger bar whose body cuts the region in the trade's direction \
-                         — it opened on the region's side of that edge and closed beyond it, \
-                         wicks ignored — rests a limit at the edge it cut, the retest entry, \
-                         bracketed off the bar. The order removes itself if the bar's \
-                         projected target trades first; with the TP multiplier at 0 there is \
-                         no such level, so it rests until it fills or you disarm it — the \
-                         badge says which. A bar that closed past an edge its body never \
-                         crossed, one that closed away on the far side, and a cut whose legs \
-                         would not clear the edge all rest nothing. Off = a cut holds fire, \
-                         as before.",
-        )
-        .changed()
-    {
-        session.update(Intent::Edit(Field::OnBreak(retest)));
+    for key in ["rearm", "on_break"] {
+        if let Some(on) = switch_row(ui, session, key) {
+            session.update(Intent::Edit(Field::Switch(key, on)));
+        }
     }
 }
 

@@ -35,7 +35,6 @@ use quantick_trading::ActionSide;
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::fmt;
 use std::path::Path;
 
 use crate::JournalAccess;
@@ -469,23 +468,12 @@ fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, FolderUnread
 }
 
 /// The strategy library folder exists but could not be read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the strategy library folder {folder} cannot be read: {cause}")]
 struct FolderUnreadable {
     folder: String,
     cause: String,
 }
-
-impl fmt::Display for FolderUnreadable {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "the strategy library folder {} cannot be read: {}",
-            self.folder, self.cause
-        )
-    }
-}
-
-impl std::error::Error for FolderUnreadable {}
 
 fn listing(folder: Option<&str>) -> LibraryListing {
     let (library, read) = library_of(folder);

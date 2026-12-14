@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel_test_support::TestPass as _;
 
 /// Lay the bar out for real, off-screen, in its live and replay shapes —
 /// every section drawn, no duplicated widget id, no panicking widget.
@@ -31,7 +32,7 @@ fn the_status_bar_lays_out_against_a_real_context() {
         };
         for width in [650.0, 1000.0, 1500.0] {
             for frame in 0..2 {
-                let output = ctx.run(
+                let output = ctx.test_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -40,7 +41,8 @@ fn the_status_bar_lays_out_against_a_real_context() {
                         ..Default::default()
                     },
                     |ctx| {
-                        let response = draw(ctx, &model, tz, &StatusLead::default());
+                        let response =
+                            ctx.root_ui(|ui| draw(ui, &model, tz, &StatusLead::default()));
                         assert_eq!(
                             response,
                             StatusResponse::default(),
@@ -136,8 +138,8 @@ fn the_quote_driven_disclosure_is_really_painted() {
 fn painted_text(ctx: &egui::Context, model: &StatusModel) -> String {
     let mut painted = String::new();
     for _ in 0..2 {
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            let _ = draw(ctx, model, TzOffset::default(), &StatusLead::default());
+        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
+            let _ = ctx.root_ui(|ui| draw(ui, model, TzOffset::default(), &StatusLead::default()));
         });
         painted.clear();
         for shape in output.shapes {

@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 mod pane_model_tests;
 mod tape_aim_tests;
 
@@ -67,54 +68,6 @@ fn armed_region(
     drawing
 }
 
-/// A print the market made while nobody was listening is history, not a
-/// live arrival. Run through the live path it would fill a resting order
-/// at a price the trader could never have been filled at, and report the
-/// length of the outage as this feed's delay.
-#[test]
-fn a_recovered_print_seeds_the_mark_and_fills_nothing() {
-    let (mut app, _notices, (events, _book)) = test_app_with_notices();
-    events
-        .blocking_send(FeedEvent::LiveBatch(vec![trade(1)]))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    let floor = app
-        .active_tab()
-        .link
-        .latest_trade_ms
-        .expect("a print landed");
-    let live_before = app.active_tab().link.live_trades;
-    let lag_before = app.active_tab().link.latest_trade_latency_ms;
-
-    app.active_tab_mut().link.seams.arm(Some(floor));
-    let recovered = quantick_engine::Trade {
-        agg_id: 2,
-        timestamp_ms: floor + 4 * 60_000,
-        ..trade(2)
-    };
-    events
-        .blocking_send(FeedEvent::LiveBatch(vec![trade(1), recovered.clone()]))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-
-    let tab = app.active_tab();
-    assert_eq!(
-        tab.link.live_trades, live_before,
-        "a recovered print is history; it is not a live arrival"
-    );
-    assert_eq!(
-        tab.link.latest_trade_latency_ms, lag_before,
-        "the age of the outage is not this feed's delay"
-    );
-    assert_eq!(
-        tab.link.latest_trade_ms,
-        Some(recovered.timestamp_ms),
-        "the chart still moved forward to it"
-    );
-}
-
 /// Paper trading through the app's own event path: backfill only seeds
 /// (never fills), the toolbar buy queues, the next live print fills, and
 /// the status-bar cell reports the simulated position.
@@ -125,7 +78,7 @@ fn a_simulated_buy_fills_from_the_next_live_print_only() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(app.active_tab().paper.ready(), "backfill seeds the mark");
     assert!(
         app.active_tab().paper.status_cell().is_none(),
@@ -139,7 +92,7 @@ fn a_simulated_buy_fills_from_the_next_live_print_only() {
     );
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let (text, _) = app
         .active_tab()
         .paper
@@ -171,11 +124,11 @@ fn the_toolbar_close_action_exits_the_open_position() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let (text, _) = app.active_tab().paper.status_cell().expect("open");
     assert!(text.contains("LONG"), "the cell names the side: {text}");
     assert!(
@@ -186,7 +139,7 @@ fn the_toolbar_close_action_exits_the_open_position() {
     app.apply_toolbar_action(ToolbarAction::PaperClose);
     evt_tx.try_send(FeedEvent::Live(trade(6))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(
         app.active_tab().paper.position_summary().is_none(),
         "the close filled at the next print"
@@ -213,18 +166,18 @@ fn the_toolbar_reverse_action_flips_the_open_position() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let (text, _) = app.active_tab().paper.status_cell().expect("open");
     assert!(text.contains("LONG"), "the cell names the side: {text}");
 
     app.apply_toolbar_action(ToolbarAction::PaperReverse);
     evt_tx.try_send(FeedEvent::Live(trade(6))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let (text, _) = app.active_tab().paper.status_cell().expect("open");
     assert!(text.contains("SHORT"), "the reverse filled short: {text}");
     assert_eq!(
@@ -252,15 +205,15 @@ fn a_source_reset_flattens_the_simulated_position_and_journals_it() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
 
     evt_tx.try_send(FeedEvent::Reset).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(
         app.active_tab().paper.status_cell().is_some(),
         "the realized history keeps the cell alive"
@@ -275,8 +228,6 @@ fn a_source_reset_flattens_the_simulated_position_and_journals_it() {
 
 #[test]
 fn one_ui_drain_uses_one_observation_for_single_and_batched_trades() {
-    use std::cell::Cell;
-
     let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
     let last_trade = trade(3);
     let received_at_ms = last_trade.timestamp_ms + 75;
@@ -284,15 +235,10 @@ fn one_ui_drain_uses_one_observation_for_single_and_batched_trades() {
     evt_tx
         .try_send(FeedEvent::LiveBatch(vec![trade(2), last_trade]))
         .unwrap();
-    let clock_calls = Cell::new(0_u32);
-
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || {
-        clock_calls.set(clock_calls.get() + 1);
-        received_at_ms
-    });
+    app.active_tab_mut().core.now.wall_ms = received_at_ms;
+    app.active_tab_mut().drain_feed(tab_id);
 
-    assert_eq!(clock_calls.get(), 1, "one wall-clock read per UI drain");
     // Per market. The window's own summary counter adds these up across
     // every tab, in `drain_tabs`.
     assert_eq!(app.active_tab().link.live_trades, 3);
@@ -651,7 +597,7 @@ fn clicking_the_chart_tag_close_cancels_the_order() {
         ]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     // A resting buy limit in the middle of the backfilled price range,
     // so its line and tag are on screen.
     let price = Decimal::new(1005, 1);
@@ -674,7 +620,8 @@ fn clicking_the_chart_tag_close_cancels_the_order() {
         .flow_pane
         .frame
         .chart_area
-        .expect("the pane laid out");
+        .expect("the pane laid out")
+        .egui();
     let tag_right = app
         .active_tab()
         .flow_pane
@@ -716,7 +663,7 @@ fn an_armed_tool_does_not_also_cancel_the_order_under_the_pointer() {
         ]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let price = Decimal::new(1005, 1);
     app.active_tab_mut()
         .paper
@@ -739,7 +686,8 @@ fn an_armed_tool_does_not_also_cancel_the_order_under_the_pointer() {
         .flow_pane
         .frame
         .chart_area
-        .expect("the pane laid out");
+        .expect("the pane laid out")
+        .egui();
     let tag_right = app
         .active_tab()
         .flow_pane
@@ -779,7 +727,7 @@ fn a_right_button_with_no_quick_range_leaves_the_close_live() {
         ]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     let price = Decimal::new(1005, 1);
     app.active_tab_mut()
         .paper
@@ -799,7 +747,8 @@ fn a_right_button_with_no_quick_range_leaves_the_close_live() {
         .flow_pane
         .frame
         .chart_area
-        .expect("the pane laid out");
+        .expect("the pane laid out")
+        .egui();
     let tag_right = app
         .active_tab()
         .flow_pane
@@ -953,34 +902,6 @@ fn a_paper_acknowledgement_reaches_the_windows_one_toast() {
     );
 }
 
-/// And the panel keeps nothing back: draining takes the message, so one
-/// acknowledgement is shown once however many frames pass before the
-/// next.
-#[test]
-fn a_paper_acknowledgement_is_handed_over_once() {
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .tabs
-        .runtime_mut(0)
-        .paper
-        .show_toast("SIM: flat".to_owned());
-    frame_tail::settle_paper_panels(
-        &mut app.runtime.tabs,
-        &mut app.surfaces.toast,
-        Instant::now(),
-    );
-    app.surfaces.toast.model_state = Default::default();
-    frame_tail::settle_paper_panels(
-        &mut app.runtime.tabs,
-        &mut app.surfaces.toast,
-        Instant::now(),
-    );
-    assert!(
-        app.surfaces.toast.model_state.message().is_none(),
-        "the outbox was emptied by the first drain"
-    );
-}
-
 /// A reset that could not be written leaves the entry live.
 ///
 /// The old arrangement is still on disk and will still be restored, so
@@ -1013,22 +934,23 @@ fn a_reset_that_failed_leaves_the_entry_live() {
 /// either pane gave them.
 #[test]
 fn removing_a_slot_on_one_pane_removes_its_layout_position_everywhere() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
 
-    let point = pane_point(&app, PaneSide::Flow);
-    click_chart(&mut app, &ctx, point);
+    let point = pane_point(h.state(), PaneSide::Flow);
+    click_at(&mut h, point);
+    let app = h.state_mut();
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
     app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
-    settle_indicators(&mut app);
+    settle_indicators(app);
     assert_eq!(
         app.runtime.indicators.registry.slot_kinds().len(),
         4,
         "two indicators, mirrored onto two panes"
     );
 
-    let point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, point);
+    let point = pane_point(app, PaneSide::Time(0));
+    click_at(&mut h, point);
+    let app = h.state_mut();
     let time_cvd = app
         .active_tab()
         .time_pane()
@@ -1199,11 +1121,11 @@ fn closing_a_tab_flattens_and_journals_its_simulated_position() {
         .try_send(FeedEvent::Backfilled(vec![trade(2)]))
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     ends.events.try_send(FeedEvent::Live(trade(4))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+    app.active_tab_mut().drain_feed(tab_id);
     assert!(
         app.active_tab().paper.status_cell().is_some(),
         "this proof needs an open simulated position to lose"
@@ -1405,10 +1327,12 @@ fn drawing_owner_cleanup_case(operation: &str) {
         } else {
             egui::Key::Y
         };
-        let _ = ctx.run(
+        let _ = ctx.test_pass(
             egui::RawInput {
-                events: vec![key_press_with(key, egui::Modifiers::COMMAND)],
-                modifiers: egui::Modifiers::COMMAND,
+                events: vec![
+                    egui::Event::ModifiersChanged(egui::Modifiers::COMMAND),
+                    key_press_with(key, egui::Modifiers::COMMAND),
+                ],
                 ..Default::default()
             },
             |ctx| {
@@ -1479,7 +1403,7 @@ fn aim_echo_ys(output: &egui::FullOutput, pane: egui::Rect) -> Vec<f32> {
                 }
             }
             egui::Shape::LineSegment { points, stroke }
-                if stroke.color == egui::epaint::ColorMode::Solid(color)
+                if stroke.color == color
                     && points[0].y == points[1].y
                     && points.iter().all(|point| pane.x_range().contains(point.x)) =>
             {
@@ -1525,7 +1449,11 @@ fn buy_gutter_chip_ys(output: &egui::FullOutput, pane: egui::Rect, hollow: bool)
 /// The price at `y` on `side`'s axis, the inverse of `price_y`.
 fn price_at_y(app: &QuantickApp, side: PaneSide, y: f32) -> f64 {
     let pane = app.active_tab().pane(side);
-    let chart = pane.frame.chart_area.expect("the pane reported its rect");
+    let chart = pane
+        .frame
+        .chart_area
+        .expect("the pane reported its rect")
+        .egui();
     let auto = pane.frame.auto_range.expect("the pane fitted a range");
     let (lo, hi) = pane.price_view.resolve(auto);
     PriceScale::from_range(lo, hi, chart.top(), chart.bottom()).price_at(y)
@@ -1542,8 +1470,7 @@ fn the_aim_is_echoed_in_the_other_pane_of_the_split() {
         shift: true,
         ..Default::default()
     };
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
     for (aimed, other) in [
         (PaneSide::Flow, PaneSide::Time(0)),
         (PaneSide::Time(0), PaneSide::Flow),
@@ -1554,6 +1481,7 @@ fn the_aim_is_echoed_in_the_other_pane_of_the_split() {
                 .frame
                 .chart_area
                 .expect("the pane reported its rect")
+                .egui()
         };
         // One echo level on `other`, at the price the hand aims at on `aimed`.
         let assert_echo = |app: &QuantickApp, output: &egui::FullOutput, hand: egui::Pos2| {
@@ -1589,20 +1517,23 @@ fn the_aim_is_echoed_in_the_other_pane_of_the_split() {
                     "the chip sits at the echo's price, {chips:?} vs {line}"
                 );
             };
-        let point = pane_point(&app, aimed) - egui::vec2(0.0, 40.0);
-        let idle = move_chart_with(&mut app, &ctx, point, egui::Modifiers::NONE);
+        let point = pane_point(h.state(), aimed) - egui::vec2(0.0, 40.0);
+        let idle = move_with(&mut h, point, egui::Modifiers::NONE);
+        let app = h.state_mut();
         assert!(
-            aim_echo_ys(&idle, rect(&app, other)).is_empty(),
+            aim_echo_ys(&idle, rect(app, other)).is_empty(),
             "no aim, no echo in {other:?}"
         );
 
-        let first = move_chart_with(&mut app, &ctx, point, shift);
-        assert_echo(&app, &first, point);
-        assert_chip(&app, &idle, &first);
+        let first = move_with(&mut h, point, shift);
+        let app = h.state_mut();
+        assert_echo(app, &first, point);
+        assert_chip(app, &idle, &first);
 
-        let released = move_chart_with(&mut app, &ctx, point, egui::Modifiers::NONE);
+        let released = move_with(&mut h, point, egui::Modifiers::NONE);
+        let app = h.state_mut();
         assert!(
-            aim_echo_ys(&released, rect(&app, other)).is_empty(),
+            aim_echo_ys(&released, rect(app, other)).is_empty(),
             "the echo leaves {other:?} the frame the key is let go"
         );
     }

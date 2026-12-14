@@ -11,10 +11,10 @@
 use quantick_appearance::layout_picker::{self as look, ColourInks, colour_inks};
 use quantick_appearance::{PremultipliedRgba, ResolvedTheme};
 use quantick_control_handlers::canvas::{LayoutGroupDto, LayoutPickerCell, LayoutPickerResult};
+use quantick_stores::workspaces::WorkspaceLook;
 use quantick_workspace::canvas::{
     CanvasRect, LAYOUT_PRESETS, LayoutMarks, LayoutPreset, PaneKind, PaneTree, PresetGroup,
 };
-use quantick_workspace::workspace_colour::WorkspaceColour;
 
 /// The grid: two columns per group, four rows.
 pub const COLUMNS: usize = 4;
@@ -474,7 +474,7 @@ pub fn place_under(button: Rect, screen: Rect) -> Placement {
 #[derive(Debug, Clone, Copy)]
 pub struct View<'a> {
     pub workspace: &'a str,
-    pub colour: Option<WorkspaceColour>,
+    pub look: Option<WorkspaceLook>,
     pub marks: LayoutMarks,
     pub state: &'a State,
 }
@@ -483,13 +483,13 @@ impl<'a> View<'a> {
     #[must_use]
     pub const fn new(
         workspace: &'a str,
-        colour: Option<WorkspaceColour>,
+        look: Option<WorkspaceLook>,
         marks: LayoutMarks,
         state: &'a State,
     ) -> Self {
         Self {
             workspace,
-            colour,
+            look,
             marks,
             state,
         }
@@ -565,8 +565,7 @@ fn status(marks: &LayoutMarks) -> String {
 pub fn picker(view: &View<'_>, theme: &ResolvedTheme) -> Picker {
     let look = look::chrome(theme.dark);
     let ground = theme.color(look.ground);
-    let colour = view.colour.map(|colour| colour.rgb(theme.dark));
-    let inks = inks(colour, theme, ground);
+    let inks = inks(view.look.map(|look| look.ink), theme, ground);
     let ink = |token| theme.color(token);
     let mut marks = Vec::new();
     let header = header(view, theme, &inks, &mut marks);
@@ -907,13 +906,12 @@ fn frames(tree: &PaneTree, at: Rect, inks: &ColourInks, titled: bool) -> Vec<Mar
 pub fn miniature(
     tree: &PaneTree,
     at: Rect,
-    colour: Option<WorkspaceColour>,
+    look: Option<WorkspaceLook>,
     ground: [u8; 4],
     theme: &ResolvedTheme,
 ) -> Vec<Mark> {
     let grey = (theme.color(quantick_appearance::Token::CapsuleMiniature)).to_array();
-    let rgb = colour.map(|colour| colour.rgb(theme.dark));
-    let rgb = rgb.unwrap_or([grey[0], grey[1], grey[2]]);
+    let rgb = look.map_or([grey[0], grey[1], grey[2]], |look| look.ink);
     let ground = PremultipliedRgba::from_premultiplied(ground);
     frames(tree, at, &colour_inks(rgb, ground, theme.dark), true)
 }

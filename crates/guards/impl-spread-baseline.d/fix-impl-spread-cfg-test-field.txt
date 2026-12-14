@@ -1,0 +1,6 @@
+# Not new spread: ui-egui::Tab already spanned 5 files. The impl-spread
+# lexer ended a #[cfg(test)] item at the next `;` or `{`, so Tab's
+# test-only fields blanked tab.rs's production `impl Tab`. This PR fixes
+# that and records the true count. Lane B (#1783) moves Tab into session.
+impl-spread +1
+!budget +1

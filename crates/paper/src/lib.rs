@@ -31,6 +31,5 @@ pub use account::PaperAccount;
 pub use error::PaperError;
 
 #[cfg(test)]
-mod scratch {
-    quantick_test_support::scratch!();
-}
+#[path = "lib_tests.rs"]
+mod scratch;

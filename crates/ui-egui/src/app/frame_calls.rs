@@ -93,7 +93,11 @@ pub(super) trait FrameCalls: GatewayPort {
             now,
             crate::dock::holds_pointer(&surfaces.dock.model_state, ctx, alerts_open),
         );
-        effects.apply(&mut surfaces.toast, &mut surfaces.toolrail);
+        super::drawing_controller::apply_effects(
+            effects,
+            &mut surfaces.toast,
+            &mut surfaces.toolrail,
+        );
     }
     /// The tail's leftover responses; its popup Reload, journaled as the trader's hand.
     fn settle_tail(&mut self, (unsupported, reload): TailOutcome) -> Vec<SurfaceResponse> {
@@ -200,7 +204,8 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     /// The dock's effects begin, then the alert manager draws: it draws every
     /// frame it is open, whichever way the dock pass ended.
-    fn settle_dock(&mut self, ctx: &egui::Context, response: SurfaceResponse) {
+    fn settle_dock(&mut self, ui: &mut egui::Ui, response: SurfaceResponse) {
+        let ctx = &ui.ctx().clone();
         let calls = self.workspace_calls();
         let tabs = &mut calls.runtime.tabs;
         let mut begun =
@@ -214,7 +219,7 @@ pub(super) trait FrameCalls: GatewayPort {
             _ = AlertDefinitionsPort::alert_open(&mut self.workspace_calls().bound());
         }
         let calls = self.workspace_calls();
-        let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ctx);
+        let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ui);
         self.hand_calls(asked);
         let Ok(response) = begun else { return };
         // The strategy editor is a window of the active tab's ticket, drawn

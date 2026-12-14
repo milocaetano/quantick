@@ -69,14 +69,13 @@ const ARRANGEMENTS: &[Arrangement] = &[
     },
 ];
 
-fn arrange(app: &mut QuantickApp, ctx: &egui::Context, arrangement: &Arrangement) {
-    let tab = app.active_tab_mut();
+fn arrange(h: &mut AppHarness, arrangement: &Arrangement) {
+    let tab = h.state_mut().active_tab_mut();
     tab.canvas.fold(true, false);
     tab.canvas.fold(false, false);
     tab.set_layout(arrangement.layout);
-    run_frame(app, ctx);
-    run_frame(app, ctx);
-    let tab = app.active_tab_mut();
+    h.run_steps(2);
+    let tab = h.state_mut().active_tab_mut();
     let shares = vec![
         1.0 / arrangement.slots_collapsed.len().max(1) as f32;
         arrangement.slots_collapsed.len()
@@ -87,8 +86,7 @@ fn arrange(app: &mut QuantickApp, ctx: &egui::Context, arrangement: &Arrangement
     tab.canvas.fold(true, arrangement.flow_collapsed);
     tab.canvas
         .restore_context_heights(&shares, arrangement.slots_collapsed);
-    run_frame(app, ctx);
-    run_frame(app, ctx);
+    h.run_steps(2);
 }
 
 fn chart_centre(app: &QuantickApp, side: PaneSide, name: &str) -> egui::Pos2 {
@@ -97,23 +95,25 @@ fn chart_centre(app: &QuantickApp, side: PaneSide, name: &str) -> egui::Pos2 {
         .frame
         .chart_area
         .unwrap_or_else(|| panic!("{name}: {side:?} is drawn and has a chart"))
+        .egui()
         .center()
 }
 
 /// Focus frames (the active-widget border) around the centre of `side`'s
-/// chart in `output`.
-fn frames_around(
-    ctx: &egui::Context,
-    output: &egui::FullOutput,
-    app: &QuantickApp,
-    side: PaneSide,
-) -> usize {
-    let border = crate::theme::get(ctx).widget_active_border();
-    let Some(chart) = app.active_tab().pane(side).frame.chart_area else {
+/// chart in the last frame.
+fn frames_around(h: &AppHarness, side: PaneSide) -> usize {
+    let border = crate::theme::get(&h.ctx).widget_active_border();
+    let Some(chart) = h
+        .state()
+        .active_tab()
+        .pane(side)
+        .frame
+        .chart_area
+        .map(|c| c.egui())
+    else {
         return 0;
     };
-    output
-        .shapes
+    (h.output().shapes)
         .iter()
         .filter(|clipped| match &clipped.shape {
             egui::Shape::Rect(shape) => {
@@ -128,15 +128,14 @@ fn frames_around(
 
 #[test]
 fn a_click_activates_every_drawn_pane_in_every_arrangement() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(40);
-    run_frame(&mut app, &ctx);
+    let (app, _commands) = app_with_history(40);
+    let mut h = app_harness(app, TEST_WINDOW);
     for arrangement in ARRANGEMENTS {
         let name = arrangement.name;
-        arrange(&mut app, &ctx, arrangement);
+        arrange(&mut h, arrangement);
         let drawn = arrangement.drawn;
         assert_eq!(
-            app.active_tab().drawn_panes().count(),
+            h.state().active_tab().drawn_panes().count(),
             drawn.len(),
             "{name}: panes on screen"
         );
@@ -144,19 +143,19 @@ fn a_click_activates_every_drawn_pane_in_every_arrangement() {
         // focus, and the frame must follow.
         for (index, &to) in drawn.iter().enumerate() {
             for side in [drawn[(index + 1) % drawn.len()], to] {
-                let at = chart_centre(&app, side, name);
-                click_chart(&mut app, &ctx, at);
+                let at = chart_centre(h.state(), side, name);
+                click_at(&mut h, at);
                 assert_eq!(
-                    app.active_tab().focused_side(),
+                    h.state().active_tab().focused_side(),
                     side,
                     "{name}: the click at {at:?} activates {side:?}"
                 );
             }
-            let output = run_frame(&mut app, &ctx);
+            h.step();
             for &side in drawn {
                 let framed = drawn.len() > 1 && side == to;
                 assert_eq!(
-                    frames_around(&ctx, &output, &app, side),
+                    frames_around(&h, side),
                     usize::from(framed),
                     "{name}: focus on {to:?}, the frame around {side:?}"
                 );

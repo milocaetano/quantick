@@ -3,17 +3,18 @@
 //! Display reproduces the message the operator reads on stderr or in the
 //! `BACKTEST_*` events, so a caller that shows it needs no translation.
 
-use std::fmt;
-
 /// Why a backtest call failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BacktestError {
     /// `--help` was asked: not a failure, the usage text is the answer.
+    #[error("help")]
     HelpRequested,
     /// The flags as given are refused; carries the rule's wording.
+    #[error("{0}")]
     Usage(String),
     /// The run itself could not proceed (missing folder, unreadable or
     /// uncompilable input, unwritable output).
+    #[error("{0}")]
     Run(String),
 }
 
@@ -35,14 +36,3 @@ impl From<String> for BacktestError {
         Self::Usage(reason)
     }
 }
-
-impl fmt::Display for BacktestError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::HelpRequested => f.write_str("help"),
-            Self::Usage(text) | Self::Run(text) => f.write_str(text),
-        }
-    }
-}
-
-impl std::error::Error for BacktestError {}

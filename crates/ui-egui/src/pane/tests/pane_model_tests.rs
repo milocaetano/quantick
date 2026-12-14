@@ -28,7 +28,7 @@ fn the_axis_tag_and_the_control_cursor_name_one_bar() {
     let x = pane.model.viewport.x_center(slot, right, total)
         - pane.model.viewport.candle_width() / 2.0
         + 0.5;
-    pane.hover_pos = Some(egui::pos2(x, areas.chart.center().y));
+    pane.hover_pos = Some(crate::drawings::px(egui::pos2(x, areas.chart.center().y)));
     let compass = pane
         .series_read()
         .pointer_bar(&pane.model.viewport, x, right, total)
@@ -136,9 +136,10 @@ fn a_double_click_on_a_candle_opens_the_chart_settings_and_keeps_the_view() {
     assert!(!pane.model.viewport.follows_live());
 }
 
-/// The toolkit pairs any two clicks inside its delay: a click off the
-/// canvas (the price gutter) and one on a candle right after it are no
-/// double click on the chart — no settings, the view where it was.
+/// A click off the canvas (the price gutter) and one on a candle right after
+/// it are no double click on the chart — no settings, the view where it was.
+/// egui 0.29 paired any two clicks inside its delay; 0.34 (#7817) no longer
+/// pairs clicks farther apart than `max_click_dist`.
 #[test]
 fn a_click_off_the_canvas_then_one_on_a_candle_is_no_double_click() {
     let ctx = egui::Context::default();
@@ -158,10 +159,10 @@ fn a_click_off_the_canvas_then_one_on_a_candle_is_no_double_click() {
             .contains(&PaneAsk::ChartSettings);
     }
     assert!(
-        ctx.input(|i| i
+        !ctx.input(|i| i
             .pointer
             .button_double_clicked(egui::PointerButton::Primary)),
-        "the toolkit paired the two clicks"
+        "the toolkit no longer pairs the two clicks"
     );
     assert!(!asked, "no chart settings");
     assert_eq!(view(&pane), before, "and the view stays");
@@ -244,7 +245,7 @@ fn input_and_paint_split_the_time_strip_at_one_divider_on_a_resize() {
     let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, Vec::new());
     let _ = pane.lay_out(TEST_PLOT, capabilities);
     let before = pane.frame.lane_divider_x;
-    let width = pane.frame.chart_rect.expect("laid out").width();
+    let width = pane.frame.chart_rect.expect("laid out").egui().width();
     pane.orderflow
         .as_mut()
         .unwrap()
@@ -255,12 +256,13 @@ fn input_and_paint_split_the_time_strip_at_one_divider_on_a_resize() {
     let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, Vec::new());
     let hit = |id| ctx.read_response(id).expect("registered").rect;
     let history_hit = hit(pane.interaction_id("time_nav"));
-    let lane_hit = hit(egui::Id::new(("lane_time_nav", pane.id)));
+    let lane_hit = hit(egui::Id::unique(("lane_time_nav", pane.id)));
     let _ = pane.lay_out(TEST_PLOT, capabilities);
     assert_ne!(
         pane.frame.lane_divider_x, before,
         "the resize moved the divider"
     );
-    assert_eq!(Some(history_hit), pane.frame.time_strip);
-    assert_eq!(Some(lane_hit), pane.frame.lane_time_strip);
+    let pixels = crate::scene_painter::pixel_rect;
+    assert_eq!(Some(pixels(history_hit)), pane.frame.time_strip);
+    assert_eq!(Some(pixels(lane_hit)), pane.frame.lane_time_strip);
 }

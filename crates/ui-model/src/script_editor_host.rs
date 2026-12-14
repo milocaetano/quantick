@@ -15,7 +15,7 @@ use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_session::IndicatorSource;
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_control_handlers::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
-use quantick_control_handlers::wire::script_editor::{
+use quantick_control_handlers::script_editor_wire::{
     EditorResult, NumericValue, capture, capture_numeric_inputs, update_numeric_input,
 };
 use quantick_indicators::{InputSpec, InputValue};
@@ -139,13 +139,11 @@ pub fn tick(host: &mut impl EditorHost, epoch: Instant, frame: Instant) {
 /// The validation the host runs off the frame thread.
 #[must_use]
 pub fn validation(revision: u64, document: ScriptDocument) -> CompileResult {
-    let (inputs, error) = match quantick_control_handlers::wire::script::validate_script(
-        &document.source,
-        &document.title,
-    ) {
-        Ok(inputs) => (inputs, None),
-        Err(error) => (Vec::new(), Some(error.to_string())),
-    };
+    let (inputs, error) =
+        match quantick_control_wire::script::validate_script(&document.source, &document.title) {
+            Ok(inputs) => (inputs, None),
+            Err(error) => (Vec::new(), Some(error.to_string())),
+        };
     (revision, document, error, inputs)
 }
 

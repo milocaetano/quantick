@@ -137,13 +137,13 @@ fn draw_row(
     } else {
         tone_color(row.tone, palette.text_primary())
     };
-    let inner = egui::Frame::none()
+    let inner = egui::Frame::NONE
         .fill(if row.state == RowState::Selected {
             palette.chrome()
         } else {
             egui::Color32::TRANSPARENT
         })
-        .inner_margin(egui::Margin::symmetric(6.0, 4.0))
+        .inner_margin(egui::Margin::symmetric(6, 4))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -167,7 +167,7 @@ fn draw_row(
         crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, palette);
         ui.ctx().request_repaint();
     }
-    let id = ui.id().with(("account_row", &row.title));
+    let id = ui.scope_id().with(("account_row", &row.title));
     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
     row.press(response.clicked(), response.is_pointer_button_down_on())
 }

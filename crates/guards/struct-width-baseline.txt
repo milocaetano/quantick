@@ -1,32 +1,12 @@
-# A raise is never an edit here: it is a new file in crates/guards/struct-width-baseline.d/ named for the
-# branch, holding signed deltas (`path +N`, `!budget +N`) and a comment
-# saying why. The guard adds them to these numbers, and `--tighten` writes its
-# cuts there too. One file per branch is what keeps two open branches
-# from conflicting on the same line.
-#
-# The struct-width ratchet's recorded field counts
-# (`crates/guards/src/struct_width.rs`): one `<crate>::<Struct> <fields>` entry
-# for every struct of 30 or more fields in production source, at any
-# visibility, and the `!budget` capping their sum. `#` starts a comment.
-#
-# A struct over its count fails. The slack is zero, so a struct that lost a
-# field fails too until `cargo run -p quantick-guards -- --tighten` writes the
-# new count, and the field cannot quietly come back.
-#
-# Recorded at main bcfb5f19 when the guard landed. `OrderflowHealthSnapshot`
-# was private in `app` then, and invisible to the report's old `pub struct`-only
-# rule.
-# Raised by one Tab field for the right pane's independent collapse state;
-# the existing context flag still controls the left rail and old workspaces.
-# Moved, not grown: #542 took `OrderflowHealthSnapshot` from `app` into
-# `control-schema` with the same 31 fields; the budget is unchanged.
-!budget 266
-ui-egui::ChartPane 13
-ui-egui::Tab 23
-control-handlers::OrderflowHealthSnapshot 31
-feed::FeedLink 30
+# Field-count ceilings for the wide structs (30 or more fields when recorded).
+# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/type_size/fields.rs.
+!budget 253
+control-wire::OrderflowHealthSnapshot 31
+feed::FeedLink 28
 orderflow::BookEngine 31
 orderflow::BubbleStyle 32
 orderflow::HeatmapConfig 35
 orderflow::OrderflowHealth 34
 sim::PerformanceReport 37
+ui-egui::ChartPane 13
+ui-egui::Tab 12

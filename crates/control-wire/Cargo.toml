@@ -1,0 +1,32 @@
+[package]
+name = "quantick-control-wire"
+description = "The Quantick control plane's wire shapes: every projection's and action's request and response types, their scope and capability identifiers, and the family manifest, with no handler logic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+quantick-control = { path = "../control" }
+quantick-control-host = { path = "../control-host" }
+quantick-engine = { path = "../engine" }
+quantick-indicators = { path = "../indicators" }
+quantick-layers = { path = "../layers" }
+quantick-operability = { path = "../operability" }
+quantick-orderflow = { path = "../orderflow" }
+# The named scalar P&L mode the P&L display catalog publishes as it is.
+quantick-paper = { path = "../paper" }
+quantick-pine = { path = "../pine" }
+quantick-stores = { path = "../stores" }
+# The closed trades a session report row is projected from.
+quantick-trading = { path = "../trading" }
+# PNG encoding for the evidence screenshot: a raster no viewer accepts would
+# make an evidence image useless to the human reading the bundle.
+png = { workspace = true }
+rust_decimal = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

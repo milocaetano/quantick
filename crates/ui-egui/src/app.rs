@@ -339,6 +339,7 @@ impl QuantickApp {
             spec,
             feed,
             trades_dir.clone(),
+            crate::metrics::now(Instant::now()),
         );
         // The ticket settings the trader left, unless a launch hook outranks them.
         tab.paper.restore_settings(&paper_state);
@@ -429,11 +430,8 @@ impl QuantickApp {
         {
             // A silent rescue would look like the app moved files on its
             // own; the toast says what happened and that copies were made.
-            app.runtime
-                .tabs
-                .runtime_mut(0)
-                .paper
-                .show_toast(crate::paper_home::import_toast(&summary));
+            let toast = crate::paper_home::import_toast(&summary);
+            app.runtime.tabs.runtime_mut(0).paper.show_toast(toast);
         }
         app
     }
@@ -452,11 +450,11 @@ impl QuantickApp {
 }
 
 impl eframe::App for QuantickApp {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if let Some(cpu) = frame.info().cpu_usage {
             self.health.cpu_frames.record(cpu * 1000.0);
         }
-        self.draw_frame(ctx, Instant::now());
+        self.draw_frame(ui, Instant::now());
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

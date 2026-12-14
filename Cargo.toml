@@ -12,6 +12,7 @@ members = [
     "crates/control-local",
     "crates/control-host",
     "crates/control-handlers",
+    "crates/control-wire",
     "crates/mcp",
     "crates/cli",
     "crates/operability",
@@ -86,13 +87,22 @@ publish = false
 base64 = "0.22"
 crossbeam-channel = "0.5"
 dirs = "6"
-eframe = { version = "0.29", default-features = false, features = [
+eframe = { version = "0.38", default-features = false, features = [
     "glow",
     "wayland",
     "x11",
     "default_fonts",
+    "clipboard",
+    "links",
 ] }
-egui-phosphor = "0.7"
+# Named only for a feature eframe does not forward: egui 0.37 put the
+# NotoEmoji and emoji-icon fallback fonts behind it, and without them the
+# strategy badge's `⚡` and the route sheet's `🔴`/`⭕` draw as boxes.
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
+egui-phosphor = "0.15"
+# Test-only app driver; no wgpu renderer, no snapshots: tests read the app
+# state and the painted shapes, never pixels.
+egui_kittest = { version = "0.38", default-features = false }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
 # Exact pin, carried over unchanged from `crates/control` where it was
@@ -128,6 +138,7 @@ serde_json = "1"
 sha2 = "0.10"
 smallvec = "1"
 subtle = "2.6"
+thiserror = "2"
 # The union of what `app` and the three feeds ask for. `test-util` is
 # deliberately *not* here: it swaps tokio's clock for a pausable one, which is
 # right for a test and wrong for anything else, so the one crate that needs it

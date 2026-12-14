@@ -9,9 +9,9 @@ use crate::surfaces::ChartSettingsTab;
 use eframe::egui;
 use quantick_chart::pane_style::StyleTarget;
 use quantick_chart_interaction::pane_ask::PaneAsk;
-use quantick_control_handlers::canvas::{self, CanvasAct, CanvasHost};
+use quantick_control_handlers::canvas::CanvasHost;
 use quantick_control_handlers::window_act::{WindowAct, WindowOwner as _};
-use quantick_workspace::canvas::{WidgetSpec, add_menu, slot_seat};
+use quantick_workspace::canvas::{WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act};
 use quantick_workspace::canvas_layout::recipe_canvas;
 
 /// After the canvas drew: carry out what its panes asked the window for, a
@@ -32,8 +32,8 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     let canvas = &app.active_tab().canvas;
     let escape = canvas.state.maximized().is_some()
         && pending.is_none()
-        && !ctx.wants_keyboard_input()
-        && !ctx.memory(|memory| memory.any_popup_open())
+        && !ctx.egui_wants_keyboard_input()
+        && !egui::Popup::is_any_open(ctx)
         && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     let at = ctx.input(|input| input.viewport().inner_rect);
     let origin = at.map_or((0.0, 0.0), |at| (at.min.x, at.min.y));
@@ -45,7 +45,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     let floats = &mut canvas.floats;
     (floats.origin, floats.scale) = (origin, ctx.pixels_per_point());
     let (dropped, windows) = (floats.dropped.take(), std::mem::take(&mut floats.windows));
-    let lift = canvas::lifted(
+    let lift = lifted(
         &canvas.model.state,
         area,
         canvas.menus.lift.take(),
@@ -57,7 +57,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     #[cfg(any(feature = "scenario-harness", test))]
     let hooked = {
         let var = crate::hooks::captured::var;
-        let (open, acts) = canvas::owner::canvas_hooks(
+        let (open, acts) = quantick_control_handlers::canvas::owner::canvas_hooks(
             app.active_tab().canvas.last_canvas.width() > 0.0,
             &mut app.chrome.add_menu.hooked,
             || {
@@ -76,10 +76,10 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     };
     #[cfg(not(any(feature = "scenario-harness", test)))]
     let hooked = Vec::new();
-    let mut acts: Vec<CanvasAct> = (windows.into_iter())
-        .filter_map(|(slot, events)| canvas::window_act(slot, (events.moved, events.closed)))
+    let mut acts: Vec<_> = (windows.into_iter())
+        .filter_map(|(slot, events)| window_act(slot, (events.moved, events.closed)))
         .collect();
-    acts.extend(dropped.map(|(slot, outcome)| canvas::drop_act(slot, outcome, origin, monitor)));
+    acts.extend(dropped.map(|(slot, outcome)| drop_act(slot, outcome, origin, monitor)));
     for act in acts.into_iter().chain(hooked) {
         if let Err(error) = app.as_window().act_on_canvas(act) {
             tracing::warn!(error = %error.message, "the floating chart's act was refused");

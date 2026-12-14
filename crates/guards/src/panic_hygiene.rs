@@ -18,6 +18,14 @@
 //! A site under a documented `#[allow(clippy::expect_used, reason = "..")]`
 //! still counts: the allow is the argument for it, not a discount.
 //!
+//! End state: those three lints deny in `[workspace.lints.clippy]`, with
+//! `clippy.toml` letting tests unwrap, expect and panic. `unwrap` is banned
+//! outright; a true invariant may keep `expect` only under the `allow` above,
+//! the reason written out. Never replace a fallible call with a silent default
+//! (data honesty, `CLAUDE.md`): propagate a typed `Result` or keep a justified
+//! `expect`. Each cleanup that brings a crate to zero adds the three denies to
+//! its `lib.rs`, and the workspace table flips when the last one does.
+//!
 //! Production code is [`window_reach::production`]: comments and literal
 //! contents blanked, test files skipped, items under a bare `#[cfg(test)]`
 //! blanked. The scan is lexical, so the count is a floor: an alias
@@ -33,9 +41,9 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::error::GuardError;
-use crate::impl_spread::lex;
 use crate::ratchet::{Policy, Unmeasured, complete_total};
 use crate::size;
+use crate::type_size::lex;
 use crate::window_reach::{self, skip_space, words};
 
 /// One ceiling per file and the budget over them.

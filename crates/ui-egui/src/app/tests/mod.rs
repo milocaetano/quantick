@@ -23,6 +23,7 @@ use crate::metrics;
 use crate::pane;
 use crate::pane::PaneSide;
 use crate::plot_area::plot_split;
+use crate::scene_painter::EguiRect as _;
 use crate::state::BarSpec;
 use crate::statusbar;
 use crate::style::CandlePreset;
@@ -64,7 +65,7 @@ mod indicator_support;
 mod support;
 
 use canvas_support::*;
-pub(super) use canvas_support::{click_chart, pane_point, split_app};
+pub(super) use canvas_support::{click_at, pane_point, split_harness};
 use capture_support::*;
 use drawing_support::*;
 use gateway_support::*;

@@ -16,6 +16,7 @@ use quantick_control::{
 };
 use quantick_control_host::journal::NewEvent;
 use quantick_engine::bar_registry::BarConfiguration;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::close_queue::{
     CloseAnswer, CloseQuestion, CloseQueue, CloseScope, CloseStep,
 };
@@ -32,12 +33,12 @@ use crate::JournalAccess;
 use crate::lend::lent_host;
 use crate::owner_fault::OwnerFault;
 use crate::tabs::TabDirectory;
-use std::fmt;
 
 mod calls;
 pub mod cell_menu;
 pub mod colour_popover;
 pub mod manage;
+pub mod manage_wire;
 mod revert;
 mod shapes;
 pub mod switch;
@@ -50,13 +51,16 @@ pub(crate) fn unavailable() -> ControlError {
 }
 
 /// Why a write of the workspaces or the desk did not reach the disk.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PersistError {
     /// The window lends no workspace book to write.
+    #[error("the workspaces are unavailable")]
     WorkspacesUnavailable,
     /// The window lends no desk to write.
+    #[error("the desk is unavailable")]
     DeskUnavailable,
     /// The write was attempted and failed, in the writer's words.
+    #[error("{0}")]
     Failed(OwnerFault),
 }
 
@@ -67,18 +71,6 @@ impl PersistError {
         Self::Failed(OwnerFault::new(sentence))
     }
 }
-
-impl fmt::Display for PersistError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::WorkspacesUnavailable => f.write_str("the workspaces are unavailable"),
-            Self::DeskUnavailable => f.write_str("the desk is unavailable"),
-            Self::Failed(fault) => fault.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for PersistError {}
 
 /// The workspace book and the tabs its calls address: what the window lends
 /// these calls. The defaults answer for a host without a book.
@@ -191,42 +183,11 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     symbol: &str,
     command: WorkspaceCommand,
 ) -> Option<String> {
-    let save_as_tab = match command {
-        WorkspaceCommand::AnswerClose(CloseAnswer::Save) => menu
-            .close
-            .question()
-            .filter(|asked| {
-                asked.workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE
-            })
-            .map(|asked| asked.tab),
-        WorkspaceCommand::AnswerSwitch(quantick_session::switch_prompt::SwitchAnswer::Save) => menu
-            .switch
-            .question()
-            .filter(|asked| {
-                asked.workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE
-            })
-            .map(|asked| asked.tab),
-        _ => None,
-    };
-    if let Some(tab) = save_as_tab {
-        menu.close.answer(CloseAnswer::Cancel);
-        menu.switch
-            .answer(quantick_session::switch_prompt::SwitchAnswer::Cancel);
-        menu.open_save_as(tab);
+    if menu.open_create(&command, tab, host.workspace_book_ref()) {
         manage::fill_create(host, menu);
         return None;
     }
     let note = match command {
-        WorkspaceCommand::BeginSaveAs => {
-            menu.open_save_as(tab);
-            manage::fill_create(host, menu);
-            return None;
-        }
-        WorkspaceCommand::BeginNew => {
-            menu.open_new(tab);
-            manage::fill_create(host, menu);
-            return None;
-        }
         WorkspaceCommand::Manage(intent) => return manage::act(host, &mut to, menu, intent),
         WorkspaceCommand::NameColour(intent) => {
             manage::name_colour(host, menu, intent);
@@ -244,6 +205,7 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             }
             return None;
         }
+        WorkspaceCommand::BeginSaveAs | WorkspaceCommand::BeginNew => return None,
         WorkspaceCommand::BeginRename(from) => {
             menu.open_rename(tab, &from);
             return None;
@@ -280,15 +242,6 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
         WorkspaceCommand::AnswerSwitch(answer) => {
             switch::answer(host, &mut to, &mut menu.switch, answer)
         }
-        WorkspaceCommand::SaveTo
-            if host.workspace_book_ref().is_some_and(|book| {
-                book.tab_workspace(tab) == quantick_workspace::workspace_book::DEFAULT_WORKSPACE
-            }) =>
-        {
-            menu.open_save_as(tab);
-            manage::fill_create(host, menu);
-            return None;
-        }
         WorkspaceCommand::SaveTo => save_to_journaled(host, &mut to, tab).map(|saved| {
             saved.changed.then(|| {
                 text::saved_toast(&saved.workspace, &host.tab_symbols(&saved.tabs_changed))
@@ -312,7 +265,8 @@ fn submit_name_dialog<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     symbol: &str,
 ) -> Option<String> {
     let dialog = menu.dialog.clone()?;
-    let (tab, colour) = (dialog.tab, manage::chosen(&dialog));
+    let tab = dialog.tab;
+    let colour = quantick_session::workspace_menu::chosen(&dialog);
     let outcome = match &dialog.mode {
         NameDialogMode::SaveAsNew => save_as_journaled(host, to, tab, (&dialog.name, colour))
             .map(|saved| Some(text::saved_as_toast(symbol, &saved.workspace))),
@@ -1066,6 +1020,172 @@ fn save_result(saved: SaveOutcome) -> WorkspaceSaveResult {
         tabs_changed: wires(&saved.tabs_changed),
     }
 }
+
+/// The UI behaviours these calls perform, joined into the matrix by the manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "tab.workspace.set",
+        title: "Put a tab on a saved workspace",
+        reach: "the capsule's workspace name, Ctrl+Shift+O",
+        keys: &[
+            (Source::Hotkey, "WORKSPACE_MENU_SHORTCUT"),
+            (Source::ToolbarAction, "ToggleWorkspaceMenu"),
+        ],
+        mapping: Mapping::Capabilities(&["tab.workspace.set"]),
+    },
+    UiBehaviour {
+        id: "workspace.save_to",
+        title: "Save a tab's edits to its workspace",
+        reach: "the capsule's floppy, its workspace menu, window menu, Save to, Ctrl+S",
+        keys: &[
+            (Source::ToolbarAction, "SaveWorkspace"),
+            (Source::MenuEntry, "Save to workspace"),
+            (Source::Hotkey, "SAVE_TO_WORKSPACE_SHORTCUT"),
+        ],
+        mapping: Mapping::Capabilities(&["workspace.save_to"]),
+    },
+    UiBehaviour {
+        id: "workspace.revert",
+        title: "Discard a tab's unsaved layout edits, back to its workspace as saved",
+        reach: "the capsule's revert arrow, right of the floppy, while the tab holds edits",
+        keys: &[(Source::ToolbarAction, "RevertWorkspace")],
+        mapping: Mapping::Capabilities(&["workspace.revert"]),
+    },
+    UiBehaviour {
+        id: "workspace.revert.undo",
+        title: "Bring back the edits a revert dropped, until a save or a switch",
+        reach: "the capsule's restore arrow, in the revert's slot after a revert",
+        keys: &[(Source::ToolbarAction, "UndoRevertWorkspace")],
+        mapping: Mapping::Capabilities(&["workspace.revert.undo"]),
+    },
+    UiBehaviour {
+        id: "workspace.save_as",
+        title: "Save a tab as a new workspace",
+        reach: "window menu, Workspace, Save as new, or the capsule's workspace menu, Save as\u{2026}: \
+                its dialog suggests a name and holds the palette on the next free colour",
+        keys: &[
+            (Source::MenuEntry, "Save as new\u{2026}"),
+            (
+                Source::Authored,
+                "the dialog's name field, palette and Save are marks the dialog paints: listed \
+                 in the scene as toolbar.name_dialog.colour.<key>",
+            ),
+        ],
+        mapping: Mapping::Capabilities(&["workspace.dialog.open", "workspace.save_as"]),
+    },
+    UiBehaviour {
+        id: "workspace.new",
+        title: "Make a new, empty workspace for a tab",
+        reach: "the capsule's workspace menu, New workspace\u{2026}, or Manage workspaces' footer: \
+                its dialog suggests a name and holds the palette on the next free colour",
+        keys: &[(Source::MenuEntry, "New workspace\u{2026}")],
+        mapping: Mapping::Capabilities(&["workspace.dialog.open", "workspace.new"]),
+    },
+    UiBehaviour {
+        id: "workspace.autosave.set",
+        title: "Turn auto save layout changes on or off",
+        reach: "the capsule's workspace menu, Auto save",
+        keys: &[(Source::MenuEntry, "Auto save layout changes")],
+        mapping: Mapping::Capabilities(&["workspace.autosave.set"]),
+    },
+    UiBehaviour {
+        id: "workspace.rename",
+        title: "Rename a workspace",
+        reach: "window menu, Workspace, Rename, the capsule's workspace menu, Rename\u{2026}, or \
+                inline in a Manage workspaces row (pencil, F2 or a double click)",
+        keys: &[(Source::MenuEntry, "Rename workspace\u{2026}")],
+        mapping: Mapping::Capabilities(&["workspace.rename"]),
+    },
+    UiBehaviour {
+        id: "workspace.colour.set",
+        title: "Give a workspace a colour, swapping with its holder only when asked",
+        reach: "the capsule's workspace menu, the header swatch, or a row's chip in Manage workspaces",
+        keys: &[(
+            Source::Authored,
+            "the header swatch's popover is marks the workspace menu paints: each swatch, Apply and Swap is listed in the scene as toolbar.workspace_menu.colour.<key>",
+        )],
+        mapping: Mapping::Capabilities(&["workspace.colour.set"]),
+    },
+    UiBehaviour {
+        id: "workspace.list",
+        title: "List the workspaces and the tabs using each",
+        reach: "window menu, Workspace, whose list names each workspace",
+        keys: &[(Source::MenuEntry, "Workspace")],
+        mapping: Mapping::Capabilities(&["workspace.list"]),
+    },
+    UiBehaviour {
+        id: "workspace.manage",
+        title: "Open Manage workspaces: every workspace with its colour, name, tab count, \
+                rename and delete",
+        reach: "window menu, Workspace, Manage workspaces\u{2026}, or the capsule's workspace menu",
+        keys: &[(Source::MenuEntry, "Manage workspaces\u{2026}")],
+        mapping: Mapping::Capabilities(&["workspace.dialog.open", "workspace.list"]),
+    },
+    UiBehaviour {
+        id: "workspace.manage.colour",
+        title: "Recolour any workspace from its Manage row, swapping with the holder when asked",
+        reach: "Manage workspaces, a row's colour chip or C on the chosen row",
+        keys: &[(
+            Source::Authored,
+            "the chip and the palette under the row are marks the dialog paints: listed in the \
+             scene as toolbar.manage_workspaces.<workspace>.chip and \
+             toolbar.manage_workspaces.<workspace>.colour.<key>",
+        )],
+        mapping: Mapping::Capabilities(&["workspace.colour.set", "workspace.colour.palette"]),
+    },
+    UiBehaviour {
+        id: "workspace.manage.rename",
+        title: "Rename a workspace in its Manage row: Enter saves, Esc cancels",
+        reach: "Manage workspaces, a row's pencil, F2 on the chosen row, or a double click on the name",
+        keys: &[(
+            Source::Authored,
+            "the pencil and the field are marks the dialog paints: \
+             toolbar.manage_workspaces.<workspace>.rename and .name",
+        )],
+        mapping: Mapping::Capabilities(&["workspace.rename"]),
+    },
+    UiBehaviour {
+        id: "workspace.manage.delete",
+        title: "Delete a workspace, confirmed in its row naming the tabs that go back to Default",
+        reach: "Manage workspaces, a row's trash or Del on the chosen row, then Delete or Enter",
+        keys: &[(
+            Source::Authored,
+            "the trash, Delete and Keep are marks the dialog paints: \
+             toolbar.manage_workspaces.<workspace>.delete, .confirm and .keep",
+        )],
+        mapping: Mapping::Capabilities(&["workspace.delete"]),
+    },
+    UiBehaviour {
+        id: "workspace.manage.undo",
+        title: "Undo a workspace delete for 10 seconds: the workspace, its colour and its tabs",
+        reach: "Manage workspaces, the deleted row's Undo or Ctrl+Z",
+        keys: &[(
+            Source::Authored,
+            "the Undo row is marks the dialog paints: toolbar.manage_workspaces.<workspace>.undo",
+        )],
+        mapping: Mapping::Capabilities(&["workspace.delete.undo"]),
+    },
+    UiBehaviour {
+        id: "workspace.colour.palette",
+        title: "Read a workspace's palette: the presets, who holds each, the last custom colour",
+        reach: "the capsule's workspace menu, the header swatch's popover",
+        keys: &[(
+            Source::Authored,
+            "the popover is drawn from this model; its swatches are scene entries toolbar.workspace_menu.colour.<key>",
+        )],
+        mapping: Mapping::Capabilities(&["workspace.colour.palette"]),
+    },
+    UiBehaviour {
+        id: "workspace.colour.popover",
+        title: "Open the colour popover, pick a swatch, type a Custom colour and answer the swap question",
+        reach: "the capsule's workspace menu, the header swatch",
+        keys: &[(
+            Source::Authored,
+            "a press on the header swatch, a swatch, Custom\u{2026}, Apply, Swap or Cancel; arrows, Enter and Esc in the popover",
+        )],
+        mapping: Mapping::Capabilities(&["workspace.colour.popover"]),
+    },
+];
 
 #[cfg(test)]
 #[path = "workspace_book_tests.rs"]

@@ -1,8 +1,10 @@
 //! The chart menu's object entries: the objects submenu's rows and the
 //! confirmed "clear objects…", applied through the drawing controller on the
 //! chart the right-click named.
+use crate::panel_test_support::TestPass as _;
 
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 
 const SCREEN: egui::Rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(500.0, 700.0));
 
@@ -43,8 +45,8 @@ fn input(events: Vec<egui::Event>) -> egui::RawInput {
 /// draws them; the controller applies their ask on the next app frame.
 fn rows_frame(app: &mut QuantickApp, ctx: &egui::Context, events: Vec<egui::Event>) {
     with_flow_pane(app, |pane, chrome| {
-        let _ = ctx.run(input(events), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.test_pass(input(events), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let ask = pane.context_menu.draw_object_rows(
                     ui,
                     &pane.core.drawings,
@@ -67,14 +69,15 @@ fn click_row(app: &mut QuantickApp, menu: &egui::Context, index: usize, label: &
         .find(|(row, entry, _)| *row == index && *entry == label)
         .unwrap_or_else(|| panic!("row {index} offers {label}"))
         .2
+        .egui()
         .center();
     rows_frame(app, menu, click_at(pos));
 }
 
 fn menu_frame(app: &mut QuantickApp, ctx: &egui::Context, events: Vec<egui::Event>) {
     with_flow_pane(app, |pane, chrome| {
-        let _ = ctx.run(input(events), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+        let _ = ctx.test_pass(input(events), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
         });
     });
 }
@@ -85,7 +88,7 @@ fn confirm_frame(
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
     with_flow_pane(app, |pane, chrome| {
-        ctx.run(input(events), |ctx| {
+        ctx.test_pass(input(events), |ctx| {
             let count = pane.core.drawings.items().len();
             let ask = pane.context_menu.draw_clear_objects_confirm(
                 &mut pane.core.model,
@@ -199,6 +202,7 @@ fn clear_objects_asks_first_and_one_ctrl_z_brings_everything_back() {
         .context_menu
         .clear_objects_rect
         .expect("clear objects is painted")
+        .egui()
         .center();
     menu_frame(&mut app, &menu, click_at(clear));
     assert!(app.active_tab().flow_pane.model.menu.confirm_clear);
@@ -262,8 +266,8 @@ fn a_menu_ask_for_another_chart_is_dropped() {
 /// chart holds the focus and a selection, and the Ctrl+Z after it does too.
 #[test]
 fn a_menu_ask_applies_on_its_own_chart_and_so_does_the_undo() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
+    let app = h.state_mut();
     let rectangle = drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
@@ -277,7 +281,7 @@ fn a_menu_ask_applies_on_its_own_chart_and_so_does_the_undo() {
     }
     time.drawings.select(None);
     let time_id = time.id;
-    place_rectangles(&mut app, 1);
+    place_rectangles(app, 1);
     app.active_tab_mut().flow_pane.drawings.select(Some(0));
     app.active_tab_mut().focus = PaneSide::Flow;
 
@@ -288,20 +292,18 @@ fn a_menu_ask_applies_on_its_own_chart_and_so_does_the_undo() {
             ..Default::default()
         },
     );
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state_mut();
     let tab = app.active_tab();
     assert!(tab.pane(PaneSide::Time(0)).drawings.items().is_empty());
-    assert_eq!(count(&app), 1, "the focused chart keeps its object");
+    assert_eq!(count(app), 1, "the focused chart keeps its object");
 
-    run_frame_with_modifiers(
-        &mut app,
-        &ctx,
-        vec![key_press_with(egui::Key::Z, egui::Modifiers::COMMAND)],
-        egui::Modifiers::COMMAND,
-    );
+    let undo = vec![key_press_with(egui::Key::Z, egui::Modifiers::COMMAND)];
+    step_with_modifiers(&mut h, [undo], egui::Modifiers::COMMAND);
+    let app = h.state_mut();
     let tab = app.active_tab();
     assert_eq!(tab.pane(PaneSide::Time(0)).drawings.items().len(), 2);
-    assert_eq!(count(&app), 1);
+    assert_eq!(count(app), 1);
 }
 
 /// On an empty chart both entries are painted but disabled.
@@ -316,6 +318,7 @@ fn an_empty_chart_offers_a_disabled_clear() {
         .context_menu
         .clear_objects_rect
         .expect("clear objects is painted, disabled")
+        .egui()
         .center();
     menu_frame(&mut app, &menu, click_at(clear));
     assert!(!app.active_tab().flow_pane.model.menu.confirm_clear);

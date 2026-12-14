@@ -1,5 +1,6 @@
 //! Market-grid inheritance and exact profile comparisons across bar rules.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_drawings::anchored::{LevelPrices, ProfileOutput};
 use quantick_engine::VolumeProfile;
 use quantick_engine::bar_registry::BUILTIN_BARS;
@@ -142,12 +143,12 @@ fn collapsed_flow_adopts_published_grid_before_context_profiles_draw() {
     let now = Instant::now();
     app.health.last_summary = now;
     app.health.frames = crate::metrics::FrameStats::new(120);
-    let _ = ctx.run(
+    let _ = ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, TEST_WINDOW)),
             ..Default::default()
         },
-        |ctx| app.draw_frame(ctx, now),
+        |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)),
     );
     assert!(app.active_tab().pane(PaneSide::Flow).frame.area.is_none());
     assert_eq!(app.health.last_summary, now);
