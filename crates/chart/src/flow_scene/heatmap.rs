@@ -25,6 +25,11 @@ const DEPTH_CAPTION_OFFSET: [f32; 2] = [8.0, 30.0];
 const SMALL_PRINT_FONT_PX: f32 = 10.0;
 /// Dashes of a gap's boundary: length, then the space between.
 const GAP_DASH_PX: [f32; 2] = [4.0, 5.0];
+/// The shortest lane row, in logical px, that spares a seam: like-coloured
+/// neighbouring levels then read one by one instead of merging into a block.
+const LEVEL_SEAM_MIN_PX: f32 = 4.0;
+/// The canvas line left under each such row.
+const LEVEL_SEAM_PX: f32 = 1.0;
 
 /// What the depth layers read of a frame: the projection, where it lands and
 /// how it is dressed.
@@ -105,7 +110,8 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
         let solid = |mesh: &mut Quads, rect: FlowRect, color| {
             mesh.gradient_rect(corners(rect), color, color);
         };
-        if in_lane && style.edge_glow > 0.0 {
+        let seamed = in_lane.then(|| level_seam(rect)).flatten();
+        if in_lane && seamed.is_none() && style.edge_glow > 0.0 {
             let spread = 0.55 + quantize_heat(style.heat_position(cell.intensity)) * 0.85;
             let glow_rect = FlowRect {
                 left: rect.left,
@@ -119,7 +125,7 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
         // Solid fill (no horizontal gradient), so a short run is a clean block
         // rather than a bright-headed streak.
         if in_lane {
-            solid(&mut mesh, rect, fill);
+            solid(&mut mesh, seamed.unwrap_or(rect), fill);
         }
         if quantick_orderflow::projection::current_book_preview(cell, previews) {
             let preview = layout.current_book_preview_rect(cell.y0, cell.y1);
@@ -129,6 +135,15 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
         }
     }
     mesh
+}
+
+/// A row tall enough to stand as its own price level, less the seam it
+/// leaves to the canvas below it; `None` for a shorter row, painted whole.
+fn level_seam(rect: FlowRect) -> Option<FlowRect> {
+    (rect.height() >= LEVEL_SEAM_MIN_PX).then_some(FlowRect {
+        bottom: rect.bottom - LEVEL_SEAM_PX,
+        ..rect
+    })
 }
 
 /// The coverage gaps: a fill, a dashed boundary each side, and the reason
