@@ -1229,7 +1229,7 @@ fn the_time_layout_shows_the_timeframe_chart_alone() {
         "the chrome speaks for the one visible chart"
     );
     assert!(
-        tab.canvas_divider_rect().is_none(),
+        tab.canvas.canvas_divider.is_none(),
         "one pane, no divider to drag"
     );
     let menu = crate::pane_header::menu_id(time.id);
@@ -1267,18 +1267,18 @@ fn a_three_chart_canvas_resizes_its_context_rows_up_and_down() {
             .height()
     };
     let drag_seam_to = |app: &mut QuantickApp, y: f32| {
-        let seam = (app.active_tab().context_divider_rect(0))
+        let seam = (app.active_tab().canvas.context_dividers.first().copied())
             .expect("two stacked charts have one divider")
             .center();
         drag_sized(app, &ctx, TEST_WINDOW, seam, egui::pos2(seam.x, y));
         run_frame_at(app, &ctx, TEST_WINDOW);
     };
-    let column_divider_x = (app.active_tab().canvas_divider_rect())
+    let column_divider_x = (app.active_tab().canvas.canvas_divider)
         .expect("the context column is beside flow")
         .center()
         .x;
     let equal = [height(&app, 0), height(&app, 1)];
-    let seam_y = (app.active_tab().context_divider_rect(0))
+    let seam_y = (app.active_tab().canvas.context_dividers.first().copied())
         .expect("two stacked charts have one divider")
         .center()
         .y;
@@ -1289,7 +1289,7 @@ fn a_three_chart_canvas_resizes_its_context_rows_up_and_down() {
         raised[0] < equal[0] && raised[1] > equal[1],
         "dragging upward exchanges height in that direction: {equal:?} -> {raised:?}"
     );
-    let column_divider = (app.active_tab().canvas_divider_rect())
+    let column_divider = (app.active_tab().canvas.canvas_divider)
         .expect("the column boundary remains")
         .center();
     assert!(
@@ -1303,7 +1303,7 @@ fn a_three_chart_canvas_resizes_its_context_rows_up_and_down() {
     assert!(tab.pane(PaneSide::Time(1)).frame.area.is_none());
     assert!(tab.pane(PaneSide::Time(0)).frame.area.is_some());
     assert!(
-        tab.context_divider_rect(0).is_some(),
+        !tab.canvas.context_dividers.is_empty(),
         "the handle remains available to reverse the drag"
     );
 
@@ -1328,7 +1328,7 @@ fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
         })
     };
     let width = app.active_tab().canvas.split_fraction;
-    let before = app.active_tab().context_divider_rect(0).unwrap();
+    let before = app.active_tab().canvas.context_dividers[0];
     let result = app
         .control_action(
             "layout.pane.resize_pair",
@@ -1341,7 +1341,7 @@ fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
     assert_eq!(result["lower_pane_id"], lower.to_string());
     assert_eq!(result["changed"], true);
     run_frame(&mut app, &ctx);
-    let moved = app.active_tab().context_divider_rect(0).unwrap();
+    let moved = app.active_tab().canvas.context_dividers[0];
     assert!(moved.center().y < before.center().y);
     assert_eq!(app.active_tab().canvas.split_fraction, width);
     for invalid in [
@@ -1361,7 +1361,7 @@ fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
         );
     }
     run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().context_divider_rect(0).unwrap(), moved);
+    assert_eq!(app.active_tab().canvas.context_dividers[0], moved);
     let scene = observer_scene(&app);
     let id = format!(
         "tab.{}.context_divider.{upper}.{lower}",
@@ -1727,7 +1727,7 @@ fn a_slow_drag_widens_an_open_column_from_its_drawn_floor() {
     let (mut h, _commands) = split_harness(200);
     h.state_mut().active_tab_mut().canvas.split_fraction = 0.072;
     h.step();
-    let divider = (h.state().active_tab().canvas_divider_rect()).expect("the split has a divider");
+    let divider = (h.state().active_tab().canvas.canvas_divider).expect("the split has a divider");
     let before = divider.center().x;
 
     slow_primary_drag(&mut h, divider.center(), egui::vec2(5.0, 0.0), 8);
@@ -1737,7 +1737,7 @@ fn a_slow_drag_widens_an_open_column_from_its_drawn_floor() {
         !h.state().active_tab().canvas.folds().0,
         "a stale fraction must not snap an open column shut"
     );
-    let after = (h.state().active_tab().canvas_divider_rect())
+    let after = (h.state().active_tab().canvas.canvas_divider)
         .expect("the divider remains available")
         .center()
         .x;
@@ -1753,7 +1753,7 @@ fn clicks_on_the_context_rail_and_divider_never_toggle_collapse() {
     h.state_mut().active_tab_mut().canvas.fold(false, true);
     h.step();
     let rail =
-        (h.state().active_tab().collapsed_rail_rect()).expect("the collapsed column leaves a rail");
+        (h.state().active_tab().canvas.collapsed_rail).expect("the collapsed column leaves a rail");
     click_at(&mut h, rail.center());
     assert!(
         h.state().active_tab().canvas.folds().0,
@@ -1763,7 +1763,7 @@ fn clicks_on_the_context_rail_and_divider_never_toggle_collapse() {
     h.state_mut().active_tab_mut().canvas.fold(false, false);
     h.step();
     let divider =
-        (h.state().active_tab().canvas_divider_rect()).expect("the open column has a divider");
+        (h.state().active_tab().canvas.canvas_divider).expect("the open column has a divider");
     click_at(&mut h, divider.center());
     assert!(
         !h.state().active_tab().canvas.folds().0,
@@ -1814,7 +1814,7 @@ fn dragging_the_divider_to_the_edge_collapses_the_column() {
     );
 
     for _ in 0..8 {
-        let Some(divider) = h.state().active_tab().canvas_divider_rect() else {
+        let Some(divider) = h.state().active_tab().canvas.canvas_divider else {
             break;
         };
         let grab = divider.center();
@@ -1857,7 +1857,7 @@ fn a_divider_drag_does_not_follow_a_tab_switch() {
     // Back to the first tab, and press its divider.
     h.state_mut().runtime.tabs.select(0);
     h.step();
-    let grab = (h.state().active_tab().canvas_divider_rect())
+    let grab = (h.state().active_tab().canvas.canvas_divider)
         .expect("the first tab's divider was registered")
         .center();
     step_events(
@@ -2676,7 +2676,7 @@ fn a_press_on_a_floating_window_does_not_move_pane_focus() {
     h.step();
     h.step();
     let undo = (h.state().surfaces.toast.view.undo_rect()).expect("the toast offers Undo");
-    let divider = (h.state().active_tab().canvas_divider_rect()).expect("the split is on");
+    let divider = (h.state().active_tab().canvas.canvas_divider).expect("the split is on");
     assert!(
         undo.center().x > divider.right(),
         "the regression needs the toast's button to float over the *other* pane"

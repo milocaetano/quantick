@@ -137,7 +137,7 @@ fn the_column_painters_rails_share_the_chrome_line_and_point_the_way_they_open()
             h.run_steps(2);
             let output = h.output();
             let app = h.state();
-            let rail = app.active_tab().collapsed_rail_rect().expect("a rail");
+            let rail = app.active_tab().canvas.collapsed_rail.expect("a rail");
             let look = RailLook {
                 flat: false,
                 opens_forward: !flow,
@@ -257,7 +257,7 @@ fn the_column_painters_flat_context_rail_paints_and_lights_on_its_hit_area() {
         };
         assert_rail(output, rail, look, (source, false));
         let app = h.state();
-        let divider = app.active_tab().context_divider_rect(0);
+        let divider = app.active_tab().canvas.context_dividers.first().copied();
         let divider = divider.expect("its divider");
         let border = ink(source, Token::Border);
         let lined = painted_in(output, divider)
@@ -294,7 +294,8 @@ fn a_rail_lights_only_while_the_pointer_is_on_its_hit_area() {
         let rail = h
             .state()
             .active_tab()
-            .flow_rail_rect()
+            .canvas
+            .flow_rail()
             .expect("the flow's rail");
         let look = RailLook {
             flat: false,
@@ -336,7 +337,8 @@ fn a_rail_stays_at_rest_while_another_drag_passes_over_it() {
         let rail = h
             .state()
             .active_tab()
-            .flow_rail_rect()
+            .canvas
+            .flow_rail()
             .expect("the flow's rail");
         let look = RailLook {
             flat: false,
@@ -365,7 +367,7 @@ fn a_divider_between_open_panes_paints_as_before() {
     for source in [DARK, LIGHT] {
         let (mut h, _commands) = split();
         dress(&mut h, source);
-        let divider = h.state().active_tab().canvas_divider_rect();
+        let divider = h.state().active_tab().canvas.canvas_divider;
         let divider = divider.expect("a divider");
         let border = ink(source, Token::Border);
         let painted = painted_in(h.output(), divider);
@@ -395,7 +397,7 @@ fn the_pane_beside_a_rail_comes_up_to_it_and_the_rail_stays_put() {
     h.run_steps(2);
     let tab = h.state().active_tab();
     let rail = egui::Rect::from_min_max(egui::pos2(1356.0, 80.0), egui::pos2(1364.0, 872.0));
-    assert_eq!(tab.flow_rail_rect(), Some(rail), "column rail");
+    assert_eq!(tab.canvas.flow_rail(), Some(rail), "column rail");
     let beside = egui::Rect::from_min_max(egui::pos2(44.0, 114.0), egui::pos2(1356.0, 844.0));
     assert_eq!(
         tab.time_panes[0].frame.area,
@@ -444,7 +446,8 @@ fn a_rail_stays_lit_while_its_own_drag_wanders_off() {
     let rail = h
         .state()
         .active_tab()
-        .flow_rail_rect()
+        .canvas
+        .flow_rail()
         .expect("the flow's rail");
     let look = RailLook {
         flat: false,

@@ -554,7 +554,7 @@ fn a_column_drag_fold_reopens_by_call_where_it_stood() {
         "the columns paint"
     );
     let before = flow_x(app, flow, whole);
-    let divider = (app.active_tab().canvas_divider_rect()).expect("the divider");
+    let divider = (app.active_tab().canvas.canvas_divider).expect("the divider");
     let edge = egui::pos2(whole.x + whole.w - 1.0, divider.center().y);
     slow_drag(&mut h, divider.center(), edge);
     assert!(
@@ -577,7 +577,7 @@ fn a_column_drag_fold_reopens_by_call_where_it_stood() {
         (after - before).abs() < 1.0,
         "where it stood before the fold, {before} -> {after}"
     );
-    let divider = (app.active_tab().canvas_divider_rect()).expect("the divider");
+    let divider = (app.active_tab().canvas.canvas_divider).expect("the divider");
     slow_drag(&mut h, divider.center(), edge);
     let app = h.state_mut();
     assert!(
