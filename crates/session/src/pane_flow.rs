@@ -7,7 +7,6 @@
 //! result; readers named `cached_*` never wake the worker. Owner: this crate.
 //! The worker arrives started on the host's threads `T`, and the presets
 //! document arrives read; the egui painters are app's `OrderflowView`.
-use crate::error::ModelError;
 use std::cell::RefCell;
 
 use quantick_backpressure::progress::ProgressSnapshot;
@@ -25,6 +24,7 @@ use quantick_orderflow::{
     BubbleScaleTarget, HeatmapConfig, LaneView, LaneWindow, LiveLaneStyle, lane_window_pick,
     reserved_span_ms,
 };
+use quantick_stores::StoreError;
 use quantick_stores::bubble_asset_store::{AssetBinding, SaveSwitch};
 use quantick_stores::bubble_assets::AssetBubbles;
 use quantick_stores::bubble_look::{BubbleLook, LoadedPresets};
@@ -35,8 +35,10 @@ mod doors;
 mod frame;
 mod panel;
 pub use panel::PanelEdit;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;
 
 /// Borrowed chart timeline for one order-flow projection request; the boundary revision sits beside
 /// the exact bar slice so a new timeline never pairs with an old cache identity.
@@ -215,17 +217,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     pub fn cached_live_end_ms(&self) -> Option<i64> {
         self.pane_tape
             .live_end_ms(self.config.native_tape(), self.published.live_end_ms)
-    }
-
-    /// Snapshot only published tape state; capturing never wakes the worker.
-    pub fn bubbles_snapshot(&self) -> quantick_control_handlers::orderflow::BubblesStateSnapshot {
-        quantick_control_handlers::bubble_preset::snapshot(
-            self.cached_config(),
-            self.cached_health().floored_quantity,
-            self.dot_scale(),
-            &self.recorded_opening_bursts(),
-            &self.look,
-        )
     }
 
     /// The rungs and scales of the last published volume-dots frame.
@@ -882,12 +873,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         name: &str,
         spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
-    ) -> Result<bool, ModelError> {
+    ) -> Result<bool, StoreError> {
         let before = self.config.clone();
-        let changed = self
-            .look
-            .apply_named_preset_with(name, &mut self.config, spheres, appearance)
-            .map_err(ModelError::from)?;
+        let changed =
+            self.look
+                .apply_named_preset_with(name, &mut self.config, spheres, appearance)?;
         if changed {
             self.commit_config_changes(before);
         }
@@ -1015,7 +1005,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     #[cfg(test)]
-    pub fn apply_named_preset(&mut self, name: &str, spheres: bool) -> Result<bool, ModelError> {
+    pub fn apply_named_preset(&mut self, name: &str, spheres: bool) -> Result<bool, StoreError> {
         self.apply_named_preset_with(
             name,
             spheres,

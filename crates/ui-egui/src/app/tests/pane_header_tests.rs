@@ -2140,7 +2140,8 @@ fn a_market_hold_refuses_both_segments_and_both_keys() {
     };
     assert!(held(&app));
     run_frame(&mut app, &ctx);
-    let read = app.active_tab().tape().bubbles_snapshot();
+    let read =
+        quantick_control_handlers::orderflow::OrderflowEngine::bubbles(&**app.active_tab().tape());
     assert!(read.tape_fold_held_by_market && read.fold_market_closed);
     let open = quantick_control_handlers::wire::tape_fold::TapeFold::Open;
     assert_eq!(read.tape_fold, open, "the stored view stays beside");

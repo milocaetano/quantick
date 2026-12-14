@@ -1,47 +1,34 @@
-//! The pane's trait doors: the layer policy's config door, the series'
-//! [`PaneFlow`], the bubble calls'
-//! look and asset save, the order-flow scopes' engine read and the axis
-//! gestures' native tape. Each body reads or writes the pane directly.
+//! The control plane's trait doors on session's order-flow pane: the bubble
+//! calls' look and asset save, the order-flow scopes' engine read and the
+//! axis gestures' native tape. Each body reads or writes the pane through its
+//! own calls; the pane's doors below the control plane are session's.
 use quantick_appearance::orderflow::OrderflowAppearance as Theme;
 use quantick_backpressure::worker::WorkerThreads;
-use quantick_control_handlers::axis_pane::NativeTape;
-use quantick_control_handlers::bubble_pane::{AssetSave, BubbleLook};
-use quantick_control_handlers::orderflow::{
-    BubblesStateSnapshot, FlowExecutionSnapshot, OrderflowEngine,
-};
-use quantick_control_handlers::owner_fault::OwnerFault;
-use quantick_control_handlers::wire::bubble_preset::{ListInput, ListResult, page};
-use quantick_control_handlers::wire::tape_view::TapeViewSnapshot;
-use quantick_engine::Trade;
 use quantick_orderflow::engine::{BookLadder, CaptureStatus, OrderflowHealth};
 use quantick_orderflow::projection::GapPrimitive;
 use quantick_orderflow::tape_view::TapeEnd;
-use quantick_orderflow::{ConfigDoor, HeatmapConfig, LaneWindow, TickTuning};
-use quantick_session::pane_core::PaneFlow;
+use quantick_orderflow::{HeatmapConfig, LaneWindow, TickTuning};
+use quantick_session::pane_flow::OrderflowPane;
 use quantick_stores::bubble_asset_store::SaveSwitch;
 use rust_decimal::Decimal;
 
-use super::OrderflowPane;
+use crate::axis_pane::NativeTape;
+use crate::bubble_pane::{AssetSave, BubbleLook};
+use crate::bubble_preset::snapshot;
+use crate::orderflow::{BubblesStateSnapshot, FlowExecutionSnapshot, OrderflowEngine};
+use crate::owner_fault::OwnerFault;
+use crate::wire::bubble_preset::{ListInput, ListResult, page};
+use crate::wire::tape_view::TapeViewSnapshot;
 
-impl<T: WorkerThreads> ConfigDoor for OrderflowPane<T> {
-    fn config(&self) -> &HeatmapConfig {
-        &self.config
-    }
-    fn edit_config(&mut self, edit: &mut dyn FnMut(&mut HeatmapConfig)) -> bool {
-        Self::edit_config(self, edit)
-    }
-}
-
-impl<T: WorkerThreads> PaneFlow for OrderflowPane<T> {
-    fn record_trade(&mut self, trade: &Trade) {
-        Self::record_trade(self, trade);
-    }
-    fn observe_tape_price_grid(&mut self, step: Decimal, reference: Option<Decimal>) {
-        Self::observe_tape_price_grid(self, step, reference);
-    }
-    fn reset_flow_executions(&mut self) {
-        Self::reset_flow_executions(self);
-    }
+/// Snapshot only published tape state; capturing never wakes the worker.
+fn bubbles<T: WorkerThreads>(pane: &OrderflowPane<T>) -> BubblesStateSnapshot {
+    snapshot(
+        pane.cached_config(),
+        pane.cached_health().floored_quantity,
+        pane.dot_scale(),
+        &pane.recorded_opening_bursts(),
+        pane.look(),
+    )
 }
 
 impl<T: WorkerThreads> BubbleLook<Theme> for OrderflowPane<T> {
@@ -58,32 +45,32 @@ impl<T: WorkerThreads> BubbleLook<Theme> for OrderflowPane<T> {
         self.reset_bubble_look()
     }
     fn presets_page(&self, input: &ListInput) -> Result<ListResult, OwnerFault> {
-        page(input, &self.look).map_err(|error| OwnerFault::new(error.to_string()))
+        page(input, self.look()).map_err(|error| OwnerFault::new(error.to_string()))
     }
     fn wear_tick(&mut self, preset: Option<&str>, tuning: TickTuning) -> Result<bool, OwnerFault> {
         self.apply_tick_preset(preset, tuning)
             .map_err(|error| OwnerFault::new(error.to_string()))
     }
     fn look_snapshot(&self) -> BubblesStateSnapshot {
-        self.bubbles_snapshot()
+        bubbles(self)
     }
     fn look_config(&self) -> &HeatmapConfig {
-        &self.config
+        self.cached_config()
     }
 }
 
 impl<T: WorkerThreads> AssetSave for OrderflowPane<T> {
     fn asset_key(&self) -> Option<&str> {
-        self.look.asset().map(|asset| asset.key())
+        self.asset().map(|asset| asset.key())
     }
     fn switch_asset_save(&mut self, on: bool) -> Option<SaveSwitch> {
-        self.look.set_save_changes(on)
+        self.set_save_asset_changes(on)
     }
 }
 
 impl<T: WorkerThreads> OrderflowEngine for OrderflowPane<T> {
     fn config(&self) -> &HeatmapConfig {
-        &self.config
+        self.cached_config()
     }
     /// The book frame the last application frame published, under the
     /// `cached_*` no-sync contract. The ladder is `None` while capture is off
@@ -96,16 +83,17 @@ impl<T: WorkerThreads> OrderflowEngine for OrderflowPane<T> {
         Decimal,
         &[GapPrimitive],
     ) {
+        let published = self.published();
         (
-            &self.published.status,
-            self.published.ladder.as_deref(),
-            self.published.base_price_grouping,
+            &published.status,
+            published.ladder.as_deref(),
+            published.base_price_grouping,
             self.drawn_frame()
                 .map_or(&[], |frame| frame.projection.gaps.as_slice()),
         )
     }
     fn health(&self) -> &OrderflowHealth {
-        &self.published.health
+        self.cached_health()
     }
     fn live_end_ms(&self) -> Option<i64> {
         self.cached_live_end_ms()
@@ -114,7 +102,7 @@ impl<T: WorkerThreads> OrderflowEngine for OrderflowPane<T> {
         Self::book_held_at_ms(self)
     }
     fn bubbles(&self) -> BubblesStateSnapshot {
-        self.bubbles_snapshot()
+        bubbles(self)
     }
     fn flow_execution(&self) -> Option<FlowExecutionSnapshot> {
         self.flow_execution_snapshot_frame()
@@ -130,6 +118,13 @@ impl<T: WorkerThreads> NativeTape for OrderflowPane<T> {
         self.set_tape_end(end);
     }
     fn tape_frame(&self) -> Option<TapeViewSnapshot> {
-        self.tape_view_snapshot()
+        let ((window_ms, retained), window) =
+            (self.tape_bounds(), self.cached_config().live_lane.window);
+        let snapshot = TapeViewSnapshot::new(self.tape_end(), window, window_ms, retained);
+        self.cached_config().native_tape().then_some(snapshot)
     }
 }
+
+#[cfg(test)]
+#[path = "flow_pane_doors_tests.rs"]
+mod tests;

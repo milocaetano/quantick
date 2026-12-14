@@ -17,7 +17,7 @@ use crate::ui_state::PanelSection;
 
 use super::OrderflowView;
 use quantick_orderflow::status_appearance::status_token;
-use quantick_ui_model::orderflow_pane::PanelEdit;
+use quantick_session::pane_flow::PanelEdit;
 
 mod bubble_sections;
 mod l2_sections;

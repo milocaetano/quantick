@@ -33,13 +33,13 @@ use quantick_drawings::{
 };
 use quantick_layers::{LayerActions, set_visible};
 use quantick_paper::PaperAccount;
+use quantick_session::pane_flow::OrderflowPane;
 use quantick_session::paper::TabPaper;
 use quantick_session::strategies::{PaneStrategies, TabStrategies};
 use quantick_sources::config::FeedCapabilities;
 use quantick_stores::market_settings::{DrawingKey, MarketSettingsStore};
 
 use crate::drawing_chrome::DrawingChromeAsk;
-use crate::orderflow_pane::OrderflowPane;
 use crate::pane_layers::{FlowLayers, PaneLayerRead, PaneLayerWrite};
 use crate::pane_menu::{PaneMenuRead, drawing_fact};
 
@@ -51,16 +51,6 @@ pub trait PaneMenuFlow: FlowLayers {
     type Threads: WorkerThreads;
     fn pane(&self) -> &OrderflowPane<Self::Threads>;
     fn pane_mut(&mut self) -> &mut OrderflowPane<Self::Threads>;
-}
-
-impl<T: WorkerThreads> PaneMenuFlow for OrderflowPane<T> {
-    type Threads = T;
-    fn pane(&self) -> &Self {
-        self
-    }
-    fn pane_mut(&mut self) -> &mut Self {
-        self
-    }
 }
 
 /// A shell's view that derefs to the headless pane lends it as is.

@@ -1,57 +1,12 @@
 //! The order-flow pane's tests, on the test host's threads and the embedded
-//! presets: smoke tests for each trait door here, the controller's below.
-use super::OrderflowPane;
-use quantick_backpressure::progress::WorkerProgress;
-use quantick_backpressure::worker::test_threads::TestThreads;
-use quantick_control_handlers::bubble_pane::{AssetSave, BubbleLook};
-use quantick_control_handlers::orderflow::OrderflowEngine;
-use quantick_orderflow::book_worker::BookWorker;
-use quantick_orderflow::{ConfigDoor, LaneView};
-use quantick_stores::bubble_presets::{PresetSource, embedded};
-
-/// A pane for `symbol` on a started book worker, wearing the embedded presets.
-fn pane_on(symbol: &str) -> OrderflowPane<TestThreads> {
-    let worker = BookWorker::start::<TestThreads>(symbol, WorkerProgress::on::<TestThreads>());
-    OrderflowPane::new(symbol, worker, (embedded(), PresetSource::Embedded, None))
-}
-
-pub(crate) fn pane() -> OrderflowPane<TestThreads> {
-    pane_on("BTCUSDT")
-}
+//! presets; its control doors' smoke tests sit beside those doors in
+//! control-handlers.
+use super::test_support::{pane, pane_on};
+use quantick_orderflow::LaneView;
 
 mod asset_look_tests;
 mod controller_tests;
 mod pending_tests;
-
-#[test]
-fn the_config_doors_read_and_write_the_one_config() {
-    let mut pane = pane();
-    let shown = !ConfigDoor::config(&pane).show_legend;
-    assert!(ConfigDoor::edit_config(&mut pane, &mut |config| {
-        config.show_legend = shown;
-    }));
-    assert_eq!(ConfigDoor::config(&pane).show_legend, shown);
-    assert_eq!(OrderflowEngine::config(&pane), ConfigDoor::config(&pane));
-    assert!(
-        !ConfigDoor::edit_config(&mut pane, &mut |config| config.show_legend = shown),
-        "a write that changes nothing commits nothing"
-    );
-    assert!(
-        OrderflowEngine::book(&pane).1.is_none(),
-        "no ladder before capture: an honest absence"
-    );
-}
-
-#[test]
-fn a_preset_is_worn_through_the_bubble_door_and_an_unknown_one_is_refused() {
-    let mut pane = pane();
-    let theme = quantick_appearance::ResolvedTheme::bundled_dark().orderflow;
-    let name = "Binance BTC perpetual spheres";
-    BubbleLook::wear_preset(&mut pane, name, true, &theme).expect("a stored preset is worn");
-    assert_eq!(pane.look.look_name(), name);
-    assert!(BubbleLook::wear_preset(&mut pane, "no such look", true, &theme).is_err());
-    assert_eq!(AssetSave::asset_key(&pane), None, "no tab bound an asset");
-}
 
 #[test]
 fn a_divider_drag_resizes_the_lane_and_the_menu_door_switches_its_view() {
