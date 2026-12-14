@@ -1,5 +1,6 @@
-# Not new code: tab.rs is UI-free logic whose only egui names were Tab's
-# test-only geometry fields, now on TabCanvas, so the file is charged whole.
-# Lane B moves Tab down to session, which pays this back.
+# Not new code. tab.rs is UI-free logic. Its only egui names were Tab's
+# test-only geometry fields, which now live on TabCanvas, so the whole file
+# is now counted as UI-free. Lane B (#1783) moves Tab into session, which
+# pays this back.
 crates/ui-egui +266
 !budget +266

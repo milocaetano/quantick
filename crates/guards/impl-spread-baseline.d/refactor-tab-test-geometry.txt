@@ -1,6 +1,0 @@
-# Not new spread: ui-egui::Tab already spanned 5 files. The lexer's
-# cfg(test) item end ran from Tab's last test-only field to the next brace
-# pair and blanked tab.rs's production `impl Tab`; removing those fields
-# makes it count again.
-impl-spread +1
-!budget +1
