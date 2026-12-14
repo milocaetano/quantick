@@ -470,8 +470,8 @@ fn held(tab: &crate::tab::Tab) -> Held {
 fn divider(tab: &crate::tab::Tab, seam: &SeamAddress) -> Option<egui::Rect> {
     if tab.canvas.column_painted() {
         return match seam.path.as_slice() {
-            [] => tab.canvas_divider_rect(),
-            [0] => tab.context_divider_rect(seam.index),
+            [] => tab.canvas.canvas_divider,
+            [0] => tab.canvas.context_dividers.get(seam.index).copied(),
             _ => None,
         };
     }
@@ -489,7 +489,7 @@ fn painted_rail(
 ) -> Option<egui::Rect> {
     if tab.canvas.column_painted() {
         if seam.path.is_empty() {
-            return tab.collapsed_rail_rect();
+            return tab.canvas.collapsed_rail;
         }
         let PaneSide::Time(seat) = side else {
             return None;
@@ -783,7 +783,7 @@ fn travel_back(case: &Case, tab: &crate::tab::Tab, before: &Before, rail: egui::
             before.divider - at
         }
         (true, false) => {
-            let now = tab.context_divider_rect(case.seam.index);
+            let now = tab.canvas.context_dividers.get(case.seam.index).copied();
             now.map_or(0.0, |at| {
                 before.divider - (along(at, case.axis).0 + along(at, case.axis).1) / 2.0
             })
@@ -1046,7 +1046,8 @@ fn a_stacked_fold_outlives_the_column_dragged_edge_to_edge() {
     );
     let column = rig
         .tab(app)
-        .canvas_divider_rect()
+        .canvas
+        .canvas_divider
         .expect("the column divider");
     let y = across(column);
     let left = egui::pos2(canvas.left() + 1.0, y);
@@ -1054,7 +1055,8 @@ fn a_stacked_fold_outlives_the_column_dragged_edge_to_edge() {
     assert_eq!(rig.tab(app).canvas.folds(), (true, false), "the column");
     let rail = rig
         .tab(app)
-        .collapsed_rail_rect()
+        .canvas
+        .collapsed_rail
         .expect("the column's rail");
     let right = egui::pos2(canvas.right() - 1.0, y);
     rig.drag(app, egui::pos2(rail.center().x, y), right);
