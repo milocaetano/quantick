@@ -232,6 +232,58 @@ pub(super) fn run_frame_sized(
     ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)))
 }
 
+/// The whole app driven by kittest.
+pub(super) type AppHarness = egui_kittest::Harness<'static, QuantickApp>;
+
+/// `app` under kittest in a window of `size`, after its two setup frames.
+/// Frames tick the toolkit's 60 Hz clock, as the shared drivers do, so its
+/// double-click timing holds; and the app paints the whole window, not
+/// kittest's inset panel. Accessibility checks wait for accessible names.
+pub(super) fn app_harness(app: QuantickApp, size: egui::Vec2) -> AppHarness {
+    egui_kittest::Harness::builder()
+        .with_size(size)
+        .with_step_dt(1.0 / 60.0)
+        .with_max_steps(0)
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, app: &mut QuantickApp| {
+                let window = egui::UiBuilder::new().max_rect(ui.ctx().content_rect());
+                let now = frame_instant(ui.ctx());
+                ui.scope_builder(window, |ui| app.draw_frame(ui, now));
+            },
+            app,
+        )
+}
+
+/// One frame per entry of `frames`, each carrying that entry's events.
+pub(super) fn step_with<const N: usize>(harness: &mut AppHarness, frames: [Vec<egui::Event>; N]) {
+    for events in frames {
+        harness.input_mut().events.extend(events);
+        harness.step();
+    }
+}
+
+/// A primary click at `at`, a frame for the press and one for the release:
+/// kittest clicks widgets by label, never at a point.
+pub(super) fn click_at(harness: &mut AppHarness, at: egui::Pos2) {
+    let press = |pressed| vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)];
+    step_with(harness, [press(true), press(false)]);
+}
+
+/// A press at `start`, a move to `end` and the release there, a frame each.
+pub(super) fn drag_on(harness: &mut AppHarness, start: egui::Pos2, end: egui::Pos2) {
+    let moved = |at| egui::Event::PointerMoved(at);
+    step_with(
+        harness,
+        [
+            vec![moved(start), pointer_button(start, true)],
+            vec![moved(end)],
+            vec![moved(end), pointer_button(end, false)],
+        ],
+    );
+}
+
 /// A press-drag-release in a window of `size`.
 pub(super) fn drag_sized(
     app: &mut QuantickApp,
