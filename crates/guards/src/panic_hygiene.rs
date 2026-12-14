@@ -161,14 +161,22 @@ fn method_call(text: &[u8], at: usize, name: &str, std_self: bool) -> bool {
     name != "unwrap" || text.get(skip_space(text, open + 1)) == Some(&b')')
 }
 
-/// Whether the file writes `impl .. for Option<..>` or `for Result<..>`:
-/// only there can `self` be a std `Option` or `Result`.
+/// Whether the file writes `impl .. for <type>` with `Option` or `Result`
+/// anywhere in the type (`for Option<T>`, `for &Option<T>`,
+/// `for std::option::Option<T>`, `for io::Result<T>`): only there can `self`
+/// be a std `Option` or `Result`. Counting is the safe side, so a `for` loop
+/// that names one only turns the exemption off.
 fn implements_for_std_result(text: &[u8]) -> bool {
-    ["Option", "Result"].iter().any(|name| {
-        words(text, name).any(|at| {
-            let end = text[..at].iter().rposition(|b| !b.is_ascii_whitespace());
-            end.is_some_and(|end| end >= 2 && &text[end - 2..=end] == b"for")
-        })
+    words(text, "for").any(|at| {
+        let rest = &text[at + 3..];
+        let end = rest
+            .iter()
+            .position(|b| matches!(b, b'{' | b';'))
+            .unwrap_or(rest.len());
+        let target = &rest[..end];
+        ["Option", "Result"]
+            .iter()
+            .any(|name| words(target, name).next().is_some())
     })
 }
 

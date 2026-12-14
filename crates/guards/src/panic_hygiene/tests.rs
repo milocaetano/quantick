@@ -159,4 +159,15 @@ fn an_expect_on_self_is_a_methods_own_call_and_not_counted() {
 fn an_expect_on_self_counts_where_self_can_be_an_option() {
     let source = "impl<T> Invariant<T> for Option<T> { fn invariant(self) -> T { self.expect(\"held\") } }\n";
     assert_eq!(sites_of(source), 1);
+    for target in [
+        "&Option<T>",
+        "&mut Result<T, E>",
+        "std::option::Option<T>",
+        "io::Result<T>",
+    ] {
+        let source = format!(
+            "impl<T> Held<T> for {target} {{ fn held(self) -> T {{ self.expect(\"held\") }} }}\n"
+        );
+        assert_eq!(sites_of(&source), 1, "{target}");
+    }
 }
