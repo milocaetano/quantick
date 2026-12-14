@@ -238,7 +238,6 @@ fn empty_loading_words_stand_bare_on_the_chart() {
     for source in [quantick_appearance::LIGHT, quantick_appearance::DARK] {
         for layout in [CanvasLayout::Single, CanvasLayout::TimeAndFlow] {
             for reconnect in [false, true] {
-                let ctx = egui::Context::default();
                 let (mut app, _notices, _channels) = test_app_with_notices();
                 app.active_tab_mut().set_layout(layout);
                 native_split(&mut app);
@@ -246,8 +245,8 @@ fn empty_loading_words_stand_bare_on_the_chart() {
                     .appearance
                     .apply_candidate(source, false)
                     .unwrap();
-                run_frame(&mut app, &ctx);
-                run_frame(&mut app, &ctx);
+                let mut h = app_harness(app, TEST_WINDOW);
+                let app = h.state_mut();
                 if reconnect {
                     app.active_tab_mut().link.notice =
                         FeedNotice::attention("Connection unavailable", "Reconnect.");
@@ -260,8 +259,8 @@ fn empty_loading_words_stand_bare_on_the_chart() {
                     - 1;
                 app.active_tab_mut().core.connection = Default::default();
                 app.active_tab_mut().observe_connection(&config, past, None);
-                run_frame(&mut app, &ctx);
-                let output = run_frame(&mut app, &ctx);
+                h.run_steps(2);
+                let (output, app) = (h.output(), h.state());
                 let tab = app.active_tab();
                 let words = tab
                     .core
@@ -308,7 +307,7 @@ fn empty_loading_words_stand_bare_on_the_chart() {
                         }))
                 });
                 assert_eq!(plates.count(), 0, "no loading backing");
-                let palette = tab.lead_pane().palette(&ctx);
+                let palette = tab.lead_pane().palette(&h.ctx);
                 for (_, text) in text {
                     for section in &text.galley.job.sections {
                         // A placeholder section paints in the shape's own ink.
