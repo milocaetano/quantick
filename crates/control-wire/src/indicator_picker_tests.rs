@@ -36,7 +36,10 @@ fn requests_are_refused_whole_before_the_owner() {
         ),
     ] {
         assert_eq!(
-            request(&input(operation, 0, limit)).err().as_deref(),
+            request(&input(operation, 0, limit))
+                .err()
+                .map(|refusal| refusal.to_string())
+                .as_deref(),
             Some(error),
             "{row}"
         );

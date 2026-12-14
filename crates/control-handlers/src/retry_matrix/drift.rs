@@ -212,7 +212,9 @@ fn sample_fits(row: &Readback, versions: &[&CapabilityDescriptor]) -> Result<(),
         .iter()
         .find(|descriptor| descriptor.version == version)
         .ok_or(SampleRefusal::NoVersion(version))?;
-    let payload = probe_facts().fill(input).map_err(SampleRefusal::Unfilled)?;
+    let payload = probe_facts()
+        .fill(input)
+        .map_err(|error| SampleRefusal::Unfilled(error.to_string()))?;
     quantick_control::schema::validate_instance(&descriptor.input_schema, &payload)
         .map_err(|error| SampleRefusal::Invalid(error.to_string()))
 }

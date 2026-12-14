@@ -58,7 +58,7 @@ impl<T: WorkerThreads> BubbleLook<Theme> for OrderflowPane<T> {
         self.reset_bubble_look()
     }
     fn presets_page(&self, input: &ListInput) -> Result<ListResult, OwnerFault> {
-        page(input, &self.look).map_err(OwnerFault::new)
+        page(input, &self.look).map_err(|error| OwnerFault::new(error.to_string()))
     }
     fn wear_tick(&mut self, preset: Option<&str>, tuning: TickTuning) -> Result<bool, OwnerFault> {
         self.apply_tick_preset(preset, tuning)
