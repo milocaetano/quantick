@@ -119,12 +119,10 @@ fn the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_movin
 
 #[test]
 fn the_tape_price_gutter_accepts_drag_and_wheel_without_changing_its_time_window() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(40);
     enable_tape(&mut app);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let pane = &app.active_tab().flow_pane;
+    let mut h = app_harness(app, TEST_WINDOW);
+    let pane = &h.state().active_tab().flow_pane;
     let gutter = pane
         .frame
         .price_gutter
@@ -137,36 +135,30 @@ fn the_tape_price_gutter_accepts_drag_and_wheel_without_changing_its_time_window
         .unwrap()
         .cached_config()
         .lane_window();
-    drag_chart(
-        &mut app,
-        &ctx,
+    drag_on(
+        &mut h,
         gutter.center(),
         gutter.center() + egui::vec2(0.0, 60.0),
     );
-    run_frame(&mut app, &ctx);
-    let pane = &app.active_tab().flow_pane;
+    h.step();
+    let pane = &h.state().active_tab().flow_pane;
     assert!(
         !pane.price_view.is_auto(),
         "the tape's own gutter takes manual control"
     );
     let dragged = pane.price_view.resolve(auto);
     assert!(dragged.1 - dragged.0 > auto.1 - auto.0);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(gutter.center()),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, 80.0),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
-    );
-    run_frame(&mut app, &ctx);
-    let pane = &app.active_tab().flow_pane;
+    let wheel = egui::Event::MouseWheel {
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 80.0),
+        modifiers: egui::Modifiers::NONE,
+    };
+    let at = egui::Event::PointerMoved(gutter.center());
+    step_events(&mut h, vec![at, wheel]);
+    h.step();
+    let pane = &h.state().active_tab().flow_pane;
     let wheeled = pane.price_view.resolve(auto);
     assert!(wheeled.1 - wheeled.0 < dragged.1 - dragged.0);
     assert_eq!(
@@ -260,11 +252,9 @@ fn the_time_axis_reset_call_matches_the_strip_double_click_and_reads_it_back() {
 fn the_live_centre_calls_match_the_canvas_double_and_triple_click() {
     use rust_decimal::prelude::ToPrimitive as _;
     const RESET: &str = "chart.time_axis.reset";
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let pane = &mut app.active_tab_mut().flow_pane;
+    let (app, _commands) = app_with_history(200);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     let pane_id = pane.id;
     let last = pane
         .series
@@ -275,22 +265,22 @@ fn the_live_centre_calls_match_the_canvas_double_and_triple_click() {
         .close
         .to_f64()
         .unwrap();
-    let directory = open_cockpit_gateway(&mut app, &ctx, "time-axis-live-centre");
+    let directory = cockpit_gateway_on(&mut h, "time-axis-live-centre");
     let mut client = cockpit_client(&directory);
-    let tab_id = app.runtime.tabs.active_id().to_string();
+    let tab_id = h.state().runtime.tabs.active_id().to_string();
     let payload = |to: &str| json!({"tab_id": tab_id, "pane_id": pane_id.to_string(), "axis": "candles", "to": to});
     for (to, spacing) in [("live_centre", 20.0_f32), ("live_centre_zoom_in", 40.0)] {
-        let viewport = &mut app.active_tab_mut().flow_pane.model.viewport;
+        let viewport = &mut h.state_mut().active_tab_mut().flow_pane.model.viewport;
         viewport.set_px_per_bar(20.0);
         viewport.pan_pixels(640.0, 200);
         assert!(!viewport.follows_live());
-        let (candles, _) = unkeyed_call(&mut app, &mut client, RESET, payload(to));
+        let (candles, _) = unkeyed_call(h.state_mut(), &mut client, RESET, payload(to));
         let viewport = &success_result(&candles)["viewport"];
         assert_eq!(viewport["follows_live"], true, "{to}");
         let px = viewport["pixels_per_bar"].as_str().unwrap();
         assert_eq!(px.parse::<f32>().unwrap(), spacing, "{to}");
-        run_frame(&mut app, &ctx);
-        let readback = read_viewport(&mut app, &mut client, pane_id);
+        h.step();
+        let readback = read_viewport(h.state_mut(), &mut client, pane_id);
         assert_eq!(readback["price_auto_fit"], false, "{to}: a held frame");
         let bound = |name: &str| {
             readback["price_range"][name]
@@ -304,10 +294,10 @@ fn the_live_centre_calls_match_the_canvas_double_and_triple_click() {
             (f64::midpoint(low, high) - last).abs() < 1e-6,
             "{to}: {last} mid-axis in {low}..{high}"
         );
-        let auto = app.active_tab().flow_pane.frame.auto_range.unwrap();
+        let auto = h.state().active_tab().flow_pane.frame.auto_range.unwrap();
         assert!(low <= auto.0 && high >= auto.1, "{to}: no bar clipped");
     }
-    disable_test_gateway(&mut app, &ctx);
+    gateway_off(&mut h, &directory);
 }
 
 /// Tape only has no candles to centre: the real pane refuses the live centre
@@ -355,12 +345,10 @@ fn the_live_centre_call_refuses_a_tape_only_pane() {
 #[test]
 fn the_live_overview_call_returns_the_candles_to_a_live_overview() {
     const RESET: &str = "chart.time_axis.reset";
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (app, _commands) = app_with_history(200);
     // The second frame lays the candles out against the lane the first drew.
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let pane = &mut app.active_tab_mut().flow_pane;
+    let mut h = app_harness(app, TEST_WINDOW);
+    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     let pane_id = pane.id;
     let candles_px = pane.model.candles_px;
     assert!(candles_px > 0.0, "the candles laid out");
@@ -369,16 +357,16 @@ fn the_live_overview_call_returns_the_candles_to_a_live_overview() {
     viewport.pan_pixels(640.0, 200);
     assert!(!viewport.follows_live());
     let overview = viewport.overview_px_per_bar(candles_px);
-    let directory = open_cockpit_gateway(&mut app, &ctx, "time-axis-live-overview");
+    let directory = cockpit_gateway_on(&mut h, "time-axis-live-overview");
     let mut client = cockpit_client(&directory);
-    let tab_id = app.runtime.tabs.active_id().to_string();
+    let tab_id = h.state().runtime.tabs.active_id().to_string();
     let payload = json!({"tab_id": tab_id, "pane_id": pane_id.to_string(), "axis": "candles", "to": "live_overview"});
-    let (candles, _) = unkeyed_call(&mut app, &mut client, RESET, payload);
+    let (candles, _) = unkeyed_call(h.state_mut(), &mut client, RESET, payload);
     let viewport = &success_result(&candles)["viewport"];
     assert_eq!(viewport["follows_live"], true);
     let spacing = viewport["pixels_per_bar"].as_str().unwrap();
     assert_eq!(spacing.parse::<f32>().unwrap(), overview);
-    disable_test_gateway(&mut app, &ctx);
+    gateway_off(&mut h, &directory);
 }
 
 /// Review round 2, B3: the tape reset call and the tape strip's double-click
@@ -386,15 +374,14 @@ fn the_live_overview_call_returns_the_candles_to_a_live_overview() {
 #[test]
 fn the_tape_reset_call_and_the_tape_strip_accept_the_same_panes() {
     const RESET: &str = "chart.time_axis.reset";
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(40);
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     enable_tape(&mut app);
-    for _ in 0..3 {
-        run_frame(&mut app, &ctx);
-    }
-    let directory = open_cockpit_gateway(&mut app, &ctx, "time-axis-eligibility");
+    let mut h = app_harness(app, TEST_WINDOW);
+    h.step();
+    let directory = cockpit_gateway_on(&mut h, "time-axis-eligibility");
     let mut client = cockpit_client(&directory);
+    let app = h.state_mut();
     let tab_id = app.runtime.tabs.active_id().to_string();
     let panes: Vec<(u64, Option<egui::Rect>, bool)> = app
         .active_tab()
@@ -411,7 +398,8 @@ fn the_tape_reset_call_and_the_tape_strip_accept_the_same_panes() {
     );
     for (pane_id, strip, tape) in panes {
         let payload = json!({"tab_id": tab_id, "pane_id": pane_id.to_string(), "axis": "tape"});
-        let (response, _) = unkeyed_call(&mut app, &mut client, RESET, payload);
+        let app = h.state_mut();
+        let (response, _) = unkeyed_call(app, &mut client, RESET, payload);
         if tape {
             success_result(&response);
         } else {
@@ -427,11 +415,11 @@ fn the_tape_reset_call_and_the_tape_strip_accept_the_same_panes() {
             .unwrap()
             .zoom_live_lane(2.0);
         assert_ne!(app.active_tab().tape().live_lane_window(), setting);
-        click_chart(&mut app, &ctx, strip.center());
-        click_chart(&mut app, &ctx, strip.center());
-        assert_eq!(app.active_tab().tape().live_lane_window(), setting);
+        click_at(&mut h, strip.center());
+        click_at(&mut h, strip.center());
+        assert_eq!(h.state().active_tab().tape().live_lane_window(), setting);
     }
-    disable_test_gateway(&mut app, &ctx);
+    gateway_off(&mut h, &directory);
 }
 
 const PROGRESS: &str = "chart.price_tag.progress.set";

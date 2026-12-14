@@ -880,14 +880,15 @@ fn arming_a_tool_unhides_the_layer_it_draws_on() {
 
 #[test]
 fn hidden_drawing_neither_paints_nor_hit_tests() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
+    let (app, _commands) = app_with_history(200);
+    let mut h = app_harness(app, TEST_WINDOW);
+    h.state_mut()
+        .surfaces
         .toolrail
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
     let stroke_position = egui::pos2(700.0, 300.0);
-    click_chart(&mut app, &ctx, stroke_position);
+    click_at(&mut h, stroke_position);
+    let app = h.state_mut();
     // A sentinel the canvas leaves alone: near-black would be repainted legible.
     let marker = egui::Color32::from_rgb(201, 2, 3);
     app.active_tab_mut()
@@ -898,21 +899,24 @@ fn hidden_drawing_neither_paints_nor_hit_tests() {
         .style
         .set_color32(marker);
     assert!(
-        painted_line_with_color(&run_frame(&mut app, &ctx), marker),
+        painted_line_with_color(&frame(&mut h), marker),
         "the visible line paints its stroke"
     );
 
-    app.active_tab_mut()
+    h.state_mut()
+        .active_tab_mut()
         .flow_pane
         .drawings
         .set_selected_hidden(true);
     assert!(
-        !painted_line_with_color(&run_frame(&mut app, &ctx), marker),
+        !painted_line_with_color(&frame(&mut h), marker),
         "a hidden drawing must not paint"
     );
 
+    let app = h.state_mut();
     app.active_tab_mut().flow_pane.drawings.select(None);
-    click_chart(&mut app, &ctx, stroke_position);
+    click_at(&mut h, stroke_position);
+    let app = h.state();
     assert_eq!(
         app.active_tab().flow_pane.drawings.selected(),
         None,
@@ -925,7 +929,8 @@ fn hidden_drawing_neither_paints_nor_hit_tests() {
         .model
         .viewport
         .right_edge_bar(app.active_tab().flow_pane.slots());
-    drag_chart(&mut app, &ctx, stroke_position, egui::pos2(640.0, 260.0));
+    drag_on(&mut h, stroke_position, egui::pos2(640.0, 260.0));
+    let app = h.state();
     assert_ne!(
         app.active_tab()
             .flow_pane
