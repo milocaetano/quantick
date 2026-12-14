@@ -135,9 +135,9 @@ fn resolve_hosts(file_hosts: Vec<String>) -> Vec<String> {
 async fn main() -> ExitCode {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    // The host discards the plugin's stderr; `QUANTICK_CEDRO_LOG` names a file
+    // The host discards the plugin's stderr; `CEDRO_PLUGIN_LOG` names a file
     // that keeps the log instead.
-    let log_file = std::env::var_os("QUANTICK_CEDRO_LOG").and_then(|path| {
+    let log_file = std::env::var_os("CEDRO_PLUGIN_LOG").and_then(|path| {
         std::fs::OpenOptions::new()
             .create(true)
             .append(true)

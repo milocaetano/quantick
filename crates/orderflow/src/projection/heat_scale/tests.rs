@@ -252,3 +252,36 @@ fn a_book_inside_the_near_band_is_measured_whole() {
         );
     }
 }
+
+/// A shallow book (MT5 sends about ten levels a side) whose biggest level
+/// comes and goes each update must not move the scale: every band would
+/// change colour at once and the book would blink.
+#[test]
+fn a_wall_that_comes_and_goes_does_not_move_the_scale() {
+    let mut history = LiquidityHistory::new(HeatmapConfig {
+        enabled: true,
+        price_grouping: Decimal::from(5),
+        ..HeatmapConfig::default()
+    });
+    let bids = &WIN_BIDS[..10];
+    let asks = &WIN_ASKS[..10];
+    let mut walled_bids = bids.to_vec();
+    walled_bids[3] = 5_000;
+    let mut scales = Vec::new();
+    for update in 0..6_u64 {
+        let book = if update % 2 == 0 {
+            walled_bids.as_slice()
+        } else {
+            bids
+        };
+        history
+            .install_snapshot(
+                1_000 * update as i64,
+                update + 1,
+                win_snapshot(update + 1, book, asks),
+            )
+            .unwrap();
+        scales.push(HeatScale::measure(&history, history.config()));
+    }
+    assert!(scales.iter().all(|scale| *scale == scales[0]), "{scales:?}");
+}

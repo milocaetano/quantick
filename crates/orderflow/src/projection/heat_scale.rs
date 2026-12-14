@@ -37,18 +37,26 @@ const MAX_SPAN_Q: i32 = 32;
 /// whole.
 pub(crate) const NEAR_LEVELS: usize = 200;
 
+/// How far back the scale remembers the book, so one update cannot recolour it.
+pub(crate) const SCALE_WINDOW_MS: i64 = 60_000;
+
 impl HeatScale {
-    /// The scale of the newest book `history` holds: its open runs on the
-    /// [`NEAR_LEVELS`] prices a side nearest the touch; failing those, the
-    /// retained runs of the newest generation on those prices. `None` when
-    /// neither holds a positive size.
+    /// The scale of the book `history` held over the last [`SCALE_WINDOW_MS`]:
+    /// every size the price levels nearest the touch rested at in that
+    /// window. A level that comes and goes between updates (a shallow MT5
+    /// book's top wall) stays in the sample, so the anchors, and every band's
+    /// colour, hold still while the book breathes.
+    /// Without a book timestamp, the open runs alone. `None` when nothing
+    /// holds a positive size.
     #[must_use]
     pub fn measure(history: &LiquidityHistory, config: &HeatmapConfig) -> Option<Self> {
-        let mut sample = near_touch(history.open_runs());
-        if sample.is_empty() {
-            let newest = history.runs().map(|run| run.generation).max();
-            sample = near_touch(history.runs().filter(|run| Some(run.generation) == newest));
-        }
+        let sample = match history.latest_book_ms() {
+            Some(latest) => near_touch(history.runs_intersecting(
+                latest.saturating_sub(SCALE_WINDOW_MS),
+                latest.saturating_add(1),
+            )),
+            None => near_touch(history.open_runs()),
+        };
         Self::from_sample(sample, &config.intensity_mode)
     }
 
@@ -111,8 +119,8 @@ impl HeatScale {
     }
 }
 
-/// The positive sizes of `runs` on the [`NEAR_LEVELS`] prices a side nearest
-/// the touch: the highest bids and the lowest asks.
+/// Every positive size `runs` held on the [`NEAR_LEVELS`] prices a side
+/// nearest the touch: the highest bids and the lowest asks.
 fn near_touch<'a>(runs: impl Iterator<Item = &'a LiquidityRun>) -> Vec<Decimal> {
     let mut sides: [BTreeMap<Decimal, Vec<Decimal>>; 2] = Default::default();
     for run in runs.filter(|run| run.quantity > Decimal::ZERO) {
