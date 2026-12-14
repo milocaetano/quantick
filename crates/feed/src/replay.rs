@@ -24,9 +24,8 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
 
+use quantick_replay::clock::Playback;
 pub use quantick_replay::clock::ReplayControl;
-use quantick_replay::clock::position_at_fraction;
-use quantick_replay::format::civil_parts;
 use quantick_replay::{PlaybackConfig, Playhead, Session};
 
 use super::{FeedCommand, FeedEvent, FeedHandle};
@@ -138,75 +137,25 @@ impl ReplayStatus {
             .store(playhead.is_finished(), Ordering::Relaxed);
     }
 
-    /// Market time reached, in epoch milliseconds.
+    /// The playhead as one reading. The rewind count is loaded before the
+    /// position: the worker stores them the other way round, so a count that
+    /// moved always comes with the position it moved to.
     #[must_use]
-    pub fn position_ms(&self) -> i64 {
-        self.position_ms.load(Ordering::Relaxed)
-    }
-
-    /// Timestamp of the session's first print.
-    #[must_use]
-    pub fn start_ms(&self) -> i64 {
-        self.start_ms.load(Ordering::Relaxed)
-    }
-
-    /// Timestamp of the session's last print.
-    #[must_use]
-    pub fn end_ms(&self) -> i64 {
-        self.end_ms.load(Ordering::Relaxed)
-    }
-
-    /// How many prints have been released.
-    #[must_use]
-    pub fn played(&self) -> usize {
-        self.cursor.load(Ordering::Relaxed)
-    }
-
-    /// How many prints the session holds.
-    #[must_use]
-    pub fn total(&self) -> usize {
-        self.total.load(Ordering::Relaxed)
-    }
-
-    /// The current speed multiplier.
-    #[must_use]
-    pub fn speed(&self) -> f32 {
-        f32::from_bits(self.speed_bits.load(Ordering::Relaxed))
-    }
-
-    /// Whether playback is running.
-    #[must_use]
-    pub fn is_playing(&self) -> bool {
-        self.playing.load(Ordering::Relaxed)
-    }
-
-    /// Whether the session has played out.
-    #[must_use]
-    pub fn is_finished(&self) -> bool {
-        self.finished.load(Ordering::Relaxed)
-    }
-
-    /// Logical replay time: milliseconds of session time since the first
-    /// trade, in the recording's own clock. This is the control trace's time
-    /// axis (contract §11); wall-clock time never enters it.
-    #[must_use]
-    pub fn elapsed_ms(&self) -> i64 {
-        self.position_ms().saturating_sub(self.start_ms())
-    }
-
-    /// Restarts and seeks applied so far; changes when the playhead jumped.
-    #[must_use]
-    pub fn rewinds(&self) -> u64 {
-        self.rewinds.load(Ordering::Relaxed)
-    }
-
-    /// Where the last restart or seek landed, as session-elapsed
-    /// milliseconds — the position the rerun started from.
-    #[must_use]
-    pub fn rewind_target_elapsed_ms(&self) -> i64 {
-        self.rewind_target_ms
-            .load(Ordering::Relaxed)
-            .saturating_sub(self.start_ms())
+    pub fn reading(&self) -> Playback {
+        let rewinds = self.rewinds.load(Ordering::Relaxed);
+        let rewind_target_ms = self.rewind_target_ms.load(Ordering::Relaxed);
+        Playback {
+            position_ms: self.position_ms.load(Ordering::Relaxed),
+            start_ms: self.start_ms.load(Ordering::Relaxed),
+            end_ms: self.end_ms.load(Ordering::Relaxed),
+            played: self.cursor.load(Ordering::Relaxed),
+            total: self.total.load(Ordering::Relaxed),
+            speed: f32::from_bits(self.speed_bits.load(Ordering::Relaxed)),
+            playing: self.playing.load(Ordering::Relaxed),
+            finished: self.finished.load(Ordering::Relaxed),
+            rewinds,
+            rewind_target_ms,
+        }
     }
 
     /// The worker applied a restart or a seek that landed at `target_ms`.
@@ -219,89 +168,16 @@ impl ReplayStatus {
     pub(crate) fn set_position_ms(&self, position_ms: i64) {
         self.position_ms.store(position_ms, Ordering::Relaxed);
     }
-
-    /// How far through the session playback is, `0.0`..=`1.0`.
-    #[must_use]
-    pub fn progress(&self) -> f32 {
-        let (start, end) = (self.start_ms(), self.end_ms());
-        let span = end.saturating_sub(start);
-        if span <= 0 {
-            return if self.is_finished() { 1.0 } else { 0.0 };
-        }
-        let elapsed = self.position_ms().saturating_sub(start) as f64;
-        (elapsed / span as f64).clamp(0.0, 1.0) as f32
-    }
 }
 
-/// The UI's window onto a playing session: what it is, and where it is.
+/// A playing session as its spawn hands it over: what it is, for the tab's
+/// state, and the worker's published playhead, for the feed port.
 #[derive(Debug, Clone)]
 pub struct ReplayLink {
     /// The session being played, for its symbol, day and timezone.
     pub session: Arc<Session>,
     /// Live playback state.
     pub status: Arc<ReplayStatus>,
-}
-
-impl ReplayLink {
-    /// Instrument and day, e.g. `WINJ26 · 2026-03-16`.
-    #[must_use]
-    pub fn label(&self) -> String {
-        self.session.label()
-    }
-
-    /// `HH:MM:SS` on the clock the trader watched that day, the session's own
-    /// timezone rather than this machine's: of the playhead, or of the fraction
-    /// a held seek handle stands on, which is the time letting go lands on.
-    #[must_use]
-    pub fn clock_text(&self, held: Option<f32>) -> String {
-        let status = &self.status;
-        let position_ms = held.map_or(status.position_ms(), |fraction| {
-            position_at_fraction(status.start_ms(), status.end_ms(), fraction)
-        });
-        let civil = civil_parts(position_ms, self.session.timezone());
-        format!("{:02}:{:02}:{:02}", civil.hour, civil.minute, civil.second)
-    }
-
-    /// The instrument being replayed.
-    #[must_use]
-    pub fn symbol(&self) -> &str {
-        &self.session.symbol
-    }
-
-    /// Prints of the session's *own day* released so far, and how many it
-    /// holds.
-    ///
-    /// The pair the transport bar draws and the control plane publishes, from
-    /// one function because they are one answer. A day joined in front of the
-    /// recording is context the chart was handed, not part of the session
-    /// being rehearsed, so it is counted out of both — and a screen that says
-    /// `0 / 1 446 989` beside a snapshot that says `1 504 020 / 2 951 009` is
-    /// two surfaces disagreeing about the same session, which is a bug of its
-    /// own class here rather than a rounding difference.
-    #[must_use]
-    pub fn day_prints(&self) -> (usize, usize) {
-        let joined = self.session.day_before_prints();
-        (
-            self.status.played().saturating_sub(joined),
-            self.status.total().saturating_sub(joined),
-        )
-    }
-
-    /// Where the tape's clock stands: the playhead, and the time of the
-    /// first print past the `applied` ones the chart holds.
-    ///
-    /// The chart's tape retains every print and never evicts a prefix. A
-    /// replay reset replaces it before its new backfill, so `applied` is the
-    /// cursor in this recording, a joined prior session included.
-    #[must_use]
-    pub fn clock_after(&self, applied: usize) -> (i64, Option<i64>) {
-        let next_ms = self
-            .session
-            .trades
-            .get(applied)
-            .map(|trade| trade.timestamp_ms);
-        (self.status.position_ms(), next_ms)
-    }
 }
 
 impl ReplayLink {
@@ -841,6 +717,7 @@ pub mod test_support {
     use quantick_replay::Session;
 
     use super::{ReplayLink, ReplayStatus};
+    use crate::FeedPort;
 
     /// A [`ReplayLink`] with no worker behind it: the status a fresh playhead
     /// over `session` publishes, and nothing releasing trades.
@@ -856,6 +733,12 @@ pub mod test_support {
     /// Move the published playhead, as a worker's forward play would.
     pub fn set_position_ms(status: &ReplayStatus, position_ms: i64) {
         status.set_position_ms(position_ms);
+    }
+
+    /// Make `link`'s playhead the one `port` publishes, as an attach of a
+    /// recording would, without a worker behind it.
+    pub fn play_on(port: &mut FeedPort, link: &ReplayLink) {
+        port.replay = Some(std::sync::Arc::clone(&link.status));
     }
 
     /// Note a restart or a seek that landed at `target_ms`, as the worker does.

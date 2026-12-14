@@ -20,17 +20,19 @@ use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::LoadingTask;
 use crate::pane::PaneSide;
 use crate::strategy_anchors::TabCore;
-use crate::tab_link::{self, FeedLink, ReplayRequest};
+use crate::tab_link::{self, FeedPort, ReplayRequest};
 use quantick_engine::Trade;
 use quantick_layers::ChartLayer;
+use quantick_session::feed_state::FeedState;
 use quantick_session::link::{BookCommand, Delivery, FeedRequest, LinkRequest};
 use quantick_session::link::{Cancelled, HistoryReach, Press, Stall};
 use quantick_session::link::{FeedConnectionState, FeedEvent, FeedNotice};
+use quantick_session::link::{LinkPort, Pull};
 use quantick_session::live_sync::LiveSync;
 use quantick_session::pane_stack::PaneStackMut;
 use quantick_session::tab_core::book::{self, BookFacts, BookOwners};
 use quantick_session::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
-use quantick_session::tab_core::drain::{self, DepthPull, DrainOwners, DrainParts, DrainReset};
+use quantick_session::tab_core::drain::{self, DrainOwners, DrainParts, DrainReset};
 use quantick_session::tab_core::source::{SourceCommand, SourceOutcome};
 use quantick_session::{Act, OlderCandles, Wait, WaitChange};
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
@@ -70,7 +72,7 @@ impl DrainOwners for TabDrain<'_> {
         }
     }
     fn next_event(&mut self) -> Option<FeedEvent> {
-        self.tab.link.next_event(&self.tab.core.symbol)
+        (self.tab.link).next_event(&mut self.tab.port, &self.tab.core.symbol)
     }
     fn hydration_reset(&mut self, reset: DrainReset) {
         self.observer.reset(match reset {
@@ -111,8 +113,8 @@ impl DrainOwners for TabDrain<'_> {
     fn history_rebuilding(&mut self, rebuilding: bool) {
         (self.tab.loading).set_active(LoadingTask::HistoryRebuild, rebuilding);
     }
-    fn next_depth(&mut self) -> DepthPull<Self::Depth> {
-        tab_link::next_depth(&mut self.tab.link)
+    fn next_depth(&mut self) -> Pull<Self::Depth> {
+        self.tab.port.next_depth()
     }
     fn apply_depth(&mut self, event: Self::Depth, received_at_ms: i64) {
         self.tab.link.observe_book_arrival(received_at_ms);
@@ -177,7 +179,8 @@ impl Tab {
 /// The window's half of book capture ([`book::BookOwners`]): the feed's
 /// command channel and the tape.
 struct TabBook<'a> {
-    link: &'a mut FeedLink,
+    link: &'a mut FeedState,
+    port: &'a mut FeedPort,
     tape: &'a mut crate::orderflow_view::OrderflowView,
 }
 
@@ -189,7 +192,7 @@ impl BookOwners for TabBook<'_> {
         &mut self.link.book.capture_epoch
     }
     fn send(&mut self, command: BookCommand) -> Delivery {
-        self.link.request(LinkRequest::Book(command))
+        self.port.request(LinkRequest::Book(command))
     }
     fn set_enabled(&mut self, enabled: bool, generation: u64) {
         self.tape.set_enabled(enabled, generation);
@@ -219,6 +222,7 @@ impl Tab {
         let Tab {
             core,
             link,
+            port,
             flow_pane,
             ..
         } = self;
@@ -231,7 +235,7 @@ impl Tab {
         let Some(tape) = flow_pane.orderflow.as_mut() else {
             return;
         };
-        judge(facts, &mut TabBook { link, tape });
+        judge(facts, &mut TabBook { link, port, tape });
     }
 
     /// Keep the recorder running for any feed that can stream depth
@@ -454,7 +458,8 @@ impl Tab {
     /// a burst of bridge output must not queue up cards to show one by one.
     /// A closed channel (a feed with nothing to report) simply yields nothing.
     pub fn drain_notices(&mut self) {
-        self.link.drain_notices_at(self.core.now.wall_ms);
+        self.link
+            .drain_notices_at(&mut self.port, self.core.now.wall_ms);
     }
 
     /// The one rect the connection overlay covers: the whole canvas while nothing
@@ -528,7 +533,7 @@ impl Tab {
         // against its own tape.
         let core = &mut self.core;
         let now_ms = core.now.wall_ms;
-        let source = TabCore::alert_source(&core.active, Self::replay_path(&self.link));
+        let source = TabCore::alert_source(&core.active, self.link.replay_path());
         let mut owners = StackPrint {
             alarms: core.alarm_labels.on(source, &core.symbol),
             paper: &mut self.paper,
@@ -555,7 +560,7 @@ impl Tab {
     }
 
     /// How old the newest event on the tape is, right now; see
-    /// [`FeedLink::tape_age_at`].
+    /// [`FeedState::tape_age_at`].
     pub fn tape_age_at(&self, now_ms: i64) -> Option<i64> {
         self.link.tape_age_at(self.tape().last_event_ms(), now_ms)
     }
@@ -702,13 +707,13 @@ impl BusOwners for TabBus<'_> {
         }
     }
     fn feed_pages(&self) -> bool {
-        self.tab.link.feed_capabilities.borrow().history_paging
+        self.tab.link.feed_capabilities.history_paging
     }
     fn history_wait(&self) -> bool {
         self.tab.loading.is_active(LoadingTask::History)
     }
     fn deliver(&mut self, request: FeedRequest) -> Delivery {
-        self.tab.link.request(LinkRequest::Feed(request))
+        self.tab.port.request(LinkRequest::Feed(request))
     }
     fn wait(&mut self, wait: Wait, change: WaitChange) {
         let task = match wait {
@@ -745,7 +750,7 @@ impl Tab {
         act: Act<'_>,
         now: Instant,
     ) -> SessionRun {
-        let feed = *self.link.feed_capabilities.borrow();
+        let feed = self.link.feed_capabilities;
         let capabilities = config.map_or(feed, |config| self.capabilities(config));
         let judged = Judged::new(config, &self.core.feed_id, capabilities, now);
         bus::carry_out(&mut TabBus { tab: self }, judged, act)

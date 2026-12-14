@@ -19,7 +19,7 @@ pub(crate) fn observe_alert_lifecycle(tab: &super::Tab, observer: &mut dyn Obser
             == quantick_session::link::FeedConnectionState::Connected,
         hydrating: tab.loading.is_active(crate::loading::LoadingTask::History),
         replay: (tab.link.replay.as_ref())
-            .map(|replay| (replay.session.path.as_path(), replay.status.is_playing())),
+            .map(|replay| (replay.session.path.as_path(), replay.status.playing)),
     });
     for (pane, _) in tab.panes() {
         observer.pane(facts(pane), None);

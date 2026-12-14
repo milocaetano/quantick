@@ -32,7 +32,7 @@ impl DealRecorder for Tab {
     /// the outcome carried out as the button's is.
     fn act_on_recorder(&mut self, action: DealRecordingAction) -> Result<(), DealRefusal> {
         let focused = self.focused_side().index();
-        let caps = *self.link.feed_capabilities.borrow();
+        let caps = self.link.feed_capabilities;
         let now = crate::metrics::wall_clock_ms();
         let outcome = self.deals().try_execute(action, now, focused, caps)?;
         Ok(self.carry_out_deal(outcome)?)

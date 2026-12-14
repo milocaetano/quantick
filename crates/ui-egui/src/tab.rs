@@ -20,7 +20,8 @@ use crate::loading::{LoadingTask, LoadingTracker};
 use crate::pane::{ChartPane, PaneIndex, PaneSide};
 use crate::paper_trading::PaperTrading;
 use crate::state::BarConfiguration;
-use crate::tab_link::{FeedHandle, FeedLink};
+use crate::tab_link::{self, FeedHandle, FeedPort};
+use quantick_session::feed_state::FeedState;
 pub use quantick_session::tab_core::Now;
 use std::path::PathBuf;
 
@@ -81,9 +82,11 @@ pub struct Tab {
     /// borrow apart.
     pub core: crate::strategy_anchors::TabCore,
 
-    /// The running feed session: its channels, notices, transport state and
-    /// the newest live trade. Replaced wholesale on every attach.
-    pub link: FeedLink,
+    /// The running feed session's state: notices, transport state, told
+    /// readings and the newest live trade.
+    pub link: FeedState,
+    /// The running feed session's channels. Replaced wholesale on every attach.
+    pub port: FeedPort,
     // Every wait currently in flight in this tab, drawn by one overlay (see
     // crate::loading) while the tab is on screen.
     pub loading: LoadingTracker,
@@ -133,11 +136,6 @@ pub struct Tab {
 }
 
 impl Tab {
-    /// The file the tab's replay plays, while one does.
-    pub(crate) fn replay_path(link: &FeedLink) -> Option<&std::path::Path> {
-        (link.replay.as_ref()).map(|replay| replay.session.path.as_path())
-    }
-
     /// A tab on `feed_id`/`symbol`, already streaming through `feed`, showing
     /// bar `spec`.
     ///
@@ -159,8 +157,11 @@ impl Tab {
         // The feed starts backfilling the moment it is spawned, so the tab
         // opens with that one load already in flight.
         loading.begin(LoadingTask::History);
+        let (port, recording) = FeedPort::open(feed);
+        let reading = tab_link::reading(&port);
         Self {
-            link: FeedLink::new(feed, now.wall_ms),
+            link: FeedState::new(recording, reading, tab_link::hooks(), now.wall_ms),
+            port,
             loading,
             paper: PaperTrading::with_trades_dir(trades_dir),
             paper_drag_pane: None,
@@ -200,7 +201,9 @@ impl Tab {
         // The old market's candles, and how far back it reached, describe the
         // old market; anything in flight belongs to the channel about to be
         // dropped, and the run to the old session's tape. New capabilities first.
-        self.link.feed_capabilities = handle.capabilities.clone();
+        let (port, recording) = FeedPort::open(handle);
+        let reading = tab_link::reading(&port);
+        self.link.feed_capabilities = reading.capabilities;
         self.run_session(None, quantick_session::Act::Attach { keep_timeline });
         if !keep_timeline {
             // A seam and a resume floor both belong to the timeline being
@@ -217,7 +220,8 @@ impl Tab {
             self.loading.set_active(LoadingTask::History, false);
             self.link.feed_integrity.feed_replaced();
         }
-        self.link.attach(handle, self.core.now.wall_ms);
+        self.port = port;
+        self.link.attach(recording, reading, self.core.now.wall_ms);
         // The journal records where a session's trades came from; the
         // attached handle is the single truth for that.
         self.paper.account_mut().set_feed(&self.core.feed_id);
@@ -228,6 +232,12 @@ impl Tab {
             } else {
                 quantick_paper::report::SessionSource::Live
             });
+    }
+
+    /// Tell the feed state what the running feed says now: once a tick, as
+    /// its drain begins.
+    pub fn tell_feed(&mut self) {
+        self.link.tell(tab_link::reading(&self.port));
     }
 
     /// Drop the transient pointer state of every pane's overlay, for a change
@@ -265,7 +275,7 @@ impl Tab {
         // knows whether its symbol has a book or a tape — and every affordance
         // already asks the capability rather than the provider name, so they
         // enable and disable themselves from this one value.
-        *self.link.feed_capabilities.borrow()
+        self.link.feed_capabilities
     }
 }
 
@@ -282,15 +292,19 @@ impl Tab {
         self.attach_with(handle, false);
     }
 
-    /// Publish a latency reading as the attached feed would, for a test that
-    /// needs the tab to have read one.
-    pub fn publish_latency_for_test(&mut self, split: Option<quantick_session::link::FeedLatency>) {
-        let (tx, rx) = tokio::sync::watch::channel(split);
-        self.link.feed_latency = rx;
-        // The sender is dropped on purpose: a `watch` receiver keeps serving
-        // the value it was born with, which is what a test wants and what
-        // `unsplit_latency` relies on in production.
-        drop(tx);
+    /// The command channel this tab's feed port sends on.
+    pub fn port_commands(&self) -> &tokio::sync::mpsc::Sender<quantick_feed::FeedCommand> {
+        quantick_feed::port::test_support::commands(&self.port)
+    }
+
+    /// Make `recording`, with no worker behind it, this tab's source without
+    /// an attach: the state plays its session, the port its playhead.
+    pub fn play_detached_for_test(&mut self, recording: quantick_feed::ReplayLink) {
+        quantick_feed::replay::test_support::play_on(&mut self.port, &recording);
+        self.link.replay = Some(quantick_session::feed_state::ReplayView {
+            session: recording.session,
+            status: recording.status.reading(),
+        });
     }
 }
 

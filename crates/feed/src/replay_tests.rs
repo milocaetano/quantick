@@ -6,38 +6,6 @@ use quantick_engine::{Side, Trade};
 use quantick_replay::ParseOptions;
 use rust_decimal::Decimal;
 
-/// The transport's clock reads the recording's timezone, and a held handle
-/// reads the time under it while the playhead has not moved.
-#[test]
-fn the_clock_names_the_held_time_in_the_sessions_own_timezone() {
-    let text = "# symbol=TEST\n# timezone=-03:00\nDate,Time,Price,Volume,Side\n\
-                    2026-03-16,10:00:00.000,100,1,B\n\
-                    2026-03-16,12:00:00.000,101,1,B\n";
-    let session = Session::from_text(
-        &PathBuf::from("replay/TEST/20260316.csv"),
-        text,
-        ParseOptions::default(),
-    )
-    .expect("a valid session");
-    let link = ReplayLink::detached(session);
-    assert_eq!(link.clock_text(None), "10:00:00", "the playhead, unheld");
-    assert_eq!(link.clock_text(Some(0.5)), "11:00:00");
-    assert_eq!(link.clock_text(Some(1.0)), "12:00:00");
-    assert_eq!(link.clock_text(None), "10:00:00", "holding moved nothing");
-}
-
-/// The tape's clock stands on the playhead, and the next print is the one
-/// after however many the chart applied; past the end there is none.
-#[test]
-fn the_tape_clock_reads_the_print_after_the_applied_cursor() {
-    let link = ReplayLink::detached(Session::clone(&session(3)));
-    let start_ms = link.status.position_ms();
-    let times: Vec<i64> = link.session.trades.iter().map(|t| t.timestamp_ms).collect();
-    assert_eq!(link.clock_after(0), (start_ms, Some(times[0])));
-    assert_eq!(link.clock_after(2), (start_ms, Some(times[2])));
-    assert_eq!(link.clock_after(3), (start_ms, None));
-}
-
 /// `count` prints 10 ms apart from 10:00:00, so a session of any length
 /// still moves strictly forward in time — which is what the format demands.
 fn session(count: usize) -> Arc<Session> {
@@ -319,10 +287,10 @@ fn the_candle_reach_never_moves_the_playhead() {
 
     // Let playback get under way, then ask for more history mid-replay.
     let deadline = Instant::now() + Duration::from_secs(5);
-    while link.status.played() == 0 && Instant::now() < deadline {
+    while link.status.reading().played == 0 && Instant::now() < deadline {
         std::thread::sleep(TICK_PLAYING);
     }
-    let before = link.status.played();
+    let before = link.status.reading().played;
     assert!(before > 0, "playback started");
 
     handle
@@ -338,11 +306,11 @@ fn the_candle_reach_never_moves_the_playhead() {
     let (_, bars, _) = next_candles(&mut handle);
     assert!(!bars.is_empty(), "the reply carries candles, not trades");
     assert!(
-        link.status.is_playing(),
+        link.status.reading().playing,
         "asking for history never pauses the tape"
     );
     assert!(
-        link.status.played() >= before,
+        link.status.reading().played >= before,
         "and never rewinds it: the trader keeps their place"
     );
 }
@@ -501,22 +469,25 @@ fn a_joined_day_opens_on_the_chart_with_the_tape_waiting() {
         "the day before is handed over as history, whole"
     );
     assert!(
-        !link.status.is_playing(),
+        !link.status.reading().playing,
         "and the default is to wait for the trader"
     );
-    assert_eq!(link.status.played(), 12, "parked past what is on the chart");
     assert_eq!(
-        link.day_prints(),
-        (0, 28),
-        "and the session's own day has not started — the one pair the \
-             transport bar and the control plane both read"
+        link.status.reading().played,
+        12,
+        "parked past what is on the chart"
     );
+    assert_eq!(link.status.reading().total, 40, "the joined day counted in");
     assert_eq!(
-        link.status.start_ms(),
+        link.status.reading().start_ms,
         expected_open,
         "the session opens on its own day, not on the joined one"
     );
-    assert_eq!(link.status.progress(), 0.0, "at the open, not half way");
+    assert_eq!(
+        link.status.reading().progress(),
+        0.0,
+        "at the open, not half way"
+    );
 }
 
 #[test]
@@ -530,7 +501,7 @@ fn a_session_with_nothing_joined_still_opens_on_an_empty_chart() {
         "today's behaviour, unchanged, when there is no day before"
     );
     let link = handle.replay.clone().expect("replay link");
-    assert_eq!(link.status.played(), 0);
+    assert_eq!(link.status.reading().played, 0);
 }
 
 #[test]
@@ -568,10 +539,10 @@ fn restarting_a_joined_session_puts_the_day_before_back_and_no_more() {
     });
     let link = handle.replay.clone().expect("replay link");
     let deadline = Instant::now() + Duration::from_secs(5);
-    while link.status.played() <= 12 && Instant::now() < deadline {
+    while link.status.reading().played <= 12 && Instant::now() < deadline {
         std::thread::sleep(TICK_PLAYING);
     }
-    assert!(link.status.played() > 12, "playback started");
+    assert!(link.status.reading().played > 12, "playback started");
 
     handle
         .commands
@@ -641,8 +612,8 @@ fn a_session_plays_out_through_the_live_channel() {
     );
 
     let link = handle.replay.as_ref().expect("replay link");
-    assert_eq!(link.symbol(), "TEST");
-    assert_eq!(link.status.total(), 30);
+    assert_eq!(link.session.symbol, "TEST");
+    assert_eq!(link.status.reading().total, 30);
 }
 
 #[test]
@@ -656,7 +627,7 @@ fn a_paused_session_releases_nothing_until_play() {
         },
     });
     let link = handle.replay.clone().expect("replay link");
-    assert!(!link.status.is_playing());
+    assert!(!link.status.reading().playing);
 
     std::thread::sleep(Duration::from_millis(60));
     assert!(collect(&mut handle, 1).is_empty(), "paused feed is silent");
@@ -666,8 +637,8 @@ fn a_paused_session_releases_nothing_until_play() {
         .blocking_send(FeedCommand::Replay(ReplayControl::Play))
         .unwrap();
     assert_eq!(collect(&mut handle, 20).len(), 20);
-    assert!(link.status.is_finished());
-    assert_eq!(link.status.progress(), 1.0);
+    assert!(link.status.reading().finished);
+    assert_eq!(link.status.reading().progress(), 1.0);
 }
 
 #[test]
@@ -738,11 +709,11 @@ fn a_restart_after_a_seek_is_the_position_that_wins() {
 #[test]
 fn the_status_bar_reads_the_published_speed_and_progress() {
     let link = test_support::detached_link((*session(10)).clone());
-    let figures = crate::timing::ReplayFigures::from(&*link.status);
-    assert_eq!(figures.speed, link.status.speed());
+    let figures = crate::timing::ReplayFigures::from(&link.status.reading());
+    assert_eq!(figures.speed, link.status.reading().speed);
     assert_eq!(figures.progress, 0.0, "a fresh playhead has played nothing");
-    test_support::set_position_ms(&link.status, link.status.end_ms());
-    let figures = crate::timing::ReplayFigures::from(&*link.status);
+    test_support::set_position_ms(&link.status, link.status.reading().end_ms);
+    let figures = crate::timing::ReplayFigures::from(&link.status.reading());
     assert_eq!(figures.progress, 1.0);
 }
 
@@ -763,10 +734,10 @@ fn speed_changes_reach_the_playhead() {
         .unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(5);
-    while link.status.speed() != 20.0 && Instant::now() < deadline {
+    while link.status.reading().speed != 20.0 && Instant::now() < deadline {
         std::thread::sleep(TICK_PLAYING);
     }
-    assert_eq!(link.status.speed(), 20.0);
+    assert_eq!(link.status.reading().speed, 20.0);
 }
 
 #[test]

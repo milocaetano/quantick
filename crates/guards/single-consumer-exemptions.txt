@@ -10,7 +10,7 @@ platform consumed by `ui-egui` only; the OS-window exception: the native window 
 # `session` left it when `control-handlers` began driving the History press
 # through it.
 # `operability` left it when `feed` and `control-schema` began keeping and
-# reading the intake-lag window.
+# reading the drain-time window.
 ui-model consumed by `ui-egui` only; the headless UI model contract and shared surface catalog requested in #922 intentionally have one shipped desktop view host. Domain rules remain in their existing crates.
 # The three venues below joined when `app` moved them to `[dev-dependencies]`
 # under `APP_DEPENDENCY_CEILING` (`crates/guards/src/graph.rs`): `app` named

@@ -200,19 +200,19 @@ pub struct TapeHealthSnapshot {
     pub dominant_hop: Option<String>,
     /// How many live prints the split covers.
     pub sampled_prints: WireU64,
-    /// Drain-receipt-to-paper-trading delay over the newest live prints;
-    /// `None` before the feed session's first live print.
-    pub intake_lag: Option<IntakeLagSnapshot>,
+    /// From drain start to drain end, per live print, over the newest
+    /// prints; `None` before the feed session's first live print.
+    pub drain_time: Option<DrainTimeSnapshot>,
 }
 
-/// How long live prints waited inside one window drain before paper trading
-/// saw them: the drain's receipt stamp (taken at its first live print) to the
-/// paper-trading stage, per print, over a bounded window of the newest prints
-/// (nearest-rank). Time spent queued before the drain began is not included;
-/// `arrival_latency_ms` carries that. Wall-clock milliseconds: sub-millisecond
-/// handling reads zero, and a forward clock step reads as lag.
+/// Drain time: from drain start to drain end, per live print. Every print of
+/// one drain records that drain's whole duration, over a bounded window of the
+/// newest prints (nearest-rank). It is not how long any one print waited for
+/// any one stage, and time queued before the drain began is not included;
+/// `arrival_latency_ms` carries that. Wall-clock milliseconds: a sub-millisecond
+/// drain reads zero, and a forward clock step reads as drain time.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct IntakeLagSnapshot {
+pub struct DrainTimeSnapshot {
     #[schemars(extend("x-unit" = "milliseconds"))]
     pub p50_ms: i64,
     #[schemars(extend("x-unit" = "milliseconds"))]
@@ -221,20 +221,20 @@ pub struct IntakeLagSnapshot {
     pub max_ms: i64,
     /// Prints the window covers.
     pub samples: WireU64,
-    /// Of the prints the window covers, those whose stage stamp preceded the
-    /// receipt stamp (a wall-clock step back), counted as zero lag rather than
-    /// dropped.
+    /// Of the prints the window covers, those whose drain-end stamp preceded
+    /// the drain-start stamp (a wall-clock step back), counted as zero rather
+    /// than dropped.
     pub clamped: WireU64,
 }
 
-impl From<quantick_operability::intake_lag::IntakeLagSummary> for IntakeLagSnapshot {
-    fn from(lag: quantick_operability::intake_lag::IntakeLagSummary) -> Self {
+impl From<quantick_operability::drain_time::DrainTimeSummary> for DrainTimeSnapshot {
+    fn from(span: quantick_operability::drain_time::DrainTimeSummary) -> Self {
         Self {
-            p50_ms: lag.p50_ms,
-            p99_ms: lag.p99_ms,
-            max_ms: lag.max_ms,
-            samples: WireU64::new(lag.samples),
-            clamped: WireU64::new(lag.clamped),
+            p50_ms: span.p50_ms,
+            p99_ms: span.p99_ms,
+            max_ms: span.max_ms,
+            samples: WireU64::new(span.samples),
+            clamped: WireU64::new(span.clamped),
         }
     }
 }

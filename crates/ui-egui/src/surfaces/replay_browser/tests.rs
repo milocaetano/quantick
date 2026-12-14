@@ -29,9 +29,16 @@ mod lifecycle {
         browser.dispatch(Intent::SetFolderDraft(root.display().to_string()));
         browser
     }
-    fn bind(browser: &mut ReplayBrowser, link: Option<&ReplayLink>) {
+    /// `link` as the tab's state was last told it.
+    fn view(link: &quantick_feed::ReplayLink) -> ReplayView {
+        ReplayView {
+            session: Arc::clone(&link.session),
+            status: link.status.reading(),
+        }
+    }
+    fn bind(browser: &mut ReplayBrowser, link: Option<&quantick_feed::ReplayLink>) {
         browser.bind_pass(
-            link,
+            link.map(view).as_ref(),
             &MarketMenu {
                 current: Some("WINJ26"),
                 catalogue: vec!["WINJ26"],
@@ -548,25 +555,26 @@ mod lifecycle {
             .expect("paused transport shows Play");
         bind(&mut browser, Some(link));
         frame(&mut browser, &ctx, pointer(button, true), false);
-        // Bind while paused, then change the live atomics before paint. A cached
-        // button-mode fact would incorrectly return Play from the release.
-        bind(&mut browser, Some(link));
+        // Pressed while paused, then the worker plays and the next tick binds
+        // what it published. A cached button-mode fact would incorrectly
+        // return Play from the release.
         handle
             .commands
             .try_send(FeedCommand::Replay(ReplayControl::Play))
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
-        while !link.status.is_playing() {
+        while !link.status.reading().playing {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(2));
         }
+        bind(&mut browser, Some(link));
         let (response, _, _) = frame(&mut browser, &ctx, pointer(button, false), false);
         assert!(
             matches!(
                 take_action(&mut browser, response),
                 Some(ReplayAction::Control(ReplayControl::Pause))
             ),
-            "paint reads the current shared playback state"
+            "paint reads the playback state the pass was bound with"
         );
         bind(&mut browser, Some(link));
         let (response, _, _) = frame(&mut browser, &ctx, vec![key(true)], true);
@@ -620,7 +628,7 @@ mod lifecycle {
             "missing transport releases its reservation"
         );
         browser.bind_pass(
-            Some(&second),
+            Some(&view(&second)),
             &MarketMenu {
                 current: Some("SECOND"),
                 catalogue: vec!["SECOND", "FIRST"],
@@ -628,7 +636,7 @@ mod lifecycle {
         );
         let (_, output, _) = frame(&mut browser, &ctx, vec![key(false)], false);
         assert!(
-            text_position(&output, &second.label()).is_some(),
+            text_position(&output, &second.session.label()).is_some(),
             "the rebound active tab supplies transport"
         );
         assert!(browser.browser_is_open());

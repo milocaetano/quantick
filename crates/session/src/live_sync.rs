@@ -14,11 +14,12 @@
 //!    the feed's sync judgement, which then stands for every door an order
 //!    comes through until the next frame.
 //!
-//! The judgement itself is the feed's (`FeedLink::sync_at`, which also logs
-//! each edge of a pause); this crate may not name the feed.
+//! The judgement itself is the feed state's ([`FeedState::sync_at`], which
+//! also logs each edge of a pause).
 //!
 //! [`TabDrainPlan`]: quantick_chart_interaction::tab_drain_plan::TabDrainPlan
 //! [`TabCore::declared_sync`]: crate::tab_core::TabCore::declared_sync
+//! [`FeedState::sync_at`]: crate::feed_state::FeedState::sync_at
 
 use std::borrow::BorrowMut;
 

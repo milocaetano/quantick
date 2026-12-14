@@ -56,11 +56,11 @@ fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades(
     );
 }
 
-/// Each live print reaching paper trading lands one intake-lag sample, and
-/// the diagnostics scope reads the window back; the window's own arithmetic
-/// is `quantick_operability::intake_lag`'s to test.
+/// Each live print a tab's drain carries lands one drain-time sample once the
+/// window ends that drain, and the diagnostics scope reads the window back;
+/// the window's own arithmetic is `quantick_operability::drain_time`'s to test.
 #[test]
-fn live_prints_reach_the_intake_lag_window_and_health_diagnostics() {
+fn live_prints_reach_the_drain_time_window_and_health_diagnostics() {
     let (mut app, _notices, (events, _book)) = test_app_with_notices();
     let mut registry = crate::control::standard_registry().unwrap();
     let scopes = [observer_scope("health.summary")];
@@ -68,16 +68,15 @@ fn live_prints_reach_the_intake_lag_window_and_health_diagnostics() {
     events
         .blocking_send(FeedEvent::LiveBatch(vec![trade(15), trade(16)]))
         .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
+    app.drain_tabs();
     let health = registry
         .capture(&app, &observer_instance(), &scopes)
         .unwrap()
         .into_serialized()
         .unwrap();
-    let lag = &health.scopes[&scopes[0]].value["tabs"][0]["tape"]["intake_lag"];
-    assert_eq!(lag["samples"], "3", "one sample per live print: {lag}");
-    assert!(lag["p50_ms"].is_i64() && lag["max_ms"].is_i64(), "{lag}");
+    let span = &health.scopes[&scopes[0]].value["tabs"][0]["tape"]["drain_time"];
+    assert_eq!(span["samples"], "3", "one sample per live print: {span}");
+    assert!(span["p50_ms"].is_i64() && span["max_ms"].is_i64(), "{span}");
 }
 
 #[test]
@@ -917,6 +916,8 @@ fn a_run_stops_the_moment_the_venue_says_its_record_ends() {
         caps.history_paging = false;
         caps.history_boundary = Some(crate::config::HistoryBoundary::VenueRetention);
     });
+    // The next tick tells the tab what its feed says now.
+    app.active_tab_mut().tell_feed();
     assert_eq!(
         boundary(&app),
         "venue_retention",

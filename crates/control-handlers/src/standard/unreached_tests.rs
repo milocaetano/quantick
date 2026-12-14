@@ -33,7 +33,7 @@ use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
 use crate::wire::bubble_scale::BubbleScaleTarget;
 use crate::wire::chart::ViewportSnapshot;
-use crate::wire::health::{FeedIntegritySnapshot, IntakeLagSnapshot};
+use crate::wire::health::{FeedIntegritySnapshot, DrainTimeSnapshot};
 use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};
 use crate::wire::opening_scale::OpeningScaleTarget;
 use crate::wire::scene::SceneSnapshot;
@@ -260,7 +260,7 @@ impl HealthTab for Unreached {
     fn latency_split(&self) -> Option<FeedLatency> {
         match *self {}
     }
-    fn intake_lag(&self) -> Option<IntakeLagSnapshot> {
+    fn drain_time(&self) -> Option<DrainTimeSnapshot> {
         match *self {}
     }
     fn trade_gate(&self) -> Option<&Desync> {

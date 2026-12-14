@@ -234,7 +234,7 @@ impl Tab {
     }
 
     /// Route the source clock through the applied chart tape before painting:
-    /// the replay's playhead (`ReplayLink::clock_after`),
+    /// the replay's playhead (`ReplayView::clock_after`),
     /// or the host's monotonic instant on a live feed.
     pub(crate) fn update_tape_clock_at(&mut self, monotonic_ms: u64) {
         let applied = self.flow_pane.series.state.trades();
@@ -305,10 +305,7 @@ impl Tab {
 
     /// See [`TabDeals::tick`].
     pub fn tick_deal_recording(&mut self) {
-        let (available, now) = (
-            self.link.feed_capabilities.borrow().deal_counter,
-            self.core.now,
-        );
+        let (available, now) = (self.link.feed_capabilities.deal_counter, self.core.now);
         let recut = self.deals().tick(available, now.wall_ms);
         self.recut_deals(recut);
     }
@@ -322,7 +319,7 @@ impl Tab {
     /// See [`TabDeals::execute`]; the refusal is the window's to show.
     pub fn apply_deal_recording(&mut self, act: DealRecordingAction) -> Result<(), SelectionError> {
         let (focused, now) = (self.focused_side().index(), self.core.now.wall_ms);
-        let capabilities = *self.link.feed_capabilities.borrow();
+        let capabilities = self.link.feed_capabilities;
         let outcome = self.deals().execute(act, now, focused, capabilities);
         self.carry_out_deal(outcome)
     }
@@ -741,7 +738,7 @@ impl Tab {
         index: usize,
         spec: impl Into<crate::state::BarConfiguration>,
     ) -> Result<bool, SelectionError> {
-        let capabilities = *self.link.feed_capabilities.borrow();
+        let capabilities = self.link.feed_capabilities;
         let selected = self
             .stack_mut()
             .select_bar_spec(index, spec.into(), capabilities)?;

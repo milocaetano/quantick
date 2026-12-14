@@ -3474,6 +3474,7 @@ dependencies = [
  "quantick-drawings",
  "quantick-engine",
  "quantick-indicators",
+ "quantick-operability",
  "quantick-paper",
  "quantick-replay",
  "quantick-sources",
