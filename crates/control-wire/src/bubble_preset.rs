@@ -123,11 +123,43 @@ pub struct ListResult {
     pub next_offset: Option<WireU64>,
 }
 
+/// Why a preset page request is refused.
+#[derive(Debug)]
+pub enum PageError {
+    OffsetTooLarge,
+    Digest(quantick_control::canonical::CanonicalJsonError),
+    StaleContinuation,
+    Store(quantick_stores::StoreError),
+}
+
+impl std::fmt::Display for PageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OffsetTooLarge => f.write_str("Preset offset is too large"),
+            Self::Digest(error) => error.fmt(f),
+            Self::StaleContinuation => f.write_str(
+                "Preset catalog changed or continuation revision is missing; restart at offset zero",
+            ),
+            Self::Store(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for PageError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::OffsetTooLarge | Self::StaleContinuation => None,
+            Self::Digest(error) => Some(error),
+            Self::Store(error) => Some(error),
+        }
+    }
+}
+
 pub fn page(
     input: &ListInput,
     look: &quantick_stores::bubble_look::BubbleLook,
-) -> Result<ListResult, String> {
-    let offset = usize::try_from(input.offset.get()).map_err(|_| "Preset offset is too large")?;
+) -> Result<ListResult, PageError> {
+    let offset = usize::try_from(input.offset.get()).map_err(|_| PageError::OffsetTooLarge)?;
     let revision = quantick_control::canonical::canonical_digest(&serde_json::json!(
         look.presets()
             .presets
@@ -135,21 +167,18 @@ pub fn page(
             .map(|preset| &preset.name)
             .collect::<Vec<_>>()
     ))
-    .map_err(|error| error.to_string())?;
+    .map_err(PageError::Digest)?;
     if (offset != 0 && input.revision.is_none())
         || input
             .revision
             .as_ref()
             .is_some_and(|value| value != &revision)
     {
-        return Err(
-            "Preset catalog changed or continuation revision is missing; restart at offset zero"
-                .to_owned(),
-        );
+        return Err(PageError::StaleContinuation);
     }
     let names = look
         .preset_page(offset, input.limit)
-        .map_err(|error| error.to_string())?;
+        .map_err(PageError::Store)?;
     let total = look.presets().presets.len();
     let next = offset + names.len();
     Ok(ListResult {
