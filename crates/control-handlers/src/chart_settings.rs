@@ -319,6 +319,26 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         )],
         mapping: Mapping::Capabilities(&["chart.settings.set"]),
     },
+    UiBehaviour {
+        id: "chart.drawings.autosave.set",
+        title: "Save drawing changes independently of workspace configuration",
+        reach: "Save drawing checkbox in the chart context menu",
+        keys: &[(
+            Source::Authored,
+            "the chart menu's SetDrawingAutosave intent",
+        )],
+        mapping: Mapping::Capabilities(&["chart.drawings.autosave.set"]),
+    },
+    UiBehaviour {
+        id: "layer.footprint.settings.open",
+        title: "Open the footprint's settings window",
+        reach: "right-click the capsule's footprint glyph; the pane's footprint menu",
+        keys: &[(
+            Source::Authored,
+            "a capsule glyph's right click and the pane menu's entry, not entries in the toolbar's action enum",
+        )],
+        mapping: Mapping::Capabilities(&["chart.settings.set"]),
+    },
 ];
 
 #[cfg(test)]

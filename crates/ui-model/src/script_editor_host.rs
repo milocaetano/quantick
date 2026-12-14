@@ -15,7 +15,7 @@ use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_session::IndicatorSource;
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_control_handlers::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
-use quantick_control_handlers::wire::script_editor::{
+use quantick_control_handlers::script_editor_wire::{
     EditorResult, NumericValue, capture, capture_numeric_inputs, update_numeric_input,
 };
 use quantick_indicators::{InputSpec, InputValue};

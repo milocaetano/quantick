@@ -39,6 +39,8 @@ mod families;
 
 crate::control_families!(handler_modules);
 
+#[cfg(test)]
+mod behaviour_names_tests;
 pub mod call;
 pub mod lend;
 pub mod local_invoke;

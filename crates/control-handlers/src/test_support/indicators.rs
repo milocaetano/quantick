@@ -3,7 +3,7 @@ use crate::indicator_host::{
     ScriptEditorPort, ScriptsPort,
 };
 use crate::native_indicator_wire as wire;
-use crate::wire::script_editor::{EditorResult, NumericValue, ScriptDocument, ScriptEditorAction};
+use crate::script_editor_wire::{EditorResult, NumericValue, ScriptDocument, ScriptEditorAction};
 use quantick_control_host::wire::PaneSideDto;
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;

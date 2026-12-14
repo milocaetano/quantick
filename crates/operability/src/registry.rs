@@ -1,9 +1,9 @@
 //! What the row table needs from this crate: the join, and the lists that are
 //! not rows.
 //!
-//! The rows themselves live one file per family under
-//! `quantick_control_handlers::wire::ui_behaviours`, in the crate that registers
-//! the capabilities they name. That module joins them with [`flatten`], in the
+//! The rows themselves live in the `BEHAVIOURS` of each handler module in
+//! `quantick_control_handlers`, the crate that registers the capabilities they
+//! name. That module joins them with [`flatten`], in the
 //! order the matrix renders.
 
 use super::{Source, UiBehaviour};

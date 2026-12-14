@@ -1,5 +1,5 @@
 //! The note editor and repeat-placement workflow on the control plane.
-use crate::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use quantick_control::{
     annotation::ANNOTATE_MODULE_ID,
     registry::IdempotencyPolicy,

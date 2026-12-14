@@ -42,6 +42,18 @@ fn answer<P: FlowConfigPane + ?Sized>(
     crate::call::answer(&input.result(changed))
 }
 
+use quantick_operability::{Mapping, Source, UiBehaviour};
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "orderflow.tape.fold.set",
+    title: "Close the candles or the tape to a rail, or bring it back",
+    reach: "drag the tape lane's divider to the left or right edge of the pane; click or drag the rail either single view keeps",
+    keys: &[(
+        Source::Authored,
+        "the tape lane's divider and rail the pane handles directly",
+    )],
+    mapping: Mapping::Capabilities(&["orderflow.tape.fold.set"]),
+}];
+
 #[cfg(test)]
 #[path = "tape_fold_tests.rs"]
 mod tape_fold_tests;

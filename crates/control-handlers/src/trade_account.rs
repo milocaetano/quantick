@@ -17,6 +17,7 @@ use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Posture, READ, Spec, TRADE_MODULE_ID};
 use quantick_control_host::journal::NewEvent;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::route::{
     Actor, Leave, Refusal, Route, RouteRead, RouteRequest, RowGesture, RowState,
 };
@@ -377,6 +378,18 @@ pub const READBACKS: &[Readback] = &[
         &[TRADE_UNREACHABLE_TEST],
     ),
 ];
+
+/// The UI behaviours these calls perform, joined into the matrix by the manifest row.
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "trade.account.route",
+    title: "Choose where orders go: the simulator or the broker account",
+    reach: "the Trading panel's Account selector, the toolbar's orders notice",
+    keys: &[
+        (Source::Authored, "the Trading panel Account selector"),
+        (Source::ToolbarAction, "OpenAccountList"),
+    ],
+    mapping: Mapping::Capabilities(&["trade.account.select"]),
+}];
 
 #[cfg(test)]
 #[path = "trade_account_tests.rs"]
