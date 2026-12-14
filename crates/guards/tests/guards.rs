@@ -166,6 +166,13 @@ fn no_file_paints_through_egui_past_its_recorded_count() {
     assert_clean(TESTED[15]);
 }
 
+/// No production file holds more panic sites or string errors than its signed
+/// count, a file with no entry holds none, and a fall has been tightened.
+#[test]
+fn no_file_gains_a_panic_site_or_string_error_past_its_recorded_count() {
+    assert_clean(TESTED[16]);
+}
+
 /// No production file declares an inline `#[cfg(test)] mod x { .. }` past its
 /// signed count, and a count that fell has had its ceiling tightened.
 #[test]
