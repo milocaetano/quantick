@@ -203,8 +203,8 @@ pub struct TapeHealthSnapshot {
     /// Always `null`: no longer measured; read `drain_time`. Kept so a
     /// version 1 reader still finds the field it was published with; the
     /// drain-time figures never travel under this name, because they
-    /// measure something else. Boxed so the empty field costs a capture one
-    /// pointer, not the whole shape.
+    /// measure something else.
+    // Boxed so the empty field costs a capture one pointer, not the whole shape.
     pub intake_lag: Option<Box<IntakeLagSnapshot>>,
     /// The whole drain's duration, per live print, over the newest prints;
     /// `None` before the feed session's first live print. Added to version 1

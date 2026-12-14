@@ -12173,7 +12173,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Always `null`: no longer measured; read `drain_time`. Kept so a\nversion 1 reader still finds the field it was published with; the\ndrain-time figures never travel under this name, because they\nmeasure something else. Boxed so the empty field costs a capture one\npointer, not the whole shape."
+                "description": "Always `null`: no longer measured; read `drain_time`. Kept so a\nversion 1 reader still finds the field it was published with; the\ndrain-time figures never travel under this name, because they\nmeasure something else."
               },
               "sampled_prints": {
                 "$ref": "#/$defs/WireU64",
