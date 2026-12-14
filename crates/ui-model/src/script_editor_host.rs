@@ -258,8 +258,7 @@ impl<P: PaneReads> FocusedPane<'_, P> {
         .admit()?;
         let saved = saved_inputs(&self.panes, self.registry, self.store, target)
             .ok_or(IndicatorRefusal::InputsUnavailable)?;
-        let values = update_numeric_input(&view.descriptor.inputs, &saved, name, value)
-            .map_err(IndicatorRefusal::Rejected)?;
+        let values = update_numeric_input(&view.descriptor.inputs, &saved, name, value)?;
         Ok((target, values))
     }
 

@@ -36,7 +36,7 @@ pub fn list(
     input: wire::ListInput,
 ) -> Result<wire::ListResult, IndicatorRefusal> {
     let saved = host.saved(&input.target)?;
-    wire::capture(input, saved).map_err(IndicatorRefusal::Rejected)
+    Ok(wire::capture(input, saved)?)
 }
 
 /// Validate and apply one native edit.
@@ -61,10 +61,8 @@ pub fn edit(
             limit: 1,
         },
         selected,
-    )
-    .map_err(IndicatorRefusal::Rejected)?;
-    let prepared = wire::prepare(input.operation, state.entries.first(), host.settings_open())
-        .map_err(IndicatorRefusal::Rejected)?;
+    )?;
+    let prepared = wire::prepare(input.operation, state.entries.first(), host.settings_open())?;
     let removed = matches!(prepared, wire::Prepared::Remove);
     let slot = host.apply(&input.target, slot, prepared)?;
     Ok(wire::EditResult {
@@ -87,8 +85,7 @@ pub fn slot_set(
     let slot = input.slot_id.get();
     let saved = host.saved(&input.target)?;
     let loaded = saved.iter().find(|(id, ..)| *id == slot).map(|s| s.2);
-    let prepared = wire::prepare_slot(input.op, loaded, host.settings_open())
-        .map_err(IndicatorRefusal::Rejected)?;
+    let prepared = wire::prepare_slot(input.op, loaded, host.settings_open())?;
     let removed = matches!(prepared, wire::Prepared::Remove);
     let slot = host.apply(&input.target, Some(slot), prepared)?;
     Ok(wire::EditResult {
