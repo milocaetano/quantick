@@ -373,6 +373,10 @@ pub struct HeatmapProjection {
     /// Normalized x the live edge has reached inside the lane, and the signal
     /// that this frame has a lane at all. `None` when it follows no live edge.
     pub live_now_x: Option<f64>,
+    /// The lane's `(start, end)` market time its cells, gaps and reductions
+    /// were placed on, which a painter maps onto the tape's clock
+    /// ([`LaneShift`](super::LaneShift)); `None` keeps them where they are.
+    pub lane_ms: Option<(i64, i64)>,
     /// Exact visual grouping resolved for this frame.
     pub effective_grouping: EffectiveGrouping,
     /// Quantity that maps to full cell intensity.
@@ -462,6 +466,7 @@ impl HeatmapProjection {
             bbo_lines: Arc::new(Vec::new()),
             current_book: None,
             live_now_x: None,
+            lane_ms: None,
             effective_grouping,
             liquidity_reference: Decimal::ZERO,
             aggression_reference: Decimal::ZERO,
@@ -644,6 +649,7 @@ impl SettledProjection {
             bbo_lines: Arc::new(Vec::new()),
             current_book: live.current_book,
             live_now_x: live.live_now_x,
+            lane_ms: None,
             effective_grouping: self.effective_grouping,
             liquidity_reference: self.liquidity_reference,
             aggression_reference: self.aggression_reference,

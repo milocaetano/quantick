@@ -441,6 +441,7 @@ fn without_live_aggressions(frame: &HeatmapProjection) -> HeatmapProjection {
         gaps: Arc::clone(&frame.gaps),
         bbo_lines: Arc::clone(&frame.bbo_lines),
         live_now_x: frame.live_now_x,
+        lane_ms: frame.lane_ms,
         effective_grouping: frame.effective_grouping,
         liquidity_reference: frame.liquidity_reference,
         aggression_reference: frame.aggression_reference,

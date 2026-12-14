@@ -9,6 +9,7 @@ use std::ops::Range;
 
 use quantick_engine::Bar;
 pub use quantick_orderflow::projection::EventBand;
+use quantick_orderflow::projection::LaneShift;
 use quantick_orderflow::projection::TapeHorizontalGeometry as TapeGeometry;
 use quantick_orderflow::projection::finite_unit_f64;
 use quantick_orderflow::{HeatmapCell, PaneGeometry, lane_bars};
@@ -227,6 +228,9 @@ pub struct ProjectedLayout<'a> {
     /// Native tape time inset the lane's depth, reductions and picking share
     /// with the dots; `None` keeps them linear (see `from_style`).
     pub tape_geometry: Option<TapeGeometry>,
+    /// The lane's book moved onto the tape's clock its dots are placed on;
+    /// `None` paints it where it was projected.
+    pub lane_shift: Option<LaneShift>,
 }
 
 impl<'a> ProjectedLayout<'a> {
@@ -255,7 +259,15 @@ impl<'a> ProjectedLayout<'a> {
             inverted: false,
             lane_only: false,
             tape_geometry: None,
+            lane_shift: None,
         }
+    }
+
+    /// The same layout painting the lane's book `shift`ed onto the tape's clock.
+    #[must_use]
+    pub fn with_lane_shift(mut self, shift: Option<LaneShift>) -> Self {
+        self.lane_shift = shift;
+        self
     }
 
     /// The same layout upside down when `inverted` — see the field's note.
@@ -475,6 +487,15 @@ impl<'a> ProjectedLayout<'a> {
     /// The native tape's book spans its whole lane (`book_span_px`).
     #[must_use]
     pub fn heat_cell_rect(self, cell: &HeatmapCell, min: f32, live: bool) -> FlowRect {
+        let shifted;
+        let cell = match self.lane_shift.map(|shift| shift.cell(cell)) {
+            Some(Some(moved)) => {
+                shifted = moved;
+                &shifted
+            }
+            Some(None) => return FlowRect::NOTHING,
+            None => cell,
+        };
         let (top, bottom) = (self.y(cell.y0), self.y(cell.y1));
         match self.tape_x(|tape| tape.book_span_px(cell, self.slot_count, live)) {
             // A lead cut away at the pane edge paints and hits nothing.

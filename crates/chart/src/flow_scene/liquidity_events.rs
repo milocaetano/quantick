@@ -94,7 +94,11 @@ impl<'a> EventPass<'a> {
         let style = &self.style;
         let right_edge = layout.chart_rect.right;
 
+        let shift = layout.lane_shift;
         for event in &self.frame.projection.liquidity_events {
+            let Some(x) = shift.map_or(Some(event.x), |shift| shift.point(event.x)) else {
+                continue;
+            };
             // Two questions, both answered here because nowhere else asks.
             //
             // Does the pane this mark lands on still draw a book? A reduction is a
@@ -109,7 +113,7 @@ impl<'a> EventPass<'a> {
             // with nothing checking here, unticking "L2 reduction (unattributed)"
             // dropped the legend entry and left every violet mark painting. The
             // legend said the layer was off while the trader looked straight at it.
-            let on_tape = layout.in_lane(event.x);
+            let on_tape = layout.in_lane(x);
             let pane_draws_book = if on_tape {
                 style.lane_depth_layer
             } else {
@@ -122,14 +126,14 @@ impl<'a> EventPass<'a> {
             if !pane_draws_book || !kind_shown {
                 continue;
             }
-            let band = layout.event_band(event.x, event.y0, event.y1, style.min_cell_height);
+            let band = layout.event_band(x, event.y0, event.y1, style.min_cell_height);
             if band.x < layout.chart_rect.left - 1.0 || band.x > right_edge + 1.0 {
                 continue;
             }
             // Every mark below reaches to the *right* of the level it happened at,
             // so each one stops at the edge of its own pane: a reduction beside the
             // divider must not bleed its hole and its tail across the tape.
-            let pane = layout.pane(event.x);
+            let pane = layout.pane(x);
 
             let reduction = finite_unit(event.fraction);
             let full = event.full_removal;

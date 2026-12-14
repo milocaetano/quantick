@@ -27,6 +27,7 @@ mod fold;
 mod heat_cells;
 mod heat_scale;
 mod lane_heat;
+mod lane_shift;
 mod model;
 mod past_heat;
 mod past_tape;
@@ -66,6 +67,7 @@ pub use dots::{
 pub use lane_heat::{
     BOOK_CARRY_MAX_MS, BookCarry, CARRIED_BOOK_ALPHA, LaneFold, book_carry, book_is_current,
 };
+pub use lane_shift::LaneShift;
 pub use model::{
     AggressionPrimitive, BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING,
     BookSource, CellHitContext, FlowCellHit, GapPrimitive, HISTORY_EVICTED, HeatmapCell,

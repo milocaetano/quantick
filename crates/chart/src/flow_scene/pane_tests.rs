@@ -10,10 +10,15 @@ use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::projection::{
     PastTapeMemory, TapeDotFrame, TapeDotMemory, TapeFrameInputs,
 };
-use quantick_orderflow::{DotRungMemory, HeatmapCell, HeatmapProjection, RestingSide};
+use quantick_orderflow::{
+    BubbleRenderMode, DotRungMemory, HeatmapCell, HeatmapProjection, LiveEdge, RestingSide,
+};
 use rust_decimal::Decimal;
 
-use super::bubble_support::{cheap_dots, empty_projection, mark, rect};
+use super::bubble_support::{
+    cheap_dots, circles, empty_projection, mark, native_config, rect, shapes, style_for,
+};
+use super::context::RenderContext;
 use super::context::TapeProjector;
 use super::heatmap::PENDING_DEPTH_LABEL;
 use super::pane::{
@@ -302,4 +307,74 @@ fn the_key_stands_without_the_bubbles_and_silences_on_its_switch() {
         key(&silenced, None, false).is_none(),
         "a silenced key draws nothing"
     );
+}
+
+/// The tape's clock moved since the book was projected (a pan, a zoom, NOW
+/// running on): the book still paints under the dot of its own instant, in the
+/// same frame, with no projection in between.
+#[test]
+fn a_book_projected_on_an_older_window_paints_under_the_dots_of_its_instant() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0);
+    let mut style = style_for(&native_config(true));
+    style.bubbles.render_mode = BubbleRenderMode::Flat;
+    style.lane_depth_layer = true;
+    // Projected on 0..10_000: the lane cell's left edge, x 0.85, is 4_000.
+    let mut book = (*frame().projection).clone();
+    book.lane_ms = Some((0, 10_000));
+    let mut print = mark(1, true, 10, 0.85, 0.75);
+    print.first_timestamp_ms = 4_000;
+    print.last_timestamp_ms = 4_000;
+    print.timestamp_quantity = Decimal::from(4_000) * print.quantity;
+    book.aggressions = vec![print];
+    book.volume_dots = true;
+    let book = Arc::new(book);
+    for (row, now_ms, window_ms) in [
+        ("as projected", 10_000, 10_000),
+        ("panned on", 12_000, 10_000),
+        ("zoomed in", 10_000, 8_000),
+        ("zoomed out", 10_000, 15_000),
+    ] {
+        let edge = LiveEdge {
+            now_ms,
+            window_ms,
+            reference_ms: window_ms,
+            on_newest_bar: true,
+        };
+        let frame = VisibleOrderflow {
+            projection: Arc::clone(&book),
+            live_edge: Some(edge),
+            ..frame()
+        };
+        let depth = depth_layers(&DepthPass {
+            frame: &frame,
+            layout,
+            style: &style,
+            held: None,
+            tape_live: true,
+            pointer: None,
+            bbo_lines: false,
+        });
+        let cell_left = depth
+            .iter()
+            .flat_map(|layer| &layer.prims)
+            .filter_map(|prim| match prim {
+                ScenePrim::Quads(quads) => Some(quads.0.iter().map(|quad| quad.rect[0])),
+                _ => None,
+            })
+            .flatten()
+            .filter(|left| *left >= 300.0)
+            .fold(f32::INFINITY, f32::min);
+        let memory = RefCell::default();
+        let context = RenderContext::new(&book, layout, &style)
+            .with_tape_time(edge, 100)
+            .with_tape_memory(&memory, None);
+        let dots = circles(&shapes(&context));
+        assert_eq!(dots.len(), 1, "{row}: the print draws");
+        assert!(
+            (dots[0].0[0] - cell_left).abs() < 0.01,
+            "{row}: the cell starts at {cell_left}, its instant's dot at {}",
+            dots[0].0[0]
+        );
+    }
 }
