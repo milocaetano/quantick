@@ -6,12 +6,11 @@ use super::*;
 /// about the panel's *contents* has to open it first — the same way the
 /// trader does. `the_gear_on_the_context_bar_opens_the_inspector` is the
 /// test that proves this shortcut matches the real button.
-pub(super) fn open_inspector(app: &mut QuantickApp, ctx: &egui::Context) {
-    app.surfaces.drawing_chrome.set_inspector_open(true);
+pub(super) fn open_inspector(h: &mut AppHarness) {
+    (h.state_mut().surfaces.drawing_chrome).set_inspector_open(true);
     // Two frames: the first opens the window, the second lets it settle
     // its size and automatic placement before anything reads its rect.
-    run_frame(app, ctx);
-    run_frame(app, ctx);
+    h.run_steps(2);
 }
 
 pub(super) fn drawing_tool(id: &str) -> drawings::DrawingTool {
@@ -21,15 +20,12 @@ pub(super) fn drawing_tool(id: &str) -> drawings::DrawingTool {
         .expect("drawing tool is registered")
 }
 
-pub(super) fn arm_drawing_from_toolbox(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    id: &str,
-) -> drawings::DrawingTool {
+pub(super) fn arm_drawing_from_toolbox(h: &mut AppHarness, id: &str) -> drawings::DrawingTool {
     let drawing = drawing_tool(id);
     let tool = Tool::Drawing(drawing);
-    if let Some(button) = app.surfaces.toolrail.button_rect(tool) {
-        click_chart(app, ctx, button.center());
+    let rail = |h: &AppHarness, tool| h.state().surfaces.toolrail.button_rect(tool);
+    if let Some(button) = rail(h, tool) {
+        click_at(h, button.center());
     } else {
         // A folded family member has no direct slot: open the family
         // flyout through the slot's caret zone and arm it by its row —
@@ -44,19 +40,16 @@ pub(super) fn arm_drawing_from_toolbox(
                     .family()
                     .is_some_and(|candidate_family| candidate_family.id == family.id)
             })
-            .find_map(|candidate| app.surfaces.toolrail.button_rect(Tool::Drawing(candidate)))
+            .find_map(|candidate| rail(h, Tool::Drawing(candidate)))
             .expect("the family slot was rendered");
-        click_chart(app, ctx, slot.max - egui::vec2(4.0, 4.0));
-        run_frame(app, ctx);
-        let row = app
-            .surfaces
-            .toolrail
-            .flyout_row_rect(drawing)
+        click_at(h, slot.max - egui::vec2(4.0, 4.0));
+        h.step();
+        let row = (h.state().surfaces.toolrail.flyout_row_rect(drawing))
             .expect("the flyout lists the folded member");
-        click_chart(app, ctx, row.center());
+        click_at(h, row.center());
     }
     assert_eq!(
-        app.surfaces.toolrail.tool(),
+        h.state().surfaces.toolrail.tool(),
         tool,
         "arming {id} through the rail must land"
     );
@@ -197,13 +190,9 @@ pub(super) fn split_with_a_shared_line(
 /// placement rule currently puts the panel — so they ask the panel where
 /// it is instead of encoding an answer that changes whenever the Style
 /// tab grows a row.
-pub(super) fn canvas_point_clear_of_inspector(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    y: f32,
-) -> egui::Pos2 {
-    run_frame(app, ctx);
-    let clear = ctx
+pub(super) fn canvas_point_clear_of_inspector(h: &mut AppHarness, y: f32) -> egui::Pos2 {
+    h.step();
+    let clear = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .filter(|rect| rect.y_range().contains(y))
         .map_or(400.0, |rect| rect.right() + 40.0);
@@ -220,34 +209,20 @@ pub(super) fn chrome_with_popup_at(position: Option<[f32; 2]>) -> ui_state::Save
     }
 }
 
-/// Put a horizontal line on the chart at that height and leave it there.
-/// Two of them is the setup every "the next drawing too" claim needs.
-pub(super) fn draw_horizontal_line(app: &mut QuantickApp, ctx: &egui::Context, price_y: f32) {
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(app, ctx, egui::pos2(700.0, price_y));
-    run_frame(app, ctx);
-}
-
 /// Open the popup and drag its title bar by `delta`, returning where it
 /// ended up. The gesture the whole feature is about.
-pub(super) fn park_the_popup(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    delta: egui::Vec2,
-) -> egui::Pos2 {
-    open_inspector(app, ctx);
-    let popup = ctx
+pub(super) fn park_the_popup(h: &mut AppHarness, delta: egui::Vec2) -> egui::Pos2 {
+    open_inspector(h);
+    let popup = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the properties popup is open");
     // Left of the trailing icons, which is the grip a trader gets.
     let grip = egui::pos2(popup.left() + 60.0, popup.top() + 14.0);
-    drag_chart(app, ctx, grip, grip + delta);
+    drag_on(h, grip, grip + delta);
     // The write is queued during the release frame and flushed at the top
     // of the next one, where every other workspace write lives.
-    run_frame(app, ctx);
-    app.surfaces
+    h.step();
+    (h.state().surfaces)
         .drawing_chrome
         .inspector_pos()
         .expect("the drag records a position")

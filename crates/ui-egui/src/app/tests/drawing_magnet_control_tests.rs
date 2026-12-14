@@ -24,44 +24,6 @@ fn read_drawings(app: &mut QuantickApp, client: &mut LocalClient) -> Value {
     success_result(&response)["scopes"]["analysis.drawings"]["value"].clone()
 }
 
-/// The harness form of `enable_test_gateway`, at queue capacity 4.
-fn gateway_on(h: &mut AppHarness, name: &str) -> std::path::PathBuf {
-    let (directory, ctx) = (gateway_test_directory(name), h.ctx.clone());
-    access_of(h).enable_for_test(&ctx, directory.clone(), 4);
-    let published = |access: &ControlAccess| access.descriptor_path_for_test().is_some();
-    frames_until(h, "publish discovery", published);
-    directory
-}
-
-/// The harness form of `close_test_gateway`.
-fn gateway_off(h: &mut AppHarness, directory: &std::path::Path) {
-    access_of(h).disable_for_test();
-    frames_until(h, "stop cleanly", ControlAccess::is_disabled_for_test);
-    std::fs::remove_dir_all(directory).ok();
-}
-
-fn access_of(h: &mut AppHarness) -> &mut ControlAccess {
-    let access = h.state_mut().control.control_access.as_mut();
-    access.expect("control access is installed")
-}
-
-/// Frames, paced, until the gateway has done `what`.
-fn frames_until(h: &mut AppHarness, what: &str, done: impl Fn(&ControlAccess) -> bool) {
-    let deadline = Instant::now() + GATEWAY_TEST_WAIT;
-    loop {
-        h.step();
-        if done(access_of(h)) {
-            return;
-        }
-        let wait = GATEWAY_TEST_WAIT;
-        assert!(
-            Instant::now() < deadline,
-            "gateway did not {what} within {wait:?}"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 /// The magnet and scope calls through the window's adapter reach their
 /// owners: the rail's switch, which the scene and the drawings scope read
 /// back with the rail shown or hidden; and one drawing on the addressed pane,
@@ -205,12 +167,7 @@ fn a_hand_flip_of_the_magnet_journals_like_the_call() {
 fn hand_flip_own_magnet(h: &mut AppHarness) -> usize {
     let index = place_drawing(h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
     h.step();
-    let slot = h
-        .state()
-        .surfaces
-        .drawing_chrome
-        .context_bar()
-        .magnet_rect();
+    let slot = (h.state().surfaces.drawing_chrome.context_bar()).magnet_rect();
     let slot = slot.expect("a pointer-anchored drawing renders the magnet slot");
     click_at(h, slot.center());
     h.step();

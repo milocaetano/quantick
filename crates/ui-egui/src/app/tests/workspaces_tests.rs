@@ -256,19 +256,18 @@ fn a_workspace_save_carries_the_pick_that_was_made() {
 /// nudges the popup, must not find that tab waiting for them tomorrow.
 #[test]
 fn parking_the_properties_popup_autosaves_it_to_the_workspace() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    with_a_saved_workspace(&mut app, &ctx, "popup-parked");
-    let tabs_when_saved = ui_state::load(app.runtime.workspace.files.ui_state_path()).tabs;
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    with_a_saved_workspace(&mut h, "popup-parked");
+    let tabs_when_saved = ui_state::load(h.state().runtime.workspace.files.ui_state_path()).tabs;
     // Drift away from the saved cockpit, the way a session does — a bar
     // rule, which is recorded per tab, so a full capture would show here.
-    app.active_tab_mut().flow_pane.set_spec(BarSpec::Tick(500));
-    run_frame(&mut app, &ctx);
-    draw_horizontal_line(&mut app, &ctx, 300.0);
+    (h.state_mut().active_tab_mut().flow_pane).set_spec(BarSpec::Tick(500));
+    h.step();
+    place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
 
-    let parked = park_the_popup(&mut app, &ctx, egui::vec2(150.0, 90.0));
+    let parked = park_the_popup(&mut h, egui::vec2(150.0, 90.0));
 
-    let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
+    let file = ui_state::load(h.state().runtime.workspace.files.ui_state_path());
     assert_eq!(
         file.chrome
             .expect("the chrome is still there")
@@ -281,14 +280,11 @@ fn parking_the_properties_popup_autosaves_it_to_the_workspace() {
         "and nothing else — the drift is not adopted as the startup screen"
     );
     assert!(
-        !app.surfaces
-            .toast
-            .model_state
-            .message()
+        !(h.state().surfaces.toast.model_state.message())
             .is_some_and(|message| message.contains("Workspace saved")),
         "an autosave nobody asked for by name does not talk over the trader"
     );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
+    let _ = std::fs::remove_file(h.state().runtime.workspace.files.ui_state_path());
 }
 
 /// A workspace with no chrome section is left alone rather than grown one.
@@ -296,19 +292,18 @@ fn parking_the_properties_popup_autosaves_it_to_the_workspace() {
 /// file from a popup drag would undo the reset the trader just asked for.
 #[test]
 fn parking_the_popup_never_recreates_a_workspace_that_was_reset() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
     app.runtime
         .workspace
         .files
         .set_ui_state_path(scratch_ui_state("popup-after-reset"));
-    run_frame(&mut app, &ctx);
-    draw_horizontal_line(&mut app, &ctx, 300.0);
+    let mut h = app_harness(app, TEST_WINDOW);
+    place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
 
-    park_the_popup(&mut app, &ctx, egui::vec2(150.0, 90.0));
+    park_the_popup(&mut h, egui::vec2(150.0, 90.0));
 
     assert!(
-        !app.runtime.workspace.files.ui_state_path().exists(),
+        !h.state().runtime.workspace.files.ui_state_path().exists(),
         "no startup workspace is conjured out of a window drag"
     );
 }
@@ -318,19 +313,12 @@ fn a_default_preset_shapes_new_fibs_and_leaves_existing_ones_alone() {
     use crate::drawings::DrawingPayload as _;
     use quantick_drawings::FibPayload;
 
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
 
     // First fib: the built-in standard start.
-    arm_drawing_from_toolbox(&mut app, &ctx, "fib-retracement");
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(600.0, 250.0),
-        egui::pos2(900.0, 400.0),
-    );
-    let standard_levels = app.active_tab().flow_pane.drawings.items()[0]
+    arm_drawing_from_toolbox(&mut h, "fib-retracement");
+    drag_on(&mut h, egui::pos2(600.0, 250.0), egui::pos2(900.0, 400.0));
+    let standard_levels = h.state().active_tab().flow_pane.drawings.items()[0]
         .payload
         .as_any()
         .downcast_ref::<FibPayload>()
@@ -349,19 +337,14 @@ fn a_default_preset_shapes_new_fibs_and_leaves_existing_ones_alone() {
     assert!(store.save_custom_preset("fib-retracement", "mine", exported, false));
     store.set_default_preset("fib-retracement", Some("mine".into()));
     let preset_path = store.path().to_path_buf();
-    app.drawings.presets = store;
+    h.state_mut().drawings.presets = store;
 
     // Second fib starts from the default preset. Drawn clear of the
     // inspector the first fib opened (x >= 410): the panel is opaque to
     // the pointer, so a press behind it drops no anchor.
-    arm_drawing_from_toolbox(&mut app, &ctx, "fib-retracement");
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(500.0, 250.0),
-        egui::pos2(650.0, 400.0),
-    );
-    let new_levels = app.active_tab().flow_pane.drawings.items()[1]
+    arm_drawing_from_toolbox(&mut h, "fib-retracement");
+    drag_on(&mut h, egui::pos2(500.0, 250.0), egui::pos2(650.0, 400.0));
+    let new_levels = h.state().active_tab().flow_pane.drawings.items()[1]
         .payload
         .as_any()
         .downcast_ref::<FibPayload>()
@@ -371,7 +354,7 @@ fn a_default_preset_shapes_new_fibs_and_leaves_existing_ones_alone() {
     assert_eq!(new_levels, 5, "a new fib starts from the default preset");
 
     // ...and the first one is untouched.
-    let old_levels = app.active_tab().flow_pane.drawings.items()[0]
+    let old_levels = h.state().active_tab().flow_pane.drawings.items()[0]
         .payload
         .as_any()
         .downcast_ref::<FibPayload>()
@@ -693,24 +676,22 @@ fn a_workspace_this_build_cannot_read_survives_a_star() {
 /// `quantick_ui_model::layout_ops`'s `renaming_relabels_every_pane_on_it`.
 #[test]
 fn renaming_a_layout_renames_it_on_every_pane_that_shows_it() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let first = app.runtime.layout_state().layouts().active_id();
+    let (mut h, _commands) = split_harness(200);
+    let first = h.state().runtime.layout_state().layouts().active_id();
     assert_eq!(
-        app.runtime
-            .layout_state()
-            .pane_layout(app.runtime.tabs.active_id(), PaneSide::Time(0)),
+        (h.state().runtime.layout_state())
+            .pane_layout(h.state().runtime.tabs.active_id(), PaneSide::Time(0)),
         first,
         "both panes open on the one layout there is"
     );
 
     assert_eq!(
-        app.layout_adapter().rename_layout(first, "opening"),
+        (h.state_mut().layout_adapter()).rename_layout(first, "opening"),
         Ok(true)
     );
     for side in [PaneSide::Flow, PaneSide::Time(0)] {
         assert_eq!(
-            app.active_tab().pane(side).layout.label,
+            h.state().active_tab().pane(side).layout.label,
             "opening",
             "the rename reached {side:?}"
         );

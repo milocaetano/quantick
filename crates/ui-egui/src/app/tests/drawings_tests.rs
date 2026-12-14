@@ -619,24 +619,18 @@ fn a_right_click_that_slips_within_the_click_distance_raises_no_range() {
 
 #[test]
 fn the_regular_ruler_remains_after_an_unrelated_chart_click() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame_at(&mut app, &ctx, TEST_WINDOW);
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let chart = (h.state().active_tab().flow_pane.frame.chart_area)
         .expect("the first frame laid out the chart")
         .egui();
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "measure");
-    click_chart(&mut app, &ctx, chart.center() - egui::vec2(100.0, 50.0));
-    click_chart(&mut app, &ctx, chart.center() + egui::vec2(100.0, 50.0));
-    assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
+    arm_drawing_from_toolbox(&mut h, "measure");
+    click_at(&mut h, chart.center() - egui::vec2(100.0, 50.0));
+    click_at(&mut h, chart.center() + egui::vec2(100.0, 50.0));
+    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
 
-    click_chart(&mut app, &ctx, chart.left_top() + egui::vec2(24.0, 24.0));
-    let drawings = app.active_tab().flow_pane.drawings.items();
+    click_at(&mut h, chart.left_top() + egui::vec2(24.0, 24.0));
+    let drawings = h.state().active_tab().flow_pane.drawings.items();
     assert_eq!(drawings.len(), 1, "the toolbox ruler is persistent");
     assert_eq!(drawings[0].tool.id(), "measure");
 }
@@ -946,44 +940,37 @@ fn a_rebuilt_timeline_does_not_stack_old_marks_on_its_edge() {
 /// Found by the visual pass on a real screen.
 #[test]
 fn the_style_tab_offers_line_width_only_to_tools_that_have_a_stroke() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
 
-    let style_tab_labels = |app: &mut QuantickApp, ctx: &egui::Context| -> Vec<String> {
-        app.surfaces
-            .drawing_chrome
-            .set_inspector_tab(InspectorTab::Style);
-        open_inspector(app, ctx);
-        painted_text(&run_frame(app, ctx))
+    let style_tab_labels = |h: &mut AppHarness| -> Vec<String> {
+        (h.state_mut().surfaces.drawing_chrome).set_inspector_tab(InspectorTab::Style);
+        open_inspector(h);
+        painted_text(&frame(h))
     };
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "horizontal-line");
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    let with_stroke = style_tab_labels(&mut app, &ctx);
+    arm_drawing_from_toolbox(&mut h, "horizontal-line");
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    let with_stroke = style_tab_labels(&mut h);
     assert!(
         with_stroke.iter().any(|text| text.contains("line width")),
         "a stroked tool keeps its width slider; painted: {with_stroke:?}"
     );
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "text");
-    click_chart(&mut app, &ctx, egui::pos2(760.0, 340.0));
+    arm_drawing_from_toolbox(&mut h, "text");
+    click_at(&mut h, egui::pos2(760.0, 340.0));
     assert_eq!(
-        app.active_tab()
+        h.state()
+            .active_tab()
             .flow_pane
             .drawings
             .selected()
-            .and_then(|index| app
-                .active_tab()
-                .flow_pane
-                .drawings
-                .items()
+            .and_then(|index| (h.state().active_tab().flow_pane.drawings.items())
                 .get(index)
                 .map(|drawing| drawing.tool.id())),
         Some("text"),
         "the note is the selection the inspector is describing"
     );
-    let words_only = style_tab_labels(&mut app, &ctx);
+    let words_only = style_tab_labels(&mut h);
     assert!(
         !words_only.iter().any(|text| text.contains("line width")),
         "a note has no stroke to widen; painted: {words_only:?}"
@@ -1007,28 +994,21 @@ fn the_style_tab_offers_line_width_only_to_tools_that_have_a_stroke() {
 /// come through the same door, so what is clicked is what is created.
 #[test]
 fn a_dragged_channel_is_born_a_corridor_and_not_a_line() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "parallel-channel");
+    arm_drawing_from_toolbox(&mut h, "parallel-channel");
     let release = egui::pos2(800.0, 340.0);
-    drag_chart(&mut app, &ctx, egui::pos2(600.0, 400.0), release);
+    drag_on(&mut h, egui::pos2(600.0, 400.0), release);
     assert_eq!(
-        app.active_tab().flow_pane.drawings.draft_len(),
+        h.state().active_tab().flow_pane.drawings.draft_len(),
         2,
         "the drag laid the trend line and the object waits for its width"
     );
     // Confirming without moving: the worst case, and the one a trader who
     // expects the drag to have finished the object actually performs.
-    click_chart(&mut app, &ctx, release);
+    click_at(&mut h, release);
 
-    let channel = app
-        .active_tab()
-        .flow_pane
-        .drawings
-        .items()
-        .last()
+    let channel = (h.state().active_tab().flow_pane.drawings.items().last())
         .expect("the click committed the channel")
         .clone();
     assert_eq!(channel.tool.id(), "parallel-channel");
@@ -1054,61 +1034,49 @@ fn a_dragged_channel_is_born_a_corridor_and_not_a_line() {
 /// the pane puts in it.
 #[test]
 fn the_aim_yields_a_drawings_handle_but_not_its_body() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "trend-line");
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "trend-line");
     let start = egui::pos2(600.0, 400.0);
     let end = egui::pos2(800.0, 400.0);
-    click_chart_with(&mut app, &ctx, start, egui::Modifiers::NONE);
-    click_chart_with(&mut app, &ctx, end, egui::Modifiers::NONE);
-    run_frame(&mut app, &ctx);
+    click_with(&mut h, start, egui::Modifiers::NONE);
+    click_with(&mut h, end, egui::Modifiers::NONE);
+    h.step();
     assert_eq!(
-        app.active_tab().flow_pane.drawings.items().len(),
+        h.state().active_tab().flow_pane.drawings.items().len(),
         1,
         "the line is on the canvas"
     );
     assert!(
-        app.active_tab().paper.working_orders().is_empty(),
+        h.state().active_tab().paper.working_orders().is_empty(),
         "placing it rested nothing"
     );
 
     // The line's own endpoint handle: Shift there means "level this",
     // and it is the only way to ask for that.
-    click_chart_with(&mut app, &ctx, end, egui::Modifiers::SHIFT);
-    run_frame(&mut app, &ctx);
+    click_with(&mut h, end, egui::Modifiers::SHIFT);
+    h.step();
     assert!(
-        app.active_tab().paper.working_orders().is_empty(),
+        h.state().active_tab().paper.working_orders().is_empty(),
         "a held modifier over a handle rests no order"
     );
 
     // Its body, midway between the anchors: a region, not a target.
     // Moving a body needs no modifier, so the aim wins here — this is
     // the pixel a volume profile's histogram strip used to swallow.
-    click_chart_with(
-        &mut app,
-        &ctx,
-        egui::pos2(700.0, 400.0),
-        egui::Modifiers::SHIFT,
-    );
-    run_frame(&mut app, &ctx);
+    click_with(&mut h, egui::pos2(700.0, 400.0), egui::Modifiers::SHIFT);
+    h.step();
     assert_eq!(
-        app.active_tab().paper.working_orders().len(),
+        h.state().active_tab().paper.working_orders().len(),
         1,
         "over a body the aim still places"
     );
 
     // Bare canvas well clear of it: the aim is the last claimant, and
     // there is nothing left to claim.
-    click_chart_with(
-        &mut app,
-        &ctx,
-        egui::pos2(700.0, 200.0),
-        egui::Modifiers::SHIFT,
-    );
-    run_frame(&mut app, &ctx);
+    click_with(&mut h, egui::pos2(700.0, 200.0), egui::Modifiers::SHIFT);
+    h.step();
     assert_eq!(
-        app.active_tab().paper.working_orders().len(),
+        h.state().active_tab().paper.working_orders().len(),
         2,
         "and on empty canvas the click is the order"
     );
@@ -1125,33 +1093,16 @@ fn the_aim_yields_a_drawings_handle_but_not_its_body() {
 /// the preview-versus-commit split this PR started from.
 #[test]
 fn shift_on_a_corner_levels_a_channel_through_the_app() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "parallel-channel");
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "parallel-channel");
 
     let corner = egui::pos2(800.0, 340.0);
-    click_chart_with(
-        &mut app,
-        &ctx,
-        egui::pos2(600.0, 400.0),
-        egui::Modifiers::NONE,
-    );
-    click_chart_with(&mut app, &ctx, corner, egui::Modifiers::NONE);
-    click_chart_with(
-        &mut app,
-        &ctx,
-        egui::pos2(800.0, 460.0),
-        egui::Modifiers::NONE,
-    );
-    run_frame(&mut app, &ctx);
+    click_with(&mut h, egui::pos2(600.0, 400.0), egui::Modifiers::NONE);
+    click_with(&mut h, corner, egui::Modifiers::NONE);
+    click_with(&mut h, egui::pos2(800.0, 460.0), egui::Modifiers::NONE);
+    h.step();
 
-    let before = app
-        .active_tab()
-        .flow_pane
-        .drawings
-        .items()
-        .last()
+    let before = (h.state().active_tab().flow_pane.drawings.items().last())
         .expect("the channel was placed")
         .clone();
     assert!(
@@ -1161,20 +1112,14 @@ fn shift_on_a_corner_levels_a_channel_through_the_app() {
     );
 
     // Grab that same corner and carry it somewhere plainly not level.
-    drag_chart_with(
-        &mut app,
-        &ctx,
+    drag_with(
+        &mut h,
         corner,
         egui::pos2(860.0, 290.0),
         egui::Modifiers::SHIFT,
     );
 
-    let after = app
-        .active_tab()
-        .flow_pane
-        .drawings
-        .items()
-        .last()
+    let after = (h.state().active_tab().flow_pane.drawings.items().last())
         .expect("the channel is still there")
         .clone();
     assert!(
@@ -1190,24 +1135,16 @@ fn shift_on_a_corner_levels_a_channel_through_the_app() {
 /// the path where placement and completion are the same event.
 #[test]
 fn holding_shift_lays_a_trend_line_dead_level() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "trend-line");
-    drag_chart_with(
-        &mut app,
-        &ctx,
+    arm_drawing_from_toolbox(&mut h, "trend-line");
+    drag_with(
+        &mut h,
         egui::pos2(600.0, 400.0),
         egui::pos2(800.0, 340.0),
         egui::Modifiers::SHIFT,
     );
-    let line = app
-        .active_tab()
-        .flow_pane
-        .drawings
-        .items()
-        .last()
+    let line = (h.state().active_tab().flow_pane.drawings.items().last())
         .expect("the release finished the trend line")
         .clone();
     assert_eq!(line.tool.id(), "trend-line");
@@ -1232,17 +1169,15 @@ fn holding_shift_lays_a_trend_line_dead_level() {
 /// one stroke means the tool still looks broken.
 #[test]
 fn a_channel_being_shaped_previews_as_a_corridor() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "parallel-channel");
+    arm_drawing_from_toolbox(&mut h, "parallel-channel");
     let release = egui::pos2(800.0, 340.0);
-    drag_chart(&mut app, &ctx, egui::pos2(600.0, 400.0), release);
+    drag_on(&mut h, egui::pos2(600.0, 400.0), release);
     // The pointer has not moved since the release: the worst case, and
     // the frame the trader is actually looking at.
-    let output = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(release)]);
-    assert_eq!(app.active_tab().flow_pane.drawings.draft_len(), 2);
+    let output = frame_with(&mut h, vec![egui::Event::PointerMoved(release)]);
+    assert_eq!(h.state().active_tab().flow_pane.drawings.draft_len(), 2);
     let strokes = drawing_strokes(&output);
     assert!(
         strokes >= 2,
@@ -1253,7 +1188,7 @@ fn a_channel_being_shaped_previews_as_a_corridor() {
     let hover = egui::pos2(820.0, 300.0);
     for output in [
         output,
-        run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(hover)]),
+        frame_with(&mut h, vec![egui::Event::PointerMoved(hover)]),
     ] {
         let texts = painted_text(&output);
         assert!(
@@ -1271,29 +1206,31 @@ fn a_channel_being_shaped_previews_as_a_corridor() {
 /// the real pointer is read, so the preview it produces is the real one.
 #[test]
 fn a_parked_pointer_previews_the_draft_with_no_hand_on_the_mouse() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "parallel-channel");
+    arm_drawing_from_toolbox(&mut h, "parallel-channel");
     let release = egui::pos2(800.0, 340.0);
-    drag_chart(&mut app, &ctx, egui::pos2(600.0, 400.0), release);
+    drag_on(&mut h, egui::pos2(600.0, 400.0), release);
 
     // The hand leaves the window: with no pointer there is no anchor to
     // complete the shape with, so the draft is back to the bare line the
     // two placed anchors describe.
-    let gone = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerGone]);
+    let gone = frame_with(&mut h, vec![egui::Event::PointerGone]);
     assert_eq!(
         drawing_strokes(&gone),
         1,
         "only the trend line the anchors themselves make"
     );
 
-    app.active_tab_mut().flow_pane.gestures.parked_hand = Some(pane::ParkedHand {
+    h.state_mut()
+        .active_tab_mut()
+        .flow_pane
+        .gestures
+        .parked_hand = Some(pane::ParkedHand {
         position: drawings::px(release),
         constrain: drawings::Constrain::Free,
     });
-    let parked = run_frame(&mut app, &ctx);
+    let parked = frame(&mut h);
     assert!(
         drawing_strokes(&parked) >= 2,
         "the parked pointer brings the corridor back for the camera"
@@ -1302,30 +1239,34 @@ fn a_parked_pointer_previews_the_draft_with_no_hand_on_the_mouse() {
 
 #[test]
 fn a_real_pointer_takes_precedence_over_the_scenario_hand() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "parallel-channel");
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "parallel-channel");
     let release = egui::pos2(800.0, 340.0);
-    drag_chart(&mut app, &ctx, egui::pos2(600.0, 400.0), release);
-    app.active_tab_mut().flow_pane.gestures.parked_hand = Some(pane::ParkedHand {
+    drag_on(&mut h, egui::pos2(600.0, 400.0), release);
+    h.state_mut()
+        .active_tab_mut()
+        .flow_pane
+        .gestures
+        .parked_hand = Some(pane::ParkedHand {
         position: drawings::px(release),
         constrain: drawings::Constrain::Free,
     });
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerGone]);
-    let parked = app.active_tab().flow_pane.gestures.hover.unwrap();
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(egui::pos2(880.0, 400.0))],
+    step_with(&mut h, [vec![egui::Event::PointerGone]]);
+    let parked = h.state().active_tab().flow_pane.gestures.hover.unwrap();
+    step_with(
+        &mut h,
+        [vec![egui::Event::PointerMoved(egui::pos2(880.0, 400.0))]],
     );
-    let real = app.active_tab().flow_pane.gestures.hover.unwrap();
+    let real = h.state().active_tab().flow_pane.gestures.hover.unwrap();
     assert_ne!(
         real, parked,
         "the real hand wins while it is on the drawing surface"
     );
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerGone]);
-    assert_eq!(app.active_tab().flow_pane.gestures.hover, Some(parked));
+    step_with(&mut h, [vec![egui::Event::PointerGone]]);
+    assert_eq!(
+        h.state().active_tab().flow_pane.gestures.hover,
+        Some(parked)
+    );
 }
 
 /// The control that shares a drawing across the tab's charts has to be
@@ -1333,17 +1274,13 @@ fn a_real_pointer_takes_precedence_over_the_scenario_hand() {
 /// sharing is a statement about the anchors — and every tool has that tab.
 #[test]
 fn the_coordinates_tab_offers_sharing_across_charts() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "horizontal-line");
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    app.surfaces
-        .drawing_chrome
-        .set_inspector_tab(InspectorTab::Coordinates);
-    open_inspector(&mut app, &ctx);
-    let texts = painted_text(&run_frame(&mut app, &ctx));
+    arm_drawing_from_toolbox(&mut h, "horizontal-line");
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    (h.state_mut().surfaces.drawing_chrome).set_inspector_tab(InspectorTab::Coordinates);
+    open_inspector(&mut h);
+    let texts = painted_text(&frame(&mut h));
     assert!(
         texts
             .iter()
@@ -1357,7 +1294,6 @@ fn the_coordinates_tab_offers_sharing_across_charts() {
 #[test]
 fn a_click_on_the_flow_pane_opens_with_the_dark_ground_s_default() {
     let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
     let presets = crate::scratch::ScratchFile::new("ground-default", "presets.toml");
     app.drawings.presets =
         quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
@@ -1365,22 +1301,22 @@ fn a_click_on_the_flow_pane_opens_with_the_dark_ground_s_default() {
         .appearance
         .apply_candidate(quantick_appearance::LIGHT, false)
         .unwrap();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app, TEST_WINDOW);
     let style = |rgb: [u8; 3]| drawings::DrawingStyle {
         color: quantick_appearance::PremultipliedRgba::from_rgb(rgb[0], rgb[1], rgb[2]),
         width_px: 2.0,
         fill_alpha: 0,
     };
     let (light, dark) = (style([220, 30, 30]), style([30, 90, 220]));
-    let presets = &mut app.drawings.presets;
+    let presets = &mut h.state_mut().drawings.presets;
     presets.set_default_style("horizontal-line", Ground::Light, Some(light));
     presets.set_default_style("horizontal-line", Ground::Dark, Some(dark));
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "horizontal-line");
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
+    arm_drawing_from_toolbox(&mut h, "horizontal-line");
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    h.step();
 
-    let items = app.active_tab().flow_pane.drawings.items();
+    let items = h.state().active_tab().flow_pane.drawings.items();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].style, dark);
 }
@@ -1391,7 +1327,6 @@ fn a_click_on_the_flow_pane_opens_with_the_dark_ground_s_default() {
 #[test]
 fn a_theme_switch_reaches_the_marks_through_the_painted_canvas() {
     let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
     let presets = crate::scratch::ScratchFile::new("ground-follow", "presets.toml");
     app.drawings.presets =
         quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
@@ -1399,26 +1334,25 @@ fn a_theme_switch_reaches_the_marks_through_the_painted_canvas() {
         .appearance
         .apply_candidate(quantick_appearance::LIGHT, false)
         .unwrap();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "horizontal-line");
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
-    let light = app.active_tab().flow_pane.drawings.items()[0].style;
+    let mut h = app_harness(app, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "horizontal-line");
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    h.step();
+    let light = h.state().active_tab().flow_pane.drawings.items()[0].style;
 
-    app.runtime
-        .appearance
+    (h.state_mut().runtime.appearance)
         .apply_candidate(quantick_appearance::DARK, false)
         .unwrap();
-    run_frame(&mut app, &ctx);
-    let pane = &app.active_tab().flow_pane;
-    let theme = app.runtime.appearance.resolved();
+    h.step();
+    let pane = &h.state().active_tab().flow_pane;
+    let theme = h.state().runtime.appearance.resolved();
     let painted = pane
         .presentation
         .candles
-        .canvas(&app.runtime.style, theme, pane.surface());
+        .canvas(&h.state().runtime.style, theme, pane.surface());
     assert_eq!(pane.drawings.canvas(), painted);
     let tool = pane.drawings.items()[0].tool;
-    let dark = crate::drawings::PresetContext::new(&app.drawings.presets, painted)
+    let dark = crate::drawings::PresetContext::new(&h.state().drawings.presets, painted)
         .new_drawing(tool)
         .style;
     assert_eq!(pane.drawings.items()[0].style, dark);
@@ -1436,45 +1370,35 @@ fn a_theme_switch_reaches_the_marks_through_the_painted_canvas() {
 /// two frames, forever, with the mouse standing still.
 #[test]
 fn a_pinned_inspector_cannot_wipe_the_selection_that_opened_it() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "trend-line");
-    click_chart(&mut app, &ctx, egui::pos2(600.0, 400.0));
-    click_chart(&mut app, &ctx, egui::pos2(900.0, 300.0));
-    run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
+    arm_drawing_from_toolbox(&mut h, "trend-line");
+    click_at(&mut h, egui::pos2(600.0, 400.0));
+    click_at(&mut h, egui::pos2(900.0, 300.0));
+    h.step();
+    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
 
     // Pinned, and the user has expressed the preference — the exact
     // state the report was in.
-    app.surfaces.drawing_chrome.set_inspector_pinned(true);
-    app.surfaces.drawing_chrome.set_inspector_pin_touched(true);
-    app.active_tab_mut().flow_pane.drawings.select(None);
-    run_frame(&mut app, &ctx);
-    let wide = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
+    (h.state_mut().surfaces.drawing_chrome).set_inspector_pinned(true);
+    (h.state_mut().surfaces.drawing_chrome).set_inspector_pin_touched(true);
+    (h.state_mut().active_tab_mut().flow_pane.drawings).select(None);
+    h.step();
+    let wide = ((h.state().active_tab().flow_pane.frame.chart_area)
         .expect("the canvas drew")
-        .egui()
-        .width();
+        .egui())
+    .width();
 
     // Click the middle of the line: nowhere near a handle, squarely on
     // the stroke. Nothing about this gesture is marginal.
-    click_chart(&mut app, &ctx, egui::pos2(750.0, 350.0));
+    click_at(&mut h, egui::pos2(750.0, 350.0));
     assert_eq!(
-        app.active_tab().flow_pane.drawings.selected(),
+        h.state().active_tab().flow_pane.drawings.selected(),
         Some(0),
         "the release must not undo the selection the press made"
     );
 
-    let narrow = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
+    let narrow = (h.state().active_tab().flow_pane.frame.chart_area)
         .expect("the canvas drew")
         .egui()
         .width();
@@ -1484,9 +1408,9 @@ fn a_pinned_inspector_cannot_wipe_the_selection_that_opened_it() {
     );
 
     for frame in 0..4 {
-        run_frame(&mut app, &ctx);
+        h.step();
         assert_eq!(
-            app.active_tab().flow_pane.drawings.selected(),
+            h.state().active_tab().flow_pane.drawings.selected(),
             Some(0),
             "the selection vanished {frame} frames after the click"
         );
@@ -1502,34 +1426,32 @@ fn a_pinned_inspector_cannot_wipe_the_selection_that_opened_it() {
 /// mouse standing still.
 #[test]
 fn grabbing_a_handle_off_the_stroke_selects_and_stays_selected() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "trend-line");
+    arm_drawing_from_toolbox(&mut h, "trend-line");
     let start = egui::pos2(600.0, 400.0);
     let end = egui::pos2(800.0, 400.0);
-    click_chart(&mut app, &ctx, start);
-    click_chart(&mut app, &ctx, end);
-    run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
+    click_at(&mut h, start);
+    click_at(&mut h, end);
+    h.step();
+    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
 
-    app.active_tab_mut().flow_pane.drawings.select(None);
-    run_frame(&mut app, &ctx);
+    (h.state_mut().active_tab_mut().flow_pane.drawings).select(None);
+    h.step();
 
     // 11 px past the far anchor, straight along the line: inside the
     // anchor radius, outside the stroke radius.
     let past_the_end = egui::pos2(end.x + 11.0, end.y);
-    click_chart(&mut app, &ctx, past_the_end);
+    click_at(&mut h, past_the_end);
     assert_eq!(
-        app.active_tab().flow_pane.drawings.selected(),
+        h.state().active_tab().flow_pane.drawings.selected(),
         Some(0),
         "grabbing the handle is clicking the object"
     );
     for frame in 0..4 {
-        run_frame(&mut app, &ctx);
+        h.step();
         assert_eq!(
-            app.active_tab().flow_pane.drawings.selected(),
+            h.state().active_tab().flow_pane.drawings.selected(),
             Some(0),
             "the selection was wiped {frame} frames after the handle grab"
         );
@@ -1686,47 +1608,33 @@ fn a_shared_mark_is_dragged_from_the_other_chart() {
 /// original regression where multi-point tools silently ignored drags.
 #[test]
 fn every_toolbox_drawing_can_be_plotted_on_the_chart() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
 
     // Registry-driven, not a hand-written list: a tool added to
     // `DRAWING_TOOLS` without a rail path (family flyout, shortcut,
     // placement) fails here on the day it is registered, instead of
     // shipping unreachable.
     for (index, tool) in drawings::DRAWING_TOOLS.into_iter().enumerate() {
-        arm_drawing_from_toolbox(&mut app, &ctx, tool.id());
+        arm_drawing_from_toolbox(&mut h, tool.id());
         let offset = index as f32;
         let origin = egui::pos2(560.0 + (offset % 4.0) * 50.0, 250.0 + (offset % 3.0) * 70.0);
         if tool.freehand() {
             // Held drag, not clicks — the gesture this tool declares.
-            drag_chart(&mut app, &ctx, origin, origin + egui::vec2(60.0, 40.0));
+            drag_on(&mut h, origin, origin + egui::vec2(60.0, 40.0));
             continue;
         }
         for anchor in 0..tool.required_points() {
             let step = anchor as f32;
-            click_chart(
-                &mut app,
-                &ctx,
-                origin + egui::vec2(step * 70.0, step * 50.0),
-            );
+            click_at(&mut h, origin + egui::vec2(step * 70.0, step * 50.0));
         }
     }
 
-    let tools: Vec<_> = app
-        .active_tab()
-        .flow_pane
-        .drawings
-        .items()
-        .iter()
+    let tools: Vec<_> = (h.state().active_tab().flow_pane.drawings.items().iter())
         .map(|drawing| drawing.tool)
         .collect();
     assert_eq!(tools, drawings::DRAWING_TOOLS);
     assert!(
-        app.active_tab_mut()
-            .flow_pane
-            .drawings
-            .items()
+        (h.state_mut().active_tab_mut().flow_pane.drawings.items())
             .iter()
             .all(|drawing| if drawing.tool.freehand() {
                 drawing.points.len() >= 2
@@ -1735,7 +1643,7 @@ fn every_toolbox_drawing_can_be_plotted_on_the_chart() {
             })
     );
     assert_eq!(
-        app.surfaces.toolrail.tool(),
+        h.state().surfaces.toolrail.tool(),
         Tool::Pointer,
         "placing a complete drawing restores navigation"
     );
@@ -1743,28 +1651,22 @@ fn every_toolbox_drawing_can_be_plotted_on_the_chart() {
 
 #[test]
 fn a_local_drag_of_a_shared_mark_carries_time_and_commits_one_undo() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    app.active_tab_mut()
-        .flow_pane
-        .drawings
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    ((h.state_mut().active_tab_mut().flow_pane.drawings)
         .selected_mut()
-        .expect("placed line")
-        .scope = DrawingScope::AllCharts;
-    let start = canvas_point_clear_of_inspector(&mut app, &ctx, 300.0);
-    let pane = &app.active_tab().flow_pane;
+        .expect("placed line"))
+    .scope = DrawingScope::AllCharts;
+    let start = canvas_point_clear_of_inspector(&mut h, 300.0);
+    let pane = &h.state().active_tab().flow_pane;
     let before = pane.drawings.items()[0].points[0];
     let undo_before = pane.drawings.undo_depth();
     let viewport_before = pane.model.viewport.right_edge_bar(pane.slots());
 
-    drag_chart(&mut app, &ctx, start, start + egui::vec2(40.0, 40.0));
+    drag_on(&mut h, start, start + egui::vec2(40.0, 40.0));
 
-    let pane = &app.active_tab().flow_pane;
+    let pane = &h.state().active_tab().flow_pane;
     let after = pane.drawings.items()[0].points[0];
     assert!(
         after.bar > before.bar,
@@ -1788,33 +1690,30 @@ fn a_local_drag_of_a_shared_mark_carries_time_and_commits_one_undo() {
 
 #[test]
 fn a_press_on_the_inspector_never_grabs_the_stroke_beneath_it() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
     let anchor = egui::pos2(700.0, 300.0);
-    click_chart(&mut app, &ctx, anchor);
-    run_frame(&mut app, &ctx);
-    open_inspector(&mut app, &ctx);
+    click_at(&mut h, anchor);
+    h.step();
+    open_inspector(&mut h);
 
     // Automatic placement opens the panel beside the object (§D3),
     // deliberately clear of the object — so park it over the stroke by
     // hand. What this proves is pointer routing over an opaque panel, not
     // where the panel opens.
-    let inspector = ctx
+    let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("placing the selected line opens its inspector");
-    app.surfaces.drawing_chrome.set_inspector_moved(true);
-    app.surfaces
+    (h.state_mut().surfaces.drawing_chrome).set_inspector_moved(true);
+    h.state_mut()
+        .surfaces
         .drawing_chrome
         .set_inspector_pos(Some(egui::pos2(
             inspector.left(),
             anchor.y - inspector.height() / 2.0,
         )));
-    run_frame(&mut app, &ctx);
-    let inspector = ctx
+    h.step();
+    let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is still open");
     let line_y = anchor.y;
@@ -1823,17 +1722,17 @@ fn a_press_on_the_inspector_never_grabs_the_stroke_beneath_it() {
         inspector.contains(start),
         "this proof needs the inspector to cover a stroke pixel"
     );
-    let before = app.active_tab().flow_pane.drawings.items()[0].points[0];
+    let before = h.state().active_tab().flow_pane.drawings.items()[0].points[0];
 
-    drag_chart(&mut app, &ctx, start, egui::pos2(start.x, line_y + 100.0));
+    drag_on(&mut h, start, egui::pos2(start.x, line_y + 100.0));
 
     assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[0].points[0],
+        h.state().active_tab().flow_pane.drawings.items()[0].points[0],
         before,
         "a press on the inspector must never fall through to the chart"
     );
     assert_eq!(
-        app.active_tab().flow_pane.gestures.drag,
+        h.state().active_tab().flow_pane.gestures.drag,
         DrawingDrag::None,
         "no drawing drag may start from a press on the inspector"
     );
@@ -1841,32 +1740,28 @@ fn a_press_on_the_inspector_never_grabs_the_stroke_beneath_it() {
 
 #[test]
 fn a_canvas_drag_keeps_running_while_crossing_the_inspector() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
-    open_inspector(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    h.step();
+    open_inspector(&mut h);
 
-    let inspector = ctx
+    let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is open");
-    let start = canvas_point_clear_of_inspector(&mut app, &ctx, 300.0);
+    let start = canvas_point_clear_of_inspector(&mut h, 300.0);
     assert!(
         !inspector.contains(start),
         "the gesture must begin on the open canvas"
     );
-    let before = app.active_tab().flow_pane.drawings.items()[0].points[0];
+    let before = h.state().active_tab().flow_pane.drawings.items()[0].points[0];
 
     // The gate applies at press time only: a drag that began on the
     // canvas keeps moving the object while the pointer crosses the panel.
-    drag_chart(&mut app, &ctx, start, inspector.center());
+    drag_on(&mut h, start, inspector.center());
 
     assert_ne!(
-        app.active_tab().flow_pane.drawings.items()[0].points[0].price,
+        h.state().active_tab().flow_pane.drawings.items()[0].points[0].price,
         before.price,
         "continuity: the drag survives crossing the inspector"
     );
@@ -1874,17 +1769,13 @@ fn a_canvas_drag_keeps_running_while_crossing_the_inspector() {
 
 #[test]
 fn drawing_actions_visible_without_scroll_at_360px() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    click_at(&mut h, egui::pos2(700.0, 300.0));
 
-    open_inspector(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
-    let inspector = ctx
+    open_inspector(&mut h);
+    let output = frame(&mut h);
+    let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is open");
     assert!(
@@ -1903,51 +1794,33 @@ fn drawing_actions_visible_without_scroll_at_360px() {
 
 #[test]
 fn pinning_the_inspector_docks_it_and_frees_the_canvas() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "rectangle");
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(300.0, 300.0),
-        egui::pos2(400.0, 380.0),
-    );
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "rectangle");
+    drag_on(&mut h, egui::pos2(300.0, 300.0), egui::pos2(400.0, 380.0));
     // Let the window settle its size and position before reading rects.
-    open_inspector(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let chart_before = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
+    open_inspector(&mut h);
+    h.step();
+    h.step();
+    let chart_before = (h.state().active_tab().flow_pane.frame.chart_area)
         .expect("chart laid out")
         .egui();
 
-    let pin = app
-        .surfaces
-        .drawing_chrome
-        .inspector_pin_rect()
-        .expect("pin button rendered");
-    click_chart(&mut app, &ctx, pin.center());
+    let pin =
+        (h.state().surfaces.drawing_chrome.inspector_pin_rect()).expect("pin button rendered");
+    click_at(&mut h, pin.center());
     assert!(
-        app.surfaces.drawing_chrome.inspector_pinned(),
+        h.state().surfaces.drawing_chrome.inspector_pinned(),
         "clicking Pin docks the inspector"
     );
-    run_frame(&mut app, &ctx);
-    let chart_after = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
+    h.step();
+    let chart_after = (h.state().active_tab().flow_pane.frame.chart_area)
         .expect("chart laid out")
         .egui();
     assert!(
         chart_after.width() < chart_before.width(),
         "the docked inspector must be paid for by the canvas, not float over it"
     );
-    let texts = painted_text(&run_frame(&mut app, &ctx));
+    let texts = painted_text(&frame(&mut h));
     assert!(
         texts.iter().any(|text| text.contains("Delete drawing")),
         "the docked panel still shows the named actions"
@@ -2025,17 +1898,10 @@ fn a_parked_context_bar_greets_the_next_drawing_too() {
     let mut double = press_at(grip, true);
     double.extend([false, true, false].map(|pressed| pointer_button(grip, pressed)));
     step_with(&mut h, [vec![egui::Event::PointerMoved(grip)], double]);
-    h.state_mut()
-        .surfaces
-        .drawing_chrome
-        .forget_context_bar_rect();
+    (h.state_mut().surfaces.drawing_chrome).forget_context_bar_rect();
     h.step();
     assert_eq!(
-        h.state()
-            .surfaces
-            .drawing_chrome
-            .context_bar()
-            .manual_position(),
+        (h.state().surfaces.drawing_chrome.context_bar()).manual_position(),
         None,
         "the double-click hands placement back to the rule"
     );
@@ -2046,50 +1912,50 @@ fn a_parked_context_bar_greets_the_next_drawing_too() {
 /// otherwise the next launch returns the position the trader just gave up.
 #[test]
 fn giving_the_placement_back_is_saved_as_well() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    with_a_saved_workspace(&mut app, &ctx, "popup-reset");
-    draw_horizontal_line(&mut app, &ctx, 300.0);
-    park_the_popup(&mut app, &ctx, egui::vec2(120.0, 90.0));
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    with_a_saved_workspace(&mut h, "popup-reset");
+    place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
+    park_the_popup(&mut h, egui::vec2(120.0, 90.0));
     assert!(
-        ui_state::load(app.runtime.workspace.files.ui_state_path())
+        ui_state::load(h.state().runtime.workspace.files.ui_state_path())
             .chrome
             .is_some_and(|chrome| chrome.inspector_position.is_some()),
         "the parked position is on disk before the reset"
     );
 
-    let popup = ctx
+    let popup = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("still open");
     // egui 0.34 (#7817) pairs a click with the last one anywhere: wait until
     // the clicks that opened the popup can no longer make this a triple.
-    let seconds = ctx.options(|options| 2.0 * options.input_options.max_double_click_delay);
-    for _ in 0..(seconds / f64::from(ctx.input(|input| input.predicted_dt))).ceil() as usize {
-        run_frame(&mut app, &ctx);
+    let seconds = h
+        .ctx
+        .options(|options| 2.0 * options.input_options.max_double_click_delay);
+    for _ in 0..(seconds / f64::from(h.ctx.input(|input| input.predicted_dt))).ceil() as usize {
+        h.step();
     }
     let grip = egui::pos2(popup.left() + 60.0, popup.top() + 14.0);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
+    step_with(
+        &mut h,
+        [vec![
             egui::Event::PointerMoved(grip),
             pointer_button(grip, true),
             pointer_button(grip, false),
             pointer_button(grip, true),
             pointer_button(grip, false),
-        ],
+        ]],
     );
-    run_frame(&mut app, &ctx);
+    h.step();
 
     assert_eq!(
-        ui_state::load(app.runtime.workspace.files.ui_state_path())
+        ui_state::load(h.state().runtime.workspace.files.ui_state_path())
             .chrome
             .expect("the chrome is still recorded")
             .inspector_position,
         None,
         "the file forgets the position the trader discarded"
     );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
+    let _ = std::fs::remove_file(h.state().runtime.workspace.files.ui_state_path());
 }
 
 /// The harness table tells an agent to pair `QUANTICK_DRAWING_INSPECTOR=1`
@@ -2284,37 +2150,34 @@ fn a_position_that_no_longer_fits_is_repaired_for_drawing_and_kept_in_the_file()
 
 #[test]
 fn hovering_the_inspector_sets_no_chart_cursor() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
-    open_inspector(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    h.step();
+    open_inspector(&mut h);
 
-    let inspector = ctx
+    let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is open");
     // Parked over the stroke by hand: automatic placement now clears the
     // object on purpose (§D3), and this proof needs the overlap.
-    app.surfaces.drawing_chrome.set_inspector_moved(true);
-    app.surfaces
+    (h.state_mut().surfaces.drawing_chrome).set_inspector_moved(true);
+    h.state_mut()
+        .surfaces
         .drawing_chrome
         .set_inspector_pos(Some(egui::pos2(
             inspector.left(),
             300.0 - inspector.height() / 2.0,
         )));
-    run_frame(&mut app, &ctx);
-    let inspector = ctx
+    h.step();
+    let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is still open");
     // Over the inspector AND over the selected line's stroke: without
     // the chrome gate this hover would show a Move cursor.
     let hover = egui::pos2(inspector.center().x, 300.0);
     assert!(inspector.contains(hover));
-    let output = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(hover)]);
+    let output = frame_with(&mut h, vec![egui::Event::PointerMoved(hover)]);
     assert!(
         !matches!(
             output.platform_output.cursor_icon,
@@ -2370,39 +2233,39 @@ fn the_object_manager_opens_beside_the_rail() {
 /// far side of the screen from the note being written.
 #[test]
 fn placing_a_text_note_opens_the_editor_in_the_note_itself() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    assert_eq!(app.surfaces.drawing_chrome.inline_text_editing(), None);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    assert_eq!(
+        h.state().surfaces.drawing_chrome.inline_text_editing(),
+        None
+    );
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "text");
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
-    let index = app
-        .surfaces
-        .drawing_chrome
-        .inline_text_editing()
+    arm_drawing_from_toolbox(&mut h, "text");
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    h.step();
+    let index = (h.state().surfaces.drawing_chrome.inline_text_editing())
         .expect("the one tool that arrives empty takes the caret");
     assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[index].tool.id(),
+        h.state().active_tab().flow_pane.drawings.items()[index]
+            .tool
+            .id(),
         "text"
     );
     assert!(
-        ctx.memory(|memory| memory.focused().is_some()),
+        h.ctx.memory(|memory| memory.focused().is_some()),
         "the field opens focused: a caret nobody can see is a click nobody was told about"
     );
     assert!(
-        !app.surfaces.drawing_chrome.inspector_open(),
+        !h.state().surfaces.drawing_chrome.inspector_open(),
         "the panel is no longer how a note is written"
     );
 
     // …and no other tool takes the caret: the keyboard stays with the
     // chart for everything whose content is geometry.
-    arm_drawing_from_toolbox(&mut app, &ctx, "horizontal-line");
-    click_chart(&mut app, &ctx, egui::pos2(640.0, 320.0));
-    run_frame(&mut app, &ctx);
+    arm_drawing_from_toolbox(&mut h, "horizontal-line");
+    click_at(&mut h, egui::pos2(640.0, 320.0));
+    h.step();
     assert_eq!(
-        app.surfaces.drawing_chrome.inline_text_editing(),
+        h.state().surfaces.drawing_chrome.inline_text_editing(),
         None,
         "a line is complete when it is drawn; it gets the bar, not a caret"
     );
@@ -2412,28 +2275,22 @@ fn placing_a_text_note_opens_the_editor_in_the_note_itself() {
 /// not the last letter of it.
 #[test]
 fn undo_after_typing_takes_the_whole_note_back() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "text");
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
-    let index = app
-        .surfaces
-        .drawing_chrome
-        .inline_text_editing()
-        .expect("the editor is open");
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "text");
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    h.step();
+    let index =
+        (h.state().surfaces.drawing_chrome.inline_text_editing()).expect("the editor is open");
 
     for word in ["swing ", "low"] {
-        run_frame_with_events(&mut app, &ctx, vec![egui::Event::Text(word.to_owned())]);
+        step_with(&mut h, [vec![egui::Event::Text(word.to_owned())]]);
     }
-    run_frame(&mut app, &ctx);
+    h.step();
     // Close the editor: the typing gesture commits with it.
-    app.surfaces
-        .drawing_chrome
-        .commit_inline_text(&mut app.runtime.tabs);
-    assert!(app.active_tab_mut().flow_pane.drawings.undo());
-    let drawing = &app.active_tab().flow_pane.drawings.items()[index];
+    let app = h.state_mut();
+    (app.surfaces.drawing_chrome).commit_inline_text(&mut app.runtime.tabs);
+    assert!(h.state_mut().active_tab_mut().flow_pane.drawings.undo());
+    let drawing = &h.state().active_tab().flow_pane.drawings.items()[index];
     assert_eq!(
         drawing.tool.inline_text(drawing.payload.as_ref()),
         Some(""),
@@ -2447,36 +2304,29 @@ fn undo_after_typing_takes_the_whole_note_back() {
 /// stands down for as long as the field is holding its words.
 #[test]
 fn the_note_stops_painting_itself_while_its_editor_is_open() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "text");
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "text");
     let position = egui::pos2(700.0, 300.0);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
+    step_with(
+        &mut h,
+        [vec![
             egui::Event::PointerMoved(position),
             pointer_button(position, true),
-        ],
+        ]],
     );
     // The release is the frame the note is born on, inside the canvas
     // pass: a host that waited a frame to suppress the object would paint
     // "Note" under the field exactly once, on the click that made it.
-    let painted = painted_text(&run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![pointer_button(position, false)],
-    ));
+    let painted = painted_text(&frame_with(&mut h, vec![pointer_button(position, false)]));
     assert!(
-        app.surfaces.drawing_chrome.inline_text_editing().is_some(),
+        (h.state().surfaces.drawing_chrome.inline_text_editing()).is_some(),
         "the editor is open"
     );
     assert!(
         !painted.iter().any(|text| text == "Note"),
         "the placeholder must not sit over the field on the frame it is placed: {painted:?}"
     );
-    let painted = painted_text(&run_frame(&mut app, &ctx));
+    let painted = painted_text(&frame(&mut h));
     assert!(
         !painted.iter().any(|text| text == "Note"),
         "nor on any frame while the editor holds the words: {painted:?}"
@@ -2484,10 +2334,9 @@ fn the_note_stops_painting_itself_while_its_editor_is_open() {
 
     // Closed again, the object is the only thing holding the words — so
     // an empty note goes back to saying it is there.
-    app.surfaces
-        .drawing_chrome
-        .commit_inline_text(&mut app.runtime.tabs);
-    let painted = painted_text(&run_frame(&mut app, &ctx));
+    let app = h.state_mut();
+    (app.surfaces.drawing_chrome).commit_inline_text(&mut app.runtime.tabs);
+    let painted = painted_text(&frame(&mut h));
     assert!(
         painted.iter().any(|text| text == "Note"),
         "an empty note must stay findable once nothing is editing it: {painted:?}"
@@ -2498,26 +2347,20 @@ fn the_note_stops_painting_itself_while_its_editor_is_open() {
 /// instead of flipping away from the words' committed position.
 #[test]
 fn the_field_stays_anchored_when_a_note_has_no_room_above_it() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "text");
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "text");
     // As high in the chart as a note can be placed.
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
+    let chart = (h.state().active_tab().flow_pane.frame.chart_area)
         .expect("a drawn chart")
         .egui();
-    click_chart(&mut app, &ctx, egui::pos2(700.0, chart.top() + 2.0));
-    let output = run_frame(&mut app, &ctx);
+    click_at(&mut h, egui::pos2(700.0, chart.top() + 2.0));
+    let output = frame(&mut h);
     assert!(
-        app.surfaces.drawing_chrome.inline_text_editing().is_some(),
+        (h.state().surfaces.drawing_chrome.inline_text_editing()).is_some(),
         "the editor is open"
     );
 
-    let editor = ctx
+    let editor = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("inline-text-editor")))
         .expect("the editor retains its chart position");
     assert!(
@@ -2539,24 +2382,17 @@ fn the_field_stays_anchored_when_a_note_has_no_room_above_it() {
 /// double clicking a curve to open its settings.
 #[test]
 fn a_double_click_on_a_note_opens_its_editor_again() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "text");
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "text");
     let position = egui::pos2(700.0, 300.0);
-    click_chart(&mut app, &ctx, position);
-    run_frame(&mut app, &ctx);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::Text("swing high".to_owned())],
-    );
-    app.surfaces
-        .drawing_chrome
-        .commit_inline_text(&mut app.runtime.tabs);
-    run_frame(&mut app, &ctx);
+    click_at(&mut h, position);
+    h.step();
+    step_with(&mut h, [vec![egui::Event::Text("swing high".to_owned())]]);
+    let app = h.state_mut();
+    (app.surfaces.drawing_chrome).commit_inline_text(&mut app.runtime.tabs);
+    h.step();
     assert_eq!(
-        app.surfaces.drawing_chrome.inline_text_editing(),
+        h.state().surfaces.drawing_chrome.inline_text_editing(),
         None,
         "the editor is closed"
     );
@@ -2566,22 +2402,22 @@ fn a_double_click_on_a_note_opens_its_editor_again() {
     // and twice that as a triple, so without the quiet stretch the pair
     // below is reported as a *triple* click and `double_clicked()` never
     // fires. Derived from egui's own default, not a magic frame count.
-    let quiet = ctx.options(|options| options.input_options.max_double_click_delay) * 2.0;
-    let frames = (quiet / f64::from(ctx.input(|input| input.predicted_dt))).ceil() as usize + 2;
+    let quiet = h
+        .ctx
+        .options(|options| options.input_options.max_double_click_delay)
+        * 2.0;
+    let frames = (quiet / f64::from(h.ctx.input(|input| input.predicted_dt))).ceil() as usize + 2;
     for _ in 0..frames {
-        run_frame(&mut app, &ctx);
+        h.step();
     }
 
     // Two clicks on the note the way a hand makes them.
-    click_chart(&mut app, &ctx, position);
-    click_chart(&mut app, &ctx, position);
-    run_frame(&mut app, &ctx);
-    let index = app
-        .surfaces
-        .drawing_chrome
-        .inline_text_editing()
+    click_at(&mut h, position);
+    click_at(&mut h, position);
+    h.step();
+    let index = (h.state().surfaces.drawing_chrome.inline_text_editing())
         .expect("a double click on the note reopens its editor");
-    let drawing = &app.active_tab().flow_pane.drawings.items()[index];
+    let drawing = &h.state().active_tab().flow_pane.drawings.items()[index];
     assert_eq!(
         drawing.tool.inline_text(drawing.payload.as_ref()),
         Some("swing high"),
@@ -2595,31 +2431,29 @@ fn a_double_click_on_a_note_opens_its_editor_again() {
 /// now in front.
 #[test]
 fn switching_tabs_closes_the_editor_and_leaves_the_note_on_its_own_tab() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "text");
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::Text("mine".to_owned())]);
-    assert!(app.surfaces.drawing_chrome.inline_text_editing().is_some());
-    let home = app.runtime.tabs.active_id();
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "text");
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    h.step();
+    step_with(&mut h, [vec![egui::Event::Text("mine".to_owned())]]);
+    assert!((h.state().surfaces.drawing_chrome.inline_text_editing()).is_some());
+    let home = h.state().runtime.tabs.active_id();
 
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "TESTUSDT".to_owned(), None);
-    run_frame(&mut app, &ctx);
+    (h.state_mut().arrangement_adapter()).open_tab(
+        "binance".to_owned(),
+        "TESTUSDT".to_owned(),
+        None,
+    );
+    h.step();
     assert_eq!(
-        app.surfaces.drawing_chrome.inline_text_editing(),
+        h.state().surfaces.drawing_chrome.inline_text_editing(),
         None,
         "the editor does not follow the trader to another tab"
     );
     // The new tab starts on Default, a different workspace. The words stay
     // with the original scope even though both tabs show the same market.
-    run_frame(&mut app, &ctx);
-    let mirrored = app
-        .runtime
-        .tabs
-        .iter_with_ids()
+    h.step();
+    let mirrored = (h.state().runtime.tabs.iter_with_ids())
         .find(|(id, _)| *id != home)
         .map(|(_, tab)| tab)
         .expect("the new tab")
@@ -2631,7 +2465,7 @@ fn switching_tabs_closes_the_editor_and_leaves_the_note_on_its_own_tab() {
         "a different workspace has its own drawings"
     );
 
-    let owner = app.runtime.tabs.by_id(home).expect("home tab");
+    let owner = h.state().runtime.tabs.by_id(home).expect("home tab");
     let drawing = &owner.flow_pane.drawings.items()[0];
     assert_eq!(
         drawing.tool.inline_text(drawing.payload.as_ref()),
@@ -2757,65 +2591,40 @@ fn the_bar_recolours_a_drawing_in_two_clicks() {
 #[test]
 fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
     let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
     let presets = crate::scratch::ScratchFile::new("pencil-last-style", "presets.toml");
     app.drawings.presets =
         quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "brush");
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(620.0, 300.0),
-        egui::pos2(760.0, 380.0),
-    );
-    run_frame(&mut app, &ctx);
-    let bar = app
-        .surfaces
-        .drawing_chrome
-        .context_bar_rect()
+    let mut h = app_harness(app, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "brush");
+    drag_on(&mut h, egui::pos2(620.0, 300.0), egui::pos2(760.0, 380.0));
+    h.step();
+    let bar = (h.state().surfaces.drawing_chrome.context_bar_rect())
         .expect("the armed pencil keeps the stroke's bar");
     let stroke = egui::Rect::from_two_pos(egui::pos2(620.0, 300.0), egui::pos2(760.0, 380.0));
     assert!(!bar.intersects(stroke), "the bar opens clear of the stroke");
 
-    let slot = app
-        .surfaces
-        .drawing_chrome
-        .context_bar()
-        .color_rect()
+    let slot = (h.state().surfaces.drawing_chrome.context_bar().color_rect())
         .expect("the stroke's bar renders its colour slot");
     // A hand reaches the bar before it presses it.
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(slot.center())],
-    );
-    click_chart(&mut app, &ctx, slot.center());
-    run_frame(&mut app, &ctx);
-    let buy = app
-        .surfaces
-        .drawing_chrome
-        .context_bar()
+    step_with(&mut h, [vec![egui::Event::PointerMoved(slot.center())]]);
+    click_at(&mut h, slot.center());
+    h.step();
+    let buy = (h.state().surfaces.drawing_chrome.context_bar())
         .swatch_rect(3)
         .expect("the palette opened under the slot");
-    click_chart(&mut app, &ctx, buy.center());
-    run_frame(&mut app, &ctx);
-    let recoloured = app.active_tab().flow_pane.drawings.items()[0].style;
+    click_at(&mut h, buy.center());
+    h.step();
+    let recoloured = h.state().active_tab().flow_pane.drawings.items()[0].style;
     assert_eq!(recoloured.color32(), theme::BUY);
     assert_eq!(
-        app.surfaces.toolrail.tool(),
+        h.state().surfaces.toolrail.tool(),
         Tool::Drawing(drawing_tool("brush")),
         "restyling from the bar keeps the pencil in the hand"
     );
 
     // A press off the bar starts the next stroke.
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(640.0, 420.0),
-        egui::pos2(780.0, 460.0),
-    );
-    let items = app.active_tab().flow_pane.drawings.items();
+    drag_on(&mut h, egui::pos2(640.0, 420.0), egui::pos2(780.0, 460.0));
+    let items = h.state().active_tab().flow_pane.drawings.items();
     assert_eq!(items.len(), 2);
     assert_eq!(
         items[1].style, recoloured,
@@ -2948,25 +2757,19 @@ fn an_unshareable_drawing_keeps_a_disabled_sharing_button_and_its_gear() {
 
 #[test]
 fn rectangle_anchor_resizes_while_the_settings_window_stays_non_modal() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "rectangle");
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "rectangle");
     let first_anchor = egui::pos2(620.0, 300.0);
     let second_anchor = egui::pos2(800.0, 450.0);
-    drag_chart(&mut app, &ctx, first_anchor, second_anchor);
-    let before = app.active_tab().flow_pane.drawings.items()[0]
+    drag_on(&mut h, first_anchor, second_anchor);
+    let before = h.state().active_tab().flow_pane.drawings.items()[0]
         .points
         .clone();
-    let viewport_before = app
-        .active_tab()
-        .flow_pane
-        .model
-        .viewport
-        .right_edge_bar(app.active_tab().flow_pane.slots());
+    let viewport_before = (h.state().active_tab().flow_pane.model.viewport)
+        .right_edge_bar(h.state().active_tab().flow_pane.slots());
 
-    open_inspector(&mut app, &ctx);
-    let inspector = painted_text(&run_frame(&mut app, &ctx));
+    open_inspector(&mut h);
+    let inspector = painted_text(&frame(&mut h));
     assert!(
         inspector
             .iter()
@@ -2975,7 +2778,7 @@ fn rectangle_anchor_resizes_while_the_settings_window_stays_non_modal() {
     );
     // It opens beside the rectangle, never on it (§D3), even though its
     // drawn width is not the one the first placement assumed.
-    let panel = ctx
+    let panel = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is open");
     let drawn = egui::Rect::from_two_pos(first_anchor, second_anchor);
@@ -2983,11 +2786,7 @@ fn rectangle_anchor_resizes_while_the_settings_window_stays_non_modal() {
         !panel.intersects(drawn),
         "the panel must not cover the drawing it configures: {panel:?} vs {drawn:?}"
     );
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
+    let chart = (h.state().active_tab().flow_pane.frame.chart_area)
         .expect("laid out")
         .egui();
     assert!(
@@ -2995,8 +2794,8 @@ fn rectangle_anchor_resizes_while_the_settings_window_stays_non_modal() {
         "and stays inside the chart pane, never over the axes: {panel:?} vs {chart:?}"
     );
 
-    drag_chart(&mut app, &ctx, first_anchor, egui::pos2(560.0, 240.0));
-    let after = &app.active_tab().flow_pane.drawings.items()[0].points;
+    drag_on(&mut h, first_anchor, egui::pos2(560.0, 240.0));
+    let after = &h.state().active_tab().flow_pane.drawings.items()[0].points;
 
     assert_ne!(after[0], before[0], "the dragged corner must move");
     assert_eq!(
@@ -3004,17 +2803,17 @@ fn rectangle_anchor_resizes_while_the_settings_window_stays_non_modal() {
         "resizing one corner must leave the opposite corner fixed"
     );
     assert_eq!(
-        app.active_tab()
-            .flow_pane
-            .model
-            .viewport
-            .right_edge_bar(app.active_tab().flow_pane.slots()),
+        (h.state().active_tab().flow_pane.model.viewport)
+            .right_edge_bar(h.state().active_tab().flow_pane.slots()),
         viewport_before,
         "resizing a drawing must not pan the chart"
     );
-    assert_eq!(app.active_tab().flow_pane.gestures.drag, DrawingDrag::None);
+    assert_eq!(
+        h.state().active_tab().flow_pane.gestures.drag,
+        DrawingDrag::None
+    );
     assert!(
-        painted_text(&run_frame(&mut app, &ctx))
+        painted_text(&frame(&mut h))
             .iter()
             .any(|text| text.contains("Rectangle settings")),
         "the non-modal settings window remains usable after resizing"
@@ -3083,63 +2882,56 @@ fn a_source_reset_keeps_the_marks_and_re_anchors_them_by_market_time() {
 
 #[test]
 fn escape_walks_confirm_draft_selection_then_pointer() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
 
     // Draft first: Esc cancels it and returns to Pointer.
-    arm_drawing_from_toolbox(&mut app, &ctx, "rectangle");
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    assert_eq!(app.active_tab().flow_pane.drawings.draft_len(), 1);
-    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+    arm_drawing_from_toolbox(&mut h, "rectangle");
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    assert_eq!(h.state().active_tab().flow_pane.drawings.draft_len(), 1);
+    step_with(&mut h, [vec![key_press(egui::Key::Escape)]]);
     assert!(
-        app.active_tab().flow_pane.drawings.draft().is_none(),
+        h.state().active_tab().flow_pane.drawings.draft().is_none(),
         "Esc cancels the draft"
     );
-    assert_eq!(app.surfaces.toolrail.tool(), Tool::Pointer);
+    assert_eq!(h.state().surfaces.toolrail.tool(), Tool::Pointer);
 
     // A locked selection with a pending confirmation: Esc peels one
     // layer per press — confirm, then selection, then nothing new.
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    app.active_tab_mut()
-        .flow_pane
-        .drawings
-        .set_selected_locked(true);
-    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Delete)]);
+    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    (h.state_mut().active_tab_mut().flow_pane.drawings).set_selected_locked(true);
+    step_with(&mut h, [vec![key_press(egui::Key::Delete)]]);
     assert!(
-        app.surfaces.drawing_chrome.delete_confirm(),
+        h.state().surfaces.drawing_chrome.delete_confirm(),
         "the confirmation is pending"
     );
-    let texts = painted_text(&run_frame(&mut app, &ctx));
+    let texts = painted_text(&frame(&mut h));
     assert!(
         texts
             .iter()
             .any(|text| text.contains("Delete locked drawing?")),
         "the confirmation appears next to the trigger; painted: {texts:?}"
     );
-    assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
+    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
 
-    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+    step_with(&mut h, [vec![key_press(egui::Key::Escape)]]);
     assert!(
-        !app.surfaces.drawing_chrome.delete_confirm(),
+        !h.state().surfaces.drawing_chrome.delete_confirm(),
         "first Esc cancels the confirm"
     );
     assert!(
-        app.active_tab().flow_pane.drawings.selected().is_some(),
+        (h.state().active_tab().flow_pane.drawings.selected()).is_some(),
         "the selection survives"
     );
 
-    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+    step_with(&mut h, [vec![key_press(egui::Key::Escape)]]);
     assert_eq!(
-        app.active_tab().flow_pane.drawings.selected(),
+        h.state().active_tab().flow_pane.drawings.selected(),
         None,
         "second Esc deselects"
     );
     assert_eq!(
-        app.active_tab().flow_pane.drawings.items().len(),
+        h.state().active_tab().flow_pane.drawings.items().len(),
         1,
         "nothing was deleted"
     );
@@ -3147,44 +2939,34 @@ fn escape_walks_confirm_draft_selection_then_pointer() {
 
 #[test]
 fn the_fib_inspector_mounts_its_level_editor_tab() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "fib-retracement");
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(600.0, 250.0),
-        egui::pos2(900.0, 400.0),
-    );
-    assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "fib-retracement");
+    drag_on(&mut h, egui::pos2(600.0, 250.0), egui::pos2(900.0, 400.0));
+    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
 
-    open_inspector(&mut app, &ctx);
-    let texts = painted_text(&run_frame(&mut app, &ctx));
+    open_inspector(&mut h);
+    let texts = painted_text(&frame(&mut h));
     assert!(
         texts.iter().any(|text| text.contains("Levels")),
         "the tool-owned tab is offered by name; painted: {texts:?}"
     );
 
-    app.surfaces
-        .drawing_chrome
-        .set_inspector_tab(InspectorTab::Extra);
-    run_frame(&mut app, &ctx);
+    (h.state_mut().surfaces.drawing_chrome).set_inspector_tab(InspectorTab::Extra);
+    h.step();
     // The level editor is taller than the window. Everything in it must
     // still be *reachable* — which is what the panel's scroll is for, and
     // what a silent cut at the window edge used to deny.
-    let inspector = ctx
+    let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the inspector is open");
     let over = inspector.center();
-    let mut texts = painted_text(&run_frame(&mut app, &ctx));
+    let mut texts = painted_text(&frame(&mut h));
     for _ in 0..12 {
         if texts.iter().any(|text| text.contains("log scale")) {
             break;
         }
-        texts = painted_text(&run_frame_with_events(
-            &mut app,
-            &ctx,
+        texts = painted_text(&frame_with(
+            &mut h,
             vec![
                 egui::Event::PointerMoved(over),
                 egui::Event::MouseWheel {
@@ -3207,18 +2989,11 @@ fn the_fib_inspector_mounts_its_level_editor_tab() {
 
 #[test]
 fn a_placed_fib_paints_its_levels_and_labels() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "fib-retracement");
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(600.0, 250.0),
-        egui::pos2(900.0, 400.0),
-    );
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "fib-retracement");
+    drag_on(&mut h, egui::pos2(600.0, 250.0), egui::pos2(900.0, 400.0));
 
-    let texts = painted_text(&run_frame(&mut app, &ctx));
+    let texts = painted_text(&frame(&mut h));
     for label in ["61.8%", "38.2%", "50.0%"] {
         assert!(
             texts.iter().any(|text| text.contains(label)),
@@ -3294,27 +3069,21 @@ fn full_restart_channel_rolls_back_grouping_without_losing_history() {
 /// really lands — the EMA's length changes and the view retitles.
 #[test]
 fn apply_keeps_the_settings_dialog_open_and_lands_the_draft() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let point = pane_point(&app, PaneSide::Flow);
-    click_chart(&mut app, &ctx, point);
-    app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(&mut app);
-    let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
-    app.apply_toolbar_action(ToolbarAction::OpenIndicatorSettings(slot.0));
+    let (mut h, _commands) = split_harness(200);
+    let point = pane_point(h.state(), PaneSide::Flow);
+    click_at(&mut h, point);
+    h.state_mut()
+        .apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
+    settle_indicators(h.state_mut());
+    let slot = h.state().active_tab().flow_pane.indicators.all()[0].slot;
+    h.state_mut()
+        .apply_toolbar_action(ToolbarAction::OpenIndicatorSettings(slot.0));
     assert!(
-        app.surfaces
-            .indicator_settings
-            .model_state
-            .dialog()
-            .is_some(),
+        (h.state().surfaces.indicator_settings.model_state.dialog()).is_some(),
         "the dialog opened"
     );
 
-    if app
-        .surfaces
-        .indicator_settings
-        .model_state
+    if (h.state_mut().surfaces.indicator_settings.model_state)
         .dialog()
         .is_some_and(|dialog| {
             matches!(
@@ -3324,7 +3093,7 @@ fn apply_keeps_the_settings_dialog_open_and_lands_the_draft() {
         })
     {
         update_indicator_settings(
-            &mut app,
+            h.state_mut(),
             quantick_ui_model::indicator_settings::Intent::EditInput {
                 index: 0,
                 value: quantick_indicators::InputValue::Int(21),
@@ -3332,19 +3101,15 @@ fn apply_keeps_the_settings_dialog_open_and_lands_the_draft() {
         );
     }
     update_indicator_settings(
-        &mut app,
+        h.state_mut(),
         quantick_ui_model::indicator_settings::Intent::Apply,
     );
     assert!(
-        app.surfaces
-            .indicator_settings
-            .model_state
-            .dialog()
-            .is_some(),
+        (h.state().surfaces.indicator_settings.model_state.dialog()).is_some(),
         "Apply keeps the dialog open for the next nudge"
     );
-    settle_indicators(&mut app);
-    let label = app.active_tab().flow_pane.indicators.all()[0]
+    settle_indicators(h.state_mut());
+    let label = h.state().active_tab().flow_pane.indicators.all()[0]
         .label()
         .to_owned();
     assert!(
@@ -3469,36 +3234,33 @@ fn a_selection_on_a_twin_does_not_cost_the_other_chart_its_drawing() {
 /// the bars it was drawn at and is back when the chart returns to them.
 #[test]
 fn a_context_chart_recut_to_other_bars_puts_its_level_away_until_it_returns() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    place_level(&mut app, PaneSide::Time(0), 100.0);
-    place_level(&mut app, PaneSide::Flow, 50.0);
-    set_scope_on(&mut app, PaneSide::Time(0), DrawingScope::ThisChart);
-    set_scope_on(&mut app, PaneSide::Flow, DrawingScope::ThisChart);
-    run_frame(&mut app, &ctx);
-    let drawn_at = *app.active_tab().pane(PaneSide::Time(0)).series.state.spec();
+    let (mut h, _commands) = split_harness(200);
+    place_level(h.state_mut(), PaneSide::Time(0), 100.0);
+    place_level(h.state_mut(), PaneSide::Flow, 50.0);
+    set_scope_on(h.state_mut(), PaneSide::Time(0), DrawingScope::ThisChart);
+    set_scope_on(h.state_mut(), PaneSide::Flow, DrawingScope::ThisChart);
+    h.step();
+    let drawn_at = *(h.state().active_tab().pane(PaneSide::Time(0)).series)
+        .state
+        .spec();
 
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(0))
-        .set_spec(BarSpec::Tick(77));
-    app.active_tab_mut().apply_spec_changes();
-    run_frame(&mut app, &ctx);
+    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0))).set_spec(BarSpec::Tick(77));
+    h.state_mut().active_tab_mut().apply_spec_changes();
+    h.step();
     assert!(
-        drawings_on(&app, PaneSide::Time(0)).is_empty(),
+        drawings_on(h.state(), PaneSide::Time(0)).is_empty(),
         "other bars, other set"
     );
     assert_eq!(
-        drawings_on(&app, PaneSide::Flow),
+        drawings_on(h.state(), PaneSide::Flow),
         vec![50.0],
         "the flow chart is untouched"
     );
 
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(0))
-        .set_spec(drawn_at);
-    app.active_tab_mut().apply_spec_changes();
-    run_frame(&mut app, &ctx);
-    assert_eq!(drawings_on(&app, PaneSide::Time(0)), vec![100.0]);
+    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0))).set_spec(drawn_at);
+    h.state_mut().active_tab_mut().apply_spec_changes();
+    h.step();
+    assert_eq!(drawings_on(h.state(), PaneSide::Time(0)), vec![100.0]);
 }
 
 /// An edit on one chart does not cost another chart its history: the flow
@@ -3506,51 +3268,46 @@ fn a_context_chart_recut_to_other_bars_puts_its_level_away_until_it_returns() {
 /// undoes what was done there.
 #[test]
 fn an_edit_on_the_flow_chart_leaves_the_context_charts_undo() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    place_level(&mut app, PaneSide::Time(0), 100.0);
-    set_scope_on(&mut app, PaneSide::Time(0), DrawingScope::AllCharts);
-    set_scope_on(&mut app, PaneSide::Time(0), DrawingScope::ThisChart);
-    run_frame(&mut app, &ctx);
-    place_level(&mut app, PaneSide::Flow, 50.0);
-    set_scope_on(&mut app, PaneSide::Flow, DrawingScope::AllCharts);
-    run_frame(&mut app, &ctx);
-    assert_eq!(drawings_on(&app, PaneSide::Time(0)), vec![50.0, 100.0]);
+    let (mut h, _commands) = split_harness(200);
+    place_level(h.state_mut(), PaneSide::Time(0), 100.0);
+    set_scope_on(h.state_mut(), PaneSide::Time(0), DrawingScope::AllCharts);
+    set_scope_on(h.state_mut(), PaneSide::Time(0), DrawingScope::ThisChart);
+    h.step();
+    place_level(h.state_mut(), PaneSide::Flow, 50.0);
+    set_scope_on(h.state_mut(), PaneSide::Flow, DrawingScope::AllCharts);
+    h.step();
+    assert_eq!(drawings_on(h.state(), PaneSide::Time(0)), vec![50.0, 100.0]);
 
-    app.active_tab_mut().focus = PaneSide::Time(0);
+    h.state_mut().active_tab_mut().focus = PaneSide::Time(0);
     let undo = key_press_with(egui::Key::Z, egui::Modifiers::COMMAND);
-    run_frame_with_modifiers(&mut app, &ctx, vec![undo], egui::Modifiers::COMMAND);
-    run_frame(&mut app, &ctx);
-    let scopes: Vec<_> = app
-        .active_tab()
-        .pane(PaneSide::Time(0))
-        .drawings
+    frame_with_modifiers(&mut h, vec![undo], egui::Modifiers::COMMAND);
+    h.step();
+    let scopes: Vec<_> = ((h.state().active_tab().pane(PaneSide::Time(0)).drawings)
         .items()
-        .iter()
-        .map(|drawing| drawing.scope)
-        .collect();
+        .iter())
+    .map(|drawing| drawing.scope)
+    .collect();
     assert_eq!(
         scopes,
         [DrawingScope::AllCharts; 2],
         "the scope change made on the context chart is undone there"
     );
-    assert_eq!(drawings_on(&app, PaneSide::Flow), vec![50.0, 100.0]);
+    assert_eq!(drawings_on(h.state(), PaneSide::Flow), vec![50.0, 100.0]);
 }
 
 /// A strategy armed on a mark kept to its chart still names that mark after
 /// another chart of the market adds a level for all timeframes.
 #[test]
 fn a_strategy_on_a_chart_only_mark_keeps_naming_it_when_another_chart_draws() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let drawing = armed_rectangle(&mut app, PaneSide::Time(0));
-    run_frame(&mut app, &ctx);
-    place_level(&mut app, PaneSide::Flow, 50.0);
-    set_scope_on(&mut app, PaneSide::Flow, DrawingScope::AllCharts);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    let (mut h, _commands) = split_harness(200);
+    let drawing = armed_rectangle(h.state_mut(), PaneSide::Time(0));
+    h.step();
+    place_level(h.state_mut(), PaneSide::Flow, 50.0);
+    set_scope_on(h.state_mut(), PaneSide::Flow, DrawingScope::AllCharts);
+    h.step();
+    h.step();
 
-    let pane = app.active_tab().pane(PaneSide::Time(0));
+    let pane = h.state().active_tab().pane(PaneSide::Time(0));
     let index = pane
         .drawings
         .index_of(drawing)
@@ -3558,7 +3315,7 @@ fn a_strategy_on_a_chart_only_mark_keeps_naming_it_when_another_chart_draws() {
     assert_eq!(pane.drawings.items()[index].tool.id(), "rectangle");
     assert_eq!(pane.drawings.items().len(), 2, "and the level arrived");
     assert!(
-        !(app.active_tab().anchors_on(PaneSide::Time(0))).is_empty(),
+        !(h.state().active_tab().anchors_on(PaneSide::Time(0))).is_empty(),
         "the instance is alive"
     );
 }
@@ -3567,21 +3324,19 @@ fn a_strategy_on_a_chart_only_mark_keeps_naming_it_when_another_chart_draws() {
 /// mirrors another's: a shared mark paints once on each.
 #[test]
 fn two_context_charts_on_one_bar_rule_mirror_a_shared_mark_once() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.active_tab_mut()
-        .set_layout(CanvasLayout::TimeTimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let bars = *app.active_tab().pane(PaneSide::Time(0)).series.state.spec();
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(1))
-        .set_spec(bars);
-    app.active_tab_mut().apply_spec_changes();
-    run_frame(&mut app, &ctx);
+    let (mut h, _commands) = split_harness(200);
+    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeTimeAndFlow);
+    h.step();
+    h.step();
+    let bars = *(h.state().active_tab().pane(PaneSide::Time(0)).series)
+        .state
+        .spec();
+    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(1))).set_spec(bars);
+    h.state_mut().active_tab_mut().apply_spec_changes();
+    h.step();
 
     let (flow, top, bottom) = (0, 1, 2);
-    let owners = |viewer| app.active_tab().mirror_owners(viewer).collect::<Vec<_>>();
+    let owners = |viewer| (h.state().active_tab().mirror_owners(viewer)).collect::<Vec<_>>();
     assert!(
         owners(flow).is_empty(),
         "the flow chart holds the shared set"
@@ -3594,15 +3349,11 @@ fn two_context_charts_on_one_bar_rule_mirror_a_shared_mark_once() {
 /// none either: paint and pick ask the same gate.
 #[test]
 fn a_pane_with_hidden_marks_neither_paints_nor_takes_anothers() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
     let time = PaneSide::Time(0);
-    assert!(app.active_tab().shared_viewer(time.index()).is_some());
-    app.active_tab_mut()
-        .pane_mut(time)
-        .drawings
-        .set_all_hidden(true);
-    assert!(app.active_tab().shared_viewer(time.index()).is_none());
+    assert!(h.state().active_tab().shared_viewer(time.index()).is_some());
+    (h.state_mut().active_tab_mut().pane_mut(time).drawings).set_all_hidden(true);
+    assert!(h.state().active_tab().shared_viewer(time.index()).is_none());
 }
 
 /// Missing legacy workspace ownership stays quarantined when two context
@@ -3648,37 +3399,30 @@ width_px = 1.5
 fill_alpha = 0
 points = [{ time_ms = 1000, price = 200.0, bar = 3.0 }]
 "#;
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.active_tab_mut()
-        .set_layout(CanvasLayout::TimeTimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let bars = *app.active_tab().pane(PaneSide::Time(0)).series.state.spec();
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(1))
-        .set_spec(bars);
-    app.active_tab_mut().apply_spec_changes();
-    run_frame(&mut app, &ctx);
+    let (mut h, _commands) = split_harness(200);
+    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeTimeAndFlow);
+    h.step();
+    h.step();
+    let bars = *(h.state().active_tab().pane(PaneSide::Time(0)).series)
+        .state
+        .spec();
+    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(1))).set_spec(bars);
+    h.state_mut().active_tab_mut().apply_spec_changes();
+    h.step();
     let dir = crate::scratch::ScratchDir::new("twin-claim");
     let path = dir.join(quantick_stores::layouts::LAYOUTS_FILE);
-    app.runtime.workspace.set_layouts_path(path.clone());
+    (h.state_mut().runtime.workspace).set_layouts_path(path.clone());
     std::fs::write(&path, OLD_LAYOUTS).unwrap();
 
-    app.layout_adapter().reload_layouts(&["layouts"]);
-    run_frame(&mut app, &ctx);
-    let legacy = app
-        .runtime
-        .workspace
-        .files
-        .layouts()
-        .market()
+    h.state_mut().layout_adapter().reload_layouts(&["layouts"]);
+    h.step();
+    let legacy = (h.state().runtime.workspace.files.layouts().market())
         .settings()
         .clone();
     assert_eq!(legacy.drawing_count(), 2);
     assert!(legacy.keys().all(|key| key.scope.is_none()));
-    assert!(drawings_on(&app, PaneSide::Time(0)).is_empty());
-    assert!(drawings_on(&app, PaneSide::Time(1)).is_empty());
+    assert!(drawings_on(h.state(), PaneSide::Time(0)).is_empty());
+    assert!(drawings_on(h.state(), PaneSide::Time(1)).is_empty());
     let drawing = legacy
         .keys()
         .flat_map(|key| legacy.drawings(&key))
@@ -3692,13 +3436,13 @@ points = [{ time_ms = 1000, price = 200.0, bar = 3.0 }]
     let on_disk = std::fs::read_to_string(&path).unwrap();
     assert!(!on_disk.contains("[[layouts.drawings]]"), "{on_disk}");
 
-    place_level(&mut app, PaneSide::Time(0), 300.0);
-    set_scope_on(&mut app, PaneSide::Time(0), DrawingScope::ThisChart);
-    run_frame(&mut app, &ctx);
+    place_level(h.state_mut(), PaneSide::Time(0), 300.0);
+    set_scope_on(h.state_mut(), PaneSide::Time(0), DrawingScope::ThisChart);
+    h.step();
     let all = vec![300.0];
-    assert_eq!(drawings_on(&app, PaneSide::Time(0)), all);
-    assert_eq!(drawings_on(&app, PaneSide::Time(1)), all);
-    let current = app.runtime.workspace.files.layouts().market().settings();
+    assert_eq!(drawings_on(h.state(), PaneSide::Time(0)), all);
+    assert_eq!(drawings_on(h.state(), PaneSide::Time(1)), all);
+    let current = (h.state().runtime.workspace.files.layouts().market()).settings();
     for key in legacy.keys() {
         assert_eq!(current.drawings(&key), legacy.drawings(&key));
     }
@@ -3733,37 +3477,33 @@ fn armed_rectangle(app: &mut QuantickApp, side: PaneSide) -> drawings::DrawingId
 /// its twin edits it, never moved to the key of the bars it now shows.
 #[test]
 fn a_twin_edit_does_not_move_a_chart_held_by_a_strategy() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.active_tab_mut()
-        .set_layout(CanvasLayout::TimeTimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let bars = *app.active_tab().pane(PaneSide::Time(0)).series.state.spec();
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(1))
-        .set_spec(bars);
-    app.active_tab_mut().apply_spec_changes();
-    run_frame(&mut app, &ctx);
-    let drawing = armed_rectangle(&mut app, PaneSide::Time(0));
-    run_frame(&mut app, &ctx);
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(0))
-        .set_spec(BarSpec::Tick(77));
-    app.active_tab_mut().apply_spec_changes();
-    run_frame(&mut app, &ctx);
+    let (mut h, _commands) = split_harness(200);
+    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeTimeAndFlow);
+    h.step();
+    h.step();
+    let bars = *(h.state().active_tab().pane(PaneSide::Time(0)).series)
+        .state
+        .spec();
+    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(1))).set_spec(bars);
+    h.state_mut().active_tab_mut().apply_spec_changes();
+    h.step();
+    let drawing = armed_rectangle(h.state_mut(), PaneSide::Time(0));
+    h.step();
+    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0))).set_spec(BarSpec::Tick(77));
+    h.state_mut().active_tab_mut().apply_spec_changes();
+    h.step();
 
-    place_level(&mut app, PaneSide::Time(1), 300.0);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    place_level(h.state_mut(), PaneSide::Time(1), 300.0);
+    h.step();
+    h.step();
 
-    let pane = app.active_tab().pane(PaneSide::Time(0));
+    let pane = h.state().active_tab().pane(PaneSide::Time(0));
     assert!(
         pane.drawings.index_of(drawing).is_some(),
         "the region stayed"
     );
     assert_eq!(
-        app.active_tab().anchors_on(PaneSide::Time(0)).watching(),
+        (h.state().active_tab().anchors_on(PaneSide::Time(0))).watching(),
         1,
         "the instance is alive"
     );
@@ -3777,21 +3517,17 @@ fn a_twin_edit_does_not_move_a_chart_held_by_a_strategy() {
 /// Once the strategy has stopped, the chart follows its bars again.
 #[test]
 fn a_chart_whose_strategy_stopped_follows_its_bars() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let drawing = armed_rectangle(&mut app, PaneSide::Time(0));
-    run_frame(&mut app, &ctx);
-    let _ = app
-        .active_tab_mut()
+    let (mut h, _commands) = split_harness(200);
+    let drawing = armed_rectangle(h.state_mut(), PaneSide::Time(0));
+    h.step();
+    let _ = ((h.state_mut().active_tab_mut())
         .strategies_on(PaneSide::Time(0))
-        .anchors
+        .anchors)
         .disarm_all(quantick_strategy::DisarmReason::TimelineReset);
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(0))
-        .set_spec(BarSpec::Tick(77));
-    app.active_tab_mut().apply_spec_changes();
-    run_frame(&mut app, &ctx);
-    let pane = app.active_tab().pane(PaneSide::Time(0));
+    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0))).set_spec(BarSpec::Tick(77));
+    h.state_mut().active_tab_mut().apply_spec_changes();
+    h.step();
+    let pane = h.state().active_tab().pane(PaneSide::Time(0));
     assert!(
         pane.drawings.index_of(drawing).is_none(),
         "put away under its bars"
@@ -3802,49 +3538,41 @@ fn a_chart_whose_strategy_stopped_follows_its_bars() {
 /// scope, and returning restores that scope's complete drawing set.
 #[test]
 fn drawings_stay_with_their_named_layout_when_the_layout_changes() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    place_level(&mut app, PaneSide::Time(0), 100.0);
-    let id = app.active_tab().pane(PaneSide::Time(0)).drawings.items()[0].id;
-    assert_eq!(drawings_on(&app, PaneSide::Time(0)), vec![100.0]);
+    let (mut h, _commands) = split_harness(200);
+    place_level(h.state_mut(), PaneSide::Time(0), 100.0);
+    let id = (h.state().active_tab().pane(PaneSide::Time(0)).drawings).items()[0].id;
+    assert_eq!(drawings_on(h.state(), PaneSide::Time(0)), vec![100.0]);
     assert!(
-        drawings_on(&app, PaneSide::Flow).is_empty(),
+        drawings_on(h.state(), PaneSide::Flow).is_empty(),
         "not on the flow pane"
     );
-    run_frame(&mut app, &ctx);
+    h.step();
 
-    let first = app.runtime.layout_state().layouts().active_id();
-    let second = app
-        .layout_adapter()
-        .create_layout(None)
-        .expect("a second layout");
-    assert!(drawings_on(&app, PaneSide::Time(0)).is_empty());
-    place_level(&mut app, PaneSide::Time(0), 200.0);
-    run_frame(&mut app, &ctx);
+    let first = h.state().runtime.layout_state().layouts().active_id();
+    let second = (h.state_mut().layout_adapter().create_layout(None)).expect("a second layout");
+    assert!(drawings_on(h.state(), PaneSide::Time(0)).is_empty());
+    place_level(h.state_mut(), PaneSide::Time(0), 200.0);
+    h.step();
 
-    app.layout_adapter().switch_layout(first).expect("back");
+    (h.state_mut().layout_adapter().switch_layout(first)).expect("back");
     assert_eq!(
-        drawings_on(&app, PaneSide::Time(0)),
+        drawings_on(h.state(), PaneSide::Time(0)),
         vec![100.0],
         "the original layout keeps only the level drawn there"
     );
     assert_eq!(
-        app.active_tab().pane(PaneSide::Time(0)).drawings.items()[0].id,
+        (h.state().active_tab().pane(PaneSide::Time(0)).drawings).items()[0].id,
         id,
         "the level came back under its own id, so whatever named it still does"
     );
-    app.layout_adapter().switch_layout(second).expect("forth");
-    assert_eq!(drawings_on(&app, PaneSide::Time(0)), vec![200.0]);
-    let key = (app.active_tab().pane(PaneSide::Time(0)).layout)
+    (h.state_mut().layout_adapter().switch_layout(second)).expect("forth");
+    assert_eq!(drawings_on(h.state(), PaneSide::Time(0)), vec![200.0]);
+    let key = (h.state().active_tab().pane(PaneSide::Time(0)).layout)
         .drawings_key
         .clone()
         .expect("the pane holds a key");
     assert_eq!(
-        app.runtime
-            .workspace
-            .files
-            .layouts()
-            .market()
+        (h.state().runtime.workspace.files.layouts().market())
             .settings()
             .drawings(&key)
             .len(),
@@ -3858,33 +3586,32 @@ fn drawings_stay_with_their_named_layout_when_the_layout_changes() {
 /// when the tab returns. The other market starts clean.
 #[test]
 fn drawings_follow_the_market_the_tab_shows() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    place_level(&mut app, PaneSide::Flow, 100.0);
-    run_frame(&mut app, &ctx);
+    let (mut h, _commands) = split_harness(200);
+    place_level(h.state_mut(), PaneSide::Flow, 100.0);
+    h.step();
 
-    app.active_tab_mut().core.symbol = "ETHUSDT".to_owned();
-    run_frame(&mut app, &ctx);
+    h.state_mut().active_tab_mut().core.symbol = "ETHUSDT".to_owned();
+    h.step();
     assert_eq!(
-        app.active_tab().core.active.1,
+        h.state().active_tab().core.active.1,
         "ETHUSDT",
         "the tab switched market"
     );
     assert!(
-        drawings_on(&app, PaneSide::Flow).is_empty(),
+        drawings_on(h.state(), PaneSide::Flow).is_empty(),
         "a level on TESTUSDT is not a level on ETHUSDT"
     );
-    run_frame(&mut app, &ctx);
+    h.step();
 
-    app.active_tab_mut().core.symbol = "TESTUSDT".to_owned();
-    run_frame(&mut app, &ctx);
+    h.state_mut().active_tab_mut().core.symbol = "TESTUSDT".to_owned();
+    h.step();
     assert_eq!(
-        drawings_on(&app, PaneSide::Flow),
+        drawings_on(h.state(), PaneSide::Flow),
         vec![100.0],
         "back on TESTUSDT, its own level is back"
     );
     assert!(
-        !app.active_tab().flow_pane.drawings.items()[0].foreign_market,
+        !h.state().active_tab().flow_pane.drawings.items()[0].foreign_market,
         "and it is at home, not marked as another market's"
     );
 }
@@ -3966,79 +3693,63 @@ fn moving_a_context_chart_moves_its_drawings_and_slots_with_it() {
 /// so the baseline has to carry its own owner.
 #[test]
 fn an_inspector_edit_commits_on_the_pane_it_started_on() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
+    let (mut h, _commands) = split_harness(200);
 
     // A mark kept to each pane, so an index means something on both. The
     // rail is one, the panes are two: each click lands on the pane under
     // the cursor and stays out of the other's.
     for side in [PaneSide::Time(0), PaneSide::Flow] {
-        app.surfaces
-            .toolrail
-            .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-        let point = pane_point(&app, side);
-        click_chart(&mut app, &ctx, point);
+        (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+        let point = pane_point(h.state(), side);
+        click_at(&mut h, point);
         assert_eq!(
-            app.active_tab().pane(side).drawings.items().len(),
+            h.state().active_tab().pane(side).drawings.items().len(),
             1,
             "the click landed on {side:?}, and only once"
         );
-        set_scope_on(&mut app, side, DrawingScope::ThisChart);
+        set_scope_on(h.state_mut(), side, DrawingScope::ThisChart);
     }
     assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .drawings
+        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
             .items()
             .len(),
         1,
         "placing on the flow pane added nothing to the time pane"
     );
-    run_frame(&mut app, &ctx);
-    let time_depth = app
-        .active_tab()
-        .pane(PaneSide::Time(0))
-        .drawings
-        .undo_depth();
-    let flow_depth = app.active_tab().flow_pane.drawings.undo_depth();
+    h.step();
+    let time_depth = (h.state().active_tab().pane(PaneSide::Time(0)).drawings).undo_depth();
+    let flow_depth = h.state().active_tab().flow_pane.drawings.undo_depth();
 
     // An edit begun on the time pane: the baseline, then a real change to
     // the object (the store records an entry only if something moved).
-    let before = app.active_tab().pane(PaneSide::Time(0)).drawings.items()[0].clone();
-    let tab_id = app.runtime.tabs.active_id();
-    app.surfaces
-        .drawing_chrome
-        .open_edit_gesture(tab_id, PaneSide::Time(0), 0, before);
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(0))
+    let before = (h.state().active_tab().pane(PaneSide::Time(0)).drawings).items()[0].clone();
+    let tab_id = h.state().runtime.tabs.active_id();
+    (h.state_mut().surfaces.drawing_chrome).open_edit_gesture(tab_id, PaneSide::Time(0), 0, before);
+    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0)))
         .drawings
         .select(Some(0));
-    app.active_tab_mut()
-        .pane_mut(PaneSide::Time(0))
+    ((h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0)))
         .drawings
-        .selected_mut()
-        .expect("the time pane's mark")
-        .style
-        .width_px = MAX_DRAWING_WIDTH_PX;
+        .selected_mut())
+    .expect("the time pane's mark")
+    .style
+    .width_px = MAX_DRAWING_WIDTH_PX;
     // ...that settles after focus has moved to the chart beside it.
-    let point = pane_point(&app, PaneSide::Flow);
-    click_chart(&mut app, &ctx, point);
-    assert_eq!(app.active_tab().focused_side(), PaneSide::Flow);
+    let point = pane_point(h.state(), PaneSide::Flow);
+    click_at(&mut h, point);
+    assert_eq!(h.state().active_tab().focused_side(), PaneSide::Flow);
     // No hand on the commit: the chrome notices that pointer and keyboard
     // have let go, hands the baseline back through its response, and the
     // host records it against the pane the edit named.
-    run_frame(&mut app, &ctx);
+    h.step();
 
     assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .drawings
-            .undo_depth(),
+        (h.state().active_tab().pane(PaneSide::Time(0)).drawings).undo_depth(),
         time_depth + 1,
         "the entry lands on the pane the edit started on"
     );
     assert_eq!(
-        app.active_tab().flow_pane.drawings.undo_depth(),
+        h.state().active_tab().flow_pane.drawings.undo_depth(),
         flow_depth,
         "and never on the one that happened to take focus"
     );
@@ -4681,24 +4392,15 @@ fn manager_rows_reach_the_marks_they_name_through_the_headless_router() {
 /// off, which is the row that styles the note that was just written.
 #[test]
 fn typing_into_the_on_chart_editor_fills_the_note_and_escape_keeps_it() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "text");
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
-    let index = app
-        .surfaces
-        .drawing_chrome
-        .inline_text_editing()
-        .expect("the editor is open");
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "text");
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    h.step();
+    let index =
+        (h.state().surfaces.drawing_chrome.inline_text_editing()).expect("the editor is open");
 
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::Text("daily high".to_owned())],
-    );
-    run_frame(&mut app, &ctx);
+    step_with(&mut h, [vec![egui::Event::Text("daily high".to_owned())]]);
+    h.step();
     let note = |app: &QuantickApp| -> String {
         let drawing = &app.active_tab().flow_pane.drawings.items()[index];
         drawing
@@ -4707,28 +4409,27 @@ fn typing_into_the_on_chart_editor_fills_the_note_and_escape_keeps_it() {
             .unwrap_or_default()
             .to_owned()
     };
-    assert_eq!(note(&app), "daily high", "the words reach the object");
+    assert_eq!(note(h.state()), "daily high", "the words reach the object");
 
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::Key {
+    step_with(
+        &mut h,
+        [vec![egui::Event::Key {
             key: egui::Key::Escape,
             physical_key: None,
             pressed: true,
             repeat: false,
             modifiers: egui::Modifiers::NONE,
-        }],
+        }]],
     );
-    run_frame(&mut app, &ctx);
+    h.step();
     assert_eq!(
-        app.surfaces.drawing_chrome.inline_text_editing(),
+        h.state().surfaces.drawing_chrome.inline_text_editing(),
         None,
         "Escape closes the editor"
     );
-    assert_eq!(note(&app), "daily high", "and keeps what was typed");
+    assert_eq!(note(h.state()), "daily high", "and keeps what was typed");
     assert_eq!(
-        app.active_tab().flow_pane.drawings.selected(),
+        h.state().active_tab().flow_pane.drawings.selected(),
         Some(index),
         "the note stays selected, so its context bar is still there"
     );

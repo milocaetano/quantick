@@ -17,27 +17,21 @@ const BAND_INSET: f32 = 12.0;
 #[cfg(test)]
 #[test]
 fn short_inspector_keeps_compact_alert_action_clear_of_its_body() {
-    let (mut app, ctx, _commands) = drawn_rectangle();
+    let (mut h, _commands) = drawn_rectangle();
     let size = egui::vec2(1000.0, 360.0);
     let parked = egui::pos2(100.0, 150.0);
-    app.surfaces
-        .drawing_chrome
-        .context_bar_mut()
-        .set_manual(parked);
-    app.surfaces.drawing_chrome.set_inspector_open(true);
-    app.surfaces
-        .drawing_chrome
-        .place_inspector_by_hand(egui::pos2(288.0, 96.0));
-    for _ in 0..30 {
-        run_frame_at(&mut app, &ctx, size);
-    }
-    app.surfaces.drawing_chrome.forget_context_bar_rect();
-    let output = run_frame_sized(&mut app, &ctx, size, vec![], egui::Modifiers::NONE);
-    let inspector = ctx
+    (h.state_mut().surfaces.drawing_chrome.context_bar_mut()).set_manual(parked);
+    (h.state_mut().surfaces.drawing_chrome).set_inspector_open(true);
+    (h.state_mut().surfaces.drawing_chrome).place_inspector_by_hand(egui::pos2(288.0, 96.0));
+    h.set_size(size);
+    h.run_steps(30);
+    (h.state_mut().surfaces.drawing_chrome).forget_context_bar_rect();
+    let output = frame(&mut h);
+    let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .unwrap();
-    let pane_id = app.active_tab().flow_pane.id;
-    let action = ctx
+    let pane_id = h.state().active_tab().flow_pane.id;
+    let action = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique(("drawing_alert", pane_id))))
         .unwrap();
     assert!(painted_text_center(&output, "Create alert").is_some());
@@ -47,61 +41,45 @@ fn short_inspector_keeps_compact_alert_action_clear_of_its_body() {
     );
     assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(action));
     assert!(
-        app.surfaces.drawing_chrome.context_bar_rect().is_none(),
+        (h.state().surfaces.drawing_chrome.context_bar_rect()).is_none(),
         "redundant full bar must yield to the inspector"
     );
     assert_eq!(
-        app.surfaces
-            .drawing_chrome
-            .context_bar_mut()
-            .manual_position(),
+        (h.state_mut().surfaces.drawing_chrome.context_bar_mut()).manual_position(),
         Some(parked)
     );
-    app.surfaces.drawing_chrome.set_inspector_open(false);
-    for _ in 0..3 {
-        run_frame_at(&mut app, &ctx, size);
-    }
+    (h.state_mut().surfaces.drawing_chrome).set_inspector_open(false);
+    h.run_steps(3);
     assert!(
-        app.surfaces.drawing_chrome.context_bar_rect().is_some(),
+        (h.state().surfaces.drawing_chrome.context_bar_rect()).is_some(),
         "full bar returns after closing inspector"
     );
     assert_eq!(
-        app.surfaces
-            .drawing_chrome
-            .context_bar_mut()
-            .manual_position(),
+        (h.state_mut().surfaces.drawing_chrome.context_bar_mut()).manual_position(),
         Some(parked)
     );
 }
 
 /// A filled rectangle drawn by hand, with egui's click sequence quiet so
 /// the next two clicks read as a double, not a triple.
-fn drawn_rectangle() -> (QuantickApp, egui::Context, mpsc::Receiver<FeedCommand>) {
+fn drawn_rectangle() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     drawn_rectangle_with_fill(40)
 }
 
-fn drawn_rectangle_with_fill(
-    fill_alpha: u8,
-) -> (QuantickApp, egui::Context, mpsc::Receiver<FeedCommand>) {
-    let (mut app, commands) = super::bare_canvas::app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "rectangle");
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(LEFT, TOP),
-        egui::pos2(RIGHT, BOTTOM),
-    );
-    run_frame(&mut app, &ctx);
+fn drawn_rectangle_with_fill(fill_alpha: u8) -> (AppHarness, mpsc::Receiver<FeedCommand>) {
+    let (app, commands) = super::bare_canvas::app_with_history(200);
+    let mut h = app_harness(app, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "rectangle");
+    drag_on(&mut h, egui::pos2(LEFT, TOP), egui::pos2(RIGHT, BOTTOM));
+    h.step();
     {
-        let drawings = &mut app.active_tab_mut().flow_pane.drawings;
+        let drawings = &mut h.state_mut().active_tab_mut().flow_pane.drawings;
         assert_eq!(drawings.items().len(), 1, "the drag placed one rectangle");
         // The interior takes part in the hit-test only while filled.
         drawings.items_mut()[0].style.fill_alpha = fill_alpha;
     }
-    wait_out_the_click_sequence(&mut app, &ctx);
-    (app, ctx, commands)
+    wait_out_the_click_sequence(&mut h);
+    (h, commands)
 }
 
 fn extent(app: &QuantickApp) -> (bool, bool) {
@@ -135,28 +113,31 @@ fn drawn_sides(app: &QuantickApp) -> (f32, f32) {
     (xs[0].min(xs[1]), xs[0].max(xs[1]))
 }
 
-fn click(app: &mut QuantickApp, ctx: &egui::Context, position: egui::Pos2) {
-    click_chart(app, ctx, position);
-    run_frame(app, ctx);
+fn click(h: &mut AppHarness, position: egui::Pos2) {
+    click_at(h, position);
+    h.step();
 }
 
-fn double_click(app: &mut QuantickApp, ctx: &egui::Context, position: egui::Pos2) {
-    click_chart(app, ctx, position);
-    click_chart(app, ctx, position);
-    run_frame(app, ctx);
+fn double_click(h: &mut AppHarness, position: egui::Pos2) {
+    click_at(h, position);
+    click_at(h, position);
+    h.step();
 }
 
-fn wait_out_the_click_sequence(app: &mut QuantickApp, ctx: &egui::Context) {
-    let quiet = ctx.options(|options| options.input_options.max_double_click_delay) * 2.0;
-    let frames = (quiet / f64::from(ctx.input(|input| input.predicted_dt))).ceil() as usize + 2;
+fn wait_out_the_click_sequence(h: &mut AppHarness) {
+    let quiet = h
+        .ctx
+        .options(|options| options.input_options.max_double_click_delay)
+        * 2.0;
+    let frames = (quiet / f64::from(h.ctx.input(|input| input.predicted_dt))).ceil() as usize + 2;
     for _ in 0..frames {
-        run_frame(app, ctx);
+        h.step();
     }
 }
 
-fn cursor_at(app: &mut QuantickApp, ctx: &egui::Context, position: egui::Pos2) -> egui::CursorIcon {
-    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(position)]);
-    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(position)])
+fn cursor_at(h: &mut AppHarness, position: egui::Pos2) -> egui::CursorIcon {
+    step_with(h, [vec![egui::Event::PointerMoved(position)]]);
+    frame_with(h, vec![egui::Event::PointerMoved(position)])
         .platform_output
         .cursor_icon
 }
@@ -165,14 +146,14 @@ fn cursor_at(app: &mut QuantickApp, ctx: &egui::Context, position: egui::Pos2) -
 /// chart edge, as one undo step.
 #[test]
 fn one_click_in_a_band_extends_that_side() {
-    let (mut app, ctx, _commands) = drawn_rectangle();
-    let (_, right) = drawn_sides(&app);
-    assert_eq!(extent(&app), (false, false));
-    let undo_before = app.active_tab().flow_pane.drawings.undo_depth();
-    click(&mut app, &ctx, egui::pos2(right - BAND_INSET, MID_Y));
-    assert_eq!(extent(&app), (false, true), "the right band");
+    let (mut h, _commands) = drawn_rectangle();
+    let (_, right) = drawn_sides(h.state());
+    assert_eq!(extent(h.state()), (false, false));
+    let undo_before = h.state().active_tab().flow_pane.drawings.undo_depth();
+    click(&mut h, egui::pos2(right - BAND_INSET, MID_Y));
+    assert_eq!(extent(h.state()), (false, true), "the right band");
     assert_eq!(
-        app.active_tab().flow_pane.drawings.undo_depth(),
+        h.state().active_tab().flow_pane.drawings.undo_depth(),
         undo_before + 1,
         "the extension is one undo step"
     );
@@ -182,16 +163,16 @@ fn one_click_in_a_band_extends_that_side() {
 /// ends at the original size and stays the drawing's.
 #[test]
 fn a_double_click_in_a_band_puts_back_the_original_size() {
-    let (mut app, ctx, _commands) = drawn_rectangle();
-    let (_, right) = drawn_sides(&app);
-    double_click(&mut app, &ctx, egui::pos2(right - BAND_INSET, MID_Y));
+    let (mut h, _commands) = drawn_rectangle();
+    let (_, right) = drawn_sides(h.state());
+    double_click(&mut h, egui::pos2(right - BAND_INSET, MID_Y));
     assert_eq!(
-        extent(&app),
+        extent(h.state()),
         (false, false),
         "a double click in the band ends at the original size"
     );
     assert!(
-        !app.surfaces.chart_settings.model_state.is_open(),
+        !h.state().surfaces.chart_settings.model_state.is_open(),
         "a drawing's double click is the drawing's, not the chart settings'"
     );
 }
@@ -202,11 +183,11 @@ fn a_double_click_in_a_band_puts_back_the_original_size() {
 /// (`each_zone_shows_its_own_cursor`); this is the app's lookup to the OS.
 #[test]
 fn each_zone_cursor_reaches_the_os() {
-    let (mut app, ctx, _commands) = drawn_rectangle();
-    app.active_tab_mut().flow_pane.drawings.select(None);
-    run_frame(&mut app, &ctx);
-    let (left, right) = drawn_sides(&app);
-    let mut at = |x: f32| cursor_at(&mut app, &ctx, egui::pos2(x, MID_Y));
+    let (mut h, _commands) = drawn_rectangle();
+    (h.state_mut().active_tab_mut().flow_pane.drawings).select(None);
+    h.step();
+    let (left, right) = drawn_sides(h.state());
+    let mut at = |x: f32| cursor_at(&mut h, egui::pos2(x, MID_Y));
     assert_eq!(
         [at(left), at(left + BAND_INSET), at((left + right) / 2.0)],
         [
@@ -223,30 +204,29 @@ fn each_zone_cursor_reaches_the_os() {
 /// keeps its extent.
 #[test]
 fn an_extended_outline_band_leaves_the_charts_double_click_to_the_chart() {
-    let (mut app, ctx, _commands) = drawn_rectangle_with_fill(0);
-    let payload = app.active_tab_mut().flow_pane.drawings.items_mut()[0]
-        .payload
+    let (mut h, _commands) = drawn_rectangle_with_fill(0);
+    let payload = ((h.state_mut().active_tab_mut().flow_pane.drawings).items_mut()[0].payload)
         .as_any_mut()
         .downcast_mut::<drawings::RectanglePayload>()
         .expect("a rectangle carries a rectangle payload");
     (payload.extend_left, payload.extend_right) = (true, true);
     {
-        let pane = &mut app.active_tab_mut().flow_pane;
+        let pane = &mut h.state_mut().active_tab_mut().flow_pane;
         let slots = pane.slots();
         pane.model.viewport.pan_pixels(120.0, slots);
     }
-    run_frame(&mut app, &ctx);
-    assert!(!app.active_tab().flow_pane.model.viewport.follows_live());
-    let pane = &app.active_tab().flow_pane;
+    h.step();
+    assert!(!(h.state().active_tab().flow_pane.model.viewport).follows_live());
+    let pane = &h.state().active_tab().flow_pane;
     let chart = pane.frame.chart_area.expect("the chart was painted").egui();
     let ys: Vec<_> = pane.drawings.items()[0]
         .points
         .iter()
-        .map(|point| price_y(&app, PaneSide::Flow, point.price))
+        .map(|point| price_y(h.state(), PaneSide::Flow, point.price))
         .collect();
     let top = ys[0].min(ys[1]);
     let bottom = ys[0].max(ys[1]);
-    let (left, _) = drawn_sides(&app);
+    let (left, _) = drawn_sides(h.state());
     let position = egui::pos2((chart.left() + left) / 2.0, (top + bottom) / 2.0);
     assert!(
         position.x < left - BAND_INSET,
@@ -265,51 +245,43 @@ fn an_extended_outline_band_leaves_the_charts_double_click_to_the_chart() {
             .all(|rect| !rect.egui().contains(position))
     );
     assert!(
-        app.surfaces
-            .drawing_chrome
-            .context_bar_rect()
+        (h.state().surfaces.drawing_chrome.context_bar_rect())
             .is_none_or(|rect| !rect.contains(position))
     );
-    double_click(&mut app, &ctx, position);
+    double_click(&mut h, position);
     assert!(
-        app.active_tab().flow_pane.model.viewport.follows_live(),
+        (h.state().active_tab().flow_pane.model.viewport).follows_live(),
         "the chart's double click snapped to live at {position:?}"
     );
-    assert_eq!(extent(&app), (true, true), "the band held at {position:?}");
+    assert_eq!(
+        extent(h.state()),
+        (true, true),
+        "the band held at {position:?}"
+    );
 }
 
 /// A held modifier yields to a drawing's point handles only: a corner keeps
 /// its press, while a side line, like the body, leaves it to the order aim.
 #[test]
 fn a_modifier_press_on_a_side_line_still_rests_the_order() {
-    let (mut app, ctx, _commands) = drawn_rectangle();
-    let (left, _) = drawn_sides(&app);
-    click_chart_with(
-        &mut app,
-        &ctx,
-        egui::pos2(left, TOP),
-        egui::Modifiers::SHIFT,
-    );
-    run_frame(&mut app, &ctx);
+    let (mut h, _commands) = drawn_rectangle();
+    let (left, _) = drawn_sides(h.state());
+    click_with(&mut h, egui::pos2(left, TOP), egui::Modifiers::SHIFT);
+    h.step();
     assert!(
-        app.active_tab().paper.working_orders().is_empty(),
+        h.state().active_tab().paper.working_orders().is_empty(),
         "a corner keeps the press"
     );
     assert!(
-        !app.surfaces.alerts.is_open(),
+        !h.state().surfaces.alerts.is_open(),
         "the drawing alert action must stay clear of the corner handle"
     );
     // The corner's press selected it, which may narrow the canvas.
-    let (left, _) = drawn_sides(&app);
-    click_chart_with(
-        &mut app,
-        &ctx,
-        egui::pos2(left, MID_Y),
-        egui::Modifiers::SHIFT,
-    );
-    run_frame(&mut app, &ctx);
+    let (left, _) = drawn_sides(h.state());
+    click_with(&mut h, egui::pos2(left, MID_Y), egui::Modifiers::SHIFT);
+    h.step();
     assert_eq!(
-        app.active_tab().paper.working_orders().len(),
+        h.state().active_tab().paper.working_orders().len(),
         1,
         "the side line leaves the press to the aim"
     );
@@ -320,24 +292,21 @@ fn a_modifier_press_on_a_side_line_still_rests_the_order() {
 /// extended across the pane, taking every press.
 #[test]
 fn a_drag_inside_a_locked_filled_rectangle_pans_the_chart() {
-    let (mut app, ctx, _commands) = drawn_rectangle();
-    app.active_tab_mut()
-        .flow_pane
-        .drawings
-        .set_selected_locked(true);
+    let (mut h, _commands) = drawn_rectangle();
+    (h.state_mut().active_tab_mut().flow_pane.drawings).set_selected_locked(true);
     let edge = |app: &QuantickApp| {
         let pane = &app.active_tab().flow_pane;
         pane.model.viewport.right_edge_bar(pane.slots())
     };
-    let before = edge(&app);
-    let points = app.active_tab().flow_pane.drawings.items()[0]
+    let before = edge(h.state());
+    let points = h.state().active_tab().flow_pane.drawings.items()[0]
         .points
         .clone();
     let inside = egui::pos2((LEFT + RIGHT) / 2.0, MID_Y);
-    drag_chart(&mut app, &ctx, inside, inside + egui::vec2(80.0, 0.0));
-    assert_ne!(edge(&app), before, "the drag pans the chart");
+    drag_on(&mut h, inside, inside + egui::vec2(80.0, 0.0));
+    assert_ne!(edge(h.state()), before, "the drag pans the chart");
     assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[0].points,
+        h.state().active_tab().flow_pane.drawings.items()[0].points,
         points,
         "the locked zone stays put"
     );

@@ -23,7 +23,7 @@ fn native_split(app: &mut QuantickApp) {
 }
 
 /// A native split with its divider laid out, and a point on each side of it.
-fn split_app(ctx: &egui::Context) -> (QuantickApp, egui::Pos2, egui::Pos2) {
+fn tape_split() -> (AppHarness, egui::Pos2, egui::Pos2) {
     let (mut app, _commands) = app_with_history(200);
     native_split(&mut app);
     // The backfill sized the capture grid, and that reset took its prints:
@@ -32,17 +32,17 @@ fn split_app(ctx: &egui::Context) -> (QuantickApp, egui::Pos2, egui::Pos2) {
         app.active_tab_mut()
             .ingest_live_trade_at(&trade(agg_id), 10_000 + agg_id as i64);
     }
-    run_frame(&mut app, ctx);
+    let mut h = app_harness(app, TEST_WINDOW);
     // The worker publishes what it retains; wait for it, then read it.
-    app.active_tab_mut().tape_mut().flush_for_test();
-    run_frame(&mut app, ctx);
-    let pane = &app.active_tab().flow_pane;
+    h.state_mut().active_tab_mut().tape_mut().flush_for_test();
+    h.step();
+    let pane = &h.state().active_tab().flow_pane;
     let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let divider = pane.frame.lane_divider_x.expect("the divider");
     let y = chart.center().y;
     let tape = egui::pos2((divider + chart.right()) / 2.0, y);
     let candles = egui::pos2((chart.left() + divider) / 2.0, y);
-    (app, tape, candles)
+    (h, tape, candles)
 }
 
 /// What the candles show: their zoom and where their right edge is.
@@ -55,91 +55,80 @@ fn candles_view(app: &QuantickApp) -> (f32, f32) {
     )
 }
 
-fn wheel(app: &mut QuantickApp, ctx: &egui::Context, at: egui::Pos2) {
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(at),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, 80.0),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
-    );
-    run_frame(app, ctx);
+fn wheel(h: &mut AppHarness, at: egui::Pos2) {
+    let wheel = vec![
+        egui::Event::PointerMoved(at),
+        egui::Event::MouseWheel {
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, 80.0),
+            modifiers: egui::Modifiers::NONE,
+        },
+    ];
+    step_with(h, [wheel, vec![]]);
 }
 
 #[test]
 fn the_wheel_over_the_tape_zooms_its_window_and_over_the_candles_the_candles() {
-    let ctx = egui::Context::default();
-    let (mut app, tape, candles) = split_app(&ctx);
-    let window = app.active_tab().tape().live_lane_window();
-    let before = candles_view(&app);
-    wheel(&mut app, &ctx, tape);
-    let zoomed = app.active_tab().tape().live_lane_window();
+    let (mut h, tape, candles) = tape_split();
+    let window = h.state().active_tab().tape().live_lane_window();
+    let before = candles_view(h.state());
+    wheel(&mut h, tape);
+    let zoomed = h.state().active_tab().tape().live_lane_window();
     assert_ne!(zoomed, window, "the wheel over the tape zooms its window");
-    assert_eq!(candles_view(&app), before, "and leaves the candles alone");
-
-    wheel(&mut app, &ctx, candles);
     assert_eq!(
-        app.active_tab().tape().live_lane_window(),
+        candles_view(h.state()),
+        before,
+        "and leaves the candles alone"
+    );
+
+    wheel(&mut h, candles);
+    assert_eq!(
+        h.state().active_tab().tape().live_lane_window(),
         zoomed,
         "the wheel over the candles never zooms the tape"
     );
     assert!(
-        candles_view(&app).0 > before.0,
+        candles_view(h.state()).0 > before.0,
         "it zooms the candles, as it always did"
     );
 }
 
 #[test]
 fn a_vertical_drag_over_the_tape_takes_manual_y_and_the_candles_follow_the_axis() {
-    let ctx = egui::Context::default();
-    let (mut app, tape, _) = split_app(&ctx);
-    let before = candles_view(&app);
-    assert!(app.active_tab().flow_pane.price_view.is_auto());
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        tape,
-        tape + egui::vec2(0.0, 90.0),
-    );
-    run_frame(&mut app, &ctx);
-    let pane = &app.active_tab().flow_pane;
+    let (mut h, tape, _) = tape_split();
+    let before = candles_view(h.state());
+    assert!(h.state().active_tab().flow_pane.price_view.is_auto());
+    drag_on(&mut h, tape, tape + egui::vec2(0.0, 90.0));
+    h.step();
+    let pane = &h.state().active_tab().flow_pane;
     assert!(!pane.price_view.is_auto(), "the shared axis is manual now");
-    assert_eq!(candles_view(&app), before, "the candles did not pan");
-    assert_eq!(app.active_tab().tape().tape_end(), TapeEnd::Live);
+    assert_eq!(candles_view(h.state()), before, "the candles did not pan");
+    assert_eq!(h.state().active_tab().tape().tape_end(), TapeEnd::Live);
 }
 
 /// Up and down over the candles pans the shared axis too — primary or
 /// middle button, one path with the tape's — and never the tape's time.
 #[test]
 fn a_vertical_drag_over_the_candles_pans_the_shared_axis_and_never_the_tape() {
-    let ctx = egui::Context::default();
-    let (mut app, _, candles) = split_app(&ctx);
+    let (mut h, _, candles) = tape_split();
     let (before, window) = (
-        candles_view(&app),
-        app.active_tab().tape().live_lane_window(),
+        candles_view(h.state()),
+        h.state().active_tab().tape().live_lane_window(),
     );
-    let auto = app.active_tab().flow_pane.frame.auto_range.expect("fitted");
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        candles,
-        candles + egui::vec2(0.0, 90.0),
-    );
-    run_frame(&mut app, &ctx);
-    let pane = &app.active_tab().flow_pane;
+    let auto = (h.state().active_tab().flow_pane.frame.auto_range).expect("fitted");
+    drag_on(&mut h, candles, candles + egui::vec2(0.0, 90.0));
+    h.step();
+    let pane = &h.state().active_tab().flow_pane;
     assert!(!pane.price_view.is_auto(), "manual Y from the candles");
     let primary = pane.price_view.resolve(auto);
-    assert_eq!(candles_view(&app), before, "a vertical drag pans no bars");
-    let tape = app.active_tab().tape();
+    assert_eq!(
+        candles_view(h.state()),
+        before,
+        "a vertical drag pans no bars"
+    );
+    let tape = h.state().active_tab().tape();
     assert_eq!(tape.tape_end(), TapeEnd::Live);
     assert_eq!(tape.live_lane_window(), window);
 
@@ -150,25 +139,26 @@ fn a_vertical_drag_over_the_candles_pans_the_shared_axis_and_never_the_tape() {
         modifiers: egui::Modifiers::default(),
     };
     let end = candles + egui::vec2(0.0, 60.0);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(candles), middle(candles, true)],
+    step_with(
+        &mut h,
+        [vec![
+            egui::Event::PointerMoved(candles),
+            middle(candles, true),
+        ]],
     );
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(end)]);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(end), middle(end, false)],
+    step_with(&mut h, [vec![egui::Event::PointerMoved(end)]]);
+    step_with(
+        &mut h,
+        [vec![egui::Event::PointerMoved(end), middle(end, false)]],
     );
-    let pane = &app.active_tab().flow_pane;
+    let pane = &h.state().active_tab().flow_pane;
     assert_ne!(
         pane.price_view.resolve(auto),
         primary,
         "the middle button pans Y"
     );
-    assert_eq!(candles_view(&app), before);
-    assert_eq!(app.active_tab().tape().tape_end(), TapeEnd::Live);
+    assert_eq!(candles_view(h.state()), before);
+    assert_eq!(h.state().active_tab().tape().tape_end(), TapeEnd::Live);
 }
 
 /// A horizontal drag moves the tape back in time and leaves the candles
@@ -176,94 +166,67 @@ fn a_vertical_drag_over_the_candles_pans_the_shared_axis_and_never_the_tape() {
 /// double click over the tape returns it to live without changing framing.
 #[test]
 fn a_horizontal_drag_pans_the_tape_through_time_and_never_the_candles() {
-    let ctx = egui::Context::default();
-    let (mut app, tape, candles) = split_app(&ctx);
-    let before = candles_view(&app);
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        tape,
-        tape + egui::vec2(120.0, 0.0),
-    );
-    run_frame(&mut app, &ctx);
-    let end = app.active_tab().tape().tape_end();
+    let (mut h, tape, candles) = tape_split();
+    let before = candles_view(h.state());
+    drag_on(&mut h, tape, tape + egui::vec2(120.0, 0.0));
+    h.step();
+    let end = h.state().active_tab().tape().tape_end();
     let TapeEnd::Past { end_ms } = end else {
         panic!("the drag took the tape into the past: {end:?}");
     };
     assert!(end_ms < 41_000, "{end_ms}");
-    assert_eq!(candles_view(&app), before, "the candles stayed put");
-    assert!(app.active_tab().flow_pane.price_view.is_auto());
+    assert_eq!(candles_view(h.state()), before, "the candles stayed put");
+    assert!(h.state().active_tab().flow_pane.price_view.is_auto());
 
     // The candles' own drag never moves the tape back.
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        candles,
-        candles + egui::vec2(150.0, 0.0),
-    );
-    run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().tape().tape_end(), end);
-    assert_ne!(candles_view(&app), before, "the candles panned");
+    drag_on(&mut h, candles, candles + egui::vec2(150.0, 0.0));
+    h.step();
+    assert_eq!(h.state().active_tab().tape().tape_end(), end);
+    assert_ne!(candles_view(h.state()), before, "the candles panned");
 
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        tape,
-        tape - egui::vec2(400.0, 0.0),
-    );
-    run_frame(&mut app, &ctx);
+    drag_on(&mut h, tape, tape - egui::vec2(400.0, 0.0));
+    h.step();
     assert_eq!(
-        app.active_tab().tape().tape_end(),
+        h.state().active_tab().tape().tape_end(),
         TapeEnd::Live,
         "dragged past now, the tape pins to live"
     );
 
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        tape,
-        tape + egui::vec2(120.0, 60.0),
+    drag_on(&mut h, tape, tape + egui::vec2(120.0, 60.0));
+    h.step();
+    assert!(!h.state().active_tab().tape().tape_end().is_live());
+    assert!(!h.state().active_tab().flow_pane.price_view.is_auto());
+    let manual = h.state().active_tab().flow_pane.price_view.manual_range();
+    let candles_before = candles_view(h.state());
+    let window = h.state().active_tab().tape().live_lane_window();
+    click_at(&mut h, tape);
+    click_at(&mut h, tape);
+    h.step();
+    assert_eq!(h.state().active_tab().tape().tape_end(), TapeEnd::Live);
+    assert_eq!(
+        h.state().active_tab().flow_pane.price_view.manual_range(),
+        manual
     );
-    run_frame(&mut app, &ctx);
-    assert!(!app.active_tab().tape().tape_end().is_live());
-    assert!(!app.active_tab().flow_pane.price_view.is_auto());
-    let manual = app.active_tab().flow_pane.price_view.manual_range();
-    let candles_before = candles_view(&app);
-    let window = app.active_tab().tape().live_lane_window();
-    click_sized(&mut app, &ctx, TEST_WINDOW, tape);
-    click_sized(&mut app, &ctx, TEST_WINDOW, tape);
-    run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().tape().tape_end(), TapeEnd::Live);
-    assert_eq!(app.active_tab().flow_pane.price_view.manual_range(), manual);
-    assert_eq!(candles_view(&app), candles_before);
-    assert_eq!(app.active_tab().tape().live_lane_window(), window);
+    assert_eq!(candles_view(h.state()), candles_before);
+    assert_eq!(h.state().active_tab().tape().live_lane_window(), window);
 }
 
 /// A press and release of the middle button at `from` and `to`, moving
 /// between them in one frame.
-fn middle_drag(app: &mut QuantickApp, ctx: &egui::Context, from: egui::Pos2, to: egui::Pos2) {
+fn middle_drag(h: &mut AppHarness, from: egui::Pos2, to: egui::Pos2) {
     let middle = |position: egui::Pos2, pressed: bool| egui::Event::PointerButton {
         pos: position,
         button: egui::PointerButton::Middle,
         pressed,
         modifiers: egui::Modifiers::default(),
     };
-    run_frame_with_events(
-        app,
-        ctx,
+    let frames = [
         vec![egui::Event::PointerMoved(from), middle(from, true)],
-    );
-    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(to)]);
-    run_frame_with_events(
-        app,
-        ctx,
+        vec![egui::Event::PointerMoved(to)],
         vec![egui::Event::PointerMoved(to), middle(to, false)],
-    );
-    run_frame(app, ctx);
+        vec![],
+    ];
+    step_with(h, frames);
 }
 
 /// The middle button pans the side it was pressed on, as the primary drag
@@ -271,21 +234,20 @@ fn middle_drag(app: &mut QuantickApp, ctx: &egui::Context, from: egui::Pos2, to:
 /// the tape, and one pressed on the tape never moves the candles.
 #[test]
 fn a_middle_drag_pans_the_side_it_was_pressed_on() {
-    let ctx = egui::Context::default();
-    let (mut app, tape, candles) = split_app(&ctx);
-    let before = candles_view(&app);
-    middle_drag(&mut app, &ctx, candles, tape);
+    let (mut h, tape, candles) = tape_split();
+    let before = candles_view(h.state());
+    middle_drag(&mut h, candles, tape);
     assert_eq!(
-        app.active_tab().tape().tape_end(),
+        h.state().active_tab().tape().tape_end(),
         TapeEnd::Live,
         "pressed on the candles, the pan never moves the tape"
     );
-    let panned = candles_view(&app);
+    let panned = candles_view(h.state());
     assert_ne!(panned, before, "it pans the candles");
 
-    middle_drag(&mut app, &ctx, tape, candles);
+    middle_drag(&mut h, tape, candles);
     assert_eq!(
-        candles_view(&app),
+        candles_view(h.state()),
         panned,
         "pressed on the tape, the pan never moves the candles"
     );
@@ -296,63 +258,51 @@ fn a_middle_drag_pans_the_side_it_was_pressed_on() {
 /// double click over the tape beside the candles does.
 #[test]
 fn a_double_click_in_tape_only_returns_the_tape_to_live() {
-    let ctx = egui::Context::default();
-    let (mut app, tape, _) = split_app(&ctx);
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        tape,
-        tape + egui::vec2(120.0, 0.0),
-    );
-    run_frame(&mut app, &ctx);
-    let held = app.active_tab().tape().tape_end();
+    let (mut h, tape, _) = tape_split();
+    drag_on(&mut h, tape, tape + egui::vec2(120.0, 0.0));
+    h.step();
+    let held = h.state().active_tab().tape().tape_end();
     assert!(!held.is_live(), "the drag held the tape in the past");
-    app.active_tab_mut()
-        .tape_mut()
+    (h.state_mut().active_tab_mut().tape_mut())
         .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
-    run_frame(&mut app, &ctx);
-    assert!(app.active_tab().tape().cached_config().tape_only());
-    assert_eq!(app.active_tab().tape().tape_end(), held);
-    let pane = &mut app.active_tab_mut().flow_pane;
+    h.step();
+    assert!(h.state().active_tab().tape().cached_config().tape_only());
+    assert_eq!(h.state().active_tab().tape().tape_end(), held);
+    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     let auto = pane.frame.auto_range.expect("fitted");
     pane.price_view.pan_screen(40.0, 0.5, auto);
     assert!(!pane.price_view.is_auto());
     let manual = pane.price_view.manual_range();
     let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let at = chart.center() - egui::vec2(chart.width() / 4.0, 0.0);
-    let window = app.active_tab().tape().live_lane_window();
-    let candles_before = candles_view(&app);
-    click_sized(&mut app, &ctx, TEST_WINDOW, at);
-    click_sized(&mut app, &ctx, TEST_WINDOW, at);
-    run_frame(&mut app, &ctx);
+    let window = h.state().active_tab().tape().live_lane_window();
+    let candles_before = candles_view(h.state());
+    click_at(&mut h, at);
+    click_at(&mut h, at);
+    h.step();
     assert_eq!(
-        app.active_tab().tape().tape_end(),
+        h.state().active_tab().tape().tape_end(),
         TapeEnd::Live,
         "the double click returned the tape to live"
     );
-    assert_eq!(app.active_tab().flow_pane.price_view.manual_range(), manual);
-    assert_eq!(app.active_tab().tape().live_lane_window(), window);
-    assert_eq!(candles_view(&app), candles_before);
+    assert_eq!(
+        h.state().active_tab().flow_pane.price_view.manual_range(),
+        manual
+    );
+    assert_eq!(h.state().active_tab().tape().live_lane_window(), window);
+    assert_eq!(candles_view(h.state()), candles_before);
 }
 
 /// A past end stops where the retained tape begins, never before it.
 #[test]
 fn a_drag_far_into_the_past_stops_at_the_retained_tape() {
-    let ctx = egui::Context::default();
-    let (mut app, tape, _) = split_app(&ctx);
+    let (mut h, tape, _) = tape_split();
     for _ in 0..6 {
-        drag_sized(
-            &mut app,
-            &ctx,
-            TEST_WINDOW,
-            tape,
-            tape + egui::vec2(400.0, 0.0),
-        );
-        run_frame(&mut app, &ctx);
+        drag_on(&mut h, tape, tape + egui::vec2(400.0, 0.0));
+        h.step();
     }
-    let view = app.active_tab().tape();
-    let window = view.live_lane_window_ms(app.active_tab().flow_pane.series.state.bars());
+    let view = h.state().active_tab().tape();
+    let window = view.live_lane_window_ms(h.state().active_tab().flow_pane.series.state.bars());
     let retained = view
         .tape_retained_from_ms()
         .expect("the tape reports retention");
@@ -395,24 +345,23 @@ fn read_tape(app: &mut QuantickApp, client: &mut LocalClient) -> Value {
 
 #[test]
 fn the_tape_view_call_moves_the_tape_end_and_window_and_reads_them_back() {
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    let before = candles_view(&app);
-    let directory = open_cockpit_gateway(&mut app, &ctx, "tape-view-control");
+    let (mut h, _, _) = tape_split();
+    let before = candles_view(h.state());
+    let directory = cockpit_gateway_on(&mut h, "tape-view-control");
     let mut client = cockpit_client(&directory);
-    let live = read_tape(&mut app, &mut client);
+    let live = read_tape(h.state_mut(), &mut client);
     assert_eq!(live["follows_live"], true);
     assert_eq!(live["retained_from_unix_ms"], RETAINED_FROM);
 
     let payload = input(
-        &app,
+        h.state(),
         json!({
             "end": {"kind":"past","end_unix_ms":35_000},
             "window": {"kind":"fixed","ms":3_000},
         }),
     );
     let (response, _) = keyed_call(
-        &mut app,
+        h.state_mut(),
         &mut client,
         "past",
         CAPABILITY,
@@ -420,7 +369,7 @@ fn the_tape_view_call_moves_the_tape_end_and_window_and_reads_them_back() {
         "tape-past",
     );
     let (retry, _) = keyed_call(
-        &mut app,
+        h.state_mut(),
         &mut client,
         "past-retry",
         CAPABILITY,
@@ -433,31 +382,31 @@ fn the_tape_view_call_moves_the_tape_end_and_window_and_reads_them_back() {
     assert_eq!(result["tape"]["end_unix_ms"], 35_000);
     assert_eq!(result["tape"]["window"]["fixed_ms"], 3_000);
     assert_eq!(result["tape"]["window_ms"], 3_000);
-    run_frame(&mut app, &ctx);
-    assert_eq!(read_tape(&mut app, &mut client), result["tape"]);
+    h.step();
+    assert_eq!(read_tape(h.state_mut(), &mut client), result["tape"]);
     assert_eq!(
-        app.active_tab().tape().tape_end(),
+        h.state().active_tab().tape().tape_end(),
         TapeEnd::Past { end_ms: 35_000 }
     );
     assert_eq!(
-        candles_view(&app),
+        candles_view(h.state()),
         before,
         "the call never moves the candles"
     );
 
     // Asked for an end before the retained tape, it reports where it held.
-    let early = input(&app, json!({"end": {"kind":"past","end_unix_ms":0}}));
-    let (held, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, early);
+    let early = input(h.state(), json!({"end": {"kind":"past","end_unix_ms":0}}));
+    let (held, _) = unkeyed_call(h.state_mut(), &mut client, CAPABILITY, early);
     assert_eq!(
         success_result(&held)["tape"]["end_unix_ms"],
         RETAINED_FROM + 1_500
     );
 
-    let back = input(&app, json!({"end": {"kind":"live"}}));
-    let (live, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, back);
+    let back = input(h.state(), json!({"end": {"kind":"live"}}));
+    let (live, _) = unkeyed_call(h.state_mut(), &mut client, CAPABILITY, back);
     assert_eq!(success_result(&live)["tape"]["follows_live"], true);
-    run_frame(&mut app, &ctx);
-    assert_eq!(read_tape(&mut app, &mut client)["follows_live"], true);
+    h.step();
+    assert_eq!(read_tape(h.state_mut(), &mut client)["follows_live"], true);
 
     for fields in [
         json!({"end": {"kind":"past"}}),
@@ -467,15 +416,15 @@ fn the_tape_view_call_moves_the_tape_end_and_window_and_reads_them_back() {
         json!({}),
         json!({"end": {"kind":"live"}, "file": true}),
     ] {
-        let payload = input(&app, fields);
-        let (invalid, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, payload);
+        let payload = input(h.state(), fields);
+        let (invalid, _) = unkeyed_call(h.state_mut(), &mut client, CAPABILITY, payload);
         assert_eq!(error_code(&invalid), Some(codes::INVALID_REQUEST));
     }
-    let mut stale = input(&app, json!({"end": {"kind":"live"}}));
+    let mut stale = input(h.state(), json!({"end": {"kind":"live"}}));
     stale["pane_id"] = json!(u64::MAX.to_string());
-    let (unknown, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, stale);
+    let (unknown, _) = unkeyed_call(h.state_mut(), &mut client, CAPABILITY, stale);
     assert_eq!(error_code(&unknown), Some(codes::INVALID_REQUEST));
-    disable_test_gateway(&mut app, &ctx);
+    gateway_off(&mut h, &directory);
 }
 
 /// Tape only is the tape across the whole canvas, so it drags like the tape
@@ -484,19 +433,13 @@ fn the_tape_view_call_moves_the_tape_end_and_window_and_reads_them_back() {
 /// drag moved nothing).
 #[test]
 fn a_drag_in_tape_only_pans_the_price_axis_and_the_tapes_time() {
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    app.active_tab_mut()
-        .tape_mut()
+    let (mut h, _, _) = tape_split();
+    (h.state_mut().active_tab_mut().tape_mut())
         .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert!(app.active_tab().tape().cached_config().tape_only());
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_rect
+    h.step();
+    h.step();
+    assert!(h.state().active_tab().tape().cached_config().tape_only());
+    let chart = (h.state().active_tab().flow_pane.frame.chart_rect)
         .expect("the canvas laid out")
         .egui();
     let at = chart.center();
@@ -505,29 +448,32 @@ fn a_drag_in_tape_only_pans_the_price_axis_and_the_tapes_time() {
         pane.price_view
             .resolve(pane.frame.auto_range.expect("fitted"))
     };
-    let before = range(&app);
+    let before = range(h.state());
 
-    drag_sized(&mut app, &ctx, TEST_WINDOW, at, at + egui::vec2(0.0, 90.0));
-    run_frame(&mut app, &ctx);
+    drag_on(&mut h, at, at + egui::vec2(0.0, 90.0));
+    h.step();
     assert!(
-        !app.active_tab().flow_pane.price_view.is_auto(),
+        !h.state().active_tab().flow_pane.price_view.is_auto(),
         "the vertical drag took manual Y"
     );
-    let after = range(&app);
+    let after = range(h.state());
     assert!(
         after.0 > before.0 && after.1 > before.1,
         "dragging down pans to higher prices: {before:?} -> {after:?}"
     );
-    assert_eq!(app.active_tab().tape().tape_end(), TapeEnd::Live);
+    assert_eq!(h.state().active_tab().tape().tape_end(), TapeEnd::Live);
 
-    middle_drag(&mut app, &ctx, at, at + egui::vec2(0.0, -90.0));
-    run_frame(&mut app, &ctx);
-    assert!(range(&app).1 < after.1, "the middle button pans back down");
-
-    drag_sized(&mut app, &ctx, TEST_WINDOW, at, at + egui::vec2(120.0, 0.0));
-    run_frame(&mut app, &ctx);
+    middle_drag(&mut h, at, at + egui::vec2(0.0, -90.0));
+    h.step();
     assert!(
-        !app.active_tab().tape().tape_end().is_live(),
+        range(h.state()).1 < after.1,
+        "the middle button pans back down"
+    );
+
+    drag_on(&mut h, at, at + egui::vec2(120.0, 0.0));
+    h.step();
+    assert!(
+        !h.state().active_tab().tape().tape_end().is_live(),
         "the sideways drag took the tape into the past"
     );
 }
@@ -535,16 +481,8 @@ fn a_drag_in_tape_only_pans_the_price_axis_and_the_tapes_time() {
 /// A hand dragging the chart up and down over the tape, pressed at `at`:
 /// every frame moves it 15 px down, then back up past the press, and a few
 /// pixels sideways either way. Returns the tape's end after each frame.
-fn jittery_vertical_drag(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    at: egui::Pos2,
-) -> Vec<TapeEnd> {
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![egui::Event::PointerMoved(at), pointer_button(at, true)],
-    );
+fn jittery_vertical_drag(h: &mut AppHarness, at: egui::Pos2) -> Vec<TapeEnd> {
+    step_with(h, [press_at(at, true)]);
     let sideways = [3.0, -2.0, 4.0, -3.0, 2.0, 3.0, -1.0, 2.0, -2.0, 3.0];
     let vertical = [
         15.0, 15.0, 15.0, 15.0, -15.0, -15.0, -15.0, -15.0, -15.0, 15.0,
@@ -553,19 +491,11 @@ fn jittery_vertical_drag(
     let mut ends = Vec::new();
     for (dx, dy) in sideways.into_iter().zip(vertical) {
         pointer += egui::vec2(dx, dy);
-        run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(pointer)]);
-        ends.push(app.active_tab().tape().tape_end());
+        step_with(h, [vec![egui::Event::PointerMoved(pointer)]]);
+        ends.push(h.state().active_tab().tape().tape_end());
     }
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(pointer),
-            pointer_button(pointer, false),
-        ],
-    );
-    run_frame(app, ctx);
-    ends.push(app.active_tab().tape().tape_end());
+    step_with(h, [press_at(pointer, false), vec![]]);
+    ends.push(h.state().active_tab().tape().tape_end());
     ends
 }
 
@@ -576,46 +506,39 @@ fn jittery_vertical_drag(
 /// disappeared and came back now and then.
 #[test]
 fn a_vertical_drag_that_wobbles_sideways_keeps_the_tape_live() {
-    let ctx = egui::Context::default();
-    let (mut app, tape, _) = split_app(&ctx);
-    let before = candles_view(&app);
-    let ends = jittery_vertical_drag(&mut app, &ctx, tape);
+    let (mut h, tape, _) = tape_split();
+    let before = candles_view(h.state());
+    let ends = jittery_vertical_drag(&mut h, tape);
     assert!(
         ends.iter().all(|end| end.is_live()),
         "the sideways wobble moved the tape off live: {ends:?}"
     );
     assert!(
-        !app.active_tab().flow_pane.price_view.is_auto(),
+        !h.state().active_tab().flow_pane.price_view.is_auto(),
         "the drag panned the price axis"
     );
-    assert_eq!(candles_view(&app), before, "and never the candles");
+    assert_eq!(candles_view(h.state()), before, "and never the candles");
 }
 
 /// The same wobble in tape only, where the tape is the whole canvas.
 #[test]
 fn a_vertical_drag_that_wobbles_sideways_keeps_the_tape_live_in_tape_only() {
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    app.active_tab_mut()
-        .tape_mut()
+    let (mut h, _, _) = tape_split();
+    (h.state_mut().active_tab_mut().tape_mut())
         .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert!(app.active_tab().tape().cached_config().tape_only());
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_rect
+    h.step();
+    h.step();
+    assert!(h.state().active_tab().tape().cached_config().tape_only());
+    let chart = (h.state().active_tab().flow_pane.frame.chart_rect)
         .expect("the canvas laid out")
         .egui();
-    let ends = jittery_vertical_drag(&mut app, &ctx, chart.center());
+    let ends = jittery_vertical_drag(&mut h, chart.center());
     assert!(
         ends.iter().all(|end| end.is_live()),
         "the sideways wobble moved the tape off live: {ends:?}"
     );
     assert!(
-        !app.active_tab().flow_pane.price_view.is_auto(),
+        !h.state().active_tab().flow_pane.price_view.is_auto(),
         "the drag panned the price axis"
     );
 }
@@ -631,60 +554,52 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
         for (tape_only, on_tape) in [(false, false), (false, true), (true, true)] {
             for middle in [false, true] {
                 for dy in [-60.0, 60.0] {
-                    let ctx = egui::Context::default();
-                    let (mut app, tape, candles) = split_app(&ctx);
+                    let (mut h, tape, candles) = tape_split();
                     for agg_id in 401..=440 {
                         let mut print = trade(agg_id);
                         print.timestamp_ms += 120_000;
                         print.price = Decimal::from(101);
-                        app.active_tab_mut()
+                        (h.state_mut().active_tab_mut())
                             .ingest_live_trade_at(&print, 130_000 + agg_id as i64);
                     }
-                    app.active_tab_mut().tape_mut().flush_for_test();
+                    h.state_mut().active_tab_mut().tape_mut().flush_for_test();
                     // The app frame publishes the new market clock used by
                     // set_tape_end; flushing the worker alone leaves it stale.
-                    run_frame(&mut app, &ctx);
+                    h.step();
                     if tape_only {
-                        app.active_tab_mut()
-                            .tape_mut()
+                        (h.state_mut().active_tab_mut().tape_mut())
                             .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
-                        run_frame(&mut app, &ctx);
-                        run_frame(&mut app, &ctx);
+                        h.step();
+                        h.step();
                     }
                     let manual = if tape_only {
                         (100.995, 101.005)
                     } else {
                         (90.455, 111.545)
                     };
-                    let pane = &mut app.active_tab_mut().flow_pane;
+                    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
                     assert!(pane.price_view.set_manual_range(manual.0, manual.1));
                     pane.price_view.set_inverted(inverted);
                     pane.core.model.viewport.zoom(1.375);
                     pane.core.model.viewport.pan_pixels(64.0, pane.slots());
-                    app.active_tab_mut()
-                        .tape_mut()
+                    (h.state_mut().active_tab_mut().tape_mut())
                         .set_live_lane_window(quantick_orderflow::LaneWindow::Fixed { ms: 3_000 });
-                    app.active_tab_mut()
-                        .tape_mut()
+                    (h.state_mut().active_tab_mut().tape_mut())
                         .set_tape_end(TapeEnd::Past { end_ms: 163_000 });
-                    app.active_tab_mut().tape_mut().flush_for_test();
-                    run_frame(&mut app, &ctx);
-                    let candles_before = candles_view(&app);
+                    h.state_mut().active_tab_mut().tape_mut().flush_for_test();
+                    h.step();
+                    let candles_before = candles_view(h.state());
                     // Either side keeps the candles' spacing.
                     let candles_px = candles_before.0;
-                    let tape_before = app.active_tab().tape().tape_end();
-                    let window = app.active_tab().tape().live_lane_window();
+                    let tape_before = h.state().active_tab().tape().tape_end();
+                    let window = h.state().active_tab().tape().live_lane_window();
                     assert_eq!(
-                        app.active_tab().flow_pane.shown_viewport().follows_live(),
+                        (h.state().active_tab().flow_pane.shown_viewport()).follows_live(),
                         tape_only
                     );
                     assert!(!tape_before.is_live());
                     let at = if tape_only {
-                        app.active_tab()
-                            .flow_pane
-                            .frame
-                            .chart_rect
-                            .unwrap()
+                        (h.state().active_tab().flow_pane.frame.chart_rect.unwrap())
                             .egui()
                             .center()
                     } else if on_tape {
@@ -692,14 +607,14 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                     } else {
                         candles
                     };
-                    click_sized(&mut app, &ctx, TEST_WINDOW, at);
-                    click_sized(&mut app, &ctx, TEST_WINDOW, at);
-                    run_frame(&mut app, &ctx);
+                    click_at(&mut h, at);
+                    click_at(&mut h, at);
+                    h.step();
                     // Open canvas, on either side, opens no settings: the drag
                     // below reaches the chart.
-                    assert!(!app.surfaces.chart_settings.model_state.is_open());
-                    run_frame(&mut app, &ctx);
-                    let pane = &app.active_tab().flow_pane;
+                    assert!(!h.state().surfaces.chart_settings.model_state.is_open());
+                    h.step();
+                    let pane = &h.state().active_tab().flow_pane;
                     if on_tape {
                         assert_eq!(
                             pane.price_view.manual_range(),
@@ -711,11 +626,11 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                     }
                     assert_eq!(pane.price_view.is_inverted(), inverted);
                     assert_eq!(pane.model.viewport.px_per_bar(), candles_px);
-                    assert_eq!(app.active_tab().tape().live_lane_window(), window);
+                    assert_eq!(h.state().active_tab().tape().live_lane_window(), window);
                     let expected_tape = if on_tape { TapeEnd::Live } else { tape_before };
-                    assert_eq!(app.active_tab().tape().tape_end(), expected_tape);
+                    assert_eq!(h.state().active_tab().tape().tape_end(), expected_tape);
                     if on_tape {
-                        assert_eq!(candles_view(&app), candles_before);
+                        assert_eq!(candles_view(h.state()), candles_before);
                         assert_eq!(pane.shown_viewport().follows_live(), tape_only);
                     } else {
                         assert!(pane.model.viewport.follows_live());
@@ -726,7 +641,7 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                     }
                     let auto = pane.frame.auto_range.unwrap();
                     assert_eq!(
-                        app.active_tab().tape().tape_price_range(),
+                        h.state().active_tab().tape().tape_price_range(),
                         Some((101.0, 101.0)),
                         "the fixture retains only the quiet Tape price"
                     );
@@ -734,11 +649,11 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                     let price = (manual.0 + manual.1) * 0.5;
                     let before_y = pane.price_view.scale(auto, 0.0, height).y(price);
                     if middle {
-                        middle_drag(&mut app, &ctx, at, at + egui::vec2(0.0, dy));
+                        middle_drag(&mut h, at, at + egui::vec2(0.0, dy));
                     } else {
-                        drag_sized(&mut app, &ctx, TEST_WINDOW, at, at + egui::vec2(0.0, dy));
+                        drag_on(&mut h, at, at + egui::vec2(0.0, dy));
                     }
-                    let pane = &app.active_tab().flow_pane;
+                    let pane = &h.state().active_tab().flow_pane;
                     let after_y = pane.price_view.scale(auto, 0.0, height).y(price);
                     assert!(!pane.price_view.is_auto());
                     assert_eq!(pane.price_view.is_inverted(), inverted);
@@ -747,8 +662,8 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                         "screen pan {dy}, actual {}, Tape {on_tape}, Tape only {tape_only}, middle {middle}, inverted {inverted}",
                         after_y - before_y
                     );
-                    assert_eq!(app.active_tab().tape().tape_end(), expected_tape);
-                    assert_eq!(app.active_tab().tape().live_lane_window(), window);
+                    assert_eq!(h.state().active_tab().tape().tape_end(), expected_tape);
+                    assert_eq!(h.state().active_tab().tape().live_lane_window(), window);
                     assert_eq!(pane.model.viewport.px_per_bar(), candles_px);
                 }
             }
@@ -813,28 +728,28 @@ fn an_empty_canvas_double_click_returns_to_live_at_its_spacing_with_the_last_pri
 /// and is never filed as the asset's.
 #[test]
 fn the_tape_view_window_moves_the_view_and_is_not_filed() {
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    app.layers().maintain(&ctx);
+    let (mut h, _, _) = tape_split();
+    let ctx = h.ctx.clone();
+    h.state_mut().layers().maintain(&ctx);
     let asset_window = |app: &QuantickApp| {
         let asset = app.active_tab().tape().asset().expect("bound");
         asset.filed().look.live_lane.window
     };
-    let filed = asset_window(&app);
+    let filed = asset_window(h.state());
     let window = quantick_orderflow::LaneWindow::Fixed { ms: 3_000 };
     assert_ne!(filed, window);
-    let directory = open_cockpit_gateway(&mut app, &ctx, "tape-view-navigation");
+    let directory = cockpit_gateway_on(&mut h, "tape-view-navigation");
     let mut client = cockpit_client(&directory);
-    let payload = input(&app, json!({"window": {"kind":"fixed","ms":3_000}}));
-    let (response, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, payload);
+    let payload = input(h.state(), json!({"window": {"kind":"fixed","ms":3_000}}));
+    let (response, _) = unkeyed_call(h.state_mut(), &mut client, CAPABILITY, payload);
     assert_eq!(
         success_result(&response)["tape"]["window"]["fixed_ms"],
         3_000
     );
-    app.layers().maintain(&ctx);
-    assert_eq!(app.active_tab().tape().live_lane_window(), window);
-    assert_eq!(asset_window(&app), filed, "the asset keeps its window");
-    disable_test_gateway(&mut app, &ctx);
+    h.state_mut().layers().maintain(&ctx);
+    assert_eq!(h.state().active_tab().tape().live_lane_window(), window);
+    assert_eq!(asset_window(h.state()), filed, "the asset keeps its window");
+    gateway_off(&mut h, &directory);
 }
 
 /// Mesh vertices painted inside `lane`: what the depth map leaves there.
@@ -1143,21 +1058,16 @@ fn the_cursor_over_a_held_band_reports_the_held_instant_not_live() {
     }
 }
 
-fn primary_drag(app: &mut QuantickApp, ctx: &egui::Context, from: egui::Pos2, to: egui::Pos2) {
+fn primary_drag(h: &mut AppHarness, from: egui::Pos2, to: egui::Pos2) {
     let middle = egui::pos2((from.x + to.x) / 2.0, from.y);
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![egui::Event::PointerMoved(from), pointer_button(from, true)],
-    );
-    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(middle)]);
-    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(to)]);
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![egui::Event::PointerMoved(to), pointer_button(to, false)],
-    );
-    run_frame(app, ctx);
+    let frames = [
+        press_at(from, true),
+        vec![egui::Event::PointerMoved(middle)],
+        vec![egui::Event::PointerMoved(to)],
+        press_at(to, false),
+        vec![],
+    ];
+    step_with(h, frames);
 }
 
 fn lane_of(app: &QuantickApp) -> quantick_orderflow::LiveLaneStyle {
@@ -1176,13 +1086,12 @@ fn view_of(app: &QuantickApp) -> quantick_orderflow::LaneView {
 #[test]
 fn a_previewed_close_with_the_strip_shown_keeps_the_chart_and_reopens_under_the_hand() {
     use quantick_orderflow::LaneView;
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    let flow = &mut app.active_tab_mut().flow_pane;
+    let (mut h, _, _) = tape_split();
+    let flow = &mut h.state_mut().active_tab_mut().flow_pane;
     flow.set_layer_visible(ChartLayer::LiveStrip, true, &mut Default::default());
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let pane = &app.active_tab().flow_pane;
+    h.step();
+    h.step();
+    let pane = &h.state().active_tab().flow_pane;
     let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let open = pane.frame.lane_divider_x.expect("the divider");
     let strip = crate::live_strip::LIVE_STRIP_WIDTH_PX;
@@ -1192,54 +1101,39 @@ fn a_previewed_close_with_the_strip_shown_keeps_the_chart_and_reopens_under_the_
         "the strip is shown"
     );
     let (y, back) = (chart.center().y, open - 20.0);
-    let step = |app: &mut QuantickApp, x: f32| {
-        run_frame_with_events(app, &ctx, vec![egui::Event::PointerMoved(egui::pos2(x, y))]);
-        app.active_tab()
-            .flow_pane
-            .frame
-            .chart_rect
+    let step = |h: &mut AppHarness, x: f32| {
+        step_with(h, [vec![egui::Event::PointerMoved(egui::pos2(x, y))]]);
+        (h.state().active_tab().flow_pane.frame.chart_rect)
             .expect("laid out")
             .egui()
     };
     let press = egui::pos2(open, y);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
+    step_with(
+        &mut h,
+        [vec![
             egui::Event::PointerMoved(press),
             pointer_button(press, true),
-        ],
+        ]],
     );
     for x in [open + 40.0, chart.right() - 30.0, chart.right() - 10.0] {
-        assert_eq!(step(&mut app, x), chart, "the chart under the hand at {x}");
+        assert_eq!(step(&mut h, x), chart, "the chart under the hand at {x}");
     }
-    let shown = app
-        .active_tab()
-        .tape()
-        .cached_config()
-        .live_lane
-        .shown_view();
+    let shown = (h.state().active_tab().tape().cached_config().live_lane).shown_view();
     assert_eq!(shown, LaneView::CandlesOnly, "the close is previewed");
     for x in [open + 40.0, back] {
-        assert_eq!(step(&mut app, x), chart, "the chart under the hand at {x}");
+        assert_eq!(step(&mut h, x), chart, "the chart under the hand at {x}");
     }
     let release = egui::pos2(back, y);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
+    step_with(
+        &mut h,
+        [vec![
             egui::Event::PointerMoved(release),
             pointer_button(release, false),
-        ],
+        ]],
     );
-    run_frame(&mut app, &ctx);
-    assert_eq!(view_of(&app), LaneView::Beside);
-    let divider = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .lane_divider_x
-        .expect("reopened");
+    h.step();
+    assert_eq!(view_of(h.state()), LaneView::Beside);
+    let divider = (h.state().active_tab().flow_pane.frame.lane_divider_x).expect("reopened");
     assert!(
         (divider - back).abs() < 1.0,
         "under the hand: {divider} for {back}"
@@ -1253,9 +1147,8 @@ fn a_previewed_close_with_the_strip_shown_keeps_the_chart_and_reopens_under_the_
 fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_default() {
     use quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE;
     use quantick_orderflow::{LANE_FOLD_RAIL_PX, LaneView};
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    let pane = &app.active_tab().flow_pane;
+    let (mut h, _, _) = tape_split();
+    let pane = &h.state().active_tab().flow_pane;
     let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let open = pane.frame.lane_divider_x.expect("the divider");
     let y = chart.center().y;
@@ -1264,19 +1157,21 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
     let rail = format!("pane.{pane_id}.lane_rail");
 
     primary_drag(
-        &mut app,
-        &ctx,
+        &mut h,
         egui::pos2(open, y),
         egui::pos2(chart.right() - 30.0, y),
     );
-    assert_eq!(view_of(&app), LaneView::CandlesOnly);
-    assert!(!lane_of(&app).enabled, "the very switch the segment reads");
-    let edge = divider(&app).expect("the rail's edge");
+    assert_eq!(view_of(h.state()), LaneView::CandlesOnly);
+    assert!(
+        !lane_of(h.state()).enabled,
+        "the very switch the segment reads"
+    );
+    let edge = divider(h.state()).expect("the rail's edge");
     assert!(
         (edge - (chart.right() - LANE_FOLD_RAIL_PX)).abs() < 0.5,
         "{edge}"
     );
-    let scene = observer_scene(&app);
+    let scene = observer_scene(h.state());
     assert_eq!(scene_control(&scene, &rail)["label"], "Tape rail");
     assert_eq!(
         scene_control(&scene, &rail)["availability"]["available"],
@@ -1287,14 +1182,14 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
         "orderflow.tape.fold.set"
     );
 
-    click_chart(&mut app, &ctx, egui::pos2(chart.right() - 4.0, y));
-    run_frame(&mut app, &ctx);
-    assert_eq!(view_of(&app), LaneView::Beside);
-    assert_eq!(lane_of(&app).width_share, DEFAULT_LIVE_LANE_SHARE);
-    let reopened = divider(&app).expect("the divider");
+    click_at(&mut h, egui::pos2(chart.right() - 4.0, y));
+    h.step();
+    assert_eq!(view_of(h.state()), LaneView::Beside);
+    assert_eq!(lane_of(h.state()).width_share, DEFAULT_LIVE_LANE_SHARE);
+    let reopened = divider(h.state()).expect("the divider");
     let default_x = chart.right() - chart.width() * DEFAULT_LIVE_LANE_SHARE;
     assert!((reopened - default_x).abs() < 0.5, "{reopened}");
-    let scene = observer_scene(&app);
+    let scene = observer_scene(h.state());
     let none = scene["controls"].as_array().unwrap().iter();
     assert!(
         none.clone().all(|control| control["control_id"] != rail),
@@ -1302,20 +1197,22 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
     );
 
     primary_drag(
-        &mut app,
-        &ctx,
+        &mut h,
         egui::pos2(reopened, y),
         egui::pos2(chart.left() + 30.0, y),
     );
-    assert_eq!(view_of(&app), LaneView::TapeOnly);
-    assert!(lane_of(&app).tape_only, "the very switch the segment reads");
-    let scene = observer_scene(&app);
+    assert_eq!(view_of(h.state()), LaneView::TapeOnly);
+    assert!(
+        lane_of(h.state()).tape_only,
+        "the very switch the segment reads"
+    );
+    let scene = observer_scene(h.state());
     assert_eq!(scene_control(&scene, &rail)["label"], "Trail rail");
 
-    click_chart(&mut app, &ctx, egui::pos2(chart.left() + 4.0, y));
-    run_frame(&mut app, &ctx);
-    assert_eq!(view_of(&app), LaneView::Beside);
-    assert_eq!(lane_of(&app).width_share, DEFAULT_LIVE_LANE_SHARE);
+    click_at(&mut h, egui::pos2(chart.left() + 4.0, y));
+    h.step();
+    assert_eq!(view_of(h.state()), LaneView::Beside);
+    assert_eq!(lane_of(h.state()).width_share, DEFAULT_LIVE_LANE_SHARE);
 }
 
 /// A side closed by button reopens by dragging its rail: the rail takes the
@@ -1324,22 +1221,21 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
 #[test]
 fn a_button_closed_side_reopens_by_dragging_its_rail() {
     use quantick_orderflow::LaneView;
-    let ctx = egui::Context::default();
     for (closed, from_right) in [(LaneView::CandlesOnly, true), (LaneView::TapeOnly, false)] {
-        let (mut app, _, _) = split_app(&ctx);
-        app.active_tab_mut().tape_mut().set_lane_view(closed);
-        run_frame(&mut app, &ctx);
-        run_frame(&mut app, &ctx);
-        let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap().egui();
+        let (mut h, _, _) = tape_split();
+        (h.state_mut().active_tab_mut().tape_mut()).set_lane_view(closed);
+        h.step();
+        h.step();
+        let chart = (h.state().active_tab().flow_pane.frame.chart_rect.unwrap()).egui();
         let y = chart.center().y;
         let (grab, drop) = if from_right {
             (chart.right() - 4.0, chart.right() - 300.0)
         } else {
             (chart.left() + 4.0, chart.left() + 300.0)
         };
-        primary_drag(&mut app, &ctx, egui::pos2(grab, y), egui::pos2(drop, y));
-        assert_eq!(view_of(&app), LaneView::Beside, "{closed:?}");
-        let divider = app.active_tab().flow_pane.frame.lane_divider_x.unwrap();
+        primary_drag(&mut h, egui::pos2(grab, y), egui::pos2(drop, y));
+        assert_eq!(view_of(h.state()), LaneView::Beside, "{closed:?}");
+        let divider = (h.state().active_tab().flow_pane.frame.lane_divider_x).unwrap();
         assert!(
             (divider - drop).abs() < 6.0,
             "{closed:?}: {divider} at {drop}"
@@ -1368,19 +1264,18 @@ fn the_tape_fold_is_an_alias_over_the_view_retry_safe_and_read_back() {
     use quantick_orderflow::LaneView;
     use quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE;
     const FOLD: &str = "orderflow.tape.fold.set";
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    let share = lane_of(&app).width_share;
-    let directory = open_cockpit_gateway(&mut app, &ctx, "tape-fold-control");
+    let (mut h, _, _) = tape_split();
+    let share = lane_of(h.state()).width_share;
+    let directory = cockpit_gateway_on(&mut h, "tape-fold-control");
     let mut observer = connect(&directory, &options("observer", &[]));
     let mut cockpit = cockpit_client(&directory);
-    assert_eq!(read_fold(&mut app, &mut observer), "open");
+    assert_eq!(read_fold(h.state_mut(), &mut observer), "open");
 
-    let candles = input(&app, json!({"fold": "candles"}));
-    let (denied, _) = unkeyed_call(&mut app, &mut observer, FOLD, candles.clone());
+    let candles = input(h.state(), json!({"fold": "candles"}));
+    let (denied, _) = unkeyed_call(h.state_mut(), &mut observer, FOLD, candles.clone());
     assert_eq!(error_code(&denied), Some(codes::PERMISSION_DENIED));
     let (first, _) = keyed_call(
-        &mut app,
+        h.state_mut(),
         &mut cockpit,
         "fold",
         FOLD,
@@ -1388,7 +1283,7 @@ fn the_tape_fold_is_an_alias_over_the_view_retry_safe_and_read_back() {
         "fold-key",
     );
     let (retry, _) = keyed_call(
-        &mut app,
+        h.state_mut(),
         &mut cockpit,
         "fold-retry",
         FOLD,
@@ -1398,37 +1293,37 @@ fn the_tape_fold_is_an_alias_over_the_view_retry_safe_and_read_back() {
     assert_eq!(first.outcome, retry.outcome);
     assert_eq!(success_result(&first)["fold"], "candles");
     assert_eq!(success_result(&first)["changed"], true);
-    let (again, _) = unkeyed_call(&mut app, &mut cockpit, FOLD, candles.clone());
+    let (again, _) = unkeyed_call(h.state_mut(), &mut cockpit, FOLD, candles.clone());
     assert_eq!(success_result(&again)["changed"], false);
-    assert_eq!(read_fold(&mut app, &mut observer), "candles");
-    assert_eq!(read_view(&mut app, &mut observer), "tape", "tape only");
-    assert_eq!(view_of(&app), LaneView::TapeOnly);
-    assert_eq!(lane_of(&app).width_share, share);
+    assert_eq!(read_fold(h.state_mut(), &mut observer), "candles");
+    assert_eq!(read_view(h.state_mut(), &mut observer), "tape", "tape only");
+    assert_eq!(view_of(h.state()), LaneView::TapeOnly);
+    assert_eq!(lane_of(h.state()).width_share, share);
 
-    let left = input(&app, json!({"fold": "left"}));
-    let (bad, _) = unkeyed_call(&mut app, &mut cockpit, FOLD, left);
+    let left = input(h.state(), json!({"fold": "left"}));
+    let (bad, _) = unkeyed_call(h.state_mut(), &mut cockpit, FOLD, left);
     assert!(error_code(&bad).is_some());
 
     // No refusal to meet: tape only straight to the candles alone, and back.
-    let tape = input(&app, json!({"fold": "tape"}));
-    let (moved, _) = unkeyed_call(&mut app, &mut cockpit, FOLD, tape);
+    let tape = input(h.state(), json!({"fold": "tape"}));
+    let (moved, _) = unkeyed_call(h.state_mut(), &mut cockpit, FOLD, tape);
     assert_eq!(success_result(&moved)["changed"], true);
-    assert_eq!(read_fold(&mut app, &mut observer), "tape");
+    assert_eq!(read_fold(h.state_mut(), &mut observer), "tape");
     assert_eq!(
-        read_view(&mut app, &mut observer),
+        read_view(h.state_mut(), &mut observer),
         "candles",
         "the tape off"
     );
-    assert!(!lane_of(&app).enabled);
-    assert_eq!(lane_of(&app).width_share, share);
+    assert!(!lane_of(h.state()).enabled);
+    assert_eq!(lane_of(h.state()).width_share, share);
 
-    let open = input(&app, json!({"fold": "open"}));
-    let (opened, _) = unkeyed_call(&mut app, &mut cockpit, FOLD, open.clone());
+    let open = input(h.state(), json!({"fold": "open"}));
+    let (opened, _) = unkeyed_call(h.state_mut(), &mut cockpit, FOLD, open.clone());
     assert_eq!(success_result(&opened)["changed"], true);
-    assert_eq!(read_fold(&mut app, &mut observer), "open");
-    assert_eq!(view_of(&app), LaneView::Beside);
-    assert_eq!(lane_of(&app).width_share, DEFAULT_LIVE_LANE_SHARE);
-    let (again, _) = unkeyed_call(&mut app, &mut cockpit, FOLD, open);
+    assert_eq!(read_fold(h.state_mut(), &mut observer), "open");
+    assert_eq!(view_of(h.state()), LaneView::Beside);
+    assert_eq!(lane_of(h.state()).width_share, DEFAULT_LIVE_LANE_SHARE);
+    let (again, _) = unkeyed_call(h.state_mut(), &mut cockpit, FOLD, open);
     assert_eq!(success_result(&again)["changed"], false);
 }
 
@@ -1467,36 +1362,39 @@ fn set_fold(app: &mut QuantickApp, fold: quantick_orderflow::LaneFold) {
 #[test]
 fn closed_candles_keep_their_view_and_leave_the_strip_to_their_rail() {
     use quantick_orderflow::{LANE_FOLD_RAIL_PX, LaneFold};
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    let pane = &mut app.active_tab_mut().flow_pane;
+    let (mut h, _, _) = tape_split();
+    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     let total = pane.series.state.bars().len() + usize::from(pane.series.state.partial().is_some());
     // Pushed into the projection margin: room only the full candle pane has.
     pane.model.viewport.pan_pixels(-300.0, total);
-    run_frame(&mut app, &ctx);
-    let before = candles_view(&app);
+    h.step();
+    let before = candles_view(h.state());
     assert!(
         before.1 > (total - 1) as f32 + 1.0,
         "{before:?} past {total}"
     );
-    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap().egui();
-    let output = run_frame(&mut app, &ctx);
+    let chart = (h.state().active_tab().flow_pane.frame.chart_rect.unwrap()).egui();
+    let output = frame(&mut h);
     let candle_strip = (chart.left() - 100.0, chart.left() + LANE_FOLD_RAIL_PX);
     assert!(lane_texts(&output, egui::Rect::EVERYTHING).contains(&"» live".to_owned()));
 
-    set_fold(&mut app, LaneFold::Candles);
+    set_fold(h.state_mut(), LaneFold::Candles);
     for _ in 0..3 {
-        run_frame(&mut app, &ctx);
+        h.step();
     }
-    let output = run_frame(&mut app, &ctx);
-    assert_eq!(candles_view(&app), before, "the rail clamped the view");
+    let output = frame(&mut h);
+    assert_eq!(candles_view(h.state()), before, "the rail clamped the view");
     assert!(!lane_texts(&output, egui::Rect::EVERYTHING).contains(&"» live".to_owned()));
-    let crowded = strip_texts(&app, &output, candle_strip);
+    let crowded = strip_texts(h.state(), &output, candle_strip);
     assert!(crowded.is_empty(), "{crowded:?}");
 
-    set_fold(&mut app, LaneFold::Open);
-    run_frame(&mut app, &ctx);
-    assert_eq!(candles_view(&app), before, "reopening returns the view");
+    set_fold(h.state_mut(), LaneFold::Open);
+    h.step();
+    assert_eq!(
+        candles_view(h.state()),
+        before,
+        "reopening returns the view"
+    );
 }
 
 /// A closed tape writes no time under its rail: the lane's labels go with the
@@ -1504,19 +1402,18 @@ fn closed_candles_keep_their_view_and_leave_the_strip_to_their_rail() {
 #[test]
 fn a_closed_tape_leaves_the_strip_to_its_rail() {
     use quantick_orderflow::{LANE_FOLD_RAIL_PX, LaneFold};
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap().egui();
-    let divider = app.active_tab().flow_pane.frame.lane_divider_x.unwrap();
-    let output = run_frame(&mut app, &ctx);
-    let lane = strip_texts(&app, &output, (divider + 1.0, chart.right()));
+    let (mut h, _, _) = tape_split();
+    let chart = (h.state().active_tab().flow_pane.frame.chart_rect.unwrap()).egui();
+    let divider = (h.state().active_tab().flow_pane.frame.lane_divider_x).unwrap();
+    let output = frame(&mut h);
+    let lane = strip_texts(h.state(), &output, (divider + 1.0, chart.right()));
     assert!(!lane.is_empty(), "an open tape labels its strip");
 
-    set_fold(&mut app, LaneFold::Tape);
-    run_frame(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
+    set_fold(h.state_mut(), LaneFold::Tape);
+    h.step();
+    let output = frame(&mut h);
     let rail = (chart.right() - LANE_FOLD_RAIL_PX, chart.right() + 100.0);
-    let crowded = strip_texts(&app, &output, rail);
+    let crowded = strip_texts(h.state(), &output, rail);
     assert!(crowded.is_empty(), "{crowded:?}");
 }
 
@@ -1540,19 +1437,18 @@ fn read_view(app: &mut QuantickApp, client: &mut LocalClient) -> Value {
 #[test]
 fn the_tape_view_is_named_retry_safe_refused_without_a_lane_and_read_back() {
     const VIEW: &str = "orderflow.tape.view.set";
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    let share = lane_of(&app).width_share;
-    let directory = open_cockpit_gateway(&mut app, &ctx, "tape-view-control");
+    let (mut h, _, _) = tape_split();
+    let share = lane_of(h.state()).width_share;
+    let directory = cockpit_gateway_on(&mut h, "tape-view-control");
     let mut observer = connect(&directory, &options("observer", &[]));
     let mut cockpit = cockpit_client(&directory);
-    assert_eq!(read_view(&mut app, &mut observer), "beside");
+    assert_eq!(read_view(h.state_mut(), &mut observer), "beside");
 
-    let tape = input(&app, json!({"view": "tape"}));
-    let (denied, _) = unkeyed_call(&mut app, &mut observer, VIEW, tape.clone());
+    let tape = input(h.state(), json!({"view": "tape"}));
+    let (denied, _) = unkeyed_call(h.state_mut(), &mut observer, VIEW, tape.clone());
     assert_eq!(error_code(&denied), Some(codes::PERMISSION_DENIED));
     let (first, _) = keyed_call(
-        &mut app,
+        h.state_mut(),
         &mut cockpit,
         "view",
         VIEW,
@@ -1560,7 +1456,7 @@ fn the_tape_view_is_named_retry_safe_refused_without_a_lane_and_read_back() {
         "view-key",
     );
     let (retry, _) = keyed_call(
-        &mut app,
+        h.state_mut(),
         &mut cockpit,
         "view-retry",
         VIEW,
@@ -1570,35 +1466,42 @@ fn the_tape_view_is_named_retry_safe_refused_without_a_lane_and_read_back() {
     assert_eq!(first.outcome, retry.outcome);
     assert_eq!(success_result(&first)["view"], "tape");
     assert_eq!(success_result(&first)["changed"], true);
-    let (again, _) = unkeyed_call(&mut app, &mut cockpit, VIEW, tape);
+    let (again, _) = unkeyed_call(h.state_mut(), &mut cockpit, VIEW, tape);
     assert_eq!(success_result(&again)["changed"], false);
-    assert_eq!(read_view(&mut app, &mut observer), "tape");
-    assert_eq!(lane_of(&app).width_share, share);
+    assert_eq!(read_view(h.state_mut(), &mut observer), "tape");
+    assert_eq!(lane_of(h.state()).width_share, share);
 
     // From tape only straight to candles only: no view stands in the way.
-    let candles = input(&app, json!({"view": "candles"}));
-    let (moved, _) = unkeyed_call(&mut app, &mut cockpit, VIEW, candles);
+    let candles = input(h.state(), json!({"view": "candles"}));
+    let (moved, _) = unkeyed_call(h.state_mut(), &mut cockpit, VIEW, candles);
     assert_eq!(success_result(&moved)["changed"], true);
-    assert_eq!(read_view(&mut app, &mut observer), "candles");
-    assert!(!lane_of(&app).enabled, "the view is the tape's own switch");
+    assert_eq!(read_view(h.state_mut(), &mut observer), "candles");
+    assert!(
+        !lane_of(h.state()).enabled,
+        "the view is the tape's own switch"
+    );
 
-    let open = input(&app, json!({"view": "open"}));
-    let (bad, _) = unkeyed_call(&mut app, &mut cockpit, VIEW, open);
+    let open = input(h.state(), json!({"view": "open"}));
+    let (bad, _) = unkeyed_call(h.state_mut(), &mut cockpit, VIEW, open);
     assert!(error_code(&bad).is_some());
-    let tab_id = app.runtime.tabs.active_id().to_string();
+    let tab_id = h.state().runtime.tabs.active_id().to_string();
     let nowhere = json!({"tab_id": tab_id, "pane_id": "424242", "view": "beside"});
-    let (refused, _) = unkeyed_call(&mut app, &mut cockpit, VIEW, nowhere);
+    let (refused, _) = unkeyed_call(h.state_mut(), &mut cockpit, VIEW, nowhere);
     assert!(error_code(&refused).is_some(), "no pane, no lane");
-    assert_eq!(read_view(&mut app, &mut observer), "candles");
+    assert_eq!(read_view(h.state_mut(), &mut observer), "candles");
 
-    assert_eq!(read_fold(&mut app, &mut observer), "tape", "the one state");
-    let beside = input(&app, json!({"view": "beside"}));
-    let (back, _) = unkeyed_call(&mut app, &mut cockpit, VIEW, beside);
-    assert_eq!(success_result(&back)["changed"], true);
-    assert_eq!(read_view(&mut app, &mut observer), "beside");
-    assert_eq!(read_fold(&mut app, &mut observer), "open");
     assert_eq!(
-        lane_of(&app).width_share,
+        read_fold(h.state_mut(), &mut observer),
+        "tape",
+        "the one state"
+    );
+    let beside = input(h.state(), json!({"view": "beside"}));
+    let (back, _) = unkeyed_call(h.state_mut(), &mut cockpit, VIEW, beside);
+    assert_eq!(success_result(&back)["changed"], true);
+    assert_eq!(read_view(h.state_mut(), &mut observer), "beside");
+    assert_eq!(read_fold(h.state_mut(), &mut observer), "open");
+    assert_eq!(
+        lane_of(h.state()).width_share,
         quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE,
         "to beside is the default width"
     );
@@ -1624,10 +1527,10 @@ fn header_rect(
 fn the_tape_window_selector_and_the_filing_call_are_one_setting() {
     use quantick_chart::pane_header::HeaderControl;
     use quantick_orderflow::LaneWindow;
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    app.layers().maintain(&ctx);
-    let directory = open_cockpit_gateway(&mut app, &ctx, "tape-window-selector");
+    let (mut h, _, _) = tape_split();
+    let ctx = h.ctx.clone();
+    h.state_mut().layers().maintain(&ctx);
+    let directory = cockpit_gateway_on(&mut h, "tape-window-selector");
     let mut client = cockpit_client(&directory);
     // What a double click on the tape returns to: the window filed as the asset's.
     let setting = |app: &mut QuantickApp| {
@@ -1635,38 +1538,45 @@ fn the_tape_window_selector_and_the_filing_call_are_one_setting() {
         app.active_tab().tape().live_lane_window()
     };
 
-    let selector = header_rect(&app, HeaderControl::TapeWindow);
-    click_chart(&mut app, &ctx, selector.center());
-    let open = run_frame(&mut app, &ctx);
+    let selector = header_rect(h.state(), HeaderControl::TapeWindow);
+    click_at(&mut h, selector.center());
+    let open = frame(&mut h);
     let row = painted_text_center(&open, "30 s").expect("the list offers the presets");
-    click_chart(&mut app, &ctx, row);
-    run_frame(&mut app, &ctx);
-    let tape = read_tape(&mut app, &mut client);
+    click_at(&mut h, row);
+    h.step();
+    let tape = read_tape(h.state_mut(), &mut client);
     assert_eq!(tape["window_ms"], 30_000);
     assert_eq!(
-        setting(&mut app),
+        setting(h.state_mut()),
         LaneWindow::Fixed { ms: 30_000 },
         "a pick files"
     );
 
     let window = json!({"kind":"fixed","ms":120_000});
-    let payload = input(&app, json!({"window": window, "file": true}));
-    keyed_call(&mut app, &mut client, "two", CAPABILITY, payload, "two");
-    let texts = painted_text(&run_frame(&mut app, &ctx));
+    let payload = input(h.state(), json!({"window": window, "file": true}));
+    keyed_call(
+        h.state_mut(),
+        &mut client,
+        "two",
+        CAPABILITY,
+        payload,
+        "two",
+    );
+    let texts = painted_text(&frame(&mut h));
     assert!(
         texts.iter().any(|text| text.starts_with("2 min")),
         "the selector says what the call wrote: {texts:?}"
     );
     let two = LaneWindow::Fixed { ms: 120_000 };
     assert_eq!(
-        setting(&mut app),
+        setting(h.state_mut()),
         two,
         "the call files as the selector does"
     );
-    let wheel = input(&app, json!({"window": {"kind":"fixed","ms":5_000}}));
-    keyed_call(&mut app, &mut client, "nav", CAPABILITY, wheel, "nav");
+    let wheel = input(h.state(), json!({"window": {"kind":"fixed","ms":5_000}}));
+    keyed_call(h.state_mut(), &mut client, "nav", CAPABILITY, wheel, "nav");
     assert_eq!(
-        setting(&mut app),
+        setting(h.state_mut()),
         two,
         "without `file` the call only navigates"
     );
@@ -1675,18 +1585,23 @@ fn the_tape_window_selector_and_the_filing_call_are_one_setting() {
     // as the selector's pick does, judged against the setting and not the view.
     let auto = json!({"kind":"auto"});
     let zoomed = LaneWindow::Auto { zoom: 2.0 };
-    app.active_tab_mut()
-        .tape_mut()
-        .navigate_live_lane_window(zoomed);
-    let payload = input(&app, json!({"window": auto, "file": true}));
-    keyed_call(&mut app, &mut client, "auto", CAPABILITY, payload, "auto");
-    let filed = || app.active_tab().tape().lane_window_setting();
+    (h.state_mut().active_tab_mut().tape_mut()).navigate_live_lane_window(zoomed);
+    let payload = input(h.state(), json!({"window": auto, "file": true}));
+    keyed_call(
+        h.state_mut(),
+        &mut client,
+        "auto",
+        CAPABILITY,
+        payload,
+        "auto",
+    );
+    let filed = || h.state().active_tab().tape().lane_window_setting();
     assert_eq!(
         filed(),
         LaneWindow::default(),
         "auto over a filed fixed files"
     );
-    let texts = painted_text(&run_frame(&mut app, &ctx));
+    let texts = painted_text(&frame(&mut h));
     assert!(
         texts.iter().any(|text| text.starts_with("auto")),
         "auto reads the label's words: {texts:?}"
@@ -1694,24 +1609,29 @@ fn the_tape_window_selector_and_the_filing_call_are_one_setting() {
 
     // Filed and shown, `auto` again files nothing and keeps the zoom; the
     // readback says so.
-    app.active_tab_mut()
-        .tape_mut()
-        .navigate_live_lane_window(zoomed);
-    let payload = input(&app, json!({"window": auto, "file": true}));
-    let (response, _) = keyed_call(&mut app, &mut client, "again", CAPABILITY, payload, "again");
+    (h.state_mut().active_tab_mut().tape_mut()).navigate_live_lane_window(zoomed);
+    let payload = input(h.state(), json!({"window": auto, "file": true}));
+    let (response, _) = keyed_call(
+        h.state_mut(),
+        &mut client,
+        "again",
+        CAPABILITY,
+        payload,
+        "again",
+    );
     assert_eq!(
-        app.active_tab().tape().live_lane_window(),
+        h.state().active_tab().tape().live_lane_window(),
         zoomed,
         "zoom kept"
     );
     assert_eq!(
-        app.active_tab().tape().lane_window_setting(),
+        h.state().active_tab().tape().lane_window_setting(),
         LaneWindow::default()
     );
     let window = &success_result(&response)["tape"]["window"];
     assert_eq!(window["mode"], "auto");
     assert_eq!(window["zoom"], "2", "the result reports the zoom in force");
-    disable_test_gateway(&mut app, &ctx);
+    gateway_off(&mut h, &directory);
 }
 
 /// The bar reaches up through the side headers and takes the hand there too, the
@@ -1720,28 +1640,30 @@ fn the_tape_window_selector_and_the_filing_call_are_one_setting() {
 fn the_divider_drags_from_its_header_part_and_a_header_never_pans() {
     use quantick_chart::flow_band::SIDE_HEADER_HEIGHT_PX;
     use quantick_chart::pane_header::{HeaderControl, LayerToggle};
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    let area = app.active_tab().flow_pane.frame.area.unwrap().egui();
-    let divider = app.active_tab().flow_pane.frame.candles_right.unwrap();
+    let (mut h, _, _) = tape_split();
+    let area = h.state().active_tab().flow_pane.frame.area.unwrap().egui();
+    let divider = (h.state().active_tab().flow_pane.frame.candles_right).unwrap();
     let y = area.top() - SIDE_HEADER_HEIGHT_PX / 2.0;
     assert!(area.top() - SIDE_HEADER_HEIGHT_PX < y);
 
-    let view = candles_view(&app);
+    let view = candles_view(h.state());
     let empty = egui::pos2(divider - 300.0, y);
-    primary_drag(&mut app, &ctx, empty, egui::pos2(divider - 200.0, y));
-    assert_eq!(candles_view(&app), view, "a header starts no pan");
+    primary_drag(&mut h, empty, egui::pos2(divider - 200.0, y));
+    assert_eq!(candles_view(h.state()), view, "a header starts no pan");
     assert_eq!(
-        app.active_tab().flow_pane.frame.candles_right,
+        h.state().active_tab().flow_pane.frame.candles_right,
         Some(divider)
     );
 
     // The same grab through the header folds at the edge as it does on the chart.
-    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap().egui();
+    let chart = (h.state().active_tab().flow_pane.frame.chart_rect.unwrap()).egui();
     let edge = egui::pos2(chart.right() - 30.0, y);
-    primary_drag(&mut app, &ctx, egui::pos2(divider, y), edge);
-    assert_eq!(view_of(&app), quantick_orderflow::LaneView::CandlesOnly);
-    let footprint = header_rect(&app, HeaderControl::Layer(LayerToggle::Footprint));
+    primary_drag(&mut h, egui::pos2(divider, y), edge);
+    assert_eq!(
+        view_of(h.state()),
+        quantick_orderflow::LaneView::CandlesOnly
+    );
+    let footprint = header_rect(h.state(), HeaderControl::Layer(LayerToggle::Footprint));
     assert!(
         footprint.right() > divider,
         "one header runs the full width"
@@ -1758,36 +1680,39 @@ fn the_wheel_over_the_tape_zooms_it_with_the_bubble_settings_open() {
 }
 
 fn wheel_over_the_tape_with_the_bubble_settings_open(preset: &str) {
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    // `split_app` already wears the mini index look; any other one is put on.
+    let (mut h, _, _) = tape_split();
+    // `tape_split` already wears the mini index look; any other one is put on.
     if preset != "mini index regions" {
-        assert!(app.active_tab_mut().tape_mut().apply_preset(preset, false));
+        assert!((h.state_mut().active_tab_mut().tape_mut()).apply_preset(preset, false));
     }
-    run_frame(&mut app, &ctx);
-    open_bubbles(&mut app);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert!(app.active_tab().tape().settings_panel.is_open());
-    let pane = &app.active_tab().flow_pane;
+    h.step();
+    open_bubbles(h.state_mut());
+    h.step();
+    h.step();
+    assert!(h.state().active_tab().tape().settings_panel.is_open());
+    let pane = &h.state().active_tab().flow_pane;
     let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let divider = pane.frame.lane_divider_x.expect("the divider");
     let tape = egui::pos2((divider + chart.right()) / 2.0, chart.center().y);
-    let window = app.active_tab().tape().live_lane_window();
-    let before = candles_view(&app);
+    let window = h.state().active_tab().tape().live_lane_window();
+    let before = candles_view(h.state());
     // The pointer comes off the panel onto the tape, as the hand does, and
     // the panel is still open when the wheel lands.
     let panel = egui::pos2(chart.right() + 40.0, chart.center().y);
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(panel)]);
-    assert!(app.active_tab().tape().settings_panel.is_open());
-    wheel(&mut app, &ctx, tape);
+    step_with(&mut h, [vec![egui::Event::PointerMoved(panel)]]);
+    assert!(h.state().active_tab().tape().settings_panel.is_open());
+    wheel(&mut h, tape);
     assert_ne!(
-        app.active_tab().tape().live_lane_window(),
+        h.state().active_tab().tape().live_lane_window(),
         window,
         "the wheel over the tape zooms its window with the panel open"
     );
-    assert!(app.active_tab().tape().settings_panel.is_open());
-    assert_eq!(candles_view(&app), before, "and leaves the candles alone");
+    assert!(h.state().active_tab().tape().settings_panel.is_open());
+    assert_eq!(
+        candles_view(h.state()),
+        before,
+        "and leaves the candles alone"
+    );
 }
 
 /// The panel's "Native tape" switch off leaves the ordinary lane beside the
@@ -1795,37 +1720,39 @@ fn wheel_over_the_tape_with_the_bubble_settings_open(preset: &str) {
 /// candles, with the bubble settings open.
 #[test]
 fn the_wheel_over_the_ordinary_lane_zooms_its_window_not_the_candles() {
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    open_bubbles(&mut app);
+    let (mut h, _, _) = tape_split();
+    open_bubbles(h.state_mut());
     assert!(
-        app.active_tab_mut()
-            .tape_mut()
+        (h.state_mut().active_tab_mut().tape_mut())
             .edit_config(|config| config.live_lane.native_tape = false)
     );
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let config = app.active_tab().tape().cached_config();
+    h.step();
+    h.step();
+    let config = h.state().active_tab().tape().cached_config();
     assert!(
         config.lane_enabled() && !config.native_tape(),
         "the ordinary lane"
     );
-    let pane = &app.active_tab().flow_pane;
+    let pane = &h.state().active_tab().flow_pane;
     let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let divider = pane
         .frame
         .lane_divider_x
         .expect("the lane keeps its divider");
     let lane = egui::pos2((divider + chart.right()) / 2.0, chart.center().y);
-    let window = app.active_tab().tape().live_lane_window();
-    let before = candles_view(&app);
-    wheel(&mut app, &ctx, lane);
+    let window = h.state().active_tab().tape().live_lane_window();
+    let before = candles_view(h.state());
+    wheel(&mut h, lane);
     assert_ne!(
-        app.active_tab().tape().live_lane_window(),
+        h.state().active_tab().tape().live_lane_window(),
         window,
         "the wheel over the lane zooms its window"
     );
-    assert_eq!(candles_view(&app), before, "and leaves the candles alone");
+    assert_eq!(
+        candles_view(h.state()),
+        before,
+        "and leaves the candles alone"
+    );
 }
 
 /// Open the order-flow panel on Bubbles as the window menu's row does.

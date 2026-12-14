@@ -277,6 +277,71 @@ pub(super) fn step_with(
     }
 }
 
+/// One frame and what it painted.
+pub(super) fn frame(harness: &mut AppHarness) -> egui::FullOutput {
+    harness.step();
+    harness.output().clone()
+}
+
+/// One frame carrying `events`, and what it painted.
+pub(super) fn frame_with(harness: &mut AppHarness, events: Vec<egui::Event>) -> egui::FullOutput {
+    step_with(harness, [events]);
+    harness.output().clone()
+}
+
+/// [`step_with`] with `modifiers` held through its frames and released on
+/// the frame after, as the shared drivers' next frame does.
+pub(super) fn step_with_modifiers(
+    harness: &mut AppHarness,
+    frames: impl IntoIterator<Item = Vec<egui::Event>>,
+    modifiers: egui::Modifiers,
+) {
+    let held = |events| [vec![egui::Event::ModifiersChanged(modifiers)], events].concat();
+    step_with(harness, frames.into_iter().map(held));
+    let released = egui::Event::ModifiersChanged(egui::Modifiers::NONE);
+    harness.input_mut().events.push(released);
+}
+
+/// One frame carrying `events` with `modifiers` held, and what it painted.
+pub(super) fn frame_with_modifiers(
+    harness: &mut AppHarness,
+    events: Vec<egui::Event>,
+    modifiers: egui::Modifiers,
+) -> egui::FullOutput {
+    step_with_modifiers(harness, [events], modifiers);
+    harness.output().clone()
+}
+
+/// [`click_at`] with `modifiers` held.
+pub(super) fn click_with(harness: &mut AppHarness, at: egui::Pos2, modifiers: egui::Modifiers) {
+    step_with_modifiers(
+        harness,
+        [press_at(at, true), press_at(at, false)],
+        modifiers,
+    );
+}
+
+/// The pointer moved to `at` with `modifiers` held, and what that painted.
+pub(super) fn move_with(
+    harness: &mut AppHarness,
+    at: egui::Pos2,
+    modifiers: egui::Modifiers,
+) -> egui::FullOutput {
+    frame_with_modifiers(harness, vec![egui::Event::PointerMoved(at)], modifiers)
+}
+
+/// [`drag_on`] with `modifiers` held for the whole gesture.
+pub(super) fn drag_with(
+    harness: &mut AppHarness,
+    start: egui::Pos2,
+    end: egui::Pos2,
+    modifiers: egui::Modifiers,
+) {
+    let moved = vec![egui::Event::PointerMoved(end)];
+    let frames = [press_at(start, true), moved, press_at(end, false)];
+    step_with_modifiers(harness, frames, modifiers);
+}
+
 /// The pointer at `at` and its primary button going down or up there.
 pub(super) fn press_at(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
     vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)]
@@ -385,26 +450,6 @@ pub(super) fn drag_chart(
     end: egui::Pos2,
 ) {
     drag_sized(app, ctx, TEST_WINDOW, start, end);
-}
-
-/// A press-drag-release with a modifier held for the whole gesture.
-pub(super) fn drag_chart_with(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    start: egui::Pos2,
-    end: egui::Pos2,
-    modifiers: egui::Modifiers,
-) {
-    for events in [
-        vec![
-            egui::Event::PointerMoved(start),
-            pointer_button(start, true),
-        ],
-        vec![egui::Event::PointerMoved(end)],
-        vec![egui::Event::PointerMoved(end), pointer_button(end, false)],
-    ] {
-        run_frame_sized(app, ctx, TEST_WINDOW, events, modifiers);
-    }
 }
 
 /// The time pane's chart rect and price scale, as it last drew them.

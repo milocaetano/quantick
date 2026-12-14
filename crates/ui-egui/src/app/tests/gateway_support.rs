@@ -290,6 +290,53 @@ pub(super) fn drain_gateway_requests(app: &mut QuantickApp, ctx: &egui::Context)
     }
 }
 
+/// The harness form of `enable_test_gateway`, at queue capacity 4.
+pub(super) fn gateway_on(h: &mut AppHarness, name: &str) -> std::path::PathBuf {
+    let (directory, ctx) = (gateway_test_directory(name), h.ctx.clone());
+    access_of(h).enable_for_test(&ctx, directory.clone(), 4);
+    let published =
+        |access: &crate::control::ControlAccess| access.descriptor_path_for_test().is_some();
+    frames_until(h, "publish discovery", published);
+    directory
+}
+
+/// The harness form of `close_test_gateway`.
+pub(super) fn gateway_off(h: &mut AppHarness, directory: &std::path::Path) {
+    access_of(h).disable_for_test();
+    frames_until(
+        h,
+        "stop cleanly",
+        crate::control::ControlAccess::is_disabled_for_test,
+    );
+    std::fs::remove_dir_all(directory).ok();
+}
+
+fn access_of(h: &mut AppHarness) -> &mut crate::control::ControlAccess {
+    let access = h.state_mut().control.control_access.as_mut();
+    access.expect("control access is installed")
+}
+
+/// Frames, paced, until the gateway has done `what`.
+fn frames_until(
+    h: &mut AppHarness,
+    what: &str,
+    done: impl Fn(&crate::control::ControlAccess) -> bool,
+) {
+    let deadline = std::time::Instant::now() + GATEWAY_TEST_WAIT;
+    loop {
+        h.step();
+        if done(access_of(h)) {
+            return;
+        }
+        let wait = GATEWAY_TEST_WAIT;
+        assert!(
+            std::time::Instant::now() < deadline,
+            "gateway did not {what} within {wait:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 pub(super) fn disable_test_gateway(app: &mut QuantickApp, ctx: &egui::Context) {
     app.control
         .control_access
