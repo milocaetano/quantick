@@ -174,7 +174,7 @@ impl crate::Model for Model {
                         editor.complete(revision, Some(error.to_string()), vec![]);
                         vec![]
                     }
-                    Intent::ActionSettled { .. } => unreachable!(),
+                    Intent::ActionSettled { .. } => unreachable!("ActionSettled is matched in the outer arm before this inner match"),
                 }
             }
         }
