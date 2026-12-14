@@ -351,34 +351,29 @@ pub fn accent_button(palette: &theme::Palette, label: &str) -> egui::Button<'sta
 #[cfg(test)]
 mod tests;
 
-/// The wheel travel this frame in points, before egui's smoothing: what
-/// egui 0.29 published as `InputState::raw_scroll_delta` and 0.38 dropped.
-/// Line steps use egui's default 40 points; Shift turns travel horizontal.
-/// Every wheel event counts, whatever its phase or source (macOS tags wheel,
-/// trackpad and momentum), as 0.29 summed them all.
+/// The wheel travel this frame in points, before egui's smoothing, by
+/// [`quantick_ui_model::wheel::travel`].
 pub(crate) fn raw_scroll_delta(input: &egui::InputState) -> egui::Vec2 {
-    let mut total = egui::Vec2::ZERO;
-    for event in &input.events {
-        if let egui::Event::MouseWheel {
+    use quantick_ui_model::wheel::{WheelStep, WheelUnit};
+    let steps = input.events.iter().filter_map(|event| match event {
+        egui::Event::MouseWheel {
             unit,
             delta,
             modifiers,
             ..
-        } = event
-        {
-            let delta = match unit {
-                egui::MouseWheelUnit::Point => *delta,
-                egui::MouseWheelUnit::Line => 40.0 * *delta,
-                egui::MouseWheelUnit::Page => input.content_rect().height() * *delta,
-            };
-            total += if modifiers.shift {
-                egui::vec2(delta.x + delta.y, 0.0)
-            } else {
-                delta
-            };
-        }
-    }
-    total
+        } => Some(WheelStep {
+            unit: match unit {
+                egui::MouseWheelUnit::Point => WheelUnit::Point,
+                egui::MouseWheelUnit::Line => WheelUnit::Line,
+                egui::MouseWheelUnit::Page => WheelUnit::Page,
+            },
+            delta: [delta.x, delta.y],
+            shift: modifiers.shift,
+        }),
+        _ => None,
+    });
+    let [x, y] = quantick_ui_model::wheel::travel(steps, input.content_rect().height());
+    egui::vec2(x, y)
 }
 
 /// egui 0.29's focus loss, reported on one pass: 0.38's `lost_focus` also

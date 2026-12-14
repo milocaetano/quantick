@@ -74,7 +74,7 @@ pub(crate) fn below_widget<R>(
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
     let margin = egui::Frame::popup(ui.style()).total_margin().sum().x;
-    let width = widget.rect.width() - margin;
+    let width = quantick_ui_model::window_geometry::popup_under(widget.rect.width(), margin);
     let popup = egui::Popup::new(id, ui.ctx().clone(), widget.rect, ui.layer_id());
     popup
         .open_memory(None)
@@ -94,7 +94,7 @@ pub(crate) fn below_widget<R>(
 /// reach. A spent root (after the central panel) keeps the last room.
 pub(crate) fn note_panel_room(ui: &egui::Ui) {
     let room = ui.available_rect_before_wrap();
-    if room.is_positive() {
+    if quantick_ui_model::window_geometry::keeps_panel_room(room.size().into()) {
         let id = room_id(ui.ctx());
         ui.ctx().data_mut(|data| data.insert_temp(id, room));
     }
@@ -113,13 +113,15 @@ fn room_id(ctx: &egui::Context) -> egui::Id {
 }
 
 /// The outer size of a window whose content 0.29 sized to `content`
-/// (default 340 by 420): 0.38 sizes the outer rect, title bar and frame included.
+/// (default 340 by 420), by [`quantick_ui_model::window_geometry`].
 pub(crate) fn window_size(ctx: &egui::Context, content: egui::Vec2) -> egui::Vec2 {
+    use quantick_ui_model::window_geometry::{title_bar, titled_window};
     let style = ctx.global_style();
     let heading =
         ctx.fonts_mut(|fonts| fonts.row_height(&egui::TextStyle::Heading.resolve(&style)));
-    let title = egui::vec2(0.0, heading + style.spacing.window_margin.sum().y);
-    content + egui::Frame::window(&style).total_margin().sum() + title
+    let title = title_bar(heading, style.spacing.window_margin.sum().y);
+    let frame = egui::Frame::window(&style).total_margin().sum();
+    titled_window(content.into(), frame.into(), title).into()
 }
 
 /// [`window_size`]'s width: the title bar adds none.
