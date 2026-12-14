@@ -23,10 +23,12 @@ use std::collections::BTreeMap;
 
 use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
-use quantick_paper::account::{AccountEnv, CaptureOrders, TimelineReset};
-use quantick_paper::desk::{CmdPreviewForce, CmdTradingSettings, Desk, TradeBar};
+use quantick_paper::account::{AccountEnv, TimelineReset};
+use quantick_paper::desk::{CmdTradingSettings, Desk, TradeBar};
 use quantick_paper::format::PositionSummary;
 use quantick_paper::risk_sizing::RiskState;
+#[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+use quantick_paper::{account::CaptureOrders, desk::CmdPreviewForce};
 use quantick_trading::{Bracket, ClosedTrade, Command, EntryKind, Order, VenueEvent};
 use rust_decimal::Decimal;
 
@@ -92,6 +94,7 @@ pub struct TabPaper<A = PaperAccount> {
     shared: Vec<SharedChange>,
     /// A capture run's resting orders, rested on the first print that has a
     /// mark (`Self::on_trade`); `None` once they rest.
+    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
     capture_orders: Option<CaptureOrders>,
 }
 
@@ -99,6 +102,7 @@ pub struct TabPaper<A = PaperAccount> {
 /// environment and told here, so the staging is decided without a window.
 /// Each field names the hook whose value it is; why each exists is the hook
 /// registry's (`docs/ui-harness/hook-prose.md`).
+#[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CaptureHooks<'a> {
     /// `QUANTICK_CMD_PREVIEW`: `buy`/`sell`, optionally `@<0..1>`.
@@ -124,12 +128,14 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             account,
             gate: None,
             shared: Vec::new(),
+            #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
             capture_orders: None,
         }
     }
 
     /// Stage a capture run's hooks over the fresh desk. A value a hook
     /// cannot read is refused and said in the log, never guessed.
+    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
     pub fn stage_capture(&mut self, hooks: CaptureHooks<'_>) {
         self.desk.gesture.cmd_preview_force = hooks.cmd_preview.and_then(|value| {
             let force = CmdPreviewForce::parse(value);
@@ -283,6 +289,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     pub fn on_trade(&mut self, trade: &Trade) {
         self.tape_arrived();
         self.core_mut().on_trade(trade);
+        #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
         if let Some(orders) = self.capture_orders
             && self.core_mut().rest_capture_orders(orders)
         {
