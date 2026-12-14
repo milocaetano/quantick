@@ -256,7 +256,7 @@ fn a_workspace_save_carries_the_pick_that_was_made() {
 /// nudges the popup, must not find that tab waiting for them tomorrow.
 #[test]
 fn parking_the_properties_popup_autosaves_it_to_the_workspace() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     with_a_saved_workspace(&mut h, "popup-parked");
     let tabs_when_saved = ui_state::load(h.state().runtime.workspace.files.ui_state_path()).tabs;
     // Drift away from the saved cockpit, the way a session does — a bar
@@ -313,7 +313,7 @@ fn a_default_preset_shapes_new_fibs_and_leaves_existing_ones_alone() {
     use crate::drawings::DrawingPayload as _;
     use quantick_drawings::FibPayload;
 
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
 
     // First fib: the built-in standard start.
     arm_drawing_from_toolbox(&mut h, "fib-retracement");

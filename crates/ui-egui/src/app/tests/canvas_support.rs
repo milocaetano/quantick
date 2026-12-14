@@ -277,6 +277,26 @@ pub(super) fn step_with(
     }
 }
 
+/// The bare drawing canvas under kittest: 200 trades of history, the tape
+/// chart off, in the test window.
+pub(super) fn canvas_harness() -> AppHarness {
+    app_harness(super::bare_canvas::app_with_history(200).0, TEST_WINDOW)
+}
+
+/// [`canvas_harness`] with the drawing tool `id` armed from the rail.
+pub(super) fn armed_harness(id: &str) -> AppHarness {
+    let mut h = canvas_harness();
+    arm_drawing_from_toolbox(&mut h, id);
+    h
+}
+
+/// The OS cursor of a frame with the pointer resting at `at`.
+pub(super) fn cursor_at(h: &mut AppHarness, at: egui::Pos2) -> egui::CursorIcon {
+    step_with(h, [vec![egui::Event::PointerMoved(at)]]);
+    let output = frame_with(h, vec![egui::Event::PointerMoved(at)]);
+    output.platform_output.cursor_icon
+}
+
 /// One frame and what it painted.
 pub(super) fn frame(harness: &mut AppHarness) -> egui::FullOutput {
     harness.step();
@@ -340,6 +360,11 @@ pub(super) fn drag_with(
     let moved = vec![egui::Event::PointerMoved(end)];
     let frames = [press_at(start, true), moved, press_at(end, false)];
     step_with_modifiers(harness, frames, modifiers);
+}
+
+/// One frame carrying `events`.
+pub(super) fn step_events(harness: &mut AppHarness, events: Vec<egui::Event>) {
+    step_with(harness, [events]);
 }
 
 /// The pointer at `at` and its primary button going down or up there.

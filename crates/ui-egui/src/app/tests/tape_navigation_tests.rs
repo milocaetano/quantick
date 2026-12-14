@@ -139,17 +139,14 @@ fn a_vertical_drag_over_the_candles_pans_the_shared_axis_and_never_the_tape() {
         modifiers: egui::Modifiers::default(),
     };
     let end = candles + egui::vec2(0.0, 60.0);
-    step_with(
+    step_events(
         &mut h,
-        [vec![
-            egui::Event::PointerMoved(candles),
-            middle(candles, true),
-        ]],
+        vec![egui::Event::PointerMoved(candles), middle(candles, true)],
     );
-    step_with(&mut h, [vec![egui::Event::PointerMoved(end)]]);
-    step_with(
+    step_events(&mut h, vec![egui::Event::PointerMoved(end)]);
+    step_events(
         &mut h,
-        [vec![egui::Event::PointerMoved(end), middle(end, false)]],
+        vec![egui::Event::PointerMoved(end), middle(end, false)],
     );
     let pane = &h.state().active_tab().flow_pane;
     assert_ne!(
@@ -491,7 +488,7 @@ fn jittery_vertical_drag(h: &mut AppHarness, at: egui::Pos2) -> Vec<TapeEnd> {
     let mut ends = Vec::new();
     for (dx, dy) in sideways.into_iter().zip(vertical) {
         pointer += egui::vec2(dx, dy);
-        step_with(h, [vec![egui::Event::PointerMoved(pointer)]]);
+        step_events(h, vec![egui::Event::PointerMoved(pointer)]);
         ends.push(h.state().active_tab().tape().tape_end());
     }
     step_with(h, [press_at(pointer, false), vec![]]);
@@ -1102,18 +1099,18 @@ fn a_previewed_close_with_the_strip_shown_keeps_the_chart_and_reopens_under_the_
     );
     let (y, back) = (chart.center().y, open - 20.0);
     let step = |h: &mut AppHarness, x: f32| {
-        step_with(h, [vec![egui::Event::PointerMoved(egui::pos2(x, y))]]);
+        step_events(h, vec![egui::Event::PointerMoved(egui::pos2(x, y))]);
         (h.state().active_tab().flow_pane.frame.chart_rect)
             .expect("laid out")
             .egui()
     };
     let press = egui::pos2(open, y);
-    step_with(
+    step_events(
         &mut h,
-        [vec![
+        vec![
             egui::Event::PointerMoved(press),
             pointer_button(press, true),
-        ]],
+        ],
     );
     for x in [open + 40.0, chart.right() - 30.0, chart.right() - 10.0] {
         assert_eq!(step(&mut h, x), chart, "the chart under the hand at {x}");
@@ -1124,12 +1121,12 @@ fn a_previewed_close_with_the_strip_shown_keeps_the_chart_and_reopens_under_the_
         assert_eq!(step(&mut h, x), chart, "the chart under the hand at {x}");
     }
     let release = egui::pos2(back, y);
-    step_with(
+    step_events(
         &mut h,
-        [vec![
+        vec![
             egui::Event::PointerMoved(release),
             pointer_button(release, false),
-        ]],
+        ],
     );
     h.step();
     assert_eq!(view_of(h.state()), LaneView::Beside);
@@ -1699,7 +1696,7 @@ fn wheel_over_the_tape_with_the_bubble_settings_open(preset: &str) {
     // The pointer comes off the panel onto the tape, as the hand does, and
     // the panel is still open when the wheel lands.
     let panel = egui::pos2(chart.right() + 40.0, chart.center().y);
-    step_with(&mut h, [vec![egui::Event::PointerMoved(panel)]]);
+    step_events(&mut h, vec![egui::Event::PointerMoved(panel)]);
     assert!(h.state().active_tab().tape().settings_panel.is_open());
     wheel(&mut h, tape);
     assert_ne!(

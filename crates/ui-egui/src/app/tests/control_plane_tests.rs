@@ -439,7 +439,7 @@ fn the_channel_walks_the_gesture_a_trader_describes() {
         egui::pos2(800.0, 460.0),
     );
 
-    click_with(&mut h, first, egui::Modifiers::NONE);
+    click_at(&mut h, first);
     assert_eq!(
         h.state().active_tab().flow_pane.drawings.draft_len(),
         1,
@@ -455,7 +455,7 @@ fn the_channel_walks_the_gesture_a_trader_describes() {
         "only the line between the anchor and the pointer"
     );
 
-    click_with(&mut h, second, egui::Modifiers::NONE);
+    click_at(&mut h, second);
     assert_eq!(
         h.state().active_tab().flow_pane.drawings.draft_len(),
         2,
@@ -470,7 +470,7 @@ fn the_channel_walks_the_gesture_a_trader_describes() {
         drawing_strokes(&output)
     );
 
-    click_with(&mut h, width, egui::Modifiers::NONE);
+    click_at(&mut h, width);
     let channel = (h.state().active_tab().flow_pane.drawings.items().last())
         .expect("the third click placed the channel")
         .clone();
@@ -2653,7 +2653,7 @@ fn observer_resolves_mirrored_drawings_without_leaking_user_text() {
         time_chart.center().x,
         price_y(h.state(), PaneSide::Time(0), price),
     );
-    step_with(&mut h, [vec![egui::Event::PointerMoved(position)]]);
+    step_events(&mut h, vec![egui::Event::PointerMoved(position)]);
 
     let mut registry = crate::control::standard_registry().unwrap();
     let scopes = [

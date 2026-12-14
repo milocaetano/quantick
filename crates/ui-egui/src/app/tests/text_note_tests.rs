@@ -2,12 +2,12 @@ use super::*;
 
 #[test]
 fn text_properties_t_commits_and_rearms_without_copying_content() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     crate::theme::install_fonts(&h.ctx);
     arm_drawing_from_toolbox(&mut h, "text");
     click_at(&mut h, egui::pos2(700.0, 300.0));
     h.step();
-    step_with(&mut h, [vec![egui::Event::Text("first note".into())]]);
+    step_events(&mut h, vec![egui::Event::Text("first note".into())]);
     let drawing = (h.state_mut().active_tab_mut().flow_pane.drawings)
         .selected_mut()
         .unwrap();
@@ -23,7 +23,7 @@ fn text_properties_t_commits_and_rearms_without_copying_content() {
     let repeat = (h.state().surfaces.drawing_chrome.context_bar())
         .draw_again_rect()
         .expect("T is offered");
-    step_with(&mut h, [vec![egui::Event::PointerMoved(repeat.center())]]);
+    step_events(&mut h, vec![egui::Event::PointerMoved(repeat.center())]);
     click_at(&mut h, repeat.center());
     h.step();
     assert_eq!(
@@ -59,11 +59,10 @@ fn text_properties_t_commits_and_rearms_without_copying_content() {
 
 #[test]
 fn inline_note_moves_out_of_the_chart_with_its_anchor_during_pan_and_zoom() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "text");
+    let mut h = armed_harness("text");
     click_at(&mut h, egui::pos2(700.0, 300.0));
     h.step();
-    step_with(&mut h, [vec![egui::Event::Text("anchored".into())]]);
+    step_events(&mut h, vec![egui::Event::Text("anchored".into())]);
     let anchor = h.state().active_tab().flow_pane.drawings.items()[0].points[0];
     let editor = |ctx: &egui::Context| {
         ctx.memory(|memory| memory.area_rect(egui::Id::unique("inline-text-editor")))

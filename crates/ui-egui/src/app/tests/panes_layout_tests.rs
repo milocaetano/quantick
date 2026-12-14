@@ -15,7 +15,7 @@ fn slow_primary_drag(
     let end = start + step * steps as f32;
     let moves = (1..=steps).map(|n| vec![egui::Event::PointerMoved(start + step * n as f32)]);
     step_with(h, [press_at(start, true)].into_iter().chain(moves));
-    step_with(h, [vec![pointer_button(end, false)]]);
+    step_events(h, vec![pointer_button(end, false)]);
     end
 }
 
@@ -1860,19 +1860,16 @@ fn a_divider_drag_does_not_follow_a_tab_switch() {
     let grab = (h.state().active_tab().canvas_divider_rect())
         .expect("the first tab's divider was registered")
         .center();
-    step_with(
+    step_events(
         &mut h,
-        [vec![
-            egui::Event::PointerMoved(grab),
-            pointer_button(grab, true),
-        ]],
+        vec![egui::Event::PointerMoved(grab), pointer_button(grab, true)],
     );
 
     // Ctrl+Tab mid-gesture, with the button still down.
     h.state_mut().arrangement_adapter().cycle_tab(1);
     let moved = egui::pos2(grab.x + 120.0, grab.y);
-    step_with(&mut h, [vec![egui::Event::PointerMoved(moved)]]);
-    step_with(&mut h, [vec![pointer_button(moved, false)]]);
+    step_events(&mut h, vec![egui::Event::PointerMoved(moved)]);
+    step_events(&mut h, vec![pointer_button(moved, false)]);
 
     assert_eq!(
         h.state().runtime.tabs[1].canvas.split_fraction,
@@ -1908,7 +1905,7 @@ fn the_keyboard_deletes_from_the_focused_pane() {
         "the last click was on the time pane"
     );
 
-    step_with(&mut h, [vec![key_press(egui::Key::Delete)]]);
+    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
 
     assert!(
         (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
@@ -2669,7 +2666,7 @@ fn a_press_on_a_floating_window_does_not_move_pane_focus() {
         1
     );
 
-    step_with(&mut h, [vec![key_press(egui::Key::Delete)]]);
+    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
     assert!(
         (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
             .items()
@@ -3265,7 +3262,7 @@ fn layout_rename_text_and_finish_keys_reach_the_same_owner() {
         h.state_mut().layout_adapter().begin_layout_rename(id);
         h.step();
         h.step();
-        step_with(&mut h, [vec![egui::Event::Text("Edited footer".into())]]);
+        step_events(&mut h, vec![egui::Event::Text("Edited footer".into())]);
         assert_eq!(
             (h.state().surfaces.layout_dialogs.model_state.rename())
                 .unwrap()
@@ -3309,12 +3306,9 @@ fn layout_delete_prompt_preserves_keyboard_choice_precedence() {
     let output = frame(&mut h);
     assert!(painted_text_center(&output, "Delete layout").is_some());
     assert!(painted_text_center(&output, "Delete \"Prompt fixture\"?").is_some());
-    step_with(
+    step_events(
         &mut h,
-        [vec![
-            key_press(egui::Key::Enter),
-            key_press(egui::Key::Escape),
-        ]],
+        vec![key_press(egui::Key::Enter), key_press(egui::Key::Escape)],
     );
     assert!(
         (h.state().surfaces.layout_dialogs.model_state)
@@ -3331,9 +3325,9 @@ fn layout_delete_prompt_preserves_keyboard_choice_precedence() {
     h.step();
     let output = frame(&mut h);
     let cancel = painted_text_center(&output, "Cancel").expect("actual cancel button");
-    step_with(
+    step_events(
         &mut h,
-        [vec![
+        vec![
             egui::Event::PointerMoved(cancel),
             egui::Event::PointerButton {
                 pos: cancel,
@@ -3341,11 +3335,11 @@ fn layout_delete_prompt_preserves_keyboard_choice_precedence() {
                 pressed: true,
                 modifiers: egui::Modifiers::NONE,
             },
-        ]],
+        ],
     );
-    step_with(
+    step_events(
         &mut h,
-        [vec![
+        vec![
             egui::Event::PointerButton {
                 pos: cancel,
                 button: egui::PointerButton::Primary,
@@ -3353,7 +3347,7 @@ fn layout_delete_prompt_preserves_keyboard_choice_precedence() {
                 modifiers: egui::Modifiers::NONE,
             },
             key_press(egui::Key::Enter),
-        ]],
+        ],
     );
     assert!(
         h.state().runtime.layout_state().layouts().get(id).is_none(),

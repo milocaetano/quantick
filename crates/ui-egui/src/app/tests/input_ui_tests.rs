@@ -124,26 +124,25 @@ fn the_window_drags_down_to_nothing_and_comes_back() {
 /// already doing — draft alive, tool still armed, preview following.
 #[test]
 fn a_click_that_wanders_a_few_pixels_is_still_a_click() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "fixed-range-profile");
+    let mut h = armed_harness("fixed-range-profile");
 
     let press = egui::pos2(600.0, 400.0);
     // Five pixels: inside the tremor of a real click, and it used to be
     // enough to finish the object.
     let release = egui::pos2(605.0, 400.0);
-    step_with(
+    step_events(
         &mut h,
-        [vec![
+        vec![
             egui::Event::PointerMoved(press),
             pointer_button(press, true),
-        ]],
+        ],
     );
-    step_with(
+    step_events(
         &mut h,
-        [vec![
+        vec![
             egui::Event::PointerMoved(release),
             pointer_button(release, false),
-        ]],
+        ],
     );
 
     assert!(
@@ -170,7 +169,7 @@ fn a_click_that_wanders_a_few_pixels_is_still_a_click() {
         "both edges of the range follow the pointer, painted {}",
         drawing_strokes(&output)
     );
-    click_with(&mut h, far, egui::Modifiers::NONE);
+    click_at(&mut h, far);
 
     let profile = (h.state().active_tab().flow_pane.drawings.items().last())
         .expect("the second click placed the profile")
@@ -191,7 +190,7 @@ fn a_click_that_wanders_a_few_pixels_is_still_a_click() {
 /// oscillates around the pointer instead of following it.
 #[test]
 fn dragging_the_popup_follows_the_pointer_without_shaking() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 320.0)]);
     open_inspector(&mut h);
 
@@ -203,19 +202,16 @@ fn dragging_the_popup_follows_the_pointer_without_shaking() {
 
     // Press, then walk the pointer one step at a time, reading where the
     // window actually landed on every frame of the gesture.
-    step_with(
+    step_events(
         &mut h,
-        [vec![
-            egui::Event::PointerMoved(grip),
-            pointer_button(grip, true),
-        ]],
+        vec![egui::Event::PointerMoved(grip), pointer_button(grip, true)],
     );
     const STEP: f32 = 8.0;
     const STEPS: usize = 6;
     let mut drawn = Vec::with_capacity(STEPS);
     for step in 1..=STEPS {
         let at = grip + egui::vec2(STEP * step as f32, STEP * step as f32);
-        step_with(&mut h, [vec![egui::Event::PointerMoved(at)]]);
+        step_events(&mut h, vec![egui::Event::PointerMoved(at)]);
         drawn.push(
             h.ctx
                 .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
@@ -225,7 +221,7 @@ fn dragging_the_popup_follows_the_pointer_without_shaking() {
     }
     let travel = egui::vec2(STEP * STEPS as f32, STEP * STEPS as f32);
     let end = grip + travel;
-    step_with(&mut h, [vec![pointer_button(end, false)]]);
+    step_events(&mut h, vec![pointer_button(end, false)]);
     // One more frame: the window is positioned from the remembered point
     // at the top of a frame, so the last step of a gesture lands on the
     // frame after it. That single frame of lag is how an immediate-mode
@@ -260,7 +256,7 @@ fn dragging_the_popup_follows_the_pointer_without_shaking() {
 /// process would have the trader re-dragging the window every morning.
 #[test]
 fn a_parked_popup_comes_back_after_a_restart() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     with_a_saved_workspace(&mut h, "popup-restart");
     place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
     let parked = park_the_popup(&mut h, egui::vec2(120.0, 80.0));
@@ -547,12 +543,12 @@ fn drawing_clipboard_targets_the_focused_pane_and_repeated_pastes_do_not_overlap
     h.state_mut().active_tab_mut().focus = PaneSide::Time(0);
     let source = (h.state().active_tab().pane(PaneSide::Time(0)).drawings).items()[0].clone();
 
-    step_with(&mut h, [vec![egui::Event::Copy]]);
+    step_events(&mut h, vec![egui::Event::Copy]);
     let flow = pane_point(h.state(), PaneSide::Flow);
     click_at(&mut h, flow);
     assert_eq!(h.state().active_tab().focused_side(), PaneSide::Flow);
     for _ in 0..2 {
-        step_with(&mut h, [vec![egui::Event::Paste(String::new())]]);
+        step_events(&mut h, vec![egui::Event::Paste(String::new())]);
     }
 
     assert_eq!(

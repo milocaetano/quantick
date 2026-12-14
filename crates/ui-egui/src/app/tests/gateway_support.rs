@@ -1,4 +1,6 @@
 use super::*;
+use crate::control::ControlAccess;
+use std::time::{Duration, Instant};
 
 pub(super) fn observer_instance() -> quantick_control::id::InstanceId {
     quantick_control::id::InstanceId::from_bytes([0x42; 16])
@@ -83,7 +85,7 @@ pub(super) fn remote_call(
         .expect("the request is sent");
     for _ in 0..400 {
         run_frame(app, ctx);
-        if client.reply_pending(std::time::Duration::from_millis(5)) {
+        if client.reply_pending(Duration::from_millis(5)) {
             break;
         }
     }
@@ -131,7 +133,7 @@ pub(super) fn remote_call_with_key(
         .expect("the request is sent");
     for _ in 0..400 {
         run_frame(app, ctx);
-        if client.reply_pending(std::time::Duration::from_millis(5)) {
+        if client.reply_pending(Duration::from_millis(5)) {
             break;
         }
     }
@@ -210,22 +212,22 @@ pub(super) fn wait_for_test_gateway_descriptor(
     app: &mut QuantickApp,
     ctx: &egui::Context,
 ) -> std::path::PathBuf {
-    let deadline = std::time::Instant::now() + GATEWAY_TEST_WAIT;
+    let deadline = Instant::now() + GATEWAY_TEST_WAIT;
     loop {
         run_frame(app, ctx);
         if let Some(path) = app
             .control
             .control_access
             .as_ref()
-            .and_then(crate::control::ControlAccess::descriptor_path_for_test)
+            .and_then(ControlAccess::descriptor_path_for_test)
         {
             return path;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "test gateway did not publish discovery within {GATEWAY_TEST_WAIT:?}"
         );
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -240,7 +242,7 @@ pub(super) fn wait_for_queue_depth(
     wanted: &str,
     reached: impl Fn(usize) -> bool,
 ) {
-    let deadline = std::time::Instant::now() + GATEWAY_TEST_WAIT;
+    let deadline = Instant::now() + GATEWAY_TEST_WAIT;
     loop {
         let queued = app
             .control
@@ -252,10 +254,10 @@ pub(super) fn wait_for_queue_depth(
             return;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "gateway request queue did not {wanted} within {GATEWAY_TEST_WAIT:?} (queued {queued})"
         );
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -267,7 +269,7 @@ pub(super) fn wait_for_queue_depth(
 /// frames drain the queue — the socket thread never does — so how many frames
 /// the budget needed is reported only when the wait gives up.
 pub(super) fn drain_gateway_requests(app: &mut QuantickApp, ctx: &egui::Context) {
-    let deadline = std::time::Instant::now() + GATEWAY_TEST_WAIT;
+    let deadline = Instant::now() + GATEWAY_TEST_WAIT;
     let mut frames = 0;
     loop {
         run_frame(app, ctx);
@@ -283,7 +285,7 @@ pub(super) fn drain_gateway_requests(app: &mut QuantickApp, ctx: &egui::Context)
             return;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "application frames did not drain the queued gateway requests within \
              {GATEWAY_TEST_WAIT:?} ({frames} frames)"
         );
@@ -294,8 +296,7 @@ pub(super) fn drain_gateway_requests(app: &mut QuantickApp, ctx: &egui::Context)
 pub(super) fn gateway_on(h: &mut AppHarness, name: &str) -> std::path::PathBuf {
     let (directory, ctx) = (gateway_test_directory(name), h.ctx.clone());
     access_of(h).enable_for_test(&ctx, directory.clone(), 4);
-    let published =
-        |access: &crate::control::ControlAccess| access.descriptor_path_for_test().is_some();
+    let published = |access: &ControlAccess| access.descriptor_path_for_test().is_some();
     frames_until(h, "publish discovery", published);
     directory
 }
@@ -303,26 +304,18 @@ pub(super) fn gateway_on(h: &mut AppHarness, name: &str) -> std::path::PathBuf {
 /// The harness form of `close_test_gateway`.
 pub(super) fn gateway_off(h: &mut AppHarness, directory: &std::path::Path) {
     access_of(h).disable_for_test();
-    frames_until(
-        h,
-        "stop cleanly",
-        crate::control::ControlAccess::is_disabled_for_test,
-    );
+    frames_until(h, "stop cleanly", ControlAccess::is_disabled_for_test);
     std::fs::remove_dir_all(directory).ok();
 }
 
-fn access_of(h: &mut AppHarness) -> &mut crate::control::ControlAccess {
+fn access_of(h: &mut AppHarness) -> &mut ControlAccess {
     let access = h.state_mut().control.control_access.as_mut();
     access.expect("control access is installed")
 }
 
 /// Frames, paced, until the gateway has done `what`.
-fn frames_until(
-    h: &mut AppHarness,
-    what: &str,
-    done: impl Fn(&crate::control::ControlAccess) -> bool,
-) {
-    let deadline = std::time::Instant::now() + GATEWAY_TEST_WAIT;
+fn frames_until(h: &mut AppHarness, what: &str, done: impl Fn(&ControlAccess) -> bool) {
+    let deadline = Instant::now() + GATEWAY_TEST_WAIT;
     loop {
         h.step();
         if done(access_of(h)) {
@@ -330,10 +323,10 @@ fn frames_until(
         }
         let wait = GATEWAY_TEST_WAIT;
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "gateway did not {what} within {wait:?}"
         );
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -343,7 +336,7 @@ pub(super) fn disable_test_gateway(app: &mut QuantickApp, ctx: &egui::Context) {
         .as_mut()
         .expect("control access is installed")
         .disable_for_test();
-    let deadline = std::time::Instant::now() + GATEWAY_TEST_WAIT;
+    let deadline = Instant::now() + GATEWAY_TEST_WAIT;
     loop {
         run_frame(app, ctx);
         if app
@@ -356,10 +349,10 @@ pub(super) fn disable_test_gateway(app: &mut QuantickApp, ctx: &egui::Context) {
             return;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "test gateway did not stop cleanly within {GATEWAY_TEST_WAIT:?}"
         );
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 

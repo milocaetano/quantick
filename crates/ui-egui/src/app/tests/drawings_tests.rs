@@ -619,7 +619,7 @@ fn a_right_click_that_slips_within_the_click_distance_raises_no_range() {
 
 #[test]
 fn the_regular_ruler_remains_after_an_unrelated_chart_click() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     let chart = (h.state().active_tab().flow_pane.frame.chart_area)
         .expect("the first frame laid out the chart")
         .egui();
@@ -940,7 +940,7 @@ fn a_rebuilt_timeline_does_not_stack_old_marks_on_its_edge() {
 /// Found by the visual pass on a real screen.
 #[test]
 fn the_style_tab_offers_line_width_only_to_tools_that_have_a_stroke() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
 
     let style_tab_labels = |h: &mut AppHarness| -> Vec<String> {
         (h.state_mut().surfaces.drawing_chrome).set_inspector_tab(InspectorTab::Style);
@@ -994,9 +994,7 @@ fn the_style_tab_offers_line_width_only_to_tools_that_have_a_stroke() {
 /// come through the same door, so what is clicked is what is created.
 #[test]
 fn a_dragged_channel_is_born_a_corridor_and_not_a_line() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-
-    arm_drawing_from_toolbox(&mut h, "parallel-channel");
+    let mut h = armed_harness("parallel-channel");
     let release = egui::pos2(800.0, 340.0);
     drag_on(&mut h, egui::pos2(600.0, 400.0), release);
     assert_eq!(
@@ -1034,12 +1032,11 @@ fn a_dragged_channel_is_born_a_corridor_and_not_a_line() {
 /// the pane puts in it.
 #[test]
 fn the_aim_yields_a_drawings_handle_but_not_its_body() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "trend-line");
+    let mut h = armed_harness("trend-line");
     let start = egui::pos2(600.0, 400.0);
     let end = egui::pos2(800.0, 400.0);
-    click_with(&mut h, start, egui::Modifiers::NONE);
-    click_with(&mut h, end, egui::Modifiers::NONE);
+    click_at(&mut h, start);
+    click_at(&mut h, end);
     h.step();
     assert_eq!(
         h.state().active_tab().flow_pane.drawings.items().len(),
@@ -1093,13 +1090,12 @@ fn the_aim_yields_a_drawings_handle_but_not_its_body() {
 /// the preview-versus-commit split this PR started from.
 #[test]
 fn shift_on_a_corner_levels_a_channel_through_the_app() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "parallel-channel");
+    let mut h = armed_harness("parallel-channel");
 
     let corner = egui::pos2(800.0, 340.0);
-    click_with(&mut h, egui::pos2(600.0, 400.0), egui::Modifiers::NONE);
-    click_with(&mut h, corner, egui::Modifiers::NONE);
-    click_with(&mut h, egui::pos2(800.0, 460.0), egui::Modifiers::NONE);
+    click_at(&mut h, egui::pos2(600.0, 400.0));
+    click_at(&mut h, corner);
+    click_at(&mut h, egui::pos2(800.0, 460.0));
     h.step();
 
     let before = (h.state().active_tab().flow_pane.drawings.items().last())
@@ -1135,9 +1131,7 @@ fn shift_on_a_corner_levels_a_channel_through_the_app() {
 /// the path where placement and completion are the same event.
 #[test]
 fn holding_shift_lays_a_trend_line_dead_level() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-
-    arm_drawing_from_toolbox(&mut h, "trend-line");
+    let mut h = armed_harness("trend-line");
     drag_with(
         &mut h,
         egui::pos2(600.0, 400.0),
@@ -1169,9 +1163,7 @@ fn holding_shift_lays_a_trend_line_dead_level() {
 /// one stroke means the tool still looks broken.
 #[test]
 fn a_channel_being_shaped_previews_as_a_corridor() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-
-    arm_drawing_from_toolbox(&mut h, "parallel-channel");
+    let mut h = armed_harness("parallel-channel");
     let release = egui::pos2(800.0, 340.0);
     drag_on(&mut h, egui::pos2(600.0, 400.0), release);
     // The pointer has not moved since the release: the worst case, and
@@ -1206,9 +1198,7 @@ fn a_channel_being_shaped_previews_as_a_corridor() {
 /// the real pointer is read, so the preview it produces is the real one.
 #[test]
 fn a_parked_pointer_previews_the_draft_with_no_hand_on_the_mouse() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-
-    arm_drawing_from_toolbox(&mut h, "parallel-channel");
+    let mut h = armed_harness("parallel-channel");
     let release = egui::pos2(800.0, 340.0);
     drag_on(&mut h, egui::pos2(600.0, 400.0), release);
 
@@ -1239,8 +1229,7 @@ fn a_parked_pointer_previews_the_draft_with_no_hand_on_the_mouse() {
 
 #[test]
 fn a_real_pointer_takes_precedence_over_the_scenario_hand() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "parallel-channel");
+    let mut h = armed_harness("parallel-channel");
     let release = egui::pos2(800.0, 340.0);
     drag_on(&mut h, egui::pos2(600.0, 400.0), release);
     h.state_mut()
@@ -1251,18 +1240,18 @@ fn a_real_pointer_takes_precedence_over_the_scenario_hand() {
         position: drawings::px(release),
         constrain: drawings::Constrain::Free,
     });
-    step_with(&mut h, [vec![egui::Event::PointerGone]]);
+    step_events(&mut h, vec![egui::Event::PointerGone]);
     let parked = h.state().active_tab().flow_pane.gestures.hover.unwrap();
-    step_with(
+    step_events(
         &mut h,
-        [vec![egui::Event::PointerMoved(egui::pos2(880.0, 400.0))]],
+        vec![egui::Event::PointerMoved(egui::pos2(880.0, 400.0))],
     );
     let real = h.state().active_tab().flow_pane.gestures.hover.unwrap();
     assert_ne!(
         real, parked,
         "the real hand wins while it is on the drawing surface"
     );
-    step_with(&mut h, [vec![egui::Event::PointerGone]]);
+    step_events(&mut h, vec![egui::Event::PointerGone]);
     assert_eq!(
         h.state().active_tab().flow_pane.gestures.hover,
         Some(parked)
@@ -1274,9 +1263,7 @@ fn a_real_pointer_takes_precedence_over_the_scenario_hand() {
 /// sharing is a statement about the anchors — and every tool has that tab.
 #[test]
 fn the_coordinates_tab_offers_sharing_across_charts() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-
-    arm_drawing_from_toolbox(&mut h, "horizontal-line");
+    let mut h = armed_harness("horizontal-line");
     click_at(&mut h, egui::pos2(700.0, 300.0));
     (h.state_mut().surfaces.drawing_chrome).set_inspector_tab(InspectorTab::Coordinates);
     open_inspector(&mut h);
@@ -1370,9 +1357,7 @@ fn a_theme_switch_reaches_the_marks_through_the_painted_canvas() {
 /// two frames, forever, with the mouse standing still.
 #[test]
 fn a_pinned_inspector_cannot_wipe_the_selection_that_opened_it() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-
-    arm_drawing_from_toolbox(&mut h, "trend-line");
+    let mut h = armed_harness("trend-line");
     click_at(&mut h, egui::pos2(600.0, 400.0));
     click_at(&mut h, egui::pos2(900.0, 300.0));
     h.step();
@@ -1426,9 +1411,7 @@ fn a_pinned_inspector_cannot_wipe_the_selection_that_opened_it() {
 /// mouse standing still.
 #[test]
 fn grabbing_a_handle_off_the_stroke_selects_and_stays_selected() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-
-    arm_drawing_from_toolbox(&mut h, "trend-line");
+    let mut h = armed_harness("trend-line");
     let start = egui::pos2(600.0, 400.0);
     let end = egui::pos2(800.0, 400.0);
     click_at(&mut h, start);
@@ -1608,7 +1591,7 @@ fn a_shared_mark_is_dragged_from_the_other_chart() {
 /// original regression where multi-point tools silently ignored drags.
 #[test]
 fn every_toolbox_drawing_can_be_plotted_on_the_chart() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
 
     // Registry-driven, not a hand-written list: a tool added to
     // `DRAWING_TOOLS` without a rail path (family flyout, shortcut,
@@ -1651,7 +1634,7 @@ fn every_toolbox_drawing_can_be_plotted_on_the_chart() {
 
 #[test]
 fn a_local_drag_of_a_shared_mark_carries_time_and_commits_one_undo() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_at(&mut h, egui::pos2(700.0, 300.0));
     ((h.state_mut().active_tab_mut().flow_pane.drawings)
@@ -1690,7 +1673,7 @@ fn a_local_drag_of_a_shared_mark_carries_time_and_commits_one_undo() {
 
 #[test]
 fn a_press_on_the_inspector_never_grabs_the_stroke_beneath_it() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
     let anchor = egui::pos2(700.0, 300.0);
     click_at(&mut h, anchor);
@@ -1740,7 +1723,7 @@ fn a_press_on_the_inspector_never_grabs_the_stroke_beneath_it() {
 
 #[test]
 fn a_canvas_drag_keeps_running_while_crossing_the_inspector() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_at(&mut h, egui::pos2(700.0, 300.0));
     h.step();
@@ -1769,7 +1752,7 @@ fn a_canvas_drag_keeps_running_while_crossing_the_inspector() {
 
 #[test]
 fn drawing_actions_visible_without_scroll_at_360px() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_at(&mut h, egui::pos2(700.0, 300.0));
 
@@ -1794,8 +1777,7 @@ fn drawing_actions_visible_without_scroll_at_360px() {
 
 #[test]
 fn pinning_the_inspector_docks_it_and_frees_the_canvas() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "rectangle");
+    let mut h = armed_harness("rectangle");
     drag_on(&mut h, egui::pos2(300.0, 300.0), egui::pos2(400.0, 380.0));
     // Let the window settle its size and position before reading rects.
     open_inspector(&mut h);
@@ -1837,7 +1819,7 @@ fn pinning_the_inspector_docks_it_and_frees_the_canvas() {
 /// selection and the grip's double-click reach it.
 #[test]
 fn a_parked_context_bar_greets_the_next_drawing_too() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     let avwap = place_drawing(&mut h, "anchored-vwap", &[egui::pos2(500.0, 300.0)]);
     let profile = [egui::pos2(700.0, 300.0), egui::pos2(820.0, 420.0)];
     let profile = place_drawing(&mut h, "fixed-range-profile", &profile);
@@ -1912,7 +1894,7 @@ fn a_parked_context_bar_greets_the_next_drawing_too() {
 /// otherwise the next launch returns the position the trader just gave up.
 #[test]
 fn giving_the_placement_back_is_saved_as_well() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     with_a_saved_workspace(&mut h, "popup-reset");
     place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
     park_the_popup(&mut h, egui::vec2(120.0, 90.0));
@@ -1935,15 +1917,15 @@ fn giving_the_placement_back_is_saved_as_well() {
         h.step();
     }
     let grip = egui::pos2(popup.left() + 60.0, popup.top() + 14.0);
-    step_with(
+    step_events(
         &mut h,
-        [vec![
+        vec![
             egui::Event::PointerMoved(grip),
             pointer_button(grip, true),
             pointer_button(grip, false),
             pointer_button(grip, true),
             pointer_button(grip, false),
-        ]],
+        ],
     );
     h.step();
 
@@ -2150,7 +2132,7 @@ fn a_position_that_no_longer_fits_is_repaired_for_drawing_and_kept_in_the_file()
 
 #[test]
 fn hovering_the_inspector_sets_no_chart_cursor() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_at(&mut h, egui::pos2(700.0, 300.0));
     h.step();
@@ -2233,7 +2215,7 @@ fn the_object_manager_opens_beside_the_rail() {
 /// far side of the screen from the note being written.
 #[test]
 fn placing_a_text_note_opens_the_editor_in_the_note_itself() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     assert_eq!(
         h.state().surfaces.drawing_chrome.inline_text_editing(),
         None
@@ -2275,15 +2257,14 @@ fn placing_a_text_note_opens_the_editor_in_the_note_itself() {
 /// not the last letter of it.
 #[test]
 fn undo_after_typing_takes_the_whole_note_back() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "text");
+    let mut h = armed_harness("text");
     click_at(&mut h, egui::pos2(700.0, 300.0));
     h.step();
     let index =
         (h.state().surfaces.drawing_chrome.inline_text_editing()).expect("the editor is open");
 
     for word in ["swing ", "low"] {
-        step_with(&mut h, [vec![egui::Event::Text(word.to_owned())]]);
+        step_events(&mut h, vec![egui::Event::Text(word.to_owned())]);
     }
     h.step();
     // Close the editor: the typing gesture commits with it.
@@ -2304,15 +2285,14 @@ fn undo_after_typing_takes_the_whole_note_back() {
 /// stands down for as long as the field is holding its words.
 #[test]
 fn the_note_stops_painting_itself_while_its_editor_is_open() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "text");
+    let mut h = armed_harness("text");
     let position = egui::pos2(700.0, 300.0);
-    step_with(
+    step_events(
         &mut h,
-        [vec![
+        vec![
             egui::Event::PointerMoved(position),
             pointer_button(position, true),
-        ]],
+        ],
     );
     // The release is the frame the note is born on, inside the canvas
     // pass: a host that waited a frame to suppress the object would paint
@@ -2347,8 +2327,7 @@ fn the_note_stops_painting_itself_while_its_editor_is_open() {
 /// instead of flipping away from the words' committed position.
 #[test]
 fn the_field_stays_anchored_when_a_note_has_no_room_above_it() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "text");
+    let mut h = armed_harness("text");
     // As high in the chart as a note can be placed.
     let chart = (h.state().active_tab().flow_pane.frame.chart_area)
         .expect("a drawn chart")
@@ -2382,12 +2361,11 @@ fn the_field_stays_anchored_when_a_note_has_no_room_above_it() {
 /// double clicking a curve to open its settings.
 #[test]
 fn a_double_click_on_a_note_opens_its_editor_again() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "text");
+    let mut h = armed_harness("text");
     let position = egui::pos2(700.0, 300.0);
     click_at(&mut h, position);
     h.step();
-    step_with(&mut h, [vec![egui::Event::Text("swing high".to_owned())]]);
+    step_events(&mut h, vec![egui::Event::Text("swing high".to_owned())]);
     let app = h.state_mut();
     (app.surfaces.drawing_chrome).commit_inline_text(&mut app.runtime.tabs);
     h.step();
@@ -2431,11 +2409,10 @@ fn a_double_click_on_a_note_opens_its_editor_again() {
 /// now in front.
 #[test]
 fn switching_tabs_closes_the_editor_and_leaves_the_note_on_its_own_tab() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "text");
+    let mut h = armed_harness("text");
     click_at(&mut h, egui::pos2(700.0, 300.0));
     h.step();
-    step_with(&mut h, [vec![egui::Event::Text("mine".to_owned())]]);
+    step_events(&mut h, vec![egui::Event::Text("mine".to_owned())]);
     assert!((h.state().surfaces.drawing_chrome.inline_text_editing()).is_some());
     let home = h.state().runtime.tabs.active_id();
 
@@ -2606,7 +2583,7 @@ fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
     let slot = (h.state().surfaces.drawing_chrome.context_bar().color_rect())
         .expect("the stroke's bar renders its colour slot");
     // A hand reaches the bar before it presses it.
-    step_with(&mut h, [vec![egui::Event::PointerMoved(slot.center())]]);
+    step_events(&mut h, vec![egui::Event::PointerMoved(slot.center())]);
     click_at(&mut h, slot.center());
     h.step();
     let buy = (h.state().surfaces.drawing_chrome.context_bar())
@@ -2757,8 +2734,7 @@ fn an_unshareable_drawing_keeps_a_disabled_sharing_button_and_its_gear() {
 
 #[test]
 fn rectangle_anchor_resizes_while_the_settings_window_stays_non_modal() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "rectangle");
+    let mut h = armed_harness("rectangle");
     let first_anchor = egui::pos2(620.0, 300.0);
     let second_anchor = egui::pos2(800.0, 450.0);
     drag_on(&mut h, first_anchor, second_anchor);
@@ -2882,13 +2858,13 @@ fn a_source_reset_keeps_the_marks_and_re_anchors_them_by_market_time() {
 
 #[test]
 fn escape_walks_confirm_draft_selection_then_pointer() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
 
     // Draft first: Esc cancels it and returns to Pointer.
     arm_drawing_from_toolbox(&mut h, "rectangle");
     click_at(&mut h, egui::pos2(700.0, 300.0));
     assert_eq!(h.state().active_tab().flow_pane.drawings.draft_len(), 1);
-    step_with(&mut h, [vec![key_press(egui::Key::Escape)]]);
+    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
     assert!(
         h.state().active_tab().flow_pane.drawings.draft().is_none(),
         "Esc cancels the draft"
@@ -2900,7 +2876,7 @@ fn escape_walks_confirm_draft_selection_then_pointer() {
     (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_at(&mut h, egui::pos2(700.0, 300.0));
     (h.state_mut().active_tab_mut().flow_pane.drawings).set_selected_locked(true);
-    step_with(&mut h, [vec![key_press(egui::Key::Delete)]]);
+    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
     assert!(
         h.state().surfaces.drawing_chrome.delete_confirm(),
         "the confirmation is pending"
@@ -2914,7 +2890,7 @@ fn escape_walks_confirm_draft_selection_then_pointer() {
     );
     assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
 
-    step_with(&mut h, [vec![key_press(egui::Key::Escape)]]);
+    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
     assert!(
         !h.state().surfaces.drawing_chrome.delete_confirm(),
         "first Esc cancels the confirm"
@@ -2924,7 +2900,7 @@ fn escape_walks_confirm_draft_selection_then_pointer() {
         "the selection survives"
     );
 
-    step_with(&mut h, [vec![key_press(egui::Key::Escape)]]);
+    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
     assert_eq!(
         h.state().active_tab().flow_pane.drawings.selected(),
         None,
@@ -2939,8 +2915,7 @@ fn escape_walks_confirm_draft_selection_then_pointer() {
 
 #[test]
 fn the_fib_inspector_mounts_its_level_editor_tab() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "fib-retracement");
+    let mut h = armed_harness("fib-retracement");
     drag_on(&mut h, egui::pos2(600.0, 250.0), egui::pos2(900.0, 400.0));
     assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
 
@@ -2989,8 +2964,7 @@ fn the_fib_inspector_mounts_its_level_editor_tab() {
 
 #[test]
 fn a_placed_fib_paints_its_levels_and_labels() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "fib-retracement");
+    let mut h = armed_harness("fib-retracement");
     drag_on(&mut h, egui::pos2(600.0, 250.0), egui::pos2(900.0, 400.0));
 
     let texts = painted_text(&frame(&mut h));
@@ -4176,7 +4150,7 @@ fn drawing_controller_registered_conversion_precedes_ordinary_deletion() {
 /// profile.
 #[test]
 fn a_quick_range_profile_released_past_the_newest_tick_bar_is_placed() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     let total = h.state().active_tab().flow_pane.slots();
     // Room past the newest bar to release in.
     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
@@ -4392,14 +4366,13 @@ fn manager_rows_reach_the_marks_they_name_through_the_headless_router() {
 /// off, which is the row that styles the note that was just written.
 #[test]
 fn typing_into_the_on_chart_editor_fills_the_note_and_escape_keeps_it() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "text");
+    let mut h = armed_harness("text");
     click_at(&mut h, egui::pos2(700.0, 300.0));
     h.step();
     let index =
         (h.state().surfaces.drawing_chrome.inline_text_editing()).expect("the editor is open");
 
-    step_with(&mut h, [vec![egui::Event::Text("daily high".to_owned())]]);
+    step_events(&mut h, vec![egui::Event::Text("daily high".to_owned())]);
     h.step();
     let note = |app: &QuantickApp| -> String {
         let drawing = &app.active_tab().flow_pane.drawings.items()[index];
@@ -4411,15 +4384,15 @@ fn typing_into_the_on_chart_editor_fills_the_note_and_escape_keeps_it() {
     };
     assert_eq!(note(h.state()), "daily high", "the words reach the object");
 
-    step_with(
+    step_events(
         &mut h,
-        [vec![egui::Event::Key {
+        vec![egui::Event::Key {
             key: egui::Key::Escape,
             physical_key: None,
             pressed: true,
             repeat: false,
             modifiers: egui::Modifiers::NONE,
-        }]],
+        }],
     );
     h.step();
     assert_eq!(

@@ -2,7 +2,6 @@
 // restyles strokes between strokes. Every other armed tool still takes the bar
 // off the canvas. These scenarios drive the real pointer path end to end.
 
-use super::bare_canvas::app_with_history;
 use super::*;
 
 const STROKE_FROM: egui::Pos2 = egui::pos2(620.0, 300.0);
@@ -14,8 +13,7 @@ fn brush() -> Tool {
 
 /// An app with the pencil armed from the toolbox and one finished stroke.
 fn pencil_with_one_stroke() -> AppHarness {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "brush");
+    let mut h = armed_harness("brush");
     drag_on(&mut h, STROKE_FROM, STROKE_TO);
     h.step();
     h
@@ -29,11 +27,6 @@ fn item_count(app: &QuantickApp) -> usize {
     app.active_tab().flow_pane.drawings.items().len()
 }
 
-/// A hand reaches the bar before it presses it.
-fn hover(h: &mut AppHarness, at: egui::Pos2) {
-    step_with(h, [vec![egui::Event::PointerMoved(at)]]);
-}
-
 /// A press on the bar is the bar's: a click opens its slot, and a drag begun
 /// on it draws nothing, even where it ends on the chart.
 #[test]
@@ -41,7 +34,7 @@ fn a_press_on_the_bar_does_not_start_a_stroke() {
     let mut h = pencil_with_one_stroke();
     let slot = (h.state().surfaces.drawing_chrome.context_bar().color_rect())
         .expect("the stroke's bar renders its colour slot");
-    hover(&mut h, slot.center());
+    step_events(&mut h, vec![egui::Event::PointerMoved(slot.center())]);
     click_at(&mut h, slot.center());
     h.step();
     assert!(
@@ -134,17 +127,9 @@ fn click_bar_pencil(h: &mut AppHarness) {
     let pencil = (h.state().surfaces.drawing_chrome.context_bar())
         .draw_again_rect()
         .expect("the stroke's bar offers its pencil");
-    hover(h, pencil.center());
+    step_events(h, vec![egui::Event::PointerMoved(pencil.center())]);
     click_at(h, pencil.center());
     h.step();
-}
-
-/// The OS cursor of a frame with the pointer resting at `at`.
-fn cursor_at(h: &mut AppHarness, at: egui::Pos2) -> egui::CursorIcon {
-    hover(h, at);
-    frame_with(h, vec![egui::Event::PointerMoved(at)])
-        .platform_output
-        .cursor_icon
 }
 
 /// The stroke's bar offers its pencil while that pencil is armed, and a click
@@ -200,7 +185,7 @@ fn the_unlit_bar_pencil_arms_the_pencil_again() {
 fn esc_twice_puts_the_pencil_down() {
     let mut h = pencil_with_one_stroke();
     for _ in 0..2 {
-        step_with(&mut h, [vec![key_press(egui::Key::Escape)]]);
+        step_events(&mut h, vec![key_press(egui::Key::Escape)]);
         h.step();
     }
     assert_eq!(h.state().surfaces.toolrail.tool(), Tool::Pointer);
@@ -211,7 +196,7 @@ fn esc_twice_puts_the_pencil_down() {
 /// any other armed tool keeps the crosshair.
 #[test]
 fn the_armed_pencil_hides_the_os_cursor_and_other_tools_keep_the_crosshair() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     let empty = STROKE_FROM;
     h.state_mut().surfaces.toolrail.arm(brush());
     let pencil = cursor_at(&mut h, empty);
@@ -234,7 +219,7 @@ fn the_armed_pencil_hides_the_os_cursor_and_other_tools_keep_the_crosshair() {
 /// the pencil's own, which is narrower.
 #[test]
 fn a_selected_rectangle_hands_its_bar_to_the_armed_pencils() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("rectangle")));
     click_at(&mut h, egui::pos2(500.0, 250.0));
     click_at(&mut h, egui::pos2(700.0, 350.0));
@@ -262,8 +247,7 @@ fn a_selected_rectangle_hands_its_bar_to_the_armed_pencils() {
 /// without the chart's menu.
 #[test]
 fn the_armed_pencil_opens_its_bar_and_a_right_click_brings_it_back() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "brush");
+    let mut h = armed_harness("brush");
     h.step();
     let chrome = |app: &QuantickApp| app.surfaces.drawing_chrome.context_bar_rect();
     assert!(
@@ -287,12 +271,12 @@ fn the_armed_pencil_opens_its_bar_and_a_right_click_brings_it_back() {
 /// A right-click: pointer there, secondary press and release.
 fn right_click(h: &mut AppHarness, at: egui::Pos2) -> egui::FullOutput {
     for pressed in [true, false] {
-        step_with(
+        step_events(
             h,
-            [vec![
+            vec![
                 egui::Event::PointerMoved(at),
                 super::drawings_tests::secondary_button(at, pressed),
-            ]],
+            ],
         );
     }
     frame(h)
@@ -319,12 +303,12 @@ fn axis_texts_at(app: &QuantickApp, output: &egui::FullOutput, y: f32) -> Vec<St
 #[test]
 fn the_armed_pencil_writes_the_pointer_price_with_its_layer_off() {
     for (row, tool, written) in [("pencil", brush(), true), ("pointer", Tool::Pointer, false)] {
-        let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+        let mut h = canvas_harness();
         let layer = quantick_layers::ChartLayer::PointerPrice;
         let mut actions = quantick_layers::LayerActions::default();
         (h.state_mut().active_tab_mut().flow_pane).set_layer_visible(layer, false, &mut actions);
         h.state_mut().surfaces.toolrail.arm(tool);
-        hover(&mut h, STROKE_FROM);
+        step_events(&mut h, vec![egui::Event::PointerMoved(STROKE_FROM)]);
         let output = frame(&mut h);
         let texts = axis_texts_at(h.state(), &output, STROKE_FROM.y);
         assert_eq!(!texts.is_empty(), written, "{row}: {texts:?}");
@@ -351,7 +335,7 @@ fn the_armed_pencils_right_click_opens_its_bar_on_the_chart_it_lands_on() {
 /// the pointer again.
 #[test]
 fn arming_the_pencil_closes_an_open_layer_menu() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = canvas_harness();
     let open = right_click(&mut h, STROKE_FROM);
     assert!(
         painted_text_center(&open, "Anchor VWAP here").is_some(),
@@ -359,7 +343,7 @@ fn arming_the_pencil_closes_an_open_layer_menu() {
     );
     h.state_mut().surfaces.toolrail.arm(brush());
     h.step();
-    hover(&mut h, STROKE_TO);
+    step_events(&mut h, vec![egui::Event::PointerMoved(STROKE_TO)]);
     let closed = frame(&mut h);
     assert!(
         painted_text_center(&closed, "Anchor VWAP here").is_none(),
@@ -396,7 +380,10 @@ fn the_armed_pencil_hovering_a_paper_order_lights_no_drag_handle() {
         let chart = h.state().active_tab().flow_pane.frame.chart_area;
         let chart = chart.expect("the pane laid out").egui();
         let y = price_y(h.state(), PaneSide::Flow, 100.5);
-        hover(&mut h, egui::pos2(chart.center().x, y));
+        step_events(
+            &mut h,
+            vec![egui::Event::PointerMoved(egui::pos2(chart.center().x, y))],
+        );
         let output = frame(&mut h);
         let handles = painted_text(&output).contains(&"TP".to_owned());
         assert_eq!(handles, lit, "{row}");

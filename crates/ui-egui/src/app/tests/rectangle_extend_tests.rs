@@ -113,11 +113,6 @@ fn drawn_sides(app: &QuantickApp) -> (f32, f32) {
     (xs[0].min(xs[1]), xs[0].max(xs[1]))
 }
 
-fn click(h: &mut AppHarness, position: egui::Pos2) {
-    click_at(h, position);
-    h.step();
-}
-
 fn double_click(h: &mut AppHarness, position: egui::Pos2) {
     click_at(h, position);
     click_at(h, position);
@@ -130,16 +125,7 @@ fn wait_out_the_click_sequence(h: &mut AppHarness) {
         .options(|options| options.input_options.max_double_click_delay)
         * 2.0;
     let frames = (quiet / f64::from(h.ctx.input(|input| input.predicted_dt))).ceil() as usize + 2;
-    for _ in 0..frames {
-        h.step();
-    }
-}
-
-fn cursor_at(h: &mut AppHarness, position: egui::Pos2) -> egui::CursorIcon {
-    step_with(h, [vec![egui::Event::PointerMoved(position)]]);
-    frame_with(h, vec![egui::Event::PointerMoved(position)])
-        .platform_output
-        .cursor_icon
+    h.run_steps(frames);
 }
 
 /// One real click in the band just inside a side runs that side to the
@@ -150,7 +136,8 @@ fn one_click_in_a_band_extends_that_side() {
     let (_, right) = drawn_sides(h.state());
     assert_eq!(extent(h.state()), (false, false));
     let undo_before = h.state().active_tab().flow_pane.drawings.undo_depth();
-    click(&mut h, egui::pos2(right - BAND_INSET, MID_Y));
+    click_at(&mut h, egui::pos2(right - BAND_INSET, MID_Y));
+    h.step();
     assert_eq!(extent(h.state()), (false, true), "the right band");
     assert_eq!(
         h.state().active_tab().flow_pane.drawings.undo_depth(),
