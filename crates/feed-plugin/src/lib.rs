@@ -10,6 +10,7 @@
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod deal_tally;
 mod error;
 pub mod hub;
 pub mod supervisor;

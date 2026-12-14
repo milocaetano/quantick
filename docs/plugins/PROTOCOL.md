@@ -114,3 +114,10 @@ Every message carries a `"type"` discriminator in `snake_case`.
 - `PluginCapabilitiesWire`: boolean flags `book_capture`, `history_paging`,
   `traded_volume`, `deal_counter`, `ohlcv_history`, `ohlcv_aggressor_split`,
   `native_candle_intervals`, `order_routing`.
+
+`PluginTradeWire` carries `timestamp_ms`, `price`, `quantity`, `side?`,
+`trade_id?` and `deal_count?: u64`, the exchange deals folded into the print.
+Prints with a `deal_count` feed the host's own deal counter: one reading per
+tape second (a batch delivers only its newest), counted from the first such print, so `trades` bars cut on deals
+however the plugin folds them. A plugin sends either `deal_count` or
+`deal_counter` messages for a symbol, never both.

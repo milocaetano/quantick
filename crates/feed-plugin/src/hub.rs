@@ -9,7 +9,8 @@
 //!   `fetch_ohlcv` and `load_older`.
 //! - Wire-to-domain conversion into `quantick_engine::Trade`,
 //!   `quantick_engine::Bar`, `quantick_orderbook::DepthEvent`, and
-//!   `quantick_sources::feed_event::FeedEvent`.
+//!   `quantick_sources::feed_event::FeedEvent`, with deal counter readings
+//!   derived from the prints' `deal_count` ([`crate::deal_tally`]).
 //! - Clean plugin shutdown when the last active subscriber drops.
 
 use std::collections::BTreeMap;
@@ -34,6 +35,7 @@ use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
 use crate::PluginError;
+use crate::deal_tally::DealTally;
 use crate::supervisor::{
     PluginHello, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
 };
@@ -283,6 +285,7 @@ struct HubActor {
     book_refcounts: BTreeMap<String, usize>,
     cached_books: BTreeMap<String, CachedBook>,
     trade_agg_ids: BTreeMap<String, u64>,
+    deal_tally: DealTally,
     last_trade_price: BTreeMap<String, Decimal>,
     last_trade_side: BTreeMap<String, Side>,
     book_sequences: BTreeMap<String, u64>,
@@ -335,6 +338,7 @@ impl PluginSessionHub {
             book_refcounts: BTreeMap::new(),
             cached_books: BTreeMap::new(),
             trade_agg_ids: BTreeMap::new(),
+            deal_tally: DealTally::default(),
             last_trade_price: BTreeMap::new(),
             last_trade_side: BTreeMap::new(),
             book_sequences: BTreeMap::new(),
@@ -692,41 +696,23 @@ impl HubActor {
     fn handle_plugin_msg(&mut self, msg: PluginToHostMsg) {
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
-                let converted = self.convert_trade(&symbol, &trade);
-                for sub in self.subscribers.values() {
-                    if sub.symbol == symbol {
-                        let _ = sub.events_tx.try_send(FeedEvent::Live(converted.clone()));
-                    }
+                let (reading, mut converted) = self.convert_prints(&symbol, &[trade]);
+                if let Some(trade) = converted.pop() {
+                    self.deliver_prints(&symbol, reading, || FeedEvent::Live(trade.clone()));
                 }
             }
             PluginToHostMsg::TradesBatch { symbol, trades } => {
                 if trades.is_empty() {
                     return;
                 }
-                let converted: Vec<Trade> = trades
-                    .iter()
-                    .map(|t| self.convert_trade(&symbol, t))
-                    .collect();
-                for sub in self.subscribers.values() {
-                    if sub.symbol == symbol {
-                        let _ = sub
-                            .events_tx
-                            .try_send(FeedEvent::LiveBatch(converted.clone()));
-                    }
-                }
+                let (reading, converted) = self.convert_prints(&symbol, &trades);
+                self.deliver_prints(&symbol, reading, || FeedEvent::LiveBatch(converted.clone()));
             }
             PluginToHostMsg::TapeBackfill { symbol, trades, .. } => {
-                let converted: Vec<Trade> = trades
-                    .iter()
-                    .map(|t| self.convert_trade(&symbol, t))
-                    .collect();
-                for sub in self.subscribers.values() {
-                    if sub.symbol == symbol {
-                        let _ = sub
-                            .events_tx
-                            .try_send(FeedEvent::Backfilled(converted.clone()));
-                    }
-                }
+                let (reading, converted) = self.convert_prints(&symbol, &trades);
+                self.deliver_prints(&symbol, reading, || {
+                    FeedEvent::Backfilled(converted.clone())
+                });
             }
             PluginToHostMsg::BookSnapshot {
                 symbol,
@@ -1009,6 +995,40 @@ impl HubActor {
         let id = self.next_request_id;
         self.next_request_id = self.next_request_id.saturating_add(1);
         id
+    }
+
+    /// Convert tape prints in order, with the deal reading to deliver ahead of them. A batch
+    /// yields only its newest reading: a long backfill must not flood the subscriber channel
+    /// (its earlier prints then go uncounted, which deal bars say).
+    fn convert_prints(
+        &mut self,
+        symbol: &str,
+        wires: &[PluginTradeWire],
+    ) -> (Option<DealSample>, Vec<Trade>) {
+        let reading = wires
+            .iter()
+            .filter_map(|wire| self.deal_tally.count(symbol, wire))
+            .last();
+        let trades = wires
+            .iter()
+            .map(|t| self.convert_trade(symbol, t))
+            .collect();
+        (reading, trades)
+    }
+
+    /// Send `symbol`'s subscribers the reading, then the prints it stamps.
+    fn deliver_prints(
+        &self,
+        symbol: &str,
+        reading: Option<DealSample>,
+        prints: impl Fn() -> FeedEvent,
+    ) {
+        for sub in self.subscribers.values().filter(|sub| sub.symbol == symbol) {
+            if let Some(reading) = reading {
+                let _ = sub.events_tx.try_send(FeedEvent::DealCounter(reading));
+            }
+            let _ = sub.events_tx.try_send(prints());
+        }
     }
 
     fn convert_trade(&mut self, symbol: &str, wire: &PluginTradeWire) -> Trade {

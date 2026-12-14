@@ -3,6 +3,7 @@
 pub mod book;
 pub mod book_hold;
 pub mod cedro_client;
+pub mod coalesce;
 pub mod plugin_wire;
 pub mod protocol;
 pub mod quote;
