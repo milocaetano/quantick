@@ -5,17 +5,24 @@
 //! the beside view's candles and strip.
 use super::*;
 
-fn tape_only(app: &mut QuantickApp, ctx: &egui::Context) {
-    app.active_tab_mut()
-        .tape_mut()
-        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
-    run_frame(app, ctx);
-    run_frame(app, ctx);
-    assert!(app.active_tab().tape().cached_config().tape_only());
+/// Turn tape only `on` or off, and let two frames lay it out.
+fn tape_only(h: &mut AppHarness, on: bool) {
+    let tape = h.state_mut().active_tab_mut().tape_mut();
+    tape.switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, on);
+    h.run_steps(2);
+    assert_eq!(
+        h.state().active_tab().tape().cached_config().tape_only(),
+        on
+    );
 }
 
-fn auto_range(app: &QuantickApp) -> (f64, f64) {
-    app.active_tab().flow_pane.frame.auto_range.expect("fitted")
+fn auto_range(h: &AppHarness) -> (f64, f64) {
+    h.state()
+        .active_tab()
+        .flow_pane
+        .frame
+        .auto_range
+        .expect("fitted")
 }
 
 /// A print of the narrow tape. With a `spike`, that trade prints at 150 and the
@@ -36,7 +43,7 @@ fn narrow_trade(agg_id: u64, spike: Option<u64>) -> quantick_engine::Trade {
 
 /// A native split with the live strip on the trail, its lane at `share` and a
 /// spike at trade `spike`, drawn beside the candles.
-fn spiked_app(ctx: &egui::Context, spike: Option<u64>, share: f32) -> QuantickApp {
+fn spiked_app(spike: Option<u64>, share: f32) -> AppHarness {
     let (mut app, _commands) = app_with_history(200);
     let tab = app.active_tab_mut();
     assert!(tab.tape_mut().apply_preset("mini index regions", false));
@@ -49,10 +56,10 @@ fn spiked_app(ctx: &egui::Context, spike: Option<u64>, share: f32) -> QuantickAp
         let trade = narrow_trade(agg_id, spike);
         tab.ingest_live_trade_at(&trade, trade.timestamp_ms);
     }
-    run_frame(&mut app, ctx);
-    app.active_tab_mut().tape_mut().flush_for_test();
-    run_frame(&mut app, ctx);
-    let frame = &app.active_tab().flow_pane.frame;
+    let mut h = app_harness(app, TEST_WINDOW);
+    h.state_mut().active_tab_mut().tape_mut().flush_for_test();
+    h.step();
+    let frame = &h.state().active_tab().flow_pane.frame;
     let (candles, divider) = (frame.candles_right, frame.lane_divider_x);
     let strip = candles
         .zip(divider)
@@ -61,18 +68,14 @@ fn spiked_app(ctx: &egui::Context, spike: Option<u64>, share: f32) -> QuantickAp
         strip,
         "the strip stands on the trail: {candles:?} {divider:?}"
     );
-    app
+    h
 }
 
 /// The trade whose candle stands just left of the beside view's candles at
 /// the default share, its strip on.
-fn trade_left_of_the_beside_window(ctx: &egui::Context) -> u64 {
-    let app = spiked_app(
-        ctx,
-        None,
-        quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE,
-    );
-    let pane = &app.active_tab().flow_pane;
+fn trade_left_of_the_beside_window() -> u64 {
+    let h = spiked_app(None, quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE);
+    let pane = &h.state().active_tab().flow_pane;
     let chart = pane.frame.chart_rect.expect("laid out");
     let width = pane.frame.candles_right.expect("candles") - chart.left();
     let total = pane.series.state.bars().len() + usize::from(pane.series.state.partial().is_some());
@@ -81,49 +84,39 @@ fn trade_left_of_the_beside_window(ctx: &egui::Context) -> u64 {
     u64::try_from((left.open_time - 1_000) / 100).expect("a fixture trade")
 }
 
-fn leave_tape_only(app: &mut QuantickApp, ctx: &egui::Context) {
-    app.active_tab_mut()
-        .tape_mut()
-        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, false);
-    run_frame(app, ctx);
-    run_frame(app, ctx);
-}
-
 /// Review of #757: tape only measured the candles without the strip the beside
 /// view stands on its trail, about 84 px more, and fitted a spike the beside
 /// view never shows.
 #[test]
 fn tape_only_leaves_out_the_spike_the_strip_hides_beside() {
-    let ctx = egui::Context::default();
-    let spike = trade_left_of_the_beside_window(&ctx);
+    let spike = trade_left_of_the_beside_window();
     let share = quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE;
-    let mut app = spiked_app(&ctx, Some(spike), share);
-    let beside = auto_range(&app);
+    let mut h = spiked_app(Some(spike), share);
+    let beside = auto_range(&h);
     assert!(beside.1 < 150.0, "beside leaves the spike out: {beside:?}");
-    tape_only(&mut app, &ctx);
-    assert_eq!(auto_range(&app), beside, "and so does tape only");
+    tape_only(&mut h, true);
+    assert_eq!(auto_range(&h), beside, "and so does tape only");
 }
 
 /// Every way back beside the candles opens at the default share, so tape only
 /// fits against that view, whatever share the tape had before.
 #[test]
 fn tape_only_fits_the_beside_view_it_returns_to() {
-    let ctx = egui::Context::default();
-    let spike = trade_left_of_the_beside_window(&ctx);
-    let mut app = spiked_app(&ctx, Some(spike), 0.2);
-    let narrow_tape = auto_range(&app);
+    let spike = trade_left_of_the_beside_window();
+    let mut h = spiked_app(Some(spike), 0.2);
+    let narrow_tape = auto_range(&h);
     assert!(
         narrow_tape.1 > 150.0,
         "a narrower tape shows the spike: {narrow_tape:?}"
     );
-    tape_only(&mut app, &ctx);
-    let alone = auto_range(&app);
+    tape_only(&mut h, true);
+    let alone = auto_range(&h);
     assert!(alone.1 < 150.0, "tape only leaves it out: {alone:?}");
-    leave_tape_only(&mut app, &ctx);
-    let lane = &app.active_tab().tape().cached_config().live_lane;
+    tape_only(&mut h, false);
+    let lane = &h.state().active_tab().tape().cached_config().live_lane;
     assert_eq!(
         lane.width_share,
         quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE
     );
-    assert_eq!(auto_range(&app), alone, "the beside view it returned to");
+    assert_eq!(auto_range(&h), alone, "the beside view it returned to");
 }

@@ -232,6 +232,71 @@ pub(super) fn run_frame_sized(
     ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)))
 }
 
+/// The whole app driven by kittest.
+pub(super) type AppHarness = egui_kittest::Harness<'static, QuantickApp>;
+
+/// `app` under kittest in a window of `size`, after its two setup frames.
+/// Frames tick the toolkit's 60 Hz clock, as the shared drivers do, so its
+/// double-click timing holds; and the app paints the whole window, not
+/// kittest's inset panel. Accessibility checks wait for accessible names.
+pub(super) fn app_harness(app: QuantickApp, size: egui::Vec2) -> AppHarness {
+    harness_with(app, size, |_| {})
+}
+
+/// [`app_harness`] on a [`pin_frame_clock`]ed context from its first frame.
+pub(super) fn pinned_harness(app: QuantickApp, size: egui::Vec2) -> AppHarness {
+    harness_with(app, size, pin_frame_clock)
+}
+
+fn harness_with(app: QuantickApp, size: egui::Vec2, setup: fn(&egui::Context)) -> AppHarness {
+    egui_kittest::Harness::builder()
+        .with_size(size)
+        .with_step_dt(1.0 / 60.0)
+        .with_max_steps(0)
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .with_context_setup(setup)
+        .build_ui_state(
+            |ui, app: &mut QuantickApp| {
+                let window = egui::UiBuilder::new().max_rect(ui.ctx().content_rect());
+                let now = frame_instant(ui.ctx());
+                ui.scope_builder(window, |ui| app.draw_frame(ui, now));
+            },
+            app,
+        )
+}
+
+/// One frame per entry of `frames`, each carrying that entry's events.
+pub(super) fn step_with(
+    harness: &mut AppHarness,
+    frames: impl IntoIterator<Item = Vec<egui::Event>>,
+) {
+    for events in frames {
+        harness.input_mut().events.extend(events);
+        harness.step();
+    }
+}
+
+/// The pointer at `at` and its primary button going down or up there.
+pub(super) fn press_at(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+    vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)]
+}
+
+/// A primary click at `at`, a frame for the press and one for the release:
+/// kittest clicks widgets by label, never at a point.
+pub(super) fn click_at(harness: &mut AppHarness, at: egui::Pos2) {
+    step_with(harness, [press_at(at, true), press_at(at, false)]);
+}
+
+/// A press at `start`, a move to `end` and the release there, a frame each.
+pub(super) fn drag_on(harness: &mut AppHarness, start: egui::Pos2, end: egui::Pos2) {
+    let moved = vec![egui::Event::PointerMoved(end)];
+    step_with(
+        harness,
+        [press_at(start, true), moved, press_at(end, false)],
+    );
+}
+
 /// A press-drag-release in a window of `size`.
 pub(super) fn drag_sized(
     app: &mut QuantickApp,

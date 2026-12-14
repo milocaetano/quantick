@@ -215,24 +215,11 @@ fn top_rail_has_no_unpainted_gutter_after_restore() {
             .unwrap();
         let tab = app.runtime.tabs.active_id();
         app.active_tab_mut().drain_feed(tab);
-        let ctx = egui::Context::default();
+        let mut h = app_harness(app, egui::vec2(1000.0, 780.0));
         for width in [1000.0, 1280.0] {
-            let mut output = run_frame_sized(
-                &mut app,
-                &ctx,
-                egui::vec2(width, 780.0),
-                Vec::new(),
-                egui::Modifiers::NONE,
-            );
-            for _ in 0..3 {
-                output = run_frame_sized(
-                    &mut app,
-                    &ctx,
-                    egui::vec2(width, 780.0),
-                    Vec::new(),
-                    egui::Modifiers::NONE,
-                );
-            }
+            h.set_size(egui::vec2(width, 780.0));
+            h.run_steps(4);
+            let app = h.state();
             assert_eq!(
                 app.surfaces.toolrail.dock(),
                 crate::toolrail::ToolboxDock::Top
@@ -242,8 +229,7 @@ fn top_rail_has_no_unpainted_gutter_after_restore() {
                 .toolrail
                 .objects_button_rect()
                 .expect("restored rail actions are reachable");
-            let header = output
-                .shapes
+            let header = (h.output().shapes)
                 .iter()
                 .find_map(|shape| {
                     if let egui::Shape::Text(text) = &shape.shape {

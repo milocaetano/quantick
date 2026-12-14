@@ -21,15 +21,14 @@ fn rolling_app() -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
 }
 
 /// The popup open on the active tab, over `notice`, settled for a click.
-fn popup_over(app: &mut QuantickApp, ctx: &egui::Context, notice: FeedNotice) -> egui::FullOutput {
+fn popup_over(h: &mut AppHarness, notice: FeedNotice) -> &egui::FullOutput {
+    let app = h.state_mut();
     app.active_tab_mut().link.notice = notice;
     let tab = app.runtime.tabs.active_id();
     let _ = (app.surfaces.feed_notice)
         .update(quantick_ui_model::feed_notice::Intent::InitializeOpen(tab));
-    for _ in 0..3 {
-        run_frame(app, ctx);
-    }
-    run_frame(app, ctx)
+    h.run_steps(4);
+    h.output()
 }
 
 /// The active tab's notice as `feed.status` publishes it.
@@ -49,45 +48,36 @@ fn status_lead(app: &QuantickApp) -> crate::statusbar::StatusLead<'_> {
     crate::statusbar::StatusLead::of(app.active_tab(), None, 0, false)
 }
 
-fn click(at: egui::Pos2) -> Vec<egui::Event> {
-    let press = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    vec![egui::Event::PointerMoved(at), press(true), press(false)]
-}
-
 #[test]
 fn the_popup_offers_the_roll_and_its_press_lands_on_the_next_contract() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = rolling_app();
-    run_frame(&mut app, &ctx);
-    let output = popup_over(&mut app, &ctx, unlisted("TESTUSDT"));
+    let (app, _commands) = rolling_app();
+    let mut h = app_harness(app, TEST_WINDOW);
+    let output = popup_over(&mut h, unlisted("TESTUSDT"));
+    let at = painted_text_center(output, "Roll to ETHUSDT").expect("the roll is offered first");
+    assert!(
+        painted_text_center(output, "Reconnect").is_some()
+            && painted_text_center(output, "Reload").is_some(),
+        "both acts stay reachable under it"
+    );
+    let app = h.state();
     assert_eq!(
         app.active_tab().core.active.1,
         "TESTUSDT",
         "a tab opened by hand waits for the press"
     );
-    let at = painted_text_center(&output, "Roll to ETHUSDT").expect("the roll is offered first");
-    assert!(
-        painted_text_center(&output, "Reconnect").is_some()
-            && painted_text_center(&output, "Reload").is_some(),
-        "both acts stay reachable under it"
-    );
     // Every surface offers the same roll: the chip beside the status word,
     // the empty chart's control, and the control plane.
     let roll = crate::feed_notice::NoticeAction::Roll("ETHUSDT".to_owned());
     assert_eq!(app.active_tab().link.quick_action(), roll);
-    assert_eq!(status_lead(&app).action, roll);
-    let view = notice_view(&app);
+    assert_eq!(status_lead(app).action, roll);
+    let view = notice_view(app);
     assert_eq!(view["unlisted_symbol"], "TESTUSDT");
     assert_eq!(view["roll_to"], "ETHUSDT");
     assert!(view.get("roll_refused").is_none());
-    run_frame_with_events(&mut app, &ctx, click(at));
+    click_at(&mut h, at);
     // The press rolls on the next frame's settle, beside the drawings.
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state();
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert_eq!(
         app.surfaces.toast.model_state.message(),
@@ -99,7 +89,7 @@ fn the_popup_offers_the_roll_and_its_press_lands_on_the_next_contract() {
         "a pressed control closes it"
     );
     assert_eq!(
-        status_lead(&app).note.as_deref(),
+        status_lead(app).note.as_deref(),
         Some("TESTUSDT is no longer listed; rolled to ETHUSDT"),
         "the explanation outlives the toast"
     );
@@ -133,24 +123,25 @@ fn feed_status_actions(app: &QuantickApp) -> Vec<(String, String, String)> {
 /// Reconnect; the popup lists it ahead of both recoveries.
 #[test]
 fn the_scene_names_the_roll_the_chip_offers() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = rolling_app();
-    run_frame(&mut app, &ctx);
-    app.active_tab_mut().link.notice = unlisted("TESTUSDT");
-    for _ in 0..3 {
-        run_frame(&mut app, &ctx);
-    }
+    let (app, _commands) = rolling_app();
+    let mut h = app_harness(app, TEST_WINDOW);
+    h.state_mut().active_tab_mut().link.notice = unlisted("TESTUSDT");
+    h.run_steps(3);
     let roll = crate::feed_notice::NoticeAction::Roll("ETHUSDT".to_owned());
-    assert_eq!(status_lead(&app).action, roll, "the chip offers the roll");
+    assert_eq!(
+        status_lead(h.state()).action,
+        roll,
+        "the chip offers the roll"
+    );
     let named = |id: &str, label: &str, capability: &str| {
         (id.to_owned(), label.to_owned(), capability.to_owned())
     };
     let roll = named("feed_status.roll", "Roll to ETHUSDT", "feed.contract.roll");
-    assert_eq!(feed_status_actions(&app), std::slice::from_ref(&roll));
+    assert_eq!(feed_status_actions(h.state()), std::slice::from_ref(&roll));
 
-    popup_over(&mut app, &ctx, unlisted("TESTUSDT"));
+    popup_over(&mut h, unlisted("TESTUSDT"));
     assert_eq!(
-        feed_status_actions(&app),
+        feed_status_actions(h.state()),
         [
             roll,
             named("feed_status.reconnect", "Reconnect", "feed.reconnect"),
@@ -161,59 +152,55 @@ fn the_scene_names_the_roll_the_chip_offers() {
 
 #[test]
 fn no_successor_keeps_today_s_notice_and_its_reconnect() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(4);
-    run_frame(&mut app, &ctx);
-    let output = popup_over(&mut app, &ctx, unlisted("TESTUSDT"));
-    assert!(painted_text_center(&output, "Reconnect").is_some());
-    assert!(painted_text_center(&output, "Reload").is_some());
+    let (app, _commands) = app_with_history(4);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let output = popup_over(&mut h, unlisted("TESTUSDT"));
+    assert!(painted_text_center(output, "Reconnect").is_some());
+    assert!(painted_text_center(output, "Reload").is_some());
+    let texts = painted_text(output);
     assert!(
-        !painted_text(&output)
-            .iter()
-            .any(|text| text.starts_with("Roll to")),
-        "{:?}",
-        painted_text(&output)
+        !texts.iter().any(|text| text.starts_with("Roll to")),
+        "{texts:?}"
     );
 }
 
 #[test]
 fn a_refused_roll_keeps_reconnect_and_says_why() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = rolling_app();
     let scratch = crate::scratch::ScratchDir::new("unlisted-roll-refused");
     app.active_tab_mut()
         .paper
         .redirect_history_dir(scratch.path().to_path_buf());
-    run_frame(&mut app, &ctx);
-    app.apply_toolbar_action(ToolbarAction::PaperBuy);
-    assert!(!app.active_tab().paper.is_flat(), "a position is open");
-    let output = popup_over(&mut app, &ctx, unlisted("TESTUSDT"));
-    assert!(painted_text_center(&output, "Reconnect").is_some());
+    let mut h = app_harness(app, TEST_WINDOW);
+    h.state_mut().apply_toolbar_action(ToolbarAction::PaperBuy);
     assert!(
-        painted_text(&output).iter().any(|text| text.contains(
+        !h.state().active_tab().paper.is_flat(),
+        "a position is open"
+    );
+    let output = popup_over(&mut h, unlisted("TESTUSDT"));
+    assert!(painted_text_center(output, "Reconnect").is_some());
+    let texts = painted_text(output);
+    assert!(
+        texts.iter().any(|text| text.contains(
             "Cannot roll to the next contract: Close the paper position and cancel working orders first."
         )),
-        "{:?}",
-        painted_text(&output)
+        "{texts:?}"
     );
-    assert!(
-        !painted_text(&output)
-            .iter()
-            .any(|text| text.starts_with("Roll to"))
-    );
+    assert!(!texts.iter().any(|text| text.starts_with("Roll to")));
+    let app = h.state();
     let reason = "Close the paper position and cancel working orders first";
-    let lead = status_lead(&app);
+    let lead = status_lead(app);
     let hover = lead.report.and_then(|report| report.next_step_text());
     assert!(
         hover.is_some_and(|step| step.contains(reason)),
         "the status word's hover says why too"
     );
     assert_eq!(lead.action, crate::feed_notice::NoticeAction::Reconnect);
-    assert_eq!(notice_view(&app)["roll_refused"], reason);
+    assert_eq!(notice_view(app)["roll_refused"], reason);
 
     // The scene lists the refused roll the popup explains, ahead of the pair,
     // as a roll that cannot run and why.
-    let entries = feed_status_entries(&app);
+    let entries = feed_status_entries(app);
     let ids: Vec<_> = entries.iter().map(|entry| &entry["control_id"]).collect();
     assert_eq!(
         ids,
@@ -259,12 +246,12 @@ fn restore_testusdt(app: &mut QuantickApp) {
 
 #[test]
 fn a_restored_tab_rolls_itself_once_and_says_so() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = rolling_app();
     restore_testusdt(&mut app);
     assert!(app.active_tab().link.auto_roll.armed_for("TESTUSDT"));
     app.active_tab_mut().link.notice = unlisted("TESTUSDT");
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state();
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert_eq!(
         app.surfaces.toast.model_state.message(),
@@ -273,18 +260,18 @@ fn a_restored_tab_rolls_itself_once_and_says_so() {
     // The explanation stays on the tab, not alarming, and is readable on the
     // control plane until a later notice replaces it.
     assert_eq!(
-        status_lead(&app).note.as_deref(),
+        status_lead(app).note.as_deref(),
         Some("TESTUSDT is no longer listed; rolled to ETHUSDT")
     );
-    let view = notice_view(&app);
+    let view = notice_view(app);
     assert_eq!(view["kind"], "clear", "the new feed's notice is its own");
     assert_eq!(view["rolled_from"], "TESTUSDT");
     assert!(
         view.get("unlisted_symbol").is_none(),
         "nothing to roll from"
     );
-    run_frame(&mut app, &ctx);
-    assert!(status_lead(&app).note.is_some(), "it is no toast");
+    h.step();
+    assert!(status_lead(h.state()).note.is_some(), "it is no toast");
 }
 
 /// The roll's note and the feed's notice are two slots: the new feed's
@@ -293,60 +280,58 @@ fn a_restored_tab_rolls_itself_once_and_says_so() {
 /// link's own rule (`quantick_feed::link`).
 #[test]
 fn the_roll_note_stands_beside_the_notice_until_the_next_switch() {
-    let ctx = egui::Context::default();
     let (mut app, _commands) = rolling_app();
     restore_testusdt(&mut app);
     app.active_tab_mut().link.notice = unlisted("TESTUSDT");
-    run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
+    let mut h = app_harness(app, TEST_WINDOW);
+    assert_eq!(h.state().active_tab().core.active.1, "ETHUSDT");
     let notice = FeedNotice::attention("MetaTrader 5 is not running", "Start it.");
-    app.active_tab_mut().link.notice = notice.clone();
-    run_frame(&mut app, &ctx);
+    h.state_mut().active_tab_mut().link.notice = notice.clone();
+    h.step();
+    let app = h.state();
     assert_eq!(app.active_tab().link.notice, notice, "the feed's");
-    let lead = status_lead(&app);
+    let lead = status_lead(app);
     assert_eq!(
         lead.note.as_deref(),
         Some("TESTUSDT is no longer listed; rolled to ETHUSDT"),
         "the note stands"
     );
     assert!(lead.report.is_some(), "said beside the note");
-    let view = notice_view(&app);
+    let view = notice_view(app);
     assert_eq!(
         (view["kind"].as_str(), &view["rolled_from"]),
         (Some("attention"), &serde_json::json!("TESTUSDT"))
     );
 
+    let app = h.state_mut();
     app.active_tab_mut().link.notice = FeedNotice::Clear;
     app.active_tab_mut().core.symbol = "TESTUSDT".to_owned();
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state();
     assert_eq!(
         app.active_tab().core.active.1,
         "TESTUSDT",
         "a hand took it back"
     );
-    assert_eq!(
-        status_lead(&app).note,
-        None,
-        "the next switch takes it away"
-    );
-    assert!(notice_view(&app).get("rolled_from").is_none());
+    assert_eq!(status_lead(app).note, None, "the next switch takes it away");
+    assert!(notice_view(app).get("rolled_from").is_none());
 }
 
 /// A bundle imported mid-session adopts a tab that is already streaming: the
 /// contract is listed, so a later report offers the roll and waits for a hand.
 #[test]
 fn an_import_does_not_license_a_tab_that_already_connected() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = rolling_app();
-    run_frame(&mut app, &ctx);
+    let (app, _commands) = rolling_app();
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state_mut();
     app.active_tab_mut()
         .link
         .set_connection(quantick_feed::FeedConnectionState::Connected, 0);
-    restore_testusdt(&mut app);
+    restore_testusdt(app);
     assert!(!app.active_tab().link.auto_roll.is_armed());
     app.active_tab_mut().link.notice = unlisted("TESTUSDT");
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    h.run_steps(2);
+    let app = h.state();
     assert_eq!(
         app.active_tab().core.active.1,
         "TESTUSDT",
@@ -361,12 +346,13 @@ fn an_import_does_not_license_a_tab_that_already_connected() {
 
 #[test]
 fn a_hand_switch_takes_a_restored_tab_over() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = rolling_app();
-    run_frame(&mut app, &ctx);
+    let (app, _commands) = rolling_app();
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state_mut();
     app.active_tab_mut().link.auto_roll.arm("TESTUSDT");
     app.active_tab_mut().core.symbol = "ETHUSDT".to_owned();
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state();
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert!(
         !app.active_tab().link.auto_roll.is_armed(),
@@ -392,18 +378,18 @@ fn roll_by_agent(app: &mut QuantickApp) -> serde_json::Value {
 /// contract's plain roll, are the contract roll's own tests.
 #[test]
 fn an_agent_roll_off_an_unlisted_contract_leaves_the_notice_s_note() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = rolling_app();
-    run_frame(&mut app, &ctx);
-    app.active_tab_mut().link.notice = unlisted("TESTUSDT");
-    run_frame(&mut app, &ctx);
-    let result = roll_by_agent(&mut app);
+    let (app, _commands) = rolling_app();
+    let mut h = app_harness(app, TEST_WINDOW);
+    h.state_mut().active_tab_mut().link.notice = unlisted("TESTUSDT");
+    h.step();
+    let result = roll_by_agent(h.state_mut());
     assert_eq!(result["symbol"], "ETHUSDT");
-    run_frame(&mut app, &ctx);
+    h.step();
+    let app = h.state();
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert_eq!(
-        status_lead(&app).note.as_deref(),
+        status_lead(app).note.as_deref(),
         Some("TESTUSDT is no longer listed; rolled to ETHUSDT")
     );
-    assert_eq!(notice_view(&app)["rolled_from"], "TESTUSDT");
+    assert_eq!(notice_view(app)["rolled_from"], "TESTUSDT");
 }

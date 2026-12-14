@@ -155,12 +155,11 @@ fn live_trade_mutant_fills_on_the_trigger_print_instead_of_the_next_print() {
 /// receives the entry its force bar asks for.
 #[test]
 fn armed_strategy_on_a_stacked_pane_reaches_paper() {
-    let ctx = egui::Context::default();
     let (mut app, _events, _commands, _book) = test_app();
     app.active_tab_mut()
         .set_layout(crate::tab::CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let app = h.state_mut();
     let side = PaneSide::Time(0);
     let spec = *app.active_tab().flow_pane.series.state.spec();
     app.active_tab_mut().pane_mut(side).set_spec(spec);
@@ -196,13 +195,13 @@ fn armed_strategy_on_a_stacked_pane_reaches_paper() {
     );
 
     let trades = scenario();
-    ingest(&mut app, &trades[..200]);
+    ingest(app, &trades[..200]);
     assert!(
         !app.active_tab().paper.is_flat(),
         "the stacked chart's force bar queued the entry"
     );
-    ingest(&mut app, &trades[200..]);
-    let opened = position(&app).expect("the next print fills the entry");
+    ingest(app, &trades[200..]);
+    let opened = position(app).expect("the next print fills the entry");
     assert_eq!(opened.opened_agg_id, 201);
 }
 

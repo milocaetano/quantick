@@ -91,6 +91,8 @@ egui = { workspace = true }
 egui-phosphor = { workspace = true }
 
 [dev-dependencies]
+# Drives the whole app frame by frame: input, the clock, widget lookup by label.
+egui_kittest = { workspace = true }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The descriptor directory and answer-path seams the gateway tests start a run

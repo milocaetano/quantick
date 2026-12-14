@@ -135,10 +135,9 @@ fn source_drain_intrinsic_and_final_publication_counts_are_literal() {
     for (label, queued, expected, expected_clock) in cases {
         let (mut app, events, _commands, _book) = test_app();
         let tab_id = app.runtime.tabs.active_id();
-        let ctx = egui::Context::default();
         app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-        run_frame(&mut app, &ctx);
-        run_frame(&mut app, &ctx);
+        let mut h = app_harness(app, TEST_WINDOW);
+        let app = h.state_mut();
         assert_eq!(app.active_tab().panes().count(), 2);
         let before: Vec<_> = app
             .active_tab()

@@ -156,7 +156,7 @@ fn view_of(app: &QuantickApp) -> LaneView {
     app.active_tab().tape().cached_config().live_lane.view()
 }
 
-fn flow_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized) {
+fn flow_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized + use<>) {
     let (mut app, events, commands) = context_fixture(ctx);
     set_flow_bars(&mut app, BarSpec::Tick(2000));
     app.active_tab_mut().focus = PaneSide::Flow;
