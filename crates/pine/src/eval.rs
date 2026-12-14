@@ -364,11 +364,13 @@ impl<'a> Eval<'a> {
         }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let back = offset_value as usize;
-        #[allow(
-            clippy::expect_used,
-            reason = "resolve assigns a history series to every history node it accepts"
-        )]
-        let series = self.script.history_series[id.index()].expect("history node has a series");
+        let Some(series) = self.script.history_series[id.index()] else {
+            return Err(self.err(
+                id,
+                ErrorCode::PineType,
+                "history node has no series assigned",
+            ));
+        };
         let key = (series, self.path);
         Ok(self.state.arena.history(
             key,
