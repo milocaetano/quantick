@@ -118,19 +118,40 @@ pub struct NumericInput {
     pub value: NumericValue,
 }
 
+/// Why a script's numeric input edit is refused; `Display` is the wording the call answers with.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum InputError {
+    #[error("invalid numeric decimal")]
+    InvalidDecimal,
+    #[error("numeric input type does not match its declaration")]
+    TypeMismatch,
+    #[error("numeric input is outside its declared range or options")]
+    OutOfRange,
+    #[error("unknown script input name")]
+    UnknownName,
+    #[error("script input name is ambiguous")]
+    AmbiguousName,
+}
+
+impl From<InputError> for crate::indicator_host::IndicatorRefusal {
+    fn from(error: InputError) -> Self {
+        Self::Rejected(error.to_string())
+    }
+}
+
 impl NumericValue {
     /// Validate exactly the numeric spec addressed by its stable input name.
     pub fn validate(
         &self,
         spec: &quantick_indicators::InputSpec,
-    ) -> Result<quantick_indicators::InputValue, String> {
+    ) -> Result<quantick_indicators::InputValue, InputError> {
         use quantick_indicators::{InputSpec, InputValue};
         let input = match self {
             Self::Int(v) => InputValue::Int(*v),
             Self::Float(v) => InputValue::Float(
                 v.as_str()
                     .parse::<f64>()
-                    .map_err(|_| "invalid numeric decimal")?,
+                    .map_err(|_| InputError::InvalidDecimal)?,
             ),
         };
         let valid = match (&input, spec) {
@@ -155,10 +176,10 @@ impl NumericValue {
                     && max.is_none_or(|hi| *v <= hi)
                     && (options.is_empty() || options.contains(v))
             }
-            _ => return Err("numeric input type does not match its declaration".into()),
+            _ => return Err(InputError::TypeMismatch),
         };
         if !valid {
-            return Err("numeric input is outside its declared range or options".into());
+            return Err(InputError::OutOfRange);
         }
         Ok(input)
     }
@@ -183,14 +204,14 @@ pub fn update_numeric_input(
     saved: &[quantick_indicators::InputValue],
     name: &str,
     value: &NumericValue,
-) -> Result<Vec<quantick_indicators::InputValue>, String> {
+) -> Result<Vec<quantick_indicators::InputValue>, InputError> {
     let mut matches = specs
         .iter()
         .enumerate()
         .filter(|(_, spec)| spec.name() == name);
-    let (index, _) = matches.next().ok_or("unknown script input name")?;
+    let (index, _) = matches.next().ok_or(InputError::UnknownName)?;
     if matches.next().is_some() {
-        return Err("script input name is ambiguous".into());
+        return Err(InputError::AmbiguousName);
     }
     let input = value.validate(&specs[index])?;
     let mut values = quantick_indicators::bind_by_position(
