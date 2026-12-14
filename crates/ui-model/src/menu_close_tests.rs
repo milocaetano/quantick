@@ -98,7 +98,7 @@ fn a_press_left_from_an_earlier_opening_is_dropped_when_the_menu_reopens() {
     assert_eq!(press, MenuPress::default());
 }
 
-/// Mirrors the ctxprobe pass sequence: a context menu opened by a
+/// The pass sequence egui 0.38 drives for a context menu opened by a
 /// right-click, then a right-click elsewhere on the same widget, whose release
 /// egui answers by reopening the menu there. On egui 0.29 the menu moved; it
 /// must stay open, not be closed by the press that moved it.
