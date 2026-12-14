@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn text_properties_t_commits_and_rearms_without_copying_content() {
-    let mut h = canvas_harness();
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
     crate::theme::install_fonts(&h.ctx);
     arm_drawing_from_toolbox(&mut h, "text");
     click_at(&mut h, egui::pos2(700.0, 300.0));
@@ -59,7 +59,8 @@ fn text_properties_t_commits_and_rearms_without_copying_content() {
 
 #[test]
 fn inline_note_moves_out_of_the_chart_with_its_anchor_during_pan_and_zoom() {
-    let mut h = armed_harness("text");
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "text");
     click_at(&mut h, egui::pos2(700.0, 300.0));
     h.step();
     step_events(&mut h, vec![egui::Event::Text("anchored".into())]);
