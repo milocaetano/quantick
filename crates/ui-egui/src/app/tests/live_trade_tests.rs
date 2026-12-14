@@ -201,7 +201,7 @@ fn armed_strategy_on_a_stacked_pane_reaches_paper() {
         "the stacked chart's force bar queued the entry"
     );
     ingest(app, &trades[200..]);
-    let opened = position(&app).expect("the next print fills the entry");
+    let opened = position(app).expect("the next print fills the entry");
     assert_eq!(opened.opened_agg_id, 201);
 }
 

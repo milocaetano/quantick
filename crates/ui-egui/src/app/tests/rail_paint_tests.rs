@@ -205,14 +205,14 @@ fn the_tree_painters_rails_paint_one_band_and_leave_their_seam_unlined() {
             let rails = tree_rails(state, whole(app), CANVAS_DIVIDER_PX);
             assert_eq!(rails.len(), 1, "{preset}: one rail");
             assert_eq!(rails[0].look(whole(app)), look, "{preset}");
-            assert_rail(&output, screen_rect(rails[0].rect), look, (source, false));
+            assert_rail(output, screen_rect(rails[0].rect), look, (source, false));
             let seams = tree_seams(state, whole(app), CANVAS_DIVIDER_PX);
             let beside = seams
                 .iter()
                 .find(|seam| seam.rail.is_some())
                 .expect("its seam");
             let border = ink(source, Token::Border);
-            let gutter = painted_in(&output, screen_rect(beside.rect));
+            let gutter = painted_in(output, screen_rect(beside.rect));
             assert!(
                 gutter.iter().all(|(_, fill)| *fill != border),
                 "{preset}: {gutter:?}"
