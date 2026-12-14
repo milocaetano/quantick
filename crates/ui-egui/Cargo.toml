@@ -29,6 +29,7 @@ control-harness = []
 scenario-harness = [
     "quantick-feed/harness",
     "quantick-ui-model/scenario-harness",
+    "quantick-session/scenario-harness",
 ]
 
 [dependencies]

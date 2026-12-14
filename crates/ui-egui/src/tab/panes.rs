@@ -291,7 +291,7 @@ impl Tab {
             DealOutcome::Recut(recut) => self.recut_deals(recut),
             DealOutcome::ShowAsTrades { index, spec } => self.recut_on_spec(index, spec),
             DealOutcome::Refused(refusal) => return Err(refusal),
-            DealOutcome::Reveal(dir) => crate::paper_trading::reveal_folder(&dir),
+            DealOutcome::Reveal(dir) => quantick_platform::folders::reveal(&dir),
             DealOutcome::Nothing => {}
         }
         Ok(())

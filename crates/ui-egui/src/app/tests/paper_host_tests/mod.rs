@@ -636,18 +636,18 @@ fn a_dragged_order_keeps_its_full_statement() {
     );
 }
 
-/// The capture hook's orders reach the account on the first print, once.
-/// Where they rest is `quantick_paper::account::capture_orders`'s, tested
-/// there.
+/// The capture hooks reach the tab's paper as the launch read them; what
+/// the staging decides is `quantick_session::paper`'s, tested there.
 #[test]
-fn the_orders_hook_rests_through_the_account_once() {
-    crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_PAPER_ORDERS", "1")]));
-    let mut paper = PaperTrading::new();
+fn the_capture_hooks_reach_the_tabs_paper() {
+    crate::hooks::captured::set_on_this_thread(Some(&[
+        ("QUANTICK_PAPER_RULER_TICKS", "3"),
+        ("QUANTICK_PAPER_STRATEGY_EDITOR", "1"),
+    ]));
+    let paper = PaperTrading::new();
     crate::hooks::captured::set_on_this_thread(None);
-    paper.on_trade(&print(1, 100_000));
-    assert_eq!(paper.working_orders().len(), 2, "one rung, both sides");
-    paper.on_trade(&print(2, 100_000));
-    assert_eq!(paper.working_orders().len(), 2, "a second print adds none");
+    assert_eq!(paper.ruler_ticks(), 3);
+    assert!(paper.desk.strategy_editor.open);
 }
 
 /// The capture hook opens every tag with nobody at the mouse — the
@@ -748,11 +748,11 @@ fn switching_the_trades_dir_drops_the_loaded_ledger() {
         let (state, env) = paper.report_parts();
         state.reload_ledger(&env)
     };
-    assert!(paper.account.report_state().saved_rows_loaded().is_some());
+    assert!(paper.report_state().saved_rows_loaded().is_some());
 
     paper.account.set_trades_dir(dir_b.path().to_path_buf());
     assert!(
-        paper.account.report_state().saved_rows_loaded().is_none(),
+        paper.report_state().saved_rows_loaded().is_none(),
         "the ledger re-reads from the new home"
     );
 }
@@ -769,16 +769,16 @@ fn a_revealed_page_survives_the_ledgers_lazy_first_load() {
     paper.account.redirect_history_dir(dir.path().to_path_buf());
     paper.set_symbol("PAGEX");
 
-    paper.account.report_state_mut().autostart_ledger_pages(3);
-    assert_eq!(paper.account.report_state().revealed_pages(), 3);
+    paper.report_state_mut().autostart_ledger_pages(3);
+    assert_eq!(paper.report_state().revealed_pages(), 3);
     // What the first `draw_trades_tab` does before painting a row.
-    assert!(paper.account.report_state().saved_rows_loaded().is_none());
+    assert!(paper.report_state().saved_rows_loaded().is_none());
     {
         let (state, env) = paper.report_parts();
         state.reload_ledger(&env)
     };
     assert_eq!(
-        paper.account.report_state().revealed_pages(),
+        paper.report_state().revealed_pages(),
         3,
         "the lazy load must not retire the hook's page count"
     );
@@ -787,7 +787,7 @@ fn a_revealed_page_survives_the_ledgers_lazy_first_load() {
     // either — the hook set it before the feed had a symbol at all.
     paper.set_symbol("PAGEY");
     assert_eq!(
-        paper.account.report_state().revealed_pages(),
+        paper.report_state().revealed_pages(),
         3,
         "the per-frame symbol sync must not retire the page"
     );
@@ -798,7 +798,7 @@ fn a_revealed_page_survives_the_ledgers_lazy_first_load() {
         let (state, env) = paper.report_parts();
         state.rescope_ledger(&env)
     };
-    assert_eq!(paper.account.report_state().revealed_pages(), 1);
+    assert_eq!(paper.report_state().revealed_pages(), 1);
 }
 
 #[test]
@@ -811,16 +811,10 @@ fn a_close_refreshes_an_open_report_by_itself() {
         state.open(&env)
     };
     paper
-        .account
         .report_state_mut()
         .ensure_report_view(utc, quantick_paper::pnl::PnlReader::plain());
     assert!(
-        paper
-            .account
-            .report_state()
-            .view_rows()
-            .expect("view")
-            .is_empty(),
+        paper.report_state().view_rows().expect("view").is_empty(),
         "nothing saved yet"
     );
 
@@ -832,10 +826,9 @@ fn a_close_refreshes_an_open_report_by_itself() {
     paper.on_trade(&print(2, 105));
 
     paper
-        .account
         .report_state_mut()
         .ensure_report_view(utc, quantick_paper::pnl::PnlReader::plain());
-    let view = paper.account.report_state().view_rows().expect("refreshed");
+    let view = paper.report_state().view_rows().expect("refreshed");
     assert_eq!(
         view.len(),
         1,
@@ -863,11 +856,11 @@ fn default_cmd_trading_does_not_arm_a_sell_with_ctrl() {
 /// lines than these forwarders cost.
 impl PaperTrading {
     pub(crate) fn report_state(&self) -> &crate::paper_report::ReportState {
-        self.account().report_state()
+        &self.account().report
     }
 
     pub(crate) fn report_state_mut(&mut self) -> &mut crate::paper_report::ReportState {
-        self.account_mut().report_state_mut()
+        &mut self.account_mut().report
     }
 
     pub(crate) fn redirect_history_dir(&mut self, dir: std::path::PathBuf) {
