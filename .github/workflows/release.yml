@@ -52,10 +52,10 @@ jobs:
           "ASSET=$name.zip" | Add-Content $env:GITHUB_ENV
       - name: Draft release
         shell: pwsh
-        # Re-runnable: a failed first run leaves a draft, which this reuses.
+        # Re-runnable: gh release view skips drafts, so list them; a draft left by a failed run is reused.
         run: |
-          gh release view "$env:TAG" *> $null
-          if ($LASTEXITCODE -eq 0) {
+          $tags = gh release list --json tagName --jq ".[].tagName"
+          if ($tags -contains $env:TAG) {
             gh release upload "$env:TAG" "$env:ASSET" "$env:ASSET.sha256" --clobber
           } else {
             gh release create "$env:TAG" "$env:ASSET" "$env:ASSET.sha256" --draft --title "$env:TAG" --generate-notes --verify-tag
