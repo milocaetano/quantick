@@ -6,10 +6,10 @@
 //! panes, the alert cache — behind [`LiveTradeOwners`]. The market walks the
 //! [`LiveTradePlan`](quantick_chart_interaction::live_trade_plan::LiveTradePlan)
 //! stages: each bar a pane closes is queued for the strategies armed on that
-//! pane's id, the clock is read only when a strategy carries an alarm, and
-//! the sounds the sweep raises are parked here until the window drains them
-//! once per frame. Told the time by the clock it is handed, never reading
-//! one itself.
+//! pane's id, the told `now_ms` is used only when a strategy carries an
+//! alarm (a print is judged at 0 otherwise), and the sounds the sweep raises
+//! are parked here until the window drains them once per frame. Told the
+//! time, never reading a clock itself.
 
 use quantick_chart_interaction::live_trade_plan::LiveTradeStage;
 use quantick_engine::Trade;

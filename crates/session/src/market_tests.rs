@@ -1,6 +1,6 @@
 //! One live print carried through a tab's market and a fake owner set: the
-//! stage order, the closes routed by pane id, the clock read only behind an
-//! alarm, and the sweep's sounds parked until the window drains them.
+//! stage order, the closes routed by pane id, the told time used only behind
+//! an alarm, and the sweep's sounds parked until the window drains them.
 
 use quantick_chart_interaction::live_trade_plan::LiveTradePlan;
 use quantick_engine::{Side, Trade};
