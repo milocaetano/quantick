@@ -77,6 +77,11 @@ impl<T: PaperOwner + ?Sized> PaperOwner for &mut T {
     ) -> Result<(), quantick_paper::route::Refusal> {
         (**self).request_route(request)
     }
+    fn export_journal(
+        &mut self,
+    ) -> Result<(std::path::PathBuf, usize), crate::trade_journal::ExportRefusal> {
+        (**self).export_journal()
+    }
     fn broker_write_block(
         &mut self,
         actor: quantick_paper::route::Actor,

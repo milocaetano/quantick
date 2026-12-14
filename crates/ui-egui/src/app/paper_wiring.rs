@@ -110,6 +110,19 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     fn route_call(&mut self) -> Option<quantick_paper::route::RouteCall<'_>> {
         Some(self.runtime.route(self.config))
     }
+    fn export_journal(
+        &mut self,
+    ) -> Result<(std::path::PathBuf, usize), quantick_control_handlers::trade_journal::ExportRefusal>
+    {
+        use quantick_control_handlers::trade_journal::ExportRefusal;
+        let tabs = &mut self.runtime.tabs;
+        let active = tabs.active_index();
+        tabs.get_mut(active)
+            .ok_or(ExportRefusal::NoChart)?
+            .paper
+            .account
+            .export_now()
+    }
     fn journal_scope(&self) -> JournalScope {
         journal_scope(&self.runtime.tabs)
     }

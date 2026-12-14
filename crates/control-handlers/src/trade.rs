@@ -369,6 +369,18 @@ pub trait PaperOwner {
             .ok_or(quantick_paper::route::Refusal::BrokerOff)?
             .request(request)
     }
+    /// Write the trade journal to a new CSV under the journal home and answer
+    /// its path and trade count; the window's clock names the file.
+    ///
+    /// # Errors
+    ///
+    /// No chart open, the panel's export still running, nothing to export, or
+    /// the write failing.
+    fn export_journal(
+        &mut self,
+    ) -> Result<(std::path::PathBuf, usize), crate::trade_journal::ExportRefusal> {
+        Err(crate::trade_journal::ExportRefusal::NoChart)
+    }
     /// Why an order from `actor` is refused on the route in force, if it is.
     fn broker_write_block(
         &mut self,
@@ -852,6 +864,7 @@ where
     dock_call::<FlattenPosition, _, _>(registry)?;
     dock_call::<ReversePosition, _, _>(registry)?;
     crate::trade_account::register(registry)?;
+    crate::trade_journal::register(registry)?;
     crate::trade_lock::register(registry)
 }
 

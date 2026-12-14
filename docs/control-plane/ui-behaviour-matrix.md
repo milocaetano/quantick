@@ -227,6 +227,7 @@ The three exclusion classes are closed:
 | `trade.ticket.ruler.set` | Walk the projected stop and target out from the aim | the ruler wheel on the chart's aim | `trade.ruler.set` | — |
 | `trade.ticket.strategy.select` | Choose the ticket's exit ladder | the Trading panel's strategy selector | `trade.strategy.select` | — |
 | `trade.account.route` | Choose where orders go: the simulator or the broker account | the Trading panel's Account selector, the toolbar's orders notice | `trade.account.select` | — |
+| `trade.journal.export` | Export the trade journal to a CSV file | the Trades ledger's Export button | `trade.journal.export` | — |
 | `trade.lock.day.read` | See the day against the trading lock: loss used, size allowed, pause, why locked | the toolbar's day signal and the day card it opens, the entry buttons' padlock | `trade.lock.read` | — |
 | `trade.lock.rules.edit` | Choose the trading lock's rules, from the next session | window menu, Panels; the day card's button; the price axis menu's day-lock section; the Discipline window's Save; the unreadable rules banner's Open lock settings | `trade.lock.set` | — |
 | `trade.lock.rules.restore` | Put back the trading lock's last rules while its rules file does not read | the banner that stands while the rules file does not read: Restore last rules | `trade.lock.restore_last_good` | — |
@@ -400,6 +401,7 @@ declares nothing here is a guard failure.
 | `trade.ticket.ruler.set` | the ruler wheel on the chart aim |
 | `trade.ticket.strategy.select` | the Trading panel strategy selector |
 | `trade.account.route` | the Trading panel Account selector |
+| `trade.journal.export` | the Trades ledger Export button |
 | `trade.lock.day.read` | the toolbar day signal and its card, painted from the read |
 | `trade.lock.rules.restore` | the unreadable rules banner's Restore last rules |
 | `trade.position.breakeven` | the position card Breakeven button |

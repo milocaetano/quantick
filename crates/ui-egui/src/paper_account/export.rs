@@ -6,8 +6,10 @@
 //! the rows it closed this session, the CSV it spells them in, and the
 //! journal home it copies into.
 
+use quantick_control_handlers::trade_journal::ExportRefusal;
 use quantick_paper::account::journal_export;
 use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
+use std::path::PathBuf;
 
 use super::{PaperAccount, elide_path};
 use crate::paper_report::HistoryRow;
@@ -56,14 +58,9 @@ impl PaperAccount {
     // Export
     // ------------------------------------------------------------------
 
-    /// Write everything the ledger lists (this session plus the saved
-    /// history, in the ledger's scope) to one CSV, off the UI thread. The
-    /// toast answers with the path or the failure.
-    pub(crate) fn start_export(&mut self) {
-        if self.export_rx.is_some() {
-            self.set_toast("SIM: an export is already running.".to_owned());
-            return;
-        }
+    /// Everything the ledger lists, spelled as one CSV named for now, or
+    /// `None` with no trade to list.
+    fn build_export(&mut self) -> Option<quantick_paper::account::JournalExport> {
         // The saved half of the export, loaded if the ledger has not been
         // drawn yet: an export that silently skipped it because nobody had
         // opened the tab would write a history that is missing most of
@@ -81,7 +78,34 @@ impl PaperAccount {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
             .unwrap_or(0);
-        let Some(export) = journal_export(rows, &self.pnl_book(), stamp) else {
+        journal_export(rows, &self.pnl_book(), stamp)
+    }
+
+    /// The panel's export without the thread: write the file now and answer
+    /// where it landed, for the control call. Refused while the panel's own
+    /// export is still writing.
+    pub(crate) fn export_now(&mut self) -> Result<(PathBuf, usize), ExportRefusal> {
+        if self.export_rx.is_some() {
+            return Err(ExportRefusal::Running);
+        }
+        let export = self.build_export().ok_or(ExportRefusal::Nothing)?;
+        let dir = self.trades_dir().to_path_buf();
+        let path = dir.join(&export.file_name);
+        std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(&path, &export.text))
+            .map_err(|error| ExportRefusal::Write(error.to_string()))?;
+        Ok((path, export.count))
+    }
+
+    /// Write everything the ledger lists (this session plus the saved
+    /// history, in the ledger's scope) to one CSV, off the UI thread. The
+    /// toast answers with the path or the failure.
+    pub(crate) fn start_export(&mut self) {
+        if self.export_rx.is_some() {
+            self.set_toast("SIM: an export is already running.".to_owned());
+            return;
+        }
+        let Some(export) = self.build_export() else {
             self.set_toast("SIM: nothing to export yet - close a trade first.".to_owned());
             return;
         };
