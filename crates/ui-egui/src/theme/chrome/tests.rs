@@ -91,3 +91,56 @@ fn dark_widget_colors_match_historical_toolkit_defaults_and_custom_colors_apply(
     );
     assert_eq!(ctx.global_style().spacing.interact_size.y, 36.0);
 }
+#[test]
+fn a_press_that_turns_into_a_drag_outside_a_field_takes_its_focus() {
+    use crate::panel_test_support::{ShowInRoot as _, TestPass as _};
+    let pointer = |pos: egui::Pos2, pressed: Option<bool>| {
+        let mut events = vec![egui::Event::PointerMoved(pos)];
+        if let Some(pressed) = pressed {
+            events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        events
+    };
+    // Press far from the field, drag past the click distance, release.
+    let gesture = [
+        Vec::new(),
+        pointer(egui::pos2(300.0, 300.0), Some(true)),
+        pointer(egui::pos2(360.0, 360.0), None),
+        pointer(egui::pos2(360.0, 360.0), Some(false)),
+    ];
+    for (pinned, focused_after) in [(true, false), (false, true)] {
+        let ctx = egui::Context::default();
+        apply(&ctx);
+        if !pinned {
+            ctx.options_mut(|o| o.input_options = egui::InputOptions::default());
+        }
+        let mut text = String::from("2");
+        let mut field = None;
+        for (pass, events) in gesture.iter().enumerate() {
+            let input = egui::RawInput {
+                events: events.clone(),
+                ..Default::default()
+            };
+            let _ = ctx.test_pass(input, |ctx| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
+                    let response = ui.add(egui::TextEdit::singleline(&mut text).id_salt("qty"));
+                    if pass == 0 {
+                        response.request_focus();
+                    }
+                    field = Some(response.id);
+                });
+            });
+        }
+        let field = field.unwrap();
+        assert_eq!(
+            ctx.memory(|m| m.has_focus(field)),
+            focused_after,
+            "pinned to presses: {pinned}"
+        );
+    }
+}

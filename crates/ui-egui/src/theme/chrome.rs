@@ -70,6 +70,9 @@ pub(super) fn apply_palette(ctx: &egui::Context, palette: &Palette, typography_c
     visuals.widgets.open.bg_stroke.color = palette.widget_open_border();
     pin_egui_0_29(&mut style);
     ctx.set_global_style(style);
+    // 0.29 let a field go on any press outside it; 0.38 waits for a click, so
+    // a drag on the chart would leave a typed size uncommitted and focused.
+    ctx.options_mut(|o| o.input_options.surrender_focus_on = egui::SurrenderFocusOn::Presses);
 }
 
 /// The egui 0.29 values of every default 0.38 changed, so the upgrade shows
