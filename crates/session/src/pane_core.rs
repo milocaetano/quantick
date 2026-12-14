@@ -577,7 +577,7 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// re-expressed against the refilled series rather than discarded
     /// ([`Self::settle_pending_reanchor`]). The re-anchor waits for bars to
     /// exist, because an empty series can answer nothing. The window's pane
-    /// wraps this to drop its framing too.
+    /// wraps this to drop the frame it measured too.
     pub fn reset_series(&mut self) {
         self.reset_series_with(false);
     }
