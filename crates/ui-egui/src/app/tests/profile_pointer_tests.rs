@@ -1,6 +1,15 @@
 use super::*;
 
-fn profile_app() -> (QuantickApp, mpsc::Receiver<FeedCommand>, egui::Context) {
+/// The pinned clock, settled workers and two frames, as `settled_frame` runs.
+fn settle(h: &mut AppHarness) {
+    pin_frame_clock(&h.ctx);
+    settle_workers(h.state_mut());
+    h.step();
+    settle_workers(h.state_mut());
+    h.step();
+}
+
+fn profile_app() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     let (mut app, events, commands, _book) = test_app();
     let pane = &mut app.active_tab_mut().flow_pane;
     for layer in [ChartLayer::LiveStrip, ChartLayer::TapeChart] {
@@ -25,14 +34,13 @@ fn profile_app() -> (QuantickApp, mpsc::Receiver<FeedCommand>, egui::Context) {
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(app.active_tab().flow_pane.series.state.bars().len(), 200);
-    let ctx = egui::Context::default();
-    pin_frame_clock(&ctx);
-    run_frame_at(&mut app, &ctx, TEST_WINDOW);
+    let mut h = app_harness(app, TEST_WINDOW);
+    pin_frame_clock(&h.ctx);
     let tool = crate::drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == crate::frvp::TOOL_ID)
         .unwrap();
-    let pane = &mut app.active_tab_mut().flow_pane;
+    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     pane.drawings.place(tool, ChartPoint::at(80.0, 110.0));
     pane.drawings.place(tool, ChartPoint::at(160.0, 100.0));
     let payload = pane.drawings.items_mut()[0]
@@ -45,13 +53,21 @@ fn profile_app() -> (QuantickApp, mpsc::Receiver<FeedCommand>, egui::Context) {
     payload.show_value_area = false;
     payload.show_labels = false;
     pane.drawings.select(None);
-    for _ in 0..3 {
-        run_frame_at(&mut app, &ctx, TEST_WINDOW);
-    }
+    h.run_steps(3);
     // The book worker's publication moves the lane divider and the price
     // scale every target below is read against; land it now.
-    settled_frame(&mut app, &ctx);
-    (app, commands, ctx)
+    settle(&mut h);
+    (h, commands)
+}
+
+fn points(h: &AppHarness) -> Vec<ChartPoint> {
+    h.state().active_tab().flow_pane.drawings.items()[0]
+        .points
+        .clone()
+}
+
+fn selected(h: &AppHarness) -> Option<usize> {
+    h.state().active_tab().flow_pane.drawings.selected()
 }
 
 fn target(app: &QuantickApp, bar: f32, price: f64) -> egui::Pos2 {
@@ -108,41 +124,35 @@ fn profile_handle(app: &QuantickApp, index: usize) -> egui::Pos2 {
 
 #[test]
 fn precise_profile_empty_space_pans_and_deselects_without_moving_the_drawing() {
-    let (mut app, _commands, ctx) = profile_app();
-    let before = app.active_tab().flow_pane.drawings.items()[0]
-        .points
-        .clone();
-    let start = target(&app, 100.0, 106.0);
-    let hover = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(start)]);
+    let (mut h, _commands) = profile_app();
+    let before = points(&h);
+    let start = target(h.state(), 100.0, 106.0);
+    step_with(&mut h, [vec![egui::Event::PointerMoved(start)]]);
+    let hover = h.output();
     assert_ne!(hover.platform_output.cursor_icon, egui::CursorIcon::Move);
-    let reference = target(&app, 120.0, 106.0);
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        start,
-        start - egui::vec2(60.0, 0.0),
-    );
-    assert_eq!(app.active_tab().flow_pane.drawings.selected(), None);
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[0].points,
-        before
-    );
+    let reference = target(h.state(), 120.0, 106.0);
+    drag_on(&mut h, start, start - egui::vec2(60.0, 0.0));
+    assert_eq!(selected(&h), None);
+    assert_eq!(points(&h), before);
     assert!(
-        target(&app, 120.0, 106.0).x < reference.x - 20.0,
+        target(h.state(), 120.0, 106.0).x < reference.x - 20.0,
         "the chart pans through the missing row"
     );
-    app.active_tab_mut().flow_pane.drawings.select(Some(0));
-    run_frame(&mut app, &ctx);
-    let empty = target(&app, 100.0, 106.0);
-    click_chart(&mut app, &ctx, empty);
-    assert_eq!(app.active_tab().flow_pane.drawings.selected(), None);
+    h.state_mut()
+        .active_tab_mut()
+        .flow_pane
+        .drawings
+        .select(Some(0));
+    h.step();
+    let empty = target(h.state(), 100.0, 106.0);
+    click_at(&mut h, empty);
+    assert_eq!(selected(&h), None);
 }
 
 #[test]
 fn precise_profile_painted_row_moves_and_visible_handle_resizes() {
-    let (mut app, _commands, ctx) = profile_app();
-    let payload = app.active_tab().flow_pane.drawings.items()[0]
+    let (mut h, _commands) = profile_app();
+    let payload = h.state().active_tab().flow_pane.drawings.items()[0]
         .payload
         .as_any()
         .downcast_ref::<crate::drawings::FrvpPayload>()
@@ -159,47 +169,40 @@ fn precise_profile_painted_row_moves_and_visible_handle_resizes() {
             .0
             .group(),
     );
-    let start = target(&app, 100.0, 100.0 + group / 2.0);
-    let hover = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(start)]);
+    let start = target(h.state(), 100.0, 100.0 + group / 2.0);
+    step_with(&mut h, [vec![egui::Event::PointerMoved(start)]]);
+    let hover = h.output();
     assert_eq!(hover.platform_output.cursor_icon, egui::CursorIcon::Move);
-    let before = app.active_tab().flow_pane.drawings.items()[0]
-        .points
-        .clone();
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        start,
-        start - egui::vec2(45.0, 0.0),
-    );
-    assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
-    let moved = app.active_tab().flow_pane.drawings.items()[0]
-        .points
-        .clone();
+    let before = points(&h);
+    drag_on(&mut h, start, start - egui::vec2(45.0, 0.0));
+    assert_eq!(selected(&h), Some(0));
+    let moved = points(&h);
     assert_ne!(moved[0].bar, before[0].bar);
     assert!(((moved[1].bar - moved[0].bar) - (before[1].bar - before[0].bar)).abs() < 0.1);
     // Drive the visible affordance after the move has refreshed its range,
     // on the geometry the settled frame painted.
-    settled_frame(&mut app, &ctx);
-    let handle = profile_handle(&app, 1);
-    let hover = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(handle)]);
+    settle(&mut h);
+    let handle = profile_handle(h.state(), 1);
+    step_with(&mut h, [vec![egui::Event::PointerMoved(handle)]]);
+    let hover = h.output();
     assert_eq!(
         hover.platform_output.cursor_icon,
         egui::CursorIcon::ResizeNwSe
     );
-    let press = drag_sized_from_press(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        handle,
-        handle - egui::vec2(30.0, 0.0),
+    let end = handle - egui::vec2(30.0, 0.0);
+    step_with(&mut h, [press_at(handle, true)]);
+    let press = h.output().clone();
+    step_with(
+        &mut h,
+        [vec![egui::Event::PointerMoved(end)], press_at(end, false)],
     );
+
     // The press itself must still land on the handle, not the body.
     assert_eq!(
         press.platform_output.cursor_icon,
         egui::CursorIcon::ResizeNwSe
     );
-    let resized = &app.active_tab().flow_pane.drawings.items()[0].points;
+    let resized = points(&h);
     assert_eq!(resized[0].bar, moved[0].bar);
     assert_eq!(resized[0].time_ms, moved[0].time_ms);
     assert!((resized[0].price - moved[0].price).abs() < 1e-5);
@@ -209,58 +212,45 @@ fn precise_profile_painted_row_moves_and_visible_handle_resizes() {
 
 #[test]
 fn precise_profile_locked_selection_leaves_hidden_handle_space_to_the_chart() {
-    let (mut app, _commands, ctx) = profile_app();
-    app.active_tab_mut().flow_pane.drawings.select(Some(0));
-    app.active_tab_mut()
+    let (mut h, _commands) = profile_app();
+    h.state_mut()
+        .active_tab_mut()
+        .flow_pane
+        .drawings
+        .select(Some(0));
+    h.state_mut()
+        .active_tab_mut()
         .flow_pane
         .drawings
         .set_locked_at(0, true);
-    run_frame(&mut app, &ctx);
+    h.step();
     // Six pixels misses the border but used to hit its hidden 7.125 px handle.
-    let start = profile_handle(&app, 0) + egui::vec2(6.0, 0.0);
-    let hover = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(start)]);
+    let start = profile_handle(h.state(), 0) + egui::vec2(6.0, 0.0);
+    step_with(&mut h, [vec![egui::Event::PointerMoved(start)]]);
+    let hover = h.output();
     assert_ne!(
         hover.platform_output.cursor_icon,
         egui::CursorIcon::NotAllowed
     );
     assert_ne!(hover.platform_output.cursor_icon, egui::CursorIcon::Move);
-    let before = app.active_tab().flow_pane.drawings.items()[0]
-        .points
-        .clone();
-    let reference = target(&app, 120.0, 106.0);
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        start,
-        start - egui::vec2(60.0, 0.0),
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[0].points,
-        before
-    );
-    assert!(target(&app, 120.0, 106.0).x < reference.x - 20.0);
+    let before = points(&h);
+    let reference = target(h.state(), 120.0, 106.0);
+    drag_on(&mut h, start, start - egui::vec2(60.0, 0.0));
+    assert_eq!(points(&h), before);
+    assert!(target(h.state(), 120.0, 106.0).x < reference.x - 20.0);
     // The painted body of a locked object leaves its drag to the chart too.
-    let body = target(&app, 100.0, 100.5);
-    let reference = target(&app, 120.0, 106.0);
-    let hover = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(body)]);
+    let body = target(h.state(), 100.0, 100.5);
+    let reference = target(h.state(), 120.0, 106.0);
+    step_with(&mut h, [vec![egui::Event::PointerMoved(body)]]);
+    let hover = h.output();
     assert_ne!(
         hover.platform_output.cursor_icon,
         egui::CursorIcon::NotAllowed
     );
     assert_ne!(hover.platform_output.cursor_icon, egui::CursorIcon::Move);
-    drag_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        body,
-        body - egui::vec2(40.0, 0.0),
-    );
-    assert!(target(&app, 120.0, 106.0).x < reference.x - 10.0);
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[0].points,
-        before
-    );
+    drag_on(&mut h, body, body - egui::vec2(40.0, 0.0));
+    assert!(target(h.state(), 120.0, 106.0).x < reference.x - 10.0);
+    assert_eq!(points(&h), before);
 }
 
 /// Campaign sync X4: the right-drag repairs (D28) meet #461's precise picking.
@@ -269,45 +259,37 @@ fn precise_profile_locked_selection_leaves_hidden_handle_space_to_the_chart() {
 /// profile neither moves nor becomes selected.
 #[test]
 fn a_secondary_drag_through_a_profile_gap_measures_without_panning_or_moving_it() {
-    let (mut app, _commands, ctx) = profile_app();
-    let before = app.active_tab().flow_pane.drawings.items()[0]
-        .points
-        .clone();
-    let start = target(&app, 100.0, 106.0);
-    let end = target(&app, 140.0, 104.0);
-    let reference = target(&app, 120.0, 106.0);
+    let (mut h, _commands) = profile_app();
+    let before = points(&h);
+    let start = target(h.state(), 100.0, 106.0);
+    let end = target(h.state(), 140.0, 104.0);
+    let reference = target(h.state(), 120.0, 106.0);
     let secondary = |position: egui::Pos2, pressed: bool| egui::Event::PointerButton {
         pos: position,
         button: egui::PointerButton::Secondary,
         pressed,
         modifiers: egui::Modifiers::NONE,
     };
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(start), secondary(start, true)],
-    );
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(end)]);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(end), secondary(end, false)],
+    step_with(
+        &mut h,
+        [
+            vec![egui::Event::PointerMoved(start), secondary(start, true)],
+            vec![egui::Event::PointerMoved(end)],
+            vec![egui::Event::PointerMoved(end), secondary(end, false)],
+        ],
     );
 
     assert!(
-        control_quick_range(&app).is_some(),
+        control_quick_range(h.state()).is_some(),
         "the drag through the profile's gap raised a quick range"
     );
-    let after = target(&app, 120.0, 106.0);
+    let after = target(h.state(), 120.0, 106.0);
     assert!(
         (after.x - reference.x).abs() < 0.5,
         "a secondary drag does not pan: bar 120 moved from {} to {}",
         reference.x,
         after.x
     );
-    assert_eq!(app.active_tab().flow_pane.drawings.selected(), None);
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[0].points,
-        before
-    );
+    assert_eq!(selected(&h), None);
+    assert_eq!(points(&h), before);
 }
