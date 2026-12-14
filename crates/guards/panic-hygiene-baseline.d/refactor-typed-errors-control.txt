@@ -1,0 +1,5 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/control-wire/src/bubble_preset.rs -1
+crates/control-wire/src/indicator_picker.rs -1
+crates/control-wire/src/readback.rs -1
+!budget -3
