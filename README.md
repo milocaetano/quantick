@@ -42,7 +42,7 @@ Feeds and symbols are configuration, not code: [`crates/ui-egui/config/feeds.tom
 
 ## Quick start
 
-Install [rustup](https://rustup.rs/); `rust-toolchain.toml` pins the compiler and rustup fetches it on the first cargo command. There are no prebuilt binaries.
+Install [rustup](https://rustup.rs/); `rust-toolchain.toml` pins the compiler and rustup fetches it on the first cargo command. Prebuilt Windows binaries appear only as draft releases until a maintainer publishes one; otherwise you build from source in one command.
 
 ```sh
 git clone https://github.com/milocaetano/quantick.git

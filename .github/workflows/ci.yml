@@ -177,7 +177,7 @@ jobs:
       - name: Test
         run: cargo test ${{ steps.affected.outputs.packages }}
 
-  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, CLI goldens and a fuzz smoke run.
+  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, engine goldens under wasmtime, CLI goldens and a fuzz smoke run.
   ci:
     needs: classify
     if: &full-ci >-
@@ -244,6 +244,16 @@ jobs:
             -p quantick-stores \
             -p quantick-session \
             -p quantick-backtest
+      - name: Engine goldens run on wasm32
+        env:
+          WASMTIME_VERSION: v48.0.11
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: |
+          rustup target add wasm32-wasip1
+          curl -sSfL "https://github.com/bytecodealliance/wasmtime/releases/download/${WASMTIME_VERSION}/wasmtime-${WASMTIME_VERSION}-x86_64-linux.tar.xz" \
+            | tar -xJ -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/wasmtime-${WASMTIME_VERSION}-x86_64-linux:$PATH"
+          cargo test --target wasm32-wasip1 -p quantick-engine --test '*'
       - name: Headless CLI golden
         run: |
           cargo run -q -p quantick-cli -- crates/cli/tests/fixtures/trades.csv tick:3 \

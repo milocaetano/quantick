@@ -18,6 +18,7 @@ pub mod layout_ops;
 pub mod layout_picker;
 pub mod live_desk;
 pub mod manage_workspaces;
+pub mod menu_close;
 pub mod orderflow_pane;
 pub mod pane;
 pub mod pane_alerts;
@@ -41,6 +42,8 @@ pub mod tab_lifetime;
 pub mod tab_record;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testkit;
+pub mod wheel;
+pub mod window_geometry;
 #[cfg(test)]
 mod windows_tests;
 pub mod workspace_menu;
