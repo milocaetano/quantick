@@ -45,15 +45,15 @@ impl SessionTab for Tab {
         let status = &link.status;
         Some(ReplayReading {
             session: &link.session,
-            playing: status.is_playing(),
-            finished: status.is_finished(),
-            position_ms: status.position_ms(),
-            start_ms: status.start_ms(),
-            end_ms: status.end_ms(),
+            playing: status.playing,
+            finished: status.finished,
+            position_ms: status.position_ms,
+            start_ms: status.start_ms,
+            end_ms: status.end_ms,
             elapsed_ms: status.elapsed_ms(),
             progress: status.progress(),
-            speed: status.speed(),
-            rewinds: status.rewinds(),
+            speed: status.speed,
+            rewinds: status.rewinds,
             day_prints: link.day_prints(),
         })
     }

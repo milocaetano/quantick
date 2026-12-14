@@ -173,7 +173,7 @@ impl<'a> StatusLead<'a> {
                 .link
                 .rolled
                 .as_ref()
-                .map(quantick_feed::link::Rolled::sentence),
+                .map(quantick_session::feed_state::Rolled::sentence),
             gate: (tab.paper.trade_gate()).filter(|gate| gate.offers_reconnect()),
         }
     }

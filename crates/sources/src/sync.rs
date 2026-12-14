@@ -18,7 +18,7 @@
 //! (`quantick_session`) refuses entries on them and the control plane
 //! reports them, and neither may name the feed host.
 
-use quantick_operability::intake_lag::IntakeLagSummary;
+use quantick_operability::drain_time::DrainTimeSummary;
 use serde::Deserialize;
 
 use crate::error::SourceError;
@@ -328,13 +328,13 @@ impl SyncWatch {
     }
 }
 
-/// Say an edge of the pause in the log: every cause field and the intake lag
+/// Say an edge of the pause in the log: every cause field and the drain time
 /// on the way in, how long it held on the way out.
 pub fn log_change(
     change: SyncChange,
     desync: Option<&Desync>,
     symbol: &str,
-    intake: Option<IntakeLagSummary>,
+    drain_time: Option<DrainTimeSummary>,
 ) {
     match (change, desync) {
         (SyncChange::Entered, Some(desync)) => tracing::warn!(
@@ -350,10 +350,10 @@ pub fn log_change(
             max_latency_ms = desync.limits.max_latency_ms,
             max_tape_age_ms = desync.limits.max_tape_age_ms,
             notice = desync.notice.as_deref(),
-            intake_p50_ms = intake.map(|lag| lag.p50_ms),
-            intake_p99_ms = intake.map(|lag| lag.p99_ms),
-            intake_max_ms = intake.map(|lag| lag.max_ms),
-            intake_samples = intake.map(|lag| lag.samples),
+            drain_time_p50_ms = drain_time.map(|span| span.p50_ms),
+            drain_time_p99_ms = drain_time.map(|span| span.p99_ms),
+            drain_time_max_ms = drain_time.map(|span| span.max_ms),
+            drain_time_samples = drain_time.map(|span| span.samples),
             action = "pause_new_entries",
             "the chart is out of sync with its feed"
         ),

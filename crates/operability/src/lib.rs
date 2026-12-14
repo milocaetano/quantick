@@ -59,15 +59,15 @@
 //! walks in `sources` are test- and generation-time only, and the renderer
 //! is reached from `main`'s dump path before a window exists.
 //!
-//! [`intake_lag`] is the one runtime piece and the exception to the above: a
-//! bounded per-print window the feed link records into on every live print
-//! and the health diagnostics read, told the time.
+//! [`drain_time`] is the one runtime piece and the exception to the above: a
+//! bounded per-print window the tab's feed state records into after each
+//! drain and the health diagnostics read, told the time.
 
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+pub mod drain_time;
 pub mod hooks;
-pub mod intake_lag;
 pub mod matrix;
 pub mod registry;
 

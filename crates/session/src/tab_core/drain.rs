@@ -18,6 +18,7 @@ use quantick_chart_interaction::source_drain_plan::SourceDrainStage;
 use quantick_engine::{DealSample, Trade};
 use quantick_sources::day_reference::VenueQuote;
 use quantick_sources::feed_event::{FeedEvent, FeedIntegrity, REFILL_PRINTS_PER_DRAIN};
+use quantick_sources::link_port::Pull;
 use quantick_sources::seams::TimelineSeams;
 
 use super::TabCore;
@@ -31,17 +32,6 @@ pub enum DrainReset {
     Hydration,
     /// The source rewound (a replay seek): the chart restarts empty.
     ReplaySeek,
-}
-
-/// What one pull from the depth channel found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DepthPull<E> {
-    /// A depth event, in channel order.
-    Event(E),
-    /// Nothing waiting this frame.
-    Empty,
-    /// The channel is closed: the feed that fed it is gone.
-    Closed,
 }
 
 /// The tab's headless state for one step, as disjoint borrows.
@@ -89,7 +79,7 @@ pub trait DrainOwners {
     fn history_rebuild_failed(&mut self);
     /// Whether a history rebuild is in progress, as the loading overlay shows it.
     fn history_rebuilding(&mut self, rebuilding: bool);
-    fn next_depth(&mut self) -> DepthPull<Self::Depth>;
+    fn next_depth(&mut self) -> Pull<Self::Depth>;
     fn apply_depth(&mut self, event: Self::Depth, received_at_ms: i64);
     /// Whether the book is being recorded.
     fn capturing_depth(&self) -> bool;
@@ -415,9 +405,9 @@ fn ingest_unheard<O: DrainOwners>(owners: &mut O, trades: &[Trade], to_strategie
 pub fn drain_book<O: DrainOwners>(owners: &mut O, budget: usize, now_ms: i64) {
     for _ in 0..budget {
         match owners.next_depth() {
-            DepthPull::Event(event) => owners.apply_depth(event, now_ms),
-            DepthPull::Empty => break,
-            DepthPull::Closed => {
+            Pull::Item(event) => owners.apply_depth(event, now_ms),
+            Pull::Empty => break,
+            Pull::Closed => {
                 if owners.capturing_depth()
                     && !std::mem::replace(owners.depth_closed_reported(), true)
                 {

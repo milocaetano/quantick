@@ -31,7 +31,7 @@ pub(super) fn ensure(runtime: &mut WorkspaceRuntime, chrome: &ChromeState, confi
     for index in 0..runtime.tabs.len() {
         let tab = runtime.tabs.runtime_mut(index);
         let market = (tab.core.active.0.as_str(), tab.core.active.1.as_str());
-        let available = tab.link.feed_capabilities.borrow().deal_counter;
+        let available = tab.link.feed_capabilities.deal_counter;
         tab.core
             .deal_recorder
             .retarget(market, tz_minutes, available, |day_cache| {

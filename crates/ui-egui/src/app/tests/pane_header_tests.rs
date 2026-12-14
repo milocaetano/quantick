@@ -486,7 +486,10 @@ fn candles_hidden_take_their_capsule_and_keep_their_state() {
 }
 
 fn set_capabilities(app: &mut QuantickApp, capabilities: quantick_feed::config::FeedCapabilities) {
-    app.active_tab_mut().link.feed_capabilities = quantick_feed::fixed_capabilities(capabilities);
+    quantick_feed::port::test_support::set_capabilities(
+        &mut app.active_tab_mut().port,
+        capabilities,
+    );
 }
 
 /// What the data blocks leaves the capsule and the scene; the glyph comes back

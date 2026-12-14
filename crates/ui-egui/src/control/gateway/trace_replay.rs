@@ -48,7 +48,7 @@ pub(super) fn playing(tabs: &ArrangementHost) -> impl Iterator<Item = PlayingTab
             session_path: &link.session.path,
             position: ReplayPosition {
                 elapsed_ms: link.status.elapsed_ms(),
-                rewinds: link.status.rewinds(),
+                rewinds: link.status.rewinds,
                 rewind_target_elapsed_ms: link.status.rewind_target_elapsed_ms(),
             },
         })

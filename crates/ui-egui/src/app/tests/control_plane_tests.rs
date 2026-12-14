@@ -314,7 +314,8 @@ fn the_scripted_click_lands_on_the_pane_it_names() {
 fn a_transport_play_call_reaches_the_replay_worker() {
     let (mut app, _events, mut cmd_rx, _book) = test_app();
     let dir = crate::scratch::ScratchDir::new("replay-transport-call");
-    app.active_tab_mut().link.replay = Some(replay_test_support::detached_link(recording_at(&dir)));
+    app.active_tab_mut()
+        .play_detached_for_test(replay_test_support::detached_link(recording_at(&dir)));
     while cmd_rx.try_recv().is_ok() {}
     let input = serde_json::json!({ "op": { "action": "play" } });
     app.control_action(
@@ -339,7 +340,8 @@ fn the_scripted_replay_restart_seeks_once_the_trades_are_in() {
     let dir = crate::scratch::ScratchDir::new("replay-restart-hook");
     let journal = dir.join("journal");
     app.active_tab_mut().paper.redirect_history_dir(journal);
-    app.active_tab_mut().link.replay = Some(replay_test_support::detached_link(recording_at(&dir)));
+    app.active_tab_mut()
+        .play_detached_for_test(replay_test_support::detached_link(recording_at(&dir)));
     while cmd_rx.try_recv().is_ok() {}
     app.chrome.harness.arm_replay_restart(1);
 
@@ -1640,7 +1642,8 @@ fn observer_projects_the_replay_playhead_and_its_trace_sidecar() {
     assert!(live.scopes[&scope].value["tabs"][0]["session"].is_null());
 
     // The same tab, now playing a recording written to disk.
-    app.active_tab_mut().link.replay = Some(replay_test_support::detached_link(recording_at(&dir)));
+    app.active_tab_mut()
+        .play_detached_for_test(replay_test_support::detached_link(recording_at(&dir)));
     let playing = registry
         .capture(&app, &observer_instance(), std::slice::from_ref(&scope))
         .unwrap()
@@ -2353,16 +2356,20 @@ fn two_tabs_on_the_same_recording_share_one_trace_walk() {
     let ctx = egui::Context::default();
     let dir = crate::scratch::ScratchDir::new("control-trace-two-tabs");
     let (mut app, _commands) = app_with_history(12);
-    app.active_tab_mut().link.replay = Some(replay_test_support::detached_link(recording_at(&dir)));
+    app.active_tab_mut()
+        .play_detached_for_test(replay_test_support::detached_link(recording_at(&dir)));
     hover_bar(&mut app, &ctx, 6);
     app.take_mark(Some("once".to_owned()));
     drop(app);
 
     let (mut app, _commands) = app_with_history(12);
-    app.active_tab_mut().link.replay = Some(replay_test_support::detached_link(recording_at(&dir)));
+    app.active_tab_mut()
+        .play_detached_for_test(replay_test_support::detached_link(recording_at(&dir)));
     let _second = open_second_tab(&mut app, &ctx, "ETHUSDT");
-    app.runtime.tabs.runtime_mut(1).link.replay =
-        Some(replay_test_support::detached_link(recording_at(&dir)));
+    app.runtime
+        .tabs
+        .runtime_mut(1)
+        .play_detached_for_test(replay_test_support::detached_link(recording_at(&dir)));
     app.runtime.tabs.select(0);
     for _ in 0..3 {
         run_frame(&mut app, &ctx);

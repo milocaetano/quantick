@@ -64,9 +64,9 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
         drawing_tool("horizontal-line"),
         ChartPoint::at_time(1.0, 100.0, Some(trade(50).timestamp_ms)),
     );
-    app.active_tab_mut().link.replay = Some(quantick_feed::replay::test_support::detached_link(
-        recording_at(&scratch.join("replay")),
-    ));
+    app.active_tab_mut().play_detached_for_test(
+        quantick_feed::replay::test_support::detached_link(recording_at(&scratch.join("replay"))),
+    );
     let target = *app
         .runtime
         .indicators
@@ -80,7 +80,7 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
         .runtime
         .tabs
         .iter()
-        .map(|tab| tab.link.commands.clone())
+        .map(|tab| tab.port_commands().clone())
         .collect();
     let sessions: Vec<_> = app
         .runtime
@@ -116,6 +116,7 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
     let saved = toml::to_string(&app.workspace_state().capture_workspace()).unwrap();
     let kinds = format!("{:?}", app.runtime.indicators.registry.slot_kinds());
     let replay = app.active_tab().link.replay.clone().unwrap();
+    let replay_status = app.active_tab().port_replay_status().unwrap().clone();
     let paper = app.active_tab().paper.position_summary();
     let drawings = app.active_tab().flow_pane.drawings.items().len();
     let side = app.active_tab().focused_side();
@@ -156,9 +157,13 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
     assert_eq!(drawings, app.active_tab().flow_pane.drawings.items().len());
     let retained = app.active_tab().link.replay.as_ref().unwrap();
     assert!(std::sync::Arc::ptr_eq(&replay.session, &retained.session));
-    assert!(std::sync::Arc::ptr_eq(&replay.status, &retained.status));
+    assert_eq!(replay.status, retained.status);
+    assert!(std::sync::Arc::ptr_eq(
+        &replay_status,
+        app.active_tab().port_replay_status().unwrap()
+    ));
     for (tab, channel) in app.runtime.tabs.iter().zip(commands) {
-        assert!(channel.same_channel(&tab.link.commands));
+        assert!(channel.same_channel(tab.port_commands()));
     }
     assert!(!scratch.join("paper/ETHUSDT").exists());
     let live: Vec<_> = app

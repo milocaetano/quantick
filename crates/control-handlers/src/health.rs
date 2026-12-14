@@ -9,8 +9,8 @@
 //! was measured, and a revision key that ignores the per-frame averages.
 
 use crate::wire::health::{
-    FeedIntegritySnapshot, FrameHealthSnapshot, HealthSnapshot, IndicatorHealthRead,
-    IntakeLagSnapshot, LoadingTaskSnapshot, MODULE_ID, PaneHealthSnapshot, SCHEMA_VERSION,
+    DrainTimeSnapshot, FeedIntegritySnapshot, FrameHealthSnapshot, HealthSnapshot,
+    IndicatorHealthRead, LoadingTaskSnapshot, MODULE_ID, PaneHealthSnapshot, SCHEMA_VERSION,
     SCOPE_ID, TabHealthRevisionKey, TabHealthSnapshot, TapeHealthSnapshot, TradeGateSnapshot,
 };
 use quantick_chart::{
@@ -64,9 +64,9 @@ pub trait HealthTab {
     /// Where that delay is spent, as the provider splits it; `None` while
     /// replaying and on a provider that cannot cut its own chain.
     fn latency_split(&self) -> Option<FeedLatency>;
-    /// How long live prints waited inside a drain; `None` before the feed
-    /// session's first live print.
-    fn intake_lag(&self) -> Option<IntakeLagSnapshot>;
+    /// The whole drain's duration, recorded once per live print it carried;
+    /// `None` before the feed session's first live print.
+    fn drain_time(&self) -> Option<DrainTimeSnapshot>;
     /// Why new entries are paused on this tab, if they are.
     fn trade_gate(&self) -> Option<&Desync>;
     /// Hand `visit` the tab's panes in its order, as one sized iterator so
@@ -217,7 +217,8 @@ fn tape_health(tab: &dyn HealthTab) -> Option<TapeHealthSnapshot> {
         transport_latency_ms: split.and_then(|s| s.transport_lag_ms),
         dominant_hop: split.and_then(|s| s.hop).map(str::to_owned),
         sampled_prints: WireU64::new(u64::from(split.map_or(0, |s| s.prints))),
-        intake_lag: tab.intake_lag(),
+        intake_lag: None,
+        drain_time: tab.drain_time(),
     })
 }
 

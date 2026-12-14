@@ -581,7 +581,7 @@ fn a_closed_trade_channel_reaches_the_tab_notice_through_the_drain() {
     assert!(matches!(
         &app.active_tab().link.notice,
         quantick_feed::FeedNotice::Attention { headline, .. }
-            if headline == quantick_feed::link::FEED_ENDED_HEADLINE
+            if headline == quantick_session::feed_state::FEED_ENDED_HEADLINE
     ));
 }
 

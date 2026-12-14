@@ -10,7 +10,7 @@ mod chrome_probe_view;
 /// The actual paper owner and frame facts needed by a paper panel.
 pub(crate) struct PaperPanelEnv<'a> {
     pub paper: &'a mut crate::paper_trading::PaperTrading,
-    pub replay: Option<&'a quantick_feed::ReplayLink>,
+    pub replay: Option<&'a quantick_session::feed_state::ReplayView>,
     pub timezone: crate::timezone::TzOffset,
     pub facts: DockFacts<'a>,
 }
