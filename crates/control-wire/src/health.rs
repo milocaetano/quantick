@@ -200,9 +200,31 @@ pub struct TapeHealthSnapshot {
     pub dominant_hop: Option<String>,
     /// How many live prints the split covers.
     pub sampled_prints: WireU64,
-    /// From drain start to drain end, per live print, over the newest
-    /// prints; `None` before the feed session's first live print.
+    /// Always `null`: no longer measured; read `drain_time`. Kept so a
+    /// version 1 reader still finds the field it was published with; the
+    /// drain-time figures never travel under this name, because they
+    /// measure something else. Boxed so the empty field costs a capture one
+    /// pointer, not the whole shape.
+    pub intake_lag: Option<Box<IntakeLagSnapshot>>,
+    /// The whole drain's duration, per live print, over the newest prints;
+    /// `None` before the feed session's first live print. Added to version 1
+    /// as an optional field.
+    #[serde(default)]
     pub drain_time: Option<DrainTimeSnapshot>,
+}
+
+/// The shape `intake_lag` was published with. Nothing builds one any more;
+/// the field is always `null`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct IntakeLagSnapshot {
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub p50_ms: i64,
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub p99_ms: i64,
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub max_ms: i64,
+    pub samples: WireU64,
+    pub clamped: WireU64,
 }
 
 /// Drain time: from drain start to drain end, per live print. Every print of

@@ -161,6 +161,40 @@
       ],
       "type": "object"
     },
+    "IntakeLagSnapshot": {
+      "description": "The shape `intake_lag` was published with. Nothing builds one any more;\nthe field is always `null`.",
+      "properties": {
+        "clamped": {
+          "$ref": "#/$defs/WireU64"
+        },
+        "max_ms": {
+          "format": "int64",
+          "type": "integer",
+          "x-unit": "milliseconds"
+        },
+        "p50_ms": {
+          "format": "int64",
+          "type": "integer",
+          "x-unit": "milliseconds"
+        },
+        "p99_ms": {
+          "format": "int64",
+          "type": "integer",
+          "x-unit": "milliseconds"
+        },
+        "samples": {
+          "$ref": "#/$defs/WireU64"
+        }
+      },
+      "required": [
+        "p50_ms",
+        "p99_ms",
+        "max_ms",
+        "samples",
+        "clamped"
+      ],
+      "type": "object"
+    },
     "LoadingTaskSnapshot": {
       "properties": {
         "operation_count": {
@@ -488,7 +522,8 @@
               "type": "null"
             }
           ],
-          "description": "From drain start to drain end, per live print, over the newest\nprints; `None` before the feed session's first live print."
+          "default": null,
+          "description": "The whole drain's duration, per live print, over the newest prints;\n`None` before the feed session's first live print. Added to version 1\nas an optional field."
         },
         "feed_arrival_latency_ms": {
           "description": "Provider receipt stamp minus venue stamp, one hop before chart drain.\nDifferent clock domains may produce signed offsets; separately sampled\nchart/provider values do not establish precise local queue residence.",
@@ -498,6 +533,17 @@
             "null"
           ],
           "x-unit": "milliseconds"
+        },
+        "intake_lag": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IntakeLagSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Always `null`: no longer measured; read `drain_time`. Kept so a\nversion 1 reader still finds the field it was published with; the\ndrain-time figures never travel under this name, because they\nmeasure something else. Boxed so the empty field costs a capture one\npointer, not the whole shape."
         },
         "sampled_prints": {
           "$ref": "#/$defs/WireU64",
