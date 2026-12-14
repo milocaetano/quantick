@@ -1,6 +1,7 @@
 //! C3-C7: the UI and gateway share source persistence and the reload adapter.
 use super::*;
 use crate::indicator_worker::IndicatorCommand;
+use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
 use quantick_control_handlers::wire::script::validate_script;
 use quantick_stores::script_library::{
@@ -656,13 +657,15 @@ fn script_editor_survives_workspace_layout_frame_stages() {
     );
     let now = Instant::now();
     let run = |app: &mut QuantickApp, now| {
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            app.draw_frame_stage_test_order(
-                ctx,
-                now,
-                &mut quantick_feed::spawn_live,
-                [super::frame::FrameStage::Surfaces],
-            );
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|ui| {
+                app.draw_frame_stage_test_order(
+                    ui,
+                    now,
+                    &mut quantick_feed::spawn_live,
+                    [super::frame::FrameStage::Surfaces],
+                )
+            });
         });
     };
     run(&mut app, now);

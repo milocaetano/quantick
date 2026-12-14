@@ -1,6 +1,7 @@
 //! The native tape beside the tick candles draws what the full-width tape
 //! drew at the same lane width, and nothing the candles do moves it.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_engine::Side;
 use quantick_layers::OrderflowSwitch;
 use quantick_orderflow::engine::VisibleOrderflow;
@@ -147,7 +148,7 @@ fn drawn_on(
     let mut viewport = Viewport::new();
     viewport.set_px_per_bar(px_per_bar);
     let ctx = egui::Context::default();
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         view.draw_aggressions(
             &ctx.layer_painter(egui::LayerId::background()),
             rect,

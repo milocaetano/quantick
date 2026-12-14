@@ -9,7 +9,7 @@ use quantick_ui_model::strategy_desk::{NO_CODE, Page, Sent, StrategyWindow};
 use crate::theme;
 
 fn key() -> egui::Id {
-    egui::Id::new("strategy_window")
+    egui::Id::unique("strategy_window")
 }
 
 pub(super) fn open(ctx: &egui::Context, window: StrategyWindow) {
@@ -30,10 +30,12 @@ where
     egui::Window::new(window.title().to_owned())
         .id(key())
         .open(&mut keep)
-        .default_width(420.0)
+        .default_width(crate::popup::window_width(ctx, 420.0))
         .show(ctx, |ui| sent = body(ui, &mut window));
     ctx.data_mut(|data| match keep {
-        true => data.insert_temp(key(), window),
+        true => {
+            data.insert_temp(key(), window);
+        }
         false => data.remove::<StrategyWindow>(key()),
     });
     sent
@@ -104,7 +106,7 @@ fn history(ui: &mut egui::Ui, (caption, marks): (String, Vec<f32>)) {
 /// that page over the first armed instance, once.
 #[cfg(any(feature = "scenario-harness", test))]
 fn hooked<H: StrategyDeskHost + ?Sized>(host: &mut H, ctx: &egui::Context) {
-    let done = egui::Id::new("strategy_window_hooked");
+    let done = egui::Id::unique("strategy_window_hooked");
     if let Some(page) = crate::hooks::captured::var("QUANTICK_STRATEGY_WINDOW")
         && ctx.data(|data| data.get_temp::<bool>(done)).is_none()
         && let Some(window) = StrategyWindow::first(host, Page::parse(&page))

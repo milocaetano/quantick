@@ -52,7 +52,7 @@ impl View {
     fn size(&self, ctx: &egui::Context) -> egui::Vec2 {
         self.size
             .or_else(|| {
-                ctx.memory(|memory| memory.area_rect(egui::Id::new(INSPECTOR_AREA_ID)))
+                ctx.memory(|memory| memory.area_rect(egui::Id::unique(INSPECTOR_AREA_ID)))
                     .map(|rect| rect.size())
             })
             .unwrap_or(egui::vec2(
@@ -87,9 +87,10 @@ fn target_placement(
 /// The pinned inspector: a dock panel at the chart's side.
 pub(crate) fn draw_pinned(
     chrome: &mut DrawingChromeSurface,
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     env: &DrawingEnv<'_>,
 ) -> DrawingChromeAsk {
+    let ctx = &ui.ctx().clone();
     let mut ask = DrawingChromeAsk::default();
     if !chrome.shared.pinned {
         return ask;
@@ -102,12 +103,16 @@ pub(crate) fn draw_pinned(
     let mut edited = selected.drawing.clone();
     let mut recorder = RecordingPresetHost::new(env.presets.host());
     let mut actions = InspectorActions::default();
-    let id = egui::Id::new((ctx.viewport_id(), "drawing_inspector_panel"));
-    egui::SidePanel::right(id)
+    let id = egui::Id::unique((ctx.viewport_id(), "drawing_inspector_panel"));
+    egui::Panel::right(id)
         .resizable(true)
-        .default_width(INSPECTOR_DEFAULT_WIDTH_PX)
-        .width_range(INSPECTOR_MIN_WIDTH_PX..=INSPECTOR_MAX_WIDTH_PX)
-        .show(ctx, |ui| {
+        .default_size(INSPECTOR_DEFAULT_WIDTH_PX)
+        .size_range(INSPECTOR_MIN_WIDTH_PX..=INSPECTOR_MAX_WIDTH_PX)
+        .frame(crate::panel_chrome::line_inside(
+            egui::Frame::side_top_panel(ui.style()),
+            |m| m.left = -1,
+        ))
+        .show(ui, |ui| {
             actions = title_bar(chrome, ui, &edited, env, false);
             egui::ScrollArea::vertical().show(ui, |ui| {
                 actions.merge(body(chrome, ui, &mut edited, env, &mut recorder));
@@ -184,12 +189,12 @@ pub(crate) fn draw_floating(
     // a trader cannot reach read as rows that do not exist, and the control
     // that was out of reach here was the Fib's own "extend", the one that
     // decides whether its targets project forward at all.
-    let max_height = (ctx.screen_rect().height()
+    let max_height = (ctx.content_rect().height()
         - env.facts.chart_area.map_or(0.0, |chart| chart.top())
         - 2.0 * INSPECTOR_OBJECT_GAP_PX)
         .max(INSPECTOR_FALLBACK_HEIGHT_PX);
     let mut window = egui::Window::new(edited.tool.settings_title())
-        .id(egui::Id::new(INSPECTOR_AREA_ID))
+        .id(egui::Id::unique(INSPECTOR_AREA_ID))
         .title_bar(false)
         .default_pos(DEFAULT_POSITION)
         .default_width(default_width)
@@ -331,7 +336,7 @@ fn title_bar(
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
     // The controls are registered after the bar, so they win its pointer.
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(bar_rect), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(bar_rect), |ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let close = IconButton::new(icons::X, TOOLBAR_ICON)
                 .hover_text("Close - keeps the drawing, clears the selection")
@@ -383,7 +388,7 @@ fn title_bar(
                 .drag_started()
                 .then(|| {
                     ui.ctx()
-                        .memory(|memory| memory.area_rect(egui::Id::new(INSPECTOR_AREA_ID)))
+                        .memory(|memory| memory.area_rect(egui::Id::unique(INSPECTOR_AREA_ID)))
                         .map(|rect| [rect.min.x, rect.min.y])
                 })
                 .flatten();

@@ -24,6 +24,12 @@ impl super::Palette {
     }
 }
 
+/// Straight alpha premultiplied as egui 0.29 did; 0.32's
+/// `Color32::from_rgba_unmultiplied` premultiplies in gamma space (#5824).
+pub fn unmultiplied(r: u8, g: u8, b: u8, a: u8) -> Color32 {
+    rendered(quantick_appearance::color::rgba_unmultiplied(r, g, b, a))
+}
+
 pub fn with_opacity(color: Color32, alpha: u8) -> Color32 {
     rendered(quantick_appearance::color::with_opacity(
         headless(color),

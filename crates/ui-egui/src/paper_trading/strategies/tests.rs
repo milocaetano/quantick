@@ -1,4 +1,6 @@
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 
 #[test]
 fn trade_actions_keep_readable_labels() {
@@ -13,7 +15,7 @@ fn trade_actions_keep_readable_labels() {
         strategy.rows[0].loss_ticks = Some(222);
         paper.account.add_order_strategy(strategy.clone());
         for _ in 0..3 {
-            let output = ctx.run(
+            let output = ctx.test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -23,8 +25,8 @@ fn trade_actions_keep_readable_labels() {
                 },
                 |ctx| {
                     egui::CentralPanel::default()
-                        .frame(egui::Frame::none())
-                        .show(ctx, |ui| {
+                        .frame(egui::Frame::NONE)
+                        .show_in_root(ctx, |ui| {
                             assert!(!draw_strategy_rows(ui, &mut paper.account, Some(0)));
                         });
                 },

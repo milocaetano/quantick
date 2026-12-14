@@ -72,10 +72,10 @@ allow = [
     "MPL-2.0",
     # The Open Font Licence and the Ubuntu Font Licence, both from
     # `epaint_default_fonts` — the typefaces eframe ships. Font licences, on
-    # fonts. `LicenseRef-UFL-1.0` is not an SPDX-listed identifier, so it has
-    # to be named literally.
-    "LicenseRef-UFL-1.0",
+    # fonts. egui 0.38's `epaint_default_fonts` names the Ubuntu one by its
+    # SPDX identifier, `Ubuntu-font-1.0`, where 0.29 had `LicenseRef-UFL-1.0`.
     "OFL-1.1",
+    "Ubuntu-font-1.0",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",

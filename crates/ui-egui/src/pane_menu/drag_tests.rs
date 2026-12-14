@@ -1,4 +1,6 @@
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use quantick_workspace::canvas::{CanvasRect, PaneKind, preset};
 
 fn pointer(at: egui::Pos2, pressed: bool) -> egui::Event {
@@ -24,8 +26,8 @@ fn frame(
         events,
         ..Default::default()
     };
-    let output = ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let output = ctx.test_pass(input, |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             let strip = Rect::from_min_size(egui::pos2(10.0, 10.0), vec2(500.0, 34.0));
             menus.header(ui, strip, slot, state);
             clicked = ui

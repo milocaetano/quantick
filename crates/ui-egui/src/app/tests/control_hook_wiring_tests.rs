@@ -353,7 +353,7 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
                         viewport
                             .commands
                             .iter()
-                            .any(|command| matches!(command, egui::ViewportCommand::Screenshot))
+                            .any(|command| matches!(command, egui::ViewportCommand::Screenshot(_)))
                     );
                     assert_eq!(viewport.repaint_delay, std::time::Duration::ZERO);
                     assert_eq!(

@@ -129,7 +129,7 @@ fn settings_opens_with_the_switches_that_left_the_menus() {
         "Ctrl+, and the menu row open on Display"
     );
     // Below the strip, where `settings.open` puts it, never over the tabs.
-    let window = ctx.memory(|memory| memory.area_rect(egui::Id::new("window_settings")));
+    let window = ctx.memory(|memory| memory.area_rect(egui::Id::unique("window_settings")));
     let below = egui::pos2(16.0, crate::app::title_bar::HEIGHT + 16.0);
     assert_eq!(window.map(|window| window.min), Some(below));
     let mut output = output;
@@ -164,7 +164,7 @@ fn a_switch_row_flips_the_setting_it_names() {
     let output = run_frame(&mut app, &ctx);
     let row = painted_text_center(&output, "Perf readings").unwrap();
     let window = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("window_settings")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("window_settings")))
         .expect("the window is up");
     let switch = egui::pos2(window.right() - 22.0, row.y);
     click_sized(&mut app, &ctx, TEST_WINDOW, switch);
@@ -501,7 +501,7 @@ fn local_agent_menu_opens_registered_panel_in_the_same_frame() {
     assert!(!app.surfaces.access_panel.model_state.open);
     assert!(ctx.memory(|memory| {
         memory
-            .area_rect(egui::Id::new("control_access_panel"))
+            .area_rect(egui::Id::unique("control_access_panel"))
             .is_none()
     }));
     run_sized_frame(
@@ -525,7 +525,7 @@ fn local_agent_menu_opens_registered_panel_in_the_same_frame() {
     assert!(app.surfaces.access_panel.model_state.open);
     assert!(ctx.memory(|memory| {
         memory
-            .area_rect(egui::Id::new("control_access_panel"))
+            .area_rect(egui::Id::unique("control_access_panel"))
             .is_some()
     }));
     assert!(

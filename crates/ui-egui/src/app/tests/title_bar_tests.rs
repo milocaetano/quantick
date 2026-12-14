@@ -1,6 +1,8 @@
 //! Exercise the painted title-strip controls with actual pointer input.
 use super::super::title_bar::{HEIGHT, WINDOW_BUTTON_WIDTH};
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::market_windows::NativeWindowHost as _;
 
 fn sized(app: &mut QuantickApp, ctx: &egui::Context, width: f32) -> egui::FullOutput {
@@ -150,13 +152,15 @@ fn title_bar_native_clicks_traverse_registered_view_model_and_host() {
                 .get_mut(&egui::ViewportId::ROOT)
                 .unwrap()
                 .maximized = Some(maximized);
-            ctx.run(input, |ctx| {
-                let _ = super::super::title_bar::draw(
-                    ctx,
-                    (&app.runtime, &app.config),
-                    &mut app.chrome.title_bar,
-                    &mut app.surfaces,
-                );
+            ctx.test_pass(input, |ctx| {
+                let _ = ctx.root_ui(|ui| {
+                    super::super::title_bar::draw(
+                        ui,
+                        (&app.runtime, &app.config),
+                        &mut app.chrome.title_bar,
+                        &mut app.surfaces,
+                    )
+                });
             })
         }
         frame(&mut app, &ctx, maximized, Vec::new(), 1.0);
@@ -288,17 +292,19 @@ fn title_bar_idle_frames_preserve_text_focus_and_native_close_uses_normal_shutdo
     let (mut app, _, _, _) = test_app();
     let ctx = egui::Context::default();
     sized(&mut app, &ctx, 1200.0);
-    let focus = egui::Id::new("title_bar_focus_probe");
+    let focus = egui::Id::unique("title_bar_focus_probe");
     let mut draft = String::from("original");
     for frame in 0..2 {
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            let _ = super::super::title_bar::draw(
-                ctx,
-                (&app.runtime, &app.config),
-                &mut app.chrome.title_bar,
-                &mut app.surfaces,
-            );
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
+            let _ = ctx.root_ui(|ui| {
+                super::super::title_bar::draw(
+                    ui,
+                    (&app.runtime, &app.config),
+                    &mut app.chrome.title_bar,
+                    &mut app.surfaces,
+                )
+            });
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let field = ui.add(egui::TextEdit::singleline(&mut draft).id(focus));
                 if frame == 0 {
                     field.request_focus();
@@ -399,13 +405,15 @@ fn title_bar_accepts_degenerate_client_widths_without_negative_widget_sizes() {
             )),
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| {
-            let _ = super::super::title_bar::draw(
-                ctx,
-                (&app.runtime, &app.config),
-                &mut app.chrome.title_bar,
-                &mut app.surfaces,
-            );
+        let _ = ctx.test_pass(input, |ctx| {
+            let _ = ctx.root_ui(|ui| {
+                super::super::title_bar::draw(
+                    ui,
+                    (&app.runtime, &app.config),
+                    &mut app.chrome.title_bar,
+                    &mut app.surfaces,
+                )
+            });
         });
         assert!(
             app.chrome
@@ -490,7 +498,9 @@ fn minimized_nonzero_client_preserves_canvas_while_feeds_and_workers_progress() 
             .get_mut(&egui::ViewportId::ROOT)
             .unwrap()
             .minimized = Some(true);
-        let _ = ctx.run(input, |ctx| app.draw_frame(ctx, frame_instant(ctx)));
+        let _ = ctx.test_pass(input, |ctx| {
+            ctx.root_ui(|ui| app.draw_frame(ui, frame_instant(ctx)))
+        });
         assert_eq!(
             layout(&app),
             before,

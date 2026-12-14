@@ -1,6 +1,7 @@
 use super::*;
 use crate::indicator_worker::IndicatorEvent;
 use crate::indicators::IndicatorViews;
+use crate::panel_test_support::TestPass as _;
 use quantick_indicators::{EvalError, IndicatorDescriptor, PlotId, PlotSpec, PlotStyle};
 
 fn descriptor(title: &str) -> IndicatorDescriptor {
@@ -37,7 +38,7 @@ fn painted_folded(ctx: &egui::Context, views: &IndicatorViews, collapsed: bool) 
     let chart = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
     let mut text = String::new();
     for _ in 0..2 {
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
             let (actions, _) = draw(ctx, 0, chart, views.all(), None, collapsed);
             assert!(actions.is_empty(), "no clicks, no actions");
         });
@@ -60,6 +61,8 @@ fn painted_folded(ctx: &egui::Context, views: &IndicatorViews, collapsed: bool) 
 #[test]
 fn the_predicted_stack_height_covers_what_the_legend_actually_draws() {
     let ctx = egui::Context::default();
+    // The app's 18-point rows; 0.38's bare default grew to 20.
+    crate::theme::apply(&ctx);
     let chart = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
     for collapsed in [false, true] {
         assert_eq!(
@@ -97,7 +100,7 @@ fn the_predicted_stack_height_covers_what_the_legend_actually_draws() {
             for collapsed in [false, true] {
                 let mut bottom = f32::NEG_INFINITY;
                 for _ in 0..2 {
-                    let output = ctx.run(egui::RawInput::default(), |ctx| {
+                    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
                         draw(ctx, 0, chart, views.all(), None, collapsed);
                     });
                     bottom = f32::NEG_INFINITY;
@@ -216,7 +219,7 @@ fn folding_hides_healthy_rows_and_counts_them() {
     let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
     let mut dots = 0_usize;
     for _ in 0..2 {
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
             draw(ctx, 0, rect, views.all(), None, true);
         });
         dots = output
@@ -260,7 +263,7 @@ fn preview_rides_the_puck_and_only_for_what_the_puck_hid() {
     let painted = |views: &IndicatorViews, preview: Option<SlotId>| {
         let mut text = String::new();
         for _ in 0..2 {
-            let output = ctx.run(egui::RawInput::default(), |ctx| {
+            let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
                 draw(ctx, 0, chart, views.all(), preview, true);
             });
             text.clear();
@@ -336,7 +339,7 @@ fn the_chevron_asks_to_fold_and_to_unfold() {
         };
         let mut target = None;
         for _ in 0..2 {
-            let output = ctx.run(egui::RawInput::default(), |ctx| {
+            let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
                 draw(ctx, 0, chart, views.all(), None, collapsed);
             });
             for shape in output.shapes {
@@ -358,7 +361,7 @@ fn the_chevron_asks_to_fold_and_to_unfold() {
                 pressed,
                 modifiers: egui::Modifiers::default(),
             });
-            let _ = ctx.run(input, |ctx| {
+            let _ = ctx.test_pass(input, |ctx| {
                 actions.extend(draw(ctx, 0, chart, views.all(), None, collapsed).0);
             });
         }
@@ -393,7 +396,7 @@ fn double_clicking_anywhere_on_a_row_opens_its_settings() {
     // right-hand end of the identity region, well past the name.
     let mut target = None;
     for _ in 0..2 {
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
             draw(ctx, 0, chart, views.all(), None, false);
         });
         for shape in output.shapes {
@@ -416,7 +419,7 @@ fn double_clicking_anywhere_on_a_row_opens_its_settings() {
             pressed,
             modifiers: egui::Modifiers::default(),
         });
-        let _ = ctx.run(input, |ctx| {
+        let _ = ctx.test_pass(input, |ctx| {
             actions.extend(draw(ctx, 0, chart, views.all(), None, false).0);
         });
     }

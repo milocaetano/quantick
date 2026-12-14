@@ -23,9 +23,9 @@
 //! Drawing settings are the exception and keep their own rule: they open
 //! beside the drawing they configure (`quantick_chart_interaction::panel_placement`).
 //!
-//! Measured from [`egui::Context::available_rect`] rather than from the window,
-//! so the toolbar and the status bar — both panels — are excluded by
-//! construction, and no caller has to know how tall either is.
+//! Measured from [`panel_room`] rather than from the window, so the toolbar
+//! and the status bar — both panels — are excluded by construction, and no
+//! caller has to know how tall either is.
 
 use eframe::egui;
 
@@ -51,7 +51,7 @@ pub(crate) fn centred<'open>(
         ctx.data_mut(|data| data.insert_temp(state, (0_u8, placed)));
         return window;
     }
-    let at = ctx.available_rect().center() - drawn.size() / 2.0;
+    let at = panel_room(ctx).center() - drawn.size() / 2.0;
     ctx.data_mut(|data| data.insert_temp(state, (left - 1, at)));
     window.current_pos(at)
 }
@@ -62,3 +62,67 @@ const SETTLE_FRAMES: u8 = 4;
 
 #[cfg(test)]
 mod tests;
+
+/// egui 0.29's `popup_below_widget` on 0.38's [`egui::Popup`]: shown while
+/// `id` is the open popup, under `widget` and at least as wide as it, in a
+/// left-aligned justified column.
+pub(crate) fn below_widget<R>(
+    ui: &egui::Ui,
+    id: egui::Id,
+    widget: &egui::Response,
+    close: egui::PopupCloseBehavior,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    let margin = egui::Frame::popup(ui.style()).total_margin().sum().x;
+    let width = widget.rect.width() - margin;
+    let popup = egui::Popup::new(id, ui.ctx().clone(), widget.rect, ui.layer_id());
+    popup
+        .open_memory(None)
+        .close_behavior(close)
+        .layout(egui::Layout::top_down_justified(egui::Align::LEFT))
+        .width(width)
+        .show(|ui| {
+            ui.set_min_width(width);
+            add(ui)
+        })
+        .map(|shown| shown.inner)
+}
+
+/// Note the room the panels declared so far leave on this viewport's root
+/// `ui`. egui 0.29 kept it on the context as `available_rect`; 0.38 keeps it
+/// on the root `Ui` alone, which window code drawing from a context cannot
+/// reach. A spent root (after the central panel) keeps the last room.
+pub(crate) fn note_panel_room(ui: &egui::Ui) {
+    let room = ui.available_rect_before_wrap();
+    if room.is_positive() {
+        let id = room_id(ui.ctx());
+        ui.ctx().data_mut(|data| data.insert_temp(id, room));
+    }
+}
+
+/// The room [`note_panel_room`] last noted on this viewport, or the whole
+/// content rect before any was.
+pub(crate) fn panel_room(ctx: &egui::Context) -> egui::Rect {
+    let id = room_id(ctx);
+    ctx.data(|data| data.get_temp(id))
+        .unwrap_or_else(|| ctx.content_rect())
+}
+
+fn room_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique(("panel_room", ctx.viewport_id()))
+}
+
+/// The outer size of a window whose content 0.29 sized to `content`
+/// (default 340 by 420): 0.38 sizes the outer rect, title bar and frame included.
+pub(crate) fn window_size(ctx: &egui::Context, content: egui::Vec2) -> egui::Vec2 {
+    let style = ctx.global_style();
+    let heading =
+        ctx.fonts_mut(|fonts| fonts.row_height(&egui::TextStyle::Heading.resolve(&style)));
+    let title = egui::vec2(0.0, heading + style.spacing.window_margin.sum().y);
+    content + egui::Frame::window(&style).total_margin().sum() + title
+}
+
+/// [`window_size`]'s width: the title bar adds none.
+pub(crate) fn window_width(ctx: &egui::Context, content: f32) -> f32 {
+    window_size(ctx, egui::vec2(content, 0.0)).x
+}

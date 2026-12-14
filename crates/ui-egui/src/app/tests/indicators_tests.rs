@@ -88,7 +88,7 @@ fn selected_indicator_bar_avoids_the_indicator_legend_when_automatic_or_parked()
             run_frame(&mut app, &ctx);
             let legend = ctx
                 .memory(|memory| {
-                    memory.area_rect(egui::Id::new((
+                    memory.area_rect(egui::Id::unique((
                         "indicator_legend",
                         app.active_tab().drawing_pane().id,
                     )))

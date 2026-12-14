@@ -46,7 +46,7 @@ impl super::View<Model> for View {
             session.update(Intent::ConsumePending(context));
         }
         // Consume Escape only after a nested combo has had an opportunity to close.
-        if !ctx.memory(|memory| memory.any_popup_open())
+        if !egui::Popup::is_any_open(&ctx)
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             session.update(Intent::Escape);
@@ -93,7 +93,7 @@ fn paint_window(
         return;
     };
     let mut draft = before.clone();
-    let width = 560.0_f32.min((ctx.screen_rect().width() - 32.0).max(100.0));
+    let width = 560.0_f32.min((ctx.content_rect().width() - 32.0).max(100.0));
     let mut open = state.is_open();
     let title = if draft.revision.is_some() {
         "Edit alert"
@@ -102,12 +102,12 @@ fn paint_window(
     };
     let mut actions = Vec::new();
     egui::Window::new(title)
-        .id(egui::Id::new("alerts_surface"))
+        .id(egui::Id::unique("alerts_surface"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .default_width(width)
-        .max_width(width)
+        .default_size(crate::popup::window_size(ctx, egui::vec2(width, 420.0)))
+        .max_width(crate::popup::window_width(ctx, width))
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
             ui.set_width(width);
@@ -132,11 +132,12 @@ fn paint_window(
 /// Reserve manager space after the permanent right rail, before chart layout.
 pub(crate) fn draw_manager_panel(
     surface: &mut AlertSurface,
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     book: &AlertBook,
     storage_error: Option<&AlertError>,
     context: Option<&Context>,
 ) -> SurfaceResponse {
+    let ctx = &ui.ctx().clone();
     let mut response = SurfaceResponse::default();
     surface.with_updates(
         |effect| response.merge(effect),
@@ -147,13 +148,18 @@ pub(crate) fn draw_manager_panel(
             }
             let mut intents = Vec::new();
             let width = 340.0_f32
-                .min(ctx.available_rect().width() * 0.55)
+                .min(ui.available_rect_before_wrap().width() * 0.55)
                 .max(180.0);
-            egui::SidePanel::right(egui::Id::new((ctx.viewport_id(), "alerts_manager_panel")))
+            let id = egui::Id::unique((ctx.viewport_id(), "alerts_manager_panel"));
+            let shown = egui::Panel::right(id)
                 .resizable(true)
-                .default_width(width)
-                .width_range(180.0..=width)
-                .show(ctx, |ui| {
+                .default_size(width)
+                .size_range(180.0..=width)
+                .frame(crate::panel_chrome::line_inside(
+                    egui::Frame::side_top_panel(ui.style()),
+                    |m| m.left = -1,
+                ))
+                .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.heading("Alerts");
                         if ui.button("Close").clicked() {
@@ -166,6 +172,7 @@ pub(crate) fn draw_manager_panel(
                         manager::draw_manager(ui, state, book, context, &mut intents);
                     }
                 });
+            crate::dock::note_panel(ctx, id, shown.response.rect);
             for intent in intents {
                 session.update(intent);
             }

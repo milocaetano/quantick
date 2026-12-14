@@ -63,7 +63,7 @@ impl View {
         let mut child = None;
         let mut over_submenu = false;
         let mut wants_focus = state.focus_pane == Some(level);
-        let area = egui::Area::new(egui::Id::new(("window_menu_pane", level)))
+        let area = egui::Area::new(egui::Id::unique(("window_menu_pane", level)))
             .order(egui::Order::Foreground)
             .pivot(if rightwards {
                 egui::Align2::LEFT_TOP

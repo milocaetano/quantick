@@ -1,5 +1,7 @@
 use super::bare_canvas::app_with_history;
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 /// The chip is the popup's only door, in both directions — the rule the
 /// trader asked for after a card that opened itself every morning.
 #[test]
@@ -60,8 +62,14 @@ fn the_corner_answers_a_hover_without_being_opened() {
         .headline;
 
     let at = chip.center();
+    // egui 0.38 dates the pointer's last movement from every move event,
+    // the first one included: the hover waits out the tooltip delay.
     run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
-    let output = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
+    let delay = ctx.global_style().interaction.tooltip_delay;
+    for _ in 0..(delay / ctx.input(|input| input.predicted_dt)).ceil() as usize {
+        run_frame(&mut app, &ctx);
+    }
+    let output = run_frame(&mut app, &ctx);
     assert!(
         painted_text(&output).iter().any(|text| text == &headline),
         "the hover has to carry the reason: {headline}"
@@ -203,7 +211,7 @@ fn dragging_the_popup_follows_the_pointer_without_shaking() {
     open_inspector(&mut app, &ctx);
 
     let popup = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("the properties popup is open");
     let grip = egui::pos2(popup.left() + 60.0, popup.top() + 14.0);
     let start = popup.min;
@@ -222,7 +230,7 @@ fn dragging_the_popup_follows_the_pointer_without_shaking() {
         let at = grip + egui::vec2(STEP * step as f32, STEP * step as f32);
         run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
         drawn.push(
-            ctx.memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+            ctx.memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
                 .expect("still open")
                 .min,
         );
@@ -249,7 +257,7 @@ fn dragging_the_popup_follows_the_pointer_without_shaking() {
     // rect the window was *drawn* at, which is one frame behind the point
     // the next delta is added to, so each frame discarded the last one.
     let settled = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("still open")
         .min;
     assert!(
@@ -346,7 +354,7 @@ fn delete_and_backspace_never_leak_out_of_focused_inputs() {
     click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
     assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
 
-    ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("test-text-input")));
+    ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("test-text-input")));
     run_frame_with_events(
         &mut app,
         &ctx,
@@ -622,19 +630,21 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_chart(&mut app, &drawing_ctx, egui::pos2(700.0, 300.0));
     let text_ctx = egui::Context::default();
-    let text_id = egui::Id::new("native-clipboard-text-field");
+    let text_id = egui::Id::unique("native-clipboard-text-field");
     let mut text = "chart title".to_owned();
 
-    let _ = text_ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = text_ctx.test_pass(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
             ui.add(egui::TextEdit::singleline(&mut text).id(text_id))
                 .request_focus();
         });
     });
-    let _ = text_ctx.run(
+    let _ = text_ctx.test_pass(
         egui::RawInput {
-            events: vec![key_press_with(egui::Key::A, egui::Modifiers::COMMAND)],
-            modifiers: egui::Modifiers::COMMAND,
+            events: vec![
+                egui::Event::ModifiersChanged(egui::Modifiers::COMMAND),
+                key_press_with(egui::Key::A, egui::Modifiers::COMMAND),
+            ],
             ..Default::default()
         },
         |ctx| {
@@ -648,12 +658,12 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
                     Instant::now(),
                     false,
                 );
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 ui.add(egui::TextEdit::singleline(&mut text).id(text_id));
             });
         },
     );
-    let copied = text_ctx.run(
+    let copied = text_ctx.test_pass(
         egui::RawInput {
             events: vec![egui::Event::Copy],
             ..Default::default()
@@ -669,14 +679,22 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
                     Instant::now(),
                     false,
                 );
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 ui.add(egui::TextEdit::singleline(&mut text).id(text_id));
             });
         },
     );
-    assert_eq!(copied.platform_output.copied_text, "chart title");
+    let copied_text = copied
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.as_str()),
+            _ => None,
+        });
+    assert_eq!(copied_text, Some("chart title"));
 
-    let _ = text_ctx.run(
+    let _ = text_ctx.test_pass(
         egui::RawInput {
             events: vec![egui::Event::Paste("replacement".to_owned())],
             ..Default::default()
@@ -692,7 +710,7 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
                     Instant::now(),
                     false,
                 );
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 ui.add(egui::TextEdit::singleline(&mut text).id(text_id));
             });
         },

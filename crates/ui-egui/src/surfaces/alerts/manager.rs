@@ -44,7 +44,7 @@ pub(super) fn draw_manager(
         intents.push(Intent::NewestFirst(newest_first));
     }
     ui.separator();
-    let body_height = (ui.ctx().screen_rect().height() - 180.0).max(40.0);
+    let body_height = (ui.ctx().content_rect().height() - 180.0).max(40.0);
     egui::ScrollArea::vertical()
         .id_salt("alert_manager_body")
         .max_height(body_height)

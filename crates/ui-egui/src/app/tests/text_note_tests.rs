@@ -74,7 +74,7 @@ fn inline_note_moves_out_of_the_chart_with_its_anchor_during_pan_and_zoom() {
     run_frame_with_events(&mut app, &ctx, vec![egui::Event::Text("anchored".into())]);
     let anchor = app.active_tab().flow_pane.drawings.items()[0].points[0];
     let editor = |ctx: &egui::Context| {
-        ctx.memory(|memory| memory.area_rect(egui::Id::new("inline-text-editor")))
+        ctx.memory(|memory| memory.area_rect(egui::Id::unique("inline-text-editor")))
             .unwrap()
     };
     let first = editor(&ctx);

@@ -260,7 +260,7 @@ fn regional_circles_with_colours(
                     .intersect(clipped.clip_rect)
                     .intersect(history)
                     .is_positive())
-            .then(|| mesh.clone())
+            .then(|| egui::Mesh::clone(mesh))
         })
         .collect()
 }

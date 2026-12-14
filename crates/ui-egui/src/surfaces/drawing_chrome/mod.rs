@@ -239,7 +239,10 @@ impl super::View<quantick_ui_model::drawing_chrome::Model> for View {
         if slot == quantick_ui_model::Slot::PinnedInspector
             && let Some(super::BorrowedSurfaceEnv::Drawings(env)) = env
         {
-            self.paint_pass(session.reborrow(), target.context(), env, None, false);
+            let ctx = target.context().clone();
+            if let Some(ui) = target.ui.as_deref_mut() {
+                self.paint_pass(session.reborrow(), &ctx, env, None, Some(ui));
+            }
         }
         super::SurfaceResponse::default()
     }
@@ -262,12 +265,11 @@ impl Chrome<'_> {
         ctx: &egui::Context,
         env: &DrawingEnv<'_>,
         current_owner: Option<QuickRangeOwner>,
-        floating: bool,
+        pinned: Option<&mut egui::Ui>,
     ) -> DrawingChromeAsk {
-        if floating {
-            self.draw_floating(ctx, env, current_owner)
-        } else {
-            self.draw_pinned_panel(ctx, env)
+        match pinned {
+            None => self.draw_floating(ctx, env, current_owner),
+            Some(ui) => self.draw_pinned_panel(ui, env),
         }
     }
     // ---- What the host reads --------------------------------------------
@@ -418,12 +420,8 @@ impl Chrome<'_> {
     /// because a `SidePanel` has to be declared *before* the central canvas —
     /// the canvas pays its width, and a panel declared after it would overlay
     /// the chart instead of docking beside it.
-    pub fn draw_pinned_panel(
-        &mut self,
-        ctx: &egui::Context,
-        env: &DrawingEnv<'_>,
-    ) -> DrawingChromeAsk {
-        let ask = inspector::draw_pinned(self, ctx, env);
+    pub fn draw_pinned_panel(&mut self, ui: &mut egui::Ui, env: &DrawingEnv<'_>) -> DrawingChromeAsk {
+        let ask = inspector::draw_pinned(self, ui, env);
         self.emit(Intent::Ask(ask))
     }
 
@@ -638,13 +636,13 @@ impl View {
         ctx: &egui::Context,
         env: &DrawingEnv<'_>,
         current_owner: Option<QuickRangeOwner>,
-        floating: bool,
+        pinned: Option<&mut egui::Ui>,
     ) {
         let mut chrome = Chrome {
             session: Session::Paint(session.reborrow()),
             view: self,
         };
-        chrome.draw_pass(ctx, env, current_owner, floating);
+        chrome.draw_pass(ctx, env, current_owner, pinned);
     }
 }
 

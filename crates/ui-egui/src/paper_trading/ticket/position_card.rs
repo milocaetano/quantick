@@ -206,10 +206,10 @@ fn identity_row(
     let palette = theme::get(ui.ctx());
     let color = palette.side_color(position.side);
     ui.horizontal_wrapped(|ui| {
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(color)
-            .rounding(egui::Rounding::same(2.0))
-            .inner_margin(egui::Margin::symmetric(5.0, 1.0))
+            .corner_radius(egui::CornerRadius::same(2))
+            .inner_margin(egui::Margin::symmetric(5, 1))
             .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new(chip)
@@ -338,7 +338,7 @@ fn quiet_action<'a>(
     )
     .fill(palette.control())
     .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-    .rounding(egui::Rounding::same(3.0))
+    .corner_radius(egui::CornerRadius::same(3))
     .min_size(egui::vec2(width, 22.0))
 }
 

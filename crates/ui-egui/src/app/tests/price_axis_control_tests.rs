@@ -153,6 +153,8 @@ fn the_tape_price_gutter_accepts_drag_and_wheel_without_changing_its_time_window
         vec![
             egui::Event::PointerMoved(gutter.center()),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 80.0),
                 modifiers: egui::Modifiers::NONE,

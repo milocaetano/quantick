@@ -18,11 +18,11 @@ pub(crate) fn paint(painter: &egui::Painter, rect: egui::Rect, x: f32) {
 /// The menu and automated action both choose an explicit resulting state.
 pub(crate) fn menu(response: &egui::Response, enabled: bool) -> Option<bool> {
     let mut next = None;
-    response.context_menu(|ui| {
+    crate::menus::context_menu(response, |ui| {
         let mut checked = enabled;
         if ui.checkbox(&mut checked, LABEL).changed() {
             next = Some(checked);
-            ui.close_menu();
+            ui.close();
         }
     });
     next

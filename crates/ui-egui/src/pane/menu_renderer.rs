@@ -34,7 +34,7 @@ pub(super) fn render(
                             }
                         }
                         if *close {
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                     Some(response)
@@ -57,7 +57,7 @@ pub(super) fn render(
                     if response.changed() {
                         out.push(choice.clone());
                         if matches!(choice, MenuIntent::SetPriceInverted(_)) {
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                     Some(response)
@@ -75,7 +75,7 @@ pub(super) fn render(
                         if !matches!(entry.trace, Trace::Object { .. })
                             && !matches!(choice, Some(MenuIntent::ObjectsAsk(_)))
                         {
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                     Some(response)
@@ -186,7 +186,7 @@ fn edit_value(
                     model,
                     Intent::RenameDraft {
                         text,
-                        blur: response.lost_focus(),
+                        blur: crate::widgets::lost_focus(&response),
                         drawing: Some(drawing.clone()),
                     },
                 )

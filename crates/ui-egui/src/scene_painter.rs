@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use eframe::egui::epaint::{RectShape, Vertex, WHITE_UV};
+use eframe::egui::epaint::{CornerRadiusF32, RectShape, Vertex, WHITE_UV};
 use eframe::egui::layers::ShapeIdx;
 use eframe::egui::{
-    self, Align2, Color32, Galley, Painter, Pos2, Rect, Rounding, Shape, pos2, vec2,
+    self, Align2, Color32, Galley, Painter, Pos2, Rect, Shape, StrokeKind, pos2, vec2,
 };
 use quantick_appearance::FontRole;
 use quantick_appearance::PremultipliedRgba;
@@ -124,7 +124,7 @@ pub(crate) fn shapes(
                     ink,
                     run.wrap.unwrap_or(f32::INFINITY),
                 );
-                let laid = painter.ctx().fonts(|fonts| fonts.layout_job(job));
+                let laid = painter.ctx().fonts_mut(|fonts| fonts.layout_job(job));
                 let corner = anchor(run.align).anchor_size(at(run.at), laid.size()).min;
                 let Some(shape) = galley(corner, laid, ink) else {
                     continue;
@@ -218,7 +218,7 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
             RectShape::filled(rect(*bounds), *radius, color(palette, *ink)).into()
         }
         ScenePrim::EndsRect(bounds, [top, bottom], ink) => {
-            let rounding = egui::Rounding {
+            let rounding = CornerRadiusF32 {
                 nw: *top,
                 ne: *top,
                 sw: *bottom,
@@ -227,17 +227,24 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
             RectShape::filled(rect(*bounds), rounding, color(palette, *ink)).into()
         }
         ScenePrim::RectStroke(bounds, radius, line) => {
-            RectShape::stroke(rect(*bounds), *radius, stroke(line)).into()
+            RectShape::stroke(rect(*bounds), *radius, stroke(line), StrokeKind::Middle).into()
         }
         ScenePrim::Plate(bounds, [nw, ne, sw, se], ink, edge) => {
-            let rounding = Rounding {
+            let rounding = CornerRadiusF32 {
                 nw: *nw,
                 ne: *ne,
                 sw: *sw,
                 se: *se,
             };
             let edge = edge.as_ref().map_or(egui::Stroke::NONE, stroke);
-            RectShape::new(rect(*bounds), rounding, color(palette, *ink), edge).into()
+            RectShape::new(
+                rect(*bounds),
+                rounding,
+                color(palette, *ink),
+                edge,
+                StrokeKind::Middle,
+            )
+            .into()
         }
         ScenePrim::Polygon(at, ink) => {
             Shape::convex_polygon(points(at), color(palette, *ink), egui::Stroke::NONE)
@@ -255,11 +262,16 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         ScenePrim::Ring(centre, radius, line) => {
             Shape::circle_stroke(at(*centre), *radius, stroke(line))
         }
-        ScenePrim::OutlinedRect(bounds, radius, ink, line) => {
-            RectShape::new(rect(*bounds), *radius, color(palette, *ink), stroke(line)).into()
-        }
+        ScenePrim::OutlinedRect(bounds, radius, ink, line) => RectShape::new(
+            rect(*bounds),
+            *radius,
+            color(palette, *ink),
+            stroke(line),
+            StrokeKind::Middle,
+        )
+        .into(),
         ScenePrim::CornerRect(bounds, [nw, ne, sw, se], ink) => {
-            let rounding = Rounding {
+            let rounding = CornerRadiusF32 {
                 nw: *nw,
                 ne: *ne,
                 sw: *sw,
@@ -422,13 +434,13 @@ impl TextMeasure for FontMeasure<'_> {
         let font = self.1.font_at(font, size);
         let galley = self
             .0
-            .fonts(|fonts| fonts.layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER));
+            .fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER));
         galley.size().into()
     }
 
     fn measure_spans(&self, runs: &[scene::Span], centred: bool) -> [f32; 2] {
         let job = spans_layout_job(runs, centred, self.1);
-        let galley = self.0.fonts(|fonts| fonts.layout_job(job));
+        let galley = self.0.fonts_mut(|fonts| fonts.layout_job(job));
         galley.size().into()
     }
 }

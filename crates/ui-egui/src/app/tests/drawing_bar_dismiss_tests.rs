@@ -1,3 +1,4 @@
+use crate::panel_test_support::TestPass as _;
 // The drawing context bar closes on any press outside it and on a lost window
 // focus, and reopens only when the selected object is pressed again. The rule
 // is `BarDismissal`'s; these tests prove the app feeds it the real press,
@@ -84,7 +85,7 @@ fn losing_window_focus_dismisses() {
         ..Default::default()
     };
     let now = frame_instant(&ctx);
-    let _ = ctx.run(unfocused, |ctx| app.draw_frame(ctx, now));
+    let _ = ctx.test_pass(unfocused, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
     run_frame(&mut app, &ctx);
     assert!(!bar_shown(&app), "a click in another window closes the bar");
     press_the_rectangle(&mut app, &ctx);

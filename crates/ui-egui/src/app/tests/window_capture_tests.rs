@@ -1,5 +1,6 @@
 //! Real gateway admission and per-viewport paint/image correlation.
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_control::wire::ResponseOutcome;
 use quantick_control_handlers::market_windows::NativeWindowHost;
 use quantick_workspace::arrangement::{
@@ -53,15 +54,16 @@ fn paint(
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
     let now = frame_instant(ctx);
-    ctx.run(input(window, events), |ctx| {
-        super::super::native_windows::paint(app, ctx, window, now)
+    ctx.test_pass(input(window, events), |ctx| {
+        ctx.root_ui(|ui| super::super::native_windows::paint(app, ui, window, now))
     })
 }
-fn screenshot(window: WindowId, color: egui::Color32) -> egui::Event {
-    egui::Event::Screenshot {
-        viewport_id: super::super::native_windows::viewport(window),
-        image: Arc::new(egui::ColorImage::new([32, 24], color)),
-    }
+/// `window`'s renderer readback, waiting for the next pass as eframe leaves it.
+fn screenshot(ctx: &egui::Context, window: WindowId, color: egui::Color32) -> Vec<egui::Event> {
+    let viewport = super::super::native_windows::viewport(window);
+    let image = Arc::new(egui::ColorImage::filled([32, 24], color));
+    crate::control::deliver_screenshot(ctx, viewport, image);
+    Vec::new()
 }
 
 #[test]
@@ -116,13 +118,13 @@ fn parked_captures_pin_focus_and_reject_interleaved_other_viewport_pixels() {
         &mut app,
         &ctx,
         WindowId::ROOT,
-        vec![screenshot(child, egui::Color32::GREEN)],
+        screenshot(&ctx, child, egui::Color32::GREEN),
     );
     paint(
         &mut app,
         &ctx,
         child,
-        vec![screenshot(WindowId::ROOT, egui::Color32::RED)],
+        screenshot(&ctx, WindowId::ROOT, egui::Color32::RED),
     );
     assert_eq!(
         app.control
@@ -138,13 +140,13 @@ fn parked_captures_pin_focus_and_reject_interleaved_other_viewport_pixels() {
         &mut app,
         &ctx,
         child,
-        vec![screenshot(child, egui::Color32::GREEN)],
+        screenshot(&ctx, child, egui::Color32::GREEN),
     );
     paint(
         &mut app,
         &ctx,
         WindowId::ROOT,
-        vec![screenshot(WindowId::ROOT, egui::Color32::RED)],
+        screenshot(&ctx, WindowId::ROOT, egui::Color32::RED),
     );
     service(&mut app, &ctx);
     let replies = [client.read().unwrap(), client.read().unwrap()];
@@ -302,8 +304,8 @@ fn targeted_scene_and_snapshot_readback_observe_native_state_and_leave_home_on_s
                 .unwrap()
                 .maximized = Some(true);
             let now = frame_instant(&ctx);
-            let _ = ctx.run(raw, |ctx| {
-                super::super::native_windows::paint(&mut app, ctx, child, now)
+            let _ = ctx.test_pass(raw, |ctx| {
+                ctx.root_ui(|ui| super::super::native_windows::paint(&mut app, ui, child, now))
             });
             if client.reply_pending(std::time::Duration::from_millis(5)) {
                 break;

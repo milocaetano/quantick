@@ -3,6 +3,7 @@
 //! this holds the window's fonts and the scene painter to it. A tool sizes its
 //! labels with [`TextFonts`], and the scene painter must set them at that
 //! size and anchor them there, or plates and tags drift off their words.
+use crate::panel_test_support::TestPass as _;
 
 use eframe::egui;
 use quantick_appearance::PremultipliedRgba;
@@ -46,7 +47,7 @@ fn drawing_text_is_painted_at_the_size_text_fonts_measured() {
             other => unreachable!("only text fixtures: {other:?}"),
         };
         let mut measured = None;
-        let output = egui::Context::default().run(egui::RawInput::default(), |ctx| {
+        let output = egui::Context::default().test_pass(egui::RawInput::default(), |ctx| {
             let fonts = TextFonts(ctx);
             measured = Some(match &shape {
                 MarkShape::NoteText { text, format, .. } => fonts.note_size(text, *format),
@@ -55,7 +56,7 @@ fn drawing_text_is_painted_at_the_size_text_fonts_measured() {
             });
             let mut scene = MarkScene::default();
             scene.add(shape.clone());
-            let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("measure"));
+            let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("measure"));
             paint_scene(&ctx.layer_painter(layer), &scene);
         });
         let measured = measured.expect("measured in the frame");

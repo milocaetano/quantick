@@ -1,5 +1,6 @@
 //! Render the actual ticket and ledger with complete financial facts.
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 use crate::paper_chrome::position_word;
 use eframe::egui;
 
@@ -110,10 +111,10 @@ fn paper_values_and_actions_fit_narrow_panels() {
                                 .get_mut(&egui::ViewportId::ROOT)
                                 .unwrap()
                                 .native_pixels_per_point = Some(scale);
-                            let output = ctx.run(input, |ctx| {
+                            let output = ctx.test_pass(input, |ctx| {
                                 egui::CentralPanel::default()
-                                    .frame(egui::Frame::none())
-                                    .show(ctx, |ui| {
+                                    .frame(egui::Frame::NONE)
+                                    .show_in_root(ctx, |ui| {
                                         if ledger {
                                             paper.draw_trades_tab(ui, TzOffset::new(0), &[]);
                                         } else {
@@ -189,14 +190,16 @@ fn paper_values_and_actions_fit_narrow_panels_report_action_scrolls_into_view() 
                 input.events = vec![
                     egui::Event::PointerMoved(egui::pos2(100.0, 200.0)),
                     egui::Event::MouseWheel {
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Unknown,
                         unit: egui::MouseWheelUnit::Point,
                         delta: egui::vec2(0.0, -80.0),
                         modifiers: egui::Modifiers::NONE,
                     },
                 ];
             }
-            let output = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let output = ctx.test_pass(input, |ctx| {
+                egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, true])
                         .show(ui, |ui| {

@@ -95,14 +95,15 @@ pub(super) fn present(app: &mut QuantickApp, window: WindowId) {
     }
 }
 
-pub(super) fn draw(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
+pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
+    let ctx = &ui.ctx().clone();
     let focused = app.runtime.tabs.windows().focused();
     present(app, focused);
-    super::frame::process(app, ctx, now);
+    super::frame::process(app, ui, now);
     app.presentation.native.released = false;
     app.presentation.native.escape = false;
     if app.runtime.tabs.windows().window(WindowId::ROOT).is_some() {
-        paint(app, ctx, WindowId::ROOT, now);
+        paint(app, ui, WindowId::ROOT, now);
         let (widgets, reads) = (&mut app.surfaces.widgets, (&app.config, app.runtime.tz));
         for id in crate::widget_surfaces::draw(ctx, widgets, &mut app.runtime.tabs, reads) {
             super::control_host::close_widget(app, id);
@@ -137,10 +138,10 @@ pub(super) fn draw(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
             .with_min_inner_size([340.0, 240.0])
             .with_visible(!app.presentation.native.positions.contains_key(&window));
         ctx.show_viewport_immediate(viewport(window), builder, |child, class| {
-            if class == egui::ViewportClass::Embedded {
+            if class == egui::ViewportClass::EmbeddedWindow {
                 egui::Window::new("Quantick market")
-                    .id(egui::Id::new(("embedded_market", window.0)))
-                    .show(child, |_| {
+                    .id(egui::Id::unique(("embedded_market", window.0)))
+                    .show(&child.ctx().clone(), |_| {
                         paint(app, child, window, now);
                     });
             } else {
@@ -166,7 +167,7 @@ pub(super) fn draw(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
     finish_drag(&mut app.presentation.native, &mut app.runtime.tabs, ctx);
     let focused = app.runtime.tabs.windows().focused();
     present(app, focused);
-    super::frame::settle(app, ctx, now);
+    super::frame::settle(app, ui, now);
     let (live, native) = (app.runtime.tabs.windows(), &mut app.presentation.native);
     // Final-child close queues a root Close event for the next update.
     // Keep scheduling until eframe consumes it and calls on_exit.
@@ -193,7 +194,8 @@ pub(super) fn prompt_answer(
     quantick_control_handlers::workspace_book::prompt_answer(menu, at)
 }
 
-pub(super) fn paint(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId, now: Instant) {
+pub(super) fn paint(app: &mut QuantickApp, ui: &mut egui::Ui, window: WindowId, now: Instant) {
+    let ctx = &ui.ctx().clone();
     if window != WindowId::ROOT {
         quantick_platform::attach_dpi_child(window.0);
     }
@@ -270,7 +272,7 @@ pub(super) fn paint(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId
         tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_FOCUS_REFUSED", window = window.0, ?error, action = "ignore_focus", "a native window could not take focus");
     }
     capture_frame(app, ctx, true);
-    super::frame::paint(app, ctx, now);
+    super::frame::paint(app, ui, now);
     if app.runtime.tabs.windows().window(window).is_none() {
         if window == WindowId::ROOT {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
@@ -362,7 +364,7 @@ fn observe_strip(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId) {
                 exclusions,
                 chrome: rect(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(ctx.screen_rect().width(), super::title_bar::HEIGHT),
+                    egui::vec2(ctx.content_rect().width(), super::title_bar::HEIGHT),
                 )),
                 order: indices
                     .iter()
@@ -403,7 +405,7 @@ fn observe_strip(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId) {
 
 fn paint_insertion(ctx: &egui::Context, bounds: egui::Rect, x: f32, ink: egui::Color32) {
     let palette = crate::theme::get(ctx);
-    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("tab_insertion"));
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("tab_insertion"));
     let prims = quantick_appearance::chrome_scene::tab_insertion_line(
         crate::scene_painter::boxed(bounds),
         x,

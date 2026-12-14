@@ -21,12 +21,12 @@ impl Probe {
         self.0
             .report(edges(ui.max_rect().intersect(ui.clip_rect())));
         ui.ctx()
-            .data_mut(|data| data.remove::<egui::Rect>(egui::Id::new("report_trade_viewport")));
+            .data_mut(|data| data.remove::<egui::Rect>(egui::Id::unique("report_trade_viewport")));
     }
     pub(super) fn rows(&mut self, ui: &egui::Ui) {
         if let Some(rect) = ui
             .ctx()
-            .data(|data| data.get_temp::<egui::Rect>(egui::Id::new("report_trade_viewport")))
+            .data(|data| data.get_temp::<egui::Rect>(egui::Id::unique("report_trade_viewport")))
         {
             self.0.rows(edges(rect));
         }
@@ -54,6 +54,8 @@ impl Probe {
         input.events.extend([
             egui::Event::PointerMoved(at),
             egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, delta),
                 modifiers: egui::Modifiers::default(),

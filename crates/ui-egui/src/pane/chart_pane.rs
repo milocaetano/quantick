@@ -345,7 +345,7 @@ impl ChartPane {
 
     /// An egui interaction id scoped to this pane.
     pub(super) fn interaction_id(&self, name: &'static str) -> egui::Id {
-        egui::Id::new((name, self.id))
+        egui::Id::unique((name, self.id))
     }
 
     /// Width reserved for the live strip this frame. The aggression histogram runs on the trade
@@ -781,9 +781,9 @@ impl ChartPane {
         // button only, so it shares no gesture with the pan, the zoom or the
         // drawing tools — a pan that ends anywhere never opens it.
         if menu || chart.context_menu_opened() {
-            chart.context_menu(|ui| match menu {
+            crate::menus::context_menu(chart, |ui| match menu {
                 true => self.draw_layer_menu(ui, chrome),
-                false => ui.close_menu(),
+                false => ui.close(),
             });
         }
         let count = self.core.drawings.owned_count();

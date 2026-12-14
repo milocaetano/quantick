@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel_test_support::TestPass as _;
 
 fn plot(title: &str) -> PlotSpec {
     PlotSpec {
@@ -94,7 +95,7 @@ fn painted_dialog(
 ) -> String {
     let mut text = String::new();
     for _ in 0..2 {
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
             draw(ctx, dialog, specs, plots, style, None);
         });
         text.clear();
@@ -183,7 +184,7 @@ fn the_dialog_opens_centred_and_on_screen() {
         let specs = [int_spec()];
         let plots = [plot("ema")];
         let mut style = StyleOverride::default();
-        let id = egui::Id::new((
+        let id = egui::Id::unique((
             "indicator-settings",
             dialog.model_state.target().unwrap().slot.0,
         ));
@@ -194,7 +195,7 @@ fn the_dialog_opens_centred_and_on_screen() {
                 screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), size)),
                 ..egui::RawInput::default()
             };
-            let _ = ctx.run(input, |ctx| {
+            let _ = ctx.test_pass(input, |ctx| {
                 draw(ctx, &mut dialog, &specs, &plots, &mut style, None);
             });
         }
@@ -231,7 +232,7 @@ fn escape_closes_the_dialog() {
     let specs = [int_spec()];
     let mut style = StyleOverride::default();
 
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let outcome = draw(ctx, &mut dialog, &specs, &[], &mut style, None);
         assert!(matches!(outcome, SettingsOutcome::Open), "nothing pressed");
     });
@@ -245,7 +246,7 @@ fn escape_closes_the_dialog() {
         modifiers: egui::Modifiers::default(),
     });
     let mut closed = false;
-    let _ = ctx.run(input, |ctx| {
+    let _ = ctx.test_pass(input, |ctx| {
         closed = matches!(
             draw(ctx, &mut dialog, &specs, &[], &mut style, None),
             SettingsOutcome::Close
@@ -288,7 +289,7 @@ fn first_frame_widget_normalization_is_not_a_preview() {
     let mut dialog = editor(7, "Copilot", vec![InputValue::Float(0.123)]);
     let ctx = egui::Context::default();
     for frame in 0..2 {
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             let outcome = draw(
                 ctx,
                 &mut dialog,

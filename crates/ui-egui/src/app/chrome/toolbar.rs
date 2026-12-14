@@ -33,7 +33,8 @@ fn toolbar_caps(
 /// Build the toolbar's model from the app's state, draw it, and carry
 /// out whatever it asked (§6 — the toolbar module owns grouping and the
 /// overflow rule; this method owns the side effects).
-pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
+pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
+    let ctx = &ui.ctx().clone();
     let chip = app.config.venue_chip(&app.active_tab().core.feed_id);
     let feed = &app.active_tab().link;
     let replay = feed.replay.as_ref().map(|link| toolbar::ReplaySource {
@@ -70,7 +71,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
     #[cfg(any(feature = "scenario-harness", test))]
     if app.chrome.harness.take_bars_menu() {
         let popup = crate::pane_header::menu_id(app.focused_pane().id);
-        ctx.memory_mut(|memory| memory.open_popup(popup));
+        egui::Popup::open_id(ctx, popup);
     }
     #[cfg(any(feature = "scenario-harness", test))]
     super::discipline_window::harness(app.workspace_calls().bound(), ctx);
@@ -114,7 +115,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
     let response = app.surfaces.draw_slot_scoped(
         scope,
         quantick_ui_model::Slot::Toolbar,
-        &mut crate::surfaces::ViewContext { ctx, ui: None },
+        &mut crate::surfaces::ViewContext { ctx, ui: Some(ui) },
     );
     let view = app.surfaces.chrome_toolbar.scoped(scope).1;
     app.chrome.history_menu_rect = view.history;

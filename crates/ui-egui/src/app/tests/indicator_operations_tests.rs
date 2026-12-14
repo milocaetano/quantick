@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel_test_support::TestPass as _;
 
 use quantick_stores::indicator_state::SavedKind;
 use quantick_workspace::layout_commit::LayoutSave;
@@ -340,8 +341,8 @@ fn a_canvas_menu_hide_on_another_windows_tab_is_applied_in_its_frame() {
         .or_default()
         .native_pixels_per_point = Some(1.0);
     let now = frame_instant(&ctx);
-    let _ = ctx.run(input, |ctx| {
-        super::super::native_windows::paint(&mut app, ctx, child, now)
+    let _ = ctx.test_pass(input, |ctx| {
+        ctx.root_ui(|ui| super::super::native_windows::paint(&mut app, ui, child, now))
     });
     let tab = app.runtime.tabs.by_id_mut(first).expect("the moved tab");
     assert!(

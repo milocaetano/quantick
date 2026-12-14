@@ -115,8 +115,9 @@ impl super::View<Model> for View {
 fn paint_popup(session: &mut Session<'_>, ctx: &egui::Context) {
     let mut open = true;
     let max_body =
-        (ctx.screen_rect().height() * ARM_DIALOG_BODY_SCREEN_FRACTION).max(ARM_DIALOG_MIN_BODY_PT);
+        (ctx.content_rect().height() * ARM_DIALOG_BODY_SCREEN_FRACTION).max(ARM_DIALOG_MIN_BODY_PT);
     egui::Window::new("Arm strategy")
+        .default_size(crate::popup::window_size(ctx, egui::vec2(340.0, 420.0)))
         .collapsible(false)
         .resizable(false)
         .open(&mut open)
@@ -246,7 +247,7 @@ fn when_rows(session: &mut Session<'_>, ui: &mut egui::Ui, shares_available: boo
         }
         let share_button = ui.add_enabled(
             shares_available,
-            egui::SelectableLabel::new(share, "part-way through the bar"),
+            egui::Button::selectable(share, "part-way through the bar"),
         );
         if share_button.clicked() {
             (share, clicked) = (true, true);
@@ -318,13 +319,13 @@ fn sound_row(
         if drop_sound_list_open {
             // The capture hook's one click: open the list the way the
             // button's own click does. The popup id is the widget id
-            // plus "popup", and the widget id is the salt *as an `Id`*
+            // plus "popup", and the widget id is the salt *as an `IdSalt`*
             // under this `Ui` — how `ComboBox::from_id_salt` derives
             // it. The one private detail this hook depends on; a
             // capture that opens nothing is the symptom if egui moves
             // it.
-            let button_id = ui.make_persistent_id(egui::Id::new(SOUND_PICKER_ID));
-            ui.memory_mut(|memory| memory.open_popup(button_id.with("popup")));
+            let button_id = ui.make_persistent_id(egui::IdSalt::new(SOUND_PICKER_ID));
+            egui::Popup::open_id(ui.ctx(), button_id.with("popup"));
         }
         // The list scrolls inside the room under the button. egui flips
         // a combo above its button only from the size it remembered
@@ -332,7 +333,7 @@ fn sound_row(
         // rows of a dialog docked at the window's foot otherwise runs
         // off the screen; a shorter list that scrolls is the honest
         // answer, and the headings keep the scroll short.
-        let room_below = ui.ctx().screen_rect().bottom()
+        let room_below = ui.ctx().content_rect().bottom()
             - ui.next_widget_position().y
             - ui.spacing().interact_size.y
             - ui.spacing().menu_margin.sum().y;

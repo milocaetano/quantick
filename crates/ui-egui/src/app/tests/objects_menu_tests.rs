@@ -1,8 +1,10 @@
 //! The chart menu's object entries: the objects submenu's rows and the
 //! confirmed "clear objects…", applied through the drawing controller on the
 //! chart the right-click named.
+use crate::panel_test_support::TestPass as _;
 
 use super::*;
+use crate::panel_test_support::ShowInRoot as _;
 
 const SCREEN: egui::Rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(500.0, 700.0));
 
@@ -43,8 +45,8 @@ fn input(events: Vec<egui::Event>) -> egui::RawInput {
 /// draws them; the controller applies their ask on the next app frame.
 fn rows_frame(app: &mut QuantickApp, ctx: &egui::Context, events: Vec<egui::Event>) {
     with_flow_pane(app, |pane, chrome| {
-        let _ = ctx.run(input(events), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.test_pass(input(events), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 let ask = pane.context_menu.draw_object_rows(
                     ui,
                     &pane.core.drawings,
@@ -73,8 +75,8 @@ fn click_row(app: &mut QuantickApp, menu: &egui::Context, index: usize, label: &
 
 fn menu_frame(app: &mut QuantickApp, ctx: &egui::Context, events: Vec<egui::Event>) {
     with_flow_pane(app, |pane, chrome| {
-        let _ = ctx.run(input(events), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| pane.draw_layer_menu(ui, chrome));
+        let _ = ctx.test_pass(input(events), |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, |ui| pane.draw_layer_menu(ui, chrome));
         });
     });
 }
@@ -85,7 +87,7 @@ fn confirm_frame(
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
     with_flow_pane(app, |pane, chrome| {
-        ctx.run(input(events), |ctx| {
+        ctx.test_pass(input(events), |ctx| {
             let count = pane.core.drawings.items().len();
             let ask = pane.context_menu.draw_clear_objects_confirm(
                 &mut pane.core.model,

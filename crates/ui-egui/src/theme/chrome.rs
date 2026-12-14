@@ -12,7 +12,7 @@ pub fn apply(ctx: &egui::Context) {
 }
 
 pub(super) fn apply_palette(ctx: &egui::Context, palette: &Palette, typography_changed: bool) {
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
     if typography_changed {
         for (style_name, role) in [
             (egui::TextStyle::Heading, FontRole::Heading),
@@ -59,7 +59,7 @@ pub(super) fn apply_palette(ctx: &egui::Context, palette: &Palette, typography_c
     visuals.selection.bg_fill = active_tint(palette.accent());
     visuals.selection.stroke = egui::Stroke::new(1.0_f32, palette.accent());
     visuals.hyperlink_color = palette.accent();
-    visuals.code_bg_color = palette.widget_code();
+    visuals.code.bg_color = palette.widget_code();
     visuals.warn_fg_color = palette.widget_warn();
     visuals.error_fg_color = palette.widget_error();
     visuals.text_cursor.stroke.color = palette.widget_cursor();
@@ -68,7 +68,43 @@ pub(super) fn apply_palette(ctx: &egui::Context, palette: &Palette, typography_c
     visuals.widgets.noninteractive.weak_bg_fill = palette.widget_noninteractive();
     visuals.widgets.active.bg_stroke.color = palette.widget_active_border();
     visuals.widgets.open.bg_stroke.color = palette.widget_open_border();
-    ctx.set_style(style);
+    pin_egui_0_29(&mut style);
+    ctx.set_global_style(style);
+    // 0.29 let a field go on any press outside it; 0.38 waits for a click, so
+    // a drag on the chart would leave a typed size uncommitted and focused.
+    ctx.options_mut(|o| o.input_options.surrender_focus_on = egui::SurrenderFocusOn::Presses);
+}
+
+/// The egui 0.29 values of every default 0.38 changed, so the upgrade shows
+/// nothing new. Font rasterisation (Skrifa since 0.32) cannot be pinned.
+pub(super) fn pin_egui_0_29(style: &mut egui::Style) {
+    style.animation_time = 1.0 / 12.0;
+    style.interaction.resize_grab_radius_side = 5.0;
+    let spacing = &mut style.spacing;
+    spacing.item_spacing = egui::vec2(8.0, 3.0);
+    spacing.button_padding = egui::vec2(4.0, 1.0);
+    // 0.31 draws a frame's stroke inside it: one point less margin keeps
+    // windows and menus their 0.29 size around their content.
+    spacing.window_margin = egui::Margin::same(5);
+    spacing.menu_margin = egui::Margin::same(5);
+    spacing.scroll.fade.strength = 0.0;
+    spacing.scroll.kinetic.rubber_band = false;
+    let visuals = &mut style.visuals;
+    visuals.text_options.color_transfer_function =
+        egui::epaint::FontColorTransferFunction::Gamma(0.55);
+    visuals.weak_text_color = Some(visuals.gray_out(visuals.text_color()));
+    visuals.handle_shape = egui::style::HandleShape::Circle;
+    let widgets = &mut visuals.widgets;
+    for (state, radius, expansion) in [
+        (&mut widgets.noninteractive, 2, 0.0),
+        (&mut widgets.inactive, 2, 0.0),
+        (&mut widgets.hovered, 3, 1.0),
+        (&mut widgets.active, 2, 1.0),
+        (&mut widgets.open, 2, 0.0),
+    ] {
+        state.corner_radius = egui::CornerRadius::same(radius);
+        state.expansion = expansion;
+    }
 }
 
 #[cfg(test)]

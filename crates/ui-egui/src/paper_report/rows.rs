@@ -61,7 +61,7 @@ pub(super) fn framed<R>(
         ),
     );
     let inner = ui
-        .allocate_new_ui(egui::UiBuilder::new().max_rect(content), draw)
+        .scope_builder(egui::UiBuilder::new().max_rect(content), draw)
         .inner;
     ui.add_space(frame.content.bottom);
     let rect = egui::Rect::from_x_y_ranges(full.x_range(), top..=ui.cursor().top());

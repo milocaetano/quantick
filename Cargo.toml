@@ -87,13 +87,19 @@ publish = false
 base64 = "0.22"
 crossbeam-channel = "0.5"
 dirs = "6"
-eframe = { version = "0.29", default-features = false, features = [
+eframe = { version = "0.38", default-features = false, features = [
     "glow",
     "wayland",
     "x11",
     "default_fonts",
+    "clipboard",
+    "links",
 ] }
-egui-phosphor = "0.7"
+# Named only for a feature eframe does not forward: egui 0.37 put the
+# NotoEmoji and emoji-icon fallback fonts behind it, and without them the
+# strategy badge's `⚡` and the route sheet's `🔴`/`⭕` draw as boxes.
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
+egui-phosphor = "0.15"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
 # Exact pin, carried over unchanged from `crates/control` where it was

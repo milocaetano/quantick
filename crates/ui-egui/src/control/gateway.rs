@@ -35,6 +35,8 @@ use std::{path::PathBuf, time::Duration};
 mod local_action;
 mod panel;
 mod screenshot;
+#[cfg(test)]
+pub(crate) use screenshot::deliver_screenshot;
 mod semantic;
 mod trace_replay;
 
