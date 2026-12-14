@@ -66,7 +66,7 @@ impl Tab {
         self.canvas.context_stack.at_least(built);
         self.canvas.context_stack.frame = None;
         #[cfg(test)]
-        self.context_dividers.clear();
+        self.canvas.context_dividers.clear();
         let mut rects = PaneRects {
             context_charts: SmallVec::from_elem(None, built),
             kept: (self.floating_sides().iter())
