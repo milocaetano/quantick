@@ -16,7 +16,10 @@ pub enum FillError {
     /// A `{name}` outside [`PLACEHOLDERS`].
     UnknownPlaceholder(String),
     /// The filled text is not JSON.
-    NotJson { input: String, source: serde_json::Error },
+    NotJson {
+        input: String,
+        source: serde_json::Error,
+    },
 }
 
 impl std::fmt::Display for FillError {

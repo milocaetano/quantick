@@ -513,7 +513,9 @@ fn a_sample_fills_only_the_whitelisted_placeholders() {
     for (name, input, expected) in cases {
         match (facts.fill(input), expected) {
             (Ok(filled), Ok(wanted)) => assert_eq!(filled, wanted, "{name}"),
-            (Err(error), Err(wanted)) => assert!(error.to_string().contains(wanted), "{name}: {error}"),
+            (Err(error), Err(wanted)) => {
+                assert!(error.to_string().contains(wanted), "{name}: {error}")
+            }
             (got, wanted) => panic!("{name}: got {got:?}, wanted {wanted:?}"),
         }
     }
