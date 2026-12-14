@@ -257,57 +257,17 @@ pub(super) fn park_the_popup(
 /// and hand back its index. The mission's tools need one click and two
 /// respectively, so the helper takes the anchors as a list rather than
 /// assuming either.
-pub(super) fn place_drawing(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    id: &str,
-    anchors: &[egui::Pos2],
-) -> usize {
-    app.surfaces.toolrail.arm(Tool::Drawing(drawing_tool(id)));
+pub(super) fn place_drawing(h: &mut AppHarness, id: &str, anchors: &[egui::Pos2]) -> usize {
+    let tool = Tool::Drawing(drawing_tool(id));
+    h.state_mut().surfaces.toolrail.arm(tool);
     for anchor in anchors {
-        click_chart(app, ctx, *anchor);
+        click_at(h, *anchor);
     }
-    run_frame(app, ctx);
-    app.active_tab()
-        .drawing_pane()
-        .drawings
-        .items()
-        .iter()
+    h.step();
+    let pane = h.state().active_tab().drawing_pane();
+    (pane.drawings.items().iter())
         .rposition(|drawing| drawing.tool.id() == id)
         .unwrap_or_else(|| panic!("{id} was placed"))
-}
-
-/// Select `index` the way a click on the object does, raise the properties
-/// popup through the gear's own door, and report where it opened.
-pub(super) fn select_and_open_popup(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    index: usize,
-) -> egui::Pos2 {
-    app.drawing_pane_mut().drawings.select(Some(index));
-    run_frame(app, ctx);
-    open_inspector(app, ctx);
-    // egui keeps an Area's last rect after the Area stops being shown, so
-    // `area_rect` alone cannot tell "open here" from "closed, and here is
-    // where it used to be" — and the last place it was is exactly the
-    // value that would make a position assertion pass on a popup that is
-    // no longer floating. Ask the app what it drew before reading egui.
-    assert!(
-        app.surfaces.drawing_chrome.inspector_open(),
-        "the gear's door is open"
-    );
-    assert!(
-        !app.surfaces.drawing_chrome.inspector_pinned(),
-        "and the popup is floating, not docked"
-    );
-    assert_eq!(
-        app.active_tab().drawing_pane().drawings.selected(),
-        Some(index),
-        "on the object this call selected"
-    );
-    ctx.memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
-        .expect("the properties popup is open")
-        .min
 }
 
 /// A tool the tests can star without caring which one it is.

@@ -1,33 +1,31 @@
 use super::*;
 use quantick_stores::indicator_state::SavedPlotStyleExt;
 
-fn selected_cvd_line() -> (QuantickApp, egui::Context, usize, egui::Pos2) {
+fn selected_cvd_line() -> (AppHarness, usize, egui::Pos2) {
     let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    add_pane_indicator(
-        &mut app,
-        "CVD",
-        (0..200).map(|i| 3000.0 + f64::from(i) * 2.0).collect(),
-    );
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let anchor = pane_body(&app, 0).center();
-    let index = place_drawing(&mut app, &ctx, "horizontal-line", &[anchor]);
-    app.surfaces.toolrail.arm(Tool::Pointer);
-    app.drawing_pane_mut().drawings.select(Some(index));
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    let cvd = (0..200).map(|i| 3000.0 + f64::from(i) * 2.0).collect();
+    add_pane_indicator(&mut app, "CVD", cvd);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let anchor = pane_body(h.state(), 0).center();
+    let index = place_drawing(&mut h, "horizontal-line", &[anchor]);
+    h.state_mut().surfaces.toolrail.arm(Tool::Pointer);
+    h.state_mut()
+        .drawing_pane_mut()
+        .drawings
+        .select(Some(index));
+    h.run_steps(2);
     assert!(matches!(
-        app.active_tab().drawing_pane().drawings.items()[index].band,
+        h.state().active_tab().drawing_pane().drawings.items()[index].band,
         drawings::DrawingBand::Indicator(_)
     ));
-    (app, ctx, index, anchor)
+    (h, index, anchor)
 }
 
 #[test]
 fn automatic_indicator_bar_stays_in_its_band_clear_of_the_header_and_price_footer() {
-    let (app, _ctx, _index, _) = selected_cvd_line();
-    let band = pane_body(&app, 0);
+    let (h, _index, _) = selected_cvd_line();
+    let app = h.state();
+    let band = pane_body(app, 0);
     let price = app
         .active_tab()
         .drawing_pane()
@@ -57,7 +55,8 @@ fn automatic_indicator_bar_stays_in_its_band_clear_of_the_header_and_price_foote
 
 #[test]
 fn selected_indicator_bounds_use_the_drawn_band_scale() {
-    let (mut app, _ctx, index, anchor) = selected_cvd_line();
+    let (mut h, index, anchor) = selected_cvd_line();
+    let app = h.state_mut();
     let chart = app
         .active_tab()
         .drawing_pane()
@@ -82,20 +81,17 @@ fn selected_indicator_bounds_use_the_drawn_band_scale() {
 
 #[test]
 fn selected_indicator_bar_avoids_the_indicator_legend_when_automatic_or_parked() {
-    let (mut app, ctx, _index, _) = selected_cvd_line();
+    let (mut h, _index, _) = selected_cvd_line();
     for collapsed in [false, true] {
-        app.active_tab_mut().flow_pane.legend_collapsed = collapsed;
+        h.state_mut().active_tab_mut().flow_pane.legend_collapsed = collapsed;
         for parked in [false, true] {
-            run_frame(&mut app, &ctx);
-            run_frame(&mut app, &ctx);
-            let legend = ctx
-                .memory(|memory| {
-                    memory.area_rect(egui::Id::unique((
-                        "indicator_legend",
-                        app.active_tab().drawing_pane().id,
-                    )))
-                })
-                .expect("real indicator legend drawn");
+            h.run_steps(2);
+            let legend = ("indicator_legend", h.state().active_tab().drawing_pane().id);
+            let legend = (h
+                .ctx
+                .memory(|memory| memory.area_rect(egui::Id::unique(legend))))
+            .expect("real indicator legend drawn");
+            let app = h.state_mut();
             if parked {
                 app.surfaces
                     .drawing_chrome
@@ -105,7 +101,8 @@ fn selected_indicator_bar_avoids_the_indicator_legend_when_automatic_or_parked()
                 app.surfaces.drawing_chrome.context_bar_mut().clear_manual();
             }
             app.surfaces.drawing_chrome.forget_context_bar_rect();
-            run_frame(&mut app, &ctx);
+            h.step();
+            let app = h.state();
             let bar = app
                 .surfaces
                 .drawing_chrome

@@ -86,13 +86,10 @@ fn bar_x(app: &QuantickApp, bar: f32) -> f32 {
         .x_at_bar_position(bar, history_right, pane.slots())
 }
 
-fn magnet_app() -> (QuantickApp, mpsc::Receiver<FeedCommand>, egui::Context) {
-    let (mut app, commands) = app_with_candles();
-    let ctx = egui::Context::default();
+fn magnet_app() -> AppHarness {
+    let (mut app, _commands) = app_with_candles();
     app.surfaces.toolrail.model_state.switch_rail_magnet(true);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    (app, commands, ctx)
+    app_harness(app, TEST_WINDOW)
 }
 
 fn last_points(app: &QuantickApp) -> Vec<ChartPoint> {
@@ -117,59 +114,61 @@ fn px_per_unit(app: &QuantickApp) -> f32 {
 /// candle, which is the nearest a pointer gets.
 #[test]
 fn a_horizontal_line_clicked_inside_a_candle_takes_its_nearest_print() {
-    let (mut app, _commands, ctx) = magnet_app();
-    assert!(px_per_unit(&app) > 30.0, "{}", px_per_unit(&app));
+    let mut h = magnet_app();
+    let app = h.state();
+    assert!(px_per_unit(app) > 30.0, "{}", px_per_unit(app));
     let [_, _, _, close] = ohlc(60);
     // 0.4 of a unit above the close: well clear of 12 px, nearest the close.
-    let y = price_y(&app, PaneSide::Flow, close + 0.4);
-    let at = egui::pos2(bar_x(&app, 60.0), y);
-    place_drawing(&mut app, &ctx, "horizontal-line", &[at]);
-    assert_eq!(last_points(&app)[0].price, close);
+    let y = price_y(app, PaneSide::Flow, close + 0.4);
+    let at = egui::pos2(bar_x(app, 60.0), y);
+    place_drawing(&mut h, "horizontal-line", &[at]);
+    assert_eq!(last_points(h.state())[0].price, close);
 }
 
 /// A press at `from`, the pointer carried through every one of `path`, and a
 /// release at the last — one frame per stop, the way a hand drags.
-fn drag_through(app: &mut QuantickApp, ctx: &egui::Context, from: egui::Pos2, path: &[egui::Pos2]) {
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![egui::Event::PointerMoved(from), pointer_button(from, true)],
-    );
-    for stop in path {
-        run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(*stop)]);
-    }
+fn drag_through(h: &mut AppHarness, from: egui::Pos2, path: &[egui::Pos2]) {
+    let stops = path
+        .iter()
+        .map(|stop| vec![egui::Event::PointerMoved(*stop)]);
+    step_with(h, std::iter::once(press_at(from, true)).chain(stops));
     let end = *path.last().expect("a drag goes somewhere");
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![egui::Event::PointerMoved(end), pointer_button(end, false)],
-    );
+    step_with(h, [press_at(end, false)]);
 }
 
 /// Place `id` through `anchors` with the magnet off, so the object starts
 /// on free prices, then switch the magnet on for the move under test.
-fn place_free(app: &mut QuantickApp, ctx: &egui::Context, id: &str, anchors: &[egui::Pos2]) {
-    app.surfaces.toolrail.model_state.switch_rail_magnet(false);
-    place_drawing(app, ctx, id, anchors);
-    app.surfaces.toolrail.model_state.switch_rail_magnet(true);
-    run_frame(app, ctx);
+fn place_free(h: &mut AppHarness, id: &str, anchors: &[egui::Pos2]) {
+    h.state_mut()
+        .surfaces
+        .toolrail
+        .model_state
+        .switch_rail_magnet(false);
+    place_drawing(h, id, anchors);
+    h.state_mut()
+        .surfaces
+        .toolrail
+        .model_state
+        .switch_rail_magnet(true);
+    h.step();
 }
 
 /// A horizontal line grabbed by its body, far from its handle, and
 /// carried into a candle lands on that candle's nearest print exactly.
 #[test]
 fn a_horizontal_line_dragged_by_its_body_lands_on_a_print() {
-    let (mut app, _commands, ctx) = magnet_app();
-    let at = egui::pos2(bar_x(&app, 52.0), price_y(&app, PaneSide::Flow, 104.3));
-    place_free(&mut app, &ctx, "horizontal-line", &[at]);
-    let grab = egui::pos2(bar_x(&app, 35.0), at.y);
-    let [_, _, low_b, _] = ohlc(61);
-    let to = egui::pos2(
-        bar_x(&app, 61.0),
-        price_y(&app, PaneSide::Flow, low_b + 0.4),
+    let mut h = magnet_app();
+    let at = egui::pos2(
+        bar_x(h.state(), 52.0),
+        price_y(h.state(), PaneSide::Flow, 104.3),
     );
-    drag_through(&mut app, &ctx, grab, &[to]);
-    assert_eq!(last_points(&app)[0].price, low_b);
+    place_free(&mut h, "horizontal-line", &[at]);
+    let app = h.state();
+    let grab = egui::pos2(bar_x(app, 35.0), at.y);
+    let [_, _, low_b, _] = ohlc(61);
+    let to = egui::pos2(bar_x(app, 61.0), price_y(app, PaneSide::Flow, low_b + 0.4));
+    drag_through(&mut h, grab, &[to]);
+    assert_eq!(last_points(h.state())[0].price, low_b);
 }
 
 /// Where a shared line ends after its mirror on the time pane is carried

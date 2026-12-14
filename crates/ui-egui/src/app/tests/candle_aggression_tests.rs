@@ -12,13 +12,10 @@ fn print(id: u64, timestamp_ms: i64, price: i64, quantity: i64, side: Side) -> T
     }
 }
 
-pub(super) fn context_fixture(
-    ctx: &egui::Context,
-) -> (
-    QuantickApp,
-    mpsc::Sender<FeedEvent>,
-    mpsc::Receiver<FeedCommand>,
-) {
+type Fixture<D> = (D, mpsc::Sender<FeedEvent>, mpsc::Receiver<FeedCommand>);
+
+/// Twenty one-lot buys five apart, split beside the flow pane, no frame yet.
+fn context_app() -> Fixture<QuantickApp> {
     let (mut app, events, commands, _book) = test_app();
     let prints = (0..20)
         .map(|index| {
@@ -35,38 +32,57 @@ pub(super) fn context_fixture(
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, ctx);
-    run_frame(&mut app, ctx);
-    app.active_tab_mut().time_panes[0]
-        .spec
-        .update(
-            quantick_engine::bar_selection::SelectionCommand::Replace(BarSpec::Tick(4).into()),
-            quantick_engine::bar_selection::BarInputAvailability::PRINTS,
-        )
-        .unwrap();
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().time_panes[0].set_layer_visible(
-        ChartLayer::Footprint,
-        false,
-        &mut Default::default(),
-    );
-    run_frame(&mut app, ctx);
-    assert_eq!(
-        app.active_tab().time_panes[0].series.state.spec(),
-        &BarSpec::Tick(4)
-    );
-    assert_eq!(
-        app.active_tab().time_panes[0]
-            .series
-            .state
-            .tape_price_step(),
-        Some(Decimal::from(5))
-    );
-    // The book worker adopts its auto-sized capture bucket off-thread; land
-    // that publication before any test reads the tape's configuration.
-    settled_frame(&mut app, ctx);
     (app, events, commands)
+}
+
+/// The left context pane on tick(4) bars with its footprint off.
+fn tick_four(app: &mut QuantickApp) {
+    use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
+    let tab = app.active_tab_mut();
+    let tick = SelectionCommand::Replace(BarSpec::Tick(4).into());
+    tab.time_panes[0]
+        .spec
+        .update(tick, BarInputAvailability::PRINTS)
+        .unwrap();
+    tab.apply_spec_changes();
+    tab.apply_spec_changes();
+    tab.time_panes[0].set_layer_visible(ChartLayer::Footprint, false, &mut Default::default());
+}
+
+/// The frame after [`tick_four`] applied it.
+fn assert_tick_four(app: &QuantickApp) {
+    let state = &app.active_tab().time_panes[0].series.state;
+    assert_eq!(state.spec(), &BarSpec::Tick(4));
+    assert_eq!(state.tape_price_step(), Some(Decimal::from(5)));
+}
+
+pub(super) fn context_fixture(ctx: &egui::Context) -> Fixture<QuantickApp> {
+    let (mut app, events, commands) = context_app();
+    run_frame(&mut app, ctx);
+    run_frame(&mut app, ctx);
+    tick_four(&mut app);
+    run_frame(&mut app, ctx);
+    assert_tick_four(&app);
+    // The book worker adopts its auto-sized capture bucket off-thread; land
+    // that publication, on a pinned clock, before any test reads the tape's
+    // configuration.
+    pin_frame_clock(ctx);
+    for _ in 0..2 {
+        settle_workers(&mut app);
+        run_frame(&mut app, ctx);
+    }
+    (app, events, commands)
+}
+
+/// [`context_fixture`] under kittest.
+fn context_harness() -> Fixture<AppHarness> {
+    let (app, events, commands) = context_app();
+    let mut h = app_harness(app, TEST_WINDOW);
+    tick_four(h.state_mut());
+    h.step();
+    assert_tick_four(h.state());
+    settled_frame(&mut h);
+    (h, events, commands)
 }
 
 fn candle_ink(output: &egui::FullOutput, chart: egui::Rect) -> Vec<egui::Shape> {
@@ -104,9 +120,9 @@ fn row_totals(ladder: &BarFootprint) -> (Decimal, Decimal, u64) {
 
 #[test]
 fn candle_aggression_opt_in_preserves_candles_and_the_right_tape() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = context_fixture(&ctx);
+    let (mut h, _events, _commands) = context_harness();
     let layer = ChartLayer::CandleAggression;
+    let app = h.state();
     for (pane, _) in app.active_tab().panes() {
         assert!(
             !pane.layer_switched_on(layer, &app.runtime.style),
@@ -114,8 +130,10 @@ fn candle_aggression_opt_in_preserves_candles_and_the_right_tape() {
         );
     }
     // Ink and tape configuration are both read at this settled state.
-    settle_workers(&mut app);
-    let before = run_frame(&mut app, &ctx);
+    settle_workers(h.state_mut());
+    h.step();
+    let before = h.output().clone();
+    let app = h.state_mut();
     let left = &app.active_tab().time_panes[0];
     assert!(
         left.series.state.bar_footprints().is_empty(),
@@ -126,10 +144,12 @@ fn candle_aggression_opt_in_preserves_candles_and_the_right_tape() {
     assert!(!ink.is_empty(), "the test observes actual candle paint");
     let tape = format!("{:?}", app.active_tab().tape().cached_config());
     app.active_tab_mut().time_panes[0].set_layer_visible(layer, true, &mut Default::default());
-    let after = run_frame(&mut app, &ctx);
+    h.step();
+    let after = h.output().clone();
     // Anything the toggle sent the book worker is published before the
     // right tape is compared, so a change it caused cannot hide in flight.
-    settle_workers(&mut app);
+    let app = h.state_mut();
+    settle_workers(app);
     let left = &app.active_tab().time_panes[0];
     assert!(
         left.orderflow.is_none(),
@@ -152,9 +172,9 @@ fn candle_aggression_opt_in_preserves_candles_and_the_right_tape() {
             .layer_switched_on(layer, &app.runtime.style)
     );
     app.active_tab_mut().time_panes[0].set_layer_visible(layer, false, &mut Default::default());
-    run_frame(&mut app, &ctx);
+    h.step();
     assert!(
-        app.active_tab().time_panes[0]
+        h.state().active_tab().time_panes[0]
             .series
             .state
             .bar_footprints()
@@ -165,14 +185,13 @@ fn candle_aggression_opt_in_preserves_candles_and_the_right_tape() {
 
 #[test]
 fn candle_aggression_keeps_same_millisecond_tick_ownership_and_current_partial() {
-    let ctx = egui::Context::default();
-    let (mut app, events, _commands) = context_fixture(&ctx);
-    app.active_tab_mut().time_panes[0].set_layer_visible(
+    let (mut h, events, _commands) = context_harness();
+    h.state_mut().active_tab_mut().time_panes[0].set_layer_visible(
         ChartLayer::CandleAggression,
         true,
         &mut Default::default(),
     );
-    run_frame(&mut app, &ctx);
+    h.step();
     for (id, price, quantity, side) in [
         (21, 120, 1, Side::Buy),
         (22, 125, 2, Side::Sell),
@@ -184,8 +203,8 @@ fn candle_aggression_keeps_same_millisecond_tick_ownership_and_current_partial()
             .try_send(FeedEvent::Live(print(id, 10_000, price, quantity, side)))
             .unwrap();
     }
-    run_frame(&mut app, &ctx);
-    let state = &app.active_tab().time_panes[0].series.state;
+    h.step();
+    let state = &h.state().active_tab().time_panes[0].series.state;
     assert_eq!(state.bars().len(), 6);
     assert_eq!(
         row_totals(&state.bar_footprints()[5]),
@@ -200,8 +219,8 @@ fn candle_aggression_keeps_same_millisecond_tick_ownership_and_current_partial()
     events
         .try_send(FeedEvent::Live(print(26, 10_000, 145, 16, Side::Buy)))
         .unwrap();
-    let output = run_frame(&mut app, &ctx);
-    let left = &app.active_tab().time_panes[0];
+    h.step();
+    let (output, left) = (h.output(), &h.state().active_tab().time_panes[0]);
     assert_eq!(
         row_totals(left.series.state.partial_footprint().unwrap()),
         (Decimal::from(25), Decimal::ZERO, 2)
@@ -211,12 +230,12 @@ fn candle_aggression_keeps_same_millisecond_tick_ownership_and_current_partial()
     let scale = PriceScale::from_range(range.0, range.1, chart.top(), chart.bottom());
     let x = left.model.viewport.x_center(6, chart.right(), left.slots());
     assert!(
-        circle_at(&output, egui::pos2(x, scale.y(143.2))),
+        circle_at(output, egui::pos2(x, scale.y(143.2))),
         "this frame paints the forming candle's exact quantity-weighted price: (9*140 + 16*145)/25"
     );
     for price in [140.0, 145.0] {
         assert!(
-            !circle_at(&output, egui::pos2(x, scale.y(price))),
+            !circle_at(output, egui::pos2(x, scale.y(price))),
             "one candle owns one dot, not one dot per native row"
         );
     }
@@ -224,9 +243,8 @@ fn candle_aggression_keeps_same_millisecond_tick_ownership_and_current_partial()
 
 #[test]
 fn candle_aggression_paints_after_co_enabled_footprint_plates() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = context_fixture(&ctx);
-    let left = &mut app.active_tab_mut().time_panes[0];
+    let (mut h, _events, _commands) = context_harness();
+    let left = &mut h.state_mut().active_tab_mut().time_panes[0];
     left.model.viewport.zoom(5.0);
     left.set_footprint_override(Some(crate::footprint_config::FootprintConfig {
         style: crate::footprint_config::FootprintStyle::Split,
@@ -237,9 +255,9 @@ fn candle_aggression_paints_after_co_enabled_footprint_plates() {
     for layer in [ChartLayer::Footprint, ChartLayer::CandleAggression] {
         left.set_layer_visible(layer, true, &mut Default::default());
     }
-    run_frame(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
-    let chart = app.active_tab().time_panes[0]
+    h.run_steps(2);
+    let output = h.output();
+    let chart = h.state().active_tab().time_panes[0]
         .frame
         .chart_rect
         .unwrap()
@@ -286,9 +304,9 @@ fn candle_aggression_paints_after_co_enabled_footprint_plates() {
 /// bars bring back no strip of timeframes, only the interval on the control.
 #[test]
 fn a_context_header_names_the_applied_bars_tick_or_time() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = context_fixture(&ctx);
-    let texts = painted_text(&run_frame(&mut app, &ctx));
+    let (mut h, _events, _commands) = context_harness();
+    h.step();
+    let texts = painted_text(h.output());
     assert!(
         texts.iter().any(|text| text.starts_with("Tick · 4")),
         "the left header must report its applied tick bars: {texts:?}"
@@ -297,6 +315,7 @@ fn a_context_header_names_the_applied_bars_tick_or_time() {
         !texts.iter().any(|text| text == "1m"),
         "the tick chart must not claim the retained time preset is active"
     );
+    let app = h.state_mut();
     app.active_tab_mut().time_panes[0]
         .spec
         .update(
@@ -306,7 +325,8 @@ fn a_context_header_names_the_applied_bars_tick_or_time() {
         .unwrap();
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
-    let texts = painted_text(&run_frame(&mut app, &ctx));
+    h.step();
+    let texts = painted_text(h.output());
     assert!(
         texts.iter().any(|text| text.starts_with("Time · 1m")),
         "time bars read their interval on the control: {texts:?}"

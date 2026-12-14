@@ -341,12 +341,14 @@ fn alert_socket_target_binding_and_reopen() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
     run_frame(&mut app, &ctx);
-    let index = place_drawing(
-        &mut app,
-        &ctx,
-        "rectangle",
-        &[egui::pos2(500.0, 300.0), egui::pos2(650.0, 420.0)],
-    );
+    // Placed by the old driver: the gateway helpers below frame on `ctx`.
+    app.surfaces
+        .toolrail
+        .arm(Tool::Drawing(drawing_tool("rectangle")));
+    click_chart(&mut app, &ctx, egui::pos2(500.0, 300.0));
+    click_chart(&mut app, &ctx, egui::pos2(650.0, 420.0));
+    run_frame(&mut app, &ctx);
+    let index = app.active_tab().drawing_pane().drawings.items().len() - 1;
     app.surfaces.toolrail.arm(Tool::Pointer);
     app.drawing_pane_mut().drawings.select(Some(index));
     run_frame(&mut app, &ctx);

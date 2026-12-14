@@ -1,20 +1,23 @@
 use super::*;
-use crate::panel_test_support::TestPass as _;
+
+/// Four frames in a `width` x 780 window at `scale` native pixels per point.
+fn at_scale(h: &mut AppHarness, width: f32, scale: f32) {
+    h.set_size(egui::vec2(width, 780.0));
+    let root = h.input_mut().viewports.entry(egui::ViewportId::ROOT);
+    root.or_default().native_pixels_per_point = Some(scale);
+    h.run_steps(4);
+}
 
 #[test]
 fn drawing_toolbar_avoids_manager() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    let index = place_drawing(
-        &mut app,
-        &ctx,
-        "trend-line",
-        &[egui::pos2(400.0, 300.0), egui::pos2(600.0, 400.0)],
-    );
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let line = [egui::pos2(400.0, 300.0), egui::pos2(600.0, 400.0)];
+    let index = place_drawing(&mut h, "trend-line", &line);
+    let app = h.state_mut();
     app.surfaces.toolrail.arm(Tool::Pointer);
     app.drawing_pane_mut().drawings.select(Some(index));
     for parked in [false, true] {
+        let app = h.state_mut();
         if parked {
             app.surfaces
                 .drawing_chrome
@@ -22,13 +25,13 @@ fn drawing_toolbar_avoids_manager() {
                 .set_manual(egui::pos2(55.0, 190.0));
         }
         for (locked, hidden) in [(false, false), (true, false), (false, true)] {
+            let app = h.state_mut();
             app.drawing_pane_mut().drawings.set_locked_at(index, locked);
             app.drawing_pane_mut().drawings.set_hidden_at(index, hidden);
             app.surfaces.drawing_chrome.set_manager_open(true);
             app.surfaces.drawing_chrome.forget_context_bar_rect();
-            for _ in 0..3 {
-                run_frame(&mut app, &ctx);
-            }
+            h.run_steps(3);
+            let app = h.state_mut();
             assert!(
                 app.surfaces.drawing_chrome.context_bar_rect().is_none(),
                 "the manager owns object actions while open"
@@ -40,12 +43,14 @@ fn drawing_toolbar_avoids_manager() {
                     .is_empty()
             );
             app.surfaces.drawing_chrome.set_manager_open(false);
-            for _ in 0..3 {
-                run_frame(&mut app, &ctx);
-            }
+            h.run_steps(3);
             if !hidden {
                 assert!(
-                    app.surfaces.drawing_chrome.context_bar_rect().is_some(),
+                    h.state()
+                        .surfaces
+                        .drawing_chrome
+                        .context_bar_rect()
+                        .is_some(),
                     "closing restores the selected object's toolbar"
                 );
             }
@@ -61,7 +66,6 @@ fn layout_readability_combined() {
     ] {
         for width in [1000.0, 1280.0] {
             for scale in [1.0, 1.25, 1.5, 2.0] {
-                let ctx = egui::Context::default();
                 let (mut app, _commands) = app_with_history(100);
                 app.runtime.appearance.apply_builtin(theme, false).unwrap();
                 app.surfaces
@@ -82,25 +86,9 @@ fn layout_readability_combined() {
                         switching: None,
                     },
                 );
-                let mut output = None;
-                for _ in 0..4 {
-                    let mut input = egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(width, 780.0),
-                        )),
-                        ..Default::default()
-                    };
-                    input
-                        .viewports
-                        .entry(egui::ViewportId::ROOT)
-                        .or_default()
-                        .native_pixels_per_point = Some(scale);
-                    let now = frame_instant(&ctx);
-                    output =
-                        Some(ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now))));
-                }
-                let output = output.unwrap();
+                let mut h = app_harness(app, egui::vec2(width, 780.0));
+                at_scale(&mut h, width, scale);
+                let (output, ctx) = (h.output(), &h.ctx);
                 let pnl_shape = output
                     .shapes
                     .iter()
@@ -150,7 +138,7 @@ fn layout_readability_combined() {
                         );
                     }
                 }
-                let palette = crate::theme::get(&ctx);
+                let palette = crate::theme::get(ctx);
                 let rgb = |c: egui::Color32| {
                     quantick_appearance::PremultipliedRgba::from_premultiplied(c.to_array())
                 };
@@ -188,7 +176,7 @@ fn layout_readability_combined() {
                 appearance.apply(theme.source()).unwrap();
                 crate::theme::sync(&reference, &appearance);
                 assert_eq!(
-                    crate::theme::bookmap(&ctx).canvas(),
+                    crate::theme::bookmap(ctx).canvas(),
                     crate::theme::bookmap(&reference).canvas(),
                     "each theme preserves its configured Bookmap canvas"
                 );
@@ -261,13 +249,13 @@ fn drawing_text_and_forms_remain_readable_inspector() {
                 "anchored-vwap",
                 "fixed-range-profile",
             ] {
-                let ctx = egui::Context::default();
                 let (mut app, _commands) = app_with_history(200);
                 app.runtime.appearance.apply_builtin(theme, false).unwrap();
-                run_frame(&mut app, &ctx);
+                let mut h = app_harness(app, TEST_WINDOW);
                 let anchors = [egui::pos2(400.0, 300.0), egui::pos2(600.0, 400.0)];
                 let count = if id == "anchored-vwap" { 1 } else { 2 };
-                let index = place_drawing(&mut app, &ctx, id, &anchors[..count]);
+                let index = place_drawing(&mut h, id, &anchors[..count]);
+                let app = h.state_mut();
                 app.surfaces.toolrail.arm(Tool::Pointer);
                 app.drawing_pane_mut().drawings.select(Some(index));
                 let locked = id == "trend-line";
@@ -285,26 +273,8 @@ fn drawing_text_and_forms_remain_readable_inspector() {
                     "Preset name"
                 };
                 for scale in [1.0, 1.25, 1.5, 2.0] {
-                    let mut output = None;
-                    for _ in 0..4 {
-                        let mut input = egui::RawInput {
-                            screen_rect: Some(egui::Rect::from_min_size(
-                                egui::Pos2::ZERO,
-                                egui::vec2(width, 780.0),
-                            )),
-                            ..Default::default()
-                        };
-                        input
-                            .viewports
-                            .entry(egui::ViewportId::ROOT)
-                            .or_default()
-                            .native_pixels_per_point = Some(scale);
-                        let now = frame_instant(&ctx);
-                        output = Some(
-                            ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now))),
-                        );
-                    }
-                    let output = output.unwrap();
+                    at_scale(&mut h, width, scale);
+                    let output = h.output();
                     let (clipped, text) = output
                         .shapes
                         .iter()
@@ -324,7 +294,7 @@ fn drawing_text_and_forms_remain_readable_inspector() {
                     if locked {
                         assert!(text.galley.job.sections[0].format.font_id.size >= 12.0);
                     } else if theme == quantick_appearance::Builtin::Light {
-                        let ink = crate::theme::get(&ctx).text_support();
+                        let ink = crate::theme::get(&h.ctx).text_support();
                         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(border) if border.rect.contains_rect(rect) && border.stroke.color == ink)), "{id}: editable preset has a visible boundary");
                     }
                 }
@@ -341,14 +311,13 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
         quantick_appearance::Builtin::Dark,
     ] {
         for layout in [CanvasLayout::Time, CanvasLayout::Single] {
-            let ctx = egui::Context::default();
             let (mut app, _commands) = app_with_history(200);
             app.runtime.appearance.apply_builtin(theme, false).unwrap();
             app.active_tab_mut().set_layout(layout);
-            for _ in 0..3 {
-                run_frame(&mut app, &ctx);
-            }
-            let index = place_drawing(&mut app, &ctx, "text", &[egui::pos2(400.0, 300.0)]);
+            let mut h = app_harness(app, TEST_WINDOW);
+            h.step();
+            let index = place_drawing(&mut h, "text", &[egui::pos2(400.0, 300.0)]);
+            let app = h.state_mut();
             app.surfaces.drawing_chrome.end_inline_text_edit();
             app.surfaces.toolrail.arm(Tool::Pointer);
             for color in [
@@ -358,6 +327,7 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
             ] {
                 let authored =
                     quantick_appearance::PremultipliedRgba::from_premultiplied(color.to_array());
+                let app = h.state_mut();
                 app.drawing_pane_mut().drawings.select(Some(index));
                 let drawing = app.drawing_pane_mut().drawings.selected_mut().unwrap();
                 drawing.style.color = authored;
@@ -365,14 +335,13 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
                     .tool
                     .set_inline_text(drawing.payload.as_mut(), "Authored annotation".into());
                 for (selected, locked) in [(false, false), (true, false), (true, true)] {
+                    let app = h.state_mut();
                     app.drawing_pane_mut().drawings.set_locked_at(index, locked);
                     app.drawing_pane_mut()
                         .drawings
                         .select(selected.then_some(index));
-                    let mut output = run_frame(&mut app, &ctx);
-                    for _ in 0..3 {
-                        output = run_frame(&mut app, &ctx);
-                    }
+                    h.run_steps(4);
+                    let (app, output) = (h.state(), h.output());
                     let text = output
                         .shapes
                         .iter()
@@ -391,7 +360,7 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
                             _ => None,
                         })
                         .expect("actual drawing tool paints the annotation");
-                    let palette = app.active_tab().drawing_pane().palette(&ctx);
+                    let palette = app.active_tab().drawing_pane().palette(&h.ctx);
                     // Canvas resolution first, then bare-label shading where
                     // the theme paints no label plates (Light's paper).
                     let resolved = palette
@@ -409,6 +378,7 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
                         authored
                     );
                 }
+                let app = h.state_mut();
                 app.drawing_pane_mut().drawings.set_locked_at(index, false);
                 app.drawing_pane_mut().drawings.select(Some(index));
                 let drawing = app.active_tab().drawing_pane().drawings.items()[index].clone();
@@ -419,19 +389,14 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
                         .drawing_chrome
                         .begin_inline_text_edit(tab, side, index, &drawing)
                 );
-                let mut output = run_frame(&mut app, &ctx);
-                for _ in 0..3 {
-                    output = run_frame(&mut app, &ctx);
-                }
                 // Let the foreground Area's opening fade settle before measuring its ink.
-                for _ in 0..16 {
-                    output = run_frame(&mut app, &ctx);
-                }
+                h.run_steps(4 + 16);
+                let (app, output) = (h.state(), h.output());
                 assert_eq!(
                     app.surfaces.drawing_chrome.inline_text_editing(),
                     Some(index)
                 );
-                let palette = crate::theme::get(&ctx);
+                let palette = crate::theme::get(&h.ctx);
                 let resolved = palette.resolved.legible_drawing(authored);
                 let text = output
                     .shapes
@@ -483,7 +448,7 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
                         .color,
                     authored
                 );
-                app.surfaces.drawing_chrome.end_inline_text_edit();
+                h.state_mut().surfaces.drawing_chrome.end_inline_text_edit();
             }
         }
     }

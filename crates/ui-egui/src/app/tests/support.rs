@@ -492,6 +492,13 @@ pub(super) struct TabEnds {
 /// Open a second market the way the `+` does, minus the real feed spawn:
 /// the same bookkeeping runs, over channels the test drives.
 pub(super) fn open_second_tab(app: &mut QuantickApp, ctx: &egui::Context, symbol: &str) -> TabEnds {
+    let ends = adopt_second_tab(app, symbol);
+    run_frame(app, ctx);
+    ends
+}
+
+/// [`open_second_tab`] without its frame, for an app a harness drives.
+pub(super) fn adopt_second_tab(app: &mut QuantickApp, symbol: &str) -> TabEnds {
     app.apply_tab_action(TabAction::New);
     assert!(
         app.surfaces.market_palette.model_state.is_open(),
@@ -518,7 +525,6 @@ pub(super) fn open_second_tab(app: &mut QuantickApp, ctx: &egui::Context, symbol
         },
         None,
     );
-    run_frame(app, ctx);
     TabEnds {
         events: evt_tx,
         book: book_tx,

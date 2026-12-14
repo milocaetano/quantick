@@ -305,43 +305,16 @@ pub(super) fn drag_sized(
     start: egui::Pos2,
     end: egui::Pos2,
 ) {
-    drag_sized_from_press(app, ctx, size, start, end);
-}
-
-/// [`drag_sized`], returning the press frame's output so a test can check
-/// what the press itself landed on.
-pub(super) fn drag_sized_from_press(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    size: egui::Vec2,
-    start: egui::Pos2,
-    end: egui::Pos2,
-) -> egui::FullOutput {
-    let press = run_frame_sized(
-        app,
-        ctx,
-        size,
+    for events in [
         vec![
             egui::Event::PointerMoved(start),
             pointer_button(start, true),
         ],
-        egui::Modifiers::NONE,
-    );
-    run_frame_sized(
-        app,
-        ctx,
-        size,
         vec![egui::Event::PointerMoved(end)],
-        egui::Modifiers::NONE,
-    );
-    run_frame_sized(
-        app,
-        ctx,
-        size,
         vec![egui::Event::PointerMoved(end), pointer_button(end, false)],
-        egui::Modifiers::NONE,
-    );
-    press
+    ] {
+        run_frame_sized(app, ctx, size, events, egui::Modifiers::NONE);
+    }
 }
 
 pub(super) fn run_frame_at(app: &mut QuantickApp, ctx: &egui::Context, size: egui::Vec2) {
@@ -362,22 +335,7 @@ pub(in crate::app) fn click_chart(
     ctx: &egui::Context,
     position: egui::Pos2,
 ) {
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, true),
-        ],
-    );
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, false),
-        ],
-    );
+    click_sized(app, ctx, TEST_WINDOW, position);
 }
 
 /// A click with a modifier held, and the move that carries the pointer
@@ -426,20 +384,7 @@ pub(super) fn drag_chart(
     start: egui::Pos2,
     end: egui::Pos2,
 ) {
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(start),
-            pointer_button(start, true),
-        ],
-    );
-    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(end)]);
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![egui::Event::PointerMoved(end), pointer_button(end, false)],
-    );
+    drag_sized(app, ctx, TEST_WINDOW, start, end);
 }
 
 /// A press-drag-release with a modifier held for the whole gesture.
@@ -500,24 +445,13 @@ pub(super) fn click_sized(
     size: egui::Vec2,
     position: egui::Pos2,
 ) {
-    run_sized_frame(
-        app,
-        ctx,
-        size,
-        vec![
+    for pressed in [true, false] {
+        let events = vec![
             egui::Event::PointerMoved(position),
-            pointer_button(position, true),
-        ],
-    );
-    run_sized_frame(
-        app,
-        ctx,
-        size,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, false),
-        ],
-    );
+            pointer_button(position, pressed),
+        ];
+        run_sized_frame(app, ctx, size, events);
+    }
 }
 
 pub(super) fn key_press(key: egui::Key) -> egui::Event {
@@ -572,6 +506,17 @@ pub(in crate::app) fn split_app(
     run_frame(&mut app, ctx);
     run_frame(&mut app, ctx);
     (app, commands)
+}
+
+/// [`split_app`] under kittest: `count` trades of history, split, and two
+/// frames so both panes have reported their rects.
+pub(in crate::app) fn split_harness(count: u64) -> (AppHarness, mpsc::Receiver<FeedCommand>) {
+    let (app, commands) = app_with_history(count);
+    let mut h = app_harness(app, TEST_WINDOW);
+    let tab = h.state_mut().active_tab_mut();
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    h.run_steps(2);
+    (h, commands)
 }
 
 /// A point inside the pane on `side`, for a click that focuses it.

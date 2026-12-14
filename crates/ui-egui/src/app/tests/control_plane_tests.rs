@@ -500,44 +500,65 @@ fn the_channel_walks_the_gesture_a_trader_describes() {
 /// the ones where a hand overriding it has the most to lose.
 #[test]
 fn a_parked_popup_greets_the_avwap_and_the_profile_too() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    let avwap = place_drawing(&mut app, &ctx, "anchored-vwap", &[egui::pos2(500.0, 300.0)]);
-    let profile = place_drawing(
-        &mut app,
-        &ctx,
-        "fixed-range-profile",
-        &[egui::pos2(700.0, 300.0), egui::pos2(820.0, 420.0)],
-    );
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let avwap = place_drawing(&mut h, "anchored-vwap", &[egui::pos2(500.0, 300.0)]);
+    let profile_at = [egui::pos2(700.0, 300.0), egui::pos2(820.0, 420.0)];
+    let profile = place_drawing(&mut h, "fixed-range-profile", &profile_at);
 
     // Park it with the VWAP selected, through the title-bar gesture.
-    select_and_open_popup(&mut app, &ctx, avwap);
-    let popup = ctx
-        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
-        .expect("open on the VWAP");
+    select_and_open_popup(&mut h, avwap);
+    let popup = inspector_rect(&h).expect("open on the VWAP");
     let grip = egui::pos2(popup.left() + 60.0, popup.top() + 14.0);
-    drag_chart(&mut app, &ctx, grip, grip + egui::vec2(-220.0, 150.0));
-    run_frame(&mut app, &ctx);
+    drag_on(&mut h, grip, grip + egui::vec2(-220.0, 150.0));
+    h.step();
     assert!(
-        app.surfaces.drawing_chrome.inspector_moved(),
+        h.state().surfaces.drawing_chrome.inspector_moved(),
         "the drag records the manual move"
     );
-    let parked = ctx
-        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
-        .expect("still open")
-        .min;
+    let parked = inspector_rect(&h).expect("still open").min;
 
     assert_eq!(
-        select_and_open_popup(&mut app, &ctx, profile),
+        select_and_open_popup(&mut h, profile),
         parked,
         "the volume profile's settings open where the hand left the window"
     );
     assert_eq!(
-        select_and_open_popup(&mut app, &ctx, avwap),
+        select_and_open_popup(&mut h, avwap),
         parked,
         "and so do the VWAP's, coming back to it"
     );
+}
+
+/// Select `index` the way a click on the object does, raise the properties
+/// popup through the gear's own door, and report where it opened.
+fn select_and_open_popup(h: &mut AppHarness, index: usize) -> egui::Pos2 {
+    h.state_mut()
+        .drawing_pane_mut()
+        .drawings
+        .select(Some(index));
+    h.step();
+    let chrome = &mut h.state_mut().surfaces.drawing_chrome;
+    chrome.set_inspector_open(true);
+    h.run_steps(2);
+    let chrome = &h.state().surfaces.drawing_chrome;
+    // egui keeps an Area's last rect after it stops being shown: ask the
+    // app what it drew before reading egui.
+    assert!(chrome.inspector_open(), "the gear's door is open");
+    assert!(
+        !chrome.inspector_pinned(),
+        "and the popup is floating, not docked"
+    );
+    assert_eq!(
+        h.state().active_tab().drawing_pane().drawings.selected(),
+        Some(index),
+        "on the object this call selected"
+    );
+    inspector_rect(h).expect("the properties popup is open").min
+}
+
+fn inspector_rect(h: &AppHarness) -> Option<egui::Rect> {
+    h.ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
 }
 
 #[test]
