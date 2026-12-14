@@ -214,7 +214,7 @@ fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
     );
 }
 
-/// Wiring only: the link owns which notice wins (`quantick_feed::link`).
+/// Wiring only: the feed state owns which notice wins (`quantick_session::feed_state`).
 #[test]
 fn the_tab_drains_its_feed_notices_onto_the_link() {
     let (mut app, notices, _feed_ends) = test_app_with_notices();

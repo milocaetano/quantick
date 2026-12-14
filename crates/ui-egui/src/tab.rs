@@ -297,6 +297,13 @@ impl Tab {
         quantick_feed::port::test_support::commands(&self.port)
     }
 
+    /// The replay playhead this tab's feed port reads, while it plays one.
+    pub fn port_replay_status(
+        &self,
+    ) -> Option<&std::sync::Arc<quantick_feed::replay::ReplayStatus>> {
+        quantick_feed::port::test_support::replay_status(&self.port)
+    }
+
     /// Make `recording`, with no worker behind it, this tab's source without
     /// an attach: the state plays its session, the port its playhead.
     pub fn play_detached_for_test(&mut self, recording: quantick_feed::ReplayLink) {

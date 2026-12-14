@@ -153,6 +153,13 @@ pub mod test_support {
         &port.commands
     }
 
+    /// The replay worker's playhead `port` reads, while a recording is its
+    /// source: a test that checks a rebind kept the same one.
+    #[must_use]
+    pub fn replay_status(port: &FeedPort) -> Option<&std::sync::Arc<crate::replay::ReplayStatus>> {
+        port.replay.as_ref()
+    }
+
     /// Send `port`'s commands on `commands` instead, for a test that needs a
     /// full or closed channel.
     pub fn set_commands(port: &mut FeedPort, commands: mpsc::Sender<FeedCommand>) {

@@ -137,12 +137,13 @@ impl ReplayStatus {
             .store(playhead.is_finished(), Ordering::Relaxed);
     }
 
-    /// The playhead as one reading. The rewind count is loaded before the
-    /// position: the worker stores them the other way round, so a count that
-    /// moved always comes with the position it moved to.
+    /// The playhead as one reading. The rewind count is loaded with Acquire
+    /// before the position, and the worker publishes it with Release after
+    /// storing the position, so a count that moved always comes with the
+    /// position it moved to.
     #[must_use]
     pub fn reading(&self) -> Playback {
-        let rewinds = self.rewinds.load(Ordering::Relaxed);
+        let rewinds = self.rewinds.load(Ordering::Acquire);
         let rewind_target_ms = self.rewind_target_ms.load(Ordering::Relaxed);
         Playback {
             position_ms: self.position_ms.load(Ordering::Relaxed),
@@ -161,7 +162,7 @@ impl ReplayStatus {
     /// The worker applied a restart or a seek that landed at `target_ms`.
     pub(crate) fn note_rewind(&self, target_ms: i64) {
         self.rewind_target_ms.store(target_ms, Ordering::Relaxed);
-        self.rewinds.fetch_add(1, Ordering::Relaxed);
+        self.rewinds.fetch_add(1, Ordering::Release);
     }
 
     /// Move the published playhead, as a worker's forward play would.

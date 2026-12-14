@@ -116,6 +116,7 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
     let saved = toml::to_string(&app.workspace_state().capture_workspace()).unwrap();
     let kinds = format!("{:?}", app.runtime.indicators.registry.slot_kinds());
     let replay = app.active_tab().link.replay.clone().unwrap();
+    let replay_status = app.active_tab().port_replay_status().unwrap().clone();
     let paper = app.active_tab().paper.position_summary();
     let drawings = app.active_tab().flow_pane.drawings.items().len();
     let side = app.active_tab().focused_side();
@@ -157,6 +158,10 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
     let retained = app.active_tab().link.replay.as_ref().unwrap();
     assert!(std::sync::Arc::ptr_eq(&replay.session, &retained.session));
     assert_eq!(replay.status, retained.status);
+    assert!(std::sync::Arc::ptr_eq(
+        &replay_status,
+        app.active_tab().port_replay_status().unwrap()
+    ));
     for (tab, channel) in app.runtime.tabs.iter().zip(commands) {
         assert!(channel.same_channel(tab.port_commands()));
     }

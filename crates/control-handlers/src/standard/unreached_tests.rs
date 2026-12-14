@@ -33,7 +33,7 @@ use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
 use crate::wire::bubble_scale::BubbleScaleTarget;
 use crate::wire::chart::ViewportSnapshot;
-use crate::wire::health::{FeedIntegritySnapshot, DrainTimeSnapshot};
+use crate::wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
 use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};
 use crate::wire::opening_scale::OpeningScaleTarget;
 use crate::wire::scene::SceneSnapshot;

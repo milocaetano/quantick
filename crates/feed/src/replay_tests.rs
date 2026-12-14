@@ -477,6 +477,11 @@ fn a_joined_day_opens_on_the_chart_with_the_tape_waiting() {
         12,
         "parked past what is on the chart"
     );
+    assert_eq!(
+        link.session.day_before_prints(),
+        12,
+        "the worker's own session holds the joined day the cursor parked past"
+    );
     assert_eq!(link.status.reading().total, 40, "the joined day counted in");
     assert_eq!(
         link.status.reading().start_ms,
