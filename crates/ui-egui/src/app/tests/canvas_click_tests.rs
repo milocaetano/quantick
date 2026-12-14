@@ -20,6 +20,19 @@ fn quiet(h: &mut AppHarness) {
     h.run_steps(frames_for(&h.ctx, 2.0) + 2);
 }
 
+/// Whether the last frame's input ended a double click, and a triple.
+fn clicks(h: &AppHarness) -> (bool, bool) {
+    let pointer = h.ctx.input(|input| input.pointer.clone());
+    let double = pointer.button_double_clicked(PRIMARY);
+    (double, pointer.button_triple_clicked(PRIMARY))
+}
+
+/// Whether the candles follow the live edge.
+fn live(h: &AppHarness) -> bool {
+    let pane = &h.state().active_tab().flow_pane;
+    pane.model.viewport.follows_live()
+}
+
 fn hit(app: &QuantickApp, at: egui::Pos2) -> Option<CanvasHit> {
     app.active_tab().flow_pane.hit_test().canvas_hit(at)
 }
@@ -38,14 +51,7 @@ fn into_history(h: &mut AppHarness, px_per_bar: f32, far_prices: bool) {
         assert!(pane.price_view.set_manual_range(10_000.0, 20_000.0));
     }
     h.step();
-    assert!(
-        !h.state()
-            .active_tab()
-            .flow_pane
-            .model
-            .viewport
-            .follows_live()
-    );
+    assert!(!live(h));
 }
 
 /// The candles alone, in history at 20 px a bar.
@@ -89,10 +95,7 @@ fn a_real_double_click_on_open_canvas_centres_the_live_price_at_its_spacing() {
     let at = open_canvas(h.state());
     click_at(&mut h, at);
     click_at(&mut h, at);
-    assert!(
-        h.ctx
-            .input(|input| input.pointer.button_double_clicked(PRIMARY))
-    );
+    assert!(clicks(&h).0);
     let pane = &h.state().active_tab().flow_pane;
     assert!(pane.model.viewport.follows_live());
     assert_eq!(pane.model.viewport.px_per_bar(), 20.0, "spacing kept");
@@ -126,10 +129,7 @@ fn a_real_triple_click_doubles_the_spacing_though_its_double_moved_a_candle_unde
         "the double's frame put a live candle under the pointer"
     );
     click_at(&mut h, live_candle);
-    assert!(
-        h.ctx
-            .input(|input| input.pointer.button_triple_clicked(PRIMARY))
-    );
+    assert!(clicks(&h).1);
     let pane = &h.state().active_tab().flow_pane;
     assert!(pane.model.viewport.follows_live());
     assert_eq!(pane.model.viewport.px_per_bar(), 40.0, "the triple doubles");
@@ -156,14 +156,7 @@ fn a_real_double_click_on_a_candle_opens_its_settings() {
         "the Candles settings"
     );
     assert_eq!(candles_view(h.state()), before, "the view kept");
-    assert!(
-        !h.state()
-            .active_tab()
-            .flow_pane
-            .model
-            .viewport
-            .follows_live()
-    );
+    assert!(!live(&h));
 }
 
 /// Over the tape the double click returns the tape to live and leaves the
@@ -198,10 +191,7 @@ fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_on
         "no zoom yet"
     );
     click_at(&mut h, tape);
-    assert!(
-        h.ctx
-            .input(|input| input.pointer.button_triple_clicked(PRIMARY))
-    );
+    assert!(clicks(&h).1);
     h.step();
     let zoomed = h.state().active_tab().tape().live_lane_window();
     assert_ne!(zoomed, window, "the third click zooms the tape");
@@ -209,10 +199,7 @@ fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_on
     quiet(&mut h);
     click_at(&mut h, tape);
     click_at(&mut h, tape);
-    assert!(
-        h.ctx
-            .input(|input| input.pointer.button_double_clicked(PRIMARY))
-    );
+    assert!(clicks(&h).0);
     h.step();
     assert_ne!(
         h.state().active_tab().tape().live_lane_window(),
@@ -242,24 +229,10 @@ fn a_single_click_then_a_quick_real_double_click_still_centres() {
     click_at(&mut h, at);
     h.run_steps(frames_for(&h.ctx, 1.0) + 1);
     click_at(&mut h, at);
-    assert!(
-        !h.ctx
-            .input(|input| input.pointer.button_double_clicked(PRIMARY))
-    );
-    assert!(
-        !h.state()
-            .active_tab()
-            .flow_pane
-            .model
-            .viewport
-            .follows_live()
-    );
+    assert!(!clicks(&h).0);
+    assert!(!live(&h));
     click_at(&mut h, at);
-    assert!(
-        h.ctx
-            .input(|input| input.pointer.button_double_clicked(PRIMARY)),
-        "the toolkit counted two"
-    );
+    assert!(clicks(&h).0, "the toolkit counted two");
     let pane = &h.state().active_tab().flow_pane;
     assert!(
         pane.model.viewport.follows_live(),

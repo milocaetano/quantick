@@ -257,30 +257,33 @@ pub(super) fn app_harness(app: QuantickApp, size: egui::Vec2) -> AppHarness {
 }
 
 /// One frame per entry of `frames`, each carrying that entry's events.
-pub(super) fn step_with<const N: usize>(harness: &mut AppHarness, frames: [Vec<egui::Event>; N]) {
+pub(super) fn step_with(
+    harness: &mut AppHarness,
+    frames: impl IntoIterator<Item = Vec<egui::Event>>,
+) {
     for events in frames {
         harness.input_mut().events.extend(events);
         harness.step();
     }
 }
 
+/// The pointer at `at` and its primary button going down or up there.
+pub(super) fn press_at(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+    vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)]
+}
+
 /// A primary click at `at`, a frame for the press and one for the release:
 /// kittest clicks widgets by label, never at a point.
 pub(super) fn click_at(harness: &mut AppHarness, at: egui::Pos2) {
-    let press = |pressed| vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)];
-    step_with(harness, [press(true), press(false)]);
+    step_with(harness, [press_at(at, true), press_at(at, false)]);
 }
 
 /// A press at `start`, a move to `end` and the release there, a frame each.
 pub(super) fn drag_on(harness: &mut AppHarness, start: egui::Pos2, end: egui::Pos2) {
-    let moved = |at| egui::Event::PointerMoved(at);
+    let moved = vec![egui::Event::PointerMoved(end)];
     step_with(
         harness,
-        [
-            vec![moved(start), pointer_button(start, true)],
-            vec![moved(end)],
-            vec![moved(end), pointer_button(end, false)],
-        ],
+        [press_at(start, true), moved, press_at(end, false)],
     );
 }
 
