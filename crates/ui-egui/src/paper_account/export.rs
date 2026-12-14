@@ -6,7 +6,7 @@
 //! the rows it closed this session, the CSV it spells them in, and the
 //! journal home it copies into.
 
-use quantick_paper::account::{export_csv, utc_compact};
+use quantick_paper::account::{JournalExport, journal_export};
 use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
 
 use super::{PaperAccount, elide_path};
@@ -74,13 +74,6 @@ impl PaperAccount {
             report.saved_rows(&env).to_vec()
         };
         rows.extend(self.session_history_rows());
-        rows.sort_by_key(|row| (row.trade.closed_ms, row.trade.opened_ms));
-        if rows.is_empty() {
-            self.set_toast("SIM: nothing to export yet - close a trade first.".to_owned());
-            return;
-        }
-        let text = export_csv(&rows, &self.pnl_book());
-        let count = rows.len();
         // The one wall-clock read on this path, and it names a file rather
         // than deciding anything: no venue time says when the trader pressed
         // the button, and the headless account may not ask a clock.
@@ -88,8 +81,17 @@ impl PaperAccount {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
             .unwrap_or(0);
+        let Some(export) = journal_export(rows, &self.pnl_book(), stamp) else {
+            self.set_toast("SIM: nothing to export yet - close a trade first.".to_owned());
+            return;
+        };
+        let JournalExport {
+            file_name,
+            text,
+            count,
+        } = export;
         let dir = self.trades_dir().to_path_buf();
-        let path = dir.join(format!("export-{}.csv", utc_compact(stamp)));
+        let path = dir.join(file_name);
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let result = std::fs::create_dir_all(&dir)

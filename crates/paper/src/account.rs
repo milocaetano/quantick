@@ -33,7 +33,7 @@ mod ticket_edit;
 mod venues;
 
 pub use capture_orders::{CaptureOrders, MAX_CAPTURE_RUNGS};
-pub use journal::{elide_path, export_csv};
+pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, STRATEGY_ENTRY_LOCKED};
 pub use orders::STRATEGIES_SIM_ONLY;
 pub use risk::{RiskEditor, RiskRefusal};
