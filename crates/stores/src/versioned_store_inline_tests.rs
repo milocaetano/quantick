@@ -107,6 +107,12 @@ fn an_unusable_file_is_kept_byte_for_byte_in_the_first_free_slot() {
             notice.contains(&*kept.file_name().unwrap().to_string_lossy()),
             "{row}: {notice}"
         );
+        assert!(
+            notice.contains(&*path.file_name().unwrap().to_string_lossy())
+                && notice.contains("renamed to")
+                && notice.contains("not deleted"),
+            "{row}: names the file, the rename and that nothing was deleted: {notice}"
+        );
         assert!(!notice.contains('\n'), "{row}: one line");
         assert!(guard(&path).is_ok(), "{row}: the next save may write");
     }
@@ -228,7 +234,37 @@ fn a_file_from_a_newer_build_stays_in_place_and_is_never_written() {
         notice(&path).as_deref(),
         Some(
             "Test store not restored: a newer quantick wrote it (format version 4); \
-                 left as it is and not saved this session"
+                 newer.toml was kept as it is, not deleted, and is not saved this session"
         )
+    );
+}
+
+#[test]
+fn every_path_set_aside_or_refused_is_listed_in_path_order_and_a_clean_load_is_not() {
+    let dir = temp_path("listed").with_extension("");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (broken, newer, clean) = (dir.join("b.toml"), dir.join("a.toml"), dir.join("c.toml"));
+    std::fs::write(&broken, CORRUPT).unwrap();
+    std::fs::write(&newer, "version = 4\n").unwrap();
+    std::fs::write(&clean, "version = 3\n").unwrap();
+
+    let _ = open(&broken, "Test store", parse);
+    let _ = open(&newer, "Test store", parse);
+    let _ = open(&clean, "Test store", parse);
+
+    let listed: Vec<_> = notices()
+        .into_iter()
+        .filter(|(path, _)| path.starts_with(&dir))
+        .collect();
+    let paths: Vec<_> = listed.iter().map(|(path, _)| path.clone()).collect();
+    assert_eq!(paths, [newer, broken], "path order, the clean load absent");
+    assert!(listed[0].1.contains("format version 4"), "{}", listed[0].1);
+    assert!(listed[0].1.contains("a.toml was kept"), "{}", listed[0].1);
+    assert!(
+        listed[1]
+            .1
+            .contains("b.toml was renamed to b.toml.unreadable-1, not deleted"),
+        "{}",
+        listed[1].1
     );
 }

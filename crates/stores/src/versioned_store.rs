@@ -266,13 +266,22 @@ fn keep_newer<T>(path: &Path, store: &str, version: u32) -> Opened<T> {
         path,
         Kept {
             notice: format!(
-                "{store} not restored: {}; left as it is and not saved this session",
-                Unusable::Newer(version).why()
+                "{store} not restored: {}; {} was kept as it is, not deleted, \
+                 and is not saved this session",
+                Unusable::Newer(version).why(),
+                name_of(path)
             ),
             refused: true,
         },
     );
     Opened::Refused
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// What happened to one path this session: the trader's notice, and whether
@@ -301,6 +310,17 @@ pub fn notice(path: &Path) -> Option<String> {
         .unwrap_or_else(PoisonError::into_inner)
         .get(path)
         .map(|kept| kept.notice.clone())
+}
+
+/// Every notice this session recorded, ordered by store path.
+#[must_use]
+pub fn notices() -> Vec<(PathBuf, String)> {
+    SET_ASIDE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|(path, kept)| (path.clone(), kept.notice.clone()))
+        .collect()
 }
 
 /// Whether writes to `path` are refused: its file stays in place (it could
@@ -387,11 +407,12 @@ fn set_aside<T>(
             record(
                 path,
                 Kept {
-                    // The file name, not the path: a toast is one line, and the
-                    // `-N` suffix is what the trader needs; the log names the path.
+                    // File names, not paths: a toast is one line, and the `-N`
+                    // suffix is what the trader needs; the log names the path.
                     notice: format!(
-                        "{store} not restored: {why}; kept beside it as {}",
-                        kept.file_name().unwrap_or_default().to_string_lossy()
+                        "{store} not restored: {why}; {} was renamed to {}, not deleted",
+                        name_of(path),
+                        name_of(&kept)
                     ),
                     refused: false,
                 },
@@ -415,8 +436,9 @@ fn set_aside<T>(
                 path,
                 Kept {
                     notice: format!(
-                        "{store} not restored: {why}; it could not be set aside, \
-                         so saving it is off this session"
+                        "{store} not restored: {why}; {} was kept where it is, not deleted, \
+                         and saving it is off this session",
+                        name_of(path)
                     ),
                     refused: true,
                 },
