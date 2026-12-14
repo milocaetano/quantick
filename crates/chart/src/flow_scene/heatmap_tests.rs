@@ -48,6 +48,35 @@ fn frame<'a>(
     }
 }
 
+/// A bid row of strength 0.8 over `x` and `y`, in the projection's units.
+fn cell([x0, x1]: [f64; 2], [y0, y1]: [f64; 2], current_book: bool) -> HeatmapCell {
+    HeatmapCell {
+        generation: 1,
+        side: RestingSide::Bid,
+        price_bucket: Decimal::from(99),
+        quantity: Decimal::from(5),
+        x0,
+        x1,
+        y0,
+        y1,
+        intensity: 0.8,
+        alpha: 0.8,
+        carried: false,
+        time_averaged: false,
+        current_book,
+        lead_span: None,
+    }
+}
+
+/// Every box the scene's meshes paint, in order.
+fn quad_rects(scene: &SceneLayer) -> Vec<[f32; 4]> {
+    let quads = scene.prims.iter().filter_map(|prim| match prim {
+        ScenePrim::Quads(quads) => Some(quads.0.iter().map(|quad| quad.rect)),
+        _ => None,
+    });
+    quads.flatten().collect()
+}
+
 fn meshes(scene: &SceneLayer) -> usize {
     scene
         .prims
@@ -120,36 +149,18 @@ fn paint_one_current_row(style: &OrderflowRenderStyle, live: bool) -> (bool, boo
     let strip = layout.current_book_preview_rect(0.2, 0.3);
     assert!(strip.is_positive());
     let mut projection = projection();
-    projection.cells = Arc::new(vec![HeatmapCell {
-        generation: 1,
-        side: RestingSide::Bid,
-        price_bucket: Decimal::from(99),
-        quantity: Decimal::from(5),
-        x0: 1.0,
-        x1: 1.0,
-        y0: 0.2,
-        y1: 0.3,
-        intensity: 0.8,
-        alpha: 0.8,
-        carried: false,
-        time_averaged: false,
-        current_book: true,
-        lead_span: None,
-    }]);
+    projection.cells = Arc::new(vec![cell([1.0, 1.0], [0.2, 0.3], true)]);
     projection.current_book = Some(quantick_orderflow::projection::BookSource {
         update_id: Some(1),
         event_ms: 1_000,
     });
     let scene = heatmap_background(frame(&projection, layout, style, live), None)
         .expect("a pane draws a layer");
+    let rects = quad_rects(&scene);
     let xs = |predicate: &dyn Fn(f32) -> bool| {
-        scene.prims.iter().any(|prim| match prim {
-            ScenePrim::Quads(quads) => quads
-                .0
-                .iter()
-                .any(|quad| predicate(quad.rect[0]) || predicate(quad.rect[2])),
-            _ => false,
-        })
+        rects
+            .iter()
+            .any(|rect| predicate(rect[0]) || predicate(rect[2]))
     };
     let divider = layout.lane_left_x().unwrap();
     let filled = xs(&|x| x >= strip.left - 0.01 && x <= strip.right + 0.01);
@@ -361,4 +372,52 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
         ..both_maps.clone()
     };
     assert_eq!(ink(&neither), (0, 0), "both kinds off and something paints");
+}
+
+/// Each row is a historical cell's price span on a 100 px tall chart: a row
+/// of 4 px or more paints 1 px short with no glow, leaving a seam per price
+/// level; a 2 px row keeps its full height and its glow.
+#[test]
+fn a_tall_heat_row_leaves_a_seam_and_a_short_one_paints_whole() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1000.0, 100.0), &viewport, 60, 56, 5, 300.0);
+    let style = OrderflowRenderStyle {
+        depth_layer: true,
+        lane_depth_layer: true,
+        edge_glow: 0.5,
+        ..OrderflowRenderStyle::default()
+    };
+    for (name, y1, seamed) in [
+        ("4 px", 0.44, true),
+        ("10 px", 0.5, true),
+        ("2 px", 0.42, false),
+    ] {
+        let row = cell([0.2, 0.4], [0.4, y1], false);
+        let FlowRect {
+            left,
+            top,
+            right,
+            bottom,
+        } = layout.heat_cell_rect(&row, style.min_cell_height, false);
+        let mut projection = projection();
+        projection.cells = Arc::new(vec![row]);
+        let scene = heatmap_background(frame(&projection, layout, &style, false), None)
+            .expect("a pane draws a layer");
+        let quads = quad_rects(&scene);
+        if seamed {
+            assert_eq!(
+                quads,
+                [[left, top, right, bottom - 1.0]],
+                "{name}: 1 px short, no glow"
+            );
+        } else {
+            assert_eq!(quads.len(), 2, "{name}: the glow, then the fill");
+            assert_eq!(
+                quads[1],
+                [left, top, right, bottom],
+                "{name}: the fill keeps its height"
+            );
+            assert!(quads[0][1] < top, "{name}: the glow spreads past the row");
+        }
+    }
 }
