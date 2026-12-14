@@ -198,7 +198,7 @@ pub(super) fn observe_connections(
     tabs: &mut ArrangementHost,
     config: &crate::config::AppConfig,
     now_ms: i64,
-    active_stall: Option<&quantick_feed::stall::Stall>,
+    active_stall: Option<&quantick_session::link::Stall>,
 ) {
     #[cfg(feature = "scenario-harness")]
     if crate::loading::reconnect_press_due(now_ms) {

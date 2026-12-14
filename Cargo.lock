@@ -3506,6 +3506,7 @@ name = "quantick-sources"
 version = "0.1.0"
 dependencies = [
  "quantick-engine",
+ "quantick-operability",
  "rust_decimal",
  "serde",
  "serde_json",
