@@ -1,6 +1,11 @@
 # Documentation index
 
-New to the code? [`architecture.md`](architecture.md) is the one-page map: layers, where a feature goes, how a trade flows.
+New here? Read in this order: [`../README.md`](../README.md),
+[`START_HERE.md`](START_HERE.md), [`architecture.md`](architecture.md),
+[`handover.md`](handover.md) and [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
+Design records live in [`design/`](design/) and [`architecture/`](architecture/);
+the agent process is in [`agentic-development.md`](agentic-development.md) and
+[`workflow/`](workflow/), and a human contributor does not need it.
 
 The documents in this tree, grouped by what they are for. Design records
 state their own status in their first lines. **No document here tells you what
@@ -12,10 +17,6 @@ document does own is the rules the code must satisfy, and
 line for the control plane: the contract owns wire rules, the code owns what is
 registered.
 
-New here? [`../README.md`](../README.md) is the project introduction and
-[`../AGENTS.md`](../AGENTS.md) is the entry point for an AI agent — reading
-the repository or driving the running application over MCP.
-
 ## The control plane and the MCP adapter
 
 How an agent operates Quantick: the wire contract, the transport, the trust
@@ -24,7 +25,7 @@ boundary.
 | Document | What it settles |
 | --- | --- |
 | [`control-plane/README.md`](control-plane/README.md) | The directory's own index, its precedence order and its change policy |
-| [`mcp-control-plane-development-plan.md`](mcp-control-plane-development-plan.md) | Scope, principles and target architecture — intent; the contract owns details |
+| [`mcp-control-plane-development-plan.md`](design/mcp-control-plane-development-plan.md) | Scope, principles and target architecture — intent; the contract owns details |
 | [`control-plane/control-contract.md`](control-plane/control-contract.md) | Identifier, schema, revision, authority, limit, tool-surface, determinism and trade-annotation rules |
 | [`control-plane/adr-0001-local-transport-and-instance-discovery.md`](control-plane/adr-0001-local-transport-and-instance-discovery.md) | Why the transport is an authenticated loopback socket and how a client discovers a running instance |
 | [`control-plane/observer-threat-model.md`](control-plane/observer-threat-model.md) | Assets, trust boundaries, threats and required controls for the first profile |
@@ -56,7 +57,7 @@ not a claim that those features have shipped.
 
 [Theme authoring and live application](appearance.md) defines the versioned TOML
 contract, Dark/Light fixtures, ownership and validation. The
-[classified appearance inventory](appearance-inventory.md) maps paint consumers
+[classified appearance inventory](design/appearance-inventory.md) maps paint consumers
 to their owners and records intentional renderer/authored-value exclusions.
 
 ## Scripting and indicators
@@ -64,7 +65,7 @@ to their owners and records intentional renderer/authored-value exclusions.
 | Document | What it covers |
 | --- | --- |
 | [`pine-dialect.md`](pine-dialect.md) | The Quantick Pine reference: the Pine v5 subset, the order-flow builtins, what is deliberately absent |
-| [`indicator-system-plan.md`](indicator-system-plan.md) | The indicator runtime's design record (implemented, M1–M5) |
+| [`indicator-system-plan.md`](design/indicator-system-plan.md) | The indicator runtime's design record (implemented, M1–M5) |
 
 ## Using the chart
 
@@ -78,7 +79,7 @@ to their owners and records intentional renderer/authored-value exclusions.
 
 | Document | What it covers |
 | --- | --- |
-| [`deal-recording.md`](deal-recording.md) | Trades bars on MetaTrader B3: why a tick is not a deal, where the count comes from feed by feed, and the recording that lets a day reopen |
+| [`deal-recording.md`](design/deal-recording.md) | Trades bars on MetaTrader B3: why a tick is not a deal, where the count comes from feed by feed, and the recording that lets a day reopen |
 | [`footprint-design.md`](footprint-design.md) | Footprint / candle tape reading, distilled from a survey of ATAS, Sierra Chart, Bookmap, exocharts and Quantower |
 
 ## User experience

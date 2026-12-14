@@ -89,3 +89,6 @@ A feature is a new file plus one registration line, not edits spread through
   `calendar_day_expected.csv`.
 - The repository rules are tests too: `cargo run -q -p quantick-guards`, and
   `cargo test --workspace` for everything else.
+- Portability is tested, not assumed: CI checks the headless core for
+  `wasm32-unknown-unknown` and runs `quantick-cli`, a shell with no UI, feed
+  or network, against the goldens in `crates/cli/tests/fixtures/`.

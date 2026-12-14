@@ -728,19 +728,19 @@ allocation, no new lock, and no measurable change in `frame_cpu_ms` against
 
 ## 19. References
 
-- [PR 0 control-plane contract](control-plane/README.md): Normative decisions,
+- [PR 0 control-plane contract](../control-plane/README.md): Normative decisions,
   capability inventory, transport ADR, and observer threat model.
-- [`CLAUDE.md`](../CLAUDE.md): Architecture, determinism, dependency direction,
+- [`CLAUDE.md`](../../CLAUDE.md): Architecture, determinism, dependency direction,
   and the "operable without a hand" rule.
 - Local architecture review (the `arch-review` skill, since retired): The
   second-operator contract, including Act, Read, Discover, authorship, and
   authority.
-- [New extension guide](../.claude/skills/new-extension/SKILL.md): Docking
+- [New extension guide](../../.claude/skills/new-extension/SKILL.md): Docking
   ports, performance budgets, and the definition of a modular extension.
-- [`ChartState`](../crates/chart/src/state.rs): Existing headless chart state.
-- [Feed protocol](../crates/feed/src/lib.rs): Existing events, commands,
+- [`ChartState`](../../crates/chart/src/state.rs): Existing headless chart state.
+- [Feed protocol](../../crates/feed/src/lib.rs): Existing events, commands,
   notices, and capabilities.
-- [Drawing registry](../crates/ui-egui/src/drawings/mod.rs): An existing shared,
+- [Drawing registry](../../crates/ui-egui/src/drawings/mod.rs): An existing shared,
   extensible registry.
 - [OpenAI Model Context Protocol documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli):
   STDIO and Streamable HTTP transports, plus MCP configuration in Codex.
