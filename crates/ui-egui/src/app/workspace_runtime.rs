@@ -109,7 +109,11 @@ impl WorkspaceRuntime {
             // Told when its own drain begins, not at the tick's start: the
             // stamp its prints and depth take, and what its ages are judged at.
             tab.core.now.wall_ms = crate::metrics::wall_clock_ms();
+            tab.tell_feed();
             tab.drain_frame_observed(tab_id, config, policy, &mut self.alerts);
+            // The drain's end, read once: each live print it carried records
+            // its drain time.
+            tab.link.end_drain(crate::metrics::wall_clock_ms());
             trades += tab.link.live_trades - before;
         }
         self.alerts.end_frame();

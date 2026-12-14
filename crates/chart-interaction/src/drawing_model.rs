@@ -10,8 +10,7 @@
 /// `time_ms` is the same instant said in market time, captured when the
 /// anchor was placed. Two panes of one symbol disagree completely about bar
 /// indices and agree exactly about market time, which is what lets a drawing
-/// cross from the timeframe chart to the tick chart
-/// (`docs/ux/drawing-tools-2026-08.md` §D7).
+/// cross from the timeframe chart to the tick chart.
 ///
 /// It is an `Option` because a pane cannot always name the time: an anchor
 /// on a pane with no bars yet has no instant behind it, and a drawing whose
@@ -56,8 +55,7 @@ impl ChartPoint {
     }
 }
 
-/// Which charts a drawing appears on
-/// (`docs/ux/drawing-tools-2026-08.md` §D7).
+/// Which charts a drawing appears on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DrawingScope {
     /// The chart it was drawn on, at the bars it was cut to then: switching

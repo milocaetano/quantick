@@ -29,13 +29,69 @@ pub enum ReplayControl {
 }
 
 /// One tab's replay transport, as its bar and `replay.transport.set` send to
-/// it. The feed's link implements it over the worker's command queue.
+/// it. The feed's port implements it over the worker's command queue.
 pub trait ReplayTransport {
     /// The tab plays a recording, so a transport is there to drive.
     fn is_replaying(&self) -> bool;
     /// Queue `control` for the replay worker; `false` when the queue did not
     /// take it.
     fn send_control(&mut self, control: ReplayControl) -> bool;
+}
+
+/// Where a playing recording stands, as one reading of the worker's playhead.
+///
+/// A plain value the feed host reads once a tick and tells the tab, so the
+/// tab never holds the worker's shared state.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Playback {
+    /// Market time reached, in epoch milliseconds.
+    pub position_ms: i64,
+    /// Timestamp of the session's first print.
+    pub start_ms: i64,
+    /// Timestamp of the session's last print.
+    pub end_ms: i64,
+    /// How many prints have been released.
+    pub played: usize,
+    /// How many prints the session holds.
+    pub total: usize,
+    /// The speed multiplier.
+    pub speed: f32,
+    /// Whether playback is running.
+    pub playing: bool,
+    /// Whether the session has played out.
+    pub finished: bool,
+    /// Restarts and seeks applied so far; changes when the playhead jumped.
+    pub rewinds: u64,
+    /// Where the last restart or seek landed, in epoch milliseconds.
+    pub rewind_target_ms: i64,
+}
+
+impl Playback {
+    /// Logical replay time: milliseconds of session time since the first
+    /// trade, in the recording's own clock. This is the control trace's time
+    /// axis (contract §11); wall-clock time never enters it.
+    #[must_use]
+    pub fn elapsed_ms(&self) -> i64 {
+        self.position_ms.saturating_sub(self.start_ms)
+    }
+
+    /// Where the last restart or seek landed, as session-elapsed
+    /// milliseconds — the position the rerun started from.
+    #[must_use]
+    pub fn rewind_target_elapsed_ms(&self) -> i64 {
+        self.rewind_target_ms.saturating_sub(self.start_ms)
+    }
+
+    /// How far through the session playback is, `0.0`..=`1.0`.
+    #[must_use]
+    pub fn progress(&self) -> f32 {
+        let span = self.end_ms.saturating_sub(self.start_ms);
+        if span <= 0 {
+            return if self.finished { 1.0 } else { 0.0 };
+        }
+        let elapsed = self.position_ms.saturating_sub(self.start_ms) as f64;
+        (elapsed / span as f64).clamp(0.0, 1.0) as f32
+    }
 }
 
 /// Slowest and fastest speed the clock accepts, so a stray value cannot stall

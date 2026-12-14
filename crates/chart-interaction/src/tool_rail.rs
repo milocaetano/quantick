@@ -2,8 +2,8 @@
 //! how long each stage is, how far the scrolling tool band can move, and which
 //! window edge a dragged rail lands on.
 //!
-//! Pure arithmetic over pixel extents, so the rules of
-//! `docs/drawing-toolbar-ux.md` are decided and tested without a window. The
+//! Pure arithmetic over pixel extents, so the drawing rail's layout rules
+//! are decided and tested without a window. The
 //! app's rail paints what these answer and records the band window a reader
 //! that is not looking at the screen names its controls from.
 

@@ -8,8 +8,7 @@
 //! belongs to the application around that.
 //!
 //! That split is what lets one tab hold two panes over the same trades: a flow
-//! pane and a time-frame pane, the split view of `docs/ux/ui-design-model.md`
-//! §11. Every egui interaction id a pane registers is derived from
+//! pane and a time-frame pane, the split view. Every egui interaction id a pane registers is derived from
 //! [`ChartPane::id`] for the same reason — two panes registering one id would
 //! share a drag.
 

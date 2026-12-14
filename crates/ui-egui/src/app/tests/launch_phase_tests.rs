@@ -112,7 +112,8 @@ fn a_launch_hooks_call_never_lands_in_a_replays_control_trace() {
     let session = recording_at(&dir);
     let sidecar = crate::control::replay_trace_path_for(&session.path);
     let (mut app, _commands) = app_with_history(12);
-    app.active_tab_mut().link.replay = Some(detached_link(session));
+    app.active_tab_mut()
+        .play_detached_for_test(detached_link(session));
     let input = serde_json::json!({
         "tab_id": app.runtime.tabs.active_id().to_string(),
         "pane_id": app.active_tab().flow_pane.id.to_string(),

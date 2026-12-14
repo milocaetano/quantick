@@ -1,5 +1,5 @@
 //! The right dock: one tabbed panel for everything a trader keeps open while
-//! trading (`docs/ux/ui-design-model.md` §7).
+//! trading.
 //!
 //! Tabs — Session, Trading, Trades (Indicators docks here when it lands) — replace
 //! the stack of left `SidePanel`s: the chart pays the dock width once, not per

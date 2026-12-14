@@ -1,5 +1,5 @@
 //! The workspace book as named calls: which workspace a tab uses, and the
-//! saved recipes (`docs/ux/window-menu-and-workspace-tabs.md`). Each docks
+//! saved recipes. Each docks
 //! through [`crate::call::Call`] and reaches the book through
 //! [`WorkspaceBookHost::workspaces`]; a host that lends none answers
 //! unavailable.

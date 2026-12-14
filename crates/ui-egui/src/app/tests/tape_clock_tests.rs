@@ -24,10 +24,12 @@ fn replay_clock_uses_applied_prints_to_bound_playhead_motion_and_pause() {
     let status = std::sync::Arc::clone(&link.status);
     let (mut app, _events, _commands, _book) = test_app();
     enable_tape_only(&mut app);
-    app.active_tab_mut().link.replay = Some(link);
+    app.active_tab_mut().play_detached_for_test(link);
     app.active_tab_mut().flow_pane.ingest_backfill(&[first]);
 
     replay_support::set_position_ms(&status, start + 1_000);
+
+    app.active_tab_mut().tell_feed();
     app.active_tab_mut().update_tape_clock_at(10_000);
     assert_eq!(app.active_tab().tape().lane_now_ms(), Some(start + 1_000));
     // No playhead movement while paused; wall time must not move the tape.
@@ -35,10 +37,12 @@ fn replay_clock_uses_applied_prints_to_bound_playhead_motion_and_pause() {
     assert_eq!(app.active_tab().tape().lane_now_ms(), Some(start + 1_000));
     // The playhead includes its speed multiplier already.
     replay_support::set_position_ms(&status, start + 6_000);
+    app.active_tab_mut().tell_feed();
     app.active_tab_mut().update_tape_clock_at(51_000);
     assert_eq!(app.active_tab().tape().lane_now_ms(), Some(start + 6_000));
     // A released batch has not reached the application yet.
     replay_support::set_position_ms(&status, start + 19_000);
+    app.active_tab_mut().tell_feed();
     app.active_tab_mut().update_tape_clock_at(52_000);
     assert_eq!(app.active_tab().tape().lane_now_ms(), Some(start + 10_000));
     app.active_tab_mut().ingest_live_trade_at(&second, 52_000);
@@ -118,11 +122,12 @@ fn the_time_countdown_reads_the_market_clock_live_and_replayed() {
     app.active_tab_mut()
         .flow_pane
         .set_spec(quantick_engine::BarSpec::Time(60_000));
-    app.active_tab_mut().link.replay = Some(link);
+    app.active_tab_mut().play_detached_for_test(link);
     app.active_tab_mut()
         .flow_pane
         .ingest_backfill(std::slice::from_ref(&first));
     replay_support::set_position_ms(&status, first.timestamp_ms + 20_000);
+    app.active_tab_mut().tell_feed();
     app.active_tab_mut().update_tape_clock_at(10_000);
     assert_eq!(time_left(&app), Some(35_000), "09:00:25 of a 09:00 bar");
     app.active_tab_mut().update_tape_clock_at(40_000);

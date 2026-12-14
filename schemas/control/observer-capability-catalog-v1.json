@@ -11336,7 +11336,7 @@
               },
               "history_reach_running": {
                 "default": false,
-                "description": "Whether a run of *load older* requests is in flight right now.\n\n`#[serde(default)]` keeps it out of the schema's `required` list, which\nis what makes adding it here a *compatible* change to a v1 payload: the\ncontrol-plane contract (§5.6 of the development plan) counts a new\nrequired field as breaking, and a v1 payload recorded by an earlier\nbuild must keep deserializing. Absent reads as \"no run\", which is what\na build with no reach campaigns was in fact reporting.",
+                "description": "Whether a run of *load older* requests is in flight right now.\n\n`#[serde(default)]` keeps it out of the schema's `required` list, which\nis what makes adding it here a *compatible* change to a v1 payload: the\ncontrol-plane contract counts a new\nrequired field as breaking, and a v1 payload recorded by an earlier\nbuild must keep deserializing. Absent reads as \"no run\", which is what\na build with no reach campaigns was in fact reporting.",
                 "type": "boolean"
               },
               "history_trade_count": {
@@ -11634,6 +11634,42 @@
             "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
             "type": "string"
           },
+          "DrainTimeSnapshot": {
+            "description": "Drain time: from drain start to drain end, per live print. Every print of\none drain records that drain's whole duration, over a bounded window of the\nnewest prints (nearest-rank). It is not how long any one print waited for\nany one stage, and time queued before the drain began is not included;\n`arrival_latency_ms` carries that. Wall-clock milliseconds: a sub-millisecond\ndrain reads zero, and a forward clock step reads as drain time.",
+            "properties": {
+              "clamped": {
+                "$ref": "#/$defs/WireU64",
+                "description": "Of the prints the window covers, those whose drain-end stamp preceded\nthe drain-start stamp (a wall-clock step back), counted as zero rather\nthan dropped."
+              },
+              "max_ms": {
+                "format": "int64",
+                "type": "integer",
+                "x-unit": "milliseconds"
+              },
+              "p50_ms": {
+                "format": "int64",
+                "type": "integer",
+                "x-unit": "milliseconds"
+              },
+              "p99_ms": {
+                "format": "int64",
+                "type": "integer",
+                "x-unit": "milliseconds"
+              },
+              "samples": {
+                "$ref": "#/$defs/WireU64",
+                "description": "Prints the window covers."
+              }
+            },
+            "required": [
+              "p50_ms",
+              "p99_ms",
+              "max_ms",
+              "samples",
+              "clamped"
+            ],
+            "type": "object"
+          },
           "FeedIntegritySnapshot": {
             "description": "Counts source messages, never estimates how many executed trades were lost.",
             "properties": {
@@ -11756,11 +11792,10 @@
             "type": "object"
           },
           "IntakeLagSnapshot": {
-            "description": "How long live prints waited inside one window drain before paper trading\nsaw them: the drain's receipt stamp (taken at its first live print) to the\npaper-trading stage, per print, over a bounded window of the newest prints\n(nearest-rank). Time spent queued before the drain began is not included;\n`arrival_latency_ms` carries that. Wall-clock milliseconds: sub-millisecond\nhandling reads zero, and a forward clock step reads as lag.",
+            "description": "The shape `intake_lag` was published with. Nothing builds one any more;\nthe field is always `null`.",
             "properties": {
               "clamped": {
-                "$ref": "#/$defs/WireU64",
-                "description": "Of the prints the window covers, those whose stage stamp preceded the\nreceipt stamp (a wall-clock step back), counted as zero lag rather than\ndropped."
+                "$ref": "#/$defs/WireU64"
               },
               "max_ms": {
                 "format": "int64",
@@ -11778,8 +11813,7 @@
                 "x-unit": "milliseconds"
               },
               "samples": {
-                "$ref": "#/$defs/WireU64",
-                "description": "Prints the window covers."
+                "$ref": "#/$defs/WireU64"
               }
             },
             "required": [
@@ -12109,6 +12143,18 @@
                   "null"
                 ]
               },
+              "drain_time": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DrainTimeSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The whole drain's duration, per live print, over the newest prints;\n`None` before the feed session's first live print. Added to version 1\nas an optional field."
+              },
               "feed_arrival_latency_ms": {
                 "description": "Provider receipt stamp minus venue stamp, one hop before chart drain.\nDifferent clock domains may produce signed offsets; separately sampled\nchart/provider values do not establish precise local queue residence.",
                 "format": "int64",
@@ -12127,7 +12173,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Drain-receipt-to-paper-trading delay over the newest live prints;\n`None` before the feed session's first live print."
+                "description": "Always `null`: no longer measured; read `drain_time`. Kept so a\nversion 1 reader still finds the field it was published with; the\ndrain-time figures never travel under this name, because they\nmeasure something else."
               },
               "sampled_prints": {
                 "$ref": "#/$defs/WireU64",

@@ -277,7 +277,7 @@ fn a_restored_tab_rolls_itself_once_and_says_so() {
 /// The roll's note and the feed's notice are two slots: the new feed's
 /// trouble reaches the status bar and `feed.status` while the note stands
 /// beside it, until the next switch takes it away. Every other notice is the
-/// link's own rule (`quantick_feed::link`).
+/// feed state's own rule (`quantick_session::feed_state`).
 #[test]
 fn the_roll_note_stands_beside_the_notice_until_the_next_switch() {
     let (mut app, _commands) = rolling_app();

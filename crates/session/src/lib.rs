@@ -32,6 +32,7 @@ pub mod canvas_model;
 pub mod close_queue;
 pub mod colour_popover;
 pub mod error;
+pub mod feed_state;
 mod history_chrome;
 pub mod live_sync;
 pub mod live_trade;
@@ -76,25 +77,22 @@ pub use button::{HistoryPagingOff, fmt_history_span};
 pub use paging::REBUILD_FAILED_NOTE;
 pub use view::{PaneView, TabView};
 
-/// The feed vocabulary a tab speaks, defined below the feed host: the typed
-/// requests it sends ([`link::LinkRequest`]) and the values its feed reports.
-/// While the tab lives in the shell, some of these are named only by the tab;
-/// they become this crate's own signatures when lane B moves the tab here
-/// (issue #1783).
+/// The feed vocabulary a tab speaks, defined below the feed host: the port it
+/// pulls through ([`link::LinkPort`]), the typed requests it sends
+/// ([`link::LinkRequest`]) and the values its feed reports, for the shell that
+/// holds the tab.
 pub mod link {
     pub use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedNotice};
     pub use quantick_sources::history_reach::HistoryReach;
     pub use quantick_sources::history_run::{Cancelled, Press};
-    pub use quantick_sources::link_request::{
-        BookCommand, CandlePurpose, Delivery, FeedRequest, LinkRequest,
-    };
+    pub use quantick_sources::link_port::{LinkPort, Pull};
+    pub use quantick_sources::link_request::{BookCommand, Delivery, FeedRequest, LinkRequest};
     pub use quantick_sources::notice_report::{self, popup_primary};
     pub use quantick_sources::ohlcv::OhlcvSlice;
     pub use quantick_sources::recovery::{Recovery, Stall, roll_label};
     pub use quantick_sources::seams::ResumeSeam;
     pub use quantick_sources::stall::ForcedStall;
     pub use quantick_sources::sync::{Desync, SyncLimits, SyncReading};
-    pub use quantick_sources::timing::FeedLatency;
 }
 
 use native::NativeCandles;

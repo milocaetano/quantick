@@ -326,9 +326,9 @@ fn frame_tail_failed_reset_write_shows_no_saved_row_or_healthy_toast() {
 fn frame_tail_recoveries_read_the_tab_facts_and_spawn_through_the_injected_spawn() {
     let (mut app, _commands) = app_with_history(50);
     let dir = crate::scratch::ScratchDir::new("tail-recovery-outcomes");
-    app.active_tab_mut().link.replay = Some(quantick_feed::replay::test_support::detached_link(
-        recording_at(&dir.join("recording")),
-    ));
+    app.active_tab_mut().play_detached_for_test(
+        quantick_feed::replay::test_support::detached_link(recording_at(&dir.join("recording"))),
+    );
     let calls = std::cell::Cell::new(0);
     let mut endpoints = Vec::new();
     let mut spawn = |_, _: &str, _: &quantick_feed::config::MetaTraderSettings, _| {
@@ -352,6 +352,7 @@ fn frame_tail_recoveries_read_the_tab_facts_and_spawn_through_the_injected_spawn
     assert!(!tab.reconnect_feed_with_spawn(config, &mut spawn));
     assert_eq!(calls.get(), 0, "a recording owns the chart");
     tab.link.replay = None;
+    tab.port.detach_recording();
     let generation = tab.link.feed_generation();
     assert!(tab.reconnect_feed_with_spawn(config, &mut spawn));
     assert_eq!(calls.get(), 1);

@@ -1,24 +1,33 @@
 //! The shell side of a tab's feed: the tab's one door to the feed host and its
-//! runtimes. The tab's typed requests go through [`FeedLink::request`].
+//! runtimes. The tab pulls and asks through its [`FeedPort`]; the window reads
+//! the port once a tick and tells the tab's state ([`reading`]).
 
 use std::path::PathBuf;
 
 use crate::config::{MetaTraderSettings, ProviderKind};
 pub(crate) use quantick_feed::plugin::spawn_registered as spawn_plugin;
-pub(crate) use quantick_feed::{DepthEvent, FeedHandle, FeedLink, ReplayRequest, spawn_live};
-use quantick_session::tab_core::drain::DepthPull;
-use tokio::sync::mpsc::error::TryRecvError;
+pub(crate) use quantick_feed::{DepthEvent, FeedHandle, FeedPort, ReplayRequest, spawn_live};
+use quantick_session::feed_state::{FeedHooks, FeedReading};
 
 /// A live feed spawner: [`spawn_live`], or the one a test injects.
 pub(crate) type LiveFeedSpawn<'a> =
     dyn FnMut(ProviderKind, &str, &MetaTraderSettings, Option<PathBuf>) -> FeedHandle + 'a;
 
-/// The next depth event on `link`'s book channel, if one waits.
-pub(crate) fn next_depth(link: &mut FeedLink) -> DepthPull<DepthEvent> {
-    match link.book_events.try_recv() {
-        Ok(event) => DepthPull::Event(event),
-        Err(TryRecvError::Empty) => DepthPull::Empty,
-        Err(TryRecvError::Disconnected) => DepthPull::Closed,
+/// What the running feed behind `port` says now, as the tab's state is told it.
+pub(crate) fn reading(port: &FeedPort) -> FeedReading {
+    FeedReading {
+        capabilities: port.capabilities(),
+        latency: port.latency(),
+        playback: port.playback(),
+    }
+}
+
+/// The harness hooks a tab's feed state opens with; unset in a live session.
+pub(crate) fn hooks() -> FeedHooks {
+    FeedHooks {
+        forced_stall: quantick_feed::stall::forced_from_env(),
+        demo_gap_ms: quantick_feed::demo_gap_ms(),
+        forced_latency: quantick_feed::forced_latency_split(),
     }
 }
 

@@ -21,7 +21,7 @@ pub const HIGH_LAG_MS: i64 = 5_000;
 /// cry wolf, short enough that a wedged connection is visible.
 pub const STALE_TAPE_MS: i64 = 10_000;
 
-/// Replay figures for the provenance section, read from the transport link.
+/// Replay figures for the provenance section, read from the playhead.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ReplayFigures {
     /// Playback speed multiplier.
@@ -30,10 +30,10 @@ pub struct ReplayFigures {
     pub progress: f32,
 }
 
-impl From<&crate::replay::ReplayStatus> for ReplayFigures {
-    fn from(status: &crate::replay::ReplayStatus) -> Self {
+impl From<&quantick_replay::clock::Playback> for ReplayFigures {
+    fn from(status: &quantick_replay::clock::Playback) -> Self {
         Self {
-            speed: status.speed(),
+            speed: status.speed,
             progress: status.progress(),
         }
     }

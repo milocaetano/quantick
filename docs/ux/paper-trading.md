@@ -2,10 +2,8 @@
 
 Status: shipped by the `feat/trade-sim` milestone, **extended by
 `feat/paper-trading-v2`** (drag-to-create brackets, the trades ledger,
-closed-trade marks, the filterable report, export). Companion of
-[quantick UI Design Model](ui-design-model.md) — this feature claims the
-zones the growth map already reserved for order/position surfaces; it invents
-no new chrome. The deterministic core lives in `crates/sim`
+closed-trade marks, the filterable report, export). It claims the zones
+already reserved for order/position surfaces and invents no new chrome. The deterministic core lives in `crates/sim`
 (`quantick-sim`); this document covers how a person meets it.
 
 Design references: TradingView's chart trading (entry/SL/TP as draggable

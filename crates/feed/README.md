@@ -19,10 +19,11 @@ adapters that run one:
   `FeedCapabilities`, `MetaTraderSettings`, `Mt5SideSource` and `Mt5Endpoint`.
   They describe these adapters, so they are declared beside them;
   `quantick-ui-egui`'s `config` re-exports them for its own callers.
-- `replay::test_support` — published on purpose rather than test-only, the
-  way `engine::fixture` is: a detached `ReplayLink` and
-  the two published-state setters a worker drives. The tests that need them
-  live in `quantick-ui-egui`, where `#[cfg(test)]` cannot reach.
+- `replay::test_support` and `port::test_support` — published on purpose
+  rather than test-only, the way `engine::fixture` is: a detached
+  `ReplayLink`, the published-state setters a worker drives, and the port's
+  command channel and capabilities. The tests that need them live in
+  `quantick-ui-egui`, where `#[cfg(test)]` cannot reach.
 - `hooks` — `HookSpec` and `declare_hooks!`, the one-line declaration a module
   makes beside the `QUANTICK_*` it reads. Declared here rather than in the
   application because four of these adapters read a hook and the application's

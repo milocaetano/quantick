@@ -6,7 +6,7 @@ use crate::app::control_host::ControlPort;
 use crate::{control::pane_side_dto, tab::Tab};
 use quantick_chart::loading::LoadingTracker;
 use quantick_control_handlers::health::{FrameReading, HealthScopePort, HealthTab, PaneHealthRead};
-use quantick_control_handlers::wire::health::{FeedIntegritySnapshot, IntakeLagSnapshot};
+use quantick_control_handlers::wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
 use quantick_feed::FeedLatency;
 use quantick_ui_model::orderflow_pane::OrderflowPane;
 
@@ -30,8 +30,8 @@ impl HealthTab for Tab {
     fn latency_split(&self) -> Option<FeedLatency> {
         self.link.latency_split()
     }
-    fn intake_lag(&self) -> Option<IntakeLagSnapshot> {
-        self.link.intake_lag.summary().map(Into::into)
+    fn drain_time(&self) -> Option<DrainTimeSnapshot> {
+        self.link.drain_time.summary().map(Into::into)
     }
     fn trade_gate(&self) -> Option<&quantick_session::link::Desync> {
         self.paper.trade_gate()
