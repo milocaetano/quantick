@@ -146,3 +146,17 @@ fn a_fall_asks_for_tighten_and_tighten_writes_it() {
         .count();
     assert_eq!(raises, 1, "the cut is a fragment, never a baseline edit");
 }
+
+#[test]
+fn an_expect_on_self_is_a_methods_own_call_and_not_counted() {
+    let own = "fn parse(&mut self) { self.expect(&Tok::Comma); self\n.expect(&Tok::Dot); }\n";
+    assert_eq!(sites_of(own), 0);
+    let option = "fn f(&self, x: Option<u8>) { x.expect(\"a\"); self.field.expect(\"b\"); self.a.self.expect(\"c\"); }\n";
+    assert_eq!(sites_of(option), 3);
+}
+
+#[test]
+fn an_expect_on_self_counts_where_self_can_be_an_option() {
+    let source = "impl<T> Invariant<T> for Option<T> { fn invariant(self) -> T { self.expect(\"held\") } }\n";
+    assert_eq!(sites_of(source), 1);
+}

@@ -118,11 +118,12 @@ fn counted(relative: &str) -> bool {
 pub fn sites_of(source: &str) -> usize {
     let text = window_reach::production(source);
     let text = text.as_slice();
+    let std_self = implements_for_std_result(text);
     let methods: usize = PANICKING_METHODS
         .iter()
         .map(|name| {
             words(text, name)
-                .filter(|at| method_call(text, *at, name))
+                .filter(|at| method_call(text, *at, name, std_self))
                 .count()
         })
         .sum();
@@ -142,7 +143,7 @@ pub fn sites_of(source: &str) -> usize {
 
 /// Whether `name` at `at` is called as a method: `.unwrap()` with nothing
 /// between the parentheses, or `.expect(`.
-fn method_call(text: &[u8], at: usize, name: &str) -> bool {
+fn method_call(text: &[u8], at: usize, name: &str, std_self: bool) -> bool {
     let before = text[..at]
         .iter()
         .rposition(|b| !b.is_ascii_whitespace())
@@ -150,11 +151,46 @@ fn method_call(text: &[u8], at: usize, name: &str) -> bool {
     if before != Some(b'.') {
         return false;
     }
+    if name == "expect" && !std_self && receiver_is_self(text, at) {
+        return false;
+    }
     let open = skip_space(text, at + name.len());
     if text.get(open) != Some(&b'(') {
         return false;
     }
     name != "unwrap" || text.get(skip_space(text, open + 1)) == Some(&b')')
+}
+
+/// Whether the file writes `impl .. for Option<..>` or `for Result<..>`:
+/// only there can `self` be a std `Option` or `Result`.
+fn implements_for_std_result(text: &[u8]) -> bool {
+    ["Option", "Result"].iter().any(|name| {
+        words(text, name).any(|at| {
+            let end = text[..at].iter().rposition(|b| !b.is_ascii_whitespace());
+            end.is_some_and(|end| end >= 2 && &text[end - 2..=end] == b"for")
+        })
+    })
+}
+
+/// Whether the method name at `at` is called on exactly `self`, as in
+/// `self.expect(&Tok::Comma)`. A type's own `expect` method is not
+/// `Option::expect`: inside the crate's own impls `self` is that type, unless
+/// the file implements a trait for `Option` or `Result` (see
+/// [`implements_for_std_result`]). `self.field.expect(..)` and `x.expect(..)`
+/// still count.
+fn receiver_is_self(text: &[u8], at: usize) -> bool {
+    let Some(dot) = text[..at].iter().rposition(|b| !b.is_ascii_whitespace()) else {
+        return false;
+    };
+    let Some(end) = text[..dot].iter().rposition(|b| !b.is_ascii_whitespace()) else {
+        return false;
+    };
+    let start = text[..=end]
+        .iter()
+        .rposition(|b| !(b.is_ascii_alphanumeric() || *b == b'_'))
+        .map_or(0, |at| at + 1);
+    let before = text[..start].iter().rposition(|b| !b.is_ascii_whitespace());
+    &text[start..=end] == b"self" && before.is_none_or(|i| text[i] != b'.')
 }
 
 /// Whether the `Result` at `at` takes two type arguments and the second is
