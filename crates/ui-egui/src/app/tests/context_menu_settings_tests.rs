@@ -108,65 +108,62 @@ fn the_footprint_entry_opens_the_footprint_window() {
     );
 }
 
-/// A context chart's menu offers its footprint door and no flow doors, and
-/// the window it opens edits that chart: the menu's chart takes focus.
-#[test]
-fn a_context_charts_footprint_door_edits_that_chart() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 40);
-    let side = PaneSide::Time(0);
-    app.active_tab_mut().focus = PaneSide::Flow;
-    run_frame(&mut app, &ctx);
-    let target = app
-        .active_tab()
-        .pane(side)
-        .frame
-        .chart_area
-        .expect("the split laid out the context chart")
-        .center();
+/// A secondary click at `at`, a frame for the press and one for the release.
+fn right_click(h: &mut AppHarness, at: egui::Pos2) {
     let secondary = |pressed| egui::Event::PointerButton {
-        pos: target,
+        pos: at,
         button: egui::PointerButton::Secondary,
         pressed,
         modifiers: egui::Modifiers::NONE,
     };
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(target), secondary(true)],
-    );
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(target), secondary(false)],
-    );
-    let open = run_frame(&mut app, &ctx);
-    let texts = painted_text(&open);
+    let down = vec![egui::Event::PointerMoved(at), secondary(true)];
+    step_with(h, [down, vec![secondary(false)], vec![]]);
+}
+
+const DOOR: &str = "configure footprint\u{2026}";
+
+/// A context chart's menu offers its footprint door and no flow doors, and
+/// the window it opens edits that chart: the menu's chart takes focus.
+#[test]
+fn a_context_charts_footprint_door_edits_that_chart() {
+    let (mut h, _commands) = split_harness(40);
+    let side = PaneSide::Time(0);
+    h.state_mut().active_tab_mut().focus = PaneSide::Flow;
+    h.step();
+    let target = pane_point(h.state(), side);
+    right_click(&mut h, target);
+    let texts = painted_text(h.output());
     assert!(
         !texts.iter().any(|text| text == "configure L2\u{2026}"),
         "the gear's panel belongs to the flow pane: {texts:?}"
     );
-    let door = painted_text_center(&open, "configure footprint\u{2026}")
+    let door = painted_text_center(h.output(), DOOR)
         .unwrap_or_else(|| panic!("the footprint door is in the main menu: {texts:?}"));
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(door),
-            pointer_button(door, true),
-            pointer_button(door, false),
-        ],
-    );
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.surfaces
-            .chart_settings
-            .model_state
-            .is_open_on(ChartSettingsTab::Footprint)
-    );
+    click_at(&mut h, door);
+    h.step();
+    let settings = &h.state().surfaces.chart_settings.model_state;
+    assert!(settings.is_open_on(ChartSettingsTab::Footprint));
     assert_eq!(
-        app.active_tab().focused_side(),
+        h.state().active_tab().focused_side(),
         side,
         "the footprint window edits the chart whose menu asked"
+    );
+}
+
+/// Wiring for [`quantick_ui_model::menu_close`]: a second right-click on the
+/// chart keeps its context menu open and moves it to the new point.
+#[test]
+fn a_second_right_click_moves_the_context_menu() {
+    let (mut h, _commands) = split_harness(40);
+    let chart = h.state().active_tab().flow_pane.frame.chart_area;
+    let chart = chart.expect("the flow pane laid out");
+    right_click(&mut h, chart.min + egui::vec2(200.0, 160.0));
+    let first = painted_text_center(h.output(), DOOR).expect("the first right-click opens it");
+    // Up and left of the first, clear of the menu that opened down from it.
+    right_click(&mut h, chart.min + egui::vec2(40.0, 40.0));
+    let second = painted_text_center(h.output(), DOOR).expect("the second keeps it open");
+    assert!(
+        second.distance(first - egui::vec2(160.0, 120.0)) < 1.0,
+        "it moved with the pointer: {first:?} -> {second:?}"
     );
 }

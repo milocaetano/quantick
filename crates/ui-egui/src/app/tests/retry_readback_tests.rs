@@ -937,22 +937,13 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         }),
         // A line placed for the call to act on.
         ("annotate.drawing_magnet.set", 1, Moves, |app, ctx| {
-            // The settings window an earlier row opened would eat the click.
-            app.surfaces.chart_settings.model_state.close();
+            place_level(app, PaneSide::Flow, 102.0);
             run_frame(app, ctx);
-            let at = app
-                .active_tab()
-                .drawing_pane()
-                .frame
-                .chart_area
-                .expect("the pane reported its rect")
-                .center();
-            let index = place_drawing(app, ctx, "horizontal-line", &[at]);
-            let pane = app.active_tab().drawing_pane();
+            let pane = &app.active_tab().flow_pane;
             json!({
                 "tab_id": app.runtime.tabs.active_id().to_string(),
                 "pane_id": pane.id.to_string(),
-                "drawing_id": pane.drawings.items()[index].id.0.to_string(),
+                "drawing_id": pane.drawings.items().last().unwrap().id.0.to_string(),
                 "enabled": true,
             })
         }),

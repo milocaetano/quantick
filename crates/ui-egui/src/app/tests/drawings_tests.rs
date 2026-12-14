@@ -1953,31 +1953,23 @@ fn pinning_the_inspector_docks_it_and_frees_the_canvas() {
 /// selection and the grip's double-click reach it.
 #[test]
 fn a_parked_context_bar_greets_the_next_drawing_too() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    let avwap = place_drawing(&mut app, &ctx, "anchored-vwap", &[egui::pos2(500.0, 300.0)]);
-    let profile = place_drawing(
-        &mut app,
-        &ctx,
-        "fixed-range-profile",
-        &[egui::pos2(700.0, 300.0), egui::pos2(820.0, 420.0)],
-    );
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let avwap = place_drawing(&mut h, "anchored-vwap", &[egui::pos2(500.0, 300.0)]);
+    let profile = [egui::pos2(700.0, 300.0), egui::pos2(820.0, 420.0)];
+    let profile = place_drawing(&mut h, "fixed-range-profile", &profile);
 
     // A finished object with the tool disarmed is what a trader has in
     // hand when they reach for the bar.
+    let app = h.state_mut();
     app.surfaces.toolrail.arm(Tool::Pointer);
     app.drawing_pane_mut().drawings.select(Some(avwap));
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let bar = app
-        .surfaces
-        .drawing_chrome
-        .context_bar_rect()
+    h.run_steps(2);
+    let bar = (h.state().surfaces.drawing_chrome.context_bar_rect())
         .expect("the selection raised the bar");
     let grip = egui::pos2(bar.left() + 8.0, bar.center().y);
-    drag_chart(&mut app, &ctx, grip, grip + egui::vec2(-180.0, 200.0));
-    run_frame(&mut app, &ctx);
+    drag_on(&mut h, grip, grip + egui::vec2(-180.0, 200.0));
+    h.step();
+    let app = h.state_mut();
     let parked = app
         .surfaces
         .drawing_chrome
@@ -1991,12 +1983,9 @@ fn a_parked_context_bar_greets_the_next_drawing_too() {
     // for a bar that stopped appearing, which is the regression this test
     // exists to catch. Blank it and let the frame fill it in.
     app.surfaces.drawing_chrome.forget_context_bar_rect();
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    h.run_steps(2);
     assert_eq!(
-        app.surfaces
-            .drawing_chrome
-            .context_bar_rect()
+        (h.state().surfaces.drawing_chrome.context_bar_rect())
             .expect("the next object raises it too")
             .min,
         parked,
@@ -2008,43 +1997,34 @@ fn a_parked_context_bar_greets_the_next_drawing_too() {
     // double and not the tail of a triple: it counts a third click inside
     // twice `max_double_click_delay`. Both halves come off egui rather
     // than a literal — the harness clock advances by `predicted_dt` a
-    // frame, since `run_frame_sized` sends no `time` — so a change to
+    // frame, since kittest sends no `time` — so a change to
     // either default moves this wait with it instead of turning the test
     // into a puzzle about a double-click that stopped registering.
-    let quiet_frames = {
-        let seconds = ctx.options(|options| 2.0 * options.input_options.max_double_click_delay);
-        let dt = f64::from(ctx.input(|input| input.predicted_dt));
-        (seconds / dt).ceil() as usize + 2
-    };
-    for _ in 0..quiet_frames {
-        run_frame(&mut app, &ctx);
-    }
-    let bar = app
-        .surfaces
-        .drawing_chrome
-        .context_bar_rect()
-        .expect("still up");
+    let ctx = &h.ctx;
+    let seconds = ctx.options(|options| 2.0 * options.input_options.max_double_click_delay);
+    let dt = f64::from(ctx.input(|input| input.predicted_dt));
+    h.run_steps((seconds / dt).ceil() as usize + 2);
+    let bar = h.state().surfaces.drawing_chrome.context_bar_rect();
+    let bar = bar.expect("still up");
     let grip = egui::pos2(bar.left() + 8.0, bar.center().y);
     // The hand reaches the grip before it clicks. The drag above left the
     // pointer where it ended, and egui hit-tests a press against the last
     // frame's layers: a tooltip raised there (the status bar's rises over a
     // bar parked low) would take a press that teleports in.
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(grip)]);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(grip),
-            pointer_button(grip, true),
-            pointer_button(grip, false),
-            pointer_button(grip, true),
-            pointer_button(grip, false),
-        ],
-    );
-    app.surfaces.drawing_chrome.forget_context_bar_rect();
-    run_frame(&mut app, &ctx);
+    let mut double = press_at(grip, true);
+    double.extend([false, true, false].map(|pressed| pointer_button(grip, pressed)));
+    step_with(&mut h, [vec![egui::Event::PointerMoved(grip)], double]);
+    h.state_mut()
+        .surfaces
+        .drawing_chrome
+        .forget_context_bar_rect();
+    h.step();
     assert_eq!(
-        app.surfaces.drawing_chrome.context_bar().manual_position(),
+        h.state()
+            .surfaces
+            .drawing_chrome
+            .context_bar()
+            .manual_position(),
         None,
         "the double-click hands placement back to the rule"
     );
@@ -4465,15 +4445,13 @@ fn drawing_controller_registered_conversion_precedes_ordinary_deletion() {
 /// profile.
 #[test]
 fn a_quick_range_profile_released_past_the_newest_tick_bar_is_placed() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame_at(&mut app, &ctx, TEST_WINDOW);
-    let total = app.active_tab().flow_pane.slots();
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let total = h.state().active_tab().flow_pane.slots();
     // Room past the newest bar to release in.
-    let pane = &mut app.active_tab_mut().flow_pane;
+    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     pane.model.viewport.pan_pixels(-300.0, total);
-    settled_frame(&mut app, &ctx);
-    let pane = &app.active_tab().flow_pane;
+    settled_frame(&mut h);
+    let pane = &h.state().active_tab().flow_pane;
     let chart = pane.frame.chart_area.expect("the chart was laid out");
     let history_right = pane.frame.candles_right.expect("the candles were laid out");
     let x_at = |bar: f32| {
@@ -4485,11 +4463,23 @@ fn a_quick_range_profile_released_past_the_newest_tick_bar_is_placed() {
     let start = egui::pos2(x_at(150.5), chart.center().y + 55.0);
     let end = egui::pos2(x_at(future), chart.center().y - 55.0);
 
-    drag_quick_range(&mut app, &ctx, start, end);
+    let secondary = |at, down| vec![egui::Event::PointerMoved(at), secondary_button(at, down)];
+    let moved = vec![egui::Event::PointerMoved(end)];
+    step_with(
+        &mut h,
+        [secondary(start, true), moved, secondary(end, false)],
+    );
+    // The expanded bar's hit rectangle is learned from the frame that first
+    // paints it: one frame, then its button is read before each half of the
+    // click, as `click_quick_range_action` does.
     let profile = crate::surfaces::drawing_chrome::QuickRangeAction::Profile;
-    click_quick_range_action(&mut app, &ctx, profile);
+    h.step();
+    for pressed in [true, false] {
+        let at = quick_range_action(h.state(), profile).rect.center();
+        step_with(&mut h, [press_at(at, pressed)]);
+    }
 
-    let drawings = app.active_tab().flow_pane.drawings.items();
+    let drawings = h.state().active_tab().flow_pane.drawings.items();
     assert_eq!(drawings.len(), 1, "the conversion placed the profile");
 }
 

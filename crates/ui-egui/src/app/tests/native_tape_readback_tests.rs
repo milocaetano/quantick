@@ -96,18 +96,27 @@ fn the_native_tape_is_switched_by_the_layer_call_and_read_back_as_built() {
 }
 
 /// A frame after the order-flow worker has answered the one before it.
-fn settled_frame(app: &mut QuantickApp, ctx: &egui::Context) -> egui::FullOutput {
+fn flushed_frame(app: &mut QuantickApp, ctx: &egui::Context) -> egui::FullOutput {
     run_frame(app, ctx);
     app.active_tab_mut().tape_mut().flush_for_test();
     run_frame(app, ctx)
 }
 
 fn settled_flow_frame(app: &mut QuantickApp, ctx: &egui::Context) -> egui::FullOutput {
+    until_flow(|| (flushed_frame(app, ctx), flow_done(app)))
+}
+
+fn flow_done(app: &QuantickApp) -> bool {
+    let owner = app.active_tab().tape();
+    owner.flow_execution_frame().is_some() && !owner.flow_execution_progress().pending
+}
+
+/// `frame` again until it reports FLOW finished, answering that frame.
+fn until_flow(mut frame: impl FnMut() -> (egui::FullOutput, bool)) -> egui::FullOutput {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
-        let output = settled_frame(app, ctx);
-        let owner = app.active_tab().tape();
-        if owner.flow_execution_frame().is_some() && !owner.flow_execution_progress().pending {
+        let (output, done) = frame();
+        if done {
             return output;
         }
         assert!(
@@ -431,7 +440,7 @@ fn the_bubbles_switch_publishes_regional_flow_independently_of_tape_visibility()
     let mut cockpit = cockpit_client(&directory);
     native_split(&mut app);
     // Initialize the camera before fitting this test's complete retained history.
-    settled_frame(&mut app, &ctx);
+    flushed_frame(&mut app, &ctx);
     fit_flow_fixture(&mut app);
     let switched_on = |app: &QuantickApp| app.active_tab().tape().cached_config().show_aggressions;
     assert!(switched_on(&app), "the trader's candle switch is on");
@@ -487,7 +496,7 @@ fn the_bubbles_switch_publishes_regional_flow_independently_of_tape_visibility()
     assert_eq!(layer["requested"], false, "{layer}");
     assert_eq!(layer["effective"], false, "{layer}");
     assert!(!switched_on(&app), "the settings switch is the layer's own");
-    let frame = settled_frame(&mut app, &ctx);
+    let frame = flushed_frame(&mut app, &ctx);
     assert_eq!(flow_snapshot(&mut app, &mut observer), Value::Null);
     assert!(
         summary_marks(&frame).is_empty(),
@@ -505,7 +514,7 @@ fn the_bubbles_switch_publishes_regional_flow_independently_of_tape_visibility()
     // Tape visibility is independent: its hidden lane still leaves regional FLOW.
     set_layer(&mut app, &mut cockpit, "tape_chart", false);
     fit_flow_fixture(&mut app);
-    let hidden_off = settled_frame(&mut app, &ctx);
+    let hidden_off = flushed_frame(&mut app, &ctx);
     assert!(regional_circles_with_colours(&app, &hidden_off, &regional_colours).is_empty());
     let layer = set_layer(&mut app, &mut cockpit, "bubbles", true);
     assert_eq!(layer["effective"], true, "{layer}");
@@ -527,11 +536,11 @@ fn the_bubbles_switch_publishes_regional_flow_independently_of_tape_visibility()
         .model
         .viewport
         .set_px_per_bar(8.0);
-    let ordinary_off = settled_frame(&mut app, &ctx);
+    let ordinary_off = flushed_frame(&mut app, &ctx);
     let right = app.active_tab().flow_pane.frame.chart_rect.unwrap().right();
     let ordinary_off = other_discs_left_of(&ordinary_off, right);
     set_layer(&mut app, &mut cockpit, "bubbles", true);
-    let ordinary = settled_frame(&mut app, &ctx);
+    let ordinary = flushed_frame(&mut app, &ctx);
     assert_eq!(flow_snapshot(&mut app, &mut observer), Value::Null);
     assert!(regional_circles_with_colours(&app, &ordinary, &regional_colours).is_empty());
     assert!(

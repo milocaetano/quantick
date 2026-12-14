@@ -1,14 +1,5 @@
 use super::*;
 
-/// The pinned clock, settled workers and two frames, as `settled_frame` runs.
-fn settle(h: &mut AppHarness) {
-    pin_frame_clock(&h.ctx);
-    settle_workers(h.state_mut());
-    h.step();
-    settle_workers(h.state_mut());
-    h.step();
-}
-
 fn profile_app() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     let (mut app, events, commands, _book) = test_app();
     let pane = &mut app.active_tab_mut().flow_pane;
@@ -55,7 +46,7 @@ fn profile_app() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     h.run_steps(3);
     // The book worker's publication moves the lane divider and the price
     // scale every target below is read against; land it now.
-    settle(&mut h);
+    settled_frame(&mut h);
     (h, commands)
 }
 
@@ -180,7 +171,7 @@ fn precise_profile_painted_row_moves_and_visible_handle_resizes() {
     assert!(((moved[1].bar - moved[0].bar) - (before[1].bar - before[0].bar)).abs() < 0.1);
     // Drive the visible affordance after the move has refreshed its range,
     // on the geometry the settled frame painted.
-    settle(&mut h);
+    settled_frame(&mut h);
     let handle = profile_handle(h.state(), 1);
     step_with(&mut h, [vec![egui::Event::PointerMoved(handle)]]);
     let hover = h.output();
