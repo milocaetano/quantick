@@ -1,13 +1,11 @@
 //! A tab's feed state: what the transport last said, the readings taken off
-//! the tape as it arrives, and the recording it plays, if any.
+//! the tape, and the recording it plays, if any.
 //!
-//! Contract: plain state, owned by the tab. It pulls only through a
-//! [`LinkPort`] it is lent, and everything that changes while nothing is
-//! pulled — the capabilities, the latency split, the replay playhead — is told
-//! to it as a [`FeedReading`] once a tick and on every attach. The wall clock
-//! is always handed in, and so are the harness hooks ([`FeedHooks`]), so every
-//! judgement here stays deterministic. The channels, threads and clock stay
-//! with the feed host.
+//! Contract: plain state. It pulls only through a [`LinkPort`] it is lent;
+//! what changes while nothing is pulled (capabilities, latency split, replay
+//! playhead) is told to it as a [`FeedReading`] once a tick and on every
+//! attach. The wall clock and the harness hooks ([`FeedHooks`]) are handed
+//! in, so every judgement here stays deterministic.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -38,9 +36,7 @@ pub const FEED_ENDED_NEXT_STEP: &str = "Reconnect to start a new feed session.";
 /// the venue no longer lists onto the one its feed config names next.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rolled {
-    /// The contract the venue does not list.
     pub from: String,
-    /// The contract the tab shows now.
     pub to: String,
 }
 
@@ -63,8 +59,8 @@ pub struct BookLink {
 /// What the feed host reads off its running feed and tells the tab.
 #[derive(Debug, Clone, Copy)]
 pub struct FeedReading {
-    /// What the running feed can really do. The feed narrows it once a
-    /// session tells it what the symbol actually offers.
+    /// What the running feed can really do, narrowed once a session knows
+    /// what the symbol offers.
     pub capabilities: FeedCapabilities,
     /// Where this feed's delay is being spent; `None` on a provider that
     /// cannot cut its own chain, and until the first sample arrives.
@@ -85,8 +81,7 @@ pub struct FeedHooks {
     pub forced_latency: Option<FeedLatency>,
 }
 
-/// The recording a tab plays: what it is, and where its playhead was told
-/// to stand.
+/// The recording a tab plays, and where its playhead was told to stand.
 #[derive(Debug, Clone)]
 pub struct ReplayView {
     /// The session being played, for its symbol, day and timezone.
@@ -122,15 +117,9 @@ impl ReplayView {
     }
 
     /// Prints of the session's *own day* released so far, and how many it
-    /// holds.
-    ///
-    /// The pair the transport bar draws and the control plane publishes, from
-    /// one function because they are one answer. A day joined in front of the
-    /// recording is context the chart was handed, not part of the session
-    /// being rehearsed, so it is counted out of both — and a screen that says
-    /// `0 / 1 446 989` beside a snapshot that says `1 504 020 / 2 951 009` is
-    /// two surfaces disagreeing about the same session, which is a bug of its
-    /// own class here rather than a rounding difference.
+    /// holds: the one answer the transport bar and the control plane both
+    /// read, so they cannot disagree. A day joined in front of the recording
+    /// is context, not the session being rehearsed, and is counted out.
     #[must_use]
     pub fn day_prints(&self) -> (usize, usize) {
         let joined = self.session.day_before_prints();
@@ -140,12 +129,9 @@ impl ReplayView {
         )
     }
 
-    /// Where the tape's clock stands: the playhead, and the time of the
-    /// first print past the `applied` ones the chart holds.
-    ///
-    /// The chart's tape retains every print and never evicts a prefix. A
-    /// replay reset replaces it before its new backfill, so `applied` is the
-    /// cursor in this recording, a joined prior session included.
+    /// The playhead, and the time of the first print past the `applied` ones
+    /// the chart holds. `applied` is the cursor in this recording, a joined
+    /// prior session included: the chart's tape never evicts a prefix.
     #[must_use]
     pub fn clock_after(&self, applied: usize) -> (i64, Option<i64>) {
         let next_ms = self
@@ -157,19 +143,15 @@ impl ReplayView {
     }
 }
 
-/// The feed half of a tab: its session's notices and transport state, the
-/// readings it was told, and the newest live trade it has seen.
+/// The feed half of a tab: notices, transport state, told readings and the
+/// newest live trade.
 pub struct FeedState {
-    /// The newest notice, held until the feed says it is over. A feed that
-    /// blocks once and then goes quiet has to keep saying so — the chart it
-    /// left empty will not.
+    /// The newest notice, held until the feed says it is over: a feed that
+    /// blocks once and goes quiet must keep saying so.
     pub notice: FeedNotice,
-    /// The roll the attach that started this session explains, standing
-    /// beside whatever [`Self::notice`] says. Set by the attach that follows
-    /// a roll and replaced by the next attach — a switch, a reconnect, a
-    /// reload — and by nothing the feed says: progress, a connect, a
-    /// reconnect or an attention for the new contract describe the present
-    /// and leave the roll that led there true.
+    /// The roll the attach that started this session explains, beside
+    /// whatever [`Self::notice`] says. Only the next attach replaces it;
+    /// nothing the feed says does, because the roll that led here stays true.
     pub rolled: Option<Rolled>,
     /// Whether this tab, opened from a saved workspace, rolls itself off a
     /// contract [`Self::notice`] says the venue no longer lists, and the roll
@@ -178,26 +160,16 @@ pub struct FeedState {
     /// Wall clock when the running feed session was attached — the floor for
     /// judging a first connection that never lands.
     pub feed_attached_ms: i64,
-    /// Wall clock when [`Self::feed_connection`] last changed.
-    ///
-    /// The reconnect budget is measured from here rather than from the notice,
-    /// because a supervisor that alternates two lines — `Lost`, then `Waiting`,
-    /// then `Lost` — changes the notice every few seconds while the transport
-    /// stays exactly as broken as it was. Anchored on the notice, that pair
-    /// re-stamped the clock forever and the budget never ran out, which is the
-    /// failure this whole module exists to end.
+    /// Wall clock when [`Self::feed_connection`] last changed: the reconnect
+    /// budget's anchor. Never the notice, which a supervisor alternating
+    /// `Lost` and `Waiting` re-stamps forever while the transport stays broken.
     pub connection_since_ms: i64,
-    /// How many feed sessions this state has taken over since it opened: one
-    /// more on every attach. Read by `feed.status` so a client that lost the
-    /// answer to `feed.reconnect` or `feed.reload` can see whether the tab
-    /// really took a new session, which no other field says.
+    /// Feed sessions taken over since it opened. `feed.status` reports it so a
+    /// client that lost a `feed.reconnect` or `feed.reload` answer can tell
+    /// whether the tab really took a new session.
     feed_generation: u64,
-    /// A stall forced by `QUANTICK_FEED_STALL`, for a scripted run that has to
-    /// photograph the recovery controls without breaking a real feed.
-    ///
-    /// Overrides the judgement when set, and set only from the hook — a live
-    /// session leaves it `None` and reads the real one, exactly as
-    /// [`Self::forced_latency`] does.
+    /// A stall forced by `QUANTICK_FEED_STALL` for a scripted run; overrides
+    /// the judgement, and is `None` in a live session.
     pub forced_stall: Option<ForcedStall>,
     /// The resume floor after a reconnect that kept the timeline, and the
     /// silences no print covers; a reload clears them with the diagnostics.
@@ -212,25 +184,18 @@ pub struct FeedState {
     /// Where this feed's delay is being spent, as last told: the newest
     /// sample, never a queue.
     pub feed_latency: Option<FeedLatency>,
-    /// A latency split forced by `QUANTICK_FAKE_LATENCY_SPLIT`, for a scripted
-    /// run that has to photograph the readout without a slow venue.
-    ///
-    /// Overrides the feed's own reading when set, and set only from the hook —
-    /// a live session leaves it `None` and reads the real one.
+    /// A latency split forced by `QUANTICK_FAKE_LATENCY_SPLIT` for a scripted
+    /// run; overrides the feed's own, and is `None` in a live session.
     pub forced_latency: Option<FeedLatency>,
-    /// `Some` exactly while a recorded session is this tab's source; it is
-    /// the one flag the rest of the UI checks, so replay never grows a second
-    /// copy of "which mode are we in". Per tab: a recording plays in the tab
-    /// that opened it while the others keep streaming, on their own feed
-    /// threads and their own clocks.
+    /// `Some` exactly while a recording is this tab's source: the one replay
+    /// flag the rest of the UI checks. Per tab; the others keep streaming.
     pub replay: Option<ReplayView>,
     pub book: BookLink,
     /// Exchange-to-UI delay measured when the newest live trade arrived.
     /// Stable while the tape is quiet: market inactivity is not transport lag.
     pub latest_trade_latency_ms: Option<i64>,
-    /// Timestamp of the newest live trade (epoch ms), for the tape-age
-    /// readout. The latency above is an observation frozen at arrival; this
-    /// is what wall clock is compared against every frame.
+    /// Timestamp of the newest live trade (epoch ms): what the tape age
+    /// compares wall clock against, unlike the latency frozen at arrival.
     pub latest_trade_ms: Option<i64>,
     /// What the venue said of this session's price
     /// ([`FeedEvent::DayReference`], [`FeedEvent::PriceDecimals`]) and its
@@ -297,13 +262,9 @@ impl FeedState {
     }
 
     /// Take over a freshly spawned feed playing `recording`, if any, at
-    /// `now_ms`, told `reading`.
-    ///
-    /// The old feed's trouble is not the new feed's, so the notice and the
-    /// transport state start clean — switching away from a blocked source must
-    /// not leave its instruction on screen. A roll off an unlisted contract
-    /// leaves its explanation in [`Self::rolled`], and any other attach
-    /// takes it away.
+    /// `now_ms`, told `reading`. The notice and transport state start clean:
+    /// the old feed's trouble is not the new one's. Only a roll leaves an
+    /// explanation, in [`Self::rolled`].
     pub fn attach(&mut self, recording: Option<Arc<Session>>, reading: FeedReading, now_ms: i64) {
         self.feed_generation = self.feed_generation.saturating_add(1);
         self.notice = FeedNotice::Clear;
@@ -341,9 +302,8 @@ impl FeedState {
         }
     }
 
-    /// Forget what this state recorded about the timeline it fed — its gaps,
-    /// its integrity count and its resume floor — when that timeline is
-    /// thrown away by a market switch or a reload.
+    /// Forget the gaps, integrity count and resume floor of a timeline a
+    /// market switch or a reload threw away.
     pub fn forget_timeline(&mut self) {
         self.seams.forget();
         self.feed_integrity = FeedIntegrity::default();
@@ -355,17 +315,10 @@ impl FeedState {
         self.feed_generation
     }
 
-    /// Drain `port`'s notices as of `now_ms`, keeping only the newest.
-    ///
-    /// Level-triggered rather than queued: only the latest state matters, and
-    /// a burst of bridge output must not queue up cards to show one by one.
-    /// A closed channel (a feed with nothing to report) simply yields nothing.
-    ///
-    /// A contract the venue does not list stays named through the retries
-    /// until a session connects or another attention replaces it: an
-    /// attention names its own contract or none, so the roll off it never
-    /// outlives the report it answers. A roll's explanation is not a notice:
-    /// it stands in [`Self::rolled`], beside every notice this drains.
+    /// Drain `port`'s notices as of `now_ms`, keeping only the newest: a burst
+    /// must not queue cards to show one by one. A contract the venue does not
+    /// list stays named through the retries until a session connects or
+    /// another attention replaces it.
     pub fn drain_notices_at(&mut self, port: &mut impl LinkPort, now_ms: i64) {
         while let Some(notice) = port.next_notice() {
             // Queued before the session ended, these describe a session that
@@ -404,13 +357,9 @@ impl FeedState {
     }
 
     /// The running session's next event from `port`, or `None` once nothing
-    /// is waiting.
-    ///
-    /// An empty channel is a quiet feed. A closed one is a feed thread that
-    /// is gone and will deliver nothing more: that is a fact, not a stall's
-    /// inference, so it is reported once per session as an attention notice
-    /// every surface already shows, and logged under `symbol`. An attention
-    /// the provider already raised stands: its reason is the better one.
+    /// is waiting. A closed channel is a feed that is gone, a fact rather than
+    /// a stall's inference: reported once per session as an attention, unless
+    /// the provider already raised one, and logged under `symbol`.
     pub fn next_event(&mut self, port: &mut impl LinkPort, symbol: &str) -> Option<FeedEvent> {
         match port.next_event() {
             Pull::Item(event) => Some(event),
@@ -480,11 +429,8 @@ impl FeedState {
         }
     }
 
-    /// Move the transport to `state`, stamping when it got there.
-    ///
-    /// Only a real transition stamps: a provider that reports the same state
-    /// twice has not changed anything, and treating it as a change would reset
-    /// the budget measured from it.
+    /// Move the transport to `state`. Only a real transition stamps: a
+    /// repeated state must not reset the budget measured from it.
     pub fn set_connection(&mut self, state: FeedConnectionState, now_ms: i64) {
         if self.feed_connection != state {
             self.feed_connection = state;
@@ -494,12 +440,9 @@ impl FeedState {
     }
 
     /// This tab's judgement about a feed that has stopped delivering, or
-    /// `None` while it is merely slow.
-    ///
-    /// Deterministic: the caller supplies wall clock and the tape's age, as
-    /// [`Self::tape_age_at`] reads it. `transport` says whether the running
-    /// source has a transport to recover at all. The decision itself lives in
-    /// [`quantick_sources::stall`] and touches no clock at all.
+    /// `None` while it is merely slow, as [`quantick_sources::stall`] decides
+    /// it. The caller supplies wall clock and the tape's age; `transport` says
+    /// whether the source has a transport to recover at all.
     #[must_use]
     pub fn stall_at(
         &self,
@@ -527,12 +470,10 @@ impl FeedState {
         )
     }
 
-    /// Whether new entries pause on this tab as of `now_ms`: the judgement
-    /// is [`quantick_sources::sync`]'s; this gathers the state's own readings
-    /// and logs each edge of the pause. `symbol` names the tab in the log;
-    /// `offline` is the chart's latched stall. The transport is up only once
-    /// the feed says it connected; a snapshot or backfill on the way does not
-    /// count.
+    /// Whether new entries pause on this tab as of `now_ms`, as
+    /// [`quantick_sources::sync`] judges this state's readings; logs each edge
+    /// under `symbol`. `offline` is the chart's latched stall. The transport
+    /// is up only once the feed says it connected.
     pub fn sync_at(
         &mut self,
         symbol: &str,
@@ -591,10 +532,8 @@ impl FeedState {
         }
     }
 
-    /// Book one live print received at `received_at_ms`, as the window hands
-    /// it to its owners: the price, the arrival delay, the tape-age stamp, the
-    /// count and, off a recording, the drain-start stamp [`Self::end_drain`]
-    /// records.
+    /// Book one live print received at `received_at_ms`; off a recording,
+    /// queue its drain-start stamp for [`Self::end_drain`].
     pub fn observe_live_trade(&mut self, received_at_ms: i64, trade: &quantick_engine::Trade) {
         self.quote.observe_price(trade.price);
         let trade_ms = trade.timestamp_ms;
@@ -616,10 +555,9 @@ impl FeedState {
         }
     }
 
-    /// Where this feed's delay is being spent: the hook's forced split, else
-    /// the provider's own. `None` while replaying — a recording's prints are
-    /// as old as the day they were captured — and on a provider that cannot
-    /// cut its chain.
+    /// Where this feed's delay is being spent: the forced split, else the
+    /// provider's. `None` while replaying and on a provider that cannot cut
+    /// its chain.
     #[must_use]
     pub fn latency_split(&self) -> Option<FeedLatency> {
         if self.replay.is_some() {
@@ -628,34 +566,23 @@ impl FeedState {
         self.forced_latency.or(self.feed_latency)
     }
 
-    /// Delay observed when the newest live trade reached the UI.
-    ///
-    /// `None` while a session is replaying: those prints are as old as the day
-    /// they were recorded, so their original arrival latency is unavailable.
-    ///
-    /// This figure freezes between prints — it is an observation, not a
-    /// measurement of now. [`Self::tape_age_at`] is the one that ages.
+    /// Delay observed when the newest live trade reached the UI, frozen
+    /// between prints ([`Self::tape_age_at`] is the one that ages). `None`
+    /// while replaying: a recording's arrival latency is not known.
     #[must_use]
     pub fn trade_arrival_ms(&self) -> Option<i64> {
         if self.replay.is_some() {
             return None;
         }
-        // Never the forced split's figure. This is a *measurement* — it reaches
-        // the log as APP_HIGH_TRADE_LAG, the control feed scope and the health
-        // view, none of which carry a marker saying a capture run invented it,
-        // and inferred data that is not labelled as such is the one thing this
-        // repo does not ship. The hook drives the readout through the latency
-        // port instead, where every consumer already knows the figure is the
-        // feed's own and not the chart's.
+        // Never the forced split's figure: this measurement reaches the log,
+        // the feed scope and the health view unlabelled, so an invented value
+        // here would be unlabelled inferred data.
         self.latest_trade_latency_ms
     }
 
-    /// How old the newest event on the tape is, as of `now_ms`.
-    ///
-    /// Takes the newer of the trade stream and `book_last_event_ms`, the
-    /// book's newest event, so a symbol with depth but a thin tape is not
-    /// called stale while its book is live. `None` while replaying, and before
-    /// anything has arrived — nothing to be stale about yet.
+    /// How old the newest trade or book event (`book_last_event_ms`) is as of
+    /// `now_ms`, so a thin tape with a live book is not stale. `None` while
+    /// replaying and before anything arrived.
     #[must_use]
     pub fn tape_age_at(&self, book_last_event_ms: Option<i64>, now_ms: i64) -> Option<i64> {
         if self.replay.is_some() {
