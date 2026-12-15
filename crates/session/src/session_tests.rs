@@ -824,6 +824,20 @@ fn progressive_slices_grow_the_prefix_and_the_wait_ends_on_the_last() {
     assert_eq!(shell.sent.len(), asked, "a finished run is not asked again");
 }
 
+/// A pane switched from ticks to time starts asking the venue: the tick pane
+/// asked for nothing, the time pane it becomes asks once.
+#[test]
+fn a_pane_switched_from_ticks_to_time_asks_the_venue() {
+    let mut session = TabSession::new();
+    let mut shell = Shell::new(&[None]);
+    poll(&mut shell, &mut session);
+    assert!(shell.sent.is_empty(), "a tick pane asks nothing");
+    shell.intervals[0] = Some(MINUTE);
+    shell.dispatch(&mut session, Act::Refold, Instant::now());
+    poll(&mut shell, &mut session);
+    assert_eq!(shell.sent.len(), 1, "the time pane it became asks once");
+}
+
 /// A timeframe change refolds the minutes already held without asking the
 /// venue; an interval no whole number of minutes makes takes the prefix away
 /// rather than approximating, a foldable one brings it back, and a pane that
