@@ -273,10 +273,7 @@ fn right_click(h: &mut AppHarness, at: egui::Pos2) -> egui::FullOutput {
     for pressed in [true, false] {
         step_events(
             h,
-            vec![
-                egui::Event::PointerMoved(at),
-                super::drawings_tests::secondary_button(at, pressed),
-            ],
+            vec![egui::Event::PointerMoved(at), secondary_button(at, pressed)],
         );
     }
     frame(h)

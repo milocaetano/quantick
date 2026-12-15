@@ -2,9 +2,6 @@
 //! over exactly, and the channel waits for the trader's width click.
 
 use super::bare_canvas::app_with_history as bare_app_with_history;
-use super::drawings_tests::{
-    click_quick_range_action, drag_quick_range, quick_range_ends, secondary_button,
-};
 use super::*;
 use crate::surfaces::drawing_chrome::QuickRangeAction as Action;
 
