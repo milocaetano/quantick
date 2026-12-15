@@ -73,17 +73,6 @@ pub(super) fn drawing_strokes(output: &egui::FullOutput) -> usize {
         .count()
 }
 
-/// Twice the area of the triangle the three anchors make, in chart space.
-/// Zero exactly when they are collinear — which for a channel means a
-/// corridor of no width, and for a triangle no triangle.
-pub(super) fn anchor_cross(points: &[drawings::ChartPoint]) -> f64 {
-    let [a, b, c] = points else {
-        panic!("a three-anchor object, got {}", points.len());
-    };
-    (f64::from(b.bar) - f64::from(a.bar)) * (c.price - a.price)
-        - (f64::from(c.bar) - f64::from(a.bar)) * (b.price - a.price)
-}
-
 /// A tab split in two, with one shared horizontal line drawn on the flow
 /// pane, and the screen position that line occupies on the *time* pane.
 ///
