@@ -99,7 +99,7 @@ Every message carries a `"type"` discriminator in `snake_case`.
 | `tape_gap` | `symbol: String`, `from_ms: i64`, `to_ms: i64` | Market time inside the backfill no recording covers, sent after the `tape_backfill` it qualifies. The host marks it on the chart as a gap of unknown loss. |
 | `trade` | `symbol: String`, `trade: PluginTradeWire` | Single live trade print. |
 | `trades_batch` | `symbol: String`, `trades: PluginTradeWire[]` | Ordered batch of live trade prints. |
-| `book_snapshot` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Complete L2 order-book image. |
+| `book_snapshot` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Complete L2 order-book image. `timestamp_ms` is on the clock of the symbol's trade prints, never a different one: a print and the book it traded against must share an axis. A venue whose book carries no time stamps it from its newest print carried forward (the Cedro plugin's `book_clock`). |
 | `book_delta` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Incremental L2 book update (`quantity == 0` removes a level). |
 | `ohlcv_history` | `request_id: u64`, `symbol: String`, `interval_ms: i64`, `candles: PluginCandleWire[]`, `is_last?: bool` | Response slice to `fetch_ohlcv`. |
 | `history_prepended` | `request_id: u64`, `symbol: String`, `trades: PluginTradeWire[]`, `exhausted?: bool` | Response to `load_older`. |
