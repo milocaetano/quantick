@@ -4,8 +4,8 @@ use crate::layouts::LayoutId;
 use crate::orderflow_view::OrderflowView;
 use crate::pane::ChartPane;
 use crate::shell::Tab;
+use quantick_session::pane_layers::PaneLayerRead;
 use quantick_session::series::PaneSeries;
-use quantick_ui_model::pane_layers::PaneLayerRead;
 use quantick_ui_model::tab_record::PaneRecordRead;
 use quantick_workspace::arrangement::Arrangement;
 
@@ -24,7 +24,7 @@ impl PaneRecordRead for ChartPane {
         self.legend_collapsed
     }
     fn layer_read(&self) -> PaneLayerRead<'_, OrderflowView> {
-        ChartPane::layer_read(self)
+        self.core.layer_read()
     }
     fn price_view(&self) -> &quantick_chart::price_view::PriceView {
         &self.price_view
