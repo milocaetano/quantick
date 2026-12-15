@@ -43,6 +43,34 @@ fn a_folded_side_leaves_no_gutter_between_its_rail_and_the_open_pane() {
     );
 }
 
+/// A fraction left below the pane floor (an older, wider window) is raised
+/// to the floor once the column is open; folded, it is kept as the width the
+/// rail reopens to.
+#[test]
+fn an_open_split_raises_a_stale_fraction_to_the_floor() {
+    const STALE: f32 = 0.072;
+    let mut fraction = STALE;
+    let lay = |fraction: &mut f32, folds| {
+        column_frame(
+            CanvasLayout::TimeAndFlow,
+            1,
+            (START, WIDTH),
+            fraction,
+            folds,
+        )
+    };
+    assert!(lay(&mut fraction, (true, false)).context_rail.is_some());
+    assert_eq!(fraction, STALE, "a folded column keeps its width");
+    let open = lay(&mut fraction, (false, false));
+    assert!(
+        fraction * WIDTH >= MIN_PANE_WIDTH_PX - 1e-3,
+        "{} px is below the {MIN_PANE_WIDTH_PX} px floor",
+        fraction * WIDTH
+    );
+    let time = open.time.expect("the context column is open");
+    assert!(time.1 - time.0 > STALE * WIDTH, "the column is drawn wider");
+}
+
 /// A stack with a chart folded: the open charts beside it take the divider
 /// between them and it, either side; dividers between open charts stand.
 #[test]

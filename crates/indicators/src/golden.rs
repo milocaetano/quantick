@@ -7,26 +7,8 @@
 
 use std::fmt::Write as _;
 
-use quantick_engine::{BarBuilder, fixture, golden};
-
 use crate::bar::IndicatorBar;
 use crate::indicator::{Ctx, EvalError, Indicator};
-
-/// Replay a trade fixture through a bar builder and project the closed bars.
-/// The trailing in-progress bar is excluded: golden runs cover committed
-/// history.
-///
-/// # Panics
-///
-/// Panics if the fixture does not parse.
-#[must_use]
-pub fn bars_from_trades_csv<B: BarBuilder>(builder: &mut B, trades_csv: &str) -> Vec<IndicatorBar> {
-    let trades = fixture::parse_trades(trades_csv).expect("trade fixture should parse");
-    golden::replay(builder, &trades)
-        .iter()
-        .map(IndicatorBar::from)
-        .collect()
-}
 
 /// Run an indicator over closed bars the way the host will: cvd accumulated
 /// across bars, one commit run per bar.
@@ -106,20 +88,16 @@ pub fn diff_plot_csv(expected: &str, got: &str) -> Option<String> {
         return None;
     }
     let mut body = String::new();
-    for i in 0..expected_lines.len().max(got_lines.len()) {
-        match (expected_lines.get(i), got_lines.get(i)) {
-            (Some(e), Some(g)) if e == g => {}
-            (Some(e), Some(g)) => {
-                let _ = writeln!(body, "  line {i}: expected `{e}`, got `{g}`");
-            }
-            (Some(e), None) => {
-                let _ = writeln!(body, "  line {i}: missing (expected `{e}`)");
-            }
-            (None, Some(g)) => {
-                let _ = writeln!(body, "  line {i}: unexpected `{g}`");
-            }
-            (None, None) => unreachable!("index is below the longer length"),
+    for (i, (e, g)) in expected_lines.iter().zip(&got_lines).enumerate() {
+        if e != g {
+            let _ = writeln!(body, "  line {i}: expected `{e}`, got `{g}`");
         }
+    }
+    for (i, e) in expected_lines.iter().enumerate().skip(got_lines.len()) {
+        let _ = writeln!(body, "  line {i}: missing (expected `{e}`)");
+    }
+    for (i, g) in got_lines.iter().enumerate().skip(expected_lines.len()) {
+        let _ = writeln!(body, "  line {i}: unexpected `{g}`");
     }
     Some(format!(
         "plot golden mismatch (expected {} lines, got {}):\n{}",
@@ -129,48 +107,10 @@ pub fn diff_plot_csv(expected: &str, got: &str) -> Option<String> {
     ))
 }
 
-/// Assert that replaying `trades_csv` through fresh bars and a fresh
-/// indicator produces `expected_plot_csv`, and that the whole pipeline is
-/// deterministic.
-///
-/// Both `make_indicator` and `make_builder` are factories so the harness can
-/// run the pipeline twice from scratch and require byte-identical output.
-///
-/// # Panics
-///
-/// - if a fixture fails to parse;
-/// - if the indicator errors on any bar;
-/// - if the two runs differ (non-determinism);
-/// - if the produced plots differ from the expected fixture.
-pub fn assert_golden<I, FI, B, FB>(
-    make_indicator: FI,
-    make_builder: FB,
-    trades_csv: &str,
-    expected_plot_csv: &str,
-) where
-    I: Indicator,
-    FI: Fn() -> I,
-    B: BarBuilder,
-    FB: Fn() -> B,
-{
-    let run = || {
-        let bars = bars_from_trades_csv(&mut make_builder(), trades_csv);
-        let mut indicator = make_indicator();
-        run_indicator(&mut indicator, &bars).expect("indicator should evaluate the fixture");
-        plot_csv(&indicator)
-    };
-
-    let csv1 = run();
-    let csv2 = run();
-    assert_eq!(
-        csv1, csv2,
-        "non-deterministic indicator: two runs over the same fixture produced different plots",
-    );
-
-    if let Some(report) = diff_plot_csv(expected_plot_csv, &csv1) {
-        panic!("{report}");
-    }
-}
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support::{assert_golden, bars_from_trades_csv};
 
 #[cfg(test)]
 #[path = "golden_tests.rs"]

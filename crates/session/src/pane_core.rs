@@ -15,9 +15,11 @@ use quantick_chart::indicator_session::{
     IndicatorCommand, IndicatorSource, IndicatorWorker, LaneTransport, MAX_LANE_RUNGS, SlotId,
 };
 use quantick_chart::indicator_views::IndicatorViews;
+use quantick_chart::live_strip::LIVE_STRIP_WIDTH_PX;
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::price_view::PriceView;
 use quantick_chart::state::{BarConfiguration, ChartState, SpecSelector};
+use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::Model;
 use quantick_chart_interaction::pane_history::PrefixInstallEffect;
 use quantick_drawings::gesture::{
@@ -26,12 +28,14 @@ use quantick_drawings::gesture::{
 use quantick_drawings::{DrawingTool, TextSpacing};
 use quantick_engine::{Bar, Trade};
 use quantick_indicators::FootprintBar;
-use quantick_layers::LayerState;
+use quantick_layers::{ChartLayer, LayerBlock, LayerState};
+use quantick_sources::config::FeedCapabilities;
 use quantick_stores::pane_style::PanePresentation;
 use quantick_workspace::layout_document::LayoutId;
 use quantick_workspace::pane_layout::PaneLayout;
 use rust_decimal::Decimal;
 
+use crate::pane_layers::{FlowLayers, PaneLayerRead};
 use crate::series::{PaneSeries, SeriesEffect};
 pub use history_worker::HistoryWorker;
 
@@ -676,6 +680,63 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     fn partial_command(&mut self) -> IndicatorCommand {
         let partial = self.series_read().partial_footprint_bar();
         self.lane.command(partial, self.series.state.trades())
+    }
+}
+
+impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
+    /// The layer answers — see [`PaneLayerRead`].
+    pub fn layer_read(&self) -> PaneLayerRead<'_, F> {
+        PaneLayerRead {
+            layers: &self.layers,
+            orderflow: self.orderflow.as_ref(),
+            state: &self.series.state,
+            footprint: &self.presentation.footprint,
+            style: &self.presentation.candles,
+            drawings: &self.drawings,
+        }
+    }
+    pub fn layer_visible(&self, layer: ChartLayer, style: &ChartStyle) -> bool {
+        self.layer_read().visible(layer, style)
+    }
+    pub fn layer_blocked(&self, layer: ChartLayer, feed: FeedCapabilities) -> Option<LayerBlock> {
+        self.layer_read().blocked(layer, feed)
+    }
+
+    /// The tape's two modes, `(tape_only, native_tape)`: tape only hides the
+    /// candles, the native tape fits the shared price axis beside them or alone.
+    pub fn tape_modes(&self) -> (bool, bool) {
+        self.orderflow.as_ref().map_or((false, false), |view| {
+            let config = view.config();
+            (config.shows_tape_alone(), config.native_tape())
+        })
+    }
+
+    /// Width reserved for the live strip this frame. The aggression histogram runs on the trade
+    /// stream every source provides (replay included), so without book data the strip degrades to
+    /// that histogram alone. No tape, or the tape alone, has no strip: it is the trail's (§11).
+    pub fn live_strip_width(&self, capabilities: FeedCapabilities) -> f32 {
+        // Both halves of the strip come from the source: resting depth and the aggressions landing
+        // into it. A source producing neither fills none of it, and the band would be an empty rect
+        // narrowing the candles for good. Passed in rather than cached on the pane, for the reason
+        // `layer_blocked` states: the running feed is resolved once per frame by the caller, and a
+        // copy here would be one more thing to keep in step when MetaTrader narrows its
+        // capabilities mid-session.
+        let beside = self.beside_strip_width(capabilities);
+        if self.tape_modes().0 { 0.0 } else { beside }
+    }
+
+    /// The strip the trail carries beside the tape in either view: tape only measures the
+    /// beside view it returns to with it.
+    pub fn beside_strip_width(&self, capabilities: FeedCapabilities) -> f32 {
+        let (layer, facts) = (
+            ChartLayer::LiveStrip,
+            self.layer_read().facts(Some(capabilities)),
+        );
+        if LayerState::effective(layer, self.layers.requested(layer), facts) {
+            LIVE_STRIP_WIDTH_PX
+        } else {
+            0.0
+        }
     }
 }
 

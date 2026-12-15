@@ -362,3 +362,59 @@ fn every_rename_records_an_edit_and_says_only_whether_the_name_was_typed() {
         "a typed name to another typed name is an edit"
     );
 }
+
+/// An indicator the worker rebuilt into a slot is attached once; a mark
+/// placed already named is created once, and locking it is one edit that
+/// says it was named; no payload carries the name.
+#[test]
+fn attaching_an_indicator_and_placing_a_mark_record_each_once() {
+    use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing};
+    use quantick_indicators::IndicatorDescriptor;
+    const NAME: &str = "CANARY_JOURNAL_secret note";
+    let mut source = Source::new(vec![Tab::new(1, "WIN")]);
+    let mut baseline = SemanticBaseline::capture(&source);
+    let kinds = |events: &[(String, Value)]| -> Vec<String> {
+        assert!(
+            events
+                .iter()
+                .all(|(_, payload)| !payload.to_string().contains(NAME)),
+            "never the name"
+        );
+        events.iter().map(|(kind, _)| kind.clone()).collect()
+    };
+
+    let indicators = &mut source.tabs[0].panes[0].indicators;
+    let slot = indicators.allocate_slot("native.cvd");
+    let descriptor = IndicatorDescriptor {
+        title: "CVD".to_owned(),
+        short_title: None,
+        overlay: false,
+        plots: Vec::new(),
+        fills: Vec::new(),
+        inputs: Vec::new(),
+    };
+    indicators.apply(crate::test_support::rebuilt(slot, descriptor, Vec::new()));
+    let events = frame(&mut baseline, &source);
+    assert_eq!(kinds(&events), ["analysis.indicator.attached"]);
+
+    let drawings = &mut source.tabs[0].panes[0].drawings;
+    let tool = DRAWING_TOOLS
+        .into_iter()
+        .find(|tool| tool.id() == "horizontal-line")
+        .unwrap();
+    let point = ChartPoint::at_time(3.0, 100.0, Some(NOW));
+    assert!(
+        drawings.place_with(tool, &DrawingBand::Price, point, |tool| {
+            NewDrawing::explicit(DrawingStyle::default(), tool.default_payload())
+        })
+    );
+    drawings.rename_at(0, NAME);
+    let events = frame(&mut baseline, &source);
+    assert_eq!(kinds(&events), ["analysis.drawing.created"]);
+
+    source.tabs[0].panes[0].drawings.set_locked_at(0, true);
+    let events = frame(&mut baseline, &source);
+    assert_eq!(kinds(&events), ["analysis.drawing.edited"]);
+    assert_eq!(events[0].1["user_label_present"], json!(true), "named");
+    assert!(frame(&mut baseline, &source).is_empty(), "then quiet");
+}

@@ -216,6 +216,12 @@ fn snapshot_and_evidence_scope_validation_preserves_errors_and_permissions() {
             .required_permissions
             .contains(&permission("observe.screenshot"))
     );
+    assert!(
+        prepared
+            .required_permissions
+            .contains(&permission("observe.events")),
+        "a bundle always carries its event page, whatever scopes it names"
+    );
     assert!(prepared.dispatch.needs_screenshot());
     assert!(prepared.dispatch.needs_paint());
     assert_eq!(prepared.dispatch.window_target(), Some(None));

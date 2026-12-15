@@ -98,4 +98,23 @@ fn preview_and_discard_keep_the_original_target_and_committed_values() {
         app.active_tab().flow_pane.indicators.all()[0].input_values,
         other
     );
+
+    // Apply is the commit the preview was not: the layout keeps it.
+    app.indicator_wiring().apply_indicator_legend_action(
+        target.tab,
+        target.side,
+        crate::indicator_legend::LegendAction::OpenSettings(target.slot),
+    );
+    update_indicator_settings(
+        &mut app,
+        Intent::EditInput {
+            index: 0,
+            value: InputValue::Int(37),
+        },
+    );
+    update_indicator_settings(&mut app, Intent::Apply);
+    assert_eq!(
+        crate::app::tests::pane_set(&app, target.side)[0].inputs[0],
+        quantick_stores::indicator_state::SavedInput::Int(37)
+    );
 }

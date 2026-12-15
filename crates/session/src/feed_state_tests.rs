@@ -114,9 +114,25 @@ fn a_told_reading_replaces_the_capabilities_latency_and_playhead() {
             ..Playback::default()
         }),
     };
+    assert_eq!(
+        live.latency_split(),
+        None,
+        "nothing told, nothing to report"
+    );
     live.tell(told);
     assert!(live.feed_capabilities.transport);
     assert_eq!(live.latency_split(), Some(split));
+    let unsplit = FeedReading {
+        latency: None,
+        ..told
+    };
+    live.tell(unsplit);
+    assert_eq!(
+        live.latency_split(),
+        None,
+        "told none, never a split of zeros"
+    );
+    live.tell(told);
     assert!(live.replay.is_none(), "a playhead opens no recording");
 
     let mut replaying = replaying();

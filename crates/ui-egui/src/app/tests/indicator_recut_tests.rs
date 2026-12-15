@@ -29,9 +29,9 @@ fn a_spec_change_rebuilds_its_pane_when_only_the_neighbour_prefix_moves() {
     app.active_tab_mut().drain_feed(tab_id);
     app.active_tab_mut().deliver_ohlcv_slice(
         tab_id,
-        quantick_feed::OHLCV_BASE_INTERVAL_MS,
+        quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
         venue_history(120),
-        quantick_feed::OhlcvSlice::Last { complete: true },
+        quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
     );
 
     let flow = &mut app.active_tab_mut().flow_pane;
@@ -112,9 +112,9 @@ fn a_context_pane_spec_change_rebuilds_it_when_only_the_flow_prefix_moves() {
     app.active_tab_mut().drain_feed(tab_id);
     app.active_tab_mut().deliver_ohlcv_slice(
         tab_id,
-        quantick_feed::OHLCV_BASE_INTERVAL_MS,
+        quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
         venue_history(120),
-        quantick_feed::OhlcvSlice::Last { complete: true },
+        quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
     );
     app.active_tab_mut()
         .flow_pane

@@ -4,7 +4,9 @@ use crate::indicator_host::{
 };
 use crate::native_indicator_wire as wire;
 use crate::script_editor_wire::{EditorResult, NumericValue, ScriptDocument, ScriptEditorAction};
+use quantick_chart::indicator_session::{IndicatorEvent, SlotId};
 use quantick_control_host::wire::PaneSideDto;
+use quantick_indicators::IndicatorDescriptor;
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;
 
@@ -127,5 +129,24 @@ impl NativePort for &mut FakeIndicators {
     ) -> Result<u64, IndicatorRefusal> {
         self.applied.push((slot, edit));
         Ok(slot.unwrap_or(7))
+    }
+}
+
+/// The rebuild a worker sends for `slot`, as a test shapes it: no paint, no
+/// bound inputs, not stale, and the row count taken from the columns, which
+/// is exact for every test that declares its plots.
+pub(crate) fn rebuilt(
+    slot: SlotId,
+    descriptor: IndicatorDescriptor,
+    columns: Vec<Vec<f64>>,
+) -> IndicatorEvent {
+    IndicatorEvent::Rebuilt {
+        slot,
+        descriptor,
+        rows: columns.first().map_or(0, Vec::len),
+        columns,
+        bar_paint: Vec::new(),
+        inputs: Vec::new(),
+        stale: None,
     }
 }

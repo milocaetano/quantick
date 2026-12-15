@@ -1,7 +1,7 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
-use quantick_feed::FeedNotice;
+use quantick_sources::feed_event::FeedNotice;
 use quantick_sources::notice_report::RollNote;
 use quantick_sources::recovery::Stall;
 

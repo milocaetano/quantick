@@ -53,18 +53,6 @@ pub(crate) use quantick_control_host::authority::{
 #[cfg(test)]
 pub(crate) use scene::scene_snapshot;
 
-/// One journal entry a test can record, so a test about *how many* events a
-/// read returns does not have to reach into the journal's own vocabulary.
-#[cfg(test)]
-pub(crate) fn journal_test_event(index: usize) -> journal::NewEvent {
-    journal::NewEvent {
-        module_id: quantick_control::id::ModuleId::new("test").expect("static module ID is valid"),
-        kind: quantick_control::id::EventKind::new("test.recorded")
-            .expect("static event kind is valid"),
-        actor: None,
-        payload: serde_json::json!({ "index": index }),
-    }
-}
 #[cfg(test)]
 pub(crate) use annotate::annotated_side;
 #[cfg(test)]

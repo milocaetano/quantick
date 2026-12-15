@@ -22,7 +22,7 @@ Load only relevant `.agents/skills/` adapters.
 | `control-handlers` | Port handlers; `control-wire`: schemas, UI rows. |
 | `stores` | Cockpit documents; alert observer cache. |
 | `ui-model` | UI contracts and catalog. |
-| `session` | Candles, paging, draft choices. |
+| `session` | The tab: panes, paging, drafts. |
 | `drawings` | Chart marks: store, update, scenes; anchored studies. |
 | `alerts` | Alerts and sounds. |
 | `appearance` | Colors, typography, scene paint list. |

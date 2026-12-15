@@ -524,13 +524,13 @@ fn a_closed_trade_channel_reaches_the_tab_notice_through_the_drain() {
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(
         app.active_tab().link.notice,
-        quantick_feed::FeedNotice::Clear
+        quantick_sources::feed_event::FeedNotice::Clear
     );
     drop(evt_tx);
     app.active_tab_mut().drain_feed(tab_id);
     assert!(matches!(
         &app.active_tab().link.notice,
-        quantick_feed::FeedNotice::Attention { headline, .. }
+        quantick_sources::feed_event::FeedNotice::Attention { headline, .. }
             if headline == quantick_session::feed_state::FEED_ENDED_HEADLINE
     ));
 }

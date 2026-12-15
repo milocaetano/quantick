@@ -17,6 +17,7 @@ use quantick_chart::style::ChartStyle;
 use quantick_engine::Trade;
 use quantick_layers::ChartLayer;
 use quantick_orderbook::DepthEvent;
+use quantick_orderflow::{ConfigDoor, HeatmapConfig};
 use quantick_paper::account::PaperAccount;
 use quantick_replay::Session;
 use quantick_replay::clock::{Playback, PlaybackConfig, Playhead};
@@ -102,8 +103,24 @@ impl PaneFlow for TestFlow {
     }
 }
 
-/// A pane on the test host's threads, never drawn.
-pub(crate) struct TestPane(PaneCore<TestThreads, TestFlow>);
+impl ConfigDoor for TestFlow {
+    fn config(&self) -> &HeatmapConfig {
+        ConfigDoor::config(&self.0)
+    }
+    fn edit_config(&mut self, edit: &mut dyn FnMut(&mut HeatmapConfig)) -> bool {
+        ConfigDoor::edit_config(&mut self.0, edit)
+    }
+}
+
+/// A pane on the test host's threads, drawn only where a test says it landed.
+pub(crate) struct TestPane(PaneCore<TestThreads, TestFlow>, Option<PixelRect>);
+
+impl TestPane {
+    /// Where the last frame painted this pane, as the window would publish it.
+    pub(crate) fn drawn_at(&mut self, area: PixelRect) {
+        self.1 = Some(area);
+    }
+}
 
 impl Deref for TestPane {
     type Target = PaneCore<TestThreads, TestFlow>;
@@ -144,7 +161,7 @@ impl TabPane for TestPane {
         None
     }
     fn drawn_area(&self) -> Option<PixelRect> {
-        None
+        self.1
     }
     fn forget_lane_divider(&mut self) {}
     fn apply_layer_states(&mut self, _states: &BTreeMap<ChartLayer, bool>) {}
@@ -156,14 +173,10 @@ fn open(id: u64, spec: BarConfiguration, flow: Option<TestFlow>) -> TestPane {
     let worker =
         IndicatorWorker::start::<TestThreads>(monotonic(), INDICATOR_EVENT_QUEUE, str::to_owned);
     let drawings = Drawings::default();
-    TestPane(PaneCore::new(
-        id,
-        spec,
-        flow,
-        worker,
-        drawings,
-        Default::default(),
-    ))
+    TestPane(
+        PaneCore::new(id, spec, flow, worker, drawings, Default::default()),
+        None,
+    )
 }
 
 /// The paper desk a test tab trades on.

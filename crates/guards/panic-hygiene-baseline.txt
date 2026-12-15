@@ -1,26 +1,19 @@
 # Panic and stringly-error sites per production file.
 # The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/panic_hygiene.rs.
-!budget 262
+!budget 235
 crates/alerts/src/book_lifecycle.rs 2
 crates/alerts/src/operators.rs 2
 crates/appearance/src/document.rs 4
 crates/appearance/src/typography.rs 1
-crates/backpressure/src/progress/test_support.rs 8
 crates/backpressure/src/worker.rs 1
 crates/chart-interaction/src/quick_range/conversion_plan.rs 3
 crates/chart/src/flow_scene/bubble_support.rs 1
 crates/chart/src/history_publication.rs 1
 crates/chart/src/indicator_session/publication.rs 1
-crates/chart/src/indicator_session/worker/test_support.rs 2
 crates/control-handlers/src/ids.rs 3
 crates/control-handlers/src/native_indicator_wire.rs 1
 crates/control-handlers/src/scene.rs 1
 crates/control-handlers/src/spec_text.rs 1
-crates/control-handlers/src/test_support.rs 2
-crates/control-handlers/src/test_support/pane.rs 5
-crates/control-handlers/src/test_support/paper.rs 1
-crates/control-handlers/src/test_support/tab.rs 1
-crates/control-handlers/src/test_support/window.rs 1
 crates/control-local/src/client.rs 3
 crates/control-local/src/discovery.rs 3
 crates/control-local/src/retry.rs 1
@@ -35,7 +28,6 @@ crates/engine/src/bar_registry.rs 2
 crates/engine/src/bar_registry/parameters.rs 2
 crates/engine/src/bar_selection.rs 3
 crates/engine/src/forming_run.rs 1
-crates/engine/src/golden.rs 2
 crates/engine/src/renko.rs 1
 crates/engine/src/spec.rs 2
 crates/engine/src/time.rs 1
@@ -66,12 +58,10 @@ crates/guards/src/language.rs 1
 crates/guards/src/lib.rs 1
 crates/guards/src/scratch_dir.rs 1
 crates/guards/src/size.rs 2
-crates/indicators/src/golden.rs 4
 crates/indicators/src/ta/packed/mod.rs 2
 crates/layers/src/descriptor.rs 1
 crates/mcp/src/main.rs 1
 crates/mcp/src/tools.rs 1
-crates/orderflow/src/book_worker/test_support.rs 1
 crates/orderflow/src/config/tick_bubbles.rs 1
 crates/orderflow/src/projection/flow_tape/source.rs 1
 crates/orderflow/src/projection/flow_tape/thread.rs 1
@@ -90,6 +80,7 @@ crates/pine/src/ir/program.rs 1
 crates/pine/src/ir/runtime.rs 4
 crates/pine/src/libraries/runtime.rs 1
 crates/pine/src/types/check.rs 1
+crates/session/src/pane_layers.rs 2
 crates/session/src/pane_stack.rs 2
 crates/session/src/script_draft/mod.rs 1
 crates/session/src/strategy_desk.rs 3
@@ -116,7 +107,6 @@ crates/ui-model/src/canvas_guides.rs 1
 crates/ui-model/src/harness/strategy_demo.rs 1
 crates/ui-model/src/indicator_layout.rs 6
 crates/ui-model/src/market_palette.rs 1
-crates/ui-model/src/pane_layers.rs 2
 crates/ui-model/src/paper_report.rs 1
 crates/ui-model/src/script_editor.rs 5
 crates/ui-model/src/script_editor_host.rs 3

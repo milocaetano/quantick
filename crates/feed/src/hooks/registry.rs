@@ -1,13 +1,12 @@
 //! The pure half of the hook registry: fuse declared hooks with the authored
 //! prose into the generated markdown.
 //!
-//! Beside [`super::HookSpec`] for the reason that type is here — the lowest
-//! crate that declares a hook — and because nothing in it needs the
+//! In the lowest crate that declares a hook, because nothing in it needs the
 //! application: it is string work over a declaration table and a document,
 //! testable without a window. `quantick-ui-egui`'s `hooks` module owns the table,
 //! the file reads and the refusal to render from a partial build.
 
-use super::HookSpec;
+use quantick_operability::hooks::HookSpec;
 
 /// The marker the generated registry opens with.
 pub const GENERATED_MARKER: &str =

@@ -13,7 +13,9 @@
 use quantick_engine::Trade;
 
 use super::OhlcvBlock;
-use crate::{FeedContinuity, OHLCV_BASE_INTERVAL_MS, OHLCV_DAILY_INTERVAL_MS, ResumeSeam};
+use quantick_sources::feed_event::FeedContinuity;
+use quantick_sources::ohlcv::{OHLCV_BASE_INTERVAL_MS, OHLCV_DAILY_INTERVAL_MS};
+use quantick_sources::seams::ResumeSeam;
 
 /// The earlier of two optional timestamps, treating `None` as "no opinion".
 ///

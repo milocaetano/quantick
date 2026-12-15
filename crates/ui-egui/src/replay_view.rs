@@ -3,7 +3,7 @@
 use crate::surfaces::replay_browser::BrowserPaint;
 use crate::theme;
 use eframe::egui;
-use quantick_feed::{ReplayControl, ReplayRequest};
+use quantick_feed::ReplayRequest;
 #[cfg(test)]
 use quantick_replay::format;
 #[cfg(test)]
@@ -16,7 +16,7 @@ pub struct MarketMenu<'a> {
 }
 pub enum ReplayAction {
     Open(Box<ReplayRequest>),
-    Control(ReplayControl),
+    Control(quantick_replay::clock::ReplayControl),
     Close,
 }
 /// A small speed button, e.g. `10×`.
