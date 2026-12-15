@@ -58,19 +58,20 @@ fn a_late_subscriber_hears_the_backfill_the_live_prints_since_and_the_gaps() {
 }
 
 #[test]
-fn a_fresh_backfill_replaces_the_tape_and_its_state() {
+fn a_later_backfill_joins_the_tape_without_repeating_it() {
     let mut cache = TapeCache::default();
-    cache.backfilled("WINZ26", &[trade(1)]);
-    cache.gap(
-        "WINZ26",
-        FeedGap {
-            from_ms: 1,
-            to_ms: 2,
-        },
-    );
-    cache.connected(None, true);
+    let gap = FeedGap {
+        from_ms: 3,
+        to_ms: 7,
+    };
     cache.backfilled("WINZ26", &[trade(1), trade(3)]);
-    assert_eq!(heard(&cache, "WINZ26"), Some((vec![1, 3], vec![], false)));
+    cache.connected(None, true);
+    cache.backfilled("WINZ26", &[trade(1), trade(3), trade(7)]);
+    cache.gap("WINZ26", gap);
+    assert_eq!(
+        heard(&cache, "WINZ26"),
+        Some((vec![1, 3, 7], vec![gap], false))
+    );
     cache.forget("WINZ26");
     assert!(heard(&cache, "WINZ26").is_none());
 }

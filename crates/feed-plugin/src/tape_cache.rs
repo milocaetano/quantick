@@ -2,7 +2,7 @@
 //!
 //! **Contract:** the plugin sends one `tape_backfill` per symbol subscription, to whoever was
 //! subscribed then. A second tab on the same symbol subscribes later and never hears it; the hub
-//! hands that tab [`TapeCache::replay`] instead: the last backfill plus every live print since, the
+//! hands that tab [`TapeCache::replay`] instead: every backfill and live print so far, the
 //! unrecorded stretches the plugin marked, and the `connected` word the symbol already got.
 //! Bounded near [`MAX_CACHED_PRINTS`]; past it the oldest prints fall off, so the late tab's
 //! backfill starts later rather than the host growing without end. Owner: the session hub.
@@ -35,14 +35,15 @@ pub struct TapeCache {
 }
 
 impl TapeCache {
-    /// A backfill is the symbol's whole tape again (a resubscribe after a reconnect sends it
-    /// anew), so it replaces what was held; marked gaps go with it.
+    /// The first backfill opens the symbol's tape. A later one (the plugin resubscribed after
+    /// losing its venue) joins it the way the chart takes it: appended, its prints at or before
+    /// the newest held dropped, so a plugin that resends its whole window adds nothing twice.
     pub fn backfilled(&mut self, symbol: &str, trades: &[Trade]) {
         let tape = self.by_symbol.entry(symbol.to_string()).or_default();
-        tape.trades.clear();
-        tape.gaps.clear();
         tape.connected = false;
-        Self::extend(tape, trades);
+        let newest = tape.trades.last().map_or(i64::MIN, |t| t.timestamp_ms);
+        let fresh = trades.partition_point(|t| t.timestamp_ms <= newest);
+        Self::extend(tape, &trades[fresh..]);
     }
 
     /// Live prints join a symbol whose backfill was held; before it there is nothing to join.
@@ -76,13 +77,9 @@ impl TapeCache {
     pub fn replay(&self, symbol: &str) -> Option<Replay> {
         let tape = self.by_symbol.get(symbol)?;
         let mut events = vec![FeedEvent::Backfilled(tape.trades.clone())];
-        events.extend(tape.gaps.iter().map(|&gap| {
-            FeedEvent::Continuity(FeedContinuity {
-                gap: Some(gap),
-                missing_messages: None,
-                non_monotonic: false,
-            })
-        }));
+        events.extend(
+            (tape.gaps.iter()).map(|&gap| FeedEvent::Continuity(FeedContinuity::unrecorded(gap))),
+        );
         Some(Replay {
             events,
             connected: tape.connected,

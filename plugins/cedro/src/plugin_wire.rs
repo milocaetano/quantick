@@ -330,6 +330,9 @@ struct BridgeState {
     next_req_seq: u64,
     locked_out: bool,
     journal: Option<TapeJournal>,
+    /// Newest print time the host holds per tape symbol. A resubscribe after a Cedro
+    /// reconnect sends only what is past it: the host appends a backfill as it comes.
+    host_through_ms: BTreeMap<String, i64>,
 }
 
 impl BridgeState {
@@ -358,6 +361,7 @@ impl BridgeState {
             next_req_seq: 1,
             locked_out: false,
             journal: None,
+            host_through_ms: BTreeMap::new(),
         }
     }
 
@@ -441,11 +445,21 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
     reconnect_sleep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Consume the immediate first tick.
     reconnect_sleep.tick().await;
+    let mut journal_tick = tokio::time::interval(tape_journal::FLUSH_EVERY);
+    journal_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
         let book_flush_at = state.book_flush_at;
         let book_barrier_at = state.book_barrier_at;
         tokio::select! {
+            _ = journal_tick.tick() => {
+                if let Some(journal) = state.journal.as_mut()
+                    && let Err(err) = journal.flush_due(Instant::now())
+                {
+                    warn!(error = %err, "Tape journal flush failed");
+                }
+            }
+
             () = sleep_until_some(book_flush_at) => {
                 flush_books(&mut state, cedro_conn.as_mut(), &mut host_write).await?;
             }
@@ -815,6 +829,7 @@ async fn handle_host_message(
             let sym = sanitize_symbol(&symbol);
             if state.tape_subs.remove(&sym) {
                 state.tape_snapshot_done.remove(&sym);
+                state.host_through_ms.remove(&sym);
                 state.pending_tape_backfill.remove(&sym);
                 if let Some(conn) = cedro_conn.as_mut() {
                     let _ = conn.send_raw(&cmd_unsubscribe_trades(&sym)).await;
@@ -1042,6 +1057,11 @@ async fn handle_cedro_message(
                 .remove(&symbol)
                 .unwrap_or_default();
             let (trades, gaps) = journal_snapshot(state, &symbol, snapshot);
+            if let Some(last) = trades.last() {
+                state
+                    .host_through_ms
+                    .insert(symbol.clone(), last.timestamp_ms);
+            }
             send_host_msg(
                 host_write,
                 &PluginToHostMsg::TapeBackfill {
@@ -1336,31 +1356,37 @@ async fn flush_prints(
     for (symbol, print) in state.fills.drain() {
         route_print(symbol, print, state, host_write).await?;
     }
-    if let Some(journal) = state.journal.as_mut()
-        && let Err(err) = journal.flush_due(Instant::now())
-    {
-        warn!(error = %err, "Tape journal flush failed");
-    }
     Ok(())
 }
 
 /// Merge `symbol`'s snapshot with today's journal: the backfill to send, oldest first, and
 /// every stretch no recording covers. Snapshot prints the journal lacked are appended to it.
 /// Without a journal, or when it fails, the snapshot goes out as it came.
+///
+/// A resubscribe after a Cedro reconnect, to a host that already holds the tape through
+/// `host_through_ms`, sends only the prints past that point and only a gap found now.
 fn journal_snapshot(
     state: &mut BridgeState,
     symbol: &str,
     snapshot: Vec<PluginTradeWire>,
 ) -> (Vec<PluginTradeWire>, Vec<tape_journal::TapeGap>) {
     let date = state.effective_session_date(symbol);
+    let through = state.host_through_ms.get(symbol).copied();
+    let unjournaled = |snapshot: Vec<PluginTradeWire>| match through {
+        Some(ms) => snapshot
+            .into_iter()
+            .filter(|p| p.timestamp_ms > ms)
+            .collect(),
+        None => snapshot,
+    };
     let Some(journal) = state.journal.as_mut() else {
-        return (snapshot, Vec::new());
+        return (unjournaled(snapshot), Vec::new());
     };
     let recorded = match journal.load(date, symbol) {
         Ok(recorded) => recorded,
         Err(err) => {
             warn!(symbol = %symbol, error = %err, "Tape journal read failed; sending the snapshot alone");
-            return (snapshot, Vec::new());
+            return (unjournaled(snapshot), Vec::new());
         }
     };
     let merged = tape_journal::merge(recorded, snapshot);
@@ -1382,9 +1408,21 @@ fn journal_snapshot(
         backfill = merged.trades.len(),
         from_snapshot = merged.unrecorded.len(),
         gaps = merged.gaps.len(),
+        resend = through.is_some(),
         "Merged the tape snapshot with the day journal"
     );
-    (merged.trades, merged.gaps)
+    match through {
+        // The journal holds every print the host was sent, so what it lacked is new to the host.
+        Some(ms) => (
+            merged
+                .unrecorded
+                .into_iter()
+                .filter(|p| p.timestamp_ms >= ms)
+                .collect(),
+            merged.new_gap.into_iter().collect(),
+        ),
+        None => (merged.trades, merged.gaps),
+    }
 }
 
 /// Look at `symbol`'s book through its crossed hold; logs entering and
@@ -1516,6 +1554,11 @@ async fn route_print(
             hold.note_trade();
         }
         let date = state.effective_session_date(&symbol);
+        let through = state
+            .host_through_ms
+            .entry(symbol.clone())
+            .or_insert(i64::MIN);
+        *through = (*through).max(print.timestamp_ms);
         if let Some(journal) = state.journal.as_mut()
             && let Err(err) = journal.append(date, &symbol, &print, Instant::now())
         {

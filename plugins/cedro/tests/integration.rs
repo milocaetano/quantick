@@ -688,3 +688,114 @@ async fn a_reopened_plugin_backfills_the_journal_and_marks_the_closed_stretch() 
     assert_eq!(gap["from_ms"], 1_797_336_005_500_i64);
     assert_eq!(gap["to_ms"], 1_797_337_800_000_i64);
 }
+
+#[tokio::test]
+async fn a_cedro_reconnect_resends_only_what_the_host_does_not_hold() {
+    let tape_dir = std::env::temp_dir().join(format!("cedro-resend-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tape_dir);
+    let cedro_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cedro_addr = cedro_listener.local_addr().unwrap();
+    let host_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host_addr = host_listener.local_addr().unwrap();
+    let one = "V:WINZ26:A:090001000:131800:120:45:10:1:0:A:0\r\n";
+    let two = "V:WINZ26:A:090005500:131805:85:120:5:2:0:V:0\r\n";
+    let three = "V:WINZ26:A:090007000:131810:85:120:5:3:0:V:0\r\n";
+    let four = "V:WINZ26:A:090008000:131815:85:120:5:4:0:V:0\r\n";
+    // The first session drops after its live print; the second replays the whole day.
+    let answers = [
+        format!("{one}V:WINZ26:E\r\n{two}"),
+        format!("{one}{two}{three}V:WINZ26:E\r\n{four}"),
+    ];
+
+    let cedro_task = tokio::spawn(async move {
+        for (session, answer) in answers.into_iter().enumerate() {
+            let (stream, _) = cedro_listener.accept().await.unwrap();
+            let (read_half, mut write_half) = stream.into_split();
+            let mut reader = BufReader::new(read_half);
+            cedro_handshake(&mut reader, &mut write_half).await;
+            let mut line = String::new();
+            while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
+                match line.trim() {
+                    "GTC" => write_half
+                        .write_all(b"GTC:20261215090000\r\n")
+                        .await
+                        .unwrap(),
+                    "GQT WINZ26 S" => {
+                        write_half.write_all(answer.as_bytes()).await.unwrap();
+                        write_half.flush().await.unwrap();
+                        if session == 0 {
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                write_half.flush().await.unwrap();
+                line.clear();
+            }
+            if session == 1 {
+                // Keep the second session open until the test ends.
+                std::future::pending::<()>().await;
+            }
+        }
+    });
+
+    let opts = BridgeOptions {
+        host_addr: host_addr.to_string(),
+        token: "tok".into(),
+        default_symbols: vec!["WINZ26".into()],
+        cedro_config: Some(CedroConfig {
+            hosts: vec![cedro_addr.to_string()],
+            user: "trader1".into(),
+            password: "secret123".into(),
+            software_key: "TESTKEY".into(),
+            connect_timeout: Duration::from_secs(3),
+            handshake_timeout: Duration::from_secs(3),
+            reader_channel_capacity: DEFAULT_READER_CHANNEL_CAPACITY,
+        }),
+        missing_credentials_notice: None,
+        reconnect_delay: Duration::from_millis(100),
+        tape_dir: Some(tape_dir.clone()),
+    };
+    let bridge_task = tokio::spawn(run_bridge(opts));
+    let (host_stream, _) = host_listener.accept().await.unwrap();
+    let (h_read, mut h_write) = host_stream.into_split();
+    let mut h_lines = BufReader::new(h_read).lines();
+    let _hello = read_host_json(&mut h_lines).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    write_host_json(
+        &mut h_write,
+        json!({"type": "subscribe_tape", "symbol": "WINZ26", "backfill_count": 1000}),
+    )
+    .await;
+
+    let ids = |msg: &Value, key: &str| -> Vec<String> {
+        msg[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["trade_id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let mut backfills = Vec::new();
+    let mut live = Vec::new();
+    while live.len() < 2 {
+        let msg = read_host_json(&mut h_lines).await;
+        match msg["type"].as_str().unwrap_or("") {
+            "tape_backfill" => backfills.push(ids(&msg, "trades")),
+            "trade" => live.push(msg["trade"]["trade_id"].as_str().unwrap().to_string()),
+            _ => {}
+        }
+    }
+    write_host_json(&mut h_write, json!({"type": "shutdown"})).await;
+    let _ = bridge_task.await;
+    cedro_task.abort();
+    let _ = std::fs::remove_dir_all(&tape_dir);
+
+    assert_eq!(
+        backfills,
+        [vec!["1"], vec!["3"]],
+        "the resend holds only the missed print"
+    );
+    assert_eq!(live, ["2", "4"]);
+}

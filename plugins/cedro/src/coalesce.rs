@@ -40,7 +40,7 @@ impl FillCoalescer {
 }
 
 /// The print's id as a number; a missing or non-numeric id sorts last and is never preferred.
-fn numeric_id(print: &PluginTradeWire) -> u64 {
+pub(crate) fn numeric_id(print: &PluginTradeWire) -> u64 {
     print
         .trade_id
         .as_deref()

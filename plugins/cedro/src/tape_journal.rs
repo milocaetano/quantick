@@ -9,6 +9,7 @@
 //! much; a torn last line is skipped on read. The newest [`KEEP_DAYS`] session dates are kept.
 //! A failing disk never stops the tape: the bridge logs and streams on.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
@@ -17,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 
+use crate::coalesce::numeric_id;
 use crate::plugin_wire::PluginTradeWire;
 use crate::protocol::Aggressor;
 use crate::time::{CivilDate, parse_yyyymmdd};
@@ -84,16 +86,17 @@ impl TapeJournal {
     }
 
     fn writer(&mut self, date: CivilDate, symbol: &str) -> io::Result<&mut BufWriter<File>> {
-        let key = (date, symbol.to_string());
-        if !self.writers.contains_key(&key) {
-            let path = self.path(date, symbol);
-            if let Some(dir) = path.parent() {
-                fs::create_dir_all(dir)?;
+        let path = self.path(date, symbol);
+        match self.writers.entry((date, symbol.to_string())) {
+            Entry::Occupied(open) => Ok(open.into_mut()),
+            Entry::Vacant(slot) => {
+                if let Some(dir) = path.parent() {
+                    fs::create_dir_all(dir)?;
+                }
+                let file = OpenOptions::new().create(true).append(true).open(path)?;
+                Ok(slot.insert(BufWriter::new(file)))
             }
-            let file = OpenOptions::new().create(true).append(true).open(path)?;
-            self.writers.insert(key.clone(), BufWriter::new(file));
         }
-        Ok(self.writers.get_mut(&key).expect("just inserted"))
     }
 
     /// Append `print` to `symbol`'s day file, flushing when [`FLUSH_EVERY`] has passed.
@@ -235,14 +238,6 @@ impl PrintKey {
             ),
         }
     }
-}
-
-fn numeric_id(print: &PluginTradeWire) -> u64 {
-    print
-        .trade_id
-        .as_deref()
-        .and_then(|id| id.parse().ok())
-        .unwrap_or(u64::MAX)
 }
 
 fn side_code(side: Aggressor) -> u8 {

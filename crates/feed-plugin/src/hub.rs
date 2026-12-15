@@ -527,7 +527,9 @@ impl HubActor {
                     self.subscribers.get(&sub_id),
                 ) {
                     for event in replay.events {
-                        let _ = sub.events_tx.try_send(event);
+                        if sub.events_tx.try_send(event).is_err() {
+                            warn!(symbol = %symbol, "late subscriber's channel full; its backfill replay was cut");
+                        }
                     }
                     if replay.connected {
                         let _ = sub.notices_tx.try_send(PluginNotice::Connected);
@@ -739,12 +741,7 @@ impl HubActor {
             } => {
                 let gap = FeedGap { from_ms, to_ms };
                 self.tape_cache.gap(&symbol, gap);
-                // Unrecorded, so the loss is unknown: no message count.
-                let continuity = FeedContinuity {
-                    gap: Some(gap),
-                    missing_messages: None,
-                    non_monotonic: false,
-                };
+                let continuity = FeedContinuity::unrecorded(gap);
                 for sub in self.subscribers.values().filter(|sub| sub.symbol == symbol) {
                     let _ = sub.events_tx.try_send(FeedEvent::Continuity(continuity));
                 }
