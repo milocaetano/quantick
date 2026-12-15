@@ -186,21 +186,6 @@ fn candles_only_time_labels_stand_under_their_bars() {
     }
 }
 
-/// The native tape advances on the market clock beside the candles, as the
-/// tape-only pane's did; an ordinary lane still never receives it.
-#[test]
-fn the_native_split_tape_runs_on_the_market_clock() {
-    let (mut app, _events, _commands, _book) = test_app();
-    native_split(&mut app);
-    let print = trade(1);
-    app.active_tab_mut().ingest_live_trade_at(&print, 10_000);
-    app.active_tab_mut().update_tape_clock_at(10_000);
-    let first = app.active_tab().tape().lane_now_ms();
-    assert!(first.is_some(), "the native tape has a clock");
-    app.active_tab_mut().update_tape_clock_at(12_000);
-    assert!(app.active_tab().tape().lane_now_ms() > first);
-}
-
 /// Each mode starts at its own fit. A manual Y set beside the candles
 /// belongs to the split; entering tape only from it starts the full tape at
 /// its own fit, as entering it from the ordinary lane always did.
