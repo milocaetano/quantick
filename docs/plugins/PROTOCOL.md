@@ -96,6 +96,7 @@ Every message carries a `"type"` discriminator in `snake_case`.
 | `notice` | `level: PluginNoticeLevel`, `symbol?: String`, `headline?: String`, `next_step?: String`, `unlisted?: String` | Transport lifecycle or operator-facing status notice (`connected`, `working`, `reconnecting`, `attention`, `clear`). |
 | `symbol_capabilities` | `symbol: String`, `data_mode?: PluginDataMode`, `capabilities: PluginCapabilitiesWire` | Narrowed capabilities for a specific `symbol` once known. |
 | `tape_backfill` | `symbol: String`, `trades: PluginTradeWire[]`, `complete?: bool` | Initial backfill batch of historical trades for `symbol`. |
+| `tape_gap` | `symbol: String`, `from_ms: i64`, `to_ms: i64` | Market time inside the backfill no recording covers, sent after the `tape_backfill` it qualifies. The host marks it on the chart as a gap of unknown loss. |
 | `trade` | `symbol: String`, `trade: PluginTradeWire` | Single live trade print. |
 | `trades_batch` | `symbol: String`, `trades: PluginTradeWire[]` | Ordered batch of live trade prints. |
 | `book_snapshot` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Complete L2 order-book image. |

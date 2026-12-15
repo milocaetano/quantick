@@ -384,6 +384,13 @@ pub enum PluginToHostMsg {
         #[serde(default)]
         complete: bool,
     },
+    /// Market time inside the backfill no recording covers (the plugin was not running and
+    /// the venue's snapshot did not reach back that far). Sent after the backfill it qualifies.
+    TapeGap {
+        symbol: String,
+        from_ms: i64,
+        to_ms: i64,
+    },
     Trade {
         symbol: String,
         trade: PluginTradeWire,

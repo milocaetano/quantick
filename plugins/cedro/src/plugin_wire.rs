@@ -22,6 +22,7 @@ use crate::protocol::{
     sanitize_request_id, sanitize_symbol,
 };
 use crate::quote::{DataMode, SymbolQuoteState};
+use crate::tape_journal::{self, TapeJournal};
 use crate::time::{
     BRT_TO_UTC_OFFSET_MS, CivilDate, brt_date_time_to_utc_ms, parse_candle_timestamp_brt,
     parse_yyyymmddhhmmss_brt,
@@ -200,6 +201,13 @@ pub enum PluginToHostMsg {
         #[serde(default)]
         complete: bool,
     },
+    /// Market time inside the backfill no recording covers: Quantick was closed and the
+    /// snapshot did not reach back that far. Sent after the backfill it qualifies.
+    TapeGap {
+        symbol: String,
+        from_ms: i64,
+        to_ms: i64,
+    },
     Trade {
         symbol: String,
         trade: PluginTradeWire,
@@ -281,6 +289,8 @@ pub struct BridgeOptions {
     pub cedro_config: Option<CedroConfig>,
     pub missing_credentials_notice: Option<String>,
     pub reconnect_delay: Duration,
+    /// Where the day tape journal lives; `None` records nothing.
+    pub tape_dir: Option<std::path::PathBuf>,
 }
 
 struct PendingCandleRequest {
@@ -319,6 +329,7 @@ struct BridgeState {
     pending_candles: BTreeMap<String, PendingCandleRequest>,
     next_req_seq: u64,
     locked_out: bool,
+    journal: Option<TapeJournal>,
 }
 
 impl BridgeState {
@@ -346,6 +357,7 @@ impl BridgeState {
             pending_candles: BTreeMap::new(),
             next_req_seq: 1,
             locked_out: false,
+            journal: None,
         }
     }
 
@@ -401,6 +413,10 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
     send_host_msg(&mut host_write, &PluginToHostMsg::hello(opts.token.clone())).await?;
 
     let mut state = BridgeState::new(opts.default_symbols.clone());
+    state.journal = opts
+        .tape_dir
+        .clone()
+        .map(|dir| TapeJournal::open(dir, Instant::now()));
     let mut cedro_conn: Option<CedroConnection> = None;
 
     if let Some(notice) = &opts.missing_credentials_notice {
@@ -1021,10 +1037,11 @@ async fn handle_cedro_message(
 
         CedroMessage::TradeSnapshotEnd { symbol } => {
             state.tape_snapshot_done.insert(symbol.clone());
-            let trades = state
+            let snapshot = state
                 .pending_tape_backfill
                 .remove(&symbol)
                 .unwrap_or_default();
+            let (trades, gaps) = journal_snapshot(state, &symbol, snapshot);
             send_host_msg(
                 host_write,
                 &PluginToHostMsg::TapeBackfill {
@@ -1034,6 +1051,17 @@ async fn handle_cedro_message(
                 },
             )
             .await?;
+            for gap in gaps {
+                send_host_msg(
+                    host_write,
+                    &PluginToHostMsg::TapeGap {
+                        symbol: symbol.clone(),
+                        from_ms: gap.from_ms,
+                        to_ms: gap.to_ms,
+                    },
+                )
+                .await?;
+            }
             // The symbol's stream is live from here. The host keeps the tab's
             // link at "connecting", ignores arrivals for the tape's age and
             // pauses new entries until it hears `connected`. Per symbol, so a
@@ -1308,7 +1336,55 @@ async fn flush_prints(
     for (symbol, print) in state.fills.drain() {
         route_print(symbol, print, state, host_write).await?;
     }
+    if let Some(journal) = state.journal.as_mut()
+        && let Err(err) = journal.flush_due(Instant::now())
+    {
+        warn!(error = %err, "Tape journal flush failed");
+    }
     Ok(())
+}
+
+/// Merge `symbol`'s snapshot with today's journal: the backfill to send, oldest first, and
+/// every stretch no recording covers. Snapshot prints the journal lacked are appended to it.
+/// Without a journal, or when it fails, the snapshot goes out as it came.
+fn journal_snapshot(
+    state: &mut BridgeState,
+    symbol: &str,
+    snapshot: Vec<PluginTradeWire>,
+) -> (Vec<PluginTradeWire>, Vec<tape_journal::TapeGap>) {
+    let date = state.effective_session_date(symbol);
+    let Some(journal) = state.journal.as_mut() else {
+        return (snapshot, Vec::new());
+    };
+    let recorded = match journal.load(date, symbol) {
+        Ok(recorded) => recorded,
+        Err(err) => {
+            warn!(symbol = %symbol, error = %err, "Tape journal read failed; sending the snapshot alone");
+            return (snapshot, Vec::new());
+        }
+    };
+    let merged = tape_journal::merge(recorded, snapshot);
+    let now = Instant::now();
+    let written = merged
+        .unrecorded
+        .iter()
+        .try_for_each(|print| journal.append(date, symbol, print, now))
+        .and_then(|()| match merged.new_gap {
+            Some(gap) => journal.record_gap(date, symbol, gap),
+            None => Ok(()),
+        })
+        .and_then(|()| journal.flush_all(now));
+    if let Err(err) = written {
+        warn!(symbol = %symbol, error = %err, "Tape journal write failed");
+    }
+    info!(
+        symbol = %symbol,
+        backfill = merged.trades.len(),
+        from_snapshot = merged.unrecorded.len(),
+        gaps = merged.gaps.len(),
+        "Merged the tape snapshot with the day journal"
+    );
+    (merged.trades, merged.gaps)
 }
 
 /// Look at `symbol`'s book through its crossed hold; logs entering and
@@ -1438,6 +1514,12 @@ async fn route_print(
         // A live print: a held cross is no auction any more.
         if let Some(hold) = state.book_holds.get_mut(&symbol) {
             hold.note_trade();
+        }
+        let date = state.effective_session_date(&symbol);
+        if let Some(journal) = state.journal.as_mut()
+            && let Err(err) = journal.append(date, &symbol, &print, Instant::now())
+        {
+            warn!(symbol = %symbol, error = %err, "Tape journal append failed");
         }
         let msg = PluginToHostMsg::Trade {
             symbol,

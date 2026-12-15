@@ -14,6 +14,7 @@ mod deal_tally;
 mod error;
 pub mod hub;
 pub mod supervisor;
+mod tape_cache;
 
 pub use error::PluginError;
 pub use hub::{

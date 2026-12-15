@@ -230,6 +230,7 @@ async fn main() -> ExitCode {
         cedro_config,
         missing_credentials_notice,
         reconnect_delay: Duration::from_millis(cfg_file.reconnect_delay_ms.unwrap_or(3_000)),
+        tape_dir: quantick_plugin_cedro::tape_journal::default_root(),
     };
 
     match run_bridge(opts).await {

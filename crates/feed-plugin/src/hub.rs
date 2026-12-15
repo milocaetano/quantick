@@ -11,6 +11,8 @@
 //!   `quantick_engine::Bar`, `quantick_orderbook::DepthEvent`, and
 //!   `quantick_sources::feed_event::FeedEvent`, with deal counter readings
 //!   derived from the prints' `deal_count` ([`crate::deal_tally`]).
+//! - A late subscriber to a symbol already streaming hears the tape delivered so far
+//!   ([`crate::tape_cache`]).
 //! - Clean plugin shutdown when the last active subscriber drops.
 
 use std::collections::BTreeMap;
@@ -24,7 +26,7 @@ use quantick_orderbook::{
 };
 use quantick_sources::config::FeedCapabilities;
 use quantick_sources::day_reference::{DayReference, UTC_DAY_MS};
-use quantick_sources::feed_event::FeedEvent;
+use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap};
 use quantick_sources::ohlcv::OhlcvSlice;
 use quantick_sources::plugin::{
     HostToPluginMsg, PluginBookLevelWire, PluginCandleWire, PluginManifest, PluginNoticeLevel,
@@ -39,6 +41,7 @@ use crate::deal_tally::DealTally;
 use crate::supervisor::{
     PluginHello, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
 };
+use crate::tape_cache::TapeCache;
 
 /// Transport or operator notice emitted by a plugin session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -286,6 +289,7 @@ struct HubActor {
     cached_books: BTreeMap<String, CachedBook>,
     trade_agg_ids: BTreeMap<String, u64>,
     deal_tally: DealTally,
+    tape_cache: TapeCache,
     last_trade_price: BTreeMap<String, Decimal>,
     last_trade_side: BTreeMap<String, Side>,
     book_sequences: BTreeMap<String, u64>,
@@ -339,6 +343,7 @@ impl PluginSessionHub {
             cached_books: BTreeMap::new(),
             trade_agg_ids: BTreeMap::new(),
             deal_tally: DealTally::default(),
+            tape_cache: TapeCache::default(),
             last_trade_price: BTreeMap::new(),
             last_trade_side: BTreeMap::new(),
             book_sequences: BTreeMap::new(),
@@ -517,6 +522,16 @@ impl HubActor {
                             backfill_count,
                         })
                         .await;
+                } else if let (Some(replay), Some(sub)) = (
+                    self.tape_cache.replay(&symbol),
+                    self.subscribers.get(&sub_id),
+                ) {
+                    for event in replay.events {
+                        let _ = sub.events_tx.try_send(event);
+                    }
+                    if replay.connected {
+                        let _ = sub.notices_tx.try_send(PluginNotice::Connected);
+                    }
                 }
                 true
             }
@@ -697,6 +712,7 @@ impl HubActor {
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
                 let (reading, mut converted) = self.convert_prints(&symbol, &[trade]);
+                self.tape_cache.live(&symbol, &converted);
                 if let Some(trade) = converted.pop() {
                     self.deliver_prints(&symbol, reading, || FeedEvent::Live(trade.clone()));
                 }
@@ -706,13 +722,32 @@ impl HubActor {
                     return;
                 }
                 let (reading, converted) = self.convert_prints(&symbol, &trades);
+                self.tape_cache.live(&symbol, &converted);
                 self.deliver_prints(&symbol, reading, || FeedEvent::LiveBatch(converted.clone()));
             }
             PluginToHostMsg::TapeBackfill { symbol, trades, .. } => {
                 let (reading, converted) = self.convert_prints(&symbol, &trades);
+                self.tape_cache.backfilled(&symbol, &converted);
                 self.deliver_prints(&symbol, reading, || {
                     FeedEvent::Backfilled(converted.clone())
                 });
+            }
+            PluginToHostMsg::TapeGap {
+                symbol,
+                from_ms,
+                to_ms,
+            } => {
+                let gap = FeedGap { from_ms, to_ms };
+                self.tape_cache.gap(&symbol, gap);
+                // Unrecorded, so the loss is unknown: no message count.
+                let continuity = FeedContinuity {
+                    gap: Some(gap),
+                    missing_messages: None,
+                    non_monotonic: false,
+                };
+                for sub in self.subscribers.values().filter(|sub| sub.symbol == symbol) {
+                    let _ = sub.events_tx.try_send(FeedEvent::Continuity(continuity));
+                }
             }
             PluginToHostMsg::BookSnapshot {
                 symbol,
@@ -849,6 +884,15 @@ impl HubActor {
                 next_step,
                 unlisted,
             } => {
+                match level {
+                    PluginNoticeLevel::Connected => {
+                        self.tape_cache.connected(symbol.as_deref(), true);
+                    }
+                    PluginNoticeLevel::Reconnecting => {
+                        self.tape_cache.connected(symbol.as_deref(), false);
+                    }
+                    _ => {}
+                }
                 let notice = convert_notice(level, headline, next_step, unlisted);
                 for sub in self.subscribers.values() {
                     if symbol.as_deref().is_none_or(|sym| sym == sub.symbol) {
@@ -932,6 +976,7 @@ impl HubActor {
             *count = count.saturating_sub(1);
             if *count == 0 {
                 self.tape_refcounts.remove(symbol);
+                self.tape_cache.forget(symbol);
                 let _ = self
                     .writer
                     .send(&HostToPluginMsg::UnsubscribeTape {

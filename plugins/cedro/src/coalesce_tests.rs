@@ -97,3 +97,21 @@ fn symbols_coalesce_apart_and_drain_releases_each_once() {
     );
     assert!(coalescer.drain().is_empty());
 }
+
+#[test]
+fn a_print_is_named_by_its_smallest_numeric_id_in_either_arrival_order() {
+    let numbered = |id: &str| PluginTradeWire {
+        trade_id: Some(id.to_string()),
+        ..fill(1_000, 130_000, 1, Buy)
+    };
+    for (row, order) in [
+        ("oldest first", ["10", "20", "30"]),
+        ("newest first", ["30", "20", "10"]),
+    ] {
+        let ids: Vec<_> = prints(order.iter().map(|id| numbered(id)).collect())
+            .into_iter()
+            .map(|p| p.2)
+            .collect();
+        assert_eq!(ids, [Some("10".to_string())], "{row}");
+    }
+}

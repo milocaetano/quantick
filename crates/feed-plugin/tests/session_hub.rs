@@ -905,3 +905,79 @@ async fn second_book_subscriber_receives_replayed_snapshot_and_applies_subsequen
     );
     assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
 }
+
+#[tokio::test]
+async fn a_second_tab_on_a_streaming_symbol_gets_its_backfill_gaps_and_link() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut first = hub.subscribe("WINZ26", Some(1000)).expect("first tab");
+    let _ = peer.recv().await;
+    let print = |ts: i64| PluginTradeWire {
+        timestamp_ms: ts,
+        price: Decimal::new(131_500, 0),
+        quantity: Decimal::ONE,
+        side: PluginTradeSide::Buy,
+        trade_id: None,
+        deal_count: None,
+    };
+    for msg in [
+        PluginToHostMsg::TapeBackfill {
+            symbol: "WINZ26".to_string(),
+            trades: vec![print(1_000), print(9_000)],
+            complete: true,
+        },
+        PluginToHostMsg::TapeGap {
+            symbol: "WINZ26".to_string(),
+            from_ms: 1_000,
+            to_ms: 9_000,
+        },
+        PluginToHostMsg::Notice {
+            level: PluginNoticeLevel::Connected,
+            symbol: Some("WINZ26".to_string()),
+            headline: None,
+            next_step: None,
+            unlisted: None,
+        },
+        PluginToHostMsg::Trade {
+            symbol: "WINZ26".to_string(),
+            trade: print(10_000),
+        },
+    ] {
+        peer.send(&msg).await;
+    }
+    // The first tab heard the backfill, the gap and the live print before the second joins.
+    for _ in 0..3 {
+        timeout(Duration::from_secs(2), first.events.recv())
+            .await
+            .expect("first tab event")
+            .expect("open");
+    }
+
+    let mut second = hub.subscribe("WINZ26", Some(1000)).expect("second tab");
+    peer.assert_no_msg_within(Duration::from_millis(80)).await;
+    let mut next = async || {
+        timeout(Duration::from_secs(2), second.events.recv())
+            .await
+            .expect("second tab event")
+            .expect("open")
+    };
+    match next().await {
+        FeedEvent::Backfilled(trades) => assert_eq!(
+            trades.iter().map(|t| t.timestamp_ms).collect::<Vec<_>>(),
+            [1_000, 9_000, 10_000],
+            "the backfill and the live print since"
+        ),
+        _ => panic!("expected the cached backfill"),
+    }
+    match next().await {
+        FeedEvent::Continuity(c) => {
+            assert_eq!(c.gap.map(|g| (g.from_ms, g.to_ms)), Some((1_000, 9_000)));
+        }
+        _ => panic!("expected the marked gap"),
+    }
+    let notice = timeout(Duration::from_secs(2), second.notices.recv())
+        .await
+        .expect("second tab notice")
+        .expect("open");
+    assert_eq!(notice, PluginNotice::Connected);
+}

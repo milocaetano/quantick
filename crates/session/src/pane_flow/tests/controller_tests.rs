@@ -1221,3 +1221,25 @@ fn a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down() {
         "the new market's own closed spell folds"
     );
 }
+
+/// A reopened chart's backfill is the day so far: every print of it becomes a bubble, and the
+/// default retention keeps a whole B3 futures day (09:00 to 18:25).
+#[test]
+fn a_whole_day_of_history_reaches_the_bubbles_and_stays() {
+    let mut view = pane_on("WINZ26");
+    view.switch_layer(OrderflowSwitch::Bubbles, true);
+    let minutes = 9 * 60 + 25;
+    let day: Vec<Trade> = (0..=minutes)
+        .map(|minute| Trade {
+            agg_id: minute,
+            timestamp_ms: i64::try_from(minute).expect("fits") * 60_000,
+            price: Decimal::from(131_500),
+            quantity: Decimal::ONE,
+            side: quantick_engine::Side::Buy,
+        })
+        .collect();
+    view.record_history(&day);
+    view.record_history(&[]);
+    view.flush_for_test();
+    assert_eq!(view.health().aggression_count, day.len());
+}

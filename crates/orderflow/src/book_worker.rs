@@ -32,6 +32,8 @@ pub enum BookCommand {
         received_at_ms: i64,
     },
     Trade(Trade),
+    /// A backfill's prints, oldest first, recorded like [`Self::Trade`].
+    HistoryTrades(Vec<Trade>),
     /// View-owned admission ordinal, independent of venue IDs/reconnections.
     TapeTrade {
         ordinal: u64,
@@ -275,6 +277,11 @@ fn run(
                     received_at_ms,
                 } => engine.handle_depth_event_at(event, received_at_ms),
                 BookCommand::Trade(trade) => engine.record_trade(&trade),
+                BookCommand::HistoryTrades(trades) => {
+                    for trade in &trades {
+                        engine.record_trade(trade);
+                    }
+                }
                 BookCommand::TapeTrade { ordinal, trade } => {
                     engine.record_trade(&trade);
                     through_ordinal = ordinal;

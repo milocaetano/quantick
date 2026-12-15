@@ -23,6 +23,9 @@ impl<T: WorkerThreads> PaneFlow for OrderflowPane<T> {
     fn record_trade(&mut self, trade: &Trade) {
         Self::record_trade(self, trade);
     }
+    fn record_history(&mut self, trades: &[Trade]) {
+        Self::record_history(self, trades);
+    }
     fn observe_tape_price_grid(&mut self, step: Decimal, reference: Option<Decimal>) {
         Self::observe_tape_price_grid(self, step, reference);
     }

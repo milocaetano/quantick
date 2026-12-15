@@ -11,6 +11,9 @@ impl PaneFlow for OrderflowView {
     fn record_trade(&mut self, trade: &quantick_engine::Trade) {
         PaneFlow::record_trade(&mut **self, trade);
     }
+    fn record_history(&mut self, trades: &[quantick_engine::Trade]) {
+        PaneFlow::record_history(&mut **self, trades);
+    }
     fn observe_tape_price_grid(&mut self, step: Decimal, reference: Option<Decimal>) {
         PaneFlow::observe_tape_price_grid(&mut **self, step, reference);
     }

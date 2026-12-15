@@ -644,6 +644,21 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         );
     }
 
+    /// Record a backfill's prints for the aggression overlay, in one worker command: the
+    /// worker publishes them on its next rebuild, so a day of history never sits in the
+    /// same-frame overlay the live prints use.
+    pub fn record_history(&mut self, trades: &[Trade]) {
+        if !self.config.any_layer_enabled() || trades.is_empty() {
+            return;
+        }
+        let pending = self.pane_tape.pending_mut();
+        for trade in trades {
+            pending.observe_opening_burst(trade.timestamp_ms);
+        }
+        self.worker
+            .send(BookCommand::HistoryTrades(trades.to_vec()));
+    }
+
     /// Record a factual aggregate trade for the aggression overlay.
     pub fn record_trade(&mut self, trade: &Trade) {
         if !self.config.any_layer_enabled() || self.starved_at(trade.timestamp_ms) {
