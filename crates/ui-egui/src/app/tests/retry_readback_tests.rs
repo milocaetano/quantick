@@ -1077,7 +1077,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         ("canvas.seam.drag", 1, Moves, |app, _| {
             // The first seam that moves, dragged shut.
             let canvas = &app.active_tab().canvas;
-            let at = canvas.last_canvas;
+            let at = crate::floating_panes::screen_rect(canvas.last_canvas);
             let whole = quantick_workspace::canvas::CanvasRect::new(
                 at.left(),
                 at.top(),
@@ -1523,7 +1523,7 @@ fn a_v1_layout_answer_the_wire_refuses_says_the_call_may_have_acted() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(4);
     // A collapse needs a context column beside the flow pane to put away.
-    _ = crate::tab::layout::pick(
+    _ = quantick_session::tab::layout::pick(
         app.active_tab_mut(),
         crate::canvas_layout::preset("time+flow").expect("registered"),
     );
@@ -2184,14 +2184,14 @@ fn expanding_a_charts_only_layout_reopens_its_rails() {
     for id in [
         "charts-2", "charts-3", "charts-4", "charts-5", "charts-6", "charts-7", "charts-8",
     ] {
-        _ = crate::tab::layout::pick(
+        _ = quantick_session::tab::layout::pick(
             app.active_tab_mut(),
             crate::canvas_layout::preset(id).expect("registered"),
         );
         for _ in 0..3 {
             run_frame(&mut app, &ctx);
         }
-        let area = app.active_tab().canvas.last_canvas;
+        let area = crate::floating_panes::screen_rect(app.active_tab().canvas.last_canvas);
         let whole = quantick_workspace::canvas::CanvasRect::new(
             area.left(),
             area.top(),

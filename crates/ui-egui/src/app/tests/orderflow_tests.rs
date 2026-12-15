@@ -211,6 +211,7 @@ fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
         let tab = app.active_tab();
         let instance = tab
             .anchors_on(crate::pane::PaneSide::Flow)
+            .expect("the pane has held a strategy")
             .for_drawing(drawing)
             .expect("instance");
         assert!(
@@ -231,7 +232,8 @@ fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
             "the reason is readable as a value, not only as a sentence",
         );
         let (anchors, drawings) = (
-            tab.anchors_on(crate::pane::PaneSide::Flow),
+            tab.anchors_on(crate::pane::PaneSide::Flow)
+                .expect("the pane has held a strategy"),
             &tab.flow_pane.drawings,
         );
         let instance = anchors.for_drawing(drawing).expect("armed on the drawing");

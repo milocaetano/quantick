@@ -21,7 +21,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
             let (_events_tx, events) = mpsc::channel(8);
             let (_book_tx, book_events) = mpsc::channel(8);
             let (commands, _commands_rx) = mpsc::channel(8);
-            let mut tab = crate::tab::Tab::new(
+            let mut tab = crate::shell::Tab::new(
                 1,
                 "metatrader-b3".into(),
                 "WINV26".into(),

@@ -1,8 +1,9 @@
 //! Native targets for transient scenario commands.
 use super::GatewayPort;
-use crate::{indicator_worker::IndicatorSource, tab::CanvasLayout};
+use crate::indicator_worker::IndicatorSource;
 use quantick_stores::indicator_state::SavedKind;
 use quantick_ui_model::launch_scenario::{self, Op};
+use quantick_workspace::canvas_layout::CanvasLayout;
 use std::path::Path;
 
 pub(super) struct Desk<'a, D>(pub &'a mut D);
@@ -141,7 +142,7 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
 }
 /// Run `op` on the active tab's report with the account's environment.
 fn report_op(
-    tab: &mut crate::tab::Tab,
+    tab: &mut crate::shell::Tab,
     op: impl FnOnce(&mut crate::paper_report::ReportState, &crate::paper_report::ReportEnv<'_>),
 ) {
     let (report, env) = tab.paper.account_mut().report_parts();

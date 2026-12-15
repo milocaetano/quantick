@@ -177,8 +177,8 @@ fn saved_context_intervals(bars: &[String], time_bars: Option<&str>) -> Vec<i64>
 }
 
 use crate::config::AppConfig;
+use crate::shell::Tab;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
-use crate::tab::Tab;
 use crate::ui_state::{self, set_aside_notices};
 use quantick_feed::FeedHandle;
 use quantick_stores::symbols_file::{self, AddedSymbols};

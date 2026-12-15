@@ -147,7 +147,7 @@ impl<'a> DrawingAccess<'a> {
     fn pane_mut(&mut self) -> &mut ChartPane {
         self.tab_mut().drawing_pane_mut()
     }
-    fn tab_mut(&mut self) -> &mut crate::tab::Tab {
+    fn tab_mut(&mut self) -> &mut crate::shell::Tab {
         let active = self.tabs.active_index();
         self.tabs.runtime_mut(active)
     }

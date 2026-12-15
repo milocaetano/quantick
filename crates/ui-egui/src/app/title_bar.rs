@@ -72,7 +72,7 @@ pub(super) use crate::surfaces::chrome_title_bar::{HEIGHT, WINDOW_BUTTON_WIDTH};
 pub(super) type Market<'a> = (&'a WorkspaceRuntime, &'a AppConfig);
 
 /// A tab's icon and quote, as its chip paints them and the scene tells them.
-pub(crate) fn tab_face(tab: &crate::tab::Tab, config: &AppConfig) -> MarketFace {
+pub(crate) fn tab_face(tab: &crate::shell::Tab, config: &AppConfig) -> MarketFace {
     let (state, feed) = (&tab.flow_pane.series.state, config.feed(&tab.core.feed_id));
     market_face(
         feed,

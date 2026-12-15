@@ -66,7 +66,7 @@ mod painting;
 mod price_axis;
 
 pub use chart_pane::ChartPane;
-pub(crate) use chart_pane::{PaneCore, SideChrome, SideRowChrome};
+pub(crate) use chart_pane::{SideChrome, SideRowChrome};
 pub use chrome::PaneChrome;
 use painting::{LANE_HANDLE_HALF_WIDTH_PX, draw_live_chip, lane_rungs};
 pub use painting::{background_color, grid_color};

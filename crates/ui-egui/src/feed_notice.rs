@@ -32,9 +32,9 @@ use quantick_appearance::scene::Ink;
 
 use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
-pub use quantick_session::link::notice_report::{NoticeAction, Report, Severity, report};
-use quantick_session::link::notice_report::{RELOAD_CAPTION, ROLL_CAPTION};
-use quantick_session::link::{Recovery, roll_label};
+pub use quantick_sources::notice_report::{NoticeAction, Report, Severity, report};
+use quantick_sources::notice_report::{RELOAD_CAPTION, ROLL_CAPTION};
+use quantick_sources::recovery::{Recovery, roll_label};
 
 /// The word when the chart is not being fed: one word for several faults, which
 /// leaves *why* to the popup one click away.

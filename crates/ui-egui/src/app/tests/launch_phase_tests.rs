@@ -33,7 +33,10 @@ fn collapse_hooks_reach_each_rail_after_layout_selection() {
         };
         let (app, _evt, _cmd, _book) = test_app_with_launch(launch);
         let tab = app.active_tab();
-        assert_eq!(tab.canvas.layout, crate::tab::CanvasLayout::TimeTimeAndFlow);
+        assert_eq!(
+            tab.canvas.layout,
+            quantick_workspace::canvas_layout::CanvasLayout::TimeTimeAndFlow
+        );
         assert_eq!(tab.canvas.folds().1, flow, "{name}");
         if upper || lower {
             assert_eq!(
@@ -60,7 +63,10 @@ fn two_pane_launch_hooks_reach_both_horizontal_rails() {
         };
         let (app, _evt, _cmd, _book) = test_app_with_launch(launch);
         let tab = app.active_tab();
-        assert_eq!(tab.canvas.layout, crate::tab::CanvasLayout::TimeAndFlow);
+        assert_eq!(
+            tab.canvas.layout,
+            quantick_workspace::canvas_layout::CanvasLayout::TimeAndFlow
+        );
         assert_eq!(tab.canvas.folds().0, context, "{name}");
         assert_eq!(tab.canvas.folds().1, flow, "{name}");
     }
@@ -112,8 +118,7 @@ fn a_launch_hooks_call_never_lands_in_a_replays_control_trace() {
     let session = recording_at(&dir);
     let sidecar = crate::control::replay_trace_path_for(&session.path);
     let (mut app, _commands) = app_with_history(12);
-    app.active_tab_mut()
-        .play_detached_for_test(detached_link(session));
+    crate::shell::play_detached(app.active_tab_mut(), detached_link(session));
     let input = serde_json::json!({
         "tab_id": app.runtime.tabs.active_id().to_string(),
         "pane_id": app.active_tab().flow_pane.id.to_string(),

@@ -21,7 +21,7 @@ use crate::pane::ChartPane;
 use crate::replay_view::ReplayAction;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::scene_painter::EguiRect;
-use crate::tab::Tab;
+use crate::shell::Tab;
 
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 #[cfg(any(feature = "scenario-harness", test))]
@@ -178,7 +178,7 @@ impl Harness {
     /// The `QUANTICK_LOAD_OLDER` hook: press "+ older" this many times, once
     /// the chart has something to page back from.
     ///
-    /// Goes through [`crate::tab::Tab::request_older_history`] — the very function the
+    /// Goes through [`crate::shell::Tab::request_older_history`] — the very function the
     /// toolbar button calls — rather than reaching for the feed command itself,
     /// so a run under this hook exercises the trader's path including its
     /// loading indicator, and cannot drift from it.
@@ -232,7 +232,7 @@ impl Harness {
     /// Holding it re-raises only while it is absent, so the surface itself is
     /// unchanged — the same sentence, from the same call, in the same lane.
     /// When the budget runs out the note keeps its ordinary
-    /// [`crate::tab::HISTORY_NOTE_LINGER`] from the last raise and then leaves
+    /// [`quantick_session::HISTORY_NOTE_LINGER`] from the last raise and then leaves
     /// on its own, so even a hooked run photographs a note that expires.
     pub(crate) fn apply_history_note_hook(&mut self, tabs: &mut ArrangementHost) {
         let Some(end) = self.history_note_ending() else {

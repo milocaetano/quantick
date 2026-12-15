@@ -10,11 +10,11 @@ use crate::app::arrangement_host::ArrangementHost;
 use crate::config::AppConfig;
 use crate::loading::LoadingTask;
 use crate::replay_view::ReplayAction;
+use crate::shell::Tab;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceResponse};
 use crate::surfaces::{HostEffect, Surfaces, ViewContext};
-use crate::tab::Tab;
 use quantick_ui_model::tool_rail::{Effect, Facts, Intent};
 
 /// The browser window and, while the *active* tab plays a session, its
@@ -198,7 +198,7 @@ pub(super) fn observe_connections(
     tabs: &mut ArrangementHost,
     config: &crate::config::AppConfig,
     now_ms: i64,
-    active_stall: Option<&quantick_session::link::Stall>,
+    active_stall: Option<&quantick_sources::recovery::Stall>,
 ) {
     #[cfg(feature = "scenario-harness")]
     if crate::loading::reconnect_press_due(now_ms) {

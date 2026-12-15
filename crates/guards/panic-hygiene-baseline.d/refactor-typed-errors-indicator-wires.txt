@@ -1,4 +1,0 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/control-handlers/src/script_editor_wire.rs -2
-crates/control-handlers/src/native_indicator_wire.rs -7
-!budget -9

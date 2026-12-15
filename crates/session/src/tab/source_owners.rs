@@ -1,27 +1,28 @@
 //! The tab as a source command's owners: the window effects
-//! [`quantick_session::tab_core::source`] decides, carried out on the feed
+//! [`crate::tab_core::source`] decides, carried out on the feed
 //! link, the panes, the paper account and the book.
 
-use quantick_session::Act;
-use quantick_session::link::LinkPort;
-use quantick_session::link::{LinkRequest, ResumeSeam};
-use quantick_session::pane_stack::TabPane;
-use quantick_session::tab_core::source::{
+use crate::Act;
+use crate::pane_stack::TabPane;
+use crate::tab_core::source::{
     self, RecordingNote, SourceCommand, SourceFacts, SourceOutcome, SourceOwners, SourceParts,
 };
+use crate::tab_shell::{LiveSpawn, TabShell};
+use quantick_drawings::DrawingId;
+use quantick_sources::link_port::LinkPort;
+use quantick_sources::link_request::LinkRequest;
+use quantick_sources::seams::ResumeSeam;
 
 use super::Tab;
-use crate::config::{AppConfig, ProviderKind};
-use crate::loading::LoadingTask;
-use crate::paper_home::shelf_dir;
-use crate::tab_link::{self, LiveFeedSpawn, ReplayRequest};
+use quantick_chart::loading::LoadingTask;
+use quantick_stores::config::{AppConfig, ProviderKind};
 
 /// Carry out `command` on `tab`, spawning a live feed through `spawn`.
-pub(super) fn execute(
-    tab: &mut Tab,
+pub(super) fn execute<S: TabShell>(
+    tab: &mut Tab<S>,
     config: &AppConfig,
-    command: SourceCommand<ReplayRequest>,
-    spawn: &mut LiveFeedSpawn<'_>,
+    command: SourceCommand<S::Recording>,
+    spawn: &mut LiveSpawn<'_, S::Handle>,
 ) -> SourceOutcome {
     let facts = SourceFacts {
         recording_attached: tab.link.replay.is_some(),
@@ -33,15 +34,15 @@ pub(super) fn execute(
 }
 
 /// The tab, its config and the live spawn one command uses.
-struct TabSource<'a, 's> {
-    tab: &'a mut Tab,
+struct TabSource<'a, 's, S: TabShell> {
+    tab: &'a mut Tab<S>,
     config: &'a AppConfig,
-    spawn: &'a mut LiveFeedSpawn<'s>,
+    spawn: &'a mut LiveSpawn<'s, S::Handle>,
 }
 
-impl SourceOwners for TabSource<'_, '_> {
-    type Drawing = crate::drawings::DrawingId;
-    type Recording = ReplayRequest;
+impl<S: TabShell> SourceOwners for TabSource<'_, '_, S> {
+    type Drawing = DrawingId;
+    type Recording = S::Recording;
     fn parts(&mut self) -> SourceParts<'_, Self::Drawing> {
         let Tab { core, link, .. } = &mut *self.tab;
         SourceParts {
@@ -50,31 +51,26 @@ impl SourceOwners for TabSource<'_, '_> {
             auto_roll: &mut link.auto_roll,
         }
     }
-    fn describe(&self, recording: &ReplayRequest) -> RecordingNote {
-        RecordingNote {
-            label: recording.session.label(),
-            file: recording.session.path.display().to_string(),
-            trades: recording.session.trades.len(),
-            speed: recording.options.speed,
-        }
+    fn describe(&self, recording: &S::Recording) -> RecordingNote {
+        S::describe(recording)
     }
     fn spawn_live(&mut self, provider: ProviderKind, keep_timeline: bool) {
-        let (symbol, mt, shelf) = (&self.tab.core.symbol, &self.config.metatrader, shelf_dir());
+        let (symbol, mt, shelf) = (&self.tab.core.symbol, &self.config.metatrader, S::shelf());
         let handle = match (provider, self.config.plugin_id_of(&self.tab.core.feed_id)) {
-            (ProviderKind::Plugin, Some(id)) => tab_link::spawn_plugin(id, symbol),
+            (ProviderKind::Plugin, Some(id)) => S::spawn_plugin(id, symbol),
             _ => (self.spawn)(provider, symbol, mt, shelf),
         };
         // Dropping the old handle stops the old feed thread.
         self.tab.attach_with(handle, keep_timeline);
     }
-    fn spawn_recording(&mut self, recording: ReplayRequest) -> Option<String> {
-        let handle = tab_link::spawn_recording(recording, &self.config.metatrader);
+    fn spawn_recording(&mut self, recording: S::Recording) -> Option<String> {
+        let handle = S::spawn_recording(recording, &self.config.metatrader);
         self.tab.attach_with(handle, false);
         (self.tab.link.replay.as_ref()).map(|link| link.symbol().to_owned())
     }
     fn detach_recording(&mut self) {
         self.tab.link.replay = None;
-        self.tab.port.detach_recording();
+        S::detach_recording(&mut self.tab.port);
     }
     fn flatten_paper(&mut self) {
         self.tab.paper.on_timeline_reset();

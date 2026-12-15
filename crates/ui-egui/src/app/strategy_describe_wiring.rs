@@ -34,7 +34,7 @@ struct Focused<'a> {
     clippy::expect_used,
     reason = "the focused market window always selects a live tab"
 )]
-fn focused_tab(tabs: &ArrangementHost) -> (u64, &crate::tab::Tab) {
+fn focused_tab(tabs: &ArrangementHost) -> (u64, &crate::shell::Tab) {
     let windows = tabs.windows();
     windows
         .window(windows.focused())
@@ -49,7 +49,7 @@ fn focused_tab(tabs: &ArrangementHost) -> (u64, &crate::tab::Tab) {
     clippy::expect_used,
     reason = "a pinned context was validated against a live tab before the call"
 )]
-fn pinned_tab<'a>(tabs: &'a ArrangementHost, context: &Context) -> &'a crate::tab::Tab {
+fn pinned_tab<'a>(tabs: &'a ArrangementHost, context: &Context) -> &'a crate::shell::Tab {
     tabs.by_id(context.tab).expect("validated pinned tab")
 }
 
@@ -57,7 +57,10 @@ fn pinned_tab<'a>(tabs: &'a ArrangementHost, context: &Context) -> &'a crate::ta
     clippy::expect_used,
     reason = "a pinned context was validated against a live tab before the call"
 )]
-fn pinned_tab_mut<'a>(tabs: &'a mut ArrangementHost, context: &Context) -> &'a mut crate::tab::Tab {
+fn pinned_tab_mut<'a>(
+    tabs: &'a mut ArrangementHost,
+    context: &Context,
+) -> &'a mut crate::shell::Tab {
     tabs.by_id_mut(context.tab).expect("validated pinned tab")
 }
 

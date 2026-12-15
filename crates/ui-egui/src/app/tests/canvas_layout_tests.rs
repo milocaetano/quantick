@@ -66,10 +66,10 @@ fn canvas_draws_every_preset_exactly() {
     let (app, _evt, _cmd, _book) = test_app();
     let mut h = app_harness(app, TEST_WINDOW);
     for preset in LAYOUT_PRESETS {
-        _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
+        _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
         h.run_steps(3);
         let canvas = &h.state().active_tab().canvas;
-        let area = canvas.last_canvas;
+        let area = crate::floating_panes::screen_rect(canvas.last_canvas);
         assert!(area.width() > 0.0, "{} drew a canvas", preset.id);
         let whole = CanvasRect::new(area.left(), area.top(), area.width(), area.height());
         let expected = preset
@@ -77,7 +77,13 @@ fn canvas_draws_every_preset_exactly() {
             .rects(whole)
             .into_iter()
             .map(|(_, rect)| seamed(rect, area));
-        let drawn = canvas.drawn_bands.iter().map(|(_, band)| *band);
+        let drawn = h
+            .state()
+            .active_tab()
+            .ui
+            .drawn_bands
+            .iter()
+            .map(|(_, band)| *band);
         assert_eq!(
             sorted(drawn.collect()),
             sorted(expected.collect()),
@@ -94,7 +100,7 @@ fn two_charts() -> AppHarness {
     let preset = (LAYOUT_PRESETS.iter())
         .find(|preset| preset.id == "charts-2")
         .expect("the two-chart preset is registered");
-    _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
+    _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
     h.run_steps(3);
     h
 }
@@ -108,8 +114,8 @@ fn tree_seams_paint_as_dividers_and_headers_stay_chart_chrome() {
     h.step();
     let palette = crate::theme::get(&h.ctx);
     let app = h.state();
-    let area = app.active_tab().canvas.last_canvas;
-    let bands: Vec<egui::Rect> = (app.active_tab().canvas.drawn_bands.iter())
+    let area = crate::floating_panes::screen_rect(app.active_tab().canvas.last_canvas);
+    let bands: Vec<egui::Rect> = (app.active_tab().ui.drawn_bands.iter())
         .map(|(_, band)| *band)
         .collect();
     assert_eq!(bands.len(), 2, "two docked charts");
@@ -134,12 +140,15 @@ fn tree_seams_paint_as_dividers_and_headers_stay_chart_chrome() {
         }),
         "the seam between the charts is one divider wide and the canvas tall"
     );
-    let frame = egui::Stroke::new(crate::tab::FOCUS_FRAME_PX, palette.widget_active_border());
+    let frame = egui::Stroke::new(
+        crate::shell::canvas::FOCUS_FRAME_PX,
+        palette.widget_active_border(),
+    );
     assert!(
         rects.iter().any(|shape| shape.stroke == frame),
         "the focused chart is framed in the active-widget border"
     );
-    let accent = egui::Stroke::new(crate::tab::FOCUS_FRAME_PX, palette.accent());
+    let accent = egui::Stroke::new(crate::shell::canvas::FOCUS_FRAME_PX, palette.accent());
     assert!(
         !rects.iter().any(|shape| shape.stroke == accent),
         "never in the accent"
@@ -152,7 +161,7 @@ fn tree_seams_paint_as_dividers_and_headers_stay_chart_chrome() {
 fn dragging_a_tree_seam_resizes_both_charts() {
     use quantick_workspace::canvas::{SplitAxis, tree_seams};
     let mut h = two_charts();
-    let area = h.state().active_tab().canvas.last_canvas;
+    let area = crate::floating_panes::screen_rect(h.state().active_tab().canvas.last_canvas);
     let whole = CanvasRect::new(area.left(), area.top(), area.width(), area.height());
     let state = &h.state().active_tab().canvas.state;
     let first = state.tree().panes()[0].0;
@@ -179,7 +188,7 @@ fn dragging_a_tree_seam_resizes_both_charts() {
         (moved - 80.0).abs() < 2.0,
         "the left chart widened by the drag: {before} -> {after} ({moved} px)"
     );
-    let bands: Vec<egui::Rect> = (h.state().active_tab().canvas.drawn_bands.iter())
+    let bands: Vec<egui::Rect> = (h.state().active_tab().ui.drawn_bands.iter())
         .map(|(_, band)| *band)
         .collect();
     let (left, right) = if bands[0].left() < bands[1].left() {
@@ -200,7 +209,7 @@ fn dragging_a_tree_seam_resizes_both_charts() {
 fn a_tree_seam_grabbed_off_centre_moves_only_as_far_as_the_pointer() {
     use quantick_workspace::canvas::tree_seams;
     let mut h = two_charts();
-    let area = h.state().active_tab().canvas.last_canvas;
+    let area = crate::floating_panes::screen_rect(h.state().active_tab().canvas.last_canvas);
     let whole = CanvasRect::new(area.left(), area.top(), area.width(), area.height());
     let shares = |app: &QuantickApp| match app.active_tab().canvas.state.tree() {
         quantick_workspace::canvas::PaneTree::Split { shares, .. } => shares.to_vec(),
@@ -247,10 +256,10 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
     let preset = (LAYOUT_PRESETS.iter())
         .find(|preset| preset.id == "time+time+flow")
         .expect("the 2 TF + Flow preset is registered");
-    _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
+    _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
     h.run_steps(3);
     let app = h.state();
-    let area = app.active_tab().canvas.last_canvas;
+    let area = crate::floating_panes::screen_rect(app.active_tab().canvas.last_canvas);
     let whole = CanvasRect::new(area.left(), area.top(), area.width(), area.height());
     let state = &app.active_tab().canvas.state;
     let flow = (state.tree().panes().into_iter())
@@ -313,7 +322,7 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
 /// The active tab's canvas as the model reads it, and the seam after child
 /// `index` of its root split dragged `by` points in one press.
 fn drag_root_seam(app: &mut QuantickApp, index: usize, by: f32) -> CanvasRect {
-    let area = app.active_tab().canvas.last_canvas;
+    let area = crate::floating_panes::screen_rect(app.active_tab().canvas.last_canvas);
     let whole = CanvasRect::new(area.left(), area.top(), area.width(), area.height());
     let seam = quantick_workspace::canvas::SeamAddress {
         path: Vec::new(),
@@ -333,7 +342,7 @@ fn a_maximized_railed_chart_draws_and_restores_to_its_rail() {
     for id in ["time+flow", "charts-3", "charts-2"] {
         let (app, _evt, _cmd, _book) = test_app();
         let mut h = app_harness(app, TEST_WINDOW);
-        _ = crate::tab::layout::pick(
+        _ = quantick_session::tab::layout::pick(
             h.state_mut().active_tab_mut(),
             crate::canvas_layout::preset(id).expect("registered"),
         );
@@ -392,7 +401,7 @@ fn one_grid_chart_folded_keeps_the_other_legends() {
     use quantick_control_handlers::layout::LayoutTab as _;
     let (app, _commands) = app_with_history(200);
     let mut h = app_harness(app, TEST_WINDOW);
-    _ = crate::tab::layout::pick(
+    _ = quantick_session::tab::layout::pick(
         h.state_mut().active_tab_mut(),
         crate::canvas_layout::preset("grid4+flow").expect("registered"),
     );
@@ -423,7 +432,7 @@ fn one_grid_chart_folded_keeps_the_other_legends() {
         vec![true; 4],
         "every chart holds its EMA and draws its legend within {LEGEND_FRAMES} frames"
     );
-    let area = app.active_tab().canvas.last_canvas;
+    let area = crate::floating_panes::screen_rect(app.active_tab().canvas.last_canvas);
     let whole = CanvasRect::new(area.left(), area.top(), area.width(), area.height());
     let seam = quantick_workspace::canvas::SeamAddress {
         path: vec![0, 0],
@@ -458,12 +467,12 @@ fn a_second_fold_on_grid4_flow_keeps_the_first_rail_through_frames() {
     use quantick_workspace::canvas::{SeamAddress, tree_rails};
     let (app, _evt, _cmd, _book) = test_app();
     let mut h = app_harness(app, TEST_WINDOW);
-    _ = crate::tab::layout::pick(
+    _ = quantick_session::tab::layout::pick(
         h.state_mut().active_tab_mut(),
         crate::canvas_layout::preset("grid4+flow").expect("registered"),
     );
     h.run_steps(3);
-    let area = h.state().active_tab().canvas.last_canvas;
+    let area = crate::floating_panes::screen_rect(h.state().active_tab().canvas.last_canvas);
     let whole = CanvasRect::new(area.left(), area.top(), area.width(), area.height());
     let drag = |h: &mut AppHarness, path: Vec<usize>| {
         let seam = SeamAddress { path, index: 0 };
@@ -508,9 +517,9 @@ fn flow_layout(id: &str) -> (AppHarness, u32, CanvasRect) {
     let preset = (LAYOUT_PRESETS.iter())
         .find(|preset| preset.id == id)
         .expect("a registered preset");
-    _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
+    _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
     h.run_steps(3);
-    let area = h.state().active_tab().canvas.last_canvas;
+    let area = crate::floating_panes::screen_rect(h.state().active_tab().canvas.last_canvas);
     let whole = CanvasRect::new(area.left(), area.top(), area.width(), area.height());
     let state = &h.state().active_tab().canvas.state;
     let flow = (state.tree().panes().into_iter())
@@ -554,7 +563,7 @@ fn a_column_drag_fold_reopens_by_call_where_it_stood() {
         "the columns paint"
     );
     let before = flow_x(app, flow, whole);
-    let divider = (app.active_tab().canvas.canvas_divider).expect("the divider");
+    let divider = (app.active_tab().ui.canvas_divider).expect("the divider");
     let edge = egui::pos2(whole.x + whole.w - 1.0, divider.center().y);
     slow_drag(&mut h, divider.center(), edge);
     assert!(
@@ -577,7 +586,7 @@ fn a_column_drag_fold_reopens_by_call_where_it_stood() {
         (after - before).abs() < 1.0,
         "where it stood before the fold, {before} -> {after}"
     );
-    let divider = (app.active_tab().canvas.canvas_divider).expect("the divider");
+    let divider = (app.active_tab().ui.canvas_divider).expect("the divider");
     slow_drag(&mut h, divider.center(), edge);
     let app = h.state_mut();
     assert!(

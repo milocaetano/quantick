@@ -10,9 +10,9 @@
 
 use crate::chart_layers;
 use crate::footprint_config::FootprintConfig;
+use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::surfaces::{ChartSettingsSurface, FootprintChange};
-use crate::tab::Tab;
 use crate::workspace_store::WorkspaceStore;
 use eframe::egui;
 use quantick_layers::ChartLayer;

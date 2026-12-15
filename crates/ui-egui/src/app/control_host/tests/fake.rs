@@ -13,8 +13,8 @@ use quantick_feed as feed;
 use tokio::sync::mpsc;
 
 use crate::config::{AppConfig, FeedConfig, ProviderKind};
+use crate::shell::Tab;
 use crate::style::ChartStyle;
-use crate::tab::Tab;
 use crate::timezone::TzOffset;
 use crate::toolrail::{ToolRail, ToolRailExt as _};
 

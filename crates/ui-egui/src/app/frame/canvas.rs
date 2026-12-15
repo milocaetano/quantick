@@ -1,17 +1,18 @@
 //! The canvas stage's overlays and what the canvas answers the frame tail.
 //!
 //! The chart itself is drawn by the active tab through its own
-//! [`CanvasChrome`](crate::tab::CanvasChrome) borrow; what lives here reads
+//! [`CanvasChrome`](crate::shell::canvas::CanvasChrome) borrow; what lives here reads
 //! that tab after it drew: the one overlay over the panes with no bars, and the
 //! recovery popup the status word opens.
 
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use eframe::egui;
-use quantick_session::link::Stall;
+use quantick_sources::recovery::Stall;
 
 use crate::feed_notice;
+use crate::floating_panes::screen_rect;
 use crate::loading;
-use crate::tab::Tab;
+use crate::shell::Tab;
 
 /// Synchronize the existing canvas owners before painting or accepting input.
 pub(super) fn prepare(
@@ -101,7 +102,7 @@ pub(super) fn settle_overlay_control(
         .core
         .connection
         .overlay(source_name(tab, config), now)
-        .zip(tab.empty_panes_rect())
+        .zip(tab.empty_panes_rect().map(screen_rect))
         .is_some_and(|(words, rect)| {
             let label = tab.link.quick_action().label();
             loading::reconnect_fits(ctx, rect, &tab.core.symbol, &words, &label)
@@ -125,7 +126,7 @@ pub(super) fn overlays(
     let feed_name = source_name(tab, config);
     if !answers.popup_open
         && let Some(words) = tab.core.connection.overlay(feed_name, now)
-        && let Some(rect) = tab.empty_panes_rect()
+        && let Some(rect) = tab.empty_panes_rect().map(screen_rect)
     {
         let clock = (now, answers.popup_tab);
         let owns = tab.core.connection.overlay_owns_canvas();
@@ -174,7 +175,7 @@ fn draw_recovery_popup(
                 next_step: Some(feed_notice::HELD_NEXT_STEP),
                 needs_user: true,
                 severity: feed_notice::Severity::Offline,
-                primary: quantick_session::link::Recovery::Reconnect,
+                primary: quantick_sources::recovery::Recovery::Reconnect,
                 roll: None,
             }
         }

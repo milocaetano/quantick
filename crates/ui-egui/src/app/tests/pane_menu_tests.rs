@@ -14,7 +14,7 @@ fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::Ful
 
 /// Where the control the tab published as `id` was drawn.
 fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
-    (app.active_tab().canvas.menus.drawn.iter())
+    (app.active_tab().ui.menus.drawn.iter())
         .find(|control| control.id == id)
         .map(|control| control.rect)
 }
@@ -55,7 +55,7 @@ fn saved_tab(id: &str) -> (QuantickApp, egui::Context) {
         .book_mut()
         .book_mut()
         .set_autosave(false);
-    _ = crate::tab::layout::pick(app.active_tab_mut(), preset(id).unwrap());
+    _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset(id).unwrap());
     frames(&mut app, &ctx, 6);
     let save = vec![key_press_with(egui::Key::S, egui::Modifiers::CTRL)];
     run_sized_frame(&mut app, &ctx, TEST_WINDOW, save);
@@ -85,10 +85,10 @@ fn minimize_strip_and_maximize_restore() {
         texts.iter().any(|text| text.starts_with("Time · ")),
         "the strip names the chart along itself: {texts:?}"
     );
-    let canvas = app.active_tab().canvas.last_canvas;
+    let canvas = crate::floating_panes::screen_rect(app.active_tab().canvas.last_canvas);
     let strip = drawn(&app, &format!("pane_menu.{time}.strip")).expect("the strip's restore");
     assert!(strip.width() <= 26.0, "a strip, not a chart");
-    let bands = &app.active_tab().canvas.drawn_bands;
+    let bands = &app.active_tab().ui.drawn_bands;
     let flow_band = bands
         .iter()
         .find(|(side, _)| *side == PaneSide::Flow)
@@ -128,7 +128,10 @@ fn minimize_strip_and_maximize_restore() {
 fn remove_asks_only_for_saved_panes() {
     let (mut app, ctx) = saved_tab("time+flow");
     let (time, flow) = (slot_of(&app, PaneKind::Time), slot_of(&app, PaneKind::Flow));
-    _ = crate::tab::layout::pick(app.active_tab_mut(), preset("time+time+flow").unwrap());
+    _ = quantick_session::tab::layout::pick(
+        app.active_tab_mut(),
+        preset("time+time+flow").unwrap(),
+    );
     frames(&mut app, &ctx, 6);
     let added = 2;
     assert_eq!(mode(&app, added), Some(PaneMode::Docked));
@@ -193,7 +196,7 @@ fn remove_cancel_and_escape_clear_pending_without_mutation() {
             let id = format!("remove_chart.{}", choice.id());
             let control = app
                 .active_tab()
-                .canvas
+                .ui
                 .menus
                 .drawn
                 .iter()

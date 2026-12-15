@@ -1,48 +1,14 @@
 //! The window's reads for `quantick_control_handlers::health`: its frame
-//! cost; each tab, lent through the window's open tabs, answers its feed
-//! readings, loading work and panes itself.
+//! cost. Each tab answers its feed readings, loading work and panes in
+//! `quantick_control_handlers::tab_doors`.
 
 use crate::app::control_host::ControlPort;
-use crate::{control::pane_side_dto, tab::Tab};
-use quantick_chart::loading::LoadingTracker;
-use quantick_control_handlers::health::{FrameReading, HealthScopePort, HealthTab, PaneHealthRead};
-use quantick_control_handlers::wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
-use quantick_feed::FeedLatency;
-use quantick_session::pane_flow::OrderflowPane;
+use quantick_control_handlers::health::{FrameReading, HealthScopePort};
 
 impl HealthScopePort for dyn ControlPort {
     const HIGH_LAG_MS: i64 = crate::metrics::HIGH_LAG_MS;
     fn frame(&self) -> FrameReading {
         self.health_reads().frame_metrics()
-    }
-}
-
-impl HealthTab for Tab {
-    fn feed_integrity(&self) -> FeedIntegritySnapshot {
-        quantick_control_handlers::health::feed_integrity_snapshot(self.link.feed_integrity)
-    }
-    fn loading(&self) -> &LoadingTracker {
-        &self.loading
-    }
-    fn arrival_latency_ms(&self) -> Option<i64> {
-        self.link.trade_arrival_ms()
-    }
-    fn latency_split(&self) -> Option<FeedLatency> {
-        self.link.latency_split()
-    }
-    fn drain_time(&self) -> Option<DrainTimeSnapshot> {
-        self.link.drain_time.summary().map(Into::into)
-    }
-    fn trade_gate(&self) -> Option<&quantick_session::link::Desync> {
-        self.paper.trade_gate()
-    }
-    fn visit_panes(&self, visit: &mut dyn FnMut(&mut dyn Iterator<Item = PaneHealthRead<'_>>)) {
-        visit(&mut self.panes().map(|(pane, side)| PaneHealthRead {
-            pane_id: pane.id,
-            side: pane_side_dto(side),
-            indicators: &pane.indicators,
-            orderflow: pane.orderflow.as_deref().map(OrderflowPane::cached_health),
-        }));
     }
 }
 
