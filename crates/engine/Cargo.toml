@@ -10,6 +10,15 @@ publish.workspace = true
 rust_decimal = { workspace = true }
 thiserror = { workspace = true }
 
+[features]
+# `golden::assert_golden` for integration tests; only `[dev-dependencies]`
+# turn it on, so no production build compiles it.
+test-support = []
+
+[dev-dependencies]
+# The integration tests under tests/ call `golden::assert_golden`.
+quantick-engine = { path = ".", features = ["test-support"] }
+
 [[bench]]
 name = "hot_path"
 harness = false
