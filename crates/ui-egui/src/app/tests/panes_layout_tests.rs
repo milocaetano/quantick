@@ -3,7 +3,7 @@ mod pane_model_tests;
 use super::tab_workspace_tests::Books as _;
 use super::*;
 use quantick_control_handlers::layout::LayoutOwner as _;
-use quantick_feed::history_reach;
+use quantick_sources::history_reach;
 
 /// Hold one primary-button gesture across several frames, as a slow hand does.
 fn slow_primary_drag(
@@ -481,7 +481,7 @@ fn the_chrome_speaks_for_the_active_tab_and_the_focused_pane() {
     let (mut handle, _ends) = stub_feed();
     handle.latency = latency;
     h.state_mut().active_tab_mut().attach_for_test(handle);
-    let split = feed::FeedLatency {
+    let split = quantick_sources::timing::FeedLatency {
         arrival_lag_ms: 40,
         source_lag_ms: Some(30),
         source_lag_peak_ms: Some(35),

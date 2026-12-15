@@ -5,8 +5,7 @@ use super::*;
 // The hook lives here, with the provider whose chain it fakes, rather than in
 // the feed-neutral module: resolving a hop name means knowing which names exist,
 // and `FeedLatency::hop` is a borrowed string precisely so the neutral layer
-// never has to. `feed::forced_latency_split` re-exports it, so the tab still
-// reads one name.
+// never has to. The crate root publishes it as `forced_latency_split`.
 /// A latency split forced by `QUANTICK_FAKE_LATENCY_SPLIT`, or `None`.
 ///
 /// `arrival,source,transport,hop` in milliseconds and one word, e.g.

@@ -1,7 +1,7 @@
 //! A contract the venue no longer lists rolls to the one its feed config names
 //! next: offered on the notice popup, and taken by itself on a restored tab.
 use super::*;
-use quantick_feed::FeedNotice;
+use quantick_sources::feed_event::FeedNotice;
 
 /// What the MetaTrader bridge's `BRIDGE_SYMBOL_NOT_FOUND` reaches a tab as.
 fn unlisted(symbol: &str) -> FeedNotice {
@@ -324,9 +324,10 @@ fn an_import_does_not_license_a_tab_that_already_connected() {
     let (app, _commands) = rolling_app();
     let mut h = app_harness(app, TEST_WINDOW);
     let app = h.state_mut();
-    app.active_tab_mut()
-        .link
-        .set_connection(quantick_feed::FeedConnectionState::Connected, 0);
+    app.active_tab_mut().link.set_connection(
+        quantick_sources::feed_event::FeedConnectionState::Connected,
+        0,
+    );
     restore_testusdt(app);
     assert!(!app.active_tab().link.auto_roll.is_armed());
     app.active_tab_mut().link.notice = unlisted("TESTUSDT");

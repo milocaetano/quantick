@@ -67,7 +67,7 @@ impl WorkspaceRuntime {
             style_revision: 0,
             history: quantick_session::HistorySettings {
                 progressive_history: true,
-                history_reach: quantick_feed::history_reach::HistoryReach::default(),
+                history_reach: quantick_sources::history_reach::HistoryReach::default(),
                 history_reach_span_minutes: reach_span_minutes,
                 venue_lead_in: false,
             },
