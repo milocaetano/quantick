@@ -557,6 +557,10 @@ impl<S: TabShell> Tab<S> {
             // so the wait reads as the chart working rather than the app
             // hanging.
             self.loading.begin(LoadingTask::BarRebuild);
+        } else {
+            // Single, picked before the wider layout was built: no frame will
+            // build a pane and end it.
+            self.loading.end(LoadingTask::BarRebuild);
         }
         self.focus = focus;
         tracing::info!(
