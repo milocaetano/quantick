@@ -7,6 +7,7 @@ pub(super) mod panel_effects;
 use std::path::PathBuf;
 
 use quantick_control_handlers::trade::PaperOwner;
+use quantick_control_handlers::trade_journal::ExportRefusal;
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError, apply_journal_edit, edit_toast,
 };
@@ -110,11 +111,7 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     fn route_call(&mut self) -> Option<quantick_paper::route::RouteCall<'_>> {
         Some(self.runtime.route(self.config))
     }
-    fn export_journal(
-        &mut self,
-    ) -> Result<(std::path::PathBuf, usize), quantick_control_handlers::trade_journal::ExportRefusal>
-    {
-        use quantick_control_handlers::trade_journal::ExportRefusal;
+    fn export_journal(&mut self) -> Result<(std::path::PathBuf, usize), ExportRefusal> {
         let tabs = &mut self.runtime.tabs;
         let active = tabs.active_index();
         tabs.get_mut(active)

@@ -63,7 +63,6 @@ pub struct PaperAccount {
     /// paper trading, which owns its own state (`paper_report`). Its numbers
     /// are cut in `quantick_paper::report`; this is the window around them.
     pub(crate) report: crate::paper_report::ReportState,
-    /// The in-flight export, if any; resolved by [`Self::settle`]'s poll.
     /// The in-flight history-folder import, if any; resolved by
     /// [`Self::settle`]'s poll. Imports copy — the picked folder keeps its
     /// files.
