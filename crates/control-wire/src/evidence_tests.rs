@@ -123,7 +123,10 @@ const NOW_MS: i64 = 1_700_000_000_000;
 
 fn config(extra: Value) -> AppConfig {
     let mut config = json!({ "default_feed": "fake", "default_symbol": "FAKE", "feeds": [] });
-    config.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    config
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
     serde_json::from_value(config).expect("a valid config")
 }
 
@@ -131,10 +134,9 @@ fn config(extra: Value) -> AppConfig {
 /// assembled the way the window assembles a capture without an image.
 fn bundle_naming(named: &str) -> EvidenceManifest {
     use quantick_control::{id::ModuleId, registry::ModuleDescriptor};
-    let mut projections =
-        quantick_control_host::projection::ProjectionRegistry::<()>::new(std::sync::Arc::new(
-            FixedClock,
-        ));
+    let mut projections = quantick_control_host::projection::ProjectionRegistry::<()>::new(
+        std::sync::Arc::new(FixedClock),
+    );
     let module = || ModuleId::new("quote").unwrap();
     let descriptor = ModuleDescriptor {
         id: module(),
@@ -265,7 +267,10 @@ fn redacted_configuration_keeps_facts_not_values() {
     })));
     let published = json!({ "configuration": configuration, "gaps": gaps }).to_string();
     for canary in [PATH, COMMAND, "CANARYUSERqzx", "192.168.7.31"] {
-        assert!(!published.contains(canary), "`{canary}` reached {published}");
+        assert!(
+            !published.contains(canary),
+            "`{canary}` reached {published}"
+        );
     }
     assert!(configuration.paper.trades_dir_configured);
     let metatrader = &configuration.metatrader;
@@ -277,7 +282,10 @@ fn redacted_configuration_keeps_facts_not_values() {
         "metatrader.bridge_command",
         "metatrader.listen_addr.host",
     ] {
-        assert!(configuration.redacted_keys.iter().any(|k| k == key), "{key}");
+        assert!(
+            configuration.redacted_keys.iter().any(|k| k == key),
+            "{key}"
+        );
     }
 }
 

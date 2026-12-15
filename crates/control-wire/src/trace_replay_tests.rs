@@ -57,5 +57,8 @@ fn two_tabs_on_the_same_recording_share_one_trace_walk() {
     assert_eq!(loads, 1, "the sidecar is read once per recording");
     let sequences: Vec<u64> = injected.iter().map(|due| due.sequence.get()).collect();
     assert_eq!(sequences, [7], "one walk per recording, not one per tab");
-    assert_eq!(next_trace_sequence, 8, "new sequences continue the sidecar's");
+    assert_eq!(
+        next_trace_sequence, 8,
+        "new sequences continue the sidecar's"
+    );
 }
