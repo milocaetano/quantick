@@ -22,7 +22,7 @@ use quantick_stores::pane_style::PanePresentation;
 use quantick_stores::workspace_files::WorkspaceFiles;
 use std::collections::BTreeMap;
 
-use crate::tool_rail::Tool;
+use quantick_drawings::arming::Tool;
 
 /// The order-flow owner as the layer policy reaches it: the config door.
 pub use quantick_orderflow::ConfigDoor as FlowLayers;
