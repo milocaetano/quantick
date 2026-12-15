@@ -533,6 +533,40 @@ fn the_export_csv_carries_readable_stamps_and_running_equity() {
     );
 }
 
+#[test]
+fn the_journal_export_orders_rows_and_names_the_file_from_the_stamp() {
+    let row = |closed_ms: i64| HistoryRow {
+        symbol: "BTCUSDT".to_owned(),
+        source: None,
+        trade: ClosedTrade::new(
+            Side::Buy,
+            Decimal::ONE,
+            Decimal::from(100),
+            Decimal::from(101),
+            closed_ms - 1_000,
+            closed_ms,
+        ),
+        session: None,
+        trade_ref: history::TradeRef::default(),
+        tags: Vec::new(),
+    };
+    let declared = crate::risk_sizing::InstrumentBook::new();
+    let catalog = crate::instruments::InstrumentCatalog::default();
+    let book = crate::pnl::PnlBook {
+        declared: &declared,
+        catalog: &catalog,
+        feed: "",
+    };
+    let late_first = vec![row(2_000), row(1_000)];
+    let export = journal_export(late_first.clone(), &book, 1_773_666_068_000).expect("rows");
+    assert_eq!(export.file_name, "export-20260316-130108.csv");
+    assert_eq!(export.count, 2);
+    let sorted = vec![row(1_000), row(2_000)];
+    assert_eq!(export.text, export_csv(&sorted, &book));
+    assert_ne!(export.text, export_csv(&late_first, &book));
+    assert_eq!(journal_export(Vec::new(), &book, 0), None);
+}
+
 /// The export carries what the report shows: the move per contract and the
 /// money it made, in the instrument's own currency - empty where no point
 /// value is known, never a guessed zero.
