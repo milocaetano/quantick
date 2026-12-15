@@ -144,7 +144,6 @@ pub const BASELINE_REMEDY: &str = "The baseline could not be read as data, so no
      finding names and the guard resumes. Until then it is not reporting a lean set of \
      instructions, it is reporting that it could not look.";
 
-/// This guard's ratchet.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
     threshold: THRESHOLD,

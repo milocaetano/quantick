@@ -1,11 +1,11 @@
 //! Repository guards for the rules the compiler cannot see.
 //!
 //! [`GUARDS`] is the one registry: the binary, the tests and `--report` all
-//! iterate it. Each guard enforces a `CLAUDE.md` rule that fmt, clippy, build
-//! and the suite stay green without. Baselines live in `crates/guards/`; a
+//! iterate it. Each guard enforces a rule that fmt, clippy, build and the
+//! suite stay green without. Baselines live in `crates/guards/`; a
 //! signed raise is a fragment in the baseline's `*.d/` directory.
 //!
-//! | Guard | `CLAUDE.md` rule it enforces | Baseline | Kind |
+//! | Guard | Rule it enforces | Baseline | Kind |
 //! |---|---|---|---|
 //! | [`size`] | a file holds at most 1,500 production lines | `size-baseline.txt` | rule; signed exceptions drain |
 //! | [`extension_boundary`] | a capability docks as a new file plus one registration line | `extension-roots-baseline.txt` | migration ratchet: drains the root types' impl lines |
@@ -18,7 +18,7 @@
 //! | [`test_modules`] | tests sit in a sibling `<module>_tests.rs` | `test-modules-baseline.txt` | migration ratchet: drains inline test modules |
 //! | [`context`] | instruction files only shrink | `context-baseline.txt` | rule: a ceiling per file; links resolve |
 //! | [`cycle`] | no module cycles | `cycle-baseline.txt` | migration ratchet: drains module cycles |
-//! | [`scratch`] | tests are deterministic | none | rule: only a scratch module asks for the temp directory |
+//! | [`scratch`] | only a scratch module asks for the temp directory | none | rule |
 //! | [`language`] | English is the repository's language | none | rule |
 //! | [`encoding`] | sources are UTF-8, no BOM | none | rule |
 //! | [`graph`] | dependency direction is one-way; leaves stay leaves | `single-consumer-exemptions.txt` | rule; stale exemptions fail |

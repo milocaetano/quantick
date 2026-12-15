@@ -433,7 +433,6 @@ pub(crate) fn contains_sequence(tokens: &[&str], needle: &[&str]) -> bool {
     tokens.windows(needle.len()).any(|window| window == needle)
 }
 
-/// Turn one hit into its finding.
 fn finding(hit: &Hit) -> Finding {
     Finding::new(
         format!(

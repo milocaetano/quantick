@@ -274,7 +274,6 @@ fn in_scope(relative: &str) -> bool {
 pub(crate) struct Manifest {
     /// The directory under `crates/`, which is how every rule names a crate.
     pub(crate) name: String,
-    /// The manifest as written.
     text: String,
 }
 

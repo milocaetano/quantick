@@ -48,7 +48,6 @@ pub const BASELINE_FILE: &str = "crates/guards/cycle-baseline.txt";
 /// counts defects, and every movement in it is deliberate.
 pub const BUDGET_SLACK: usize = 0;
 
-/// See [`BUDGET_SLACK`].
 pub const BUDGET_HEADROOM: usize = 0;
 
 pub const REMEDY: &str = "A module cycle is two modules welded into one: neither can be read, moved or tested \
