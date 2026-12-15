@@ -34,7 +34,6 @@ pub(crate) mod layout;
 mod market_tab;
 mod panes;
 mod source_owners;
-mod strategies;
 
 pub use canvas::CanvasChrome;
 pub(crate) use canvas::{paint_rail, rail_hot};

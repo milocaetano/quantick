@@ -6,7 +6,7 @@
 use quantick_engine::DealSample;
 
 use super::{CanvasCollapseRestore, CanvasLayout, LegendFold, Tab};
-use crate::canvas_layout::{MAX_CONTEXT_PANES, PaneIdAllocator};
+use crate::canvas_layout::{MAX_CONTEXT_PANES, PaneIdAllocator, PaneKind};
 use crate::config::AppConfig;
 use crate::deal_recording::{DealChip, DealRecordingAction, RecordingView};
 use crate::loading::LoadingTask;
@@ -18,8 +18,42 @@ use quantick_chart_interaction::pane_focus::DrawnPanes;
 use quantick_engine::bar_selection::SelectionError;
 use quantick_session::pane_stack::{PaneStack, PaneStackMut, TabPane};
 use quantick_session::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
+use quantick_workspace::market_settings_store::MarketSettingsStore;
 
 impl Tab {
+    /// The canvas's leading pane — the top context chart, else the flow pane. A
+    /// takeover fills the canvas with its plot colour and speaks in its palette.
+    pub fn lead_pane(&self) -> &crate::pane::ChartPane {
+        let time = self.canvas.layout.kinds().contains(&PaneKind::Time);
+        let lead = self.time_panes.first().filter(|_| time);
+        lead.unwrap_or(&self.flow_pane)
+    }
+
+    /// The pane at `viewer` while it shows other panes' marks: on screen,
+    /// its own marks not hidden. Paint and pick both ask it, so a mark is
+    /// never taken where it is not drawn.
+    pub(crate) fn shared_viewer(&self, viewer: PaneIndex) -> Option<&crate::pane::ChartPane> {
+        let shown = !self.canvas.pane_collapsed(PaneSide::from_index(viewer));
+        let pane = self.pane_at(viewer).filter(|_| shown)?;
+        (!pane.drawings.all_hidden()).then_some(pane)
+    }
+
+    /// The panes whose shared marks `viewer` shows: `quantick_drawings::mirror_owners`.
+    pub(crate) fn mirror_owners(&self, viewer: PaneIndex) -> impl Iterator<Item = PaneIndex> + '_ {
+        let key = move |pane| self.pane_at(pane)?.layout.drawings_key.as_ref();
+        quantick_drawings::mirror_owners(self.pane_count(), viewer, key)
+    }
+
+    /// Bring the marks lent by layouts no pane of this tab holds up to
+    /// `store` (`quantick_drawings::LentMarks`).
+    pub(crate) fn follow_lent_marks(&mut self, store: &MarketSettingsStore) {
+        let panes = std::iter::once(&self.flow_pane).chain(&self.time_panes);
+        let keys = panes.filter_map(|pane| pane.layout.drawings_key.as_ref());
+        self.core
+            .lent_marks
+            .follow(store, keys, &self.flow_pane.drawings);
+    }
+
     /// The panes as one stack: the flow pane, then the context column.
     pub(crate) fn stack(&self) -> PaneStack<'_, ChartPane> {
         PaneStack {
@@ -261,6 +295,21 @@ impl Tab {
     pub fn forget_canvas_width_for_test(&mut self) {
         self.canvas.last_canvas.w = 0.0;
         self.canvas.last_canvas.h = 0.0;
+    }
+
+    /// The instances riding the pane on `side`; the pane must have held one.
+    pub(crate) fn anchors_on(&self, side: PaneSide) -> &crate::strategy_anchors::StrategyAnchors {
+        (self.core.market.strategies.anchors(self.pane(side).id))
+            .expect("the pane has held a strategy")
+    }
+
+    /// The strategies of the pane on `side`.
+    pub(crate) fn strategies_on(
+        &mut self,
+        side: PaneSide,
+    ) -> &mut crate::strategy_anchors::PaneStrategies {
+        let id = self.pane(side).id;
+        self.core.market.strategies.pane_mut(id)
     }
 }
 
