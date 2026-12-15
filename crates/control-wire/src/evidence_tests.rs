@@ -92,14 +92,193 @@ fn picker_event_bundle_redacts_search_and_script_names_preserving_navigation() {
     assert_eq!(state["next_offset"], 1);
 }
 
-/// Every bundle embeds the build identity, so every bundle needs its scope.
+/// Every bundle embeds the build identity, a page of the journal and the
+/// effective configuration, so every bundle needs their scopes, however few
+/// were named: a connection refused `observe.events` must not read the
+/// journal by asking for a bundle of `system.info`.
 #[test]
-fn a_bundle_requires_the_system_scope_it_always_embeds() {
+fn a_bundle_requires_the_scopes_it_always_embeds() {
     let aggregated = source_scopes(std::iter::empty(), false);
+    for always in ["observe.system", "observe.events", "observe.market"] {
+        assert!(
+            aggregated.contains(&permission(always)),
+            "`{always}` is in every bundle: {aggregated:?}"
+        );
+    }
+}
+
+struct FixedClock;
+
+impl quantick_control_host::clock::HostClock for FixedClock {
+    fn unix_ms(&self) -> i64 {
+        NOW_MS
+    }
+
+    fn monotonic(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
+}
+
+const NOW_MS: i64 = 1_700_000_000_000;
+
+fn config(extra: Value) -> AppConfig {
+    let mut config = json!({ "default_feed": "fake", "default_symbol": "FAKE", "feeds": [] });
+    config.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    serde_json::from_value(config).expect("a valid config")
+}
+
+/// The manifest of a bundle naming `named` out of the two scopes registered,
+/// assembled the way the window assembles a capture without an image.
+fn bundle_naming(named: &str) -> EvidenceManifest {
+    use quantick_control::{id::ModuleId, registry::ModuleDescriptor};
+    let mut projections =
+        quantick_control_host::projection::ProjectionRegistry::<()>::new(std::sync::Arc::new(
+            FixedClock,
+        ));
+    let module = || ModuleId::new("quote").unwrap();
+    let descriptor = ModuleDescriptor {
+        id: module(),
+        title: "Quote".to_owned(),
+        description: "Quote.".to_owned(),
+    };
+    projections.register_module(descriptor, |_| 0_u64).unwrap();
+    for scope in ["quote.price", "quote.size"] {
+        let id = SnapshotScopeId::new(scope).unwrap();
+        (projections.register_scope(id, module(), 1, scope, scope, &["observe"], |_, _| 0_u64))
+            .unwrap();
+    }
+    let named = [SnapshotScopeId::new(named).unwrap()];
+    let snapshot = projections.capture(&(), &instance(), &named).unwrap();
+    let (journal, _ticks) = EventJournal::new();
+    let (configuration, mut pending_gaps) = redact_configuration(&config(json!({})));
+    pending_gaps.push(screenshot_gap("not_requested"));
+    let store = EvidenceStore::new();
+    let capture = EvidenceCapture {
+        evidence_id: EvidenceId::from_bytes([1; 16]),
+        resource_id: ResourceId::from_bytes([2; 16]),
+        instance_id: instance(),
+        session: SessionIdentity {
+            session_id: ProcessNonce::from_bytes([3; 16]),
+            process_started_at_unix_ms: NOW_MS,
+        },
+        snapshot,
+        events: recent_events(&journal, &instance(), None).unwrap(),
+        system: quantick_control_host::system::snapshot(
+            quantick_control_host::system::BuildIdentity {
+                application_version: "test",
+                git_commit: None,
+            },
+        ),
+        configuration,
+        screenshot: None,
+        pending_gaps,
+        source_scopes: source_scopes(std::iter::empty(), false),
+        store_epoch: store.epoch(),
+        store,
+        captured_at_unix_ms: NOW_MS,
+    };
+    capture.into_manifest().unwrap().0
+}
+
+/// A bundle says what it left out, in codes a client can branch on rather
+/// than sentences it would have to read.
+#[test]
+fn an_evidence_bundle_names_what_it_omitted_and_why_as_codes_not_prose() {
+    let coverage = bundle_naming("quote.price").coverage;
     assert!(
-        aggregated.contains(&permission("observe.system")),
-        "`system_snapshot()` is in every manifest and every document: {aggregated:?}"
+        !coverage.complete,
+        "a bundle is never the whole session and never claims to be"
     );
+    assert_eq!(
+        coverage.omitted_scopes,
+        [SnapshotScopeId::new("quote.size").unwrap()],
+        "every registered scope the caller did not name is listed"
+    );
+    let reasons: Vec<(&str, &str)> = (coverage.not_captured.iter())
+        .map(|gap| (gap.subject.as_str(), gap.reason.as_str()))
+        .collect();
+    for expected in [
+        ("diagnostic_logs", "not_captured_in_this_tier"),
+        // Two claims with two answers: the journal is stripped by key
+        // whatever the grant; a projection may publish the trader's words
+        // under its own scope, and this capture did not ask for it.
+        ("user_authored_text_in_events", "redacted_by_payload_key"),
+        (
+            "user_authored_text_in_projections",
+            "redacted_by_projection_policy",
+        ),
+        ("configuration_paths", "redacted_path_values"),
+        ("disk_export", "cockpit_tier_capability"),
+        ("screenshot", "not_requested"),
+    ] {
+        assert!(
+            reasons.contains(&expected),
+            "{expected:?} is missing from {reasons:?}"
+        );
+    }
+    for (subject, reason) in &reasons {
+        assert!(
+            (reason.chars()).all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
+            "`{subject}` reports a rendered sentence rather than a code: `{reason}`"
+        );
+    }
+}
+
+/// The events a bundle carries are the ones around the capture, not the
+/// oldest the journal still holds, and the cursor carries on from there.
+#[test]
+fn a_bundle_carries_the_events_around_the_capture_not_the_oldest_it_holds() {
+    let (mut journal, _ticks) = EventJournal::new();
+    for index in 0..32 {
+        let event = quantick_control_host::journal::NewEvent {
+            module_id: quantick_control::id::ModuleId::new("test").unwrap(),
+            kind: quantick_control::id::EventKind::new("test.recorded").unwrap(),
+            actor: None,
+            payload: json!({ "index": index }),
+        };
+        journal.record(event, NOW_MS);
+    }
+    let next = journal.bounds().next_sequence.get();
+    let page = recent_events(&journal, &instance(), Some(4)).unwrap();
+    let sequences: Vec<u64> = page.events.iter().map(|e| e.sequence.get()).collect();
+    assert_eq!(
+        sequences,
+        (next - 4..next).collect::<Vec<_>>(),
+        "the page ends at the newest event the journal held, not at its oldest"
+    );
+    assert_eq!(
+        page.next_cursor.next_sequence.get(),
+        next,
+        "and the cursor carries on from the capture instant"
+    );
+}
+
+/// What the configuration section carries instead of a path, a command or
+/// the bind host: the fact that each is set.
+#[test]
+fn redacted_configuration_keeps_facts_not_values() {
+    const PATH: &str = "C:/Users/CANARYUSERqzx/Documents/quantick-trades";
+    const COMMAND: &str = "C:/Users/CANARYUSERqzx/bridge/quantick_bridge.py";
+    let (configuration, gaps) = redact_configuration(&config(json!({
+        "metatrader": { "bridge_command": ["python", COMMAND], "listen_addr": "192.168.7.31:9100" },
+        "paper": { "trades_dir": PATH },
+    })));
+    let published = json!({ "configuration": configuration, "gaps": gaps }).to_string();
+    for canary in [PATH, COMMAND, "CANARYUSERqzx", "192.168.7.31"] {
+        assert!(!published.contains(canary), "`{canary}` reached {published}");
+    }
+    assert!(configuration.paper.trades_dir_configured);
+    let metatrader = &configuration.metatrader;
+    assert!(metatrader.bridge_command_configured);
+    assert_eq!(metatrader.listen_port, Some(9100));
+    assert!(!metatrader.listen_host_is_loopback);
+    for key in [
+        "paper.trades_dir",
+        "metatrader.bridge_command",
+        "metatrader.listen_addr.host",
+    ] {
+        assert!(configuration.redacted_keys.iter().any(|k| k == key), "{key}");
+    }
 }
 
 /// Meeting the budget is reported; *not* meeting it is not.
