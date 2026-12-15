@@ -3930,3 +3930,70 @@ fn shift_levels_a_secondary_drag_and_never_rests_an_order() {
         "no order rests while the range is held"
     );
 }
+
+/// The armed pencil keeps the finished stroke's bar, clear of the stroke:
+/// the trader recolours it without putting the pencil down, and the next
+/// stroke is already that colour.
+#[test]
+fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
+    let (mut app, _commands) = app_with_history(200);
+    let presets = crate::scratch::ScratchFile::new("pencil-last-style", "presets.toml");
+    app.drawings.presets =
+        quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
+    let mut h = app_harness(app, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "brush");
+    drag_on(&mut h, egui::pos2(620.0, 300.0), egui::pos2(760.0, 380.0));
+    h.step();
+    let bar = (h.state().surfaces.drawing_chrome.context_bar_rect())
+        .expect("the armed pencil keeps the stroke's bar");
+    let stroke = egui::Rect::from_two_pos(egui::pos2(620.0, 300.0), egui::pos2(760.0, 380.0));
+    assert!(!bar.intersects(stroke), "the bar opens clear of the stroke");
+
+    let slot = (h.state().surfaces.drawing_chrome.context_bar().color_rect())
+        .expect("the stroke's bar renders its colour slot");
+    // A hand reaches the bar before it presses it.
+    step_events(&mut h, vec![egui::Event::PointerMoved(slot.center())]);
+    click_at(&mut h, slot.center());
+    h.step();
+    let buy = (h.state().surfaces.drawing_chrome.context_bar())
+        .swatch_rect(3)
+        .expect("the palette opened under the slot");
+    click_at(&mut h, buy.center());
+    h.step();
+    let recoloured = h.state().active_tab().flow_pane.drawings.items()[0].style;
+    assert_eq!(recoloured.color32(), theme::BUY);
+    assert_eq!(
+        h.state().surfaces.toolrail.tool(),
+        Tool::Drawing(drawing_tool("brush")),
+        "restyling from the bar keeps the pencil in the hand"
+    );
+
+    // A press off the bar starts the next stroke.
+    drag_on(&mut h, egui::pos2(640.0, 420.0), egui::pos2(780.0, 460.0));
+    let items = h.state().active_tab().flow_pane.drawings.items();
+    assert_eq!(items.len(), 2);
+    assert_eq!(
+        items[1].style, recoloured,
+        "the next stroke opens with the last look"
+    );
+    // Remembered on disk too, so a restart keeps it.
+    let reloaded = quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
+    assert_eq!(
+        drawings::PresetHost::default_style(&reloaded, "brush", Ground::Dark),
+        Some(recoloured)
+    );
+}
+
+#[test]
+fn a_placed_fib_paints_its_levels_and_labels() {
+    let mut h = armed_harness("fib-retracement");
+    drag_on(&mut h, egui::pos2(600.0, 250.0), egui::pos2(900.0, 400.0));
+
+    let texts = painted_text(&frame(&mut h));
+    for label in ["61.8%", "38.2%", "50.0%"] {
+        assert!(
+            texts.iter().any(|text| text.contains(label)),
+            "the standard retracement labels paint on the chart; painted: {texts:?}"
+        );
+    }
+}
