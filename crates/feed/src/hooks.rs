@@ -3,8 +3,9 @@
 //! `quantick-ui-egui`'s `hooks` module owns the `OWNERS` table — read it first.
 //! The declaration type and macro, with `CapturedInputs`, `catalog` and
 //! `names`, live in `quantick-operability`, below both this crate and the
-//! headless launch scenario; they are re-exported here so every adapter keeps
-//! declaring through `crate::hooks`.
+//! headless launch scenario. They are re-exported here for `quantick-ui-egui`
+//! alone: its dependency ceiling (`APP_DEPENDENCY_CEILING` in
+//! `crates/guards/src/graph.rs`) has no room for a direct edge.
 
 #[cfg(any(test, feature = "harness"))]
 pub mod captured;

@@ -286,12 +286,6 @@ impl<S: TabShell> quantick_workspace::arrangement::TabRuntime for Tab<S> {
 
 #[cfg(any(test, feature = "test-support"))]
 impl<S: TabShell> Tab<S> {
-    /// Forget which candle generation was acted on, so the next poll treats
-    /// the feed's as new — what a reconnect storing a fresh block does.
-    pub fn forget_ohlcv_generation_for_test(&mut self) {
-        self.core.session.forget_candle_generations();
-    }
-
     /// Swap in a feed the test drives, through the same path a respawn takes.
     pub fn attach_for_test(&mut self, handle: S::Handle) {
         self.attach_with(handle, false);
@@ -301,3 +295,19 @@ impl<S: TabShell> Tab<S> {
 #[cfg(test)]
 #[path = "tab_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tab_rebuild_tests.rs"]
+mod rebuild_tests;
+
+#[cfg(test)]
+#[path = "tab_feed_reading_tests.rs"]
+mod feed_reading_tests;
+
+#[cfg(test)]
+#[path = "tab_armed_region_tests.rs"]
+mod armed_region_tests;
+
+#[cfg(test)]
+#[path = "tab_asset_look_tests.rs"]
+mod asset_look_tests;

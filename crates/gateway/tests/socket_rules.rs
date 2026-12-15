@@ -15,21 +15,25 @@ use quantick_control::error::codes;
 use quantick_control::handshake::{
     BearerToken, CURRENT_PROTOCOL_VERSION, HandshakeRequest, ProtocolVersionRange,
 };
-use quantick_control::id::{CapabilityId, InstanceId, ProcessNonce, ProfileId, RequestId};
+use quantick_control::id::{
+    CapabilityId, EventKind, IdempotencyKey, InstanceId, ModuleId, ProcessNonce, ProfileId,
+    RequestId,
+};
 use quantick_control::limits::{
     CONTROL_CLIENT_BURST, CONTROL_MAX_CONNECTIONS, CONTROL_MAX_IN_FLIGHT_PER_CONNECTION,
     CONTROL_MAX_PARKED_WAITERS, CONTROL_MAX_PARKED_WAITERS_PER_CONNECTION,
-    CONTROL_REQUEST_TIMEOUT_MS,
+    CONTROL_REQUEST_TIMEOUT_MS, CONTROL_WAIT_TIMEOUT_MAX_MS,
 };
 use quantick_control::wire::{RequestEnvelope, ResponseOutcome};
 use quantick_control_host::authority::{DESCRIBE_CAPABILITY_ID, SNAPSHOT_CAPABILITY_ID};
 use quantick_control_host::gateway_limits::GatewayLimits;
+use quantick_control_host::journal::NewEvent;
 use quantick_control_local::client::LocalClient;
 use quantick_gateway::GatewayOptions;
 use serde_json::json;
 use support::{
-    GATEWAY_TEST_WAIT, TestGateway, is_success, observer_options, observer_scopes,
-    pause_one_request_interval, queue_of, response_error, success_result,
+    COUNT_CAPABILITY_ID, GATEWAY_TEST_WAIT, TestGateway, is_success, observer_options,
+    observer_scopes, pause_one_request_interval, queue_of, response_error, success_result,
 };
 
 fn system_info() -> serde_json::Value {
@@ -679,4 +683,170 @@ fn a_client_that_reads_its_answer_can_reuse_the_request_id_at_once() {
     );
 
     release.send(()).unwrap();
+}
+
+#[test]
+fn a_parked_wait_holds_no_ui_slot_and_wakes_on_an_append() {
+    let mut gateway = TestGateway::start("wait-wakes", queue_of(8));
+    let mut waiter = gateway.connect();
+    let mut reader = gateway.connect();
+    // The longest timeout the gateway grants: a wait that times out before
+    // the append below turns a slow host into a wrong page.
+    let wait = json!({ "start": "latest", "timeout_ms": CONTROL_WAIT_TIMEOUT_MAX_MS });
+    let wait_id = waiter.send("events.wait", wait).unwrap();
+    // The reader handles a connection's requests in order, so the describe's
+    // answer proves the wait before it has parked.
+    let described = waiter.invoke(DESCRIBE_CAPABILITY_ID, json!({})).unwrap();
+    assert!(is_success(&described), "{described:?}");
+    assert_eq!(
+        gateway.queued(),
+        0,
+        "a parked wait holds no UI request slot"
+    );
+
+    // A read on another connection is served while the wait is parked.
+    let snapshot_id = reader.send(SNAPSHOT_CAPABILITY_ID, system_info()).unwrap();
+    let snapshot = gateway
+        .serve_until_reply(&mut reader)
+        .expect("the concurrent read was answered");
+    assert_eq!(snapshot.request_id, snapshot_id);
+    assert!(is_success(&snapshot), "{snapshot:?}");
+
+    gateway.append_event(NewEvent {
+        module_id: ModuleId::new("attention").unwrap(),
+        kind: EventKind::new("attention.mark.created").unwrap(),
+        actor: None,
+        payload: json!({ "target_source": "pointer" }),
+    });
+    let page = gateway
+        .serve_until_reply(&mut waiter)
+        .expect("the append woke the parked wait");
+    assert_eq!(page.request_id, wait_id);
+    let result = success_result(&page);
+    assert_eq!(result["timed_out"], false);
+    let events = result["events"].as_array().expect("a page of events");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["kind"], "attention.mark.created");
+    assert_eq!(events[0]["payload"]["target_source"], "pointer");
+}
+
+fn send_count(client: &mut LocalClient, request_id: &str) -> RequestId {
+    let key = IdempotencyKey::new("count-key-1".to_owned()).unwrap();
+    client
+        .send_with_idempotency_key(
+            RequestId::new(request_id).unwrap(),
+            COUNT_CAPABILITY_ID,
+            1,
+            json!({}),
+            key,
+        )
+        .unwrap()
+}
+
+#[test]
+fn an_observer_is_refused_an_action_that_describe_still_lists() {
+    let gateway = TestGateway::start_cockpit("observer-action", queue_of(4));
+    let mut client = gateway.connect();
+    let refused = client.invoke(COUNT_CAPABILITY_ID, json!({})).unwrap();
+    assert_eq!(
+        response_error(&refused).code.as_str(),
+        codes::PERMISSION_DENIED
+    );
+    assert_eq!(gateway.acted(), 0);
+    let described = success_result(&client.invoke(DESCRIBE_CAPABILITY_ID, json!({})).unwrap());
+    let ids: Vec<&str> = (described["capabilities"].as_array().unwrap().iter())
+        .map(|capability| capability["id"].as_str().unwrap())
+        .collect();
+    for listed in [COUNT_CAPABILITY_ID, "events.read", "events.wait"] {
+        assert!(ids.contains(&listed), "`{listed}` is discoverable: {ids:?}");
+    }
+}
+
+/// The retry a client sends *because* the first call has not answered. The
+/// record is written on the response worker after the reader moved on, so
+/// without a key held for the dispatch both calls would act.
+#[test]
+fn a_retry_that_races_its_own_first_call_is_refused_rather_than_acted_on() {
+    let mut gateway = TestGateway::start_cockpit("idempotency-race", queue_of(4));
+    let mut client = gateway.connect_cockpit();
+    let first = send_count(&mut client, "first");
+    gateway.wait_for_queued(1);
+    let second = send_count(&mut client, "second");
+
+    // Refused at once, before the first has been served.
+    let refused = client.read().unwrap();
+    assert_eq!(refused.request_id, second);
+    assert_eq!(
+        response_error(&refused).code.as_str(),
+        codes::REQUEST_IN_PROGRESS
+    );
+    assert!(
+        !response_error(&refused).retryable,
+        "an in-flight refusal cannot promise that a future retry will find a retained result"
+    );
+
+    gateway.drain();
+    let served = client.read().unwrap();
+    assert_eq!(served.request_id, first);
+    assert!(is_success(&served), "{served:?}");
+    assert_eq!(gateway.acted(), 1, "the race acted once, not twice");
+}
+
+/// A keyed call refused on its own deadline cannot have acted, so the
+/// response worker's settle window gives its key back and the retry acts.
+#[test]
+fn a_keyed_call_that_expired_before_the_application_saw_it_leaves_its_key_free() {
+    // One window serves both calls: the first must outlive it, the retry must
+    // not. 50 ms let a loaded machine expire the retry too (#410).
+    let mut gateway = TestGateway::start_cockpit(
+        "idempotency-settle",
+        GatewayLimits {
+            request_timeout: Duration::from_millis(750),
+            ..queue_of(4)
+        },
+    );
+    let mut client = gateway.connect_cockpit();
+    // Sent and left alone: the response worker's own timer answers it, and a
+    // loaded machine can wake that thread after the client's read timeout.
+    let first = send_count(&mut client, "first");
+    let patience = u64::try_from(GATEWAY_TEST_WAIT.as_millis()).unwrap();
+    let expired = client.read_with_extra_patience(patience).unwrap();
+    assert_eq!(expired.request_id, first);
+    assert_eq!(response_error(&expired).code.as_str(), codes::TIMEOUT);
+    assert!(response_error(&expired).retryable);
+    // The frame finally drains it and refuses it on its deadline.
+    gateway.drain();
+    assert_eq!(
+        gateway.acted(),
+        0,
+        "a call refused on its deadline did not act"
+    );
+
+    // Each retry is served as soon as it is queued, so its own deadline is
+    // rarely spent waiting. An in-flight refusal means the window is open; a
+    // timeout means a loaded machine let the retry's own deadline lapse too
+    // (#410). Neither is the answer this waits for, so try again.
+    let deadline = Instant::now() + GATEWAY_TEST_WAIT;
+    let mut attempt = 0;
+    let answered = loop {
+        attempt += 1;
+        let sent = send_count(&mut client, &format!("retry-{attempt}"));
+        let response = gateway
+            .serve_until_reply(&mut client)
+            .unwrap_or_else(|| panic!("no answer to retry-{attempt}"));
+        assert_eq!(response.request_id, sent);
+        let try_again = !is_success(&response)
+            && [codes::REQUEST_IN_PROGRESS, codes::TIMEOUT]
+                .contains(&response_error(&response).code.as_str());
+        if !try_again {
+            break response;
+        }
+        assert!(Instant::now() < deadline, "the settle window never closed");
+        pause_one_request_interval();
+    };
+    assert!(
+        is_success(&answered),
+        "the retry acts, because the call it retries never did: {answered:?}"
+    );
+    assert_eq!(gateway.acted(), 1, "exactly one run, made by the retry");
 }

@@ -9,12 +9,10 @@ use crate::{
 };
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_feed::ReplayControl;
-use quantick_feed::replay_desk::SessionLoader;
-use quantick_feed::{ReplayOptions, ReplayRequest};
-use quantick_session::feed_state::ReplayView;
+use quantick_feed::{ReplayOptions, ReplayRequest, replay_desk::SessionLoader};
 use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
-use quantick_replay::{clock::SPEEDS, format, library};
+use quantick_replay::{clock::ReplayControl, clock::SPEEDS, format, library};
+use quantick_session::feed_state::ReplayView;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::{
     UpdateSession,
@@ -803,7 +801,8 @@ impl View {
             let (layer, id) = (ui.layer_id(), ui.scope_id().with("scrub_time"));
             let time = link.clock_text(self.scrub);
             let anchor = egui::PopupAnchor::Pointer;
-            egui::Tooltip::always_open(ctx.clone(), layer, id, anchor).show(|ui| ui.monospace(time));
+            egui::Tooltip::always_open(ctx.clone(), layer, id, anchor)
+                .show(|ui| ui.monospace(time));
         }
         action
     }

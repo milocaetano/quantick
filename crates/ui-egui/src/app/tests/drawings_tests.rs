@@ -635,42 +635,6 @@ fn the_regular_ruler_remains_after_an_unrelated_chart_click() {
     assert_eq!(drawings[0].tool.id(), "measure");
 }
 
-#[test]
-fn a_quote_driven_feed_says_so_where_the_side_note_goes() {
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(16);
-    let app = QuantickApp::new(
-        test_config(),
-        "binance",
-        "TESTUSDT",
-        BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            // What a live Tickmill US500 session publishes once its bridge
-            // says hello.
-            capabilities: feed::fixed_capabilities(FeedCapabilities {
-                transport: true,
-                ..FeedCapabilities::none()
-            }),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-    );
-    let _ends = (evt_tx, book_tx);
-
-    // Wiring only (the wording is `AppConfig::print_note`'s): the tab hands
-    // the running feed's capabilities, not the provider name, to the note.
-    let (label, _) = app
-        .active_tab()
-        .side_note(&app.config)
-        .expect("a quote-driven feed discloses itself");
-    assert_eq!(label, "prints: quote-derived");
-}
-
 /// A reconnect that keeps the timeline: the bars survive and the window the
 /// new session replays is dropped rather than counted twice. Which prints
 /// are overlap and which silence is marked is `TimelineSeams`' own test.
@@ -3739,7 +3703,7 @@ fn an_inspector_edit_commits_on_the_pane_it_started_on() {
 /// cancel reaches the tab's run and leaves its note.
 #[test]
 fn the_toolbar_cancel_ends_the_run_with_a_note() {
-    use quantick_feed::history_reach::HistoryReach;
+    use quantick_sources::history_reach::HistoryReach;
     let ctx = egui::Context::default();
     let (mut app, _events, mut commands) = history_app(&ctx);
     drain_load_older(&mut commands);
@@ -3755,7 +3719,7 @@ fn the_toolbar_cancel_ends_the_run_with_a_note() {
 /// touches a run in flight.
 #[test]
 fn a_run_in_flight_keeps_its_target_when_the_default_changes() {
-    use quantick_feed::history_reach::HistoryReach;
+    use quantick_sources::history_reach::HistoryReach;
     let ctx = egui::Context::default();
     let (mut app, _events, mut commands) = history_app(&ctx);
     drain_load_older(&mut commands);
@@ -3767,7 +3731,7 @@ fn a_run_in_flight_keeps_its_target_when_the_default_changes() {
     app.drain_tabs();
     assert!(matches!(
         app.active_tab().core.session.history_status(),
-        quantick_feed::history_run::RunStatus::Loading(progress)
+        quantick_sources::history_run::RunStatus::Loading(progress)
             if progress.reach == HistoryReach::Sessions(3)
     ));
     assert_eq!(
@@ -3784,9 +3748,9 @@ fn the_seam_and_the_backfill_divider_mark_different_slots() {
     let (mut app, events, _commands) = history_app(&ctx);
     events
         .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();

@@ -264,14 +264,14 @@ pub(super) fn apply_venue_history_demo(
 pub(super) fn deliver_synthetic_prefix(
     runtime: &mut WorkspaceRuntime,
     candles: i64,
-    slice: quantick_feed::OhlcvSlice,
+    slice: quantick_sources::ohlcv::OhlcvSlice,
 ) -> bool {
     let tab_id = runtime.tabs.active_id();
     let tab = runtime.active_tab_mut();
     let Some(first) = tab.flow_pane.series.state.bars().first() else {
         return false;
     };
-    let interval = quantick_feed::OHLCV_BASE_INTERVAL_MS;
+    let interval = quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
     let bars =
         quantick_ui_model::harness::demo::synthetic_prefix(first.open_time, first.open, candles);
     tab.deliver_ohlcv_slice(tab_id, interval, bars, slice);
@@ -505,7 +505,7 @@ pub(super) fn apply_frvp_demo(
     }) {
         Some(ScenarioEffect::ProfilePreparation(ProfilePreparation::Ready)) => {}
         Some(ScenarioEffect::ProfilePreparation(ProfilePreparation::Prefix { candles })) => {
-            let complete = quantick_feed::OhlcvSlice::Last { complete: true };
+            let complete = quantick_sources::ohlcv::OhlcvSlice::Last { complete: true };
             if !deliver_synthetic_prefix(runtime, candles, complete) {
                 return;
             }

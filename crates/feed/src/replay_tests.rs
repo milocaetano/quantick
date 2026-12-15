@@ -69,7 +69,7 @@ fn next_candles(handle: &mut FeedHandle) -> (i64, Vec<quantick_engine::Bar>, boo
             }) => {
                 // A recording always answers once and for all; the helper
                 // would be hiding a second reply if one ever appeared.
-                let crate::OhlcvSlice::Last { complete } = slice else {
+                let quantick_sources::ohlcv::OhlcvSlice::Last { complete } = slice else {
                     panic!("a recording must answer with a single closing slice");
                 };
                 break (interval_ms, bars, complete);
@@ -176,15 +176,15 @@ fn the_candle_reach_picks_up_a_run_up_that_grew_since_the_session_opened() {
     handle
         .commands
         .blocking_send(FeedCommand::FetchOhlcv {
-            interval_ms: crate::OHLCV_BASE_INTERVAL_MS,
-            span_ms: crate::TIME_HISTORY_SPAN_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
+            span_ms: quantick_sources::ohlcv::TIME_HISTORY_SPAN_MS,
             before_ms: None,
             slice_ms: None,
         })
         .expect("worker alive");
 
     let (interval_ms, bars, _complete) = next_candles(&mut handle);
-    assert_eq!(interval_ms, crate::OHLCV_BASE_INTERVAL_MS);
+    assert_eq!(interval_ms, quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS);
     assert_eq!(
         bars.len(),
         5,
@@ -237,8 +237,8 @@ fn a_downloaded_context_answers_the_candle_request() {
     handle
         .commands
         .blocking_send(FeedCommand::FetchOhlcv {
-            interval_ms: crate::OHLCV_BASE_INTERVAL_MS,
-            span_ms: crate::TIME_HISTORY_SPAN_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
+            span_ms: quantick_sources::ohlcv::TIME_HISTORY_SPAN_MS,
             slice_ms: None,
             before_ms: None,
         })
@@ -296,8 +296,8 @@ fn the_candle_reach_never_moves_the_playhead() {
     handle
         .commands
         .blocking_send(FeedCommand::FetchOhlcv {
-            interval_ms: crate::OHLCV_BASE_INTERVAL_MS,
-            span_ms: crate::TIME_HISTORY_SPAN_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
+            span_ms: quantick_sources::ohlcv::TIME_HISTORY_SPAN_MS,
             before_ms: None,
             slice_ms: None,
         })
@@ -375,7 +375,7 @@ fn a_span_shorter_than_the_context_says_there_is_more_before_it() {
     handle
         .commands
         .blocking_send(FeedCommand::FetchOhlcv {
-            interval_ms: crate::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             span_ms: 30 * 60_000,
             slice_ms: None,
             before_ms: None,
@@ -786,8 +786,8 @@ fn a_recording_answers_a_candle_request_with_an_honest_nothing() {
     handle
         .commands
         .blocking_send(FeedCommand::FetchOhlcv {
-            interval_ms: crate::OHLCV_BASE_INTERVAL_MS,
-            span_ms: crate::TIME_HISTORY_SPAN_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
+            span_ms: quantick_sources::ohlcv::TIME_HISTORY_SPAN_MS,
             slice_ms: None,
             before_ms: None,
         })
@@ -807,7 +807,7 @@ fn a_recording_answers_a_candle_request_with_an_honest_nothing() {
             }) => {
                 // A recording always answers once and for all; the helper
                 // would be hiding a second reply if one ever appeared.
-                let crate::OhlcvSlice::Last { complete } = slice else {
+                let quantick_sources::ohlcv::OhlcvSlice::Last { complete } = slice else {
                     panic!("a recording must answer with a single closing slice");
                 };
                 break (interval_ms, bars, complete);
@@ -828,7 +828,7 @@ fn a_recording_answers_a_candle_request_with_an_honest_nothing() {
     );
     assert_eq!(
         interval_ms,
-        crate::OHLCV_BASE_INTERVAL_MS,
+        quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
         "the interval is tagged even on an empty answer, so a consumer never              has to guess what it would have been resampling"
     );
 }

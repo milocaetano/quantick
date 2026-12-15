@@ -18,8 +18,8 @@ use quantick_appearance::chrome_scene;
 use quantick_appearance::scene::Ink;
 use quantick_chart::connection_state::StatusWord;
 use quantick_chart_interaction::frame_stats::perf_readout;
-use quantick_feed::FeedLatency;
 use quantick_orderflow as orderflow;
+use quantick_sources::timing::FeedLatency;
 
 /// Height of the status line, in pixels (§5 zone 7).
 pub const STATUS_BAR_HEIGHT: f32 = 28.0;

@@ -3,13 +3,13 @@
 //! and a press that retries a failed rebuild.
 use super::*;
 use crate::toolbar::ToolbarAction;
-use quantick_feed::history_reach::{HistoryReach, SESSION_GAP_MS};
-use quantick_feed::history_run::{Press, RunStatus};
+use quantick_sources::history_reach::{HistoryReach, SESSION_GAP_MS};
+use quantick_sources::history_run::{Press, RunStatus};
 
 /// Minutes from `before_minute` back past a close: a silence wider than the
 /// session gap.
 fn previous_close_minute(before_minute: i64) -> i64 {
-    before_minute - (SESSION_GAP_MS / quantick_feed::OHLCV_BASE_INTERVAL_MS) - 1
+    before_minute - (SESSION_GAP_MS / quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS) - 1
 }
 
 /// The newest print the chart holds: where a reconnect's floor would sit.
@@ -121,7 +121,7 @@ fn a_pane_opened_during_a_run_ends_with_the_whole_tape() {
 }
 
 /// Where the run stands while it pages, or a failure naming what it is.
-fn loading_progress(app: &QuantickApp) -> quantick_feed::history_reach::ReachProgress {
+fn loading_progress(app: &QuantickApp) -> quantick_sources::history_reach::ReachProgress {
     match app.active_tab().core.session.history_status() {
         RunStatus::Loading(progress) => progress,
         other => panic!("the run is not loading: {other:?}"),
