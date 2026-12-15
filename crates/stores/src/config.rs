@@ -90,7 +90,10 @@ fn key_matches(key: &str, symbol: &str) -> bool {
 }
 
 /// The entry of a per-symbol table naming `symbol`: exact key, else longest family.
-fn declared<'a, V>(table: &'a BTreeMap<String, V>, symbol: &str) -> Option<(&'a String, &'a V)> {
+pub(crate) fn declared<'a, V>(
+    table: &'a BTreeMap<String, V>,
+    symbol: &str,
+) -> Option<(&'a String, &'a V)> {
     table.get_key_value(symbol).or_else(|| {
         table
             .iter()
