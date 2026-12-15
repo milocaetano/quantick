@@ -303,17 +303,12 @@ impl<S: TabShell> Tab<S> {
         self.canvas.last_canvas.h = 0.0;
     }
 
-    /// The instances riding the pane on `side`; the pane must have held one.
-    #[allow(
-        clippy::expect_used,
-        reason = "a test door: a pane that never held a strategy is the test's own mistake"
-    )]
+    /// The instances riding the pane on `side`, once it has held one.
     pub fn anchors_on(
         &self,
         side: PaneSide,
-    ) -> &quantick_strategy::anchors::StrategyAnchors<DrawingId> {
-        (self.core.market.strategies.anchors(self.pane(side).id))
-            .expect("the pane has held a strategy")
+    ) -> Option<&quantick_strategy::anchors::StrategyAnchors<DrawingId>> {
+        self.core.market.strategies.anchors(self.pane(side).id)
     }
 
     /// The strategies of the pane on `side`.

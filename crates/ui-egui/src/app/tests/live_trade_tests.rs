@@ -254,6 +254,7 @@ fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
     assert!(matches!(
         app.active_tab()
             .anchors_on(crate::pane::PaneSide::Flow)
+            .expect("the pane has held a strategy")
             .for_drawing(drawing)
             .unwrap()
             .armed

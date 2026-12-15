@@ -3287,7 +3287,11 @@ fn a_strategy_on_a_chart_only_mark_keeps_naming_it_when_another_chart_draws() {
     assert_eq!(pane.drawings.items()[index].tool.id(), "rectangle");
     assert_eq!(pane.drawings.items().len(), 2, "and the level arrived");
     assert!(
-        !(h.state().active_tab().anchors_on(PaneSide::Time(0))).is_empty(),
+        !(h.state()
+            .active_tab()
+            .anchors_on(PaneSide::Time(0))
+            .expect("the pane has held a strategy"))
+        .is_empty(),
         "the instance is alive"
     );
 }
@@ -3475,7 +3479,11 @@ fn a_twin_edit_does_not_move_a_chart_held_by_a_strategy() {
         "the region stayed"
     );
     assert_eq!(
-        (h.state().active_tab().anchors_on(PaneSide::Time(0))).watching(),
+        (h.state()
+            .active_tab()
+            .anchors_on(PaneSide::Time(0))
+            .expect("the pane has held a strategy"))
+        .watching(),
         1,
         "the instance is alive"
     );

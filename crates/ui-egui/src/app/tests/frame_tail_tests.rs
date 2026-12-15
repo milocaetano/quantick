@@ -204,6 +204,7 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
     assert!(matches!(
         app.active_tab()
             .anchors_on(crate::pane::PaneSide::Flow)
+            .expect("the pane has held a strategy")
             .for_drawing(drawing)
             .unwrap()
             .armed
