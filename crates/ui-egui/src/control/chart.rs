@@ -6,16 +6,19 @@ use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
 use quantick_control_handlers::axis_pane::NativeTape;
 pub(crate) use quantick_control_handlers::chart::chart_window_prevalidated;
-use quantick_control_handlers::chart::{ChartPaneSource, ChartPort, ChartTab, ChartTabPane};
+use quantick_control_handlers::chart::{ChartPaneSource, ChartPort, ChartTabPane};
 use quantick_control_handlers::chart_layer::{LayerBlocked, LayerRead};
+use quantick_control_handlers::tab_doors::{TabHooks, pane_side_dto};
 pub(crate) use quantick_control_handlers::wire::chart::*;
+use quantick_control_handlers::wire::interaction::CursorSnapshot;
 use quantick_control_handlers::wire::layers::LayerSnapshot;
 use quantick_layers::ChartLayer;
 use quantick_session::pane_stack::TabPane;
 
 use quantick_engine::Bar;
 
-use crate::{app::control_host::WorkspaceRuntime, config::AppConfig, pane::ChartPane, tab::Tab};
+use crate::shell::{EguiShell, Tab};
+use crate::{app::control_host::WorkspaceRuntime, config::AppConfig, pane::ChartPane};
 
 use super::types::{DecimalRange, canonical_f32, canonical_f64, finite_f32, wire_usize};
 
@@ -29,28 +32,26 @@ impl ChartPort for WorkspaceRuntime {
     }
 }
 
-impl ChartTab for Tab {
-    fn chart_market(&self) -> (&str, &str) {
-        (&self.core.feed_id, &self.core.symbol)
-    }
-    fn market_clock_ms(&self) -> Option<i64> {
-        self.tape().market_now_ms()
-    }
-    fn visit_chart_panes(&self, config: &AppConfig, visit: &mut dyn FnMut(ChartTabPane<'_>)) {
-        let (focused, drawn) = (self.focused_side(), self.drawn_panes());
-        for (pane, side) in self.panes() {
+/// The window's reads for the tab's control scopes: its panes as the last
+/// frame drew them, the pointer over them and the launch's library.
+impl TabHooks for EguiShell {
+    fn visit_chart_panes(tab: &Tab, config: &AppConfig, visit: &mut dyn FnMut(ChartTabPane<'_>)) {
+        let (focused, drawn) = (tab.focused_side(), tab.drawn_panes());
+        for (pane, side) in tab.panes() {
             visit(ChartTabPane {
-                side: crate::control::pane_side_dto(side),
+                side: pane_side_dto(side),
                 pane_index: side.index(),
                 drawn: drawn.shows(side),
                 focused: focused == side,
-                pane: &PaneRead {
-                    tab: self,
-                    pane,
-                    config,
-                },
+                pane: &PaneRead { tab, pane, config },
             });
         }
+    }
+    fn cursor_snapshot(tab: &Tab, tab_id: u64, config: &AppConfig) -> CursorSnapshot {
+        super::interaction::cursor_snapshot(tab, tab_id, config)
+    }
+    fn strategy_library() -> Option<&'static str> {
+        crate::launch::operator_paths().strategies_dir.as_deref()
     }
 }
 

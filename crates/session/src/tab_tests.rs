@@ -2,44 +2,22 @@
 //!
 //! The four suites that were inline in `tab.rs`, kept under their own names.
 
+use super::test_support::{TestPane, TestTab, tab};
 use super::*;
-use quantick_session::link::FeedEvent;
+use quantick_engine::DEFAULT_TIME_INTERVAL_MS;
+use quantick_sources::feed_event::FeedEvent;
+use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
 
 #[cfg(test)]
 mod shared_routing_tests {
     use super::*;
-    use crate::state::BarSpec;
-    use tokio::sync::mpsc;
-
-    /// Hands each test tab its own trades directory. A tab opens a
-    /// paper-trading ledger, and two tabs pointed at one folder read each
-    /// other's trades — which shows up as unrelated ledger tests failing.
-    static NEXT_TEST_DIR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
     /// A tab with `context` context panes stacked beside its flow pane.
-    fn tab_with_context_panes(context: usize) -> Tab {
-        let (_evt_tx, evt_rx) = mpsc::channel(8);
-        let mut tab = Tab::new(
-            0,
-            "binance".to_owned(),
-            "BTCUSDT".to_owned(),
-            BarSpec::Tick(50),
-            crate::tab_link::test_handle(evt_rx),
-            // Its own directory, never the shared temp root: a tab opens a
-            // paper-trading ledger, and pointing every test tab at one folder
-            // makes them read each other's trades.
-            crate::scratch::thread_dir("tab-test").join(
-                NEXT_TEST_DIR
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    .to_string(),
-            ),
-            crate::metrics::test_now(),
-        );
+    fn tab_with_context_panes(context: usize) -> TestTab {
+        let mut tab = tab();
         for slot in 0..context {
-            tab.time_panes.push(ChartPane::time(
-                100 + slot as u64,
-                crate::time_header::DEFAULT_INTERVAL_MS,
-            ));
+            tab.time_panes
+                .push(TestPane::time(100 + slot as u64, DEFAULT_TIME_INTERVAL_MS));
         }
         tab
     }
@@ -110,10 +88,6 @@ mod shared_routing_tests {
 #[cfg(test)]
 mod move_pane_tests {
     use super::*;
-    use crate::state::BarSpec;
-    use tokio::sync::mpsc;
-
-    static NEXT_DIR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1000);
 
     /// One trade at `ms`, cheap enough to build a block from.
     fn older_trade(ms: i64) -> quantick_engine::Trade {
@@ -124,26 +98,6 @@ mod move_pane_tests {
             quantity: rust_decimal::Decimal::ONE,
             side: quantick_engine::Side::Buy,
         }
-    }
-
-    /// A tab whose feed channel is still held, so a test can post events onto
-    /// it and drain them the way a frame does.
-    fn tab_with_feed() -> (Tab, mpsc::Sender<FeedEvent>) {
-        let (evt_tx, evt_rx) = mpsc::channel(64);
-        let tab = Tab::new(
-            0,
-            "binance".to_owned(),
-            "BTCUSDT".to_owned(),
-            BarSpec::Tick(50),
-            crate::tab_link::test_handle(evt_rx),
-            crate::scratch::thread_dir("opening-test").join(
-                NEXT_DIR
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    .to_string(),
-            ),
-            crate::metrics::test_now(),
-        );
-        (tab, evt_tx)
     }
 
     #[test]
@@ -158,7 +112,7 @@ mod move_pane_tests {
         // history the trader did not ask for, and hand the campaign a page it
         // did not fetch — so a run could spend its budget, or declare itself
         // finished, on tape it never pulled.
-        let (mut tab, feed_tx) = tab_with_feed();
+        let mut tab = tab();
         // The tab already has its own opening request in flight, so the count
         // is asserted as a delta rather than against zero: what matters is
         // that an opening slice answers nothing, whatever else is outstanding.
@@ -167,12 +121,10 @@ mod move_pane_tests {
         assert!(before > 0, "the press raised an indicator to begin with");
 
         let slice: Vec<_> = (0..8).map(|i| older_trade(1_000 + i)).collect();
-        feed_tx
-            .try_send(FeedEvent::OpeningPrepended {
-                trades: slice.clone(),
-                remaining: Some(4),
-            })
-            .expect("the test channel has room");
+        tab.port.events.push_back(FeedEvent::OpeningPrepended {
+            trades: slice.clone(),
+            remaining: Some(4),
+        });
         tab.drain_feed(0);
 
         assert_eq!(
@@ -196,12 +148,12 @@ mod move_pane_tests {
     fn a_page_the_trader_asked_for_still_answers_the_press() {
         // The other half, so the test above cannot pass by the reply path
         // having quietly stopped working.
-        let (mut tab, feed_tx) = tab_with_feed();
+        let mut tab = tab();
         tab.loading.begin(LoadingTask::History);
         let before = tab.loading.count(LoadingTask::History);
-        feed_tx
-            .try_send(FeedEvent::HistoryPrepended(vec![older_trade(1_000)]))
-            .expect("the test channel has room");
+        tab.port
+            .events
+            .push_back(FeedEvent::HistoryPrepended(vec![older_trade(1_000)]));
         tab.drain_feed(0);
         assert_eq!(
             tab.loading.count(LoadingTask::History),
@@ -214,27 +166,6 @@ mod move_pane_tests {
 #[cfg(test)]
 mod collapse_path_tests {
     use super::*;
-    use crate::state::BarSpec;
-    use tokio::sync::mpsc;
-
-    static NEXT_DIR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(2000);
-
-    fn tab() -> Tab {
-        let (_evt_tx, evt_rx) = mpsc::channel(8);
-        Tab::new(
-            0,
-            "binance".to_owned(),
-            "BTCUSDT".to_owned(),
-            BarSpec::Tick(50),
-            crate::tab_link::test_handle(evt_rx),
-            crate::scratch::thread_dir("collapse-test").join(
-                NEXT_DIR
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    .to_string(),
-            ),
-            crate::metrics::test_now(),
-        )
-    }
 
     /// A workspace saved with its charts put away reopens with them put away.
     ///
@@ -262,7 +193,7 @@ mod collapse_path_tests {
             &[60_000, 900_000],
             LegendFold::default(),
         );
-        let config = crate::config::AppConfig {
+        let config = quantick_stores::config::AppConfig {
             default_feed: "binance".to_owned(),
             default_symbol: "BTCUSDT".to_owned(),
             feeds: vec![],
@@ -272,18 +203,22 @@ mod collapse_path_tests {
             deals: Default::default(),
             history: Default::default(),
         };
-        let style = crate::style::ChartStyle::default();
+        let style = quantick_chart::style::ChartStyle::default();
         let mut ids = PaneIdAllocator::new();
         tab.apply_pending_layout(0, &config, &style, &mut ids);
         tab.apply_pending_layout(0, &config, &style, &mut ids);
         assert_eq!(tab.time_panes.len(), 2, "both charts were built");
         assert_eq!(
-            tab.time_panes[0].spec.retained(crate::state::BarKind::Time),
-            &crate::state::BarSpec::Time(60_000)
+            tab.time_panes[0]
+                .spec
+                .retained(quantick_chart::state::BarKind::Time),
+            &quantick_chart::state::BarSpec::Time(60_000)
         );
         assert_eq!(
-            tab.time_panes[1].spec.retained(crate::state::BarKind::Time),
-            &crate::state::BarSpec::Time(900_000),
+            tab.time_panes[1]
+                .spec
+                .retained(quantick_chart::state::BarKind::Time),
+            &quantick_chart::state::BarSpec::Time(900_000),
             "the bottom chart opened on the interval the file kept for it"
         );
         assert_eq!(
@@ -357,10 +292,8 @@ mod collapse_path_tests {
     #[test]
     fn collapsing_never_takes_focus_off_the_only_chart_on_screen() {
         let mut tab = tab();
-        tab.time_panes.push(ChartPane::time(
-            300,
-            crate::time_header::DEFAULT_INTERVAL_MS,
-        ));
+        tab.time_panes
+            .push(TestPane::time(300, DEFAULT_TIME_INTERVAL_MS));
         tab.set_layout(CanvasLayout::TimeAndFlow);
         tab.focus = PaneSide::Flow;
         // The flow pane folded leaves the timeframe chart the only one drawn.
@@ -381,7 +314,7 @@ mod collapse_path_tests {
 #[test]
 fn a_tab_keeps_its_context_charts_off_the_stack() {
     const BUDGET_BYTES: usize = 32 * 1024;
-    let size = std::mem::size_of::<Tab>();
+    let size = std::mem::size_of::<TestTab>();
     assert!(
         size <= BUDGET_BYTES,
         "Tab is {size} bytes, over its {BUDGET_BYTES}-byte budget; box the field that grew"

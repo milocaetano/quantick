@@ -33,7 +33,6 @@ use crate::surfaces::drawing_chrome::{
     DRAWING_INSPECTOR_DEFAULT_POSITION, DRAWING_MANAGER_GAP_PX, INSPECTOR_AUTO_PIN_CHART_WIDTH_PX,
     INSPECTOR_MIN_WIDTH_PX, InspectorTab,
 };
-use crate::tab::CanvasLayout;
 use crate::tabstrip::TabAction;
 use crate::time_header;
 use crate::timezone::TzOffset;
@@ -53,6 +52,7 @@ use quantick_layers::ChartLayer;
 use quantick_session::pane_stack::TabPane;
 use quantick_session::tab_core::book::BOOK_GENERATION_STRIDE;
 use quantick_ui_model::harness::ContextMenuPane;
+use quantick_workspace::canvas_layout::CanvasLayout;
 use rust_decimal::Decimal;
 use settled_frame::{frame_instant, pin_frame_clock, settle_workers, settled_frame};
 use tokio::sync::mpsc;

@@ -116,7 +116,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
         let (mut called, _, _, _) = test_app();
         for app in [&mut clicked, &mut called] {
             // Two context charts beside the flow pane, so a move has room.
-            crate::tab::layout::pick(
+            quantick_session::tab::layout::pick(
                 app.active_tab_mut(),
                 &crate::canvas_layout::LAYOUT_PRESETS[3],
             );

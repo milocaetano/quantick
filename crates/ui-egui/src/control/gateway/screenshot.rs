@@ -66,7 +66,7 @@ pub(super) fn unpainted_scene(app: &ControlWindow, window: WireU64) -> SceneSnap
         active_tab_id: WireU64::new(app.tab_reads().tabs().active_id()),
         active_surface: Default::default(),
         focused_pane_id: None,
-        focused_pane_side: crate::control::pane_side_dto(
+        focused_pane_side: quantick_control_handlers::tab_doors::pane_side_dto(
             app.tab_reads().tabs()[app.tab_reads().active_tab_index()].focused_side(),
         ),
         controls: Vec::new(),

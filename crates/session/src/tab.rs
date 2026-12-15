@@ -8,51 +8,40 @@
 //! appearance, one status line — plus the indicator *persistence* layer, which
 //! describes a workspace rather than a market.
 //!
-//! Tabs multiply markets; the split inside a tab ([`crate::pane`]) multiplies
-//! views of one. The two are orthogonal, and a tab carries its own layout.
+//! Tabs multiply markets; the split inside a tab ([`crate::pane_stack`])
+//! multiplies views of one. The two are orthogonal, and a tab carries its own
+//! layout.
+//!
+//! Contract: [`Tab`] makes every decision and holds no thread, channel,
+//! clock or paint; it is generic over the [`TabShell`] that does. Owner:
+//! `quantick_session`; the window instantiates it once over its shell.
 
-/// Only the tests below allocate pane ids directly; the panes a layout
-/// change adds now take theirs in [`layout`].
-#[cfg(test)]
-use crate::canvas_layout::PaneIdAllocator;
-use crate::config::{AppConfig, FeedCapabilities};
-use crate::loading::{LoadingTask, LoadingTracker};
-use crate::pane::{ChartPane, PaneSide};
-use crate::paper_trading::PaperTrading;
-use crate::state::BarConfiguration;
-use crate::tab_link::{self, FeedHandle, FeedPort};
-use quantick_session::feed_state::FeedState;
-use quantick_session::pane_stack::TabPane;
-pub use quantick_session::tab_core::Now;
+use crate::feed_state::FeedState;
+use crate::pane_stack::TabPane;
+use crate::tab_core::Now;
+use crate::tab_core::TabCore;
+use crate::tab_shell::{OpenedFeed, TabShell};
+use quantick_chart::loading::{LoadingTask, LoadingTracker};
+use quantick_chart::state::BarConfiguration;
+use quantick_chart_interaction::pane::PaneSide;
+use quantick_drawings::DrawingId;
+use quantick_stores::config::{AppConfig, FeedCapabilities};
+use std::borrow::BorrowMut;
 use std::path::PathBuf;
 
-pub(crate) mod alerts;
-pub(crate) mod canvas;
-pub(crate) mod context_resize;
+pub mod alerts;
+pub mod context_resize;
 mod feed;
-pub(crate) mod layout;
-mod market_tab;
+pub mod layout;
 mod panes;
 mod source_owners;
-
-pub use canvas::CanvasChrome;
-pub(crate) use canvas::{paint_rail, rail_hot};
 #[cfg(test)]
-pub use quantick_session::HISTORY_NOTE_LINGER;
-pub use quantick_session::HistoryPolicy;
-#[cfg(test)]
-pub use quantick_session::OlderCandles;
+pub(crate) mod test_support;
 
-/// Bound depth work per frame so a burst cannot starve egui input/rendering.
-/// The live envelope owns the figure, because the book queue is sized from it.
-const BOOK_DRAIN_BUDGET: usize = crate::live_envelope::BURST_DEPTH_UPDATES_PER_FRAME;
-/// Thickness of the accent frame marking the focused pane. Drawn only while
-/// two or more panes are on screen: a lone pane is focused by definition. The
-/// trader asked for it over the old 1 px header rule, which read as nothing
-/// and left no way to tell which chart a click had activated.
-pub(crate) const FOCUS_FRAME_PX: f32 = 2.0;
-
-pub use crate::canvas_layout::CanvasLayout;
+/// Bound depth work per frame so a burst cannot starve the window's input
+/// and rendering. The live envelope owns the figure, because the book queue
+/// is sized from it.
+const BOOK_DRAIN_BUDGET: usize = quantick_backpressure::envelope::BURST_DEPTH_UPDATES_PER_FRAME;
 
 /// Which of a restored tab's panes open with their indicator legend folded.
 ///
@@ -68,7 +57,7 @@ pub struct LegendFold {
 }
 
 /// The collapsed columns and context bands restored with a saved canvas.
-pub(crate) struct CanvasCollapseRestore<'a> {
+pub struct CanvasCollapseRestore<'a> {
     pub context: bool,
     pub flow: bool,
     pub heights: &'a [f32],
@@ -76,17 +65,17 @@ pub(crate) struct CanvasCollapseRestore<'a> {
 }
 
 /// One open market. See the module docs for what does and does not live here.
-pub struct Tab {
+pub struct Tab<S: TabShell> {
     /// The market state: selection, records and the decisions a switch makes.
     /// A named field, never `Deref`, so `tab.core.session` and the panes
     /// borrow apart.
-    pub core: crate::strategy_anchors::TabCore,
+    pub core: TabCore<DrawingId>,
 
     /// The running feed session's state: notices, transport state, told
     /// readings and the newest live trade.
     pub link: FeedState,
     /// The running feed session's channels. Replaced wholesale on every attach.
-    pub port: FeedPort,
+    pub port: S::Port,
     // Every wait currently in flight in this tab, drawn by one overlay (see
     // crate::loading) while the tab is on screen.
     pub loading: LoadingTracker,
@@ -97,12 +86,12 @@ pub struct Tab {
     /// Per tab, because a simulated position belongs to a tape. Two tabs on
     /// two markets hold two independent positions, and a position can never
     /// be marked against prints it was not opened against — the invariant
-    /// [`PaperTrading::on_timeline_reset`] protects when one tab switches
+    /// [`TabPaper::on_timeline_reset`](crate::paper::TabPaper::on_timeline_reset) protects when one tab switches
     /// symbol is the same one tab-scoping protects between tabs.
-    pub paper: PaperTrading,
+    pub paper: S::Desk,
 
     /// quantick's own chart, and the only one in the default layout.
-    pub flow_pane: ChartPane,
+    pub flow_pane: S::Pane,
     /// The context charts beside it, top to bottom in the left column.
     ///
     /// Built the first time a layout that shows one is picked, and kept for as
@@ -115,12 +104,12 @@ pub struct Tab {
     /// trades retained once per pane: one tape, N `ChartState`s, and still
     /// only one bar-building path. `MAX_CONTEXT_PANES` is what bounds that
     /// cost. On the heap, never inline: 8 inline panes overflowed the stack.
-    pub time_panes: Vec<ChartPane>,
+    pub time_panes: Vec<S::Pane>,
     /// Which panes the canvas shows, how they are sized and folded, and what
     /// the context panes not built yet open with.
     pub canvas: layout::TabCanvas,
     /// What paint and input keep of the canvas between frames.
-    pub(crate) ui: layout::CanvasUi,
+    pub ui: S::Ui,
     /// The pane the chrome speaks for while this tab is active: status bar,
     /// indicator targeting and the keyboard's drawing grammar (§11).
     /// Meaningless while the canvas is Single — read it through
@@ -128,12 +117,12 @@ pub struct Tab {
     pub focus: PaneSide,
 }
 
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// A tab on `feed_id`/`symbol`, already streaming through `feed`, showing
     /// bar `spec`.
     ///
     /// `id` and `flow_pane_id` must be unique among the open tabs: pane ids
-    /// namespace egui interaction state, so two tabs sharing them would share
+    /// namespace the window's interaction state, so two tabs sharing them would share
     /// a drag. Context panes take their ids from the window's allocator as
     /// they are built, rather than a tab reserving one it may never use.
     #[must_use]
@@ -142,7 +131,7 @@ impl Tab {
         feed_id: String,
         symbol: String,
         spec: impl Into<BarConfiguration>,
-        feed: FeedHandle,
+        feed: S::Handle,
         trades_dir: PathBuf,
         now: Now,
     ) -> Self {
@@ -150,18 +139,21 @@ impl Tab {
         // The feed starts backfilling the moment it is spawned, so the tab
         // opens with that one load already in flight.
         loading.begin(LoadingTask::History);
-        let (port, recording) = FeedPort::open(feed);
-        let reading = tab_link::reading(&port);
+        let OpenedFeed {
+            port,
+            recording,
+            reading,
+        } = S::open(feed);
         Self {
-            link: FeedState::new(recording, reading, tab_link::hooks(), now.wall_ms),
+            link: FeedState::new(recording, reading, S::hooks(), now.wall_ms),
             port,
             loading,
-            paper: PaperTrading::with_trades_dir(trades_dir),
-            flow_pane: ChartPane::flow(flow_pane_id, spec, symbol.clone()),
-            core: crate::strategy_anchors::TabCore::new(feed_id, symbol, now),
+            paper: S::desk(trades_dir),
+            flow_pane: S::Pane::flow(flow_pane_id, spec, symbol.clone()),
+            core: TabCore::new(feed_id, symbol, now),
             time_panes: Vec::new(),
             canvas: layout::TabCanvas::default(),
-            ui: layout::CanvasUi::default(),
+            ui: S::Ui::default(),
             focus: PaneSide::Flow,
         }
     }
@@ -190,14 +182,17 @@ impl Tab {
     /// socket that dropped and came back is still the same instrument.
     /// Everything tied to the handle itself is replaced either way, because an
     /// in-flight reply belongs to a channel that is about to be dropped.
-    fn attach_with(&mut self, handle: FeedHandle, keep_timeline: bool) {
+    fn attach_with(&mut self, handle: S::Handle, keep_timeline: bool) {
         // The old market's candles, and how far back it reached, describe the
         // old market; anything in flight belongs to the channel about to be
         // dropped, and the run to the old session's tape. New capabilities first.
-        let (port, recording) = FeedPort::open(handle);
-        let reading = tab_link::reading(&port);
+        let OpenedFeed {
+            port,
+            recording,
+            reading,
+        } = S::open(handle);
         self.link.feed_capabilities = reading.capabilities;
-        self.run_session(None, quantick_session::Act::Attach { keep_timeline });
+        self.run_session(None, crate::Act::Attach { keep_timeline });
         if !keep_timeline {
             // A seam and a resume floor both belong to the timeline being
             // thrown away with them. Left standing across a market switch, the
@@ -217,9 +212,13 @@ impl Tab {
         self.link.attach(recording, reading, self.core.now.wall_ms);
         // The journal records where a session's trades came from; the
         // attached handle is the single truth for that.
-        self.paper.account_mut().set_feed(&self.core.feed_id);
         self.paper
             .account_mut()
+            .borrow_mut()
+            .set_feed(&self.core.feed_id);
+        self.paper
+            .account_mut()
+            .borrow_mut()
             .set_session_source(if self.link.replay.is_some() {
                 quantick_paper::report::SessionSource::Replay
             } else {
@@ -230,7 +229,7 @@ impl Tab {
     /// Tell the feed state what the running feed says now: once a tick, as
     /// its drain begins.
     pub fn tell_feed(&mut self) {
-        self.link.tell(tab_link::reading(&self.port));
+        self.link.tell(S::reading(&self.port));
     }
 
     /// Drop the transient pointer state of every pane's overlay, for a change
@@ -272,8 +271,21 @@ impl Tab {
     }
 }
 
-#[cfg(test)]
-impl Tab {
+/// The tab as the workspace arrangement holds it.
+impl<S: TabShell> quantick_workspace::arrangement::TabRuntime for Tab<S> {
+    fn feed(&self) -> &str {
+        &self.core.feed_id
+    }
+    fn symbol(&self) -> &str {
+        &self.core.symbol
+    }
+    fn close(&mut self) {
+        Tab::close(self);
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<S: TabShell> Tab<S> {
     /// Forget which candle generation was acted on, so the next poll treats
     /// the feed's as new — what a reconnect storing a fresh block does.
     pub fn forget_ohlcv_generation_for_test(&mut self) {
@@ -281,32 +293,11 @@ impl Tab {
     }
 
     /// Swap in a feed the test drives, through the same path a respawn takes.
-    pub fn attach_for_test(&mut self, handle: FeedHandle) {
+    pub fn attach_for_test(&mut self, handle: S::Handle) {
         self.attach_with(handle, false);
-    }
-
-    /// The command channel this tab's feed port sends on.
-    pub fn port_commands(&self) -> &tokio::sync::mpsc::Sender<quantick_feed::FeedCommand> {
-        quantick_feed::port::test_support::commands(&self.port)
-    }
-
-    /// The replay playhead this tab's feed port reads, while it plays one.
-    pub fn port_replay_status(
-        &self,
-    ) -> Option<&std::sync::Arc<quantick_feed::replay::ReplayStatus>> {
-        quantick_feed::port::test_support::replay_status(&self.port)
-    }
-
-    /// Make `recording`, with no worker behind it, this tab's source without
-    /// an attach: the state plays its session, the port its playhead.
-    pub fn play_detached_for_test(&mut self, recording: quantick_feed::ReplayLink) {
-        quantick_feed::replay::test_support::play_on(&mut self.port, &recording);
-        self.link.replay = Some(quantick_session::feed_state::ReplayView {
-            session: recording.session,
-            status: recording.status.reading(),
-        });
     }
 }
 
 #[cfg(test)]
+#[path = "tab_tests.rs"]
 mod tests;

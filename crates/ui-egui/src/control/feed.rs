@@ -15,7 +15,7 @@ impl<P: TabsPort + ?Sized> FeedLens<P> for super::registry::Lens {
 /// chart scope stamps it on every bar; both call this, so the two can never
 /// disagree about the same tab.
 pub(crate) fn market_data_provenance(
-    tab: &crate::tab::Tab,
+    tab: &crate::shell::Tab,
     config: &crate::config::AppConfig,
 ) -> MarketDataProvenance {
     let side = SideOrigin::of(config, &tab.core.active.0, tab.link.recording_header());
@@ -75,7 +75,7 @@ fn snapshot<P: TabsPort + ?Sized>(app: &P, now_ms: Option<i64>) -> FeedSnapshot 
                     deal_recording: tab
                         .deal_recording_view()
                         .as_ref()
-                        .map(super::deal_recording::snapshot),
+                        .map(quantick_control_handlers::deal_recording::snapshot),
                     connection: Some(quantick_control_handlers::connection::snapshot(
                         &tab.core.connection,
                         tab.paper.trade_gate(),

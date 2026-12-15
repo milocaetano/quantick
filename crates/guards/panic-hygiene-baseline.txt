@@ -1,6 +1,6 @@
 # Panic and stringly-error sites per production file.
 # The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/panic_hygiene.rs.
-!budget 316
+!budget 262
 crates/alerts/src/book_lifecycle.rs 2
 crates/alerts/src/operators.rs 2
 crates/appearance/src/document.rs 4
@@ -13,6 +13,7 @@ crates/chart/src/history_publication.rs 1
 crates/chart/src/indicator_session/publication.rs 1
 crates/chart/src/indicator_session/worker/test_support.rs 2
 crates/control-handlers/src/ids.rs 3
+crates/control-handlers/src/native_indicator_wire.rs 1
 crates/control-handlers/src/scene.rs 1
 crates/control-handlers/src/spec_text.rs 1
 crates/control-handlers/src/test_support.rs 2
@@ -23,12 +24,7 @@ crates/control-handlers/src/test_support/window.rs 1
 crates/control-local/src/client.rs 3
 crates/control-local/src/discovery.rs 3
 crates/control-local/src/retry.rs 1
-crates/control-wire/src/bubble_preset.rs 1
 crates/control-wire/src/held.rs 3
-crates/control-wire/src/indicator_picker.rs 1
-crates/control-wire/src/native_indicator.rs 8
-crates/control-wire/src/readback.rs 1
-crates/control-wire/src/script_editor.rs 2
 crates/control/src/id.rs 1
 crates/control/src/schema.rs 1
 crates/control/src/schema_catalog.rs 1
@@ -83,25 +79,21 @@ crates/orderflow/src/projection/tape_group.rs 1
 crates/paper/src/order_strategies.rs 1
 crates/pine/src/collections/array.rs 1
 crates/pine/src/collections/check.rs 2
-crates/pine/src/collections/image.rs 1
-crates/pine/src/collections/parser.rs 5
 crates/pine/src/collections/search.rs 1
 crates/pine/src/collections/statistics.rs 1
 crates/pine/src/compile/resolve.rs 2
-crates/pine/src/eval.rs 1
-crates/pine/src/eval/kernels.rs 2
+crates/pine/src/eval/kernels.rs 1
 crates/pine/src/invariant.rs 2
 crates/pine/src/ir/arena.rs 3
 crates/pine/src/ir/object_state.rs 7
 crates/pine/src/ir/program.rs 1
 crates/pine/src/ir/runtime.rs 4
-crates/pine/src/libraries/parse.rs 4
-crates/pine/src/libraries/runtime.rs 2
-crates/pine/src/parser.rs 19
+crates/pine/src/libraries/runtime.rs 1
 crates/pine/src/types/check.rs 1
 crates/session/src/pane_stack.rs 2
 crates/session/src/script_draft/mod.rs 1
 crates/session/src/strategy_desk.rs 3
+crates/session/src/tab/panes.rs 2
 crates/stores/src/bundle.rs 1
 crates/stores/src/ui_state/startup.rs 2
 crates/strategy/src/anchors.rs 1
@@ -120,7 +112,6 @@ crates/ui-egui/src/pane/render_registry/mod.rs 1
 crates/ui-egui/src/surfaces/drawing_chrome/demo/gallery.rs 1
 crates/ui-egui/src/surfaces/home.rs 1
 crates/ui-egui/src/surfaces/strategy_popup.rs 1
-crates/ui-egui/src/tab/panes.rs 2
 crates/ui-model/src/canvas_guides.rs 1
 crates/ui-model/src/harness/strategy_demo.rs 1
 crates/ui-model/src/indicator_layout.rs 6
@@ -131,14 +122,14 @@ crates/ui-model/src/script_editor.rs 5
 crates/ui-model/src/script_editor_host.rs 3
 crates/ui-model/src/strategy_describe.rs 1
 crates/ui-model/src/strategy_describe/conversation.rs 2
-crates/ui-model/src/strategy_describe/preview_scene.rs 2
+crates/ui-model/src/strategy_describe/preview_scene.rs 1
 crates/ui-model/src/strategy_popup.rs 1
 crates/workspace/src/arrangement.rs 1
-crates/workspace/src/arrangement/host.rs 17
-crates/workspace/src/arrangement/host/windows.rs 9
+crates/workspace/src/arrangement/host.rs 16
+crates/workspace/src/arrangement/host/windows.rs 5
 crates/workspace/src/arrangement/restore.rs 2
 crates/workspace/src/arrangement/window_commands.rs 2
-crates/workspace/src/arrangement/windows.rs 7
+crates/workspace/src/arrangement/windows.rs 3
 crates/workspace/src/bundle/import.rs 1
 crates/workspace/src/canvas/state.rs 1
 crates/workspace/src/canvas_layout/named.rs 1

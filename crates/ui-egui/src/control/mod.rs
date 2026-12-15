@@ -10,7 +10,6 @@ mod addressed_pane;
 mod annotate;
 pub(crate) mod chart;
 mod contract;
-mod deal_recording;
 mod drawing_magnet;
 mod evidence;
 mod feed;
@@ -76,7 +75,7 @@ pub(crate) use gateway::ServedRequest;
 pub(crate) use gateway::deliver_screenshot;
 pub(crate) use gateway::{ActionOrigin, ControlAccess, MARK_SHORTCUT};
 pub(crate) use notify::AgentPopup;
-pub(crate) use types::{PaneSideDto, pane_side_dto};
+pub(crate) use types::PaneSideDto;
 
 /// Where the control trace sits beside a recording. Re-exported for the tests
 /// that check the file the session scope names is the file the gateway writes.

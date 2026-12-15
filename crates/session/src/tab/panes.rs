@@ -3,27 +3,33 @@
 //! layout switch builds and a bar spec change re-cuts — and the panes as the
 //! session reads them and installs a prefix into.
 
+use quantick_drawings::DrawingId;
 use quantick_engine::DealSample;
+use std::borrow::BorrowMut;
 
-use super::{CanvasCollapseRestore, CanvasLayout, LegendFold, Tab};
-use crate::canvas_layout::{MAX_CONTEXT_PANES, PaneIdAllocator, PaneKind};
-use crate::config::AppConfig;
-use crate::deal_recording::{DealChip, DealRecordingAction, RecordingView};
-use crate::loading::LoadingTask;
-use crate::orderflow_view::OrderflowView;
-use crate::pane::{ChartPane, PaneIndex, PaneSide, clamp_pane_fraction};
-use crate::strategy_anchors::TabCore;
-use crate::style::ChartStyle;
+use super::{CanvasCollapseRestore, LegendFold, Tab};
+use crate::pane_core::PaneCore;
+use crate::pane_stack::{PaneStack, PaneStackMut, TabPane};
+use crate::tab_core::TabCore;
+use crate::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
+use crate::tab_shell::TabShell;
+use quantick_chart::loading::LoadingTask;
+use quantick_chart::style::ChartStyle;
+use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::pane_focus::DrawnPanes;
+use quantick_drawings::gesture::PaneIndex;
 use quantick_engine::bar_selection::SelectionError;
-use quantick_session::pane_stack::{PaneStack, PaneStackMut, TabPane};
-use quantick_session::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
+use quantick_replay::recorder::{DealChip, DealRecordingAction, RecordingView};
+use quantick_stores::config::AppConfig;
+use quantick_workspace::canvas_layout::CanvasLayout;
+use quantick_workspace::canvas_layout::clamp_pane_fraction;
+use quantick_workspace::canvas_layout::{MAX_CONTEXT_PANES, PaneIdAllocator, PaneKind};
 use quantick_workspace::market_settings_store::MarketSettingsStore;
 
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// The canvas's leading pane — the top context chart, else the flow pane. A
     /// takeover fills the canvas with its plot colour and speaks in its palette.
-    pub fn lead_pane(&self) -> &crate::pane::ChartPane {
+    pub fn lead_pane(&self) -> &S::Pane {
         let time = self.canvas.layout.kinds().contains(&PaneKind::Time);
         let lead = self.time_panes.first().filter(|_| time);
         lead.unwrap_or(&self.flow_pane)
@@ -32,21 +38,21 @@ impl Tab {
     /// The pane at `viewer` while it shows other panes' marks: on screen,
     /// its own marks not hidden. Paint and pick both ask it, so a mark is
     /// never taken where it is not drawn.
-    pub(crate) fn shared_viewer(&self, viewer: PaneIndex) -> Option<&crate::pane::ChartPane> {
+    pub fn shared_viewer(&self, viewer: PaneIndex) -> Option<&S::Pane> {
         let shown = !self.canvas.pane_collapsed(PaneSide::from_index(viewer));
         let pane = self.pane_at(viewer).filter(|_| shown)?;
         (!pane.drawings.all_hidden()).then_some(pane)
     }
 
     /// The panes whose shared marks `viewer` shows: `quantick_drawings::mirror_owners`.
-    pub(crate) fn mirror_owners(&self, viewer: PaneIndex) -> impl Iterator<Item = PaneIndex> + '_ {
+    pub fn mirror_owners(&self, viewer: PaneIndex) -> impl Iterator<Item = PaneIndex> + '_ {
         let key = move |pane| self.pane_at(pane)?.layout.drawings_key.as_ref();
         quantick_drawings::mirror_owners(self.pane_count(), viewer, key)
     }
 
     /// Bring the marks lent by layouts no pane of this tab holds up to
     /// `store` (`quantick_drawings::LentMarks`).
-    pub(crate) fn follow_lent_marks(&mut self, store: &MarketSettingsStore) {
+    pub fn follow_lent_marks(&mut self, store: &MarketSettingsStore) {
         let panes = std::iter::once(&self.flow_pane).chain(&self.time_panes);
         let keys = panes.filter_map(|pane| pane.layout.drawings_key.as_ref());
         self.core
@@ -55,7 +61,7 @@ impl Tab {
     }
 
     /// The panes as one stack: the flow pane, then the context column.
-    pub(crate) fn stack(&self) -> PaneStack<'_, ChartPane> {
+    pub fn stack(&self) -> PaneStack<'_, S::Pane> {
         PaneStack {
             flow: &self.flow_pane,
             context: &self.time_panes,
@@ -63,12 +69,12 @@ impl Tab {
     }
 
     /// See [`Self::stack`].
-    pub(crate) fn stack_mut(&mut self) -> PaneStackMut<'_, ChartPane> {
+    pub fn stack_mut(&mut self) -> PaneStackMut<'_, S::Pane> {
         self.stack_beside_core().1
     }
 
     /// The pane stack and the tab's core, borrowed apart.
-    fn stack_beside_core(&mut self) -> (&mut TabCore, PaneStackMut<'_, ChartPane>) {
+    fn stack_beside_core(&mut self) -> (&mut TabCore<DrawingId>, PaneStackMut<'_, S::Pane>) {
         let (flow, context) = (&mut self.flow_pane, &mut self.time_panes);
         (&mut self.core, PaneStackMut { flow, context })
     }
@@ -102,12 +108,12 @@ impl Tab {
 
     /// See [`PaneStack::pane_at`].
     #[must_use]
-    pub fn pane_at(&self, index: PaneIndex) -> Option<&ChartPane> {
+    pub fn pane_at(&self, index: PaneIndex) -> Option<&S::Pane> {
         self.stack().pane_at(index)
     }
 
     /// See [`PaneStackMut::pane_at_mut`].
-    pub fn pane_at_mut(&mut self, index: PaneIndex) -> Option<&mut ChartPane> {
+    pub fn pane_at_mut(&mut self, index: PaneIndex) -> Option<&mut S::Pane> {
         self.stack_mut().pane_at_mut(index)
     }
 
@@ -117,17 +123,17 @@ impl Tab {
     /// layouts show one. The ones that show more reach for `time_panes`
     /// directly; this is the convenience, not the truth.
     #[must_use]
-    pub fn time_pane(&self) -> Option<&ChartPane> {
+    pub fn time_pane(&self) -> Option<&S::Pane> {
         self.time_panes.first()
     }
 
     /// The first context pane, mutably.
-    pub fn time_pane_mut(&mut self) -> Option<&mut ChartPane> {
+    pub fn time_pane_mut(&mut self) -> Option<&mut S::Pane> {
         self.time_panes.first_mut()
     }
 
     /// Whether this tab has built any context pane at all.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn has_time_pane(&self) -> bool {
         !self.time_panes.is_empty()
     }
@@ -155,23 +161,23 @@ impl Tab {
         matches!(self.drawn_panes().first(), Some(PaneSide::Time(_)))
     }
 
-    /// See [`CanvasModel::focused_side`](quantick_session::canvas_model::CanvasModel::focused_side).
+    /// See [`CanvasModel::focused_side`](crate::canvas_model::CanvasModel::focused_side).
     pub fn focused_side(&self) -> PaneSide {
         self.canvas.focused_side(self.time_panes.len(), self.focus)
     }
 
-    /// See [`CanvasModel::drawn_panes`](quantick_session::canvas_model::CanvasModel::drawn_panes).
+    /// See [`CanvasModel::drawn_panes`](crate::canvas_model::CanvasModel::drawn_panes).
     pub fn drawn_panes(&self) -> DrawnPanes {
         self.canvas.drawn_panes(self.time_panes.len())
     }
 
-    /// See [`CanvasModel::context_panes_shown`](quantick_session::canvas_model::CanvasModel::context_panes_shown).
+    /// See [`CanvasModel::context_panes_shown`](crate::canvas_model::CanvasModel::context_panes_shown).
     pub fn context_panes_shown(&self) -> usize {
         self.canvas.context_panes_shown(self.time_panes.len())
     }
 
     /// See [`PaneStack::pane`].
-    pub fn pane(&self, side: PaneSide) -> &ChartPane {
+    pub fn pane(&self, side: PaneSide) -> &S::Pane {
         self.stack().pane(side)
     }
 
@@ -181,7 +187,7 @@ impl Tab {
     }
 
     /// See [`PaneStackMut::pane_mut`].
-    pub fn pane_mut(&mut self, side: PaneSide) -> &mut ChartPane {
+    pub fn pane_mut(&mut self, side: PaneSide) -> &mut S::Pane {
         self.stack_mut().pane_mut(side)
     }
 
@@ -191,12 +197,12 @@ impl Tab {
     }
 
     /// The pane every chrome surface reads from — see [`Self::focused_side`].
-    pub fn focused_pane(&self) -> &ChartPane {
+    pub fn focused_pane(&self) -> &S::Pane {
         self.pane(self.focused_side())
     }
 
     /// See [`Self::focused_pane`].
-    pub fn focused_pane_mut(&mut self) -> &mut ChartPane {
+    pub fn focused_pane_mut(&mut self) -> &mut S::Pane {
         self.pane_mut(self.focused_side())
     }
 
@@ -215,40 +221,40 @@ impl Tab {
     }
 
     /// The pane every drawing surface reads from — see [`Self::drawing_side`].
-    pub fn drawing_pane(&self) -> &ChartPane {
+    pub fn drawing_pane(&self) -> &S::Pane {
         self.pane(self.drawing_side())
     }
 
     /// See [`Self::drawing_pane`].
-    pub fn drawing_pane_mut(&mut self) -> &mut ChartPane {
+    pub fn drawing_pane_mut(&mut self) -> &mut S::Pane {
         self.pane_mut(self.drawing_side())
     }
 
     /// See [`PaneStack::panes`].
-    pub fn panes(&self) -> impl Iterator<Item = (&ChartPane, PaneSide)> {
+    pub fn panes(&self) -> impl Iterator<Item = (&S::Pane, PaneSide)> {
         self.stack().panes()
     }
 
     /// See [`PaneStackMut::panes_with_sides_mut`].
-    pub fn panes_with_sides_mut(&mut self) -> impl Iterator<Item = (&mut ChartPane, PaneSide)> {
+    pub fn panes_with_sides_mut(&mut self) -> impl Iterator<Item = (&mut S::Pane, PaneSide)> {
         self.stack_mut().panes_with_sides_mut()
     }
 
     /// See [`PaneStackMut::panes_mut`].
-    pub fn panes_mut(&mut self) -> impl Iterator<Item = &mut ChartPane> {
+    pub fn panes_mut(&mut self) -> impl Iterator<Item = &mut S::Pane> {
         self.stack_mut().panes_mut()
     }
 
     /// The flow pane's tape.
     ///
-    /// The flow pane is built with one ([`ChartPane::flow`]) and never gives it
+    /// The flow pane is built with one ([`TabPane::flow`]) and never gives it
     /// up; the `Option` on the pane exists so a *time* pane can go without a
     /// book worker, not because this one can be missing.
     #[allow(
         clippy::expect_used,
         reason = "the flow pane is built with a tape and never drops it"
     )]
-    pub fn tape(&self) -> &OrderflowView {
+    pub fn tape(&self) -> &S::Flow {
         self.flow_pane
             .orderflow
             .as_ref()
@@ -260,7 +266,7 @@ impl Tab {
         clippy::expect_used,
         reason = "the flow pane is built with a tape and never drops it"
     )]
-    pub fn tape_mut(&mut self) -> &mut OrderflowView {
+    pub fn tape_mut(&mut self) -> &mut S::Flow {
         self.flow_pane
             .orderflow
             .as_mut()
@@ -270,7 +276,7 @@ impl Tab {
     /// Route the source clock through the applied chart tape before painting:
     /// the replay's playhead (`ReplayView::clock_after`),
     /// or the host's monotonic instant on a live feed.
-    pub(crate) fn update_tape_clock_at(&mut self, monotonic_ms: u64) {
+    pub fn update_tape_clock_at(&mut self, monotonic_ms: u64) {
         let applied = self.flow_pane.series.state.trades();
         let applied_ms = applied.last().map(|trade| trade.timestamp_ms);
         match self
@@ -288,8 +294,8 @@ impl Tab {
     }
 }
 
-#[cfg(test)]
-impl Tab {
+#[cfg(any(test, feature = "test-support"))]
+impl<S: TabShell> Tab<S> {
     /// Put the tab back in the state it opens in: never drawn, so no canvas
     /// width is known — how a background tab looks after a workspace restore.
     pub fn forget_canvas_width_for_test(&mut self) {
@@ -297,17 +303,19 @@ impl Tab {
         self.canvas.last_canvas.h = 0.0;
     }
 
-    /// The instances riding the pane on `side`; the pane must have held one.
-    pub(crate) fn anchors_on(&self, side: PaneSide) -> &crate::strategy_anchors::StrategyAnchors {
-        (self.core.market.strategies.anchors(self.pane(side).id))
-            .expect("the pane has held a strategy")
+    /// The instances riding the pane on `side`, once it has held one.
+    pub fn anchors_on(
+        &self,
+        side: PaneSide,
+    ) -> Option<&quantick_strategy::anchors::StrategyAnchors<DrawingId>> {
+        self.core.market.strategies.anchors(self.pane(side).id)
     }
 
     /// The strategies of the pane on `side`.
-    pub(crate) fn strategies_on(
+    pub fn strategies_on(
         &mut self,
         side: PaneSide,
-    ) -> &mut crate::strategy_anchors::PaneStrategies {
+    ) -> &mut crate::strategies::PaneStrategies<DrawingId> {
         let id = self.pane(side).id;
         self.core.market.strategies.pane_mut(id)
     }
@@ -316,9 +324,9 @@ impl Tab {
 /// The deal readings every pane retains: what the feed counts, what the REC
 /// control asks for, and the views the chrome reads. What they decide is
 /// [`TabDeals`]'s; the tab recuts the panes and reveals the folder.
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// The recorder beside the pane stack, borrowed apart.
-    pub(crate) fn deals(&mut self) -> TabDeals<'_, ChartPane> {
+    pub fn deals(&mut self) -> TabDeals<'_, S::Pane> {
         let (core, stack) = self.stack_beside_core();
         TabDeals::new(&mut core.deal_recorder, stack)
     }
@@ -335,12 +343,12 @@ impl Tab {
 
     /// What a REC action left the tab: the focused pane recut on the `trades`
     /// rule its selector took, or its refusal, for the window to show.
-    pub(crate) fn carry_out_deal(&mut self, outcome: DealOutcome) -> Result<(), SelectionError> {
+    pub fn carry_out_deal(&mut self, outcome: DealOutcome) -> Result<(), SelectionError> {
         match outcome {
             DealOutcome::Recut(recut) => self.recut_deals(recut),
             DealOutcome::ShowAsTrades { index, spec } => self.recut_on_spec(index, spec),
             DealOutcome::Refused(refusal) => return Err(refusal),
-            DealOutcome::Reveal(dir) => quantick_platform::folders::reveal(&dir),
+            DealOutcome::Reveal(dir) => S::reveal(&dir),
             DealOutcome::Nothing => {}
         }
         Ok(())
@@ -361,7 +369,7 @@ impl Tab {
     }
 
     /// See [`TabDeals::retain`].
-    pub(crate) fn retain_deal_samples(&mut self, samples: &[DealSample]) {
+    pub fn retain_deal_samples(&mut self, samples: &[DealSample]) {
         let recut = self.deals().retain(samples);
         self.recut_deals(recut);
     }
@@ -377,7 +385,7 @@ impl Tab {
     /// The recorder as the chrome sees it now ([`DealRecorder::live_view`]),
     /// judged on the tape's clock: the newest print the tab holds.
     ///
-    /// [`DealRecorder::live_view`]: crate::deal_recording::DealRecorder::live_view
+    /// [`DealRecorder::live_view`]: quantick_replay::recorder::DealRecorder::live_view
     #[must_use]
     pub fn deal_recording_view(&self) -> Option<RecordingView> {
         self.core
@@ -395,7 +403,7 @@ impl Tab {
 
 /// The strategies armed on the panes, as the tab settles them against its
 /// paper account, and the market state a rewound source throws away.
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// Apply the cleanup the panes' drawing menus queued this frame — see
     /// [`PaneStack::strategy_cleanup`]. Runs on the UI frame that clicked,
     /// not on the next print: a cancel that waits for the market to move may
@@ -406,16 +414,23 @@ impl Tab {
             context: &self.time_panes,
         };
         for command in stack.strategy_cleanup(&mut self.core.market.strategies) {
-            let _ = self.paper.account_mut().apply_strategy_command(command);
+            let _ = self
+                .paper
+                .account_mut()
+                .borrow_mut()
+                .apply_strategy_command(command);
         }
     }
 
     /// See [`PaneStackMut::pane_with_strategies`].
-    #[cfg(any(feature = "scenario-harness", test))]
-    pub(crate) fn pane_with_strategies(
+    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    pub fn pane_with_strategies(
         &mut self,
         side: PaneSide,
-    ) -> (&mut ChartPane, &mut crate::strategy_anchors::PaneStrategies) {
+    ) -> (
+        &mut S::Pane,
+        &mut crate::strategies::PaneStrategies<DrawingId>,
+    ) {
         let (core, stack) = self.stack_beside_core();
         stack.pane_with_strategies(side, &mut core.market.strategies)
     }
@@ -423,14 +438,14 @@ impl Tab {
     /// Undo the last drawing edit on the drawing side. Same orphan risk as
     /// the keyboard undo: the drawing an armed instance rides may just have
     /// been taken away, so its strategies are swept with it.
-    pub(crate) fn undo_drawing(&mut self) {
+    pub fn undo_drawing(&mut self) {
         let side = self.drawing_side();
         self.pane_mut(side).drawings.undo();
         self.sweep_strategy_orphans(side);
     }
 
     /// See [`PaneStack::sweep_strategy_orphans`].
-    pub(crate) fn sweep_strategy_orphans(&mut self, side: PaneSide) {
+    pub fn sweep_strategy_orphans(&mut self, side: PaneSide) {
         let stack = PaneStack {
             flow: &self.flow_pane,
             context: &self.time_panes,
@@ -441,18 +456,21 @@ impl Tab {
     /// Arm `form` on the drawing through its pane's strategies
     /// ([`PaneStackMut::arm_strategy`]), then settle what
     /// the arm owes the paper account and the alert sink.
-    pub(crate) fn arm_strategy_instance(
+    pub fn arm_strategy_instance(
         &mut self,
-        alerts: &mut dyn crate::audio::AlertSink,
+        alerts: &mut dyn quantick_alerts::delivery::AlertSink,
         side: PaneSide,
-        drawing: crate::drawings::DrawingId,
+        drawing: DrawingId,
         form: &quantick_strategy::presets::StoredPreset,
         preset_label: String,
-    ) -> Result<(), quantick_session::error::SessionError> {
+    ) -> Result<(), crate::error::SessionError> {
         let (core, stack) = self.stack_beside_core();
         let strategies = &mut core.market.strategies;
         let cue = stack.arm_strategy(side, strategies, drawing, form, preset_label)?;
-        self.paper.account_mut().set_bot_listening(true);
+        self.paper
+            .account_mut()
+            .borrow_mut()
+            .set_bot_listening(true);
         // Only now, past every gate: the sink opens its device at arm time
         // so the first signal does not pay for it on the tape's path, but a
         // *refused* arm must open nothing. Ctrl+D over a band the copy
@@ -498,13 +516,13 @@ impl Tab {
         // A run anchored to a tape that no longer exists cannot continue, and
         // `restart` below drops the waits its outstanding request would have
         // resolved. Its verdict goes with it.
-        self.run_session(None, quantick_session::Act::AbandonRun);
+        self.run_session(None, crate::Act::AbandonRun);
         self.link.latest_trade_latency_ms = None;
         self.link.latest_trade_ms = None;
         // The refill arrives as one backfill batch; keep the loading indicator
         // up until it lands. Requests sent to the source before the reset will
         // never be answered, so the count restarts rather than accumulates.
-        self.run_session(None, quantick_session::Act::OpeningFill(None));
+        self.run_session(None, crate::Act::OpeningFill(None));
         self.loading.restart(LoadingTask::History);
         let symbol = self.core.symbol.clone();
         self.tape_mut().reset_for_symbol(symbol);
@@ -561,7 +579,7 @@ impl Tab {
     ///
     /// Runs at the top of the frame after the click, so the overlay armed by
     /// [`Self::set_layout`] has already been painted once. `ids` is the
-    /// window's allocator rather than the tab's: pane ids namespace egui
+    /// window's allocator rather than the tab's: pane ids namespace the window's
     /// interaction state across the whole window, so a tab may not mint its
     /// own.
     pub fn apply_pending_layout(
@@ -576,7 +594,7 @@ impl Tab {
         let built = self.time_panes.len();
         let reseed = (self.canvas.seats.take_reseed()).filter(|seat| *seat < built);
         let slot = reseed.unwrap_or(built);
-        let pane = match reseed {
+        let pane: Option<S::Pane> = match reseed {
             Some(seat) => Some(self.canvas.fresh_pane(seat, ids)),
             None => self.canvas.take_pending_pane(slot, ids),
         };
@@ -627,14 +645,14 @@ impl Tab {
         // Its copy counts against a running campaign's memory ceiling, and
         // there is something for a prefix to go in front of now.
         if reseed.is_none() {
-            self.run_session(Some(config), quantick_session::Act::PaneAdded { tab_id });
+            self.run_session(Some(config), crate::Act::PaneAdded { tab_id });
         }
     }
 
     /// The layout each pane opens on, from a saved workspace: the flow pane's
     /// now, each context pane's when it is built.
     ///
-    /// `context` is the wire form — [`crate::ui_state::LAYOUT_UNRECORDED`]
+    /// `context` is the wire form — [`quantick_workspace::arrangement_document::LAYOUT_UNRECORDED`]
     /// for a slot the file did not state — and it is read back into an
     /// `Option` here, at the one place the file's shape meets the pane's.
     ///
@@ -649,10 +667,12 @@ impl Tab {
     /// through `reload_cockpit_stores`).
     pub fn set_opening_layouts(&mut self, flow: Option<u64>, context: &[u64]) {
         self.flow_pane
-            .request_opening_layout(flow.map(crate::layouts::LayoutId));
+            .request_opening_layout(flow.map(quantick_workspace::layout_document::LayoutId));
         self.canvas.context_opening.layouts = context
             .iter()
-            .map(|id| (*id != crate::ui_state::LAYOUT_UNRECORDED).then_some(*id))
+            .map(|id| {
+                (*id != quantick_workspace::arrangement_document::LAYOUT_UNRECORDED).then_some(*id)
+            })
             .take(MAX_CONTEXT_PANES)
             .collect();
         // A context pane already built takes its name now: an import lands on
@@ -662,16 +682,16 @@ impl Tab {
             if let Some(id) = context
                 .get(slot)
                 .copied()
-                .filter(|id| *id != crate::ui_state::LAYOUT_UNRECORDED)
+                .filter(|id| *id != quantick_workspace::arrangement_document::LAYOUT_UNRECORDED)
             {
-                pane.request_opening_layout(Some(crate::layouts::LayoutId(id)));
+                pane.request_opening_layout(Some(quantick_workspace::layout_document::LayoutId(
+                    id,
+                )));
             }
         }
     }
 
-    pub(crate) fn candle_styles(
-        &self,
-    ) -> Vec<quantick_workspace::arrangement_document::SavedPaneStyle> {
+    pub fn candle_styles(&self) -> Vec<quantick_workspace::arrangement_document::SavedPaneStyle> {
         quantick_stores::pane_style::capture_all(
             self.panes()
                 .enumerate()
@@ -680,7 +700,7 @@ impl Tab {
         )
     }
 
-    pub(crate) fn restore_candle_styles(
+    pub fn restore_candle_styles(
         &mut self,
         saved: &[quantick_workspace::arrangement_document::SavedPaneStyle],
     ) {
@@ -774,7 +794,7 @@ impl Tab {
     }
 
     /// Re-cut the pane at `index` on `spec`, as every spec change does.
-    fn recut_on_spec(&mut self, index: PaneIndex, spec: crate::state::BarConfiguration) {
+    fn recut_on_spec(&mut self, index: PaneIndex, spec: quantick_chart::state::BarConfiguration) {
         let reason = quantick_strategy::DisarmReason::BarSpecChanged;
         self.recut_pane_with(index, reason, |pane| pane.set_spec(spec));
     }
@@ -782,10 +802,10 @@ impl Tab {
     /// Apply one complete rule through the shared selector-and-recut path
     /// ([`PaneStackMut::select_bar_spec`]), which the REC popover's
     /// `TabDeals` also selects through. The toolbar and control plane land here.
-    pub(crate) fn set_pane_bar_spec(
+    pub fn set_pane_bar_spec(
         &mut self,
         index: usize,
-        spec: impl Into<crate::state::BarConfiguration>,
+        spec: impl Into<quantick_chart::state::BarConfiguration>,
     ) -> Result<bool, SelectionError> {
         let capabilities = self.link.feed_capabilities;
         let selected = self
@@ -800,11 +820,11 @@ impl Tab {
 
     /// Re-cut one pane while preserving its view and drawing anchors and
     /// disarming strategies that belonged to the old timeline.
-    pub(crate) fn recut_pane_with(
+    pub fn recut_pane_with(
         &mut self,
         index: PaneIndex,
         reason: quantick_strategy::DisarmReason,
-        recut: impl FnOnce(&mut crate::pane::PaneCore),
+        recut: impl FnOnce(&mut PaneCore<S::Threads, S::Flow>),
     ) {
         let Some(pane) = self.pane_at_mut(index) else {
             return;
@@ -837,7 +857,11 @@ impl Tab {
         let id = pane.id;
         let cleanup = self.core.market.strategies.pane_mut(id).disarm_all(reason);
         for command in cleanup {
-            let _ = self.paper.account_mut().apply_strategy_command(command);
+            let _ = self
+                .paper
+                .account_mut()
+                .borrow_mut()
+                .apply_strategy_command(command);
         }
         self.drop_overlay_gestures();
     }

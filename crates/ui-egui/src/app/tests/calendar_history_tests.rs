@@ -91,7 +91,7 @@ fn push_feed_app_restoring(
         Some(ms) => app.active_tab_mut().restore_canvas(
             CanvasLayout::TimeAndFlow,
             None,
-            crate::tab::CanvasCollapseRestore {
+            quantick_session::tab::CanvasCollapseRestore {
                 context: false,
                 flow: false,
                 heights: &[],
@@ -99,7 +99,7 @@ fn push_feed_app_restoring(
             },
             None,
             &[ms],
-            crate::tab::LegendFold::default(),
+            quantick_session::tab::LegendFold::default(),
         ),
         None => app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow),
     }
@@ -378,7 +378,7 @@ fn the_forming_day_week_and_month_hold_the_venue_part_before_the_first_trade() {
     let capabilities = app.active_tab().capabilities(&app.config);
     assert_eq!(
         app.active_tab().older_candles(capabilities),
-        crate::tab::OlderCandles::Fetching,
+        quantick_session::OlderCandles::Fetching,
         "a request is out, and load older says so"
     );
     {
@@ -404,7 +404,7 @@ fn the_forming_day_week_and_month_hold_the_venue_part_before_the_first_trade() {
     );
     assert_eq!(
         app.active_tab().older_candles(capabilities),
-        crate::tab::OlderCandles::Available
+        quantick_session::OlderCandles::Available
     );
 
     let minutes = minutes_to_the_seam();

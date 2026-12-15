@@ -152,12 +152,12 @@ impl Rig {
         self.frame(app, Vec::new());
     }
 
-    fn tab<'a>(&self, app: &'a QuantickApp) -> &'a crate::tab::Tab {
+    fn tab<'a>(&self, app: &'a QuantickApp) -> &'a crate::shell::Tab {
         tab_by_id(app, self.tab)
     }
 }
 
-fn tab_by_id(app: &QuantickApp, id: u64) -> &crate::tab::Tab {
+fn tab_by_id(app: &QuantickApp, id: u64) -> &crate::shell::Tab {
     let mut tabs = app.runtime.tabs.iter_with_ids();
     tabs.find(|(held, _)| *held == id)
         .expect("the case's tab")
@@ -172,7 +172,7 @@ fn laid_out(preset: &'static LayoutPreset, size: egui::Vec2, torn: bool) -> (Qua
     pin_frame_clock(&ctx);
     let (mut app, events, commands, book) = test_app();
     run_frame_sized(&mut app, &ctx, size, Vec::new(), egui::Modifiers::NONE);
-    _ = crate::tab::layout::pick(app.active_tab_mut(), preset);
+    _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset);
     let root_tab = app.runtime.tabs.active_id();
     let mut rig = Rig {
         ctx,
@@ -183,7 +183,7 @@ fn laid_out(preset: &'static LayoutPreset, size: egui::Vec2, torn: bool) -> (Qua
     };
     if torn {
         rig._feeds.3 = Some(open_second_tab(&mut app, &rig.ctx, "ETHUSDT"));
-        _ = crate::tab::layout::pick(app.active_tab_mut(), preset);
+        _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset);
         rig.tab = app.runtime.tabs.active_id();
         assert_ne!(rig.tab, root_tab, "the second market is its own tab");
         let (transfer, target) = (TabId(rig.tab), TransferTarget::NewWindow);
@@ -363,7 +363,7 @@ fn same(a: egui::Rect, b: egui::Rect) -> bool {
 }
 
 /// The window's side for each of `slots`.
-fn sides(tab: &crate::tab::Tab, slots: &[PaneSlot]) -> Vec<PaneSide> {
+fn sides(tab: &crate::shell::Tab, slots: &[PaneSlot]) -> Vec<PaneSide> {
     let mut seats = tab.canvas.seats.clone();
     let seat = |slot: &PaneSlot| slot_seat(&tab.canvas.state, &mut seats, *slot);
     let seats: Vec<_> = slots.iter().filter_map(seat).collect();
@@ -373,14 +373,14 @@ fn sides(tab: &crate::tab::Tab, slots: &[PaneSlot]) -> Vec<PaneSide> {
 }
 
 /// The bands the window drew this frame for `sides`.
-fn bands(tab: &crate::tab::Tab, sides: &[PaneSide]) -> Vec<egui::Rect> {
+fn bands(tab: &crate::shell::Tab, sides: &[PaneSide]) -> Vec<egui::Rect> {
     let drawn = tab.ui.drawn_bands.iter();
     let ours = drawn.filter(|(side, _)| sides.contains(side));
     ours.map(|(_, band)| *band).collect()
 }
 
 /// Every band the window drew, in a fixed order.
-fn all_bands(tab: &crate::tab::Tab) -> Vec<(usize, egui::Rect)> {
+fn all_bands(tab: &crate::shell::Tab) -> Vec<(usize, egui::Rect)> {
     let drawn = tab.ui.drawn_bands.iter();
     let mut out: Vec<_> = drawn.map(|(side, band)| (side.index(), *band)).collect();
     out.sort_by_key(|(index, _)| *index);
@@ -389,7 +389,7 @@ fn all_bands(tab: &crate::tab::Tab) -> Vec<(usize, egui::Rect)> {
 
 /// Whether the window shows `slot` (`side`) folded: on a rail of the model,
 /// or folded by the column painter's own stack.
-fn folded(tab: &crate::tab::Tab, slot: PaneSlot, side: PaneSide) -> bool {
+fn folded(tab: &crate::shell::Tab, slot: PaneSlot, side: PaneSide) -> bool {
     let canvas = &tab.canvas;
     canvas.state.railed().contains(&slot)
         || (canvas.column_painted() && canvas.pane_collapsed(side))
@@ -421,7 +421,7 @@ fn tree_shares(tree: &PaneTree, out: &mut Vec<f32>) {
 /// tree's shares and the split, far under a point on any screen: what a
 /// drag replayed back to its press may leave. The stack's heights and every
 /// fold must match exactly.
-fn rounded(before: &Held, tab: &crate::tab::Tab) -> bool {
+fn rounded(before: &Held, tab: &crate::shell::Tab) -> bool {
     let after = held(tab);
     let shares = |held: &Held| {
         let mut out = Vec::new();
@@ -456,7 +456,7 @@ fn moved_by(before: &Held, after: &Held) -> Option<String> {
     Some(format!("{} -> {}", read(before), read(after)))
 }
 
-fn held(tab: &crate::tab::Tab) -> Held {
+fn held(tab: &crate::shell::Tab) -> Held {
     let canvas = &tab.canvas;
     (
         canvas.state.clone(),
@@ -467,7 +467,7 @@ fn held(tab: &crate::tab::Tab) -> Held {
 }
 
 /// Where the hand finds `seam` on screen, as the painter drawing it lays it.
-fn divider(tab: &crate::tab::Tab, seam: &SeamAddress) -> Option<egui::Rect> {
+fn divider(tab: &crate::shell::Tab, seam: &SeamAddress) -> Option<egui::Rect> {
     if tab.canvas.column_painted() {
         return match seam.path.as_slice() {
             [] => tab.ui.canvas_divider,
@@ -483,7 +483,7 @@ fn divider(tab: &crate::tab::Tab, seam: &SeamAddress) -> Option<egui::Rect> {
 
 /// The rail the window paints for the fold of `slot` (`side`) at `seam`.
 fn painted_rail(
-    tab: &crate::tab::Tab,
+    tab: &crate::shell::Tab,
     seam: &SeamAddress,
     (slot, side): (PaneSlot, PaneSide),
 ) -> Option<egui::Rect> {
@@ -494,14 +494,15 @@ fn painted_rail(
         let PaneSide::Time(seat) = side else {
             return None;
         };
-        let (_, bands) = tab.canvas.context_stack_geometry(&tab.time_panes)?;
+        let (_, bands) =
+            crate::shell::canvas::context_stack_geometry(&tab.canvas, &tab.time_panes)?;
         return bands.panes.get(seat).copied();
     }
     model_rail(tab, slot)
 }
 
 /// The rail the canvas model lays for the node whose first pane is `slot`.
-fn model_rail(tab: &crate::tab::Tab, slot: PaneSlot) -> Option<egui::Rect> {
+fn model_rail(tab: &crate::shell::Tab, slot: PaneSlot) -> Option<egui::Rect> {
     let whole = tab.canvas.last_canvas;
     let rails = tree_rails(&tab.canvas.state, whole, CANVAS_DIVIDER_PX).into_iter();
     let mut ours = rails.filter(|rail| rail.slot == slot);
@@ -510,7 +511,7 @@ fn model_rail(tab: &crate::tab::Tab, slot: PaneSlot) -> Option<egui::Rect> {
 
 /// The boundary between the pair of `seam` along its axis in the canvas
 /// model: where the first side ends.
-fn model_boundary(tab: &crate::tab::Tab, slots: &[PaneSlot], axis: SplitAxis) -> f32 {
+fn model_boundary(tab: &crate::shell::Tab, slots: &[PaneSlot], axis: SplitAxis) -> f32 {
     let whole = tab.canvas.last_canvas;
     let rects = tab.canvas.state.rects(whole).into_iter();
     let ours: Vec<egui::Rect> = (rects.filter(|(slot, _)| slots.contains(slot)))
@@ -548,7 +549,7 @@ struct Before {
     bands: Vec<(usize, egui::Rect)>,
 }
 
-fn read_before(case: &Case, tab: &crate::tab::Tab) -> Result<Before, String> {
+fn read_before(case: &Case, tab: &crate::shell::Tab) -> Result<Before, String> {
     let pair = pair_of(tab.canvas.state.tree(), &case.seam);
     let [first, second] = pair.clone();
     let (fold, open) = if case.first {
@@ -715,7 +716,7 @@ fn check_paint(
 /// Two surfaces: the model's rail, the scene's and the canvas read agree
 /// with the rail painted for the folded `slots`.
 fn check_reads(
-    (app, tab): (&QuantickApp, &crate::tab::Tab),
+    (app, tab): (&QuantickApp, &crate::shell::Tab),
     (slots, sides): (&[PaneSlot], &[PaneSide]),
     rail: egui::Rect,
     found: &mut Vec<String>,
@@ -769,7 +770,7 @@ fn check_reads(
 /// a rail from its inner edge (the flow's) or its middle (the context's),
 /// the stack's boundary from the divider beside the rail, and a seam from
 /// the boundary the model holds: each moves by the pointer's travel.
-fn travel_back(case: &Case, tab: &crate::tab::Tab, before: &Before, rail: egui::Rect) -> f32 {
+fn travel_back(case: &Case, tab: &crate::shell::Tab, before: &Before, rail: egui::Rect) -> f32 {
     let (lo, hi) = along(rail, case.axis);
     let rail_mid = (lo + hi) / 2.0;
     match (tab.canvas.column_painted(), case.seam.path.is_empty()) {

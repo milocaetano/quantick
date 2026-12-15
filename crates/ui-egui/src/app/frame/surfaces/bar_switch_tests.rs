@@ -2,11 +2,11 @@ use super::*;
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_session::pane_stack::TabPane;
 use quantick_workspace::{arrangement::TabId, lifetime::WorkspaceId};
-fn tab(id: u64, dir: &std::path::Path) -> crate::tab::Tab {
+fn tab(id: u64, dir: &std::path::Path) -> crate::shell::Tab {
     let (_, events) = tokio::sync::mpsc::channel(1);
     let (_, book_events) = tokio::sync::mpsc::channel(1);
     let (commands, _) = tokio::sync::mpsc::channel(1);
-    let mut tab = crate::tab::Tab::new(
+    let mut tab = crate::shell::Tab::new(
         id,
         "fixture".into(),
         "TEST".into(),

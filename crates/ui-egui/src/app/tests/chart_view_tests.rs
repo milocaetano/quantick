@@ -226,7 +226,7 @@ fn the_corner_appears_only_while_the_chart_is_not_being_fed() {
         "a chart with nothing wrong with it says nothing"
     );
 
-    app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+    app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     run_frame(&mut app, &ctx);
     let chip = app
         .chrome_reads()
@@ -252,7 +252,7 @@ fn the_corner_appears_only_while_the_chart_is_not_being_fed() {
 fn the_empty_chart_never_says_the_same_thing_twice() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
-    app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+    app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     let output = run_frame(&mut app, &ctx);
     let headline = app
         .active_tab()
@@ -446,7 +446,7 @@ fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
 /// not: reconnecting an open socket fixes nothing.
 #[test]
 fn the_status_word_and_the_recovery_on_offer_follow_the_stall() {
-    use quantick_session::link::ForcedStall;
+    use quantick_sources::stall::ForcedStall;
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
     // Quiet first: offline latches, and nothing here holds a transport up.
@@ -491,7 +491,7 @@ fn a_late_feed_pauses_the_toolbar_buy_and_offers_reconnect() {
     });
     run_frame(&mut app, &ctx);
     let gate = app.active_tab().paper.trade_gate().expect("paused");
-    assert_eq!(gate.reading, quantick_session::link::SyncReading::Latency);
+    assert_eq!(gate.reading, quantick_sources::sync::SyncReading::Latency);
     assert!(app.chrome_reads().feed_reconnect_offered());
     let painted = app.chrome_reads().feed_drawn().reconnect;
     assert!(painted.is_some(), "Reconnect stands beside the tape cell");
@@ -520,7 +520,7 @@ fn a_late_feed_pauses_the_toolbar_buy_and_offers_reconnect() {
 fn a_click_on_the_chart_puts_the_popup_away() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
-    app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+    app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     run_frame(&mut app, &ctx);
     let chip = app
         .chrome_reads()
@@ -561,7 +561,7 @@ fn nothing_the_corner_does_throws_a_chart_away() {
     let held = app.active_tab().flow_pane.series.state.trades().len();
     assert!(held > 0, "the chart has something to lose");
 
-    app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+    app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     run_frame(&mut app, &ctx);
     let chip = app
         .chrome_reads()

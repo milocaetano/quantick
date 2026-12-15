@@ -50,7 +50,7 @@ impl AnnotatedPane for ChartPane {
         &mut core.drawings
     }
     /// The tab sweeps what rode a removed drawing on this same frame
-    /// ([`crate::tab::Tab::apply_strategy_cleanup`]); a pane holds none.
+    /// ([`crate::shell::Tab::apply_strategy_cleanup`]); a pane holds none.
     fn sweep_orphans(&mut self) {}
     fn band_refusal(&self, band: &drawings::DrawingBand) -> Option<&'static str> {
         ChartPane::band_refusal(self, band)

@@ -3,7 +3,7 @@ use quantick_layers::OrderflowSwitch;
 
 /// The live window and its workspace files, read as a desk write reads them.
 pub(crate) struct WorkspaceState<'a> {
-    live: quantick_ui_model::live_desk::LiveView<'a, crate::tab::Tab>,
+    live: quantick_ui_model::live_desk::LiveView<'a, crate::shell::Tab>,
     files: &'a quantick_stores::workspace_files::WorkspaceFiles,
 }
 
@@ -113,7 +113,7 @@ pub(super) fn test_config() -> AppConfig {
             // The fixtures' fake feeds never say they connected and drain on
             // made-up clocks (`|| 0`): no connect or tape age limit, so only
             // an offline link and the latency pause entries here.
-            sync: quantick_session::link::SyncLimits {
+            sync: quantick_sources::sync::SyncLimits {
                 max_tape_age_ms: i64::MAX,
                 max_connecting_ms: i64::MAX,
                 ..Default::default()

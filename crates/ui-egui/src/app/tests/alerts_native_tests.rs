@@ -266,7 +266,8 @@ fn live_close_reaches_the_alert_cache() {
 
 #[test]
 fn alert_native_dense_tape_no_fire() {
-    use crate::tab::alerts::{Observation, Observer};
+    use quantick_session::pane_alerts::Observer;
+    use quantick_stores::alerts::Observation;
     let (mut app, events, _commands, _book) = test_app();
     ready(&mut app);
     events
@@ -279,7 +280,7 @@ fn alert_native_dense_tape_no_fire() {
     command(&mut app, AlertCommand::Create(rule)).unwrap();
     let tab = &app.runtime.tabs[0];
     let runtime = &mut app.runtime.alerts;
-    crate::tab::alerts::observe_alert_lifecycle(tab, runtime);
+    quantick_session::tab::alerts::observe_alert_lifecycle(tab, runtime);
     let print = trade(1);
     let observation = || {
         Some(Observation {
@@ -288,7 +289,10 @@ fn alert_native_dense_tape_no_fire() {
             close: None,
         })
     };
-    runtime.pane(crate::tab::alerts::facts(&tab.flow_pane), observation());
+    runtime.pane(
+        quantick_session::tab::alerts::facts(&tab.flow_pane),
+        observation(),
+    );
     assert_eq!(
         runtime.core.book.views().unwrap()[0].status,
         quantick_alerts::AlertStatus::Monitoring
@@ -296,7 +300,10 @@ fn alert_native_dense_tape_no_fire() {
     let before = crate::work_meter::tally();
     let started = std::time::Instant::now();
     for _ in 0..100_000 {
-        runtime.pane(crate::tab::alerts::facts(&tab.flow_pane), observation());
+        runtime.pane(
+            quantick_session::tab::alerts::facts(&tab.flow_pane),
+            observation(),
+        );
     }
     let elapsed = started.elapsed();
     let spent = crate::work_meter::tally().since(before);
@@ -309,8 +316,10 @@ fn alert_native_dense_tape_no_fire() {
     let mut baseline = ();
     let base_started = std::time::Instant::now();
     for _ in 0..100_000 {
-        std::hint::black_box(&mut baseline)
-            .pane(crate::tab::alerts::facts(&tab.flow_pane), observation());
+        std::hint::black_box(&mut baseline).pane(
+            quantick_session::tab::alerts::facts(&tab.flow_pane),
+            observation(),
+        );
     }
     eprintln!(
         "alerts_native_dense_tape observations=100000 adapter_us={} scaffold_us={} allocations={} bytes={}",

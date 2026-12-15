@@ -37,7 +37,7 @@ impl CanvasOwner for WorkspaceCalls<'_> {
         crate::floating_panes::monitor_of(rect, self.runtime.active_tab().ui.floats.scale)
     }
     fn pick_layout(&mut self, preset: &'static LayoutPreset) {
-        crate::tab::layout::pick(self.runtime.active_tab_mut(), preset);
+        quantick_session::tab::layout::pick(self.runtime.active_tab_mut(), preset);
     }
     fn show_widget(&mut self, id: &'static str) -> Result<(), WidgetError> {
         use quantick_control_handlers::widgets::WidgetOwner;

@@ -5,40 +5,11 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use quantick_replay::ParseOptions;
-use quantick_sources::link_request::{Delivery, LinkRequest};
 use quantick_sources::recovery::RollOffer;
 
 use super::*;
 use crate::session_tests::trade;
-
-/// A feed the test speaks through: queued events and notices, and whether
-/// the event channel is closed behind them.
-#[derive(Default)]
-struct FakePort {
-    events: VecDeque<FeedEvent>,
-    events_closed: bool,
-    notices: VecDeque<FeedNotice>,
-}
-
-impl LinkPort for FakePort {
-    type Depth = ();
-    fn next_event(&mut self) -> Pull<FeedEvent> {
-        match self.events.pop_front() {
-            Some(event) => Pull::Item(event),
-            None if self.events_closed => Pull::Closed,
-            None => Pull::Empty,
-        }
-    }
-    fn next_depth(&mut self) -> Pull<()> {
-        Pull::Empty
-    }
-    fn next_notice(&mut self) -> Option<FeedNotice> {
-        self.notices.pop_front()
-    }
-    fn request(&mut self, _request: LinkRequest) -> Delivery {
-        Delivery::Sent
-    }
-}
+use crate::tab::test_support::FakePort;
 
 fn reading(capabilities: FeedCapabilities) -> FeedReading {
     FeedReading {

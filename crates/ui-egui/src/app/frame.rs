@@ -23,7 +23,7 @@ use quantick_chart_interaction::frame_plan::StageScope;
 use quantick_chart_interaction::frame_tail_plan::{FrameTailPlan, FrameTailStage};
 use quantick_control_handlers::market_palette::MarketPaletteOwner;
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
-use quantick_session::link::Stall;
+use quantick_sources::recovery::Stall;
 use quantick_ui_model::frame_settlement::{apply_layout_switches, maintain_indicators};
 use quantick_ui_model::market_palette::Intent as PaletteUiIntent;
 use std::time::Instant;
@@ -32,8 +32,8 @@ use eframe::egui;
 
 use crate::dock::DockTab;
 use crate::pane;
+use crate::shell::canvas::CanvasChrome;
 use crate::statusbar;
-use crate::tab::CanvasChrome;
 
 use super::QuantickApp;
 use super::menu_bar::MenuCommand;
@@ -143,7 +143,7 @@ impl QuantickApp {
         &mut self,
         ui: &mut egui::Ui,
         now: Instant,
-        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
+        spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
         stages: impl IntoIterator<Item = FrameTailStage>,
     ) {
         self.draw_frame_with_tail(ui, now, spawn, stages);
@@ -155,7 +155,7 @@ impl QuantickApp {
         &mut self,
         ui: &mut egui::Ui,
         now: Instant,
-        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
+        spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
         stages: impl IntoIterator<Item = FrameStage>,
     ) {
         self.draw_frame_with_stages(ui, now, spawn, stages, FrameTailPlan::stages());
@@ -180,7 +180,7 @@ impl QuantickApp {
         ui: &mut egui::Ui,
         now: Instant,
         scratch: &mut FrameScratch,
-        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
+        spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
         tail: &mut Option<T>,
     ) {
         let ctx = &ui.ctx().clone();
@@ -400,7 +400,7 @@ impl QuantickApp {
                     settings: self.runtime.workspace.files.canvas_settings(),
                     panel_folds,
                 };
-                crate::tab::canvas::draw_canvas(tab, popup_tab, ui, area, &mut chrome);
+                crate::shell::canvas::draw_canvas(tab, popup_tab, ui, area, &mut chrome);
                 super::canvas_wiring::settle_canvas(self, ui.ctx());
                 // Each visible pane published its own reserved footer during
                 // the canvas split. Draw the shared catalogue into every one
@@ -429,7 +429,7 @@ impl QuantickApp {
         ctx: &egui::Context,
         now: Instant,
         answers: &canvas::CanvasAnswers,
-        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
+        spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
         stages: impl IntoIterator<Item = FrameTailStage>,
     ) -> Vec<crate::surfaces::SurfaceResponse> {
         let presented = self.presentation.resolve(&self.runtime, ctx).is_ok();
@@ -490,7 +490,7 @@ impl QuantickApp {
         &mut self,
         ui: &mut egui::Ui,
         now: Instant,
-        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
+        spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
         tail: impl IntoIterator<Item = FrameTailStage>,
     ) {
         self.draw_frame_with_stages(ui, now, spawn, FramePlan::stages(), tail);
@@ -504,7 +504,7 @@ impl QuantickApp {
         &mut self,
         ui: &mut egui::Ui,
         now: Instant,
-        spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
+        spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
         stages: impl IntoIterator<Item = FrameStage>,
         tail: T,
     ) {

@@ -104,7 +104,7 @@ fn tree_app(preset: &str, source: &str) -> AppHarness {
     let preset = (LAYOUT_PRESETS.iter())
         .find(|listed| listed.id == preset)
         .expect("a registered preset");
-    _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
+    _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
     dress(&mut h, source);
     h.step();
     h

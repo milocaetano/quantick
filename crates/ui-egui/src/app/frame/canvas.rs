@@ -1,18 +1,18 @@
 //! The canvas stage's overlays and what the canvas answers the frame tail.
 //!
 //! The chart itself is drawn by the active tab through its own
-//! [`CanvasChrome`](crate::tab::CanvasChrome) borrow; what lives here reads
+//! [`CanvasChrome`](crate::shell::canvas::CanvasChrome) borrow; what lives here reads
 //! that tab after it drew: the one overlay over the panes with no bars, and the
 //! recovery popup the status word opens.
 
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use eframe::egui;
-use quantick_session::link::Stall;
+use quantick_sources::recovery::Stall;
 
 use crate::feed_notice;
 use crate::floating_panes::screen_rect;
 use crate::loading;
-use crate::tab::Tab;
+use crate::shell::Tab;
 
 /// Synchronize the existing canvas owners before painting or accepting input.
 pub(super) fn prepare(
@@ -175,7 +175,7 @@ fn draw_recovery_popup(
                 next_step: Some(feed_notice::HELD_NEXT_STEP),
                 needs_user: true,
                 severity: feed_notice::Severity::Offline,
-                primary: quantick_session::link::Recovery::Reconnect,
+                primary: quantick_sources::recovery::Recovery::Reconnect,
                 roll: None,
             }
         }

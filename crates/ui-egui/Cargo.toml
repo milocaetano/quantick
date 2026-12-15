@@ -21,6 +21,7 @@ harness = ["quick-range-harness", "drawing-harness", "control-harness", "scenari
 quick-range-harness = []
 drawing-harness = [
     "quantick-drawings/drawing-harness",
+    "quantick-session/drawing-harness",
     "quantick-ui-model/drawing-harness",
 ]
 control-harness = []
@@ -46,6 +47,7 @@ quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-drawings = { path = "../drawings" }
 # Reaching back: venue candles and trade-history paging behind one command bus.
 quantick-session = { path = "../session" }
+quantick-sources = { path = "../sources" }
 quantick-layers = { path = "../layers" }
 quantick-control = { path = "../control" }
 # The loopback control gateway: the listener and threads the access panel opens.

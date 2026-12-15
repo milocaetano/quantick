@@ -34,7 +34,7 @@ fn saved_tab(id: &str) -> AppHarness {
         .book_mut()
         .book_mut()
         .set_autosave(false);
-    _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset(id).unwrap());
+    _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset(id).unwrap());
     h.run_steps(6);
     save(&mut h);
     h
@@ -319,7 +319,7 @@ fn canvas_hooks_add_hold_and_open_the_menu() {
     ];
     quantick_feed::hooks::captured::set_on_this_thread(Some(&hooks));
     let (mut app, _evt, _cmd, _book) = test_app();
-    _ = crate::tab::layout::pick(app.active_tab_mut(), preset("time+flow").unwrap());
+    _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset("time+flow").unwrap());
     let mut h = app_harness(app, TEST_WINDOW);
     h.run_steps(4);
     quantick_feed::hooks::captured::set_on_this_thread(None);

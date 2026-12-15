@@ -48,7 +48,7 @@ impl PaperPanelOpen for Open<'_> {
 struct Settle<'a>(PaperSettingsAdapter<'a>, &'a crate::config::AppConfig);
 
 impl Settle<'_> {
-    fn active(&mut self) -> &mut crate::tab::Tab {
+    fn active(&mut self) -> &mut crate::shell::Tab {
         let tabs = &mut *self.0.tabs;
         tabs.runtime_mut(tabs.active_index())
     }

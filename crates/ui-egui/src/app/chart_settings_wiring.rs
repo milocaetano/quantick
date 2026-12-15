@@ -15,7 +15,7 @@ use quantick_ui_model::Model as _;
 use quantick_ui_model::chart_settings::{Intent, Model, Persistence, State};
 use quantick_ui_model::error::ModelError;
 
-fn pane_side(tab: &crate::tab::Tab, target: StyleTarget) -> Option<PaneSide> {
+fn pane_side(tab: &crate::shell::Tab, target: StyleTarget) -> Option<PaneSide> {
     tab.panes()
         .find(|(pane, _)| pane.id == target.pane_id)
         .map(|(_, side)| side)
