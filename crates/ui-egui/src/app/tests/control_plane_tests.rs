@@ -100,6 +100,24 @@ fn a_folded_pane_leaves_no_geometry_scene_canvas_or_visible_row() {
         .map(|pane| pane["pane_id"].clone())
         .collect();
     assert_eq!(visible, [serde_json::json!(visible_id.to_string())]);
+    // The tab's own folds reach the wire: the flow pane is away, the context
+    // column is not, and each pane says whether it is collapsed.
+    let row = &capture.scopes[&scopes[1]].value["tabs"][0];
+    assert_eq!(
+        (&row["flow_collapsed"], &row["context_collapsed"]),
+        (&true.into(), &false.into())
+    );
+    let mut collapsed: Vec<_> = (row["panes"].as_array().unwrap().iter())
+        .filter(|pane| pane["collapsed"] == true)
+        .map(|pane| pane["pane_id"].clone())
+        .collect();
+    let mut expected: Vec<_> = hidden_ids
+        .iter()
+        .map(|id| serde_json::json!(id.to_string()))
+        .collect();
+    collapsed.sort_by_key(ToString::to_string);
+    expected.sort_by_key(ToString::to_string);
+    assert_eq!(collapsed, expected);
 }
 
 /// The scene names what the frame painted, under names a frame passing or
@@ -471,7 +489,8 @@ fn gateway_client_reads_the_running_application() {
 #[test]
 fn every_scope_over_the_real_window_validates_and_names_panes_alike() {
     let (mut h, _commands) = split_harness(80);
-    h.state_mut().active_tab_mut().focus = PaneSide::Time(0);
+    // Not the time pane the split already focuses, so the reads follow focus.
+    h.state_mut().active_tab_mut().focus = PaneSide::Flow;
     let app = h.state();
     let mut registry = crate::control::standard_registry().unwrap();
     let descriptors = registry
@@ -520,20 +539,21 @@ fn every_scope_over_the_real_window_validates_and_names_panes_alike() {
         );
     }
     let selection = value("interaction.selection");
-    assert_eq!(selection["focused_pane_side"], "time");
-    assert_eq!(selection["focused_pane_id"], time_id);
+    assert_eq!(selection["focused_pane_side"], "flow");
+    assert_eq!(selection["focused_pane_id"], flow_id);
     let workspace = &value("workspace.summary")["tabs"][0];
     assert_eq!(
         (&workspace["layout"], &workspace["focused_pane"]),
-        (&"time_and_flow".into(), &"time".into())
+        (&"time_and_flow".into(), &"flow".into())
     );
     let panes = value("chart.summary")["panes"].as_array().unwrap();
+    assert_eq!(panes.len(), 2, "the split reads both panes");
     assert!(panes.iter().all(|pane| pane["feed_id"] == "binance"));
     let focused: Vec<_> = (panes.iter())
         .filter(|pane| pane["focused"] == true)
         .map(|pane| (pane["pane_id"].clone(), pane["symbol"].clone()))
         .collect();
-    assert_eq!(focused, [(time_id.into(), "TESTUSDT".into())]);
+    assert_eq!(focused, [(flow_id.into(), "TESTUSDT".into())]);
     let paper = &value("session.paper")["tabs"][0];
     assert_eq!(
         (&paper["provenance"], &paper["symbol"]),
