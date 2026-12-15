@@ -346,12 +346,12 @@ fn a_bitcoin_magnitude_tape_sizes_the_capture_bucket_without_a_book() {
     assert_eq!(
         tab.tape_mut().base_capture_grouping_for_test(),
         rust_decimal::Decimal::ONE,
-        "an $80k market stayed on the cent-wide rows its tick names"
+        "an $80k market folds its capture bucket up to a dollar, not its cent tick"
     );
 }
 
-/// A deal-counter reading from the feed reaches the tab's recorder and the
-/// panes, on the same drain that carries the prints.
+/// A deal-counter reading from the feed reaches the panes, on the same drain
+/// that carries the prints.
 #[test]
 fn a_deal_counter_reading_from_the_feed_reaches_the_panes() {
     let mut tab = tab();
