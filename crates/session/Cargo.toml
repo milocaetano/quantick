@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The reset reasons a pane's alert observer hears (`pane_alerts`).
+quantick-alerts = { path = "../alerts" }
 # The pane's series (`series`): the bar state and the venue prefix in front
 # of it, and the history state and view effects a prefix install decides.
 quantick-appearance = { path = "../appearance" }

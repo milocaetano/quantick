@@ -178,7 +178,8 @@ fn entering_tape_through_layers_or_a_source_preset_discards_candle_manual_framin
         let (mut app, _commands) = app_with_history(40);
         run_frame(&mut app, &ctx);
         let pane = &mut app.active_tab_mut().flow_pane;
-        pane.price_view
+        pane.core
+            .price_view
             .pan(10_000.0, pane.frame.auto_range.unwrap());
         if source_preset {
             assert!(

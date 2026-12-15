@@ -124,7 +124,7 @@ impl ChartPane {
         };
         let chart_rect = frame.chart_rect;
         // A return to live centres the last price on the live view's fit.
-        if centre_live && self.price_view.centre_on_close(newest, auto_range) {
+        if centre_live && self.core.price_view.centre_on_close(newest, auto_range) {
             frame.scale = self
                 .price_view
                 .scale(auto_range, chart_rect.top(), chart_rect.bottom());
@@ -161,8 +161,8 @@ impl ChartPane {
                 state: &self.core.series.state,
                 budget: crate::frvp::fold_budget(),
                 prefix: frame.prefix,
-                partial_ladder: live_ladder(&self.presentation.footprint),
-                partial_version: self.presentation.footprint.live_version,
+                partial_ladder: live_ladder(&self.core.presentation.footprint),
+                partial_version: self.core.presentation.footprint.live_version,
                 blocked: start.footprint_blocked,
                 side_inferred: chrome.side_inferred,
                 heat_first_slot,
@@ -263,7 +263,7 @@ impl ChartPane {
             }
             if start.footprint_paints || start.candle_aggression {
                 history.footprint(
-                    &mut self.presentation.footprint,
+                    &mut self.core.presentation.footprint,
                     &self.core.series.state,
                     chrome,
                     depth_visible,
@@ -390,7 +390,7 @@ impl ChartPane {
             let closed_total =
                 self.core.series.history_prefix.len() + self.core.series.state.bars().len();
             snapshot_live_ladder(
-                &mut self.presentation.footprint,
+                &mut self.core.presentation.footprint,
                 self.core.series.state.partial_footprint(),
                 closed_total,
                 now,

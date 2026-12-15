@@ -10,6 +10,7 @@ use crate::pane::ChartPane;
 use crate::pane::frame_layout::{FrameLayout, Series};
 use crate::price_view::PriceView;
 use crate::state::BarSpec;
+use quantick_session::pane_stack::TabPane;
 
 fn bar(low: i64, high: i64, close: i64) -> Bar {
     Bar {

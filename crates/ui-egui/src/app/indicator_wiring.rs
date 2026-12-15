@@ -100,7 +100,7 @@ impl IndicatorWiring<'_> {
         let pane = tab.pane_mut(side);
         let pane_id = pane.id;
         let views = &mut pane.core.indicators;
-        let collapsed = &mut pane.legend_collapsed;
+        let collapsed = &mut pane.core.legend_collapsed;
         match self
             .runtime
             .indicators

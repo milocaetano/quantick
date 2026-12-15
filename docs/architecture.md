@@ -65,7 +65,7 @@ A feature is a new file plus one registration line, not edits spread through
    (`PaneTrades`, which also feeds the alert observer and queues strategy
    closes) and strategy alarms (`StrategyEvaluation`).
 4. Each pane folds the trade in `fold_pane`
-   (`crates/ui-model/src/pane_live_trade.rs`), which calls
+   (`crates/session/src/pane_live_trade.rs`), which calls
    `PaneCore::ingest_live_trade_observed` (`crates/session/src/pane_core.rs`).
    That records order flow, calls `Series::ingest_live`
    (`crates/session/src/series.rs`) and sends each closed bar to the indicator

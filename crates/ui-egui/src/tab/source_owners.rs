@@ -5,6 +5,7 @@
 use quantick_session::Act;
 use quantick_session::link::LinkPort;
 use quantick_session::link::{LinkRequest, ResumeSeam};
+use quantick_session::pane_stack::TabPane;
 use quantick_session::tab_core::source::{
     self, RecordingNote, SourceCommand, SourceFacts, SourceOutcome, SourceOwners, SourceParts,
 };

@@ -29,14 +29,14 @@ use quantick_session::link::{Cancelled, HistoryReach, Press, Stall};
 use quantick_session::link::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_session::link::{LinkPort, Pull};
 use quantick_session::live_sync::LiveSync;
-use quantick_session::pane_stack::PaneStackMut;
+use quantick_session::pane_live_trade::StackPrint;
+use quantick_session::pane_stack::{PaneStackMut, TabPane};
 use quantick_session::tab_core::book::{self, BookFacts, BookOwners};
 use quantick_session::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
 use quantick_session::tab_core::drain::{self, DrainOwners, DrainParts, DrainReset};
 use quantick_session::tab_core::source::{SourceCommand, SourceOutcome};
 use quantick_session::{Act, OlderCandles, Wait, WaitChange};
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
-use quantick_ui_model::pane_live_trade::StackPrint;
 
 /// The tab as the feed drain's owners, with the alert observer the frame lends.
 struct TabDrain<'a> {
@@ -306,7 +306,7 @@ impl Tab {
 
     fn set_candle_aggression(&mut self, on: bool) {
         let state = std::collections::BTreeMap::from([(ChartLayer::CandleAggression, on)]);
-        quantick_layers::apply_states(&mut self.flow_pane.layer_write(), &state);
+        self.flow_pane.apply_layer_states(&state);
     }
 
     /// Open wearing the layout the feed declares, if it declares one.
@@ -474,7 +474,7 @@ impl Tab {
         if self.core.connection.overlay_owns_canvas() {
             return Some(self.canvas.last_canvas);
         }
-        let area = |pane: &crate::pane::ChartPane| pane.frame.area.map(EguiRect::egui);
+        let area = |pane: &crate::pane::ChartPane| pane.drawn_area().map(EguiRect::egui);
         let empty = || {
             self.panes()
                 .filter_map(|(p, _)| area(p).filter(|_| p.slots() == 0))
@@ -647,7 +647,7 @@ impl Tab {
         for (pane, _) in self.panes() {
             let slots = pane.slots();
             any_bars |= slots > 0;
-            empty_pane |= slots == 0 && pane.frame.area.is_some();
+            empty_pane |= slots == 0 && pane.drawn_area().is_some();
         }
         let capabilities = self.capabilities(config);
         let facts = ConnectionFacts {

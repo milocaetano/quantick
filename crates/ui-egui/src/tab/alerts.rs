@@ -1,12 +1,12 @@
 //! The alert observer port, and the feed link's lifecycle as facts
-//! ([`quantick_ui_model::pane_alerts`] is the port).
+//! ([`quantick_session::pane_alerts`] is the port).
+pub(crate) use quantick_session::pane_alerts::{Facts, Observer};
 pub(crate) use quantick_stores::alerts::{Observation, Source};
-pub(crate) use quantick_ui_model::pane_alerts::{Facts, Observer};
 
 /// The pane's facts, its marks scoped by its layout.
 pub(crate) fn facts(pane: &crate::pane::ChartPane) -> Facts<'_> {
     let key = pane.layout.drawings_key.as_ref();
-    quantick_ui_model::pane_alerts::facts(&pane.core, key)
+    quantick_session::pane_alerts::facts(&pane.core, key)
 }
 
 /// The feed projection: the link's connection and replay state, as facts.
