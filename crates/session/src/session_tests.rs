@@ -427,6 +427,7 @@ fn a_rising_candle_capability_asks_once_and_an_empty_answer_ends_the_wait() {
         candle_asks(&shell).is_empty(),
         "a feed that says it serves no candles is not asked"
     );
+    assert!(shell.waits.is_empty(), "and no wait starts on it");
 
     shell.capabilities.ohlcv_history = true;
     poll(&mut shell, &mut session);

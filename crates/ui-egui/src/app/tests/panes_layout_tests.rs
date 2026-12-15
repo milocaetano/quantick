@@ -632,54 +632,6 @@ fn a_pane_prints_its_own_value_labels_in_the_gutter() {
     );
 }
 
-/// A trade a tenth of a second after the last, one unit at a walking
-/// price, so bars carry distinct times and a readable price range.
-/// The session this change came from: a MetaTrader tab whose time pane was
-/// full of the terminal's candle history and whose flow pane had not seen
-/// one tick, with the explanation floating in the middle of both.
-#[test]
-fn the_notice_lands_on_the_pane_that_is_waiting() {
-    let (mut app, _notices, _feed_ends) = test_app_with_notices();
-    let ctx = egui::Context::default();
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    // One frame builds the time pane, the next lets both panes paint and
-    // publish where they landed.
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.active_tab().has_time_pane(),
-        "the split is what this proof is about"
-    );
-    // The venue's candles reach the time pane; no trade reaches anything,
-    // so the flow pane stays empty exactly as it did on screen.
-    app.active_tab_mut()
-        .time_panes
-        .first_mut()
-        .expect("the split built one")
-        .install_history_prefix(venue_history(120));
-    run_frame(&mut app, &ctx);
-
-    let tab = app.active_tab();
-    let flow = tab
-        .flow_pane
-        .frame
-        .area
-        .expect("the flow pane painted")
-        .egui();
-    let time = tab.time_panes[0]
-        .frame
-        .area
-        .expect("the time pane painted")
-        .egui();
-    assert_eq!(
-        tab.empty_panes_rect()
-            .map(crate::floating_panes::screen_rect),
-        Some(flow),
-        "the overlay covers the pane that is waiting, and a pane full of candles is not"
-    );
-    assert!(!flow.intersects(time));
-}
-
 /// A wait is named in exactly one header: the flow pane's, or the first time
 /// pane's when the layout has no flow pane.
 #[test]
@@ -753,54 +705,6 @@ fn the_popup_belongs_to_the_tab_whose_chip_opened_it() {
         app.chrome_reads().feed_drawn().chip.is_some(),
         "the corner itself stays: the feed is still stalled"
     );
-}
-
-/// The latency port, end to end through a tab: what the provider publishes
-/// on its port reaches the tab's state only when the window tells it, and a
-/// provider that stops splitting its chain takes the split away again.
-#[test]
-fn a_tab_reads_the_split_its_provider_publishes_and_nothing_more() {
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    let (latency_tx, latency) = tokio::sync::watch::channel(None);
-    let (_evt_tx, events) = mpsc::channel(8);
-    let (commands, _commands) = mpsc::channel(8);
-    app.active_tab_mut().attach_for_test(FeedHandle {
-        events,
-        book_events: mpsc::channel(8).1,
-        notices: feed::silent_notices(),
-        capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-        latency,
-        commands,
-        replay: None,
-    });
-    assert_eq!(
-        app.active_tab().link.latency_split(),
-        None,
-        "a feed that has published nothing yet has nothing to report"
-    );
-
-    let split = feed::FeedLatency {
-        arrival_lag_ms: 18_112,
-        source_lag_ms: Some(17_980),
-        source_lag_peak_ms: Some(18_400),
-        transport_lag_ms: Some(132),
-        hop: Some("MT5"),
-        prints: 64,
-    };
-    latency_tx.send(Some(split)).unwrap();
-    assert_eq!(
-        app.active_tab().link.latency_split(),
-        None,
-        "the state holds what it was told, not what the port says now"
-    );
-    app.active_tab_mut().tell_feed();
-    assert_eq!(app.active_tab().link.latency_split(), Some(split));
-
-    // A provider that cannot cut its own chain leaves the cell exactly as
-    // it has always been — never a breakdown of zeros nobody measured.
-    latency_tx.send(None).unwrap();
-    app.active_tab_mut().tell_feed();
-    assert_eq!(app.active_tab().link.latency_split(), None);
 }
 
 /// The reverse, so the test above cannot pass on a stroke that was always
@@ -899,28 +803,6 @@ fn a_parked_context_bar_is_repaired_into_the_pane_it_reappears_on() {
         app.surfaces.drawing_chrome.context_bar().manual_position(),
         Some(parked),
         "and the point the hand chose survives the repair"
-    );
-}
-
-/// The time pane a split builds inherits the orientation of the chart it
-/// splits away from. It is built a frame after the layout change, so the
-/// boot's `QUANTICK_INVERTED` hook fires before it exists — without the
-/// inheritance a scripted inverted capture is silently half-inverted.
-#[test]
-fn a_time_pane_born_into_an_inverted_tab_opens_upside_down() {
-    let (mut app, _cmd_rx) = app_with_history(50);
-    let ctx = egui::Context::default();
-    app.active_tab_mut().flow_pane.price_view.set_inverted(true);
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let time_pane = app
-        .active_tab()
-        .time_pane()
-        .expect("the split built a time pane");
-    assert!(
-        time_pane.price_view.is_inverted(),
-        "the second view keeps the market the way the trader has it"
     );
 }
 
@@ -1038,32 +920,6 @@ fn the_focused_pane_hands_the_pointer_to_the_simulator() {
     }
 }
 
-/// (a) The split really puts two charts on the canvas: two panes with
-/// their own laid-out rects, side by side, and a divider between them.
-#[test]
-fn enabling_the_split_lays_out_two_panes_and_a_divider() {
-    let (h, _commands) = split_harness(200);
-
-    let time = ((h.state().active_tab().time_pane())
-        .expect("Time + Flow builds the time pane")
-        .frame)
-        .chart_area
-        .expect("the time pane was laid out")
-        .egui();
-    let flow = (h.state().active_tab().flow_pane.frame.chart_area)
-        .expect("the flow pane was laid out")
-        .egui();
-    assert!(
-        time.right() <= flow.left(),
-        "time pane left, flow pane right: {time:?} vs {flow:?}"
-    );
-    assert!(
-        flow.left() - time.right() >= CANVAS_DIVIDER_PX,
-        "the divider owns the pixels between them"
-    );
-    assert!(time.width() > 0.0 && flow.width() > 0.0);
-}
-
 /// Both panes paint: each keeps its own price axis, and the time pane's
 /// header names its interval on its bars control, with no strip of
 /// timeframes beside it (§11).
@@ -1086,95 +942,6 @@ fn both_panes_paint_and_the_time_pane_names_its_interval() {
             "no {label:?} chip stands in the header; painted: {texts:?}"
         );
     }
-}
-
-/// Seeding replays every retained trade, so it is armed on the frame that
-/// asks for the split and done on the next — the overlay gets painted
-/// before the work, exactly as a bar-spec change does.
-#[test]
-fn enabling_the_split_paints_before_it_seeds() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    assert!(
-        app.active_tab().time_panes.is_empty(),
-        "the frame carrying the change does no work"
-    );
-    assert!(
-        app.active_tab().loading.is_active(LoadingTask::BarRebuild),
-        "and arms the overlay that says what is coming — the same one
-             `a_rebuilt_chart_still_paints_itself` proves reaches the screen"
-    );
-
-    run_frame(&mut app, &ctx);
-    let time = app
-        .active_tab()
-        .time_pane()
-        .expect("the next frame builds it");
-    assert!(
-        !time.series.state.trades().is_empty(),
-        "seeded from the market the flow pane already holds"
-    );
-    assert!(
-        !app.active_tab().loading.is_active(LoadingTask::BarRebuild),
-        "and the overlay comes down with the work"
-    );
-}
-
-/// The forming bar changes with every print and only its latest value is
-/// ever read, so a batch of prints is one update per pane — not one per
-/// print per pane, which the worker then had to collapse again.
-#[test]
-fn a_batch_of_prints_publishes_one_forming_bar_per_pane() {
-    let (mut h, _commands) = split_harness(200);
-    settle_indicators(h.state_mut());
-
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(16);
-    h.state_mut().active_tab_mut().attach_for_test(FeedHandle {
-        events: evt_rx,
-        book_events: mpsc::channel(8).1,
-        notices: feed::silent_notices(),
-        capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-        latency: feed::unsplit_latency(),
-        commands: cmd_tx,
-        replay: None,
-    });
-    let batch: Vec<_> = (700..710).map(trade).collect();
-    let before: Vec<usize> = [PaneSide::Flow, PaneSide::Time(0)]
-        .into_iter()
-        .map(|side| (h.state().active_tab().pane(side).indicator_worker).partial_updates_for_test())
-        .collect();
-    evt_tx.try_send(FeedEvent::LiveBatch(batch)).unwrap();
-
-    let tab_id = h.state().runtime.tabs.active_id();
-    h.state_mut().active_tab_mut().drain_feed(tab_id);
-
-    for (side, before) in [PaneSide::Flow, PaneSide::Time(0)].into_iter().zip(before) {
-        let sent = (h.state().active_tab().pane(side).indicator_worker).partial_updates_for_test()
-            - before;
-        assert_eq!(
-            sent, 1,
-            "ten prints are one forming-bar update on the {side:?} pane"
-        );
-    }
-}
-
-/// The split seeds a late pane with the flow pane's backfill count; the boundary
-/// itself is `quantick_session`'s `a_pane_opened_late_keeps_the_backfill_boundary_honest`.
-#[test]
-fn a_pane_opened_late_is_seeded_with_the_flow_panes_backfill_count() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(100);
-    let live = trade(101);
-    (app.active_tab_mut()).ingest_live_trade_at(&live, live.timestamp_ms);
-    run_frame(&mut app, &ctx);
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-    let time = app.active_tab().time_pane().expect("time pane");
-    assert_eq!(time.series.state.backfill_trade_count(), 100);
 }
 
 /// (c) The time pane's header governs the time pane and nothing else; the
@@ -1422,30 +1189,6 @@ fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
     );
 }
 
-/// Two tabs speaking on one frame: the slot holds one message, and the
-/// one the trader is looking at wins it rather than tab order deciding in
-/// silence.
-#[test]
-fn the_watched_market_wins_the_slot() {
-    let (mut app, _commands) = app_with_history(50);
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
-    let watched = app.runtime.tabs.active_index();
-    for (index, tab) in app.runtime.tabs.iter_mut().enumerate() {
-        tab.paper.show_toast(format!("message from tab {index}"));
-    }
-    frame_tail::settle_paper_panels(
-        &mut app.runtime.tabs,
-        &mut app.surfaces.toast,
-        Instant::now(),
-    );
-    assert_eq!(
-        app.surfaces.toast.model_state.message(),
-        Some(format!("message from tab {watched}").as_str()),
-        "the chart on screen is the one whose acknowledgement stays"
-    );
-}
-
 /// Resetting forgets the file without rearranging the charts the trader is
 /// reading: the entry governs the *startup* layout, not this session.
 #[test]
@@ -1471,59 +1214,6 @@ fn resetting_the_startup_layout_leaves_this_session_alone() {
         app.active_tab().canvas.layout,
         CanvasLayout::TimeAndFlow,
         "the charts on screen are not the trader's startup preference"
-    );
-}
-
-/// A window that opens on the split focuses the flow chart, not the
-/// context beside it.
-///
-/// Caught by looking at the shipped default on screen: the BARS group and
-/// the status line were speaking for the timeframe pane, so the first
-/// thing a trader touched on a fresh launch would have re-cut the context
-/// chart instead of quantick's own. `set_layout` focusing what it reveals
-/// is right for a menu click and wrong for an opening.
-#[test]
-fn a_window_that_opens_on_the_split_focuses_the_flow_chart() {
-    let ctx = egui::Context::default();
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(16);
-    let mut config = test_config();
-    config.feeds[0].default_layout = Some(crate::config::DeclaredLayout::TimeAndFlow);
-    let mut app = QuantickApp::new(
-        config,
-        "binance",
-        "TESTUSDT",
-        BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-    );
-    let _ends = (evt_tx, book_tx);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-
-    assert_eq!(app.active_tab().canvas.layout, CanvasLayout::TimeAndFlow);
-    assert_eq!(
-        app.active_tab().focused_side(),
-        PaneSide::Flow,
-        "a fresh window's controls speak for the chart quantick is built around"
-    );
-    assert_eq!(
-        app.active_tab()
-            .focused_pane()
-            .series
-            .state
-            .spec()
-            .summary(),
-        "tick(50)",
-        "and so does the pane those controls drive"
     );
 }
 
@@ -1555,190 +1245,6 @@ fn resetting_the_startup_layout_keeps_the_other_standing_choices() {
     );
     assert!(file.tabs.is_empty(), "and the layout really was reset");
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
-/// Switching layouts focuses the pane the switch reveals, so the first
-/// command after a switch already lands on the chart that just appeared
-/// (audit: opening the split did not focus the pane it created).
-#[test]
-fn switching_layouts_focuses_the_pane_the_switch_reveals() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
-    run_frame(&mut app, &ctx);
-
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        app.active_tab().focused_side(),
-        PaneSide::Time(0),
-        "coming from Single, the split reveals the time pane"
-    );
-
-    app.active_tab_mut().set_layout(CanvasLayout::Single);
-    assert_eq!(app.active_tab().focused_side(), PaneSide::Flow);
-
-    app.active_tab_mut().set_layout(CanvasLayout::Time);
-    assert_eq!(app.active_tab().focused_side(), PaneSide::Time(0));
-
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    assert_eq!(
-        app.active_tab().focused_side(),
-        PaneSide::Flow,
-        "coming from Time, the split reveals the flow pane"
-    );
-}
-
-/// The selector of the focused pane — the pane the status bar reads and
-/// indicator commands land on — edits that pane. In the Time layout that is the
-/// timeframe chart on screen; the hidden flow pane is untouched.
-#[test]
-fn the_bars_selectors_govern_the_focused_pane() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    app.active_tab_mut().set_layout(CanvasLayout::Time);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let flow_spec = *app.active_tab().flow_pane.series.state.spec();
-
-    // The exact selector fields the pane's bars menu edits, written through
-    // the same deferred-spec path.
-    let pane = app.active_tab_mut().focused_pane_mut();
-    pane.spec
-        .update(
-            quantick_engine::bar_selection::SelectionCommand::Select(
-                crate::state::BarKind::Time.label(),
-            ),
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
-        )
-        .unwrap();
-    pane.spec.retain(crate::state::BarSpec::Time(300_000));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-
-    assert_eq!(
-        app.active_tab()
-            .time_pane()
-            .expect("time pane")
-            .series
-            .state
-            .spec(),
-        &BarSpec::Time(300_000),
-        "the change lands on the chart on screen"
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &flow_spec,
-        "and not on the hidden one"
-    );
-}
-
-/// A feed declaring `default_layout` and `default_bars` opens wearing
-/// them: the declared canvas, the declared spec on the flow pane, the
-/// declared interval on the timeframe pane — and the venue asked for the
-/// candle history the pane needs.
-#[test]
-fn a_feed_declaring_layout_and_bars_opens_wearing_them() {
-    let ctx = egui::Context::default();
-    let (_evt_tx, evt_rx) = mpsc::channel(64);
-    let (_book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, mut cmd_rx) = mpsc::channel(16);
-    let mut config = test_config();
-    config.feeds[0].default_layout = Some(crate::config::DeclaredLayout::Time);
-    config.feeds[0].default_bars = Some("time:5m".to_string());
-    // The declared spec reaches Tab::new the same way main.rs resolves it.
-    let spec = config.startup_spec_for("binance").expect("declared spec");
-    let mut app = QuantickApp::new(
-        config,
-        "binance",
-        "TESTUSDT",
-        spec,
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(FeedCapabilities {
-                transport: true,
-                history_paging: true,
-                traded_volume: true,
-                ohlcv_history: true,
-                ..FeedCapabilities::none()
-            }),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-    );
-
-    assert_eq!(app.active_tab().canvas.layout, CanvasLayout::Time);
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Time(300_000),
-        "the flow pane opened on the declared spec"
-    );
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        app.active_tab()
-            .time_pane()
-            .expect("built the frame after startup")
-            .series
-            .state
-            .spec(),
-        &BarSpec::Time(300_000),
-        "the timeframe pane opens on the declared interval too"
-    );
-    assert_eq!(app.active_tab().focused_side(), PaneSide::Time(0));
-    assert_eq!(
-        drain_ohlcv_requests(&mut cmd_rx),
-        1,
-        "the timeframe chart asked the venue for its history"
-    );
-}
-
-/// A new tab on a feed that declares its own defaults takes them; one on
-/// a feed that declares nothing keeps inheriting from the tab you were on.
-#[test]
-fn a_new_tab_takes_the_feeds_declared_defaults_over_inheritance() {
-    let mut config = test_config();
-    config.feeds.push(FeedConfig {
-        default_layout: Some(crate::config::DeclaredLayout::TimeAndFlow),
-        default_bars: Some("tick:7".to_string()),
-        ..FeedConfig::new("mt", "MetaTrader 5", ProviderKind::MetaTrader, &["WINQ26"])
-    });
-    let mut app = app_on(config, "binance", "TESTUSDT");
-    assert_eq!(app.active_tab().canvas.layout, CanvasLayout::Single);
-
-    app.arrangement_adapter().adopt_tab(
-        "mt".to_string(),
-        "WINQ26".to_string(),
-        stub_feed().0,
-        None,
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Tick(7),
-        "the declaration wins over the inherited spec"
-    );
-    assert_eq!(app.active_tab().canvas.layout, CanvasLayout::TimeAndFlow);
-
-    app.arrangement_adapter().adopt_tab(
-        "binance".to_string(),
-        "ETHUSDT".to_string(),
-        stub_feed().0,
-        None,
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Tick(7),
-        "a feed declaring nothing still inherits from the tab you were on"
-    );
-    assert_eq!(
-        app.active_tab().canvas.layout,
-        CanvasLayout::Single,
-        "and opens on the factory canvas"
-    );
 }
 
 #[test]
@@ -2583,83 +2089,6 @@ fn deleting_a_layout_moves_the_panes_on_its_copies_and_the_dialog_counts_them() 
     );
 }
 
-/// Going back to Single hides the context chart; it must not throw away
-/// what the user built on it, and it must keep following the market.
-#[test]
-fn leaving_the_split_keeps_the_time_panes_work_and_its_bars() {
-    let (mut h, _commands) = split_harness(200);
-    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    let point = pane_point(h.state(), PaneSide::Time(0));
-    click_at(&mut h, point);
-    assert_eq!(
-        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
-            .items()
-            .len(),
-        1
-    );
-
-    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::Single);
-    h.step();
-    assert_eq!(
-        h.state().active_tab().focused_side(),
-        PaneSide::Flow,
-        "a single canvas is the flow pane, whatever had focus"
-    );
-
-    let before = (h.state().active_tab().pane(PaneSide::Time(0)).series)
-        .state
-        .trades()
-        .len();
-    let trade = trade(700);
-    (h.state_mut().active_tab_mut()).ingest_live_trade_at(&trade, trade.timestamp_ms);
-    assert_eq!(
-        (h.state().active_tab().pane(PaneSide::Time(0)).series)
-            .state
-            .trades()
-            .len(),
-        before + 1,
-        "a hidden pane keeps draining, so showing it again never catches up"
-    );
-
-    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeAndFlow);
-    assert_eq!(
-        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
-            .items()
-            .len(),
-        1,
-        "and its drawings survived the round trip"
-    );
-}
-
-/// The default layout is the one quantick opens on, and the split must not
-/// have quietly changed it: one pane, the whole canvas, no second worker.
-#[test]
-fn the_single_layout_still_gives_the_flow_pane_the_whole_canvas() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-
-    assert_eq!(app.active_tab().canvas.layout, CanvasLayout::Single);
-    assert!(
-        app.active_tab().time_panes.is_empty(),
-        "an unsplit canvas builds no second pane, and no worker behind it"
-    );
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("laid out")
-        .egui();
-    // The canvas the pane was given, reconstructed from the rect it kept:
-    // wider than half the window, so nothing was carved off for a divider.
-    assert!(
-        chart.width() > 600.0,
-        "the flow pane still owns the canvas, got {chart:?}"
-    );
-    assert_eq!(app.active_tab().focused_side(), PaneSide::Flow);
-}
-
 /// A press egui routed to a floating window is not a click on the pane
 /// underneath it.
 ///
@@ -2718,56 +2147,6 @@ fn a_press_on_a_floating_window_does_not_move_pane_focus() {
     assert!(
         h.state().active_tab().flow_pane.drawings.items().is_empty(),
         "and touches nothing on the pane the button happens to float over"
-    );
-}
-
-/// (a) A time pane on a feed that serves candles asks once, and the reply
-/// becomes bars in front of the ones cut from prints.
-#[test]
-fn a_time_pane_asks_for_venue_history_once_and_renders_the_reply() {
-    let ctx = egui::Context::default();
-    let (mut app, events, mut commands) = history_app(&ctx);
-
-    assert_eq!(
-        drain_ohlcv_requests(&mut commands),
-        1,
-        "the pane asks exactly once when it is built"
-    );
-    let slots_before = app.active_tab().pane(PaneSide::Time(0)).slots();
-    assert!(
-        app.active_tab()
-            .loading
-            .is_active(LoadingTask::VenueHistory),
-        "and says it is waiting"
-    );
-
-    events
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-            bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-
-    let pane = app.active_tab().pane(PaneSide::Time(0));
-    assert_eq!(
-        pane.seam_slot(),
-        120,
-        "the whole prefix stands in front of the engine's bars"
-    );
-    assert!(pane.slots() > slots_before, "and the chart grew by it");
-    assert!(
-        !app.active_tab()
-            .loading
-            .is_active(LoadingTask::VenueHistory),
-        "the wait ended with the reply"
-    );
-    // And it really paints: the axis is there and the candles are drawn.
-    let texts = painted_text(&run_frame(&mut app, &ctx));
-    assert!(
-        has_price_axis(&texts),
-        "the pane draws its chart: {texts:?}"
     );
 }
 
@@ -2872,50 +2251,6 @@ fn the_flow_pane_cutting_time_bars_earns_the_venue_prefix() {
         app.active_tab().flow_pane.seam_slot(),
         0,
         "a pane that stopped cutting by time carries no venue candles"
-    );
-}
-
-/// (h) A recording with no context file beside it has no venue behind it,
-/// and nothing to ask. One that *does* is the test after this one: the
-/// capability, never the source, is what decides.
-#[test]
-fn a_replaying_tab_with_no_context_asks_for_no_venue_history() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, mut commands) = history_app(&ctx);
-    drain_ohlcv_requests(&mut commands);
-    // Put the tab on a recording, then give it a fresh time pane.
-    let text = "# quantick,csv,1\n# symbol=WINJ26\n# timezone=-03:00\n\
-                    Date,Time,Price,Volume,Side\n\
-                    2026-03-16,10:01:08.000,182035,12,B\n";
-    let session = quantick_replay::Session::from_text(
-        std::path::Path::new("WINJ26_2026-03-16.csv"),
-        text,
-        quantick_replay::ParseOptions::default(),
-    )
-    .expect("fixture session parses");
-    with_config(&mut app, |tab, config| {
-        tab.open_replay(
-            config,
-            quantick_feed::ReplayRequest {
-                session: std::sync::Arc::new(session),
-                options: quantick_feed::ReplayOptions {
-                    autoplay: false,
-                    ..Default::default()
-                },
-            },
-        )
-    });
-    let commands_after = std::mem::replace(&mut commands, mpsc::channel(1).1);
-    drop(commands_after);
-    run_frame(&mut app, &ctx);
-    app.drain_tabs();
-
-    assert!(app.active_tab().link.replay.is_some());
-    assert!(
-        !app.active_tab()
-            .loading
-            .is_active(LoadingTask::VenueHistory),
-        "a recording has no venue to wait on"
     );
 }
 
@@ -3120,33 +2455,6 @@ fn closing_a_tab_ends_its_worker_threads() {
         has_price_axis(&texts),
         "the surviving tab keeps drawing: {texts:?}"
     );
-}
-
-/// (e) The SOURCE group writes into the active tab only — switching a
-/// market must not relabel the tab beside it.
-#[test]
-fn the_source_combo_changes_only_the_active_tab() {
-    let ctx = egui::Context::default();
-    let (mut app, _cmd_rx) = app_with_history(50);
-    let _ends = open_second_tab(&mut app, &ctx, "ETHUSDT");
-    let untouched = app.runtime.tabs[0].core.symbol.clone();
-
-    // What the combo does: write the selection, then let the frame switch.
-    app.active_tab_mut().core.symbol = "TESTUSDT".to_owned();
-    let (tab, config) = app.active_with_config();
-    tab.maybe_switch_feed(config);
-
-    assert_eq!(app.active_tab().core.symbol, "TESTUSDT");
-    assert_eq!(
-        app.active_tab().core.active.1,
-        "TESTUSDT",
-        "its feed followed"
-    );
-    assert_eq!(
-        app.runtime.tabs[0].core.symbol, untouched,
-        "the other tab kept its market"
-    );
-    assert_eq!(app.runtime.tabs[0].core.active.1, untouched);
 }
 
 /// (f) The transport speaks for one tab at a time (§11). A recording in a

@@ -4,23 +4,51 @@
 
 use super::test_support::{TestPane, TestTab, tab};
 use super::*;
+use crate::session_tests::{MINUTE, candle, trade};
+use quantick_chart::geometry::PixelRect;
+use quantick_chart::state::BarSpec;
 use quantick_engine::DEFAULT_TIME_INTERVAL_MS;
 use quantick_sources::feed_event::FeedEvent;
+use quantick_stores::config::DeclaredLayout;
+use quantick_workspace::canvas::CanvasRect;
 use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
+
+/// A tab with `context` context panes stacked beside its flow pane.
+fn tab_with_context_panes(context: usize) -> TestTab {
+    let mut tab = tab();
+    for slot in 0..context {
+        tab.time_panes
+            .push(TestPane::time(100 + slot as u64, DEFAULT_TIME_INTERVAL_MS));
+    }
+    tab
+}
+
+/// The two-feed config with the test tab's own `binance` feed declaring
+/// `layout` and `bars`.
+fn declaring(layout: Option<DeclaredLayout>, bars: Option<&str>) -> AppConfig {
+    let mut config = crate::tab_core_tests::config();
+    config.feeds.push(quantick_stores::config::FeedConfig {
+        default_layout: layout,
+        default_bars: bars.map(str::to_owned),
+        ..quantick_stores::config::FeedConfig::new(
+            "binance",
+            "Binance",
+            quantick_sources::config::ProviderKind::Binance,
+            &["BTCUSDT"],
+        )
+    });
+    config
+}
+
+/// Build what the last layout switch left pending, as the next frame does.
+fn build_pending(tab: &mut TestTab, config: &AppConfig) {
+    let style = quantick_chart::style::ChartStyle::default();
+    tab.apply_pending_layout(0, config, &style, &mut PaneIdAllocator::new());
+}
 
 #[cfg(test)]
 mod shared_routing_tests {
     use super::*;
-
-    /// A tab with `context` context panes stacked beside its flow pane.
-    fn tab_with_context_panes(context: usize) -> TestTab {
-        let mut tab = tab();
-        for slot in 0..context {
-            tab.time_panes
-                .push(TestPane::time(100 + slot as u64, DEFAULT_TIME_INTERVAL_MS));
-        }
-        tab
-    }
 
     /// Collapsing must not spend the width it collapses.
     ///
@@ -193,20 +221,9 @@ mod collapse_path_tests {
             &[60_000, 900_000],
             LegendFold::default(),
         );
-        let config = quantick_stores::config::AppConfig {
-            default_feed: "binance".to_owned(),
-            default_symbol: "BTCUSDT".to_owned(),
-            feeds: vec![],
-            broker: Default::default(),
-            metatrader: Default::default(),
-            paper: Default::default(),
-            deals: Default::default(),
-            history: Default::default(),
-        };
-        let style = quantick_chart::style::ChartStyle::default();
-        let mut ids = PaneIdAllocator::new();
-        tab.apply_pending_layout(0, &config, &style, &mut ids);
-        tab.apply_pending_layout(0, &config, &style, &mut ids);
+        let config = declaring(None, None);
+        build_pending(&mut tab, &config);
+        build_pending(&mut tab, &config);
         assert_eq!(tab.time_panes.len(), 2, "both charts were built");
         assert_eq!(
             tab.time_panes[0]
@@ -365,4 +382,211 @@ fn a_deal_counter_reading_from_the_feed_reaches_the_panes() {
     let held = tab.flow_pane.series.state.deal_samples();
     assert_eq!(held.len(), 1, "the reading is held");
     assert_eq!(held[0].session_deals, 2_301_455);
+}
+
+/// Opening a context chart arms the overlay and builds nothing; the next
+/// frame builds it seeded from the flow pane's market, with its backfill
+/// boundary, and turned the way the flow chart is turned. Single builds none.
+#[test]
+fn the_first_context_chart_is_built_a_frame_later_seeded_and_turned_like_the_flow_chart() {
+    use CanvasLayout::{Single, Time, TimeAndFlow};
+    let config = declaring(None, None);
+    for layout in [TimeAndFlow, Time, Single] {
+        let mut tab = tab();
+        let backfill = (1..=100).map(trade).collect();
+        tab.port.events.push_back(FeedEvent::Backfilled(backfill));
+        tab.drain_feed(0);
+        tab.ingest_live_trade_at(&trade(101), 101);
+        tab.flow_pane.price_view.set_inverted(true);
+        tab.set_layout(layout);
+        assert!(
+            tab.time_panes.is_empty(),
+            "{layout:?}: the switch builds nothing"
+        );
+        let opens_one = layout != Single;
+        let rebuilding = tab.loading.is_active(LoadingTask::BarRebuild);
+        assert_eq!(
+            rebuilding, opens_one,
+            "{layout:?}: the overlay says what is coming"
+        );
+
+        build_pending(&mut tab, &config);
+        if !opens_one {
+            assert!(
+                tab.time_panes.is_empty(),
+                "the flow pane alone builds no chart"
+            );
+            continue;
+        }
+        let (flow, time) = (&tab.flow_pane.series.state, &tab.time_panes[0]);
+        assert_eq!(
+            time.series.state.trades().len(),
+            flow.trades().len(),
+            "{layout:?}: seeded"
+        );
+        assert_eq!(
+            time.series.state.backfill_trade_count(),
+            100,
+            "{layout:?}: backfill"
+        );
+        assert!(
+            time.price_view.is_inverted(),
+            "{layout:?}: turned over like the flow chart"
+        );
+        assert!(
+            !tab.loading.is_active(LoadingTask::BarRebuild),
+            "{layout:?}: the overlay comes down with the work"
+        );
+    }
+}
+
+/// A tab opens wearing the layout its feed declares, the context chart on the
+/// declared interval and the flow chart focused whenever it is drawn; a feed
+/// that declares nothing leaves the flow pane alone.
+#[test]
+fn a_declared_layout_opens_on_its_interval_with_the_flow_chart_focused() {
+    use CanvasLayout::{Single, Time, TimeAndFlow};
+    type Row = (
+        Option<DeclaredLayout>,
+        Option<&'static str>,
+        CanvasLayout,
+        PaneSide,
+        i64,
+    );
+    let rows: [Row; 3] = [
+        (
+            Some(DeclaredLayout::TimeAndFlow),
+            None,
+            TimeAndFlow,
+            PaneSide::Flow,
+            MINUTE,
+        ),
+        (
+            Some(DeclaredLayout::Time),
+            Some("time:5m"),
+            Time,
+            PaneSide::Time(0),
+            5 * MINUTE,
+        ),
+        (None, Some("tick:7"), Single, PaneSide::Flow, MINUTE),
+    ];
+    for (declared, bars, layout, focused, interval_ms) in rows {
+        let config = declaring(declared, bars);
+        let mut tab = tab();
+        tab.apply_feed_declared_layout(&config);
+        build_pending(&mut tab, &config);
+        assert_eq!(tab.canvas.layout, layout, "{declared:?}");
+        assert_eq!(tab.focused_side(), focused, "{declared:?}: focus");
+        let opened = tab.time_pane().map(|time| *time.series.state.spec());
+        let wanted: Option<BarConfiguration> =
+            (layout.shows_time()).then(|| BarSpec::Time(interval_ms).into());
+        assert_eq!(opened, wanted, "{declared:?}: the context chart's interval");
+        assert_eq!(
+            tab.flow_pane.series.state.spec(),
+            &BarSpec::Tick(50),
+            "{declared:?}"
+        );
+    }
+}
+
+/// The forming bar changes with every print and only its latest value is read,
+/// so a batch of prints is one update per pane, not one per print.
+#[test]
+fn a_batch_of_prints_is_one_forming_bar_update_per_pane() {
+    let mut tab = tab_with_context_panes(1);
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    let sides = [PaneSide::Flow, PaneSide::Time(0)];
+    let sent = |tab: &TestTab, side| tab.pane(side).indicator_worker.partial_updates_for_test();
+    let before = sides.map(|side| sent(&tab, side));
+    let batch = (700..710).map(trade).collect();
+    tab.port.events.push_back(FeedEvent::LiveBatch(batch));
+    tab.drain_feed(0);
+    for (side, before) in sides.into_iter().zip(before) {
+        assert_eq!(
+            sent(&tab, side) - before,
+            1,
+            "ten prints are one update on {side:?}"
+        );
+    }
+}
+
+/// The connection overlay covers the pane still waiting, not a pane already
+/// showing the venue's candles beside it.
+#[test]
+fn the_connection_overlay_covers_only_the_pane_still_waiting() {
+    let mut tab = tab_with_context_panes(1);
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    let at = |left, right| PixelRect {
+        left,
+        right,
+        top: 0.0,
+        bottom: 600.0,
+    };
+    tab.time_panes[0].drawn_at(at(0.0, 400.0));
+    tab.flow_pane.drawn_at(at(408.0, 1_000.0));
+    let candles = (0..120).map(|minute| candle(minute * MINUTE)).collect();
+    assert!(tab.time_panes[0].install_history_prefix(candles));
+    assert_eq!(
+        tab.empty_panes_rect(),
+        Some(CanvasRect::new(408.0, 0.0, 592.0, 600.0)),
+        "the overlay covers the empty flow pane alone"
+    );
+}
+
+/// In the Time layout the focused pane's selector re-cuts the chart on
+/// screen and not the hidden flow pane.
+#[test]
+fn the_focused_panes_selector_recuts_only_that_pane() {
+    use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
+    let mut tab = tab_with_context_panes(1);
+    tab.set_layout(CanvasLayout::Time);
+    let flow_spec = *tab.flow_pane.series.state.spec();
+    let pane = tab.focused_pane_mut();
+    let time = SelectionCommand::Select(quantick_chart::state::BarKind::Time.label());
+    pane.spec.update(time, BarInputAvailability::ALL).unwrap();
+    pane.spec.retain(BarSpec::Time(5 * MINUTE));
+    tab.apply_spec_changes();
+    tab.apply_spec_changes();
+    let recut = tab.time_panes[0].series.state.spec();
+    assert_eq!(recut, &BarSpec::Time(5 * MINUTE), "the chart on screen");
+    assert_eq!(
+        tab.flow_pane.series.state.spec(),
+        &flow_spec,
+        "not the hidden one"
+    );
+}
+
+/// Back to Single hides the context chart without throwing its marks away,
+/// and it keeps following the market, so showing it again never catches up.
+#[test]
+fn a_hidden_context_chart_keeps_its_marks_and_keeps_being_fed() {
+    use quantick_drawings::{ChartPoint, DRAWING_TOOLS, RECTANGLE_TOOL_ID};
+    let mut tab = tab_with_context_panes(1);
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    let tool = (DRAWING_TOOLS.into_iter())
+        .find(|tool| tool.id() == RECTANGLE_TOOL_ID)
+        .expect("the rectangle tool is registered");
+    let marks = &mut tab.time_panes[0].drawings;
+    marks.place(tool, ChartPoint::at_time(0.0, 99.0, None));
+    marks.place(tool, ChartPoint::at_time(5.0, 101.0, None));
+    assert_eq!(marks.items().len(), 1);
+
+    tab.set_layout(CanvasLayout::Single);
+    assert_eq!(
+        tab.focused_side(),
+        PaneSide::Flow,
+        "a single canvas is the flow pane"
+    );
+    let held = |tab: &TestTab| tab.time_panes[0].series.state.trades().len();
+    let before = held(&tab);
+    tab.ingest_live_trade_at(&trade(700), 700);
+    assert_eq!(held(&tab), before + 1, "a hidden chart keeps draining");
+
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    // Let the next frame build whatever the switch asked for: a rebuilt chart
+    // would come back empty of marks, or as a second chart.
+    build_pending(&mut tab, &declaring(None, None));
+    assert_eq!(tab.time_panes.len(), 1, "the same chart, not a rebuilt one");
+    let marks = tab.time_panes[0].drawings.items().len();
+    assert_eq!(marks, 1, "its marks survived the round trip");
 }
