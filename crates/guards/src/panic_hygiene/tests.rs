@@ -71,6 +71,7 @@ fn tree(files: &[(&str, &str)], baseline: &str) -> ScratchDir {
         fs::create_dir_all(root.join(dir)).unwrap();
     }
     for (path, source) in files {
+        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
         fs::write(root.join(path), source).unwrap();
     }
     fs::write(root.join(BASELINE_FILE), baseline).unwrap();
@@ -169,5 +170,43 @@ fn an_expect_on_self_counts_where_self_can_be_an_option() {
             "impl<T> Held<T> for {target} {{ fn held(self) -> T {{ self.expect(\"held\") }} }}\n"
         );
         assert_eq!(sites_of(&source), 1, "{target}");
+    }
+}
+
+#[test]
+fn a_test_support_module_is_dev_only_only_under_its_gate() {
+    let gate = "#[cfg(any(test, feature = \"test-support\"))]";
+    for (row, declaration, exempt) in [
+        ("gated", format!("{gate}\nmod test_support;\n"), true),
+        (
+            "gated pub, doc between",
+            format!("{gate}\n/// Helpers.\npub mod test_support;\n"),
+            true,
+        ),
+        ("ungated", "pub mod test_support;\n".to_owned(), false),
+        (
+            "gate on another item",
+            format!("{gate}\nmod other;\nmod test_support;\n"),
+            false,
+        ),
+        (
+            "gate only in a comment",
+            format!("// {gate}\nmod test_support;\n"),
+            false,
+        ),
+    ] {
+        let root = tree(
+            &[
+                ("crates/engine/src/lib.rs", declaration.as_str()),
+                ("crates/engine/src/bar.rs", declaration.as_str()),
+                ("crates/engine/src/test_support/pane.rs", ONCE),
+                ("crates/engine/src/bar/test_support.rs", TWICE),
+            ],
+            "!budget 0\n",
+        );
+        let expected = if exempt { 0 } else { 3 };
+        assert_eq!(measured(&root).unwrap(), expected, "{row}");
+        let findings = check_file(&root, "crates/engine/src/bar/test_support.rs");
+        assert_eq!(findings.is_empty(), exempt, "{row}");
     }
 }

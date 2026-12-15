@@ -31,10 +31,10 @@ use tokio::{
 use tokio_tungstenite::tungstenite::Message;
 use tracing_subscriber::fmt::MakeWriter;
 
-use crate::config::ProviderKind;
-use crate::{
-    FeedCapabilities, FeedCommand, FeedConnectionState, FeedEvent, FeedIntegrity, FeedNotice,
-};
+use crate::FeedCommand;
+use quantick_sources::config::FeedCapabilities;
+use quantick_sources::config::ProviderKind;
+use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedIntegrity, FeedNotice};
 use quantick_sources::stall::{SILENT_BUDGET_MS, StallInput, assess};
 
 const WAIT: Duration = Duration::from_secs(10);

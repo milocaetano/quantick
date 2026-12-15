@@ -25,6 +25,8 @@ mod window;
 #[cfg(test)]
 pub(crate) use access::FakeAccess;
 pub(crate) use indicators::FakeIndicators;
+#[cfg(test)]
+pub(crate) use indicators::rebuilt;
 pub use pane::FakePane;
 #[cfg(test)]
 pub(crate) use pane::{FakeBubbles, FakeDoor, FakeTape, FlowPane, lane_starts};

@@ -3025,7 +3025,7 @@ fn an_inspector_edit_commits_on_the_pane_it_started_on() {
 /// cancel reaches the tab's run and leaves its note.
 #[test]
 fn the_toolbar_cancel_ends_the_run_with_a_note() {
-    use quantick_feed::history_reach::HistoryReach;
+    use quantick_sources::history_reach::HistoryReach;
     let ctx = egui::Context::default();
     let (mut app, _events, mut commands) = history_app(&ctx);
     drain_load_older(&mut commands);
@@ -3041,7 +3041,7 @@ fn the_toolbar_cancel_ends_the_run_with_a_note() {
 /// touches a run in flight.
 #[test]
 fn a_run_in_flight_keeps_its_target_when_the_default_changes() {
-    use quantick_feed::history_reach::HistoryReach;
+    use quantick_sources::history_reach::HistoryReach;
     let ctx = egui::Context::default();
     let (mut app, _events, mut commands) = history_app(&ctx);
     drain_load_older(&mut commands);
@@ -3053,7 +3053,7 @@ fn a_run_in_flight_keeps_its_target_when_the_default_changes() {
     app.drain_tabs();
     assert!(matches!(
         app.active_tab().core.session.history_status(),
-        quantick_feed::history_run::RunStatus::Loading(progress)
+        quantick_sources::history_run::RunStatus::Loading(progress)
             if progress.reach == HistoryReach::Sessions(3)
     ));
     assert_eq!(
@@ -3070,9 +3070,9 @@ fn the_seam_and_the_backfill_divider_mark_different_slots() {
     let (mut app, events, _commands) = history_app(&ctx);
     events
         .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();

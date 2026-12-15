@@ -485,7 +485,10 @@ fn candles_hidden_take_their_capsule_and_keep_their_state() {
     );
 }
 
-fn set_capabilities(app: &mut QuantickApp, capabilities: quantick_feed::config::FeedCapabilities) {
+fn set_capabilities(
+    app: &mut QuantickApp,
+    capabilities: quantick_sources::config::FeedCapabilities,
+) {
     quantick_feed::port::test_support::set_capabilities(
         &mut app.active_tab_mut().port,
         capabilities,

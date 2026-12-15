@@ -1,6 +1,6 @@
 use super::*;
-use crate::FeedEvent;
 use quantick_engine::Side;
+use quantick_sources::feed_event::{FeedEvent, FeedIntegrity};
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
 
@@ -52,7 +52,7 @@ async fn binance_automatic_reconnect_reports_loss_on_the_host_channel() {
     let (notice_tx, _notice_rx) = mpsc::channel(32);
     let (cmd_tx, cmd_rx) = mpsc::channel(8);
     let (caps_tx, _caps) =
-        tokio::sync::watch::channel(crate::config::ProviderKind::Binance.capabilities());
+        tokio::sync::watch::channel(quantick_sources::config::ProviderKind::Binance.capabilities());
     let host = tokio::spawn(crate::binance::feed_task(
         "BTCUSDT".into(),
         tx,

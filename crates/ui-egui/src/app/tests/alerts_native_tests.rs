@@ -43,7 +43,7 @@ fn spec(app: &QuantickApp) -> AlertSpec {
 }
 fn ready(app: &mut QuantickApp) {
     let tab = app.active_tab_mut();
-    tab.link.feed_connection = quantick_feed::FeedConnectionState::Connected;
+    tab.link.feed_connection = quantick_sources::feed_event::FeedConnectionState::Connected;
     tab.flow_pane.spec.retain(BarSpec::Tick(1));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
@@ -342,7 +342,8 @@ fn a_reconnecting_feed_suspends_its_alerts() {
     app.drain_tabs();
     let rule = spec(&app);
     command(&mut app, AlertCommand::Create(rule)).unwrap();
-    app.active_tab_mut().link.feed_connection = quantick_feed::FeedConnectionState::Reconnecting;
+    app.active_tab_mut().link.feed_connection =
+        quantick_sources::feed_event::FeedConnectionState::Reconnecting;
     app.drain_tabs();
     assert_eq!(
         app.runtime.alerts.core.book.views().unwrap()[0].status,

@@ -1,7 +1,7 @@
 //! The venue's history of the first bar's bucket, merged into that bar.
 //!
 //! A time chart's first bar opens on the first print retained, inside its bucket;
-//! the lead (`quantick_feed::candles::seam_lead`) is the venue's record of the stretch
+//! the lead (`quantick_sources::candles::seam_lead`) is the venue's record of the stretch
 //! before that print, merged in front of the first bar ([`Bar::absorb`]) only when
 //! it is the same bucket and ended before the first print. Deterministic: same prints
 //! and lead in, same bars out; [`ChartState::seam_bar_partial`] flags a missed stretch.

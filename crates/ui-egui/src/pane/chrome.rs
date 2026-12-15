@@ -63,14 +63,14 @@ pub struct PaneChrome<'a> {
     /// that owns it.
     pub shared: SharedInteraction,
     /// Stretches of market time this tab's tape does not cover, left by a
-    /// reconnect that kept the timeline (see [`quantick_feed::FeedGap`]).
+    /// reconnect that kept the timeline (see [`quantick_sources::feed_event::FeedGap`]).
     ///
     /// Passed per frame rather than held per pane: the holes belong to the
     /// tab's one tape, and every pane cuts its own bars from that same tape.
     /// A copy per pane would be the same list written twice, and two lists
     /// that can disagree about where the market went quiet is exactly the
     /// class of bug the honesty rule exists to prevent.
-    pub feed_gaps: &'a [quantick_feed::FeedGap],
+    pub feed_gaps: &'a [quantick_sources::feed_event::FeedGap],
     /// What the running source can actually produce. The layer menu offers a
     /// layer this feed has no data for as disabled-with-a-reason rather than as
     /// a switch that would do nothing — the wording the toolbar already uses.

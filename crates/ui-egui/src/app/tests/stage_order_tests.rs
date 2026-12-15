@@ -421,7 +421,7 @@ fn the_capture_heartbeat_before_the_source_drain_leaves_a_reset_market_unrecorde
 
 #[test]
 fn the_note_hook_before_the_expiry_draws_a_frame_with_an_empty_lane() {
-    let ending = quantick_feed::history_reach::CampaignEnd::NothingComingBack;
+    let ending = quantick_sources::history_reach::CampaignEnd::NothingComingBack;
     let note_after_frame = |order: &[FrameStage]| {
         let ctx = egui::Context::default();
         let (mut app, _commands) = app_with_history(12);

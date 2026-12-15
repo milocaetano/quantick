@@ -37,8 +37,9 @@ use quantick_sources::history_reach::{
     CAMPAIGN_PAGE_PRINTS, MAX_IDLE_PAGES, PAGE_SLACK, PRINTS_PER_SESSION_BUDGET, SESSION_GAP_MS,
 };
 
-use crate::config::{BackfillState, BackfillStop, TapeBackfill};
-use crate::{FeedEvent, FeedGap, ResumeSeam};
+use quantick_sources::config::{BackfillState, BackfillStop, TapeBackfill};
+use quantick_sources::feed_event::{FeedEvent, FeedGap};
+use quantick_sources::seams::ResumeSeam;
 
 /// How many session closes a refill may cross: the deepest reach the
 /// History button offers (`sessions:5`). A hole older than that is a chart

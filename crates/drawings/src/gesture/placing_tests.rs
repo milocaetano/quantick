@@ -648,3 +648,88 @@ fn a_dragged_channel_is_born_a_corridor_and_not_a_line() {
         assert!(across.abs() > 0.0, "the width anchor is off the trend line");
     });
 }
+
+/// The channel, walked the way a trader describes it: the first click
+/// anchors the trend line and moving shows only that line; the second click
+/// fixes it and moving from there opens both rails; the third click places
+/// the corridor on the side the pointer went, above or below.
+#[test]
+fn the_channel_walks_the_gesture_a_trader_describes() {
+    with_projection(|projection, bands| {
+        let (first, second) = (pos2(100.0, 100.0), pos2(300.0, 70.0));
+        for (width, opens_below) in [(pos2(300.0, 150.0), true), (pos2(300.0, 20.0), false)] {
+            let (mut gestures, mut store) = (PaneGestures::default(), Marks::default());
+            let step = |gestures: &mut PaneGestures, store: &mut Marks, at: Px, click: bool| {
+                for (pressed, released) in [(click, false), (false, click)] {
+                    let frame = frame(bands, at, pressed, released);
+                    update(gestures, store, projection, frame, "parallel-channel");
+                }
+            };
+            step(&mut gestures, &mut store, first, true);
+            assert_eq!(
+                store.draft_len(),
+                1,
+                "the first click anchors the trend line"
+            );
+            step(&mut gestures, &mut store, second, false);
+            assert_eq!(
+                preview_lines(projection, bands, &store, gestures.hover),
+                1,
+                "only the line between the anchor and the pointer"
+            );
+
+            step(&mut gestures, &mut store, second, true);
+            assert_eq!(
+                store.draft_len(),
+                2,
+                "the second click fixes the trend line"
+            );
+            step(&mut gestures, &mut store, width, false);
+            assert!(
+                preview_lines(projection, bands, &store, gestures.hover) >= 2,
+                "both rails follow the pointer now"
+            );
+
+            step(&mut gestures, &mut store, width, true);
+            let [channel] = store.items() else {
+                panic!("the third click placed the channel");
+            };
+            let [a, b, c] = channel.points[..] else {
+                panic!("three anchors: {:?}", channel.points);
+            };
+            let trend =
+                a.price + (b.price - a.price) * f64::from((c.bar - a.bar) / (b.bar - a.bar));
+            assert_eq!(
+                c.price < trend,
+                opens_below,
+                "the corridor opened the way the pointer moved: {:?}",
+                channel.points
+            );
+        }
+    });
+}
+
+/// How many straight strokes the draft's preview paints at `hover`.
+fn preview_lines(
+    projection: &DrawingProjection<'_>,
+    bands: &Bands,
+    store: &Marks,
+    hover: Option<ChartPoint>,
+) -> usize {
+    let scene = projection
+        .draft_scene(
+            store,
+            hover,
+            (&bands[0], 0),
+            (400.0, projection.series.slots()),
+            (
+                &crate::UNMEASURED,
+                quantick_appearance::ResolvedTheme::bundled_dark(),
+            ),
+        )
+        .expect("a draft on the price band previews");
+    let lines = scene.scene.shapes.iter();
+    lines
+        .filter(|shape| matches!(shape, crate::MarkShape::Line { .. }))
+        .count()
+}

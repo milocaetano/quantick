@@ -35,6 +35,7 @@
 //! beside that surface instead. A window needs no hook of its own:
 //! `QUANTICK_WINDOW` opens any row of the windows table.
 
+use quantick_chart::geometry::PixelRect;
 use quantick_chart_interaction::scripted_menu::ScriptedMenu;
 use quantick_control_handlers::window_act::WindowAct;
 use quantick_control_handlers::wire::windows::{self, WINDOWS, Window};
@@ -726,6 +727,37 @@ pub fn context_menu_canvas_position(
         top + height / 2.0
     };
     Some([x, y])
+}
+
+/// The flow pane's rects as its last draw published them, for the scripted
+/// menu hooks: each `None` until that draw.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MenuTargets {
+    pub price_gutter: Option<PixelRect>,
+    pub time_strip: Option<PixelRect>,
+    pub indicator_center: Option<[f32; 2]>,
+    pub chart: Option<PixelRect>,
+    pub lane_divider_x: Option<f32>,
+}
+
+/// Where a scripted right-click lands to reach `pane`'s menu: on the strip
+/// the draw published, never a guess, and `None` before it published one.
+#[must_use]
+pub fn context_menu_point(pane: ContextMenuPane, at: MenuTargets) -> Option<[f32; 2]> {
+    let center = |rect: PixelRect| {
+        let (x, y) = (rect.left + rect.right, rect.top + rect.bottom);
+        [x / 2.0, y / 2.0]
+    };
+    match pane {
+        ContextMenuPane::Axis => at.price_gutter.map(center),
+        ContextMenuPane::Time => at.time_strip.map(center),
+        ContextMenuPane::Indicator => at.indicator_center,
+        ContextMenuPane::Chart | ContextMenuPane::Tape => {
+            let chart = at.chart?;
+            let (min, size) = ([chart.left, chart.top], [chart.width(), chart.height()]);
+            context_menu_canvas_position(pane, min, size, at.lane_divider_x)
+        }
+    }
 }
 
 /// Read a scripted pointer position off `QUANTICK_POINTER`.

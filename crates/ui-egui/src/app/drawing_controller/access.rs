@@ -167,7 +167,7 @@ impl<'a> DrawingAccess<'a> {
     pub(super) fn cancel_history(&mut self) -> bool {
         let active = self.tabs.active_index();
         let cancelled = self.tabs.runtime_mut(active).cancel_history();
-        !matches!(cancelled, quantick_feed::history_run::Cancelled::Nothing)
+        !matches!(cancelled, quantick_sources::history_run::Cancelled::Nothing)
     }
     pub(super) fn cancel_paper(&mut self) -> bool {
         let active = self.tabs.active_index();

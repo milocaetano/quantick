@@ -139,6 +139,30 @@ fn a_library_pick_attaches_a_read_script_shows_an_unreadable_one_and_skips_an_un
     }
 }
 
+/// A listed script whose file is gone by the click still claims a slot the
+/// trader can see: the read failure under the script's own title, never a
+/// warning in the log and an unchanged chart.
+#[test]
+fn a_listed_script_whose_file_vanished_shows_an_error_slot_under_its_title() {
+    let dir = ScratchDir::new("library-vanished");
+    std::fs::write(dir.join("vanishing.pine"), "plot(close)\n").unwrap();
+    let mut manager = manager(&dir);
+    let index = index(&manager, "vanishing.pine");
+    std::fs::remove_file(dir.join("vanishing.pine")).unwrap();
+
+    let mut pane = FakePane::default();
+    let (slot, added) = manager
+        .add_library(&mut pane, (TAB, PaneSide::Flow), index)
+        .expect("a click on a listed entry claims a slot");
+    assert!(added.attachment.is_none() && added.watch.is_none());
+    let [view] = pane.views.all() else {
+        panic!("one slot appeared");
+    };
+    assert_eq!(view.slot, slot);
+    assert!(view.error.is_some(), "it carries the read failure");
+    assert_eq!(view.label(), "vanishing");
+}
+
 #[test]
 fn an_origin_watch_records_the_file_time_when_it_is_registered_not_when_read() {
     let dir = ScratchDir::new("watch-phase");
