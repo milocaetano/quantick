@@ -211,57 +211,60 @@ fn the_scripted_click_lands_on_the_pane_it_names() {
     assert!(context_menu_point(ContextMenuPane::Chart, &app.active_tab().flow_pane).is_some());
 }
 
-/// With a recording playing and the round trips closed, the scripted
-/// seek presses Restart once — and only once, whatever the next frame
-/// finds.
+/// The scripted restart needs a recording and a closed round trip under it:
+/// on a live feed, or before a trade has closed, the hook stays armed and
+/// asks nothing of the transport. Then it seeks once and is consumed, so a
+/// second frame asks for nothing: an env var is a request for this run, not
+/// a standing rule.
 #[test]
-fn the_scripted_replay_restart_seeks_once_the_trades_are_in() {
+fn the_replay_restart_hook_seeks_once_on_a_recording_after_its_trades() {
     let (mut app, evt_tx, mut cmd_rx, _book_tx) = test_app();
+    let apply = |app: &mut QuantickApp| {
+        (app.chrome.harness).apply_replay_restart(&mut app.runtime.tabs, &app.config);
+        app.chrome.harness.replay_restart_after()
+    };
+    // Whatever the startup already asked the feed for is not the subject.
+    while cmd_rx.try_recv().is_ok() {}
+    app.chrome.harness.arm_replay_restart(1);
+    assert_eq!(
+        apply(&mut app),
+        Some(1),
+        "a live feed has no timeline to seek"
+    );
+    assert!(
+        cmd_rx.try_recv().is_err(),
+        "nothing was asked of the transport"
+    );
+
     let dir = crate::scratch::ScratchDir::new("replay-restart-hook");
-    let journal = dir.join("journal");
-    app.active_tab_mut().paper.redirect_history_dir(journal);
+    app.active_tab_mut()
+        .paper
+        .redirect_history_dir(dir.join("journal"));
     crate::shell::play_detached(
         app.active_tab_mut(),
         replay_test_support::detached_link(recording_at(&dir)),
     );
     while cmd_rx.try_recv().is_ok() {}
-    app.chrome.harness.arm_replay_restart(1);
-
-    // No round trip yet: the hook waits rather than seeking an empty
-    // ledger, which would photograph nothing it exists to show.
-    app.chrome
-        .harness
-        .apply_replay_restart(&mut app.runtime.tabs, &app.config);
     assert_eq!(
-        app.chrome.harness.replay_restart_after(),
+        apply(&mut app),
         Some(1),
         "the seek fired before a trade had closed"
     );
 
-    // One round trip, then the seek.
-    evt_tx
-        .try_send(FeedEvent::Backfilled(vec![trade(2)]))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
+    // Drain, buy, drain, close, drain: the hook counts closed round trips.
+    let feed = |app: &mut QuantickApp, event| {
+        evt_tx.try_send(event).unwrap();
+        let tab_id = app.runtime.tabs.active_id();
+        app.active_tab_mut().drain_feed(tab_id);
+    };
+    feed(&mut app, FeedEvent::Backfilled(vec![trade(2)]));
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
-    evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
+    feed(&mut app, FeedEvent::Live(trade(4)));
     app.apply_toolbar_action(ToolbarAction::PaperClose);
-    evt_tx.try_send(FeedEvent::Live(trade(6))).unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
+    feed(&mut app, FeedEvent::Live(trade(6)));
     assert_eq!(app.active_tab().paper.session_trades().len(), 1);
 
-    app.chrome
-        .harness
-        .apply_replay_restart(&mut app.runtime.tabs, &app.config);
-    assert_eq!(
-        app.chrome.harness.replay_restart_after(),
-        None,
-        "the hook is consumed"
-    );
+    assert_eq!(apply(&mut app), None, "the hook is consumed");
     assert!(
         matches!(
             cmd_rx.try_recv(),
@@ -269,38 +272,9 @@ fn the_scripted_replay_restart_seeks_once_the_trades_are_in() {
         ),
         "the transport was asked for its own Restart"
     );
-
-    // A second frame asks for nothing: an env var is a request for this
-    // run, not a standing rule.
-    app.chrome
-        .harness
-        .apply_replay_restart(&mut app.runtime.tabs, &app.config);
+    assert_eq!(apply(&mut app), None);
     assert!(cmd_rx.try_recv().is_err(), "the seek repeated itself");
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// The scripted seek needs a recording under it: on a live feed there is
-/// no timeline to restart, so the hook waits instead of firing into one
-/// — and the transport channel stays empty.
-#[test]
-fn the_scripted_replay_restart_waits_for_a_recording() {
-    let (mut app, _evt_tx, mut cmd_rx, _book_tx) = test_app();
-    // Whatever the startup already asked the feed for is not the
-    // subject; only what the hook adds after it is.
-    while cmd_rx.try_recv().is_ok() {}
-    app.chrome.harness.arm_replay_restart(1);
-    app.chrome
-        .harness
-        .apply_replay_restart(&mut app.runtime.tabs, &app.config);
-    assert_eq!(
-        app.chrome.harness.replay_restart_after(),
-        Some(1),
-        "a live feed has no timeline to seek"
-    );
-    assert!(
-        cmd_rx.try_recv().is_err(),
-        "and nothing was asked of the transport"
-    );
 }
 
 #[test]
@@ -440,51 +414,23 @@ fn the_saved_workspace_describes_the_window_that_saved_it() {
     assert!(!chrome.perf_readings);
 }
 
-/// Let the flow pane's order-flow worker publish everything it was sent, and
-/// run the frame that adopts it, until one such round changes nothing the
-/// chart projection reads from the pane. The frame can hand the worker new
-/// input (a price grid, a projection request), so one round is not always
-/// enough; a bounded number is.
-fn settle_flow_pane(app: &mut QuantickApp, ctx: &egui::Context) {
-    let observed = |app: &QuantickApp| {
-        let pane = &app.active_tab().flow_pane;
-        (
-            pane.series.state.timeline_revision(),
-            crate::control::chart::viewport_snapshot(pane),
-        )
-    };
-    for _ in 0..8 {
-        let before = observed(app);
-        app.active_tab_mut().tape_mut().flush_for_test();
-        run_frame(app, ctx);
-        if observed(app) == before {
-            return;
-        }
-    }
-    panic!("the flow pane kept changing after eight worker flushes and frames");
-}
-
+/// A socket client discovers the running application and reads it: a frame
+/// whose request budget is already spent leaves the request queued, and the
+/// next application frames serve it. Application frames drain the queue;
+/// the socket thread never does. That a read moves no module revision is
+/// `projection_tests`'; the drain's ceilings are the gateway's own tests'.
 #[test]
 fn gateway_client_reads_the_running_application() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(12);
     let directory = gateway_test_directory("read");
     let _descriptor_path = enable_test_gateway(&mut app, &ctx, &directory, 8);
-    // The observer-read claim below compares two reads, so nothing but those
-    // reads may move the chart between them. The order-flow worker is still
-    // publishing what the backfill sent it, and the frame that adopts its
-    // capture bucket refolds the footprints, which moves the chart's timeline
-    // revision (#408).
-    settle_flow_pane(&mut app, &ctx);
     let discovery =
         quantick_control_local::client::discover_in(&directory, &gateway_test_options()).unwrap();
     assert!(discovery.issues.is_empty());
     let mut client = discovery.select(None).unwrap();
-    assert!(
-        client
-            .effective_scopes()
-            .contains(&quantick_control::id::PermissionId::new("observe.chart").unwrap())
-    );
+    let chart = quantick_control::id::PermissionId::new("observe.chart").unwrap();
+    assert!(client.effective_scopes().contains(&chart));
 
     let request_id = client
         .send(
@@ -495,19 +441,17 @@ fn gateway_client_reads_the_running_application() {
         )
         .unwrap();
     wait_for_queued_gateway_requests(&app, 1);
-    // Application frames drain the queue; the socket thread never does. Under
-    // a 250-microsecond per-frame budget a loaded machine can need more than
-    // one frame, which is the budget working, not the drain failing.
+    let mut access = app.control.control_access.take().expect("installed");
+    access.begin_frame_over_budget_for_test(&mut app, &ctx);
+    let leftover = access.queued_requests_for_test();
+    app.control.control_access = Some(access);
+    assert_eq!(leftover, 1, "a spent frame leaves the request for the next");
+    // Under a 250-microsecond per-frame budget a loaded machine can need more
+    // than one frame, which is the budget working, not the drain failing.
     drain_gateway_requests(&mut app, &ctx);
     let response = client.read().unwrap();
     assert_eq!(response.request_id, request_id);
-    let first_revisions = response.module_revisions.clone();
-    let result = match response.outcome {
-        quantick_control::wire::ResponseOutcome::Success { result } => result,
-        quantick_control::wire::ResponseOutcome::Failure { error } => {
-            panic!("running-app read failed: {error:?}")
-        }
-    };
+    let result = success_result(&response);
     assert_eq!(
         result["scopes"]["chart.summary"]["value"]["panes"][0]["closed_bar_count"],
         "12"
@@ -515,25 +459,6 @@ fn gateway_client_reads_the_running_application() {
     assert_eq!(
         result["scopes"]["workspace.summary"]["value"]["tabs"][0]["symbol"],
         "TESTUSDT"
-    );
-
-    // An observer read changes nothing: the same scopes read again report
-    // the same module revisions (threat model O-08).
-    let again = client
-        .send(
-            crate::control::SNAPSHOT_CAPABILITY_ID,
-            serde_json::json!({
-                "scopes": ["system.info", "workspace.summary", "chart.summary"]
-            }),
-        )
-        .unwrap();
-    wait_for_queued_gateway_requests(&app, 1);
-    drain_gateway_requests(&mut app, &ctx);
-    let repeated = client.read().unwrap();
-    assert_eq!(repeated.request_id, again);
-    assert_eq!(
-        repeated.module_revisions, first_revisions,
-        "observer reads leave every module revision where it was"
     );
 
     close_test_gateway(&mut app, &ctx, &directory);
@@ -597,18 +522,23 @@ fn every_scope_over_the_real_window_validates_and_names_panes_alike() {
     let selection = value("interaction.selection");
     assert_eq!(selection["focused_pane_side"], "time");
     assert_eq!(selection["focused_pane_id"], time_id);
+    let workspace = &value("workspace.summary")["tabs"][0];
     assert_eq!(
-        value("workspace.summary")["tabs"][0]["focused_pane"],
-        "time"
+        (&workspace["layout"], &workspace["focused_pane"]),
+        (&"time_and_flow".into(), &"time".into())
     );
-    let focused: Vec<_> = value("chart.summary")["panes"]
-        .as_array()
-        .unwrap()
-        .iter()
+    let panes = value("chart.summary")["panes"].as_array().unwrap();
+    assert!(panes.iter().all(|pane| pane["feed_id"] == "binance"));
+    let focused: Vec<_> = (panes.iter())
         .filter(|pane| pane["focused"] == true)
         .map(|pane| (pane["pane_id"].clone(), pane["symbol"].clone()))
         .collect();
     assert_eq!(focused, [(time_id.into(), "TESTUSDT".into())]);
+    let paper = &value("session.paper")["tabs"][0];
+    assert_eq!(
+        (&paper["provenance"], &paper["symbol"]),
+        (&"paper_trading_session_ledger".into(), &"TESTUSDT".into())
+    );
     let feed = &value("feed.status")["tabs"][0];
     assert_eq!(feed["history_trade_count"], "80");
     assert_eq!(feed["provenance"]["price"], "venue_or_broker_trade");
@@ -813,7 +743,10 @@ fn the_cursor_resolves_the_bar_canvas_and_mark_under_the_pointer() {
         (&"closed".into(), &"TESTUSDT".into())
     );
     let available = |reading: &serde_json::Value| reading["available"] == true;
-    assert!(available(&cursor["semantic_scene"]) && available(&pointer["control_id_availability"]));
+    for reading in ["pointer_availability", "semantic_scene"] {
+        assert!(available(&cursor[reading]), "{reading}");
+    }
+    assert!(available(&pointer["control_id_availability"]));
     let under = pointer["control_id"]
         .as_str()
         .expect("the pointer resolves to a control");
@@ -855,60 +788,64 @@ fn the_cursor_resolves_the_bar_canvas_and_mark_under_the_pointer() {
 }
 
 /// Criteria 1 and 2 of roadmap 5.4: an agent explains the running session
-/// from a bundle alone, without a picture of the window — and the events
-/// it carries continue through the very cursor `events.read` takes.
+/// from a bundle alone, without a picture of the window, and the events it
+/// carries continue through the very cursor `events.read` takes.
 ///
-/// Everything here goes over the loopback socket into the running
-/// instance: capture, manifest, paged read, reassembly, digest.
+/// Everything here goes over the loopback socket into the running instance:
+/// capture, manifest, paged read, reassembly, digest. What a bundle omits
+/// and redacts is `evidence_tests`'; this is the window filling it.
 #[test]
 fn an_evidence_bundle_explains_the_session_without_an_image_and_its_events_keep_reading() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(12);
     run_frame(&mut app, &ctx);
     let (directory, mut client) = evidence_gateway(&mut app, &ctx, "explains", true, 8);
+    let descriptor_path = (app.control.control_access.as_ref())
+        .and_then(ControlAccess::descriptor_path_for_test)
+        .expect("the gateway published discovery");
+    let descriptor: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(descriptor_path).unwrap()).unwrap();
+    let token = descriptor["bearer_token"].as_str().expect("a bearer token");
+    // Focus moves the journal records, so it holds more than the page asked.
+    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
+    run_frame(&mut app, &ctx);
+    run_frame(&mut app, &ctx);
+    app.active_tab_mut().focus = PaneSide::Flow;
+    run_frame(&mut app, &ctx);
 
-    let response = remote_call(
-        &mut app,
-        &ctx,
-        &mut client,
-        "evidence.capture",
-        serde_json::json!({ "scopes": EVIDENCE_TEST_SCOPES }),
-    );
-    let manifest = success_result(&response).clone();
+    let input = serde_json::json!({ "scopes": EVIDENCE_TEST_SCOPES, "event_limit": 1 });
+    let response = remote_call(&mut app, &ctx, &mut client, "evidence.capture", input);
+    let manifest = success_result(&response);
     assert!(
         manifest["screenshot"].is_null(),
         "nothing was rasterised and the manifest does not pretend otherwise"
     );
-
     let bytes = read_evidence_bundle(&mut app, &ctx, &mut client, &manifest);
-    let document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-
-    // The digest the manifest attests is the digest of what came back.
     assert_eq!(
         quantick_control::canonical::raw_digest(&bytes),
         manifest["content_digest"].as_str().unwrap(),
         "the chunks are byte runs of the canonical text the manifest hashed"
     );
+    assert!(
+        !String::from_utf8_lossy(&bytes).contains(token),
+        "the bearer token never reaches a bundle"
+    );
+    let document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
 
     // Who and what: instance, session, build, host, one capture revision.
-    assert_eq!(document["instance_id"], manifest["instance_id"]);
-    assert_eq!(document["session_id"], manifest["session_id"]);
-    assert_eq!(document["capture_revision"], manifest["capture_revision"]);
-    let system = &document["environment"]["system"];
+    for key in ["instance_id", "session_id", "capture_revision"] {
+        assert_eq!(document[key], manifest[key], "{key}");
+    }
+    let environment = &document["environment"];
+    let system = &environment["system"];
     assert_eq!(system["application"], "quantick");
     assert_eq!(system["application_version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(system["target_os"], std::env::consts::OS);
     assert!(system["control_protocol_version"].as_u64().unwrap() >= 1);
-    assert_eq!(document["environment"]["graphics_backend"], "glow");
-    assert!(
-        document["environment"]["process_uptime_ms"]
-            .as_i64()
-            .unwrap()
-            >= 0
-    );
+    assert_eq!(environment["graphics_backend"], "glow");
+    assert!(environment["process_uptime_ms"].as_i64().unwrap() >= 0);
 
-    // The session itself: the workspace, the market, the chart, the frame
-    // cost and what is on screen, all at one revision.
+    // The session itself, all at one revision.
     let scopes = &document["snapshot"]["scopes"];
     for scope in EVIDENCE_TEST_SCOPES {
         assert!(
@@ -916,121 +853,54 @@ fn an_evidence_bundle_explains_the_session_without_an_image_and_its_events_keep_
             "{scope} is missing from the bundle"
         );
     }
-    assert_eq!(
-        scopes["feed.status"]["value"]["tabs"][0]["active_symbol"],
-        "TESTUSDT"
-    );
-    assert!(
-        scopes["chart.summary"]["value"]["panes"][0]["closed_bar_count"]
-            .as_str()
-            .is_some_and(|count| count.parse::<u64>().is_ok_and(|count| count > 0)),
-        "the chart says how many bars it holds"
-    );
-    assert!(
-        !scopes["scene.controls"]["value"]["controls"]
-            .as_array()
-            .unwrap()
-            .is_empty(),
-        "the scene names what is on screen"
-    );
+    let feed = &scopes["feed.status"]["value"]["tabs"][0];
+    assert_eq!(feed["active_symbol"], "TESTUSDT");
+    let bars = &scopes["chart.summary"]["value"]["panes"][0]["closed_bar_count"];
+    assert!(bars.as_str().is_some_and(|count| count != "0"), "{bars}");
+    let controls = scopes["scene.controls"]["value"]["controls"].as_array();
+    assert!(controls.is_some_and(|controls| !controls.is_empty()));
 
-    // Criterion 2: the events came with it, and the cursor keeps going.
-    let cursor = document["events"]["next_cursor"].clone();
-    assert!(cursor.is_object(), "the bundle carries a usable cursor");
-    let continued = remote_call(
-        &mut app,
-        &ctx,
-        &mut client,
-        "events.read",
-        serde_json::json!({ "cursor": cursor }),
-    );
-    let page = success_result(&continued);
-    assert!(
+    // Criterion 2: the page the caller sized came with it, and its cursor
+    // keeps reading the same journal.
+    let events = &document["events"];
+    assert_eq!(events["events"].as_array().map(Vec::len), Some(1));
+    let sequence = |page: &serde_json::Value| {
         page["next_cursor"]["next_sequence"]
             .as_str()
-            .unwrap()
-            .parse::<u64>()
-            .unwrap()
-            >= document["events"]["next_cursor"]["next_sequence"]
-                .as_str()
-                .unwrap()
-                .parse::<u64>()
-                .unwrap(),
-        "reading from the bundle's cursor continues the same journal"
-    );
+            .and_then(|sequence| sequence.parse::<u64>().ok())
+            .expect("a cursor names its next sequence")
+    };
+    assert!(sequence(events) > 2, "the journal held more than the page");
+    let cursor = serde_json::json!({ "cursor": events["next_cursor"] });
+    let continued = remote_call(&mut app, &ctx, &mut client, "events.read", cursor);
+    assert!(sequence(&success_result(&continued)) >= sequence(events));
 
     close_test_gateway(&mut app, &ctx, &directory);
 }
 
-/// An image can be claimed only in the frame that holds it: `begin_frame`
-/// drops an unclaimed one when the frame ends. A loaded machine can spend the
-/// frame's whole request budget before the parked captures are served, and a
-/// capture held back on that budget lost the picture it parked for, waited
-/// out its deadline, and reported `frame_not_delivered` for a frame that was
-/// delivered (#413, #416, #417). This spends the budget on purpose.
+/// Evidence costs an idle frame nothing: with the tier granted and nothing
+/// asked, no frame is asked to rasterise. Then two captures park, and the
+/// frames that publish images have spent their request budget before the
+/// service runs, as a loaded machine's do. An image lives for its frame
+/// alone, so the first capture claims it there, whatever the frame spent
+/// (#413, #416, #417); the one still parked asks for the next frame and
+/// claims that. Each answer carries its own image, never reported as
+/// undelivered.
 #[test]
-fn a_parked_capture_claims_its_image_in_a_frame_whose_budget_is_already_spent() {
+fn parked_captures_claim_images_in_spent_frames_and_idle_frames_ask_for_none() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(6);
     run_frame(&mut app, &ctx);
     let (directory, mut client) = evidence_gateway(&mut app, &ctx, "image-over-budget", true, 4);
-
-    let request_id = client
-        .send(
-            "evidence.capture",
-            serde_json::json!({ "scopes": ["scene.controls"], "screenshot": true }),
-        )
-        .expect("the request is sent");
-    assert_eq!(run_frames_until_capture_parks(&mut app, &ctx), 1);
-
-    let mut access = app
-        .control
-        .control_access
-        .take()
-        .expect("control access is installed");
-    access.publish_screenshot_for_test(&mut app, test_screenshot(320, 200));
-    access.begin_frame_over_budget_for_test(&mut app, &ctx);
-    let still_parked = access.awaiting_screenshot_for_test();
-    app.control.control_access = Some(access);
-    assert_eq!(
-        still_parked, 0,
-        "the capture is served in the frame that holds its image, whatever that frame has spent"
-    );
-
-    let response = client.read().expect("the gateway answered");
-    assert_eq!(response.request_id, request_id);
-    let manifest = success_result(&response);
-    assert_eq!(
-        manifest["screenshot"]["capture_revision"], manifest["capture_revision"],
-        "the image is stamped with the capture that parked for it"
-    );
+    for _ in 0..30 {
+        run_frame(&mut app, &ctx);
+    }
+    let access = app.control.control_access.as_ref().expect("installed");
+    assert_eq!(access.awaiting_screenshot_for_test(), 0);
     assert!(
-        !manifest["coverage"]["not_captured"]
-            .as_array()
-            .expect("the coverage lists what is missing")
-            .contains(&serde_json::json!({
-                "subject": "screenshot",
-                "reason": "frame_not_delivered"
-            })),
-        "a delivered frame is never reported as undelivered"
+        !access.screenshot_armed_for_test(),
+        "an idle frame asks for no image"
     );
-
-    close_test_gateway(&mut app, &ctx, &directory);
-}
-
-/// The captures parked behind the first one on a frame whose budget is spent.
-/// The first claims the image; the image is then gone, and the rest are held
-/// back on time. Held back without asking the window for another frame, they
-/// waited on an image nothing had requested until their deadline answered
-/// them with a bare timeout. A held-back capture now asks for the next frame,
-/// and claims it when it comes, however loaded that frame is too.
-#[test]
-fn captures_parked_behind_the_first_ask_for_the_next_frame_when_the_budget_is_spent() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(6);
-    run_frame(&mut app, &ctx);
-    let (directory, mut client) =
-        evidence_gateway(&mut app, &ctx, "second-image-over-budget", true, 4);
 
     let sent: Vec<_> = (0..2)
         .map(|_| {
@@ -1054,11 +924,7 @@ fn captures_parked_behind_the_first_ask_for_the_next_frame_when_the_budget_is_sp
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
 
-    let mut access = app
-        .control
-        .control_access
-        .take()
-        .expect("control access is installed");
+    let mut access = app.control.control_access.take().expect("installed");
     access.publish_screenshot_for_test(&mut app, test_screenshot(320, 200));
     access.begin_frame_over_budget_for_test(&mut app, &ctx);
     let (parked, armed) = (
@@ -1066,10 +932,7 @@ fn captures_parked_behind_the_first_ask_for_the_next_frame_when_the_budget_is_sp
         access.screenshot_armed_for_test(),
     );
     assert_eq!(parked, 1, "the first capture claimed the frame's image");
-    assert!(
-        armed,
-        "the capture still parked asks the window for the next frame"
-    );
+    assert!(armed, "the capture still parked asks for the next frame");
     access.publish_screenshot_for_test(&mut app, test_screenshot(320, 200));
     access.begin_frame_over_budget_for_test(&mut app, &ctx);
     let parked = access.awaiting_screenshot_for_test();
@@ -1081,50 +944,26 @@ fn captures_parked_behind_the_first_ask_for_the_next_frame_when_the_budget_is_sp
     let mut answered = Vec::new();
     for _ in 0..sent.len() {
         let response = client.read().expect("the gateway answered");
-        assert!(
-            sent.contains(&response.request_id),
-            "an answer to a request this test sent"
-        );
-        assert!(
-            !answered.contains(&response.request_id),
-            "each request is answered once"
-        );
+        assert!(sent.contains(&response.request_id));
+        assert!(!answered.contains(&response.request_id), "answered once");
         answered.push(response.request_id.clone());
         let manifest = success_result(&response);
         assert_eq!(
             manifest["screenshot"]["capture_revision"], manifest["capture_revision"],
             "each capture carries its own image, stamped with its own revision"
         );
+        let undelivered = serde_json::json!({
+            "subject": "screenshot",
+            "reason": "frame_not_delivered"
+        });
+        assert!(
+            !manifest["coverage"]["not_captured"]
+                .as_array()
+                .expect("the coverage lists what is missing")
+                .contains(&undelivered),
+            "a delivered frame is never reported as undelivered"
+        );
     }
-
-    close_test_gateway(&mut app, &ctx, &directory);
-}
-
-/// The tier's rate class, proved rather than asserted: with nothing asked
-/// for, the evidence path costs the frame nothing at all — no store is
-/// touched, no image is requested, no capture is built.
-#[test]
-fn evidence_costs_the_frame_nothing_until_a_client_asks_for_it() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(8);
-    run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("evidence-idle");
-    grant_annotate_for_test(&mut app, "all-reads,observe.evidence,observe.screenshot");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-
-    for _ in 0..30 {
-        run_frame(&mut app, &ctx);
-    }
-    let access = app
-        .control
-        .control_access
-        .as_ref()
-        .expect("control access is installed");
-    assert_eq!(
-        access.awaiting_screenshot_for_test(),
-        0,
-        "no capture is waiting, so no frame was ever asked to rasterise"
-    );
 
     close_test_gateway(&mut app, &ctx, &directory);
 }
@@ -1197,44 +1036,12 @@ fn control_idle_dense_replay_benchmark() {
 }
 
 /// The window's attention adapter puts a toast on the toast lane and a popup
-/// in the popup, each attributed, and neither on the other's lane.
+/// in the popup, each attributed and neither on the other's lane; and it
+/// reports every refused agent sound, not only the first of a run, leaving
+/// the trader's alarm-failure state alone: that state decides whether the
+/// *alarm* toast shows, and an assistant's call is not an alarm.
 #[test]
-fn the_window_routes_each_notification_to_its_own_lane() {
-    let (mut app, _commands) = app_with_history(4);
-    let mut access = crate::control::ControlAccess::new();
-    let actor = crate::app::control_host::tests::fake::FakeWindow::assistant();
-    let toast = serde_json::json!({ "message": "hello" });
-    crate::control::invoke_action(&mut app, &mut access, &actor, "notify.toast", toast)
-        .expect("a toast within budget is raised");
-    assert_eq!(
-        app.surfaces.toast.model_state.message(),
-        Some("hello — fake assistant (agent)")
-    );
-    assert!(app.surfaces.agent_popup.model_state.pending().is_none());
-
-    let popup = serde_json::json!({ "message": "look at the bid" });
-    crate::control::invoke_action(&mut app, &mut access, &actor, "notify.popup", popup)
-        .expect("a popup within budget is raised");
-    let shown = app
-        .surfaces
-        .agent_popup
-        .model_state
-        .pending()
-        .expect("the popup is open");
-    assert_eq!(shown.message, "look at the bid");
-    assert_eq!(shown.author, "fake assistant (agent)");
-    assert_eq!(
-        app.surfaces.toast.model_state.message(),
-        Some("hello — fake assistant (agent)"),
-        "a popup posts nothing to the toast lane"
-    );
-}
-
-/// An agent's `notify.sound` reports every refusal, not only the first of a
-/// run, and leaves the trader's alarm-failure state alone: that state decides
-/// whether the *alarm* toast shows, and an assistant's call is not an alarm.
-#[test]
-fn every_refused_agent_sound_is_reported_and_the_alarm_state_is_untouched() {
+fn the_window_attention_adapter_routes_lanes_and_leaves_the_alarm_state() {
     struct Refusing;
     impl crate::audio::AlertSink for Refusing {
         fn play(&mut self, _cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
@@ -1242,6 +1049,26 @@ fn every_refused_agent_sound_is_reported_and_the_alarm_state_is_untouched() {
         }
     }
     let (mut app, _commands) = app_with_history(4);
+    let mut access = crate::control::ControlAccess::new();
+    let actor = crate::app::control_host::tests::fake::FakeWindow::assistant();
+    let toast = serde_json::json!({ "message": "hello" });
+    crate::control::invoke_action(&mut app, &mut access, &actor, "notify.toast", toast)
+        .expect("a toast within budget is raised");
+    assert!(app.surfaces.agent_popup.model_state.pending().is_none());
+    let popup = serde_json::json!({ "message": "look at the bid" });
+    crate::control::invoke_action(&mut app, &mut access, &actor, "notify.popup", popup)
+        .expect("a popup within budget is raised");
+    let shown = (app.surfaces.agent_popup.model_state.pending()).expect("the popup is open");
+    assert_eq!(
+        (shown.message.as_str(), shown.author.as_str()),
+        ("look at the bid", "fake assistant (agent)")
+    );
+    assert_eq!(
+        app.surfaces.toast.model_state.message(),
+        Some("hello — fake assistant (agent)"),
+        "the toast is attributed, and a popup posts nothing to its lane"
+    );
+
     app.audio.alerts = Box::new(Refusing);
     for call in 0..2 {
         assert_eq!(
@@ -1261,39 +1088,41 @@ fn every_refused_agent_sound_is_reported_and_the_alarm_state_is_untouched() {
 /// C19: every canvas action runs through the control plane with a readable
 /// result, and the observer scene names a control that operates it: the
 /// window menu, a layout, minimize, maximize, restore, remove, add widget,
-/// float, dock, park, pop out and return.
+/// float, dock, park, pop out and return. Each action's rule is
+/// `canvas_tests`'; the capsule and pane-menu controls are painted here.
 #[test]
 fn canvas_actions_drive_through_the_control_plane() {
     use quantick_control_handlers::canvas as wire;
+    use quantick_ui_model::{canvas_popovers::Intent as Popover, remove_chart::Intent as Menu};
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
-    let size = TEST_WINDOW;
     let settle = |app: &mut QuantickApp| {
         for _ in 0..4 {
-            run_frame_at(app, &ctx, size);
+            run_frame_at(app, &ctx, TEST_WINDOW);
         }
     };
     settle(&mut app);
     let mut seen = std::collections::BTreeSet::new();
-    let look = |app: &QuantickApp, seen: &mut std::collections::BTreeSet<String>| {
+    let mut look = |app: &QuantickApp| {
         let scene = observer_scene(app);
-        let controls = scene["controls"]
-            .as_array()
-            .expect("a control list")
-            .clone();
+        let controls = scene["controls"].as_array().expect("a control list");
         seen.extend(
-            controls
-                .iter()
+            (controls.iter())
                 .filter_map(|control| control["capability_id"].as_str().map(str::to_owned)),
         );
     };
     let call = |app: &mut QuantickApp, id: &str, input: serde_json::Value| {
         let origin = crate::control::ActionOrigin::Human;
-        let out = app
-            .control_action(id, 1, origin, input)
+        let out = (app.control_action(id, 1, origin, input))
             .unwrap_or_else(|error| panic!("{id}: {error:?}"));
         settle(app);
         out
+    };
+    // The pane menu of `slot` open, settled, and its controls looked at.
+    let menu = |app: &mut QuantickApp, slot: u32| {
+        let tab = app.runtime.tabs.active_id();
+        (app.surfaces.remove_chart).update_scoped(tab, Menu::SetMenuOpen(Some(slot)));
+        settle(app);
     };
     let open = call(
         &mut app,
@@ -1301,104 +1130,61 @@ fn canvas_actions_drive_through_the_control_plane() {
         serde_json::json!({}),
     );
     assert_eq!(open["open"], true, "the window menu reads back open");
-    look(&app, &mut seen);
-    let picked = call(
-        &mut app,
-        wire::PICK_LAYOUT_CAPABILITY_ID,
-        serde_json::json!({ "preset_id": "time+flow" }),
-    );
+    look(&app);
+    let layout = serde_json::json!({ "preset_id": "time+flow" });
+    let picked = call(&mut app, wire::PICK_LAYOUT_CAPABILITY_ID, layout);
     assert_eq!(picked["preset_id"], "time+flow");
-    app.surfaces
-        .canvas_popovers
-        .update(quantick_ui_model::canvas_popovers::Intent::SetLayoutOpen(
-            true,
-        ));
+    (app.surfaces.canvas_popovers).update(Popover::SetLayoutOpen(true));
     settle(&mut app);
-    look(&app, &mut seen);
-    let added = call(
-        &mut app,
-        wire::ADD_WIDGET_CAPABILITY_ID,
-        serde_json::json!({ "widget_id": "timeframe-chart" }),
-    );
+    look(&app);
+    let widget = serde_json::json!({ "widget_id": "timeframe-chart" });
+    let added = call(&mut app, wire::ADD_WIDGET_CAPABILITY_ID, widget);
     let slot = added["slot"].as_u64().expect("the added chart's slot") as u32;
-    assert!(
-        added["panes"]
-            .as_array()
-            .is_some_and(|panes| panes.iter().any(|pane| pane["mode"] == "floating"))
-    );
+    let in_mode = |out: &serde_json::Value, mode: &str| {
+        (out["panes"].as_array()).is_some_and(|panes| panes.iter().any(|pane| pane["mode"] == mode))
+    };
+    assert!(in_mode(&added, "floating"));
     app.surfaces
         .canvas_popovers
-        .update(quantick_ui_model::canvas_popovers::Intent::SetAddOpen(true));
+        .update(Popover::SetAddOpen(true));
     settle(&mut app);
-    look(&app, &mut seen);
+    look(&app);
     let pane = serde_json::json!({ "slot": slot });
-    let docked = call(
-        &mut app,
-        wire::DOCK_CAPABILITY_ID,
-        serde_json::json!({ "slot": slot, "edge": "left" }),
-    );
+    let edge = serde_json::json!({ "slot": slot, "edge": "left" });
+    let docked = call(&mut app, wire::DOCK_CAPABILITY_ID, edge);
     assert_eq!(docked["preset_id"], "time+time+flow");
     let floated = call(&mut app, wire::FLOAT_CAPABILITY_ID, pane.clone());
     assert_eq!(floated["changed"], true);
-    look(&app, &mut seen);
-    let parked = call(
-        &mut app,
-        wire::PARK_CAPABILITY_ID,
-        serde_json::json!({ "slot": slot, "corner": "top_left" }),
-    );
-    assert!(parked["panes"].is_array());
-    app.surfaces.remove_chart.update_scoped(
-        app.runtime.tabs.active_id(),
-        quantick_ui_model::remove_chart::Intent::SetMenuOpen(Some(slot)),
-    );
-    settle(&mut app);
-    look(&app, &mut seen);
+    look(&app);
+    let corner = serde_json::json!({ "slot": slot, "corner": "top_left" });
+    assert!(call(&mut app, wire::PARK_CAPABILITY_ID, corner)["panes"].is_array());
+    menu(&mut app, slot);
+    look(&app);
     let out = call(&mut app, wire::POP_OUT_CAPABILITY_ID, pane.clone());
-    assert!(
-        out["panes"]
-            .as_array()
-            .is_some_and(|panes| panes.iter().any(|pane| pane["mode"] == "os_window"))
-    );
-    app.surfaces.remove_chart.update_scoped(
-        app.runtime.tabs.active_id(),
-        quantick_ui_model::remove_chart::Intent::SetMenuOpen(Some(slot)),
-    );
-    settle(&mut app);
-    look(&app, &mut seen);
-    let back = call(&mut app, wire::RETURN_CAPABILITY_ID, pane.clone());
+    assert!(in_mode(&out, "os_window"));
+    menu(&mut app, slot);
+    look(&app);
+    let back = call(&mut app, wire::RETURN_CAPABILITY_ID, pane);
     assert_eq!(back["changed"], true);
     let time = app.active_tab().canvas.state.tree().panes()[0].0;
     let time_pane = serde_json::json!({ "slot": time });
-    app.surfaces.remove_chart.update_scoped(
-        app.runtime.tabs.active_id(),
-        quantick_ui_model::remove_chart::Intent::SetMenuOpen(Some(time)),
-    );
-    settle(&mut app);
-    look(&app, &mut seen);
+    menu(&mut app, time);
+    look(&app);
     call(&mut app, wire::MAXIMIZE_CAPABILITY_ID, time_pane.clone());
-    app.surfaces.remove_chart.update_scoped(
-        app.runtime.tabs.active_id(),
-        quantick_ui_model::remove_chart::Intent::SetMenuOpen(Some(time)),
-    );
-    settle(&mut app);
-    look(&app, &mut seen);
+    menu(&mut app, time);
+    look(&app);
     call(&mut app, wire::RESTORE_CAPABILITY_ID, time_pane.clone());
     let folded = call(&mut app, wire::MINIMIZE_CAPABILITY_ID, time_pane.clone());
     assert_eq!(folded["changed"], true);
-    look(&app, &mut seen);
+    look(&app);
     call(&mut app, wire::RESTORE_CAPABILITY_ID, time_pane);
-    app.surfaces.remove_chart.update_scoped(
-        app.runtime.tabs.active_id(),
-        quantick_ui_model::remove_chart::Intent::SetMenuOpen(Some(slot)),
+    menu(&mut app, slot);
+    look(&app);
+    let confirmed = serde_json::json!({ "slot": slot, "confirm": true });
+    assert_eq!(
+        call(&mut app, wire::REMOVE_CAPABILITY_ID, confirmed)["changed"],
+        true
     );
-    settle(&mut app);
-    look(&app, &mut seen);
-    let removed = call(
-        &mut app,
-        wire::REMOVE_CAPABILITY_ID,
-        serde_json::json!({ "slot": slot, "confirm": true }),
-    );
-    assert_eq!(removed["changed"], true);
     for id in [
         wire::OPEN_WINDOW_MENU_CAPABILITY_ID,
         wire::PICK_LAYOUT_CAPABILITY_ID,
