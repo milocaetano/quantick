@@ -27,7 +27,7 @@ use quantick_layers::ChartLayer;
 use quantick_session::strategies::PaneStrategies;
 use quantick_sources::config::FeedCapabilities;
 
-use crate::pane_layers::{FlowLayers, PaneLayerRead};
+use quantick_session::pane_layers::{FlowLayers, PaneLayerRead};
 
 /// The pane, read-only, as its canvas menu sees it.
 pub struct PaneMenuRead<'a, F> {
