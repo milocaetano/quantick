@@ -80,6 +80,7 @@ crates/pine/src/ir/program.rs 1
 crates/pine/src/ir/runtime.rs 4
 crates/pine/src/libraries/runtime.rs 1
 crates/pine/src/types/check.rs 1
+crates/session/src/pane_layers.rs 2
 crates/session/src/pane_stack.rs 2
 crates/session/src/script_draft/mod.rs 1
 crates/session/src/strategy_desk.rs 3
@@ -106,7 +107,6 @@ crates/ui-model/src/canvas_guides.rs 1
 crates/ui-model/src/harness/strategy_demo.rs 1
 crates/ui-model/src/indicator_layout.rs 6
 crates/ui-model/src/market_palette.rs 1
-crates/ui-model/src/pane_layers.rs 2
 crates/ui-model/src/paper_report.rs 1
 crates/ui-model/src/script_editor.rs 5
 crates/ui-model/src/script_editor_host.rs 3

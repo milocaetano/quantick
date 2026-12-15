@@ -42,8 +42,8 @@ use quantick_workspace::session::LayoutSession;
 use quantick_workspace::workspace_book::{WorkspaceBook, capture_recipe};
 use quantick_workspace::workspace_recipe::WorkspaceRecipe;
 
-use crate::pane_layers::{FlowLayers, PaneLayerRead};
 use crate::pane_menu_apply::PaneMenuWrite;
+use quantick_session::pane_layers::{FlowLayers, PaneLayerRead};
 
 /// One chart pane, as the record reads it.
 pub trait PaneRecordRead {

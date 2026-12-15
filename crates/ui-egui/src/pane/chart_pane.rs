@@ -12,7 +12,7 @@ use quantick_chart::pane_header::{
 use quantick_chart::side_label::SideLabel;
 use quantick_control_handlers::bubble_scale::{BubbleScalePane, sample_target as target};
 use quantick_engine::bar_selection::BarInputAvailability;
-use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerFacts};
+use quantick_layers::{ChartLayer, LayerActions, LayerFacts};
 use quantick_session::pane_stack::TabPane;
 use std::collections::BTreeMap;
 
@@ -132,15 +132,6 @@ impl TabPane for ChartPane {
 }
 
 impl ChartPane {
-    /// The tape's two modes, `(tape_only, native_tape)`: tape only hides the
-    /// candles, the native tape fits the shared price axis beside them or alone.
-    pub(crate) fn tape_modes(&self) -> (bool, bool) {
-        self.orderflow.as_ref().map_or((false, false), |view| {
-            let config = view.cached_config();
-            (config.shows_tape_alone(), config.native_tape())
-        })
-    }
-
     /// The candle view on screen: the stored one, or on a tape-only pane the
     /// live edge, a copy, so the stored one waits for the candles untouched.
     pub(crate) fn shown_viewport(&self) -> crate::viewport::Viewport {
@@ -187,17 +178,6 @@ impl ChartPane {
         }
     }
 
-    /// The layer answers — see [`layers::PaneLayerRead`].
-    pub(crate) fn layer_read(&self) -> layers::PaneLayerRead<'_> {
-        layers::PaneLayerRead {
-            layers: &self.layers,
-            orderflow: self.orderflow.as_ref(),
-            state: &self.series.state,
-            footprint: &self.presentation.footprint,
-            style: &self.presentation.candles,
-            drawings: &self.drawings,
-        }
-    }
     /// The layer switches — see [`layers::PaneLayerWrite`].
     pub(crate) fn layer_write(&mut self) -> layers::PaneLayerWrite<'_> {
         self.menu_write().layer
@@ -225,12 +205,6 @@ impl ChartPane {
     }
     pub fn layer_switched_on(&self, layer: ChartLayer, style: &ChartStyle) -> bool {
         self.layer_read().switched_on(layer, style)
-    }
-    pub fn layer_visible(&self, layer: ChartLayer, style: &ChartStyle) -> bool {
-        self.layer_read().visible(layer, style)
-    }
-    pub fn layer_blocked(&self, layer: ChartLayer, feed: FeedCapabilities) -> Option<LayerBlock> {
-        self.layer_read().blocked(layer, feed)
     }
     pub fn set_layer_visible(&mut self, layer: ChartLayer, on: bool, out: &mut LayerActions) {
         quantick_layers::set_visible(&mut self.layer_write(), layer, on, out);
@@ -329,32 +303,6 @@ impl ChartPane {
     /// An egui interaction id scoped to this pane.
     pub(super) fn interaction_id(&self, name: &'static str) -> egui::Id {
         egui::Id::unique((name, self.id))
-    }
-
-    /// Width reserved for the live strip this frame. The aggression histogram runs on the trade
-    /// stream every source provides (replay included), so without book data the strip degrades to
-    /// that histogram alone. No tape, or the tape alone, has no strip: it is the trail's (§11).
-    pub fn live_strip_width(&self, capabilities: FeedCapabilities) -> f32 {
-        // Both halves of the strip come from the source: resting depth and the aggressions landing
-        // into it. A source producing neither fills none of it, and the band would be an empty rect
-        // narrowing the candles for good. Passed in rather than cached on the pane, for the reason
-        // `layer_blocked` states: the running feed is resolved once per frame by the caller, and a
-        // copy here would be one more thing to keep in step when MetaTrader narrows its
-        // capabilities mid-session.
-        let beside = self.beside_strip_width(capabilities);
-        if self.tape_modes().0 { 0.0 } else { beside }
-    }
-
-    /// The strip the trail carries beside the tape in either view: tape only measures the
-    /// beside view it returns to with it.
-    pub(super) fn beside_strip_width(&self, capabilities: FeedCapabilities) -> f32 {
-        let (layer, facts) = (ChartLayer::LiveStrip, self.layer_facts(Some(capabilities)));
-        let on = quantick_layers::LayerState::effective(layer, self.layers.requested(layer), facts);
-        if on {
-            crate::live_strip::LIVE_STRIP_WIDTH_PX
-        } else {
-            0.0
-        }
     }
 
     /// The palette this pane paints with: order flow takes the plot surface's.
