@@ -66,10 +66,10 @@ pub struct OrderBookState {
     unreadable: bool,
 }
 
-/// Price levels a side the host receives, nearest the touch: WIN's book runs
-/// to about 750 levels a side, so the host sees the 300 nearest, not the
-/// whole depth Cedro sells; the levels past them are cut.
-pub const PUBLISHED_LEVELS_PER_SIDE: usize = 300;
+/// Safety bound on the price levels a side the host receives, nearest the
+/// touch. WIN's book runs to about 750 levels a side, so the whole depth Cedro
+/// sells reaches the host; only a book past this bound is cut.
+pub const PUBLISHED_LEVELS_PER_SIDE: usize = 1000;
 
 impl OrderBookState {
     pub fn new() -> Self {
@@ -616,6 +616,20 @@ mod tests {
             book.apply_add(&entry(BookSide::Bid, i, 1000 - (i as i64) * 10, 1));
         }
         assert_eq!(book.price_grid(), Some(Decimal::from(5)));
+    }
+
+    #[test]
+    fn a_750_level_book_is_published_whole() {
+        let mut book = OrderBookState::new();
+        for i in 0..750i64 {
+            book.apply_add(&entry(BookSide::Bid, i as usize, 10000 - i * 5, 1));
+            book.apply_add(&entry(BookSide::Ask, i as usize, 10005 + i * 5, 1));
+        }
+        let Some(BookOutput::Snapshot { bids, asks }) = book.apply_snapshot_end() else {
+            panic!("expected a snapshot");
+        };
+        assert_eq!(bids.len(), 750);
+        assert_eq!(asks.len(), 750);
     }
 
     #[test]
