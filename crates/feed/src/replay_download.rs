@@ -33,8 +33,8 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use quantick_replay::download_selection::DayTemplate;
 
-use crate::config::ProviderKind;
 use crate::mt5_bridge;
+use quantick_sources::config::ProviderKind;
 
 /// Where `export_session.py` lives, relative to the repository root.
 const EXPORT_SCRIPT: &str = "tools/mt5/export_session.py";

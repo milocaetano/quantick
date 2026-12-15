@@ -94,25 +94,27 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
     let dir = crate::scratch::ScratchDir::new("frame-tail-reload");
     let calls = std::cell::Cell::new(0);
     let mut endpoints = Vec::new();
-    let mut spawn =
-        |provider, symbol: &str, _settings: &quantick_feed::config::MetaTraderSettings, _cache| {
-            assert_eq!(provider, ProviderKind::Binance);
-            assert_eq!(symbol, "TESTUSDT");
-            calls.set(calls.get() + 1);
-            let (events, event_rx) = mpsc::channel(64);
-            let (book, book_rx) = mpsc::channel(64);
-            let (commands, command_rx) = mpsc::channel(16);
-            endpoints.push((events, book, command_rx));
-            FeedHandle {
-                events: event_rx,
-                book_events: book_rx,
-                notices: feed::silent_notices(),
-                capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-                latency: feed::unsplit_latency(),
-                commands,
-                replay: None,
-            }
-        };
+    let mut spawn = |provider,
+                     symbol: &str,
+                     _settings: &quantick_sources::config::MetaTraderSettings,
+                     _cache| {
+        assert_eq!(provider, ProviderKind::Binance);
+        assert_eq!(symbol, "TESTUSDT");
+        calls.set(calls.get() + 1);
+        let (events, event_rx) = mpsc::channel(64);
+        let (book, book_rx) = mpsc::channel(64);
+        let (commands, command_rx) = mpsc::channel(16);
+        endpoints.push((events, book, command_rx));
+        FeedHandle {
+            events: event_rx,
+            book_events: book_rx,
+            notices: feed::silent_notices(),
+            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
+            latency: feed::unsplit_latency(),
+            commands,
+            replay: None,
+        }
+    };
     let _ = frame(&mut app, &ctx, Vec::new(), &mut spawn, late);
     let drawing;
     {
@@ -333,7 +335,7 @@ fn frame_tail_recoveries_read_the_tab_facts_and_spawn_through_the_injected_spawn
     );
     let calls = std::cell::Cell::new(0);
     let mut endpoints = Vec::new();
-    let mut spawn = |_, _: &str, _: &quantick_feed::config::MetaTraderSettings, _| {
+    let mut spawn = |_, _: &str, _: &quantick_sources::config::MetaTraderSettings, _| {
         calls.set(calls.get() + 1);
         let (tx, rx) = mpsc::channel(64);
         let (book, books) = mpsc::channel(64);

@@ -26,7 +26,7 @@ pub(in crate::pane) struct DividerPass<'a> {
     pub seam: usize,
     pub boundary: Option<usize>,
     pub bars: &'a [quantick_engine::Bar],
-    pub gaps: &'a [quantick_feed::FeedGap],
+    pub gaps: &'a [quantick_sources::feed_event::FeedGap],
 }
 impl DividerPass<'_> {
     fn paint(&self, build: impl FnOnce(&DividerFrame<'_>, &ResolvedTheme) -> Vec<ScenePrim>) {

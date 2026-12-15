@@ -294,7 +294,8 @@ fn the_overlay_stands_down_while_the_popup_is_open() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
     let headline = "MetaTrader 5 is not running";
-    app.active_tab_mut().link.notice = quantick_feed::FeedNotice::attention(headline, "Open it.");
+    app.active_tab_mut().link.notice =
+        quantick_sources::feed_event::FeedNotice::attention(headline, "Open it.");
     run_frame(&mut app, &ctx);
     // Stood long enough: the overlay's delay, told to the clock it reads.
     let past = metrics::wall_clock_ms() - quantick_chart::connection_state::OVERLAY_DELAY_MS;
@@ -345,7 +346,7 @@ fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
     app.active_tab_mut().link.notice =
-        quantick_feed::FeedNotice::attention("MT5 is down", "Open it.");
+        quantick_sources::feed_event::FeedNotice::attention("MT5 is down", "Open it.");
     let panes = run_frame(&mut app, &ctx);
     let header = painted_text_center(&panes, "ORDER FLOW").expect("the band names the pane");
     for chrome in CHROME {
@@ -481,7 +482,7 @@ fn a_late_feed_pauses_the_toolbar_buy_and_offers_reconnect() {
     assert_eq!(app.active_tab().paper.trade_gate(), None, "it keeps up");
     assert!(!app.chrome_reads().feed_reconnect_offered());
 
-    app.active_tab_mut().link.forced_latency = Some(feed::FeedLatency {
+    app.active_tab_mut().link.forced_latency = Some(quantick_sources::timing::FeedLatency {
         arrival_lag_ms: 900,
         source_lag_ms: Some(80),
         source_lag_peak_ms: None,
@@ -986,9 +987,9 @@ fn a_reply_at_an_unexpected_base_interval_is_refused() {
         .try_send(FeedEvent::OhlcvHistory {
             // Five-minute candles, from a venue that one day changes its
             // mind about what it serves.
-            interval_ms: 5 * quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: 5 * quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();

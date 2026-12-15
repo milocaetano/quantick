@@ -25,9 +25,9 @@ use crate::shell::Tab;
 
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 #[cfg(any(feature = "scenario-harness", test))]
-use quantick_feed::ReplayControl;
+use quantick_replay::clock::ReplayControl;
 #[cfg(any(feature = "scenario-harness", test))]
-use quantick_feed::history_reach::ReachOutcome;
+use quantick_sources::history_reach::ReachOutcome;
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_ui_model::harness::{
     ContextMenuPane, HISTORY_NOTE_HOOK_FRAMES, LOAD_OLDER_CANDLES_HOOK_FRAMES,
