@@ -63,6 +63,7 @@ mod drawing_support;
 mod gateway_support;
 mod history_support;
 mod indicator_support;
+mod quick_range_support;
 mod support;
 
 use canvas_support::*;
@@ -74,6 +75,7 @@ use history_support::*;
 pub(crate) use indicator_support::update_indicator_settings;
 use indicator_support::*;
 pub(super) use indicator_support::{pane_set, settle_indicators};
+use quick_range_support::*;
 use support::*;
 
 mod account_route_tests;
