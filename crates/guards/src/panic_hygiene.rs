@@ -9,7 +9,8 @@
 //! while they drain.
 //!
 //! In every `crates/<crate>/src` production file, except the dev-only
-//! [`EXEMPT_CRATES`], it counts one unit for each:
+//! [`EXEMPT_CRATES`] and a `test_support` module its parent gates behind
+//! [`DEV_ONLY_GATE`] (see [`dev_only`]), it counts one unit for each:
 //!
 //! - `.unwrap()` and `.expect(..)` method calls;
 //! - `panic!`, `unreachable!`, `todo!` and `unimplemented!` invocations;
@@ -54,6 +55,14 @@ const SOURCE: &str = "crates";
 
 /// Crates that only tests link: a panic there is how a helper fails a test.
 pub const EXEMPT_CRATES: [&str; 1] = ["test-support"];
+
+/// The module that holds a crate's test helpers for other crates' tests.
+const DEV_ONLY_MODULE: &str = "test_support";
+
+/// The gate, whitespace removed, that keeps a [`DEV_ONLY_MODULE`] out of every
+/// production build: the crate's own tests and the `test-support` feature that
+/// only `[dev-dependencies]` turn on. A panic there fails a test, like `assert!`.
+pub const DEV_ONLY_GATE: &str = "#[cfg(any(test,feature=\"test-support\"))]";
 
 /// The method calls that panic on `None` or `Err`.
 const PANICKING_METHODS: [&str; 2] = ["unwrap", "expect"];
@@ -104,14 +113,69 @@ pub const POLICY: Policy = Policy {
 };
 
 /// Whether a workspace-relative path is a file this guard counts: production
-/// code under a crate's `src/`, outside the exempt crates.
-fn counted(relative: &str) -> bool {
+/// code under a crate's `src/`, outside the exempt crates and dev-only modules.
+fn counted(root: &Path, relative: &str) -> bool {
     let mut parts = relative.split('/');
     let (Some("crates"), Some(krate), Some("src")) = (parts.next(), parts.next(), parts.next())
     else {
         return false;
     };
-    !EXEMPT_CRATES.contains(&krate) && size::tracked(relative) && !lex::is_test_file(relative)
+    !EXEMPT_CRATES.contains(&krate)
+        && size::tracked(relative)
+        && !lex::is_test_file(relative)
+        && !dev_only(root, relative)
+}
+
+/// Whether the path lies in a [`DEV_ONLY_MODULE`] (`test_support.rs` or under
+/// `test_support/`) whose parent module file declares it right under
+/// [`DEV_ONLY_GATE`]. The gate is read, never assumed from the name: the same
+/// module declared without it, or one the parent cannot be found for (a
+/// `#[path]` module), still counts.
+fn dev_only(root: &Path, relative: &str) -> bool {
+    let parts: Vec<&str> = relative.split('/').collect();
+    let Some(at) = parts
+        .iter()
+        .skip(3)
+        .position(|part| part.strip_suffix(".rs").unwrap_or(part) == DEV_ONLY_MODULE)
+        .map(|at| at + 3)
+    else {
+        return false;
+    };
+    let dir = parts[..at].join("/");
+    let parents = if at == 3 {
+        [format!("{dir}/lib.rs"), format!("{dir}/main.rs")]
+    } else {
+        [format!("{dir}.rs"), format!("{dir}/mod.rs")]
+    };
+    parents.iter().any(|parent| {
+        fs::read_to_string(root.join(parent)).is_ok_and(|source| declares_gated(&source))
+    })
+}
+
+/// Whether `source` declares `mod test_support;` (any visibility) with
+/// [`DEV_ONLY_GATE`] among the attribute lines directly above it. Line-based
+/// on the raw text, because the masked view blanks the feature's name.
+fn declares_gated(source: &str) -> bool {
+    let declaration = format!("mod{DEV_ONLY_MODULE};");
+    let mut gated = false;
+    for line in source.lines() {
+        let line: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        if line == DEV_ONLY_GATE {
+            gated = true;
+            continue;
+        }
+        if line.starts_with("#[") || line.starts_with("///") {
+            continue;
+        }
+        let declared = line
+            .strip_suffix(declaration.as_str())
+            .is_some_and(|visibility| visibility.is_empty() || visibility.starts_with("pub"));
+        if gated && declared {
+            return true;
+        }
+        gated = false;
+    }
+    false
 }
 
 /// The panic sites and string errors in one file's production view.
@@ -242,7 +306,7 @@ pub fn counts(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     // A missing source tree is a scan that failed, never a count of zero.
     window_reach::files(root, SOURCE, &mut found, &mut missed);
     let mut counts = Vec::new();
-    for path in found.into_iter().filter(|path| counted(path)) {
+    for path in found.into_iter().filter(|path| counted(root, path)) {
         match fs::read(root.join(&path)).map(String::from_utf8) {
             Ok(Ok(source)) => counts.push((path, sites_of(&source))),
             Ok(Err(_)) => missed.push(format!("  {path}: does not decode as UTF-8")),
@@ -283,7 +347,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     if POLICY.owns(relative) {
         return check(root);
     }
-    if !counted(relative) {
+    if !counted(root, relative) {
         return Vec::new();
     }
     let recorded = match POLICY.baseline(root) {
