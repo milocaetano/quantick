@@ -12210,7 +12210,9 @@
                     "type": "null"
                   }
                 ],
-                "description": "Always `null`: no longer measured; read `drain_time`. Kept so a\nversion 1 reader still finds the field it was published with; the\ndrain-time figures never travel under this name, because they\nmeasure something else."
+                "deprecated": true,
+                "description": "Always `null`: no longer measured; read `drain_time`. Kept so a\nversion 1 reader still finds the field it was published with; the\ndrain-time figures never travel under this name, because they\nmeasure something else.",
+                "x-retired": true
               },
               "sampled_prints": {
                 "$ref": "#/$defs/WireU64",

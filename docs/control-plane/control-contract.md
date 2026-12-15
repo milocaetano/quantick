@@ -80,6 +80,20 @@ Capability and protocol versions are independent. Adding a capability does not
 bump the protocol. A breaking change to one capability bumps only that
 capability unless the envelope itself changed.
 
+A retired field is the field counterpart of a deprecated alias. When a
+published field stops carrying data, its schema property carries the JSON
+Schema keyword `"deprecated": true` and the extension `"x-retired": true`,
+emitted from `#[deprecated]` and `#[schemars(extend("x-retired" = true))]` on
+the Rust field. Its description names what replaced it. A reader may assume
+that a retired field is always `null` in that capability version, never "not
+yet", and that it will be removed. Adding the marker to a field is additive.
+
+A retired field stays in the schema, marked, for at least one minor release
+whose retained baseline under `schemas/control/released/` carries the marker.
+Only after that release may it be removed. The compatibility checker does not
+read the marker: removing a retired field is breaking exactly as removing an
+unmarked one is, so the removal follows the breaking-change rule of section 4.
+
 ## 3. Envelopes and wire values
 
 Every external request envelope carries:
