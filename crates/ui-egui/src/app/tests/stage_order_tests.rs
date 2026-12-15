@@ -372,7 +372,7 @@ fn the_tail_before_the_canvas_never_publishes_the_offline_corner() {
     let corner = |order: &[FrameStage]| {
         let (mut app, _events, _commands, _book) = test_app();
         let ctx = egui::Context::default();
-        app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+        app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
         staged_frame(&mut app, &ctx, order);
         staged_frame(&mut app, &ctx, order);
         app.chrome_reads().feed_drawn().chip
@@ -421,7 +421,7 @@ fn the_capture_heartbeat_before_the_source_drain_leaves_a_reset_market_unrecorde
 
 #[test]
 fn the_note_hook_before_the_expiry_draws_a_frame_with_an_empty_lane() {
-    let ending = quantick_feed::history_reach::CampaignEnd::NothingComingBack;
+    let ending = quantick_sources::history_reach::CampaignEnd::NothingComingBack;
     let note_after_frame = |order: &[FrameStage]| {
         let ctx = egui::Context::default();
         let (mut app, _commands) = app_with_history(12);
@@ -429,7 +429,7 @@ fn the_note_hook_before_the_expiry_draws_a_frame_with_an_empty_lane() {
         app.active_tab_mut().raise_history_note(ending.reason());
         app.chrome.harness.arm_history_note(ending, 8);
         // The frame on which the held note has outlived its linger.
-        let past_linger = Instant::now() + crate::tab::HISTORY_NOTE_LINGER;
+        let past_linger = Instant::now() + quantick_session::HISTORY_NOTE_LINGER;
         staged_frame_at(&mut app, &ctx, order, past_linger);
         app.active_tab().core.session.history_note().is_some()
     };
@@ -580,16 +580,20 @@ fn the_mark_before_the_trace_loads_is_injected_back_as_a_second_mark() {
         let dir = crate::scratch::ScratchDir::new("stage-order-trace-mark");
         // A recording whose sidecar already holds one traced mark.
         let (mut app, _commands) = app_with_history(12);
-        app.active_tab_mut()
-            .play_detached_for_test(replay_test_support::detached_link(recording_at(&dir)));
+        crate::shell::play_detached(
+            app.active_tab_mut(),
+            replay_test_support::detached_link(recording_at(&dir)),
+        );
         hover_bar(&mut app, &ctx, 6);
         app.take_mark(Some("recorded".to_owned()));
         drop(app);
 
         // Replayed again, with a scenario mark due on its first frame.
         let (mut app, _commands) = app_with_history(12);
-        app.active_tab_mut()
-            .play_detached_for_test(replay_test_support::detached_link(recording_at(&dir)));
+        crate::shell::play_detached(
+            app.active_tab_mut(),
+            replay_test_support::detached_link(recording_at(&dir)),
+        );
         app.control.scenarios.queue_mark("scenario".to_owned());
         staged_frame(&mut app, &ctx, order);
         app.control

@@ -63,13 +63,15 @@ use quantick_feed_mt5::{
     SideMode, TapeKind, run_bridge_server,
 };
 
-use crate::FeedLatency;
-use crate::config::{
+use quantick_sources::config::{
     BackfillStop, FeedCapabilities, MetaTraderSettings, Mt5Endpoint, Mt5SideSource, ProviderKind,
 };
+use quantick_sources::timing::FeedLatency;
 
 use super::mt5_bridge::{NoticeLatch, Supervision, supervise};
-use super::{DepthEvent, FeedCommand, FeedEvent, FeedHandle, FeedNotice};
+use super::{FeedCommand, FeedHandle};
+use quantick_orderbook::DepthEvent;
+use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 
 mod commands;
 mod gap_fill;
@@ -96,7 +98,7 @@ use latency::neutral_latency;
 use report::{bind_failure_notice, log_status, session_capabilities};
 
 #[cfg(any(test, feature = "harness"))]
-crate::hooks::declare_hooks!["QUANTICK_FAKE_LATENCY_SPLIT"];
+quantick_operability::declare_hooks!["QUANTICK_FAKE_LATENCY_SPLIT"];
 
 /// Depth events are independent from the established trade channel. Sized like
 /// the Binance backend's: a B3 book republishes far faster than the UI drains,
@@ -814,7 +816,7 @@ impl Mt5Feed {
         // re-cut: the fold places each candle in the UTC day holding most of
         // it, exact for a session inside one UTC day and the nearest day
         // otherwise.
-        if interval_ms == super::OHLCV_DAILY_INTERVAL_MS
+        if interval_ms == quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS
             && let Some(first) = bars.first()
             && first.open_time.rem_euclid(interval_ms) != 0
         {

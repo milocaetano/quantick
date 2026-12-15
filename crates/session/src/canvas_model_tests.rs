@@ -98,6 +98,24 @@ fn a_switch_reveals_focus_and_asks_only_for_missing_charts() {
     assert_eq!(model.folds(), (false, false), "the picked layout opens");
 }
 
+/// Each switch focuses the pane it reveals, so the first command after it
+/// lands on the chart that just appeared.
+#[test]
+fn each_switch_focuses_the_pane_it_reveals() {
+    use CanvasLayout::{Single, Time, TimeAndFlow};
+    let mut model = CanvasModel::default();
+    let mut focus = FLOW;
+    for (name, layout, focused) in [
+        ("single to the split reveals the chart", TimeAndFlow, TOP),
+        ("back to single", Single, FLOW),
+        ("single to time", Time, TOP),
+        ("time to the split reveals the flow pane", TimeAndFlow, FLOW),
+    ] {
+        focus = model.switch_layout(layout, 1, focus).expect(name);
+        assert_eq!(model.focused_side(1, focus), focused, "{name}");
+    }
+}
+
 #[test]
 fn nothing_built_falls_back_by_layout() {
     let mut model = CanvasModel::default();

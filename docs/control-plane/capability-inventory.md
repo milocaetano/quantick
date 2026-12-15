@@ -195,6 +195,7 @@ capability that cannot change application state.
 | `replay.transport.set` | 1 | `replay` | no | `cockpit`, `cockpit.layout` |
 | `scene.read` | 1 | `scene` | yes | `observe`, `observe.attention`, `observe.market`, `observe.workspace` |
 | `session.journal.delete` | 1 | `session` | no | `cockpit`, `cockpit.journal.delete` |
+| `session.journal.export` | 1 | `session` | no | `cockpit` |
 | `session.journal.set` | 1 | `session` | no | `cockpit` |
 | `session.lock_mark.set` | 1 | `session` | no | `cockpit` |
 | `session.pnl_display.set` | 1 | `session` | no | `cockpit` |

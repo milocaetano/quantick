@@ -20,7 +20,6 @@ pub mod live_desk;
 pub mod manage_workspaces;
 pub mod menu_close;
 pub mod pane;
-pub mod pane_layers;
 pub mod pane_menu;
 pub mod pane_menu_apply;
 pub mod pane_menu_scene;

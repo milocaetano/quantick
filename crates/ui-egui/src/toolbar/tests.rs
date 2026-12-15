@@ -266,7 +266,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                             tz: crate::timezone::TzOffset::default(),
                         },
                         history_candles: 0,
-                        older_candles: crate::tab::OlderCandles::NotArrivedYet,
+                        older_candles: quantick_session::OlderCandles::NotArrivedYet,
                         capabilities: FeedCapabilities {
                             transport: true,
                             book_capture: !replaying,
@@ -322,7 +322,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                         tz: crate::timezone::TzOffset::default(),
                     },
                     history_candles: 0,
-                    older_candles: crate::tab::OlderCandles::NotArrivedYet,
+                    older_candles: quantick_session::OlderCandles::NotArrivedYet,
                     capabilities: FeedCapabilities {
                         transport: true,
                         ..FeedCapabilities::none()
@@ -426,7 +426,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                         tz: crate::timezone::TzOffset::default(),
                     },
                     history_candles: 0,
-                    older_candles: crate::tab::OlderCandles::NotArrivedYet,
+                    older_candles: quantick_session::OlderCandles::NotArrivedYet,
                     capabilities: FeedCapabilities {
                         transport: true,
                         book_capture: true,

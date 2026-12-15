@@ -12,7 +12,7 @@ none and says what to do next.
 
 ## Tools
 
-Every connection gets the observer set. A tool is a name for the instance's
+Every connection gets the observer set below. A tool is a name for the instance's
 own capabilities, never a second vocabulary beside them: most map to exactly
 one, the routed ones name a fixed set and let a property pick which, and
 `quantick_invoke` reaches whatever the instance registers.
@@ -24,12 +24,20 @@ one, the routed ones name a fixed set and let a property pick which, and
 | `quantick_get_chart_window` | `chart.window.read` | A paginated, append-only page of closed bars for one pane: OHLC, volume, delta, trade count and timestamps as exact decimal strings. The forming bar belongs to the snapshot's `chart.summary` scope, not to this series. |
 | `quantick_get_scene` | `scene.read` | Every control on screen with a frame-stable ID, its owner, whether it is selected, and a coded reason when it cannot be operated. Chart canvases carry their rectangle in logical points, not device pixels. |
 | `quantick_get_diagnostics` | `health.diagnostics.read` | The bounded health view: frame timing, feed arrival, order-flow engine state, worker and queue metrics, recent error counts. |
-| `quantick_capture_evidence` | `evidence.capture` | A hashed, redacted bundle of the named scopes, the events around them and the effective configuration, held in memory for a bounded time. Answers with a manifest and says in codes — never prose — what it does *not* carry. Read it back through `quantick_invoke` on `evidence.read`. Nothing is written to disk. |
-| `quantick_capture_chart` | `evidence.capture`, `evidence.read` | A native MCP PNG image of the entire Quantick window plus capture metadata. Validates every chunk and the assembled document/image before returning pixels; requires the screenshot and evidence grants. |
 | `quantick_read_events` | `events.read` | A page of the semantic event journal after a cursor or from `oldest`/`latest`, with `dropped_before` when retention passed the cursor. |
 | `quantick_wait_for_change` | `events.wait` | Parks (≤ 30 s) until the journal moves past the cursor, then the page that completes the call. |
 | `quantick_search_capabilities` | `control.describe`, filtered | Capabilities and scopes by substring or module, with availability and the reason when one is unavailable. With `capability_id`: that capability's whole registry entry — description, permissions and schemas — beside the effective scopes. |
 | `quantick_invoke` | any registered capability | The long tail, under the same authority checks as the named tools. Omit `capability_version` and it calls the newest version the instance registers for that ID, read from `control.describe`; the result's `capability_version` says which one answered, and a refused describe is returned as the answer, retryable as given. An explicit version is sent as given. Optional `idempotency_key` is validated and passed unchanged in the request envelope, never inside the capability payload. |
+
+The **analyst** profile adds the private reads: the paper account, the
+trader's own text, redacted logs, evidence bundles and screenshots. It is still
+read-only. Two tools reach a capability only that tier holds, so the observer
+is not offered them:
+
+| Tool | Capability | What it answers |
+| --- | --- | --- |
+| `quantick_capture_evidence` | `evidence.capture` | A hashed, redacted bundle of the named scopes, the events around them and the effective configuration, held in memory for a bounded time. Answers with a manifest and says in codes — never prose — what it does *not* carry. Read it back through `quantick_invoke` on `evidence.read`. Nothing is written to disk. |
+| `quantick_capture_chart` | `evidence.capture`, `evidence.read` | A native MCP PNG image of the entire Quantick window plus capture metadata. Validates every chunk and the assembled document/image before returning pixels; requires the screenshot and evidence grants. |
 
 With the **annotator** profile the trader granted, the tool set also carries
 the half of the loop that answers on the chart:
@@ -108,22 +116,22 @@ path. It writes no configuration file, embeds no token and launches nothing.
 Setup preserves an explicit `--allow-recovery` in the registration command
 and explains the separate window grant and recovery effects.
 
-## Native chart image: observer setup and real smoke test
+## Native chart image: analyst setup and real smoke test
 
 From the task checkout, build both executables. In PowerShell:
 
 ```powershell
 cargo build -p quantick-ui-egui -p quantick-mcp --features quantick-ui-egui/harness
-& .\target\debug\quantick-mcp.exe setup --client codex --profile observer
+& .\target\debug\quantick-mcp.exe setup --client codex --profile analyst
 ```
 
-Run the `codex mcp add quantick -- "<absolute executable path>" --profile observer`
+Run the `codex mcp add quantick -- "<absolute executable path>" --profile analyst`
 command printed by setup. Setup itself changes no configuration. If a Quantick
 registration already exists, inspect it before replacing it. Restart the Codex
 connection after registration or an executable update.
 
 Start the tested Quantick executable with a real desktop/GPU. In **Tools >
-Local agent access**, choose observer and enable only the required permissions:
+Local agent access**, choose analyst and enable only the required permissions:
 `observe`, `observe.workspace`, `observe.attention`, `observe.market` (for
 `scene.controls`), `observe.events`, `observe.system` (for the bundle),
 `observe.evidence`, and `observe.screenshot`. The `observe` floor is automatic,
@@ -145,7 +153,7 @@ user's workspace. Do not reuse an occupied MT5 port or close another instance.
 In Codex:
 
 1. Call `quantick_describe` and select the tested window's `instance_id`.
-2. Call `quantick_describe` with that ID; verify observer and the granted scopes.
+2. Call `quantick_describe` with that ID; verify analyst and the granted scopes.
 3. Call `quantick_capture_chart` with `{"instance_id":"<selected ID>"}`.
 4. Verify `isError: false`, one `content` item with `type: "image"` and
    `mimeType: "image/png"`, and decode its base64 with a PNG viewer. Check that
@@ -153,7 +161,7 @@ In Codex:
 5. Check `structuredContent.image_available`, `capture_revision`,
    `screenshot.width_px/height_px`, `control_regions`, and `coverage`. The
    base64 must occur only in the image item. The window displays its normal
-   capture notice. Confirm the observer tool list contains no order tools.
+   capture notice. Confirm the analyst tool list contains no order tools.
 6. Revoke screenshot access and call again: it must refuse without an image.
    Close the validation window through its normal close path when finished.
 

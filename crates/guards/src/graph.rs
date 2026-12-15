@@ -135,7 +135,11 @@ const TOP_OF_THE_GRAPH: &str = "ui-egui";
 /// links with it and changes no number: the `ui-egui` → shell-layer edge is not
 /// counted, and a sibling both still link counts once. While the layer is
 /// `ui-egui` alone, that is exactly `ui-egui`'s own count.
-pub const APP_DEPENDENCY_CEILING: usize = 24;
+///
+/// Raised once, 24 to 25, when the tab moved into session (#1783): the shell
+/// names the feed values it paints (`quantick-sources`) directly instead of
+/// through a session re-export.
+pub const APP_DEPENDENCY_CEILING: usize = 25;
 
 /// The shell layer: the crates that may link what owns threads, sockets and OS
 /// windows (`feed`, `gateway`, `platform`), and that [`APP_DEPENDENCY_CEILING`]

@@ -5,6 +5,7 @@ use eframe::egui;
 use super::workspace_runtime::WorkspaceRuntime;
 use crate::config::AppConfig;
 use quantick_control_handlers::wire::native_window::WindowState;
+use quantick_sources::feed_event::{FeedConnectionState, FeedNotice};
 use quantick_ui_model::chrome_tab_strip::{MarketFace, market_face};
 mod resize;
 
@@ -72,7 +73,7 @@ pub(super) use crate::surfaces::chrome_title_bar::{HEIGHT, WINDOW_BUTTON_WIDTH};
 pub(super) type Market<'a> = (&'a WorkspaceRuntime, &'a AppConfig);
 
 /// A tab's icon and quote, as its chip paints them and the scene tells them.
-pub(crate) fn tab_face(tab: &crate::tab::Tab, config: &AppConfig) -> MarketFace {
+pub(crate) fn tab_face(tab: &crate::shell::Tab, config: &AppConfig) -> MarketFace {
     let (state, feed) = (&tab.flow_pane.series.state, config.feed(&tab.core.feed_id));
     market_face(
         feed,
@@ -107,9 +108,9 @@ pub(super) fn chips_of(
                     .map(|c| quantick_stores::workspaces::WorkspaceLook::of(c, theme)),
                 feed: quantick_workspace::arrangement::strip::TabFeed::of_link(
                     tab.link.replay.is_some(),
-                    tab.link.feed_connection == quantick_feed::FeedConnectionState::Connected,
-                    tab.link.feed_connection == quantick_feed::FeedConnectionState::Reconnecting,
-                    matches!(tab.link.notice, quantick_feed::FeedNotice::Attention { .. }),
+                    tab.link.feed_connection == FeedConnectionState::Connected,
+                    tab.link.feed_connection == FeedConnectionState::Reconnecting,
+                    matches!(tab.link.notice, FeedNotice::Attention { .. }),
                 ),
             }
         })

@@ -13,6 +13,7 @@ use rust_decimal::Decimal;
 
 mod alert_observation_tests;
 mod lane_transport_tests;
+mod layer_reads_tests;
 mod renko_tests;
 
 /// The fixture tape's first print.
@@ -425,4 +426,17 @@ fn a_note_spacing_reads_the_pane_zoom_and_its_band_scale() {
     for (row, bands, on, spacing) in rows {
         assert_eq!(pane.text_spacing(&bands, on), spacing, "{row}");
     }
+}
+
+/// A chart-window cursor survives a live append and not a rewrite: the
+/// pagination revision stays on an append and moves on a prepend.
+#[test]
+fn a_live_append_keeps_the_pagination_revision_and_a_prepend_moves_it() {
+    let mut pane = ChartPane::flow(1, BarSpec::Tick(1), "TESTUSDT".to_owned());
+    pane.ingest_backfill(&(5..10).map(print_at).collect::<Vec<_>>());
+    let before = pane.pagination_revision();
+    pane.ingest_live_trade(&print_at(10));
+    assert_eq!(pane.pagination_revision(), before, "appended");
+    pane.prepend_history(&(0..5).map(print_at).collect::<Vec<_>>());
+    assert_ne!(pane.pagination_revision(), before, "rewritten");
 }

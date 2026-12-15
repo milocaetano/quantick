@@ -328,6 +328,7 @@ fn an_armed_rectangle_fires_on_the_force_bar_inside_it() {
         matches!(
             app.active_tab()
                 .anchors_on(crate::pane::PaneSide::Flow)
+                .expect("the pane has held a strategy")
                 .for_drawing(drawing)
                 .expect("instance")
                 .armed
@@ -341,6 +342,7 @@ fn an_armed_rectangle_fires_on_the_force_bar_inside_it() {
     assert_eq!(
         app.active_tab()
             .anchors_on(crate::pane::PaneSide::Flow)
+            .expect("the pane has held a strategy")
             .for_drawing(drawing)
             .expect("instance")
             .armed
@@ -362,9 +364,12 @@ fn an_armed_rectangle_fires_on_the_force_bar_inside_it() {
     for _ in 0..48 {
         print(&mut app, &mut id, "108");
     }
-    let instance = (app.active_tab().anchors_on(crate::pane::PaneSide::Flow))
-        .for_drawing(drawing)
-        .expect("the instance still rides the drawing");
+    let instance = (app
+        .active_tab()
+        .anchors_on(crate::pane::PaneSide::Flow)
+        .expect("the pane has held a strategy"))
+    .for_drawing(drawing)
+    .expect("the instance still rides the drawing");
     assert_eq!(
         instance.armed.state(),
         &quantick_strategy::ArmedState::Done,
@@ -467,6 +472,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     let instance = app
         .active_tab()
         .anchors_on(crate::pane::PaneSide::Flow)
+        .expect("the pane has held a strategy")
         .for_drawing(drawing)
         .expect("instance");
     assert_eq!(
@@ -498,6 +504,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     let instance = app
         .active_tab()
         .anchors_on(crate::pane::PaneSide::Flow)
+        .expect("the pane has held a strategy")
         .for_drawing(drawing)
         .expect("instance");
     assert_eq!(
@@ -540,6 +547,7 @@ fn co_triggered_instances_do_not_stack_orders() {
     let fired = app
         .active_tab()
         .anchors_on(crate::pane::PaneSide::Flow)
+        .expect("the pane has held a strategy")
         .instances
         .iter()
         .filter(|instance| {
@@ -566,9 +574,12 @@ fn a_timeline_reset_disarms_the_armed_instances_by_name() {
 
     app.active_tab_mut().reset_market_state(true);
 
-    let instance = (app.active_tab().anchors_on(crate::pane::PaneSide::Flow))
-        .for_drawing(drawing)
-        .expect("still attached");
+    let instance = (app
+        .active_tab()
+        .anchors_on(crate::pane::PaneSide::Flow)
+        .expect("the pane has held a strategy"))
+    .for_drawing(drawing)
+    .expect("still attached");
     assert_eq!(
         instance.armed.state(),
         &quantick_strategy::ArmedState::Disarmed {
@@ -849,7 +860,10 @@ fn duplicating_a_band_carries_its_armed_strategy_but_not_its_state() {
     assert_eq!(pane.drawings.items().len(), 2, "the band was duplicated");
     let copy = pane.drawings.items()[1].id;
     assert_ne!(copy, source);
-    let anchors = app.active_tab().anchors_on(crate::pane::PaneSide::Flow);
+    let anchors = app
+        .active_tab()
+        .anchors_on(crate::pane::PaneSide::Flow)
+        .expect("the pane has held a strategy");
     let carried = anchors
         .for_drawing(copy)
         .expect("the copy carries its own armed instance");
@@ -1059,9 +1073,9 @@ fn a_chart_cut_by_trades_takes_the_venue_lead_in_only_when_asked() {
     let (mut app, events, _commands) = history_app(&ctx);
     events
         .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();
@@ -1364,6 +1378,7 @@ fn drawing_owner_cleanup_case(operation: &str) {
     assert!(
         app.active_tab()
             .anchors_on(crate::pane::PaneSide::Flow)
+            .expect("the pane has held a strategy")
             .is_empty(),
         "owner strategy removed immediately"
     );
@@ -1371,9 +1386,11 @@ fn drawing_owner_cleanup_case(operation: &str) {
     assert_eq!(other.drawings.items().len(), 1);
     assert_eq!(other.drawings.items()[0].id, other_id);
     assert!(
-        (app.active_tab().anchors_on(crate::pane::PaneSide::Time(0)))
-            .for_drawing(other_id)
-            .is_some(),
+        (app.active_tab()
+            .anchors_on(crate::pane::PaneSide::Time(0))
+            .expect("the pane has held a strategy"))
+        .for_drawing(other_id)
+        .is_some(),
         "other pane strategy untouched"
     );
 }

@@ -21,13 +21,13 @@ use crate::pane::ChartPane;
 use crate::replay_view::ReplayAction;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::scene_painter::EguiRect;
-use crate::tab::Tab;
+use crate::shell::Tab;
 
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 #[cfg(any(feature = "scenario-harness", test))]
-use quantick_feed::ReplayControl;
+use quantick_replay::clock::ReplayControl;
 #[cfg(any(feature = "scenario-harness", test))]
-use quantick_feed::history_reach::ReachOutcome;
+use quantick_sources::history_reach::ReachOutcome;
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_ui_model::harness::{
     ContextMenuPane, HISTORY_NOTE_HOOK_FRAMES, LOAD_OLDER_CANDLES_HOOK_FRAMES,
@@ -69,26 +69,22 @@ impl ReplayTransportPort for super::workspace_calls::WorkspaceCalls<'_> {
 }
 
 /// Where a scripted right-click should land to reach `pane`'s menu on
-/// `flow`, the active tab's flow pane.
-///
-/// Uses geometry published by the draw; `None` until that geometry exists.
+/// `flow`, the active tab's flow pane: `quantick_ui_model`'s rule over the
+/// geometry its draw published.
 #[cfg(any(feature = "scenario-harness", test))]
 pub(crate) fn context_menu_point(pane: ContextMenuPane, flow: &ChartPane) -> Option<egui::Pos2> {
-    match pane {
-        ContextMenuPane::Axis => Some(flow.frame.price_gutter?.egui().center()),
-        ContextMenuPane::Time => Some(flow.frame.time_strip?.egui().center()),
-        ContextMenuPane::Indicator => flow.first_indicator_pane_center(),
-        ContextMenuPane::Chart | ContextMenuPane::Tape => {
-            let rect = flow.frame.chart_rect?.egui();
-            let [x, y] = quantick_ui_model::harness::context_menu_canvas_position(
-                pane,
-                rect.min.into(),
-                rect.size().into(),
-                flow.frame.lane_divider_x,
-            )?;
-            Some(egui::pos2(x, y))
-        }
-    }
+    let frame = &flow.frame;
+    let [x, y] = quantick_ui_model::harness::context_menu_point(
+        pane,
+        quantick_ui_model::harness::MenuTargets {
+            price_gutter: frame.price_gutter,
+            time_strip: frame.time_strip,
+            indicator_center: flow.first_indicator_pane_center().map(Into::into),
+            chart: frame.chart_rect,
+            lane_divider_x: frame.lane_divider_x,
+        },
+    )?;
+    Some(egui::pos2(x, y))
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
@@ -178,7 +174,7 @@ impl Harness {
     /// The `QUANTICK_LOAD_OLDER` hook: press "+ older" this many times, once
     /// the chart has something to page back from.
     ///
-    /// Goes through [`crate::tab::Tab::request_older_history`] — the very function the
+    /// Goes through [`crate::shell::Tab::request_older_history`] — the very function the
     /// toolbar button calls — rather than reaching for the feed command itself,
     /// so a run under this hook exercises the trader's path including its
     /// loading indicator, and cannot drift from it.
@@ -232,7 +228,7 @@ impl Harness {
     /// Holding it re-raises only while it is absent, so the surface itself is
     /// unchanged — the same sentence, from the same call, in the same lane.
     /// When the budget runs out the note keeps its ordinary
-    /// [`crate::tab::HISTORY_NOTE_LINGER`] from the last raise and then leaves
+    /// [`quantick_session::HISTORY_NOTE_LINGER`] from the last raise and then leaves
     /// on its own, so even a hooked run photographs a note that expires.
     pub(crate) fn apply_history_note_hook(&mut self, tabs: &mut ArrangementHost) {
         let Some(end) = self.history_note_ending() else {

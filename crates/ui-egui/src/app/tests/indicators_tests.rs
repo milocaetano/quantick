@@ -801,9 +801,9 @@ fn the_indicator_rebuild_covers_the_venue_prefix() {
 
     events
         .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();

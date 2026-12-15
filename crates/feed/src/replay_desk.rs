@@ -19,11 +19,11 @@ use quantick_replay::download_selection::{
 };
 use quantick_replay::{Library, ParseOptions, Session, SessionError};
 
-use crate::config::ProviderKind;
 use crate::replay_download::{
     self, DEFAULT_CONTEXT_SESSIONS, DEFAULT_JOIN_DAY_BEFORE, DownloadError, DownloadEvent,
     DownloadJob, DownloadRequest, Mt5SessionSource, SessionSource,
 };
+use quantick_sources::config::ProviderKind;
 
 /// Context choices offered. A week is the default; the ends are there because
 /// "just yesterday" and "the whole fortnight" are both real ways to prepare.

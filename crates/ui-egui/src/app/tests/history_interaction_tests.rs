@@ -130,7 +130,10 @@ fn a_held_chart_drag_survives_repeated_history_publications() {
         // An hour of tape is met by the page below, so each run ends on it
         // and publishes.
         with_config(h.state_mut(), |tab, config| {
-            tab.load_history(config, quantick_feed::history_reach::HistoryReach::Hours(1))
+            tab.load_history(
+                config,
+                quantick_sources::history_reach::HistoryReach::Hours(1),
+            )
         });
         h.run_steps(2);
         let chart = h

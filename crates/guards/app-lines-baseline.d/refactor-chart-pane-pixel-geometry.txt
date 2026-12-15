@@ -1,6 +1,0 @@
-# Lane A: ChartPane's stored geometry (PaneFrame rects, hover_pos, paper_hud_anchor,
-# context-menu rects, control_flow_cell_at) is now PixelRect/Px, converted to egui at
-# the paint and input edge. This growth is that edge conversion. Payback: lane B makes
-# Tab generic over its pane and moves it to session::tab.
-crates/ui-egui +43
-!budget +43

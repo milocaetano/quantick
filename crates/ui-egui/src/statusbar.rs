@@ -18,8 +18,8 @@ use quantick_appearance::chrome_scene;
 use quantick_appearance::scene::Ink;
 use quantick_chart::connection_state::StatusWord;
 use quantick_chart_interaction::frame_stats::perf_readout;
-use quantick_feed::FeedLatency;
 use quantick_orderflow as orderflow;
+use quantick_sources::timing::FeedLatency;
 
 /// Height of the status line, in pixels (§5 zone 7).
 pub const STATUS_BAR_HEIGHT: f32 = 28.0;
@@ -149,15 +149,15 @@ pub struct StatusLead<'a> {
     /// Why the tab shows another contract than it was opened on.
     pub note: Option<String>,
     /// Why entries pause, while the pause offers Reconnect beside the tape cell.
-    pub gate: Option<&'a quantick_session::link::Desync>,
+    pub gate: Option<&'a quantick_sources::sync::Desync>,
 }
 
 impl<'a> StatusLead<'a> {
     /// What the feed-state cell shows for this tab, and the reason behind the word.
     #[must_use]
     pub fn of(
-        tab: &'a crate::tab::Tab,
-        stall: Option<&'a quantick_session::link::Stall>,
+        tab: &'a crate::shell::Tab,
+        stall: Option<&'a quantick_sources::recovery::Stall>,
         now_ms: i64,
         open: bool,
     ) -> Self {

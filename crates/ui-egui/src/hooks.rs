@@ -145,7 +145,7 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         "crates/ui-egui/src/app/canvas_wiring.rs",
         crate::app::canvas_wiring::HOOKS,
     ),
-    ("crates/ui-egui/src/tab/layout.rs", crate::tab::layout::HOOKS),
+    ("crates/ui-egui/src/shell.rs", crate::shell::HOOKS),
     (
         "crates/ui-egui/src/footprint_config.rs",
         crate::footprint_config::HOOKS,

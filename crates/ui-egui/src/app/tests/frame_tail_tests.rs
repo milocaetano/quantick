@@ -17,7 +17,7 @@ fn frame(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     events: Vec<egui::Event>,
-    spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
+    spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
     late: bool,
 ) -> egui::FullOutput {
     let now = frame_instant(ctx);
@@ -94,25 +94,27 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
     let dir = crate::scratch::ScratchDir::new("frame-tail-reload");
     let calls = std::cell::Cell::new(0);
     let mut endpoints = Vec::new();
-    let mut spawn =
-        |provider, symbol: &str, _settings: &quantick_feed::config::MetaTraderSettings, _cache| {
-            assert_eq!(provider, ProviderKind::Binance);
-            assert_eq!(symbol, "TESTUSDT");
-            calls.set(calls.get() + 1);
-            let (events, event_rx) = mpsc::channel(64);
-            let (book, book_rx) = mpsc::channel(64);
-            let (commands, command_rx) = mpsc::channel(16);
-            endpoints.push((events, book, command_rx));
-            FeedHandle {
-                events: event_rx,
-                book_events: book_rx,
-                notices: feed::silent_notices(),
-                capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-                latency: feed::unsplit_latency(),
-                commands,
-                replay: None,
-            }
-        };
+    let mut spawn = |provider,
+                     symbol: &str,
+                     _settings: &quantick_sources::config::MetaTraderSettings,
+                     _cache| {
+        assert_eq!(provider, ProviderKind::Binance);
+        assert_eq!(symbol, "TESTUSDT");
+        calls.set(calls.get() + 1);
+        let (events, event_rx) = mpsc::channel(64);
+        let (book, book_rx) = mpsc::channel(64);
+        let (commands, command_rx) = mpsc::channel(16);
+        endpoints.push((events, book, command_rx));
+        FeedHandle {
+            events: event_rx,
+            book_events: book_rx,
+            notices: feed::silent_notices(),
+            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
+            latency: feed::unsplit_latency(),
+            commands,
+            replay: None,
+        }
+    };
     let _ = frame(&mut app, &ctx, Vec::new(), &mut spawn, late);
     let drawing;
     {
@@ -204,6 +206,7 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
     assert!(matches!(
         app.active_tab()
             .anchors_on(crate::pane::PaneSide::Flow)
+            .expect("the pane has held a strategy")
             .for_drawing(drawing)
             .unwrap()
             .armed
@@ -326,12 +329,13 @@ fn frame_tail_failed_reset_write_shows_no_saved_row_or_healthy_toast() {
 fn frame_tail_recoveries_read_the_tab_facts_and_spawn_through_the_injected_spawn() {
     let (mut app, _commands) = app_with_history(50);
     let dir = crate::scratch::ScratchDir::new("tail-recovery-outcomes");
-    app.active_tab_mut().play_detached_for_test(
+    crate::shell::play_detached(
+        app.active_tab_mut(),
         quantick_feed::replay::test_support::detached_link(recording_at(&dir.join("recording"))),
     );
     let calls = std::cell::Cell::new(0);
     let mut endpoints = Vec::new();
-    let mut spawn = |_, _: &str, _: &quantick_feed::config::MetaTraderSettings, _| {
+    let mut spawn = |_, _: &str, _: &quantick_sources::config::MetaTraderSettings, _| {
         calls.set(calls.get() + 1);
         let (tx, rx) = mpsc::channel(64);
         let (book, books) = mpsc::channel(64);
@@ -486,7 +490,8 @@ fn frame_tail_none_settles_every_tab_and_preserves_toast_priority() {
     app.runtime
         .tabs
         .append(opening, third.runtime.tabs.into_single_runtime());
-    app.runtime.tabs.select(0);
+    // Watching the last tab, so the watched message is not merely the first.
+    app.runtime.tabs.select(2);
     app.runtime.tabs.runtime_mut(1).core.symbol = "BACKGROUND".to_owned();
     let run = |app: &mut QuantickApp| {
         let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
@@ -528,13 +533,14 @@ fn frame_tail_none_settles_every_tab_and_preserves_toast_priority() {
         tab.paper.show_toast(format!("message{index}"));
     }
     run(&mut app);
-    assert_eq!(app.surfaces.toast.model_state.message(), Some("message0"));
+    assert_eq!(app.surfaces.toast.model_state.message(), Some("message2"));
     assert!(
         app.runtime
             .tabs
             .iter_mut()
             .all(|tab| tab.paper.take_toast().is_none())
     );
+    app.runtime.tabs.select(0);
     app.runtime
         .tabs
         .runtime_mut(1)

@@ -3012,8 +3012,7 @@ fn full_restart_channel_rolls_back_grouping_without_losing_history() {
         .base_capture_grouping_for_test();
     let (full_tx, mut full_rx) = mpsc::channel(1);
     quantick_feed::port::test_support::set_commands(&mut app.active_tab_mut().port, full_tx);
-    app.active_tab()
-        .port_commands()
+    quantick_feed::port::test_support::commands(&app.active_tab().port)
         .try_send(FeedCommand::LoadOlder { count: 1 })
         .unwrap();
 
@@ -3288,7 +3287,11 @@ fn a_strategy_on_a_chart_only_mark_keeps_naming_it_when_another_chart_draws() {
     assert_eq!(pane.drawings.items()[index].tool.id(), "rectangle");
     assert_eq!(pane.drawings.items().len(), 2, "and the level arrived");
     assert!(
-        !(h.state().active_tab().anchors_on(PaneSide::Time(0))).is_empty(),
+        !(h.state()
+            .active_tab()
+            .anchors_on(PaneSide::Time(0))
+            .expect("the pane has held a strategy"))
+        .is_empty(),
         "the instance is alive"
     );
 }
@@ -3476,7 +3479,11 @@ fn a_twin_edit_does_not_move_a_chart_held_by_a_strategy() {
         "the region stayed"
     );
     assert_eq!(
-        (h.state().active_tab().anchors_on(PaneSide::Time(0))).watching(),
+        (h.state()
+            .active_tab()
+            .anchors_on(PaneSide::Time(0))
+            .expect("the pane has held a strategy"))
+        .watching(),
         1,
         "the instance is alive"
     );
@@ -3732,7 +3739,7 @@ fn an_inspector_edit_commits_on_the_pane_it_started_on() {
 /// cancel reaches the tab's run and leaves its note.
 #[test]
 fn the_toolbar_cancel_ends_the_run_with_a_note() {
-    use quantick_feed::history_reach::HistoryReach;
+    use quantick_sources::history_reach::HistoryReach;
     let ctx = egui::Context::default();
     let (mut app, _events, mut commands) = history_app(&ctx);
     drain_load_older(&mut commands);
@@ -3748,7 +3755,7 @@ fn the_toolbar_cancel_ends_the_run_with_a_note() {
 /// touches a run in flight.
 #[test]
 fn a_run_in_flight_keeps_its_target_when_the_default_changes() {
-    use quantick_feed::history_reach::HistoryReach;
+    use quantick_sources::history_reach::HistoryReach;
     let ctx = egui::Context::default();
     let (mut app, _events, mut commands) = history_app(&ctx);
     drain_load_older(&mut commands);
@@ -3760,7 +3767,7 @@ fn a_run_in_flight_keeps_its_target_when_the_default_changes() {
     app.drain_tabs();
     assert!(matches!(
         app.active_tab().core.session.history_status(),
-        quantick_feed::history_run::RunStatus::Loading(progress)
+        quantick_sources::history_run::RunStatus::Loading(progress)
             if progress.reach == HistoryReach::Sessions(3)
     ));
     assert_eq!(
@@ -3777,9 +3784,9 @@ fn the_seam_and_the_backfill_divider_mark_different_slots() {
     let (mut app, events, _commands) = history_app(&ctx);
     events
         .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();
@@ -3911,8 +3918,10 @@ fn a_mark_during_replay_is_traced_and_replayed_at_the_same_logical_time() {
 
     // First run: a human takes a mark while the session is linked.
     let (mut app, _commands) = app_with_history(12);
-    app.active_tab_mut()
-        .play_detached_for_test(replay_test_support::detached_link(session));
+    crate::shell::play_detached(
+        app.active_tab_mut(),
+        replay_test_support::detached_link(session),
+    );
     hover_bar(&mut app, &ctx, 6);
     app.take_mark(Some("traced".to_owned()));
     assert!(
@@ -3944,7 +3953,7 @@ fn a_mark_during_replay_is_traced_and_replayed_at_the_same_logical_time() {
     let (mut app, _commands) = app_with_history(12);
     let recording = replay_test_support::detached_link(recording_at(&dir));
     let status = std::sync::Arc::clone(&recording.status);
-    app.active_tab_mut().play_detached_for_test(recording);
+    crate::shell::play_detached(app.active_tab_mut(), recording);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     let replayed_events = app

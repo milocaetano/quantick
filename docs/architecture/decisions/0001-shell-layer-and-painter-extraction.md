@@ -22,7 +22,7 @@ piece of non-egui shell wiring inside it:
   back into `app`, and `APP_DEPENDENCY_CEILING` charged the first step of any
   move out of `app` as a new sibling link.
 
-A cold reviewer reads this contradiction first: the rules say "thin" and also
+A new contributor reads this contradiction first: the rules say "thin" and also
 force I/O into the shell. Separately, chart painting runs two ways. Part of it is
 headless scenes (`appearance::ScenePrim`, blitted by `app/src/scene_painter.rs`),
 and about 57% is still egui painter code inside `app`.
@@ -119,10 +119,10 @@ These land with the PR that creates `shell-runtime`, not later:
   no remedy sends it back into `app`.
 - Expected numbers, which the panel holds loosely: `app` production lines from
   66.1k to about 58–60k; egui's share of chart painting from about 57% to about
-  20%; an outside grade change of +0.1 to +0.5, on which the panel disagrees.
+  20%.
 - Every painter that moves is reusable by any shell, web included. The runtime
   serves a native second shell only, because `feed` links tokio.
-- The remaining grade lever is still the roughly 96k `app` test lines, which
+- The largest remaining cost is still the roughly 96k `app` test lines, which
   neither move touches.
 
 ## Rejected options
@@ -135,7 +135,7 @@ These land with the PR that creates `shell-runtime`, not later:
   consumer is `app` can read as "`app` with a manifest", and `app` plus the
   runtime adds up to the same total. Answered by capping the runtime to cold
   tiers, making painters the main line, and fixing the rules first: the
-  contradiction in the rules is what a cold reviewer reads first, and today it
+  contradiction in the rules is what a new contributor reads first, and today it
   plants thread and file-system code in `app` on every feature PR.
 - **D, keep moving code piecemeal under the old rules.** Those moves kept failing
   because the rules sent the code back into `app`.

@@ -29,7 +29,7 @@ pub(crate) struct WorkspaceRuntime {
 
 impl WorkspaceRuntime {
     pub(super) fn new(
-        tab: crate::tab::Tab,
+        tab: crate::shell::Tab,
         trades_dir: std::path::PathBuf,
         reach_span_minutes: u32,
         config: &crate::config::AppConfig,
@@ -67,7 +67,7 @@ impl WorkspaceRuntime {
             style_revision: 0,
             history: quantick_session::HistorySettings {
                 progressive_history: true,
-                history_reach: quantick_feed::history_reach::HistoryReach::default(),
+                history_reach: quantick_sources::history_reach::HistoryReach::default(),
                 history_reach_span_minutes: reach_span_minutes,
                 venue_lead_in: false,
             },
@@ -192,10 +192,10 @@ impl WorkspaceRuntime {
             reads: (config, self.tz),
         }
     }
-    pub(super) fn active_tab(&self) -> &crate::tab::Tab {
+    pub(super) fn active_tab(&self) -> &crate::shell::Tab {
         &self.tabs[self.tabs.active_index()]
     }
-    pub(super) fn active_tab_mut(&mut self) -> &mut crate::tab::Tab {
+    pub(super) fn active_tab_mut(&mut self) -> &mut crate::shell::Tab {
         self.tabs.runtime_mut(self.tabs.active_index())
     }
     /// The slot a command from the chrome addresses: the active tab, its

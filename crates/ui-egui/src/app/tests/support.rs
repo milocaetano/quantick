@@ -3,7 +3,7 @@ use quantick_layers::OrderflowSwitch;
 
 /// The live window and its workspace files, read as a desk write reads them.
 pub(crate) struct WorkspaceState<'a> {
-    live: quantick_ui_model::live_desk::LiveView<'a, crate::tab::Tab>,
+    live: quantick_ui_model::live_desk::LiveView<'a, crate::shell::Tab>,
     files: &'a quantick_stores::workspace_files::WorkspaceFiles,
 }
 
@@ -73,25 +73,6 @@ impl QuantickApp {
             AppLaunch::default(),
         )
     }
-
-    /// Whether the toolbar's heatmap lamp is lit.
-    ///
-    /// The *switch*, not what capture lets through it — the same reading the
-    /// layer file was taught in 848cba0, and for a sibling reason. A lamp lit
-    /// from `depth_visible()` (`enabled && show_depth`) reports the heatmap off
-    /// for as long as book capture is starting, and forever on a source with no
-    /// book: the trader sees an unlit button, presses it, and switches the
-    /// layer they wanted *off*. The button already has an honest way to say a
-    /// source cannot fill it — `.enabled(...)` carrying its
-    /// `disabled_explanation` — so the lamp beside it answers the only other
-    /// question there is. The header takes the pane's reading directly: a
-    /// second production entry point to the same answer is how the two drift.
-    #[must_use]
-    pub(super) fn heatmap_lamp_on(&self) -> bool {
-        self.active_tab()
-            .flow_pane
-            .layer_switched_on(ChartLayer::Heatmap, &self.runtime.style)
-    }
 }
 
 /// Run a tab operation that needs the config, splitting the borrow the
@@ -113,7 +94,7 @@ pub(super) fn test_config() -> AppConfig {
             // The fixtures' fake feeds never say they connected and drain on
             // made-up clocks (`|| 0`): no connect or tape age limit, so only
             // an offline link and the latency pause entries here.
-            sync: quantick_session::link::SyncLimits {
+            sync: quantick_sources::sync::SyncLimits {
                 max_tape_age_ms: i64::MAX,
                 max_connecting_ms: i64::MAX,
                 ..Default::default()

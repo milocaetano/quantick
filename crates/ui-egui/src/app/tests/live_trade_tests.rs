@@ -156,7 +156,7 @@ fn live_trade_mutant_fills_on_the_trigger_print_instead_of_the_next_print() {
 fn armed_strategy_on_a_stacked_pane_reaches_paper() {
     let (mut app, _events, _commands, _book) = test_app();
     app.active_tab_mut()
-        .set_layout(crate::tab::CanvasLayout::TimeAndFlow);
+        .set_layout(quantick_workspace::canvas_layout::CanvasLayout::TimeAndFlow);
     let mut h = app_harness(app, TEST_WINDOW);
     let app = h.state_mut();
     let side = PaneSide::Time(0);
@@ -254,6 +254,7 @@ fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
     assert!(matches!(
         app.active_tab()
             .anchors_on(crate::pane::PaneSide::Flow)
+            .expect("the pane has held a strategy")
             .for_drawing(drawing)
             .unwrap()
             .armed
@@ -268,7 +269,7 @@ fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
 /// read as this feed's latency. A refill is history: bars and the mark.
 #[test]
 fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency() {
-    use quantick_feed::config::{BackfillState, TapeBackfill};
+    use quantick_sources::config::{BackfillState, TapeBackfill};
     let trades = scenario();
     let (mut app, events, drawing) = armed_app();
     ingest(&mut app, &trades[..150]);

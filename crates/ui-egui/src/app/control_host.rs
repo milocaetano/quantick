@@ -32,13 +32,13 @@ use quantick_control_handlers::widgets::WidgetOwner;
 use quantick_control_handlers::workspace_book::cell_menu::CellRow;
 
 use crate::config::AppConfig;
+use crate::shell::Tab;
 use crate::style::ChartStyle;
-use crate::tab::Tab;
 use crate::timezone::TzOffset;
 use crate::toolrail::ToolRail;
 use quantick_ui_model::dock::State as Dock;
 
-use quantick_feed::history_reach;
+use quantick_sources::history_reach;
 
 use super::QuantickApp;
 use super::arrangement_host::ArrangementHost;

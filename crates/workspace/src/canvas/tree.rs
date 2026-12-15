@@ -64,6 +64,42 @@ impl CanvasRect {
             && point.y <= self.bottom()
     }
 
+    /// The smallest rect holding both.
+    #[must_use]
+    pub fn union(self, other: Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let (right, bottom) = (
+            self.right().max(other.right()),
+            self.bottom().max(other.bottom()),
+        );
+        Self::new(x, y, right - x, bottom - y)
+    }
+
+    /// Whether the two overlap, touching edges included.
+    #[must_use]
+    pub fn intersects(self, other: Self) -> bool {
+        self.x <= other.right()
+            && other.x <= self.right()
+            && self.y <= other.bottom()
+            && other.y <= self.bottom()
+    }
+
+    #[must_use]
+    pub fn area(self) -> f32 {
+        self.w * self.h
+    }
+
+    /// This rect once painted; before the first paint, the same nominal
+    /// area for every host.
+    #[must_use]
+    pub fn or_nominal(self) -> Self {
+        if self.w > 0.0 && self.h > 0.0 {
+            self
+        } else {
+            Self::new(0.0, 0.0, 1280.0, 720.0)
+        }
+    }
+
     /// This rect's size, centred in `area`.
     #[must_use]
     pub fn centred_in(self, area: Self) -> Self {

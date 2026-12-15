@@ -2,9 +2,9 @@
 //!
 //! Which backend streams a feed, what that backend can and cannot report, and
 //! how the MetaTrader listener is addressed. These types describe the adapters
-//! in `quantick-feed`, which re-exports them; they are declared here, below
-//! it, so the cockpit's config document (`quantick-stores`) reads them without
-//! linking the runtimes and venues the feed host owns.
+//! in `quantick-feed`; they are declared here, below it, so the cockpit's
+//! config document (`quantick-stores`) reads them without linking the
+//! runtimes and venues the feed host owns.
 
 use std::collections::BTreeMap;
 

@@ -138,6 +138,7 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
     assert!(
         app.active_tab()
             .anchors_on(crate::pane::PaneSide::Flow)
+            .expect("the pane has held a strategy")
             .for_drawing(drawing)
             .is_none()
     );
@@ -160,6 +161,7 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
     assert!(
         app.active_tab()
             .anchors_on(crate::pane::PaneSide::Flow)
+            .expect("the pane has held a strategy")
             .for_drawing(drawing)
             .is_some()
     );

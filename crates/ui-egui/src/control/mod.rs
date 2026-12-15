@@ -10,7 +10,6 @@ mod addressed_pane;
 mod annotate;
 pub(crate) mod chart;
 mod contract;
-mod deal_recording;
 mod drawing_magnet;
 mod evidence;
 mod feed;
@@ -54,18 +53,6 @@ pub(crate) use quantick_control_host::authority::{
 #[cfg(test)]
 pub(crate) use scene::scene_snapshot;
 
-/// One journal entry a test can record, so a test about *how many* events a
-/// read returns does not have to reach into the journal's own vocabulary.
-#[cfg(test)]
-pub(crate) fn journal_test_event(index: usize) -> journal::NewEvent {
-    journal::NewEvent {
-        module_id: quantick_control::id::ModuleId::new("test").expect("static module ID is valid"),
-        kind: quantick_control::id::EventKind::new("test.recorded")
-            .expect("static event kind is valid"),
-        actor: None,
-        payload: serde_json::json!({ "index": index }),
-    }
-}
 #[cfg(test)]
 pub(crate) use annotate::annotated_side;
 #[cfg(test)]
@@ -76,7 +63,7 @@ pub(crate) use gateway::ServedRequest;
 pub(crate) use gateway::deliver_screenshot;
 pub(crate) use gateway::{ActionOrigin, ControlAccess, MARK_SHORTCUT};
 pub(crate) use notify::AgentPopup;
-pub(crate) use types::{PaneSideDto, pane_side_dto};
+pub(crate) use types::PaneSideDto;
 
 /// Where the control trace sits beside a recording. Re-exported for the tests
 /// that check the file the session scope names is the file the gateway writes.

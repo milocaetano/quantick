@@ -38,7 +38,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneLens<P> for super::registry::Lens {
 struct Painted<'a, P: ?Sized>(&'a P);
 
 impl<P: TabsPort + ?Sized> Painted<'_, P> {
-    fn active(&self) -> &crate::tab::Tab {
+    fn active(&self) -> &crate::shell::Tab {
         let tabs = self.0.tab_reads().tabs();
         &tabs[tabs.active_index()]
     }
@@ -119,7 +119,9 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
 
     fn visit_dividers(&self, visit: &mut dyn FnMut(u64, u64, ScreenRect)) {
         let tab = self.active();
-        let Some((_, bands)) = tab.canvas.context_stack_geometry(&tab.time_panes) else {
+        let Some((_, bands)) =
+            crate::shell::canvas::context_stack_geometry(&tab.canvas, &tab.time_panes)
+        else {
             return;
         };
         for (index, divider) in bands.dividers.iter().enumerate() {
@@ -157,7 +159,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         let capabilities = tab.capabilities(self.0.tab_reads().config());
         let style = self.0.chrome_reads().style();
         let folds = self.0.tab_reads().tabs().panel_folds();
-        for control in &tab.canvas.menus.drawn {
+        for control in &tab.ui.menus.drawn {
             visit(HeaderRow::Menu(drawn_row(control)));
         }
         for (pane, _) in tab.panes() {
@@ -248,7 +250,10 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
                 .feed_word()
                 .unwrap_or(crate::feed_notice::OFFLINE_LABEL),
             roll: tab.link.roll_offer(),
-            primary: quantick_session::link::popup_primary(&tab.link.notice, stall.as_ref()),
+            primary: quantick_sources::notice_report::popup_primary(
+                &tab.link.notice,
+                stall.as_ref(),
+            ),
             popup_open: chrome.feed_popup_open(),
             offered: chrome.feed_reconnect_offered(),
         }

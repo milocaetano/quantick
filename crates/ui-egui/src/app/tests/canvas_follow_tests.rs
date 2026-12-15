@@ -20,7 +20,7 @@ fn laid_out(id: &str) -> (QuantickApp, egui::Context) {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     frames(&mut app, &ctx, 2);
-    _ = crate::tab::layout::pick(app.active_tab_mut(), preset(id).unwrap());
+    _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset(id).unwrap());
     frames(&mut app, &ctx, 6);
     (app, ctx)
 }
@@ -40,7 +40,7 @@ fn act(app: &mut QuantickApp, act: CanvasCommand) -> Option<PaneSlot> {
 }
 
 fn band(app: &QuantickApp, side: PaneSide) -> Option<egui::Rect> {
-    let bands = app.active_tab().canvas.drawn_bands.iter();
+    let bands = app.active_tab().ui.drawn_bands.iter();
     bands
         .filter(|(drawn, _)| *drawn == side)
         .map(|(_, rect)| *rect)
@@ -48,7 +48,7 @@ fn band(app: &QuantickApp, side: PaneSide) -> Option<egui::Rect> {
 }
 
 fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
-    (app.active_tab().canvas.menus.drawn.iter())
+    (app.active_tab().ui.menus.drawn.iter())
         .find(|control| control.id == id)
         .map(|control| control.rect)
 }
@@ -71,7 +71,10 @@ fn focus_leaves_a_minimized_pane() {
     assert!(!tab.drawn_panes().shows(PaneSide::Time(0)), "a strip only");
     let band = band(&app, focused).expect("the focused chart has a band");
     let palette = crate::theme::get(&ctx);
-    let frame = egui::Stroke::new(crate::tab::FOCUS_FRAME_PX, palette.widget_active_border());
+    let frame = egui::Stroke::new(
+        crate::shell::canvas::FOCUS_FRAME_PX,
+        palette.widget_active_border(),
+    );
     assert!(
         painted_rects(&output)
             .iter()
@@ -86,7 +89,7 @@ fn focus_leaves_a_minimized_pane() {
 #[test]
 fn minimizing_keeps_the_dragged_split() {
     let (mut app, ctx) = laid_out("time+flow");
-    let area = app.active_tab().canvas.last_canvas;
+    let area = crate::floating_panes::screen_rect(app.active_tab().canvas.last_canvas);
     let time = band(&app, PaneSide::Time(0)).expect("the timeframe chart");
     let flow = band(&app, PaneSide::Flow).expect("the flow chart");
     let grab = egui::pos2((time.right() + flow.left()) / 2.0, area.center().y);
@@ -221,7 +224,7 @@ fn a_stacked_fold_is_the_models_and_restores_by_name() {
     frames(&mut app, &ctx, 2);
     assert!(app.active_tab().canvas.state.railed().contains(&slot));
     let rail = format!("pane_menu.{slot}.rail");
-    let words = (app.active_tab().canvas.menus.drawn.iter())
+    let words = (app.active_tab().ui.menus.drawn.iter())
         .find(|control| control.id == rail)
         .and_then(|control| control.description.clone());
     assert!(

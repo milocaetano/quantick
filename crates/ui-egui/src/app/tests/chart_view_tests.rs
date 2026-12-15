@@ -226,7 +226,7 @@ fn the_corner_appears_only_while_the_chart_is_not_being_fed() {
         "a chart with nothing wrong with it says nothing"
     );
 
-    app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+    app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     run_frame(&mut app, &ctx);
     let chip = app
         .chrome_reads()
@@ -252,7 +252,7 @@ fn the_corner_appears_only_while_the_chart_is_not_being_fed() {
 fn the_empty_chart_never_says_the_same_thing_twice() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
-    app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+    app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     let output = run_frame(&mut app, &ctx);
     let headline = app
         .active_tab()
@@ -294,7 +294,8 @@ fn the_overlay_stands_down_while_the_popup_is_open() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
     let headline = "MetaTrader 5 is not running";
-    app.active_tab_mut().link.notice = quantick_feed::FeedNotice::attention(headline, "Open it.");
+    app.active_tab_mut().link.notice =
+        quantick_sources::feed_event::FeedNotice::attention(headline, "Open it.");
     run_frame(&mut app, &ctx);
     // Stood long enough: the overlay's delay, told to the clock it reads.
     let past = metrics::wall_clock_ms() - quantick_chart::connection_state::OVERLAY_DELAY_MS;
@@ -345,7 +346,7 @@ fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
     app.active_tab_mut().link.notice =
-        quantick_feed::FeedNotice::attention("MT5 is down", "Open it.");
+        quantick_sources::feed_event::FeedNotice::attention("MT5 is down", "Open it.");
     let panes = run_frame(&mut app, &ctx);
     let header = painted_text_center(&panes, "ORDER FLOW").expect("the band names the pane");
     for chrome in CHROME {
@@ -446,7 +447,7 @@ fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
 /// not: reconnecting an open socket fixes nothing.
 #[test]
 fn the_status_word_and_the_recovery_on_offer_follow_the_stall() {
-    use quantick_session::link::ForcedStall;
+    use quantick_sources::stall::ForcedStall;
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
     // Quiet first: offline latches, and nothing here holds a transport up.
@@ -481,7 +482,7 @@ fn a_late_feed_pauses_the_toolbar_buy_and_offers_reconnect() {
     assert_eq!(app.active_tab().paper.trade_gate(), None, "it keeps up");
     assert!(!app.chrome_reads().feed_reconnect_offered());
 
-    app.active_tab_mut().link.forced_latency = Some(feed::FeedLatency {
+    app.active_tab_mut().link.forced_latency = Some(quantick_sources::timing::FeedLatency {
         arrival_lag_ms: 900,
         source_lag_ms: Some(80),
         source_lag_peak_ms: None,
@@ -491,7 +492,7 @@ fn a_late_feed_pauses_the_toolbar_buy_and_offers_reconnect() {
     });
     run_frame(&mut app, &ctx);
     let gate = app.active_tab().paper.trade_gate().expect("paused");
-    assert_eq!(gate.reading, quantick_session::link::SyncReading::Latency);
+    assert_eq!(gate.reading, quantick_sources::sync::SyncReading::Latency);
     assert!(app.chrome_reads().feed_reconnect_offered());
     let painted = app.chrome_reads().feed_drawn().reconnect;
     assert!(painted.is_some(), "Reconnect stands beside the tape cell");
@@ -520,7 +521,7 @@ fn a_late_feed_pauses_the_toolbar_buy_and_offers_reconnect() {
 fn a_click_on_the_chart_puts_the_popup_away() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
-    app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+    app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     run_frame(&mut app, &ctx);
     let chip = app
         .chrome_reads()
@@ -561,7 +562,7 @@ fn nothing_the_corner_does_throws_a_chart_away() {
     let held = app.active_tab().flow_pane.series.state.trades().len();
     assert!(held > 0, "the chart has something to lose");
 
-    app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+    app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     run_frame(&mut app, &ctx);
     let chip = app
         .chrome_reads()
@@ -986,9 +987,9 @@ fn a_reply_at_an_unexpected_base_interval_is_refused() {
         .try_send(FeedEvent::OhlcvHistory {
             // Five-minute candles, from a venue that one day changes its
             // mind about what it serves.
-            interval_ms: 5 * quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: 5 * quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();

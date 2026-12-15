@@ -18,7 +18,7 @@ fn profile_fixture_unadopted(ctx: &egui::Context, collapsed: bool) -> QuantickAp
     app.active_tab_mut().restore_canvas(
         CanvasLayout::TimeTimeAndFlow,
         Some(0.45),
-        crate::tab::CanvasCollapseRestore {
+        quantick_session::tab::CanvasCollapseRestore {
             context: collapsed,
             flow: false,
             heights: &[0.4, 0.6],
@@ -26,7 +26,7 @@ fn profile_fixture_unadopted(ctx: &egui::Context, collapsed: bool) -> QuantickAp
         },
         Some(PaneSide::Flow),
         &[60_000, 300_000],
-        crate::tab::LegendFold::default(),
+        quantick_session::tab::LegendFold::default(),
     );
     run_frame(&mut app, ctx);
     run_frame(&mut app, ctx);

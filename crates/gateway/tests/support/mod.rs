@@ -2,14 +2,15 @@
 //! drive, so a rule the gateway decides is proved where it is decided.
 //!
 //! It serves an [`ObserverContract`] whose only snapshot module is the
-//! system scope, over a host that holds nothing, with an empty action
-//! registry. The test thread plays the application thread: [`TestGateway::frame`]
-//! drains the request queue with only the deadline and start arbitration of
-//! `app`'s frame drain — not its grant, scope, revocation or instance
-//! re-checks, which are the application's to prove — then runs
-//! [`PreparedDispatch::execute_ui`] against a port that reads only the system
-//! scope and the event journal. Nothing is served between frames, so a test
-//! can leave a request queued, late or unanswered at will.
+//! system scope, over a host that holds only a counter, with one action that
+//! counts ([`COUNT_CAPABILITY_ID`]). The test thread plays the application
+//! thread: [`TestGateway::frame`] drains the request queue with only the
+//! deadline and start arbitration of `app`'s frame drain — not its grant,
+//! scope, revocation or instance re-checks, which are the application's to
+//! prove — then runs the counting action, or [`PreparedDispatch::execute_ui`]
+//! against a port that reads only the system scope and the event journal.
+//! Nothing is served between frames, so a test can leave a request queued,
+//! late or unanswered at will.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -23,17 +24,23 @@ use quantick_control::id::{
     ConnectionId, InstanceId, ModuleId, PermissionId, ProfileId, SnapshotScopeId,
 };
 use quantick_control::registry::ModuleDescriptor;
-use quantick_control::wire::{ResponseEnvelope, ResponseOutcome, WireU64};
-use quantick_control_handlers::observer::{ObserverContract, UiReadExecution, UiReadPort};
+use quantick_control::wire::{ActorContext, ResponseEnvelope, ResponseOutcome, WireU64};
+use quantick_control_handlers::observer::{
+    DeferredActionResult, ObserverContract, PreparedDispatch, UiReadExecution, UiReadPort,
+};
 use quantick_control_handlers::wire::chart::{ChartWindowInput, ChartWindowPage};
 use quantick_control_handlers::wire::evidence::{EvidenceCapture, EvidenceCaptureInput};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::admission::known_error;
+use quantick_control_host::authority::{
+    COCKPIT_PERMISSION_ID, COCKPIT_PERMISSIONS, COCKPIT_PROFILE_ID, DURABLE, EmptyInput, Spec,
+    spec_descriptor,
+};
 use quantick_control_host::clock::HostClock;
 use quantick_control_host::events::{EventsReadInput, read_page};
 use quantick_control_host::evidence::EvidenceStore;
 use quantick_control_host::gateway_limits::GatewayLimits;
-use quantick_control_host::journal::{EventJournal, EventPage};
+use quantick_control_host::journal::{EventJournal, EventPage, NewEvent};
 use quantick_control_host::projection::{ProjectionRegistry, SnapshotCapture};
 use quantick_control_host::system::{BuildIdentity, BuiltBy};
 use quantick_control_local::client::{ConnectOptions, LocalClient, discover_in};
@@ -48,12 +55,48 @@ use quantick_gateway::{
 /// reports a defect where there is only contention.
 pub const GATEWAY_TEST_WAIT: Duration = Duration::from_secs(30);
 
-/// The window this harness stands in for: it holds nothing, because the
-/// only snapshot module docked reads the build, not the host.
-pub struct TestHost;
+/// The window this harness stands in for: the only snapshot module docked
+/// reads the build, not the host, and the one action counts its runs here.
+#[derive(Default)]
+pub struct TestHost {
+    acted: usize,
+}
 
-/// The access side an action would be handed; no action is docked.
+/// The access side the counting action is handed; it journals nothing.
 pub struct TestAccess;
+
+/// The one action docked: a cockpit write that accepts an idempotency key
+/// and counts each time it ran, so a retry rule is proved by how often the
+/// host changed.
+pub const COUNT_CAPABILITY_ID: &str = "tally.count";
+
+fn count(
+    host: &mut TestHost,
+    _: &mut TestAccess,
+    _: &ActorContext,
+    _: &serde_json::Value,
+) -> Result<serde_json::Value, ControlError> {
+    host.acted += 1;
+    Ok(serde_json::json!({}))
+}
+
+fn counting_actions() -> ActionRegistry<TestHost, TestAccess> {
+    let mut actions = ActionRegistry::new();
+    let descriptor = spec_descriptor::<EmptyInput, EmptyInput>(&Spec {
+        id: COUNT_CAPABILITY_ID,
+        module: "tally",
+        title: "Count",
+        description: "Counts one more run.",
+        permissions: COCKPIT_PERMISSIONS,
+        stale_input_safety: Some("a count reads no input, so none can be stale"),
+        posture: DURABLE,
+        pagination: None,
+    });
+    actions
+        .register(descriptor, count)
+        .expect("the action docks");
+    actions
+}
 
 struct TestBuild;
 
@@ -81,6 +124,7 @@ impl HostClock for FixedClock {
 /// The read side of the application thread, reduced to what this harness
 /// serves: snapshots of the system scope and pages of the event journal.
 struct TestUi<'a> {
+    host: &'a TestHost,
     projections: &'a mut ProjectionRegistry<TestHost>,
     journal: &'a EventJournal,
     instance_id: &'a InstanceId,
@@ -89,7 +133,7 @@ struct TestUi<'a> {
 impl UiReadPort for TestUi<'_> {
     fn snapshot(&mut self, scopes: &[SnapshotScopeId]) -> Result<SnapshotCapture, ControlError> {
         self.projections
-            .capture(&TestHost, self.instance_id, scopes)
+            .capture(self.host, self.instance_id, scopes)
     }
 
     fn window_id(&self) -> Option<WireU64> {
@@ -144,6 +188,8 @@ pub struct TestGateway {
     descriptor_path: PathBuf,
     runtime: Option<GatewayRuntime>,
     lifecycle: Receiver<LifecycleEvent>,
+    host: TestHost,
+    actions: Arc<ActionRegistry<TestHost, TestAccess>>,
     projections: ProjectionRegistry<TestHost>,
     journal: EventJournal,
     instance_id: InstanceId,
@@ -165,7 +211,21 @@ impl TestGateway {
 
     /// [`Self::start`] with every option named; the descriptor directory is
     /// always the harness's own.
-    pub fn start_with(name: &str, mut options: GatewayOptions) -> Self {
+    pub fn start_with(name: &str, options: GatewayOptions) -> Self {
+        Self::launch(name, options, false)
+    }
+
+    /// [`Self::start`] with the cockpit ceiling and grant, so a
+    /// [`cockpit_options`] client may run the counting action.
+    pub fn start_cockpit(name: &str, limits: GatewayLimits) -> Self {
+        let options = GatewayOptions {
+            limits,
+            ..GatewayOptions::default()
+        };
+        Self::launch(name, options, true)
+    }
+
+    fn launch(name: &str, mut options: GatewayOptions, cockpit: bool) -> Self {
         let directory = test_directory(name);
         options.descriptor_directory = Some(directory.clone());
         let mut projections = ProjectionRegistry::<TestHost>::new(Arc::new(FixedClock));
@@ -173,7 +233,7 @@ impl TestGateway {
             .expect("the system module docks");
         // The read capabilities name these modules as their owners; they
         // dock with no scope, so nothing reads them.
-        for id in ["chart", "interaction", "health", "scene"] {
+        for id in ["chart", "interaction", "health", "scene", "tally"] {
             projections
                 .register_module(
                     ModuleDescriptor {
@@ -185,9 +245,10 @@ impl TestGateway {
                 )
                 .expect("the module docks");
         }
+        let actions = Arc::new(counting_actions());
         let contract = ObserverContract::<TestHost, TestAccess>::new(
             &projections,
-            Arc::new(ActionRegistry::new()),
+            Arc::clone(&actions),
             EvidenceStore::new(),
             TestBuild::BUILD,
         )
@@ -195,11 +256,18 @@ impl TestGateway {
         let identity = ProcessIdentity::generate().expect("process identity is generated");
         let instance_id = identity.instance_id.clone();
         let (journal, journal_ticks) = EventJournal::new();
+        let mut granted_scopes = contract.default_grant();
+        let ceiling = if cockpit {
+            granted_scopes.insert(PermissionId::new(COCKPIT_PERMISSION_ID).unwrap());
+            COCKPIT_PROFILE_ID
+        } else {
+            "observer"
+        };
         let start = GatewayStart {
             identity,
             build: TestBuild::BUILD,
-            profile_ceiling: ProfileId::new("observer").expect("static profile ID is valid"),
-            granted_scopes: contract.default_grant(),
+            profile_ceiling: ProfileId::new(ceiling).expect("static profile ID is valid"),
+            granted_scopes,
             grant_generation: 1,
             options,
             cancellation: Arc::new(AtomicBool::new(false)),
@@ -224,6 +292,8 @@ impl TestGateway {
             descriptor_path: runtime.public.descriptor_path.clone(),
             runtime: Some(runtime),
             lifecycle,
+            host: TestHost::default(),
+            actions,
             projections,
             journal,
             instance_id,
@@ -269,6 +339,26 @@ impl TestGateway {
         self.served
     }
 
+    /// How many times the counting action ran.
+    pub fn acted(&self) -> usize {
+        self.host.acted
+    }
+
+    /// Record one event in the journal the gateway's parked waits watch,
+    /// as the window's frame emitter does: its signal wakes them.
+    pub fn append_event(&mut self, event: NewEvent) {
+        self.journal.record(event, FixedClock.unix_ms());
+    }
+
+    /// A cockpit client of this gateway, found through its discovery
+    /// directory.
+    pub fn connect_cockpit(&self) -> LocalClient {
+        discover_in(&self.directory, &cockpit_options())
+            .unwrap()
+            .select(None)
+            .unwrap()
+    }
+
     /// One application frame: connection statuses, then a bounded drain of
     /// the request queue.
     pub fn frame(&mut self) {
@@ -291,7 +381,17 @@ impl TestGateway {
             return Err(request.started.interrupted(codes::TIMEOUT, false));
         }
         self.served += 1;
+        if let PreparedDispatch::Action(action) = &request.prepared.dispatch {
+            let docked = (self.actions)
+                .lookup(action.capability_id.as_str(), action.capability_version)
+                .ok_or_else(|| unavailable("the harness docks only the counting action"))?;
+            let actor = (request.actor.as_deref())
+                .ok_or_else(|| unavailable("an action arrived without its actor"))?;
+            let result = (docked.handler)(&mut self.host, &mut TestAccess, actor, &action.input)?;
+            return Ok(Box::new(DeferredActionResult(result)));
+        }
         request.prepared.dispatch.execute_ui(&mut TestUi {
+            host: &self.host,
             projections: &mut self.projections,
             journal: &self.journal,
             instance_id: &self.instance_id,
@@ -463,6 +563,18 @@ pub fn observer_options() -> ConnectOptions {
         "quantick gateway test",
         env!("CARGO_PKG_VERSION"),
         observer_scopes(),
+    )
+}
+
+/// The observer's scopes plus the cockpit's, under the cockpit profile.
+pub fn cockpit_options() -> ConnectOptions {
+    let mut scopes = observer_scopes();
+    scopes.insert(PermissionId::new(COCKPIT_PERMISSION_ID).unwrap());
+    ConnectOptions::for_profile(
+        COCKPIT_PROFILE_ID,
+        "quantick gateway test",
+        env!("CARGO_PKG_VERSION"),
+        scopes,
     )
 }
 

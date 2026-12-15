@@ -1,8 +1,9 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
-use quantick_feed::FeedNotice;
-use quantick_session::link::{Stall, notice_report::RollNote};
+use quantick_sources::feed_event::FeedNotice;
+use quantick_sources::notice_report::RollNote;
+use quantick_sources::recovery::Stall;
 
 /// A feed with nothing of its own to say, so the stall is the whole story.
 const CLEAR: FeedNotice = FeedNotice::Clear;
