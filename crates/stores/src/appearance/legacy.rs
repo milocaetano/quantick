@@ -1,46 +1,52 @@
 //! Recognize exact bundled documents saved before the current palette.
-//! Each fixture is an unmodified Git blob of a past
-//! `crates/appearance/themes/{light,dark}.toml`; its file name carries the
-//! commit it came from. Fixtures must stay byte-exact to be recognized.
+//! Each entry is the FNV-1a hash of an unmodified, LF-normalised Git blob of a
+//! past `crates/appearance/themes/{light,dark}.toml`, frozen beside the commit
+//! it came from. Only a byte-exact document hashes into a table.
 
-const LIGHT_SOURCES: [&str; 16] = [
-    include_str!("legacy-light-e4a9249b.toml"),
-    include_str!("legacy-light-e24a42a3.toml"),
-    include_str!("legacy-light-8bb894e1.toml"),
-    include_str!("legacy-light-66aa9abc.toml"),
-    include_str!("legacy-light-90d18edf.toml"),
-    include_str!("legacy-light-7ec67e50.toml"),
-    include_str!("legacy-light-d4a42dc1.toml"),
-    include_str!("legacy-light-ab24b5e3.toml"),
-    include_str!("legacy-light-ee7ea6b5.toml"),
-    include_str!("legacy-light-f32407a0.toml"),
-    include_str!("legacy-light-fe595c70.toml"),
-    include_str!("legacy-light-9c443e08.toml"),
-    include_str!("legacy-light-297976ae.toml"),
-    include_str!("legacy-light-4b4dbe17.toml"),
-    include_str!("legacy-light-1a94dcf5.toml"),
-    include_str!("legacy-light-087454de.toml"),
+const LIGHT_HASHES: [u64; 16] = [
+    0xdde0_f212_3162_e309, // e4a9249b
+    0x8392_443f_543b_1914, // e24a42a3
+    0xa1bb_57fb_7807_ae1d, // 8bb894e1
+    0x204b_7e95_6d31_5605, // 66aa9abc
+    0x98f1_97c1_2fcb_3dca, // 90d18edf
+    0xd46a_4cf1_a0e2_1df3, // 7ec67e50
+    0xaaec_3d2f_0144_ee00, // d4a42dc1
+    0x9369_a4f8_cc29_1df7, // ab24b5e3
+    0x0c08_c7c9_cd21_3f30, // ee7ea6b5
+    0x8307_6c45_4164_1358, // f32407a0
+    0x0ac1_f6f2_2744_3bee, // fe595c70
+    0xdccb_eb94_a1ad_9b46, // 9c443e08
+    0xb395_2557_354f_7466, // 297976ae
+    0xb93b_7924_2fe7_6481, // 4b4dbe17
+    0xb0e4_e1b2_cb54_527b, // 1a94dcf5
+    0x4720_bc55_cd82_4e24, // 087454de
 ];
-const DARK_SOURCES: [&str; 5] = [
-    include_str!("legacy-dark-66aa9abc.toml"),
-    include_str!("legacy-dark-7ec67e50.toml"),
-    include_str!("legacy-dark-d4a42dc1.toml"),
-    include_str!("legacy-dark-ee7ea6b5.toml"),
-    include_str!("legacy-dark-f32407a0.toml"),
+const DARK_HASHES: [u64; 5] = [
+    0x83a1_6641_7cb8_4c86, // 66aa9abc
+    0xf18e_d510_a38f_db31, // 7ec67e50
+    0xbc0d_56fb_325b_dd4b, // d4a42dc1
+    0x7b52_6919_49e5_723b, // ee7ea6b5
+    0xf6b0_0634_faf2_609b, // f32407a0
 ];
 
 /// Only generated choice siblings call this; authored base documents stay exact.
 /// Loading publishes current defaults without writing the old file. The next
 /// explicit save uses the canonical source through the ordinary write gate.
 pub(super) fn current_source(source: &str) -> Option<&'static str> {
-    let normalized = source.replace("\r\n", "\n");
-    if DARK_SOURCES.contains(&normalized.as_str()) {
+    let hash = fnv1a(source.replace("\r\n", "\n").as_bytes());
+    if DARK_HASHES.contains(&hash) {
         return Some(quantick_appearance::DARK);
     }
-    LIGHT_SOURCES
-        .iter()
-        .any(|known| normalized == *known)
+    LIGHT_HASHES
+        .contains(&hash)
         .then_some(quantick_appearance::LIGHT)
+}
+
+/// 64-bit FNV-1a; the tables above are frozen in it, so it must never change.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 #[cfg(test)]
