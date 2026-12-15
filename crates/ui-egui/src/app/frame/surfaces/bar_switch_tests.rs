@@ -1,5 +1,6 @@
 use super::*;
 use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_session::pane_stack::TabPane;
 use quantick_workspace::{arrangement::TabId, lifetime::WorkspaceId};
 fn tab(id: u64, dir: &std::path::Path) -> crate::tab::Tab {
     let (_, events) = tokio::sync::mpsc::channel(1);

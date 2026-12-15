@@ -1,6 +1,6 @@
 use super::*;
 use quantick_chart_interaction::live_trade_plan::LiveTradeStage;
-use quantick_ui_model::pane_strategies::drawing_region;
+use quantick_session::pane_live_trade::drawing_region;
 
 // The unchanged force-bar integration fixture's region, parameters and prints.
 fn armed_app() -> (QuantickApp, mpsc::Sender<FeedEvent>, drawings::DrawingId) {

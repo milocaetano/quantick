@@ -187,7 +187,7 @@ impl PaperTrading {
     }
 }
 
-impl quantick_ui_model::pane_live_trade::PrintPaper for PaperTrading {
+impl quantick_session::pane_live_trade::PrintPaper for PaperTrading {
     type Account = crate::paper_account::PaperAccount;
     fn on_print(&mut self, trade: &Trade) {
         self.on_trade(trade);

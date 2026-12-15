@@ -13,6 +13,8 @@ use quantick_chart::side_label::SideLabel;
 use quantick_control_handlers::bubble_scale::{BubbleScalePane, sample_target as target};
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerFacts};
+use quantick_session::pane_stack::TabPane;
+use std::collections::BTreeMap;
 
 use crate::bands;
 use crate::chart::PriceScale;
@@ -22,7 +24,6 @@ use crate::indicators::PaneSizing;
 use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
 use crate::plot_area::{PlotAreas, plot_split_with_metrics};
-use crate::price_view::PriceView;
 use crate::scene_painter::{EguiRect, pixel_rect};
 use crate::state::{BarConfiguration, BarSpec};
 use crate::style::ChartStyle;
@@ -50,20 +51,7 @@ pub struct ChartPane {
     /// The series, the workers, the view model, the bar rule and the marks:
     /// everything a pane holds that no draw reads to measure.
     pub core: PaneCore,
-    /// Headless pane binding; the workspace session owns authoritative membership.
-    pub(crate) layout: quantick_workspace::pane_layout::PaneLayout<BarConfiguration>,
-    /// Whether this pane's on-chart indicator legend is folded to its count puck. Per pane, not per
-    /// window: a split is two readings of the same market, and the corner pressure that makes a
-    /// trader fold the flow pane's legend (bubbles, book, the position HUD) is absent on the time
-    /// pane. Expanded by default.
-    pub legend_collapsed: bool,
-    /// Requested switches not already owned by another feature, and the
-    /// headless catalog that resolves policy for every layer.
-    pub layers: quantick_layers::LayerState,
     pub(super) layer_renderers: &'static render_registry::RenderRegistry,
-    /// The candle footprint layer as this pane has it — see
-    /// [`PaneFootprint`].
-    pub presentation: quantick_stores::pane_style::PanePresentation,
     /// What the last draw measured, for the passes that are not the draw — see
     /// [`PaneFrame`].
     pub frame: PaneFrame,
@@ -71,8 +59,6 @@ pub struct ChartPane {
     // gathered before the axis labels itself because the axis stands aside where one of these
     // lands.
     pub(super) price_axis_levels: Vec<PriceAxisLevel>,
-    // Manual price-axis pan/zoom (auto-fit until the user drags vertically).
-    pub price_view: PriceView,
     /// The price band's label, shared into every carve instead of cloned.
     pub(super) price_band_label: std::sync::Arc<str>,
     // Pointer position over the plot this frame, for the crosshair.
@@ -112,6 +98,39 @@ impl quantick_session::pane_stack::StackPane for ChartPane {
     }
 }
 
+impl TabPane for ChartPane {
+    fn flow(id: u64, spec: impl Into<BarConfiguration>, symbol: String) -> Self {
+        Self::new(id, spec.into(), Some(OrderflowView::new(symbol)))
+    }
+    fn time(id: u64, interval_ms: i64) -> Self {
+        Self::new(id, BarSpec::Time(interval_ms.max(1)), None)
+    }
+    fn reset_series_with(&mut self, keep_readings: bool) {
+        self.core.reset_series_with(keep_readings);
+        self.frame.auto_range = None;
+        self.hover_pos = None;
+    }
+    fn visible_slots(&self) -> Option<(usize, usize)> {
+        let chart = self.frame.chart_area?;
+        let width = self.frame.candles_right.unwrap_or(chart.right) - chart.left;
+        let view = self.shown_viewport();
+        Some(view.visible_range(width.max(0.0), self.slots()))
+    }
+    fn drawn_area(&self) -> Option<PixelRect> {
+        self.frame.area
+    }
+    fn forget_lane_divider(&mut self) {
+        self.frame.lane_divider_x = None;
+    }
+    fn apply_layer_states(&mut self, states: &BTreeMap<ChartLayer, bool>) {
+        quantick_layers::apply_states(&mut self.layer_write(), states);
+    }
+    fn inherit_layer_states(&mut self, from: &Self, style: &ChartStyle) {
+        let states = from.layer_read().states(style);
+        quantick_layers::inherit_states(&mut self.layer_write(), &states);
+    }
+}
+
 impl ChartPane {
     /// The tape's two modes, `(tape_only, native_tape)`: tape only hides the
     /// candles, the native tape fits the shared price axis beside them or alone.
@@ -130,14 +149,6 @@ impl ChartPane {
             view.snap_to_live();
         }
         view
-    }
-
-    /// The `[start, end)` slots the last frame showed; `None` before it laid the pane out.
-    pub(crate) fn visible_slots(&self) -> Option<(usize, usize)> {
-        let chart = self.frame.chart_area?;
-        let width = self.frame.candles_right.unwrap_or(chart.right) - chart.left;
-        let view = self.shown_viewport();
-        Some(view.visible_range(width.max(0.0), self.slots()))
     }
 
     /// The jump-to-live chip this pane offers on the candles' published time strip. On a
@@ -195,17 +206,17 @@ impl ChartPane {
         PaneMenuWrite {
             layer: layers::PaneLayerWrite {
                 pane: self.core.id,
-                layers: &mut self.layers,
+                layers: &mut self.core.layers,
                 orderflow: self.core.orderflow.as_mut(),
                 state: &self.core.series.state,
-                presentation: &mut self.presentation,
+                presentation: &mut self.core.presentation,
                 drawings: &mut self.core.drawings,
             },
             model: &mut self.core.model,
             gestures: &mut self.core.gestures,
-            price_view: &mut self.price_view,
+            price_view: &mut self.core.price_view,
             series: self.core.series.read(&self.core.spec),
-            drawings_key: self.layout.drawings_key.as_ref(),
+            drawings_key: self.core.layout.drawings_key.as_ref(),
         }
     }
     // The hot layer calls, each one line onto the view that owns its rule.
@@ -265,48 +276,18 @@ impl ChartPane {
         }
     }
 
-    /// Current membership, or the pending imported/opening choice before seeding.
-    pub(crate) fn layout_id(&self) -> Option<crate::layouts::LayoutId> {
-        self.layout.layout_id()
-    }
-    pub(crate) fn layout_seeded(&self) -> bool {
-        self.layout.seeded()
-    }
-    pub(crate) fn request_opening_layout(&mut self, id: Option<crate::layouts::LayoutId>) {
-        self.layout.request_opening(id);
-    }
-
-    /// The flow pane: quantick's own view of `symbol`, opening on bar `spec`,
-    /// with the tape and every layer read off it.
-    #[must_use]
-    pub fn flow(id: u64, spec: impl Into<BarConfiguration>, symbol: String) -> Self {
-        Self::new(id, spec.into(), Some(OrderflowView::new(symbol)))
-    }
-
-    /// The time pane: the context view beside the flow pane (§11). Time bars
-    /// of `interval_ms`, no tape and no flow layers.
-    #[must_use]
-    pub fn time(id: u64, interval_ms: i64) -> Self {
-        Self::new(id, BarSpec::Time(interval_ms.max(1)), None)
-    }
-
     /// `id` namespaces the pane's egui interaction ids and must be unique
     /// among the panes on screen.
     fn new(id: u64, spec: impl Into<BarConfiguration>, orderflow: Option<OrderflowView>) -> Self {
         let lit = orderflow.as_ref().map(|of| of.settings_panel.lights_on());
-        let price_view = PriceView::for_pane(orderflow.is_some());
         let drawings = Drawings::on_canvas(quantick_appearance::ChartSurface::pane(lit).into());
         let worker = crate::indicator_worker::spawn();
+        let layers = quantick_layers::LayerState::new(render_registry::standard().layers());
         Self {
-            core: PaneCore::new(id, spec.into(), orderflow, worker, drawings),
-            layout: quantick_workspace::pane_layout::PaneLayout::default(),
-            legend_collapsed: false,
-            layers: quantick_layers::LayerState::new(render_registry::standard().layers()),
+            core: PaneCore::new(id, spec.into(), orderflow, worker, drawings, layers),
             layer_renderers: render_registry::standard(),
-            presentation: Default::default(),
             frame: PaneFrame::default(),
             price_axis_levels: Vec::new(),
-            price_view,
             price_band_label: std::sync::Arc::from(bands::PRICE_BAND_LABEL),
             hover_pos: None,
             paper_hud_anchor: None,
@@ -705,18 +686,18 @@ impl ChartPane {
     ) {
         let pane = MenuPane {
             layers: layers::PaneLayerRead {
-                layers: &self.layers,
+                layers: &self.core.layers,
                 orderflow: self.core.orderflow.as_ref(),
                 state: &self.core.series.state,
-                footprint: &self.presentation.footprint,
-                style: &self.presentation.candles,
+                footprint: &self.core.presentation.footprint,
+                style: &self.core.presentation.candles,
                 drawings: &self.core.drawings,
             },
             indicators: &self.core.indicators,
             series: self.core.series.read(&self.core.spec),
             on_tape: self.core.model.menu.on_tape,
             lane_reference_ms: self.frame.lane_reference_ms,
-            drawings_key: self.layout.drawings_key.as_ref(),
+            drawings_key: self.core.layout.drawings_key.as_ref(),
         };
         let view = menu_read(pane, market, strategies, capabilities, style);
         (&mut self.context_menu, &mut self.core.model, view)
