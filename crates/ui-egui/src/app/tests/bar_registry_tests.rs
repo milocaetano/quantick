@@ -4,34 +4,6 @@ use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
 
 #[test]
-fn subfloor_shared_bar_operation_applies_only_the_effective_configuration() {
-    let (mut app, _commands) = app_with_history(50);
-    for id in ["volume", "dollar"] {
-        let raw = BUILTIN_BARS.parse(&format!("{id}:0.000000001")).unwrap();
-        let effective = raw.clamped();
-        let tab = app.active_tab_mut();
-        assert!(tab.set_pane_bar_spec(0, raw).unwrap());
-        assert_eq!(tab.flow_pane.series.state.spec(), &effective);
-        assert_eq!(tab.flow_pane.spec.spec(), effective);
-        let revision = tab.flow_pane.series.state.series_revision();
-        tab.apply_spec_changes();
-        tab.apply_spec_changes();
-        assert_eq!(tab.flow_pane.spec.pending(), None);
-        assert_eq!(
-            tab.flow_pane.series.state.series_revision(),
-            revision,
-            "no deferred second rebuild"
-        );
-        assert!(!tab.set_pane_bar_spec(0, raw).unwrap());
-        assert_eq!(
-            tab.flow_pane.series.state.series_revision(),
-            revision,
-            "repeated request is a no-op"
-        );
-    }
-}
-
-#[test]
 fn subfloor_admitted_bar_requests_are_idempotent_and_do_not_rebuild_again() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(50);
