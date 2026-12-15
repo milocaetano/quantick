@@ -3,7 +3,6 @@
 //! divider or a drag into the candles never crosses bands.
 
 use super::bare_canvas::app_with_history as bare_app_with_history;
-use super::drawings_tests::{click_quick_range_action, drag_quick_range, quick_range_action};
 use super::*;
 use crate::surfaces::drawing_chrome::QuickRangeAction as Action;
 
@@ -354,7 +353,7 @@ fn measuring_the_cvd_pane_shows_no_pan_cursor() {
         &ctx,
         vec![
             egui::Event::PointerMoved(start),
-            super::drawings_tests::secondary_button(start, true),
+            secondary_button(start, true),
         ],
     );
     let moving = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(end)]);

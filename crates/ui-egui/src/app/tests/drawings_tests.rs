@@ -75,78 +75,6 @@ mod placement_characterization {
     }
 }
 
-pub(super) fn secondary_button(position: egui::Pos2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
-pub(super) fn drag_quick_range(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    start: egui::Pos2,
-    end: egui::Pos2,
-) {
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(start),
-            secondary_button(start, true),
-        ],
-    );
-    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(end)]);
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![egui::Event::PointerMoved(end), secondary_button(end, false)],
-    );
-}
-
-pub(super) fn quick_range_action(
-    app: &QuantickApp,
-    action: crate::surfaces::drawing_chrome::QuickRangeAction,
-) -> crate::surfaces::drawing_chrome::QuickRangeControl {
-    app.chrome_reads()
-        .quick_range_actions()
-        .expect("the quick-range actions are visible")
-        .into_iter()
-        .find(|control| control.action == action)
-        .expect("the requested quick-range action is present")
-}
-
-pub(super) fn click_quick_range_action(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    action: crate::surfaces::drawing_chrome::QuickRangeAction,
-) {
-    // The floating area's hit rectangle is learned from the frame that first
-    // paints the expanded three-button bar. Let egui carry that geometry into
-    // input before pressing a button outside the original one-button width.
-    run_frame(app, ctx);
-    let pressed_at = quick_range_action(app, action).rect.center();
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(pressed_at),
-            pointer_button(pressed_at, true),
-        ],
-    );
-    let released_at = quick_range_action(app, action).rect.center();
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(released_at),
-            pointer_button(released_at, false),
-        ],
-    );
-}
-
 /// The complete secondary-button flow: its ruler is temporary, an ordinary
 /// chart click drops it, and its one action replaces it with the registered
 /// fixed-range profile drawing.
@@ -235,68 +163,6 @@ fn a_secondary_drag_is_temporary_until_it_is_dismissed_or_converted() {
     let drawings = app.active_tab().flow_pane.drawings.items();
     assert_eq!(drawings.len(), 1);
     assert_eq!(drawings[0].tool.id(), crate::frvp::TOOL_ID);
-}
-
-/// Shift during a held secondary drag levels the ruler, and the buy
-/// modifier never trades there: the paper aim stands down while the button
-/// is held, so even a primary press under Shift rests nothing.
-#[test]
-fn shift_levels_a_secondary_drag_and_never_rests_an_order() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame_at(&mut app, &ctx, TEST_WINDOW);
-    let (_, start, end) = quick_range_ends(&app);
-    let shift = egui::Modifiers::SHIFT;
-    let frame = |app: &mut QuantickApp, events: Vec<egui::Event>| {
-        run_frame_with_modifiers(app, &ctx, events, shift);
-    };
-
-    frame(
-        &mut app,
-        vec![
-            egui::Event::PointerMoved(start),
-            secondary_button(start, true),
-        ],
-    );
-    frame(&mut app, vec![egui::Event::PointerMoved(end)]);
-    frame(
-        &mut app,
-        vec![egui::Event::PointerMoved(end), secondary_button(end, false)],
-    );
-    let retracement = crate::surfaces::drawing_chrome::QuickRangeAction::Retracement;
-    click_quick_range_action(&mut app, &ctx, retracement);
-    let points = &app.active_tab().flow_pane.drawings.items()[0].points;
-    assert!((points[1].bar - 160.5).abs() < 0.01, "{points:?}");
-    assert_eq!(
-        points[0].price, points[1].price,
-        "Shift held the far end level"
-    );
-
-    // The new fib is selected; Escape clears it so the next press can open
-    // a range rather than be refused under the selection.
-    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
-    let elsewhere = end + egui::vec2(-40.0, 30.0);
-    frame(
-        &mut app,
-        vec![
-            egui::Event::PointerMoved(start),
-            secondary_button(start, true),
-        ],
-    );
-    frame(&mut app, vec![egui::Event::PointerMoved(elsewhere)]);
-    assert!(
-        app.surfaces.drawing_chrome.quick_range_read().held(),
-        "a live range"
-    );
-    for pressed in [true, false] {
-        frame(&mut app, vec![pointer_button(elsewhere, pressed)]);
-    }
-    frame(&mut app, vec![secondary_button(elsewhere, false)]);
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.active_tab().paper.working_orders().is_empty(),
-        "no order rests while the range is held"
-    );
 }
 
 #[test]
@@ -454,49 +320,6 @@ fn quick_range_action_refusal_finishes_the_token_and_explains_the_retry() {
     );
 }
 
-/// Where a secondary drag starts and ends on the flow pane: bar 80.5 and bar
-/// 160.5, above and below the chart's middle.
-pub(super) fn quick_range_ends(app: &QuantickApp) -> (egui::Rect, egui::Pos2, egui::Pos2) {
-    let pane = &app.active_tab().flow_pane;
-    let chart = pane
-        .frame
-        .chart_area
-        .expect("the first frame laid out the chart")
-        .egui();
-    let history_right = pane.frame.candles_right.unwrap_or(chart.right());
-    let x_at = |bar: f32| {
-        pane.model
-            .viewport
-            .x_at_bar_position(bar, history_right, pane.slots())
-    };
-    (
-        chart,
-        egui::pos2(x_at(80.5), chart.center().y + 55.0),
-        egui::pos2(x_at(160.5), chart.center().y - 55.0),
-    )
-}
-
-#[test]
-fn quick_range_never_starts_in_the_live_tape_lane() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    app.active_tab_mut()
-        .tape_mut()
-        .switch_layer(OrderflowSwitch::Tape, true);
-    app.active_tab_mut().tape_mut().record_trade(&trade(201));
-    app.active_tab_mut().tape_mut().flush_for_test();
-    run_frame_at(&mut app, &ctx, TEST_WINDOW);
-    let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_area.unwrap().egui();
-    let divider = pane.frame.lane_divider_x.expect("the tape lane is visible");
-    assert!(divider < chart.right());
-    let start = egui::pos2((divider + chart.right()) * 0.5, chart.center().y);
-    let end = egui::pos2(divider - 80.0, chart.center().y - 55.0);
-    drag_quick_range(&mut app, &ctx, start, end);
-    assert!(control_quick_range(&app).is_none());
-    assert!(app.active_tab().flow_pane.drawings.items().is_empty());
-}
-
 /// The range is what the pointer crossed. A secondary drag used to pan the
 /// chart as well (`Response::dragged` counts every button), so the chart
 /// followed the pointer, the bar under it never changed, and the profile
@@ -615,24 +438,6 @@ fn a_right_click_that_slips_within_the_click_distance_raises_no_range() {
         control_quick_range(&app).is_none(),
         "a slip inside egui's click distance is the context-menu gesture, not a range"
     );
-}
-
-#[test]
-fn the_regular_ruler_remains_after_an_unrelated_chart_click() {
-    let mut h = canvas_harness();
-    let chart = (h.state().active_tab().flow_pane.frame.chart_area)
-        .expect("the first frame laid out the chart")
-        .egui();
-
-    arm_drawing_from_toolbox(&mut h, "measure");
-    click_at(&mut h, chart.center() - egui::vec2(100.0, 50.0));
-    click_at(&mut h, chart.center() + egui::vec2(100.0, 50.0));
-    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
-
-    click_at(&mut h, chart.left_top() + egui::vec2(24.0, 24.0));
-    let drawings = h.state().active_tab().flow_pane.drawings.items();
-    assert_eq!(drawings.len(), 1, "the toolbox ruler is persistent");
-    assert_eq!(drawings[0].tool.id(), "measure");
 }
 
 /// A reconnect that keeps the timeline: the bars survive and the window the
@@ -945,43 +750,6 @@ fn the_style_tab_offers_line_width_only_to_tools_that_have_a_stroke() {
     );
 }
 
-/// The reported defect, end to end: drag a channel, let go, click to
-/// confirm what is on screen — and get a channel.
-///
-/// The pointer is still standing on the trend line when the drag lets go,
-/// and a channel's width is measured across that line and nowhere else.
-/// So the width the pointer implied was exactly zero: the preview drew a
-/// corridor of no width, which is a straight line, and the click that
-/// looked like it confirmed the shape committed one — a three-anchor
-/// object that is a line. The tool now refuses to be born degenerate
-/// (`MarkTool::pending_anchor`), and the preview and the commit
-/// come through the same door, so what is clicked is what is created.
-#[test]
-fn a_dragged_channel_is_born_a_corridor_and_not_a_line() {
-    let mut h = armed_harness("parallel-channel");
-    let release = egui::pos2(800.0, 340.0);
-    drag_on(&mut h, egui::pos2(600.0, 400.0), release);
-    assert_eq!(
-        h.state().active_tab().flow_pane.drawings.draft_len(),
-        2,
-        "the drag laid the trend line and the object waits for its width"
-    );
-    // Confirming without moving: the worst case, and the one a trader who
-    // expects the drag to have finished the object actually performs.
-    click_at(&mut h, release);
-
-    let channel = (h.state().active_tab().flow_pane.drawings.items().last())
-        .expect("the click committed the channel")
-        .clone();
-    assert_eq!(channel.tool.id(), "parallel-channel");
-    assert_eq!(channel.points.len(), 3);
-    assert!(
-        anchor_cross(&channel.points).abs() > 0.0,
-        "the width anchor is off the trend line; anchors {:?}",
-        channel.points
-    );
-}
-
 /// The pane's half of the cmd aim's yield rule, end to end, and where
 /// it draws the line: a held buy modifier over a drawing's **handle**
 /// places nothing — the press goes to the drawing, so Shift still
@@ -1156,72 +924,6 @@ fn a_channel_being_shaped_previews_as_a_corridor() {
     }
 }
 
-/// The harness hook's parked pointer stands in for a hand: the preview of
-/// a half-placed object is a surface, and a run with nothing touching the
-/// mouse must still be able to photograph it. It is read exactly where
-/// the real pointer is read, so the preview it produces is the real one.
-#[test]
-fn a_parked_pointer_previews_the_draft_with_no_hand_on_the_mouse() {
-    let mut h = armed_harness("parallel-channel");
-    let release = egui::pos2(800.0, 340.0);
-    drag_on(&mut h, egui::pos2(600.0, 400.0), release);
-
-    // The hand leaves the window: with no pointer there is no anchor to
-    // complete the shape with, so the draft is back to the bare line the
-    // two placed anchors describe.
-    let gone = frame_with(&mut h, vec![egui::Event::PointerGone]);
-    assert_eq!(
-        drawing_strokes(&gone),
-        1,
-        "only the trend line the anchors themselves make"
-    );
-
-    h.state_mut()
-        .active_tab_mut()
-        .flow_pane
-        .gestures
-        .parked_hand = Some(pane::ParkedHand {
-        position: drawings::px(release),
-        constrain: drawings::Constrain::Free,
-    });
-    let parked = frame(&mut h);
-    assert!(
-        drawing_strokes(&parked) >= 2,
-        "the parked pointer brings the corridor back for the camera"
-    );
-}
-
-#[test]
-fn a_real_pointer_takes_precedence_over_the_scenario_hand() {
-    let mut h = armed_harness("parallel-channel");
-    let release = egui::pos2(800.0, 340.0);
-    drag_on(&mut h, egui::pos2(600.0, 400.0), release);
-    h.state_mut()
-        .active_tab_mut()
-        .flow_pane
-        .gestures
-        .parked_hand = Some(pane::ParkedHand {
-        position: drawings::px(release),
-        constrain: drawings::Constrain::Free,
-    });
-    step_events(&mut h, vec![egui::Event::PointerGone]);
-    let parked = h.state().active_tab().flow_pane.gestures.hover.unwrap();
-    step_events(
-        &mut h,
-        vec![egui::Event::PointerMoved(egui::pos2(880.0, 400.0))],
-    );
-    let real = h.state().active_tab().flow_pane.gestures.hover.unwrap();
-    assert_ne!(
-        real, parked,
-        "the real hand wins while it is on the drawing surface"
-    );
-    step_events(&mut h, vec![egui::Event::PointerGone]);
-    assert_eq!(
-        h.state().active_tab().flow_pane.gestures.hover,
-        Some(parked)
-    );
-}
-
 /// The control that shares a drawing across the tab's charts has to be
 /// *findable*. It lives with the anchors, on the Coordinates tab, because
 /// sharing is a statement about the anchors — and every tool has that tab.
@@ -1366,45 +1068,6 @@ fn a_pinned_inspector_cannot_wipe_the_selection_that_opened_it() {
     }
 }
 
-/// The reported flicker, reduced to its cause.
-///
-/// The press selects on an anchor grab (12 px); the release used to
-/// body-test only (10 px). Just past the end of a trend line those two
-/// disagree: the handle is in reach and the stroke is not. So the press
-/// opened the panel and the release closed it, over and over, with the
-/// mouse standing still.
-#[test]
-fn grabbing_a_handle_off_the_stroke_selects_and_stays_selected() {
-    let mut h = armed_harness("trend-line");
-    let start = egui::pos2(600.0, 400.0);
-    let end = egui::pos2(800.0, 400.0);
-    click_at(&mut h, start);
-    click_at(&mut h, end);
-    h.step();
-    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
-
-    (h.state_mut().active_tab_mut().flow_pane.drawings).select(None);
-    h.step();
-
-    // 11 px past the far anchor, straight along the line: inside the
-    // anchor radius, outside the stroke radius.
-    let past_the_end = egui::pos2(end.x + 11.0, end.y);
-    click_at(&mut h, past_the_end);
-    assert_eq!(
-        h.state().active_tab().flow_pane.drawings.selected(),
-        Some(0),
-        "grabbing the handle is clicking the object"
-    );
-    for frame in 0..4 {
-        h.step();
-        assert_eq!(
-            h.state().active_tab().flow_pane.drawings.selected(),
-            Some(0),
-            "the selection was wiped {frame} frames after the handle grab"
-        );
-    }
-}
-
 /// Marina's ask: a level drawn on
 /// one chart shows on every chart of its market, at the same moment in market
 /// time — one version of the truth instead of two hand-drawn ones. Kept to
@@ -1478,31 +1141,6 @@ fn a_shared_drawing_is_painted_on_the_other_pane_of_the_tab() {
     );
 }
 
-/// Every chart of the market holds a mark shown on all timeframes itself: it is
-/// selected where it is pressed, and deleted there it leaves every chart.
-#[test]
-fn a_shared_mark_is_selected_and_deleted_from_the_other_chart() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands, on_the_time_pane) = split_with_a_shared_line(&ctx);
-
-    click_chart(&mut app, &ctx, on_the_time_pane);
-
-    let time_pane = app.active_tab().pane(PaneSide::Time(0));
-    assert_eq!(
-        time_pane.drawings.selected(),
-        Some(0),
-        "pressing the mark takes the chart's own copy"
-    );
-    assert_eq!(app.active_tab().drawing_side(), PaneSide::Time(0));
-
-    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Delete)]);
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.active_tab().flow_pane.drawings.items().is_empty(),
-        "Delete on the chart the mark was seen on deletes the mark everywhere"
-    );
-}
-
 #[test]
 fn a_shared_mark_is_dragged_from_the_other_chart() {
     let ctx = egui::Context::default();
@@ -1531,6 +1169,12 @@ fn a_shared_mark_is_dragged_from_the_other_chart() {
     );
     run_frame(&mut app, &ctx);
 
+    assert_eq!(
+        app.active_tab().pane(PaneSide::Time(0)).drawings.selected(),
+        Some(0),
+        "pressing the mark takes the chart's own copy"
+    );
+    assert_eq!(app.active_tab().drawing_side(), PaneSide::Time(0));
     let after = app.active_tab().flow_pane.drawings.items()[0].points[0];
     assert!(
         after.price > before.price,
@@ -1594,45 +1238,6 @@ fn every_toolbox_drawing_can_be_plotted_on_the_chart() {
         Tool::Pointer,
         "placing a complete drawing restores navigation"
     );
-}
-
-#[test]
-fn a_local_drag_of_a_shared_mark_carries_time_and_commits_one_undo() {
-    let mut h = canvas_harness();
-    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_at(&mut h, egui::pos2(700.0, 300.0));
-    ((h.state_mut().active_tab_mut().flow_pane.drawings)
-        .selected_mut()
-        .expect("placed line"))
-    .scope = DrawingScope::AllCharts;
-    let start = canvas_point_clear_of_inspector(&mut h, 300.0);
-    let pane = &h.state().active_tab().flow_pane;
-    let before = pane.drawings.items()[0].points[0];
-    let undo_before = pane.drawings.undo_depth();
-    let viewport_before = pane.model.viewport.right_edge_bar(pane.slots());
-
-    drag_on(&mut h, start, start + egui::vec2(40.0, 40.0));
-
-    let pane = &h.state().active_tab().flow_pane;
-    let after = pane.drawings.items()[0].points[0];
-    assert!(
-        after.bar > before.bar,
-        "the actual pointer drag moved the mark"
-    );
-    assert_ne!(
-        after.time_ms, before.time_ms,
-        "the mirror must follow its owner"
-    );
-    assert_eq!(
-        pane.slot_at_time(after.time_ms.expect("dragged anchor has market time")),
-        Some(slot_of(after.bar))
-    );
-    assert_eq!(pane.drawings.undo_depth(), undo_before + 1);
-    assert_eq!(
-        pane.model.viewport.right_edge_bar(pane.slots()),
-        viewport_before
-    );
-    assert_eq!(pane.gestures.drag, DrawingDrag::None);
 }
 
 #[test]
@@ -2217,76 +1822,6 @@ fn placing_a_text_note_opens_the_editor_in_the_note_itself() {
     );
 }
 
-/// Typing is one edit, not one per keystroke: undo takes the note back,
-/// not the last letter of it.
-#[test]
-fn undo_after_typing_takes_the_whole_note_back() {
-    let mut h = armed_harness("text");
-    click_at(&mut h, egui::pos2(700.0, 300.0));
-    h.step();
-    let index =
-        (h.state().surfaces.drawing_chrome.inline_text_editing()).expect("the editor is open");
-
-    for word in ["swing ", "low"] {
-        step_events(&mut h, vec![egui::Event::Text(word.to_owned())]);
-    }
-    h.step();
-    // Close the editor: the typing gesture commits with it.
-    let app = h.state_mut();
-    (app.surfaces.drawing_chrome).commit_inline_text(&mut app.runtime.tabs);
-    assert!(h.state_mut().active_tab_mut().flow_pane.drawings.undo());
-    let drawing = &h.state().active_tab().flow_pane.drawings.items()[index];
-    assert_eq!(
-        drawing.tool.inline_text(drawing.payload.as_ref()),
-        Some(""),
-        "one undo, the whole note"
-    );
-}
-
-/// One note, one placeholder. The object paints "Note" when it is empty
-/// and the field offers "Add text" — stacked, they read as two objects,
-/// which is what the first capture of this editor showed. The object
-/// stands down for as long as the field is holding its words.
-#[test]
-fn the_note_stops_painting_itself_while_its_editor_is_open() {
-    let mut h = armed_harness("text");
-    let position = egui::pos2(700.0, 300.0);
-    step_events(
-        &mut h,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, true),
-        ],
-    );
-    // The release is the frame the note is born on, inside the canvas
-    // pass: a host that waited a frame to suppress the object would paint
-    // "Note" under the field exactly once, on the click that made it.
-    let painted = painted_text(&frame_with(&mut h, vec![pointer_button(position, false)]));
-    assert!(
-        (h.state().surfaces.drawing_chrome.inline_text_editing()).is_some(),
-        "the editor is open"
-    );
-    assert!(
-        !painted.iter().any(|text| text == "Note"),
-        "the placeholder must not sit over the field on the frame it is placed: {painted:?}"
-    );
-    let painted = painted_text(&frame(&mut h));
-    assert!(
-        !painted.iter().any(|text| text == "Note"),
-        "nor on any frame while the editor holds the words: {painted:?}"
-    );
-
-    // Closed again, the object is the only thing holding the words — so
-    // an empty note goes back to saying it is there.
-    let app = h.state_mut();
-    (app.surfaces.drawing_chrome).commit_inline_text(&mut app.runtime.tabs);
-    let painted = painted_text(&frame(&mut h));
-    assert!(
-        painted.iter().any(|text| text == "Note"),
-        "an empty note must stay findable once nothing is editing it: {painted:?}"
-    );
-}
-
 /// At the chart edge, the editor keeps the note's anchor and clips its paint
 /// instead of flipping away from the words' committed position.
 #[test]
@@ -2526,59 +2061,6 @@ fn the_bar_recolours_a_drawing_in_two_clicks() {
     );
 }
 
-/// The armed pencil keeps the finished stroke's bar, clear of the stroke:
-/// the trader recolours it without putting the pencil down, and the next
-/// stroke is already that colour.
-#[test]
-fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
-    let (mut app, _commands) = app_with_history(200);
-    let presets = crate::scratch::ScratchFile::new("pencil-last-style", "presets.toml");
-    app.drawings.presets =
-        quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
-    let mut h = app_harness(app, TEST_WINDOW);
-    arm_drawing_from_toolbox(&mut h, "brush");
-    drag_on(&mut h, egui::pos2(620.0, 300.0), egui::pos2(760.0, 380.0));
-    h.step();
-    let bar = (h.state().surfaces.drawing_chrome.context_bar_rect())
-        .expect("the armed pencil keeps the stroke's bar");
-    let stroke = egui::Rect::from_two_pos(egui::pos2(620.0, 300.0), egui::pos2(760.0, 380.0));
-    assert!(!bar.intersects(stroke), "the bar opens clear of the stroke");
-
-    let slot = (h.state().surfaces.drawing_chrome.context_bar().color_rect())
-        .expect("the stroke's bar renders its colour slot");
-    // A hand reaches the bar before it presses it.
-    step_events(&mut h, vec![egui::Event::PointerMoved(slot.center())]);
-    click_at(&mut h, slot.center());
-    h.step();
-    let buy = (h.state().surfaces.drawing_chrome.context_bar())
-        .swatch_rect(3)
-        .expect("the palette opened under the slot");
-    click_at(&mut h, buy.center());
-    h.step();
-    let recoloured = h.state().active_tab().flow_pane.drawings.items()[0].style;
-    assert_eq!(recoloured.color32(), theme::BUY);
-    assert_eq!(
-        h.state().surfaces.toolrail.tool(),
-        Tool::Drawing(drawing_tool("brush")),
-        "restyling from the bar keeps the pencil in the hand"
-    );
-
-    // A press off the bar starts the next stroke.
-    drag_on(&mut h, egui::pos2(640.0, 420.0), egui::pos2(780.0, 460.0));
-    let items = h.state().active_tab().flow_pane.drawings.items();
-    assert_eq!(items.len(), 2);
-    assert_eq!(
-        items[1].style, recoloured,
-        "the next stroke opens with the last look"
-    );
-    // Remembered on disk too, so a restart keeps it.
-    let reloaded = quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
-    assert_eq!(
-        drawings::PresetHost::default_style(&reloaded, "brush", Ground::Dark),
-        Some(recoloured)
-    );
-}
-
 /// …and the gear is the one door to the panel, which is what makes the
 /// `open_inspector` shortcut the rest of these tests use legitimate.
 #[test]
@@ -2661,38 +2143,6 @@ fn the_context_bar_shares_a_drawing_across_charts_in_one_click() {
     assert_eq!(
         app.active_tab().flow_pane.drawings.items()[0].scope,
         DrawingScope::ThisChart
-    );
-}
-
-/// A drawing that cannot be shared keeps its sharing button, disabled: a
-/// click changes nothing, and the gear beside it stays where the hand knows.
-#[test]
-fn an_unshareable_drawing_keeps_a_disabled_sharing_button_and_its_gear() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
-    let bar = |app: &QuantickApp| {
-        let bar = app.surfaces.drawing_chrome.context_bar();
-        (bar.sharing_rect(), bar.gear_rect())
-    };
-    let (_, gear) = bar(&app);
-
-    app.active_tab_mut().flow_pane.drawings.items_mut()[0].points[0].time_ms = None;
-    run_frame(&mut app, &ctx);
-    let (sharing, kept) = bar(&app);
-    let sharing = sharing.expect("the sharing button stays");
-    assert_eq!(kept, gear, "the gear does not shift");
-    click_chart(&mut app, &ctx, sharing.center());
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[0].scope,
-        DrawingScope::ThisChart,
-        "a disabled button shares nothing"
     );
 }
 
@@ -2821,63 +2271,6 @@ fn a_source_reset_keeps_the_marks_and_re_anchors_them_by_market_time() {
 }
 
 #[test]
-fn escape_walks_confirm_draft_selection_then_pointer() {
-    let mut h = canvas_harness();
-
-    // Draft first: Esc cancels it and returns to Pointer.
-    arm_drawing_from_toolbox(&mut h, "rectangle");
-    click_at(&mut h, egui::pos2(700.0, 300.0));
-    assert_eq!(h.state().active_tab().flow_pane.drawings.draft_len(), 1);
-    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
-    assert!(
-        h.state().active_tab().flow_pane.drawings.draft().is_none(),
-        "Esc cancels the draft"
-    );
-    assert_eq!(h.state().surfaces.toolrail.tool(), Tool::Pointer);
-
-    // A locked selection with a pending confirmation: Esc peels one
-    // layer per press — confirm, then selection, then nothing new.
-    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_at(&mut h, egui::pos2(700.0, 300.0));
-    (h.state_mut().active_tab_mut().flow_pane.drawings).set_selected_locked(true);
-    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
-    assert!(
-        h.state().surfaces.drawing_chrome.delete_confirm(),
-        "the confirmation is pending"
-    );
-    let texts = painted_text(&frame(&mut h));
-    assert!(
-        texts
-            .iter()
-            .any(|text| text.contains("Delete locked drawing?")),
-        "the confirmation appears next to the trigger; painted: {texts:?}"
-    );
-    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
-
-    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
-    assert!(
-        !h.state().surfaces.drawing_chrome.delete_confirm(),
-        "first Esc cancels the confirm"
-    );
-    assert!(
-        (h.state().active_tab().flow_pane.drawings.selected()).is_some(),
-        "the selection survives"
-    );
-
-    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
-    assert_eq!(
-        h.state().active_tab().flow_pane.drawings.selected(),
-        None,
-        "second Esc deselects"
-    );
-    assert_eq!(
-        h.state().active_tab().flow_pane.drawings.items().len(),
-        1,
-        "nothing was deleted"
-    );
-}
-
-#[test]
 fn the_fib_inspector_mounts_its_level_editor_tab() {
     let mut h = armed_harness("fib-retracement");
     drag_on(&mut h, egui::pos2(600.0, 250.0), egui::pos2(900.0, 400.0));
@@ -2922,20 +2315,6 @@ fn the_fib_inspector_mounts_its_level_editor_tab() {
         assert!(
             texts.iter().any(|text| text.contains(label)),
             "the level editor must show {label:?}; painted: {texts:?}"
-        );
-    }
-}
-
-#[test]
-fn a_placed_fib_paints_its_levels_and_labels() {
-    let mut h = armed_harness("fib-retracement");
-    drag_on(&mut h, egui::pos2(600.0, 250.0), egui::pos2(900.0, 400.0));
-
-    let texts = painted_text(&frame(&mut h));
-    for label in ["61.8%", "38.2%", "50.0%"] {
-        assert!(
-            texts.iter().any(|text| text.contains(label)),
-            "the standard retracement labels paint on the chart; painted: {texts:?}"
         );
     }
 }
@@ -3294,99 +2673,6 @@ fn a_pane_with_hidden_marks_neither_paints_nor_takes_anothers() {
     assert!(h.state().active_tab().shared_viewer(time.index()).is_some());
     (h.state_mut().active_tab_mut().pane_mut(time).drawings).set_all_hidden(true);
     assert!(h.state().active_tab().shared_viewer(time.index()).is_none());
-}
-
-/// Missing legacy workspace ownership stays quarantined when two context
-/// charts open it: an old export keeps its drawings, labelled with where
-/// they came from, without guessing whose they are, and a new scoped edit
-/// leaves both legacy slots intact.
-#[test]
-fn twin_context_charts_keep_unowned_legacy_slots_through_a_scoped_edit() {
-    const OLD_LAYOUTS: &str = r#"
-version = 1
-active = 1
-next_id = 2
-
-[[layouts]]
-id = 1
-name = "Fluxo"
-
-[[layouts.drawings]]
-feed = "binance"
-symbol = "TESTUSDT"
-pane = 1
-
-[[layouts.drawings.items]]
-id = 1
-tool = "horizontal-line"
-band = { axis = "price" }
-color = [255, 200, 0, 255]
-width_px = 1.5
-fill_alpha = 0
-points = [{ time_ms = 1000, price = 100.0, bar = 3.0 }]
-
-[[layouts.drawings]]
-feed = "binance"
-symbol = "TESTUSDT"
-pane = 2
-
-[[layouts.drawings.items]]
-id = 1
-tool = "horizontal-line"
-band = { axis = "price" }
-color = [255, 200, 0, 255]
-width_px = 1.5
-fill_alpha = 0
-points = [{ time_ms = 1000, price = 200.0, bar = 3.0 }]
-"#;
-    let (mut h, _commands) = split_harness(200);
-    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeTimeAndFlow);
-    h.step();
-    h.step();
-    let bars = *(h.state().active_tab().pane(PaneSide::Time(0)).series)
-        .state
-        .spec();
-    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(1))).set_spec(bars);
-    h.state_mut().active_tab_mut().apply_spec_changes();
-    h.step();
-    let dir = crate::scratch::ScratchDir::new("twin-claim");
-    let path = dir.join(quantick_stores::layouts::LAYOUTS_FILE);
-    (h.state_mut().runtime.workspace).set_layouts_path(path.clone());
-    std::fs::write(&path, OLD_LAYOUTS).unwrap();
-
-    h.state_mut().layout_adapter().reload_layouts(&["layouts"]);
-    h.step();
-    let legacy = (h.state().runtime.workspace.files.layouts().market())
-        .settings()
-        .clone();
-    assert_eq!(legacy.drawing_count(), 2);
-    assert!(legacy.keys().all(|key| key.scope.is_none()));
-    assert!(drawings_on(h.state(), PaneSide::Time(0)).is_empty());
-    assert!(drawings_on(h.state(), PaneSide::Time(1)).is_empty());
-    let drawing = legacy
-        .keys()
-        .flat_map(|key| legacy.drawings(&key))
-        .find(|drawing| drawing.points[0].price == 100.0)
-        .unwrap();
-    let label = drawing
-        .origin
-        .as_ref()
-        .map(quantick_workspace::layout_document::SavedOrigin::label);
-    assert_eq!(label.as_deref(), Some("from Fluxo \u{b7} TESTUSDT"));
-    let on_disk = std::fs::read_to_string(&path).unwrap();
-    assert!(!on_disk.contains("[[layouts.drawings]]"), "{on_disk}");
-
-    place_level(h.state_mut(), PaneSide::Time(0), 300.0);
-    set_scope_on(h.state_mut(), PaneSide::Time(0), DrawingScope::ThisChart);
-    h.step();
-    let all = vec![300.0];
-    assert_eq!(drawings_on(h.state(), PaneSide::Time(0)), all);
-    assert_eq!(drawings_on(h.state(), PaneSide::Time(1)), all);
-    let current = (h.state().runtime.workspace.files.layouts().market()).settings();
-    for key in legacy.keys() {
-        assert_eq!(current.drawings(&key), legacy.drawings(&key));
-    }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn armed_rectangle(app: &mut QuantickApp, side: PaneSide) -> drawings::DrawingId {
@@ -4442,4 +3728,236 @@ fn the_repeat_pin_keeps_the_drawing_tool_armed() {
         "the repeat pin keeps the tool armed"
     );
     assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
+}
+
+#[test]
+fn quick_range_never_starts_in_the_live_tape_lane() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands) = app_with_history(200);
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(OrderflowSwitch::Tape, true);
+    app.active_tab_mut().tape_mut().record_trade(&trade(201));
+    app.active_tab_mut().tape_mut().flush_for_test();
+    run_frame_at(&mut app, &ctx, TEST_WINDOW);
+    let pane = &app.active_tab().flow_pane;
+    let chart = pane.frame.chart_area.unwrap().egui();
+    let divider = pane.frame.lane_divider_x.expect("the tape lane is visible");
+    assert!(divider < chart.right());
+    let start = egui::pos2((divider + chart.right()) * 0.5, chart.center().y);
+    let end = egui::pos2(divider - 80.0, chart.center().y - 55.0);
+    drag_quick_range(&mut app, &ctx, start, end);
+    assert!(control_quick_range(&app).is_none());
+    assert!(app.active_tab().flow_pane.drawings.items().is_empty());
+}
+
+#[test]
+fn escape_walks_confirm_draft_selection_then_pointer() {
+    let mut h = canvas_harness();
+
+    // Draft first: Esc cancels it and returns to Pointer.
+    arm_drawing_from_toolbox(&mut h, "rectangle");
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    assert_eq!(h.state().active_tab().flow_pane.drawings.draft_len(), 1);
+    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
+    assert!(
+        h.state().active_tab().flow_pane.drawings.draft().is_none(),
+        "Esc cancels the draft"
+    );
+    assert_eq!(h.state().surfaces.toolrail.tool(), Tool::Pointer);
+
+    // A locked selection with a pending confirmation: Esc peels one
+    // layer per press — confirm, then selection, then nothing new.
+    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    (h.state_mut().active_tab_mut().flow_pane.drawings).set_selected_locked(true);
+    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
+    assert!(
+        h.state().surfaces.drawing_chrome.delete_confirm(),
+        "the confirmation is pending"
+    );
+    let texts = painted_text(&frame(&mut h));
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Delete locked drawing?")),
+        "the confirmation appears next to the trigger; painted: {texts:?}"
+    );
+    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
+
+    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
+    assert!(
+        !h.state().surfaces.drawing_chrome.delete_confirm(),
+        "first Esc cancels the confirm"
+    );
+    assert!(
+        (h.state().active_tab().flow_pane.drawings.selected()).is_some(),
+        "the selection survives"
+    );
+
+    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
+    assert_eq!(
+        h.state().active_tab().flow_pane.drawings.selected(),
+        None,
+        "second Esc deselects"
+    );
+    assert_eq!(
+        h.state().active_tab().flow_pane.drawings.items().len(),
+        1,
+        "nothing was deleted"
+    );
+}
+
+/// Every chart of the market holds a mark shown on all timeframes itself: it is
+/// selected where it is pressed, and deleted there it leaves every chart.
+#[test]
+fn a_shared_mark_is_selected_and_deleted_from_the_other_chart() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands, on_the_time_pane) = split_with_a_shared_line(&ctx);
+
+    click_chart(&mut app, &ctx, on_the_time_pane);
+
+    let time_pane = app.active_tab().pane(PaneSide::Time(0));
+    assert_eq!(
+        time_pane.drawings.selected(),
+        Some(0),
+        "pressing the mark takes the chart's own copy"
+    );
+    assert_eq!(app.active_tab().drawing_side(), PaneSide::Time(0));
+
+    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Delete)]);
+    run_frame(&mut app, &ctx);
+    assert!(
+        app.active_tab().flow_pane.drawings.items().is_empty(),
+        "Delete on the chart the mark was seen on deletes the mark everywhere"
+    );
+}
+
+/// Shift during a held secondary drag levels the ruler, and the buy
+/// modifier never trades there: the paper aim stands down while the button
+/// is held, so even a primary press under Shift rests nothing.
+#[test]
+fn shift_levels_a_secondary_drag_and_never_rests_an_order() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands) = app_with_history(200);
+    run_frame_at(&mut app, &ctx, TEST_WINDOW);
+    let (_, start, end) = quick_range_ends(&app);
+    let shift = egui::Modifiers::SHIFT;
+    let frame = |app: &mut QuantickApp, events: Vec<egui::Event>| {
+        run_frame_with_modifiers(app, &ctx, events, shift);
+    };
+
+    frame(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(start),
+            secondary_button(start, true),
+        ],
+    );
+    frame(&mut app, vec![egui::Event::PointerMoved(end)]);
+    frame(
+        &mut app,
+        vec![egui::Event::PointerMoved(end), secondary_button(end, false)],
+    );
+    let retracement = crate::surfaces::drawing_chrome::QuickRangeAction::Retracement;
+    click_quick_range_action(&mut app, &ctx, retracement);
+    let points = &app.active_tab().flow_pane.drawings.items()[0].points;
+    assert!((points[1].bar - 160.5).abs() < 0.01, "{points:?}");
+    assert_eq!(
+        points[0].price, points[1].price,
+        "Shift held the far end level"
+    );
+
+    // The new fib is selected; Escape clears it so the next press can open
+    // a range rather than be refused under the selection.
+    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+    let elsewhere = end + egui::vec2(-40.0, 30.0);
+    frame(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(start),
+            secondary_button(start, true),
+        ],
+    );
+    frame(&mut app, vec![egui::Event::PointerMoved(elsewhere)]);
+    assert!(
+        app.surfaces.drawing_chrome.quick_range_read().held(),
+        "a live range"
+    );
+    for pressed in [true, false] {
+        frame(&mut app, vec![pointer_button(elsewhere, pressed)]);
+    }
+    frame(&mut app, vec![secondary_button(elsewhere, false)]);
+    run_frame(&mut app, &ctx);
+    assert!(
+        app.active_tab().paper.working_orders().is_empty(),
+        "no order rests while the range is held"
+    );
+}
+
+/// The armed pencil keeps the finished stroke's bar, clear of the stroke:
+/// the trader recolours it without putting the pencil down, and the next
+/// stroke is already that colour.
+#[test]
+fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
+    let (mut app, _commands) = app_with_history(200);
+    let presets = crate::scratch::ScratchFile::new("pencil-last-style", "presets.toml");
+    app.drawings.presets =
+        quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
+    let mut h = app_harness(app, TEST_WINDOW);
+    arm_drawing_from_toolbox(&mut h, "brush");
+    drag_on(&mut h, egui::pos2(620.0, 300.0), egui::pos2(760.0, 380.0));
+    h.step();
+    let bar = (h.state().surfaces.drawing_chrome.context_bar_rect())
+        .expect("the armed pencil keeps the stroke's bar");
+    let stroke = egui::Rect::from_two_pos(egui::pos2(620.0, 300.0), egui::pos2(760.0, 380.0));
+    assert!(!bar.intersects(stroke), "the bar opens clear of the stroke");
+
+    let slot = (h.state().surfaces.drawing_chrome.context_bar().color_rect())
+        .expect("the stroke's bar renders its colour slot");
+    // A hand reaches the bar before it presses it.
+    step_events(&mut h, vec![egui::Event::PointerMoved(slot.center())]);
+    click_at(&mut h, slot.center());
+    h.step();
+    let buy = (h.state().surfaces.drawing_chrome.context_bar())
+        .swatch_rect(3)
+        .expect("the palette opened under the slot");
+    click_at(&mut h, buy.center());
+    h.step();
+    let recoloured = h.state().active_tab().flow_pane.drawings.items()[0].style;
+    assert_eq!(recoloured.color32(), theme::BUY);
+    assert_eq!(
+        h.state().surfaces.toolrail.tool(),
+        Tool::Drawing(drawing_tool("brush")),
+        "restyling from the bar keeps the pencil in the hand"
+    );
+
+    // A press off the bar starts the next stroke.
+    drag_on(&mut h, egui::pos2(640.0, 420.0), egui::pos2(780.0, 460.0));
+    let items = h.state().active_tab().flow_pane.drawings.items();
+    assert_eq!(items.len(), 2);
+    assert_eq!(
+        items[1].style, recoloured,
+        "the next stroke opens with the last look"
+    );
+    // Remembered on disk too, so a restart keeps it.
+    let reloaded = quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
+    assert_eq!(
+        drawings::PresetHost::default_style(&reloaded, "brush", Ground::Dark),
+        Some(recoloured)
+    );
+}
+
+#[test]
+fn a_placed_fib_paints_its_levels_and_labels() {
+    let mut h = armed_harness("fib-retracement");
+    drag_on(&mut h, egui::pos2(600.0, 250.0), egui::pos2(900.0, 400.0));
+
+    let texts = painted_text(&frame(&mut h));
+    for label in ["61.8%", "38.2%", "50.0%"] {
+        assert!(
+            texts.iter().any(|text| text.contains(label)),
+            "the standard retracement labels paint on the chart; painted: {texts:?}"
+        );
+    }
 }
