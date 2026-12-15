@@ -110,6 +110,20 @@ fn a_reset_keeps_the_bookmarks_and_names_them() {
     );
 }
 
+/// The Open-recent list alone keeps the file through a Reset: it is a
+/// standing choice, not part of the layout being reset.
+#[test]
+fn a_reset_keeps_the_open_recent_list() {
+    let (_dir, mut files) = desk("desk-reset-recent");
+    let recent = vec!["D:/desk/scalp.qws.toml".to_owned()];
+    (files.session_mut()).adopt(false, Vec::new(), Vec::new(), recent.clone());
+    assert!(files.commit(DeskWrite::Save("test"), &on_screen()).written);
+    assert!(files.commit(DeskWrite::Forget, &on_screen()).written);
+    let file = on_disk(&files);
+    assert_eq!(file.recent_workspaces, recent);
+    assert!(file.tabs.is_empty(), "and the layout really was reset");
+}
+
 /// With nothing standing, Reset removes the file; the day before alone is
 /// not a reason to keep it.
 #[test]
