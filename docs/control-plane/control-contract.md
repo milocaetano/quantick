@@ -398,11 +398,18 @@ Profiles grant permissions:
 | --- | --- |
 | `observer` | `observe` plus the user-granted ordinary `observe.*` scopes; no private read, no write permission |
 | `analyst` | Observer permissions plus the user-granted sensitive `observe.*` scopes — the paper account, user text, diagnostic logs, evidence bundles and screenshots. Read-only |
-| `annotator` | Analyst permissions plus `annotate` |
-| `developer` | Annotator permissions plus `cockpit` |
-| `paper` | Developer permissions plus `paper` |
+| `annotator` | Analyst permissions plus `annotate` and its `annotate.*` scopes |
+| `cockpit` | Annotator permissions plus `cockpit` and its `cockpit.*` scopes; `cockpit.recover`, `cockpit.alert.delete`, `cockpit.desk`, `cockpit.journal.delete` and `cockpit.indicators` are sensitive and each needs its own tick |
+| `trader` | Cockpit permissions plus `trade` |
 
-There is no live-trading profile in the planned implementation.
+The `trader` profile is the ceiling the `trade.*` capabilities sit under, and
+nothing hands it out: `GRANTABLE_PROFILE_IDS` in
+`crates/control-host/src/authority.rs` omits it, the access panel does not
+offer it, the `trade` permission's default grant is `Denied`, and
+`quantick-mcp` never requests it. Today only the in-process operator (a
+hotkey, a harness hook, a test) reaches a `trade.*` capability. Letting a
+connection trade is a decision about a real account and needs its own threat
+model and policy.
 
 Profiles are app-registered policy presets, not a closed enum in the contract
 crate. Each descriptor expands to an explicit permission ceiling; inheritance
@@ -434,13 +441,14 @@ Write profiles are also ceilings, not blanket consent. The annotate tier opens
 with independent `annotate.attention`, `annotate.chart`,
 `annotate.notification`, `annotate.sound`, and `annotate.script` scopes.
 `annotate.sound` is off by default and is required in addition to
-`annotate.notification` for audible output. Later threat-model extensions must
-define cockpit and paper subscopes before those profiles ship.
+`annotate.notification` for audible output. The cockpit tier ships with its
+own `cockpit.*` subscopes; a tier that trades must define its subscopes before
+any connection may hold it.
 
 A `risk_reducing` descriptor flag may select a lighter confirmation policy, but
 does not lower the capability's effect. A paper or live safety action requires
 an explicit `paper.safety` or future `live.safety` grant. Observer, analyst,
-annotator and developer profiles never receive financial authority through this
+annotator and cockpit profiles never receive financial authority through this
 flag.
 
 ### 7.1 Marks and the observer boundary
@@ -519,7 +527,8 @@ server starts, so `quantick_invoke` uses conservative hints for that ceiling:
 | `observer` | `true` | `false` | `false` | `false` |
 | `analyst` | `true` | `false` | `false` | `false` |
 | `annotator` | `false` | `false` | `false` | `false` |
-| `developer` or `paper` | `false` | `true` | `false` | `true` |
+| `cockpit` | `false` | `false` | `false` | `false` |
+| `cockpit` with `--allow-recovery`, `--allow-alert-delete` or `--allow-indicators` | `false` | `true` | `false` | `false` |
 
 The effective profile and scopes never exceed this ceiling. Increasing a grant
 requires a new authenticated connection before any tool hint can loosen;

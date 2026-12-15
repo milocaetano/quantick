@@ -2,7 +2,7 @@
 //! records, in writing, why none does.
 //!
 //! `CLAUDE.md`'s *Operable without a hand* says no capability ships reachable
-//! by mouse alone. The control plane answers half of that: 38 capabilities,
+//! by mouse alone. The control plane answers half of that: its capabilities,
 //! generated into `docs/control-plane/capability-inventory.md` and guarded
 //! against drift. The other half had no answer at all. Nothing enumerated the
 //! behaviours a *trader* can reach, so nothing could say which of them an
