@@ -19,10 +19,13 @@ use quantick_orderbook::BookSide;
 type Range = (u64, bool, Decimal);
 /// A run's place in the sweep's order: start, end, then its range.
 type Order = (i64, i64, u64, bool, Decimal);
+/// A run's quantity and peak ([`VisualLiquidityRun::peak`]).
+type Depth = (Decimal, Decimal);
 /// A settled run's place in the cell cap's order: biggest quantity first,
 /// then generation, bucket and start (where its band begins), then end and
-/// side, the order the sweep lists two runs that tie on all of those.
-pub(super) type Rank = (Reverse<Decimal>, u64, Decimal, i64, i64, bool);
+/// side, the order the sweep lists two runs that tie on all of those; the
+/// peak rides last.
+pub(super) type Rank = (Reverse<Decimal>, u64, Decimal, i64, i64, bool, Decimal);
 
 /// The lane's runs ([`sweep_grouped_runs`] over the window), kept between
 /// passes so a pass sweeps only what changed since the last one.
@@ -41,11 +44,11 @@ pub(crate) struct LaneRuns {
     /// Runs ending at or before this were dropped; an earlier window refolds.
     pruned_through_ms: i64,
     /// Runs ending before the frontier, in the band.
-    settled: BTreeMap<Order, Decimal>,
-    /// Each range's run reaching the frontier: its start and quantity.
-    open: BTreeMap<Range, (i64, Decimal)>,
+    settled: BTreeMap<Order, Depth>,
+    /// Each range's run reaching the frontier: its start and depth.
+    open: BTreeMap<Range, (i64, Depth)>,
     /// The swept runs not settled: those reaching the frontier or after it.
-    live: Vec<(Order, Decimal)>,
+    live: Vec<(Order, Depth)>,
     /// The settled runs in the cap's order.
     ranked: std::collections::BTreeSet<Rank>,
     /// How many settled runs each bucket holds.
@@ -176,7 +179,7 @@ impl LaneRuns {
 
     /// Drop the runs a window starting at `start_ms` no longer shows.
     fn prune(&mut self, start_ms: i64) {
-        let gone: Vec<(Order, Decimal)> = self
+        let gone: Vec<(Order, Depth)> = self
             .settled
             .range(..(start_ms, i64::MIN, 0, false, Decimal::MIN))
             .filter(|(order, _)| order.1 <= start_ms)
@@ -202,7 +205,7 @@ impl LaneRuns {
         history: &LiquidityHistory,
         grouping: EffectiveGrouping,
         window: GroupingWindow,
-    ) -> Vec<(Order, Decimal)> {
+    ) -> Vec<(Order, Depth)> {
         // The window's own read takes the open runs only when the book
         // changed after its start; from the frontier, which can be the
         // newest change, they are taken as that read takes them.
@@ -225,14 +228,15 @@ impl LaneRuns {
             },
         );
         let mut open = self.open.clone();
-        let mut stitched: Vec<(Order, Decimal)> = tail
+        let mut stitched: Vec<(Order, Depth)> = tail
             .runs
             .into_iter()
             .map(|run| {
                 let range = (run.generation, run.side == BookSide::Ask, run.price_bucket);
                 let start_ms = match open.get(&range) {
-                    Some(&(start_ms, quantity))
-                        if run.start_ms == self.frontier_ms && quantity == run.quantity =>
+                    Some(&(start_ms, depth))
+                        if run.start_ms == self.frontier_ms
+                            && depth == (run.quantity, run.peak) =>
                     {
                         open.remove(&range);
                         start_ms
@@ -241,15 +245,15 @@ impl LaneRuns {
                 };
                 (
                     (start_ms, run.end_ms, range.0, range.1, range.2),
-                    run.quantity,
+                    (run.quantity, run.peak),
                 )
             })
             .collect();
         // A run held open that the sweep does not continue ends at the frontier.
-        stitched.extend(open.into_iter().map(|(range, (start_ms, quantity))| {
+        stitched.extend(open.into_iter().map(|(range, (start_ms, depth))| {
             (
                 (start_ms, self.frontier_ms, range.0, range.1, range.2),
-                quantity,
+                depth,
             )
         }));
         stitched.sort_unstable_by_key(|(order, _)| *order);
@@ -268,7 +272,7 @@ impl LaneRuns {
         let render_end = window.end_ms.min(window.open_run_end_ms);
         // A range shows when it reaches into the prices: `bucket + width > low`.
         let lowest = window.price_low - width;
-        let clipped = |order: &Order, quantity: Decimal| {
+        let clipped = |order: &Order, (quantity, peak): Depth| {
             let start_ms = order.0.max(window.start_ms);
             let end_ms = order.1.min(render_end);
             (end_ms > start_ms && order.4 > lowest && order.4 < window.price_high).then_some(
@@ -281,6 +285,7 @@ impl LaneRuns {
                     },
                     price_bucket: order.4,
                     quantity,
+                    peak,
                     start_ms,
                     end_ms,
                 },
@@ -305,12 +310,12 @@ impl LaneRuns {
             self.settled.range(..)
         };
         let mut settled = Vec::with_capacity(if fresh_only { 0 } else { self.settled.len() });
-        for (order, &quantity) in held {
-            keep(&mut settled, order, quantity);
+        for (order, &depth) in held {
+            keep(&mut settled, order, depth);
         }
         let mut open = Vec::with_capacity(self.live.len());
-        for (order, quantity) in &self.live {
-            keep(&mut open, order, *quantity);
+        for (order, depth) in &self.live {
+            keep(&mut open, order, *depth);
         }
         moved.sort_unstable_by_key(order_of);
         merged(merged(settled, open), moved)
@@ -318,7 +323,7 @@ impl LaneRuns {
 
     /// Hold the stitched runs ending before `frontier_ms` and the one of
     /// each range reaching it.
-    fn settle(&mut self, stitched: Vec<(Order, Decimal)>, frontier_ms: i64) {
+    fn settle(&mut self, stitched: Vec<(Order, Depth)>, frontier_ms: i64) {
         self.open.clear();
         self.live.clear();
         for (order, quantity) in stitched {
@@ -339,7 +344,7 @@ impl LaneRuns {
 }
 
 /// `order`'s place in the cap's order.
-fn rank_of(order: &Order, quantity: Decimal) -> Rank {
+fn rank_of(order: &Order, (quantity, peak): Depth) -> Rank {
     (
         Reverse(quantity),
         order.2,
@@ -347,6 +352,7 @@ fn rank_of(order: &Order, quantity: Decimal) -> Rank {
         order.0,
         order.1,
         order.3,
+        peak,
     )
 }
 

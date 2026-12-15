@@ -111,7 +111,7 @@ fn current_source(history: &LiquidityHistory, live_edge_ms: i64) -> Option<(u64,
 }
 
 /// One book's rows over one price window, as [`current_quantities`] reads them.
-type BookRows = Vec<((RestingSide, Decimal), Decimal)>;
+type BookRows = Vec<((RestingSide, Decimal), (Decimal, Decimal))>;
 
 /// The current book's rows, read again only when the book, its grouping or
 /// the price window changes: a request over an unchanged book scans
@@ -154,24 +154,39 @@ impl CurrentRows {
 
 /// The book's quantity in every row the window shows any of, summed over
 /// whole buckets as the grouped runs are: a row the window's edge cuts
-/// still reads every level it holds.
+/// still reads every level it holds. Beside it, the row's largest capture
+/// bucket ([`crate::grouping::VisualLiquidityRun::peak`]).
 fn current_quantities(
     book: &OrderBook,
     prices: PriceWindow,
     grouping: EffectiveGrouping,
-) -> BTreeMap<(RestingSide, Decimal), Decimal> {
+) -> BTreeMap<(RestingSide, Decimal), (Decimal, Decimal)> {
     let low = bucket_for_price(prices.low, grouping);
     let high = bucket_for_price(prices.high, grouping) + grouping.bucket_width;
-    let mut quantities = BTreeMap::new();
+    // A row of one capture bucket is its own peak.
+    let base = (grouping.multiple > 1).then_some(EffectiveGrouping {
+        multiple: 1,
+        bucket_width: grouping.base_width,
+        ..grouping
+    });
+    let mut bases: BTreeMap<(RestingSide, Decimal, Decimal), Decimal> = BTreeMap::new();
     for (side, levels) in [
         (RestingSide::Bid, book.bids()),
         (RestingSide::Ask, book.asks()),
     ] {
         for (&price, &quantity) in levels.range(low..high) {
-            *quantities
-                .entry((side, bucket_for_price(price, grouping)))
-                .or_insert(Decimal::ZERO) += quantity;
+            let row = bucket_for_price(price, grouping);
+            let level = base.map_or(row, |base| bucket_for_price(price, base));
+            *bases.entry((side, row, level)).or_insert(Decimal::ZERO) += quantity;
         }
+    }
+    let mut quantities = BTreeMap::new();
+    for ((side, row, _), quantity) in bases {
+        let (sum, peak) = quantities
+            .entry((side, row))
+            .or_insert((Decimal::ZERO, Decimal::ZERO));
+        *sum += quantity;
+        *peak = (*peak).max(quantity);
     }
     quantities
 }
@@ -400,6 +415,7 @@ pub(super) fn project_lane_heat_scaled(
                     side: run.side,
                     price_bucket: run.price_bucket,
                     quantity: run.quantity,
+                    peak: run.peak,
                     x0,
                     x1,
                     y0,
@@ -433,13 +449,14 @@ pub(super) fn project_lane_heat_scaled(
         let read = fold
             .current
             .read(history, (generation, source), prices, grouping);
-        for &((side, price_bucket), quantity) in read {
+        for &((side, price_bucket), (quantity, peak)) in read {
             if let Some((y0, y1)) = rows.get(price_bucket) {
                 current.push(DraftCell {
                     generation,
                     side,
                     price_bucket,
                     quantity,
+                    peak,
                     x0,
                     x1,
                     y0,
@@ -503,11 +520,7 @@ pub(super) fn project_lane_heat_scaled(
             (drafts, 0, lead_drafts)
         }
     };
-    let key = HeatKey {
-        reference,
-        scale,
-        multiple: grouping.multiple,
-    };
+    let key = HeatKey { reference, scale };
     let (mut cells, mut dropped) = finish_with_priority(drafts, key, config, averaging);
     dropped += capped_out;
     // The lead only takes what the lane left of the cap, newest first: it

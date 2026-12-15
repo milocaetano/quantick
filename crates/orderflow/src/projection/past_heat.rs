@@ -426,6 +426,7 @@ pub fn project_past_heat(
                 side: run.side,
                 price_bucket: run.price_bucket,
                 quantity: run.quantity,
+                peak: run.peak,
                 x0,
                 x1,
                 y0,
@@ -447,7 +448,6 @@ pub fn project_past_heat(
     let key = HeatKey {
         reference: heat.liquidity_reference,
         scale: super::HeatScale::measure(history, config),
-        multiple: grouping.multiple,
     };
     (heat.cells, _) = finish_cells(blocks, key, config);
     // The insets take a budget of their own, nearest the window first; past

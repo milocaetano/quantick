@@ -23,6 +23,9 @@ pub(super) struct DraftCell {
     pub(super) side: RestingSide,
     pub(super) price_bucket: Decimal,
     pub(super) quantity: Decimal,
+    /// Its largest base level ([`crate::grouping::VisualLiquidityRun::peak`]):
+    /// what [`HeatKey`] colours it by.
+    pub(super) peak: Decimal,
     pub(super) x0: f64,
     pub(super) x1: f64,
     pub(super) y0: f64,
@@ -98,28 +101,26 @@ pub(super) fn percentile_99(values: impl Iterator<Item = Decimal>) -> Decimal {
 }
 
 /// What a projection colours its bands against: the book's [`HeatScale`],
-/// read per base price level (`multiple` base levels to a band), or the
-/// pre-existing `reference` while no book has been measured.
+/// read on a band's largest base level, or the pre-existing `reference`
+/// while no book has been measured.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct HeatKey {
     pub(super) reference: Decimal,
     pub(super) scale: Option<HeatScale>,
-    pub(super) multiple: u32,
 }
 
 impl HeatKey {
-    /// The ramp position of a band holding `quantity`: average size per base
-    /// level on the scale's log range ([`HeatScale::intensity`]), never below
-    /// the presence band while anything rests there.
-    fn intensity(&self, quantity: Decimal, gamma: f32) -> f32 {
+    /// The ramp position of a band holding `quantity` whose largest base
+    /// level holds `peak`: the peak on the scale's log range
+    /// ([`HeatScale::intensity`]), since its anchors are single levels and a
+    /// wall averaged over a wide band of dust would never read full; never
+    /// below the presence band while anything rests there.
+    pub(super) fn intensity(&self, quantity: Decimal, peak: Decimal, gamma: f32) -> f32 {
         if quantity <= Decimal::ZERO {
             return 0.0;
         }
         match self.scale {
-            Some(scale) => {
-                let per_level = quantity.to_f64().unwrap_or(0.0) / f64::from(self.multiple.max(1));
-                scale.intensity(per_level, gamma)
-            }
+            Some(scale) => scale.intensity(peak.to_f64().unwrap_or(0.0), gamma),
             None => super::normalized_log_intensity(quantity, self.reference, gamma)
                 .max(PRESENCE_INTENSITY),
         }
@@ -157,7 +158,7 @@ pub(super) fn finish_with_priority(
     let cells = drafts
         .into_iter()
         .map(|draft| {
-            let intensity = key.intensity(draft.quantity, config.gamma);
+            let intensity = key.intensity(draft.quantity, draft.peak, config.gamma);
             HeatmapCell {
                 generation: draft.generation,
                 side: draft.side,

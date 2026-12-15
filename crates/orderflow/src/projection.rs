@@ -117,10 +117,11 @@ pub use heat_scale::HeatScale;
 /// largest size that stood there (`standing_quantity`).
 struct SlotHeat {
     generation: u64,
-    /// Σ quantity × milliseconds it was displayed for, inside this bar.
-    weighted: Decimal,
-    /// Each run's size and the milliseconds of this bar it covered.
-    stands: Vec<(Decimal, i64)>,
+    /// Σ quantity × milliseconds it was displayed for, inside this bar, and
+    /// Σ peak × milliseconds.
+    weighted: (Decimal, Decimal),
+    /// Each run's size, peak and the milliseconds of this bar it covered.
+    stands: Vec<(Decimal, Decimal, i64)>,
     /// The bar's own duration.
     span_ms: i64,
     y0: f64,
@@ -132,18 +133,19 @@ impl SlotHeat {
     /// [`constants::SLOT_WALL_STANDING_MS`] of the bar (the whole bar when it is
     /// shorter): the wall the tape drew at its own size, not the bar's average. A level
     /// that never stood that long reads by presence, `weighted / span_ms`, so a brief
-    /// touch stays faint.
-    fn standing_quantity(mut self) -> Decimal {
+    /// touch stays faint. Returns the quantity and its peak.
+    fn standing_quantity(mut self) -> (Decimal, Decimal) {
         let needed = constants::SLOT_WALL_STANDING_MS.min(self.span_ms);
         self.stands.sort_by_key(|stand| std::cmp::Reverse(stand.0));
         let mut stood = 0_i64;
-        for (quantity, overlap) in &self.stands {
+        for (quantity, peak, overlap) in &self.stands {
             stood = stood.saturating_add(*overlap);
             if stood >= needed {
-                return *quantity;
+                return (*quantity, *peak);
             }
         }
-        self.weighted / Decimal::from(self.span_ms)
+        let span = Decimal::from(self.span_ms);
+        (self.weighted.0 / span, self.weighted.1 / span)
     }
 }
 
@@ -270,6 +272,7 @@ pub fn project_settled(
             side: run.side,
             price_bucket: run.price_bucket,
             quantity,
+            peak: run.peak,
             x0,
             x1,
             y0,
@@ -294,16 +297,24 @@ pub fn project_settled(
                     .entry((span.index, run.price_bucket, run.side))
                     .or_insert(SlotHeat {
                         generation: run.generation,
-                        weighted: Decimal::ZERO,
+                        weighted: (Decimal::ZERO, Decimal::ZERO),
                         stands: Vec::new(),
                         span_ms: (span.end_ms - span.start_ms).max(1),
                         y0,
                         y1,
                     });
-                entry.weighted = entry
-                    .weighted
-                    .saturating_add(run.quantity.saturating_mul(Decimal::from(overlap)));
-                entry.stands.push((run.quantity, overlap));
+                let overlap_ms = Decimal::from(overlap);
+                entry.weighted = (
+                    entry
+                        .weighted
+                        .0
+                        .saturating_add(run.quantity.saturating_mul(overlap_ms)),
+                    entry
+                        .weighted
+                        .1
+                        .saturating_add(run.peak.saturating_mul(overlap_ms)),
+                );
+                entry.stands.push((run.quantity, run.peak, overlap));
                 entry.generation = entry.generation.max(run.generation);
                 drawn = true;
             }
@@ -333,11 +344,13 @@ pub fn project_settled(
     for ((index, price_bucket, side), heat) in summary {
         let (x0, x1) = timeline.slot_bounds(index);
         let (generation, y0, y1) = (heat.generation, heat.y0, heat.y1);
+        let (quantity, peak) = heat.standing_quantity();
         drafts.push(DraftCell {
             generation,
             side,
             price_bucket,
-            quantity: heat.standing_quantity(),
+            quantity,
+            peak,
             x0,
             x1,
             y0,
@@ -362,7 +375,6 @@ pub fn project_settled(
     let key = HeatKey {
         reference: liquidity_reference,
         scale: heat_scale,
-        multiple: effective_grouping.multiple,
     };
     let (cells, dropped_cells) = finish_cells(drafts, key, config);
 

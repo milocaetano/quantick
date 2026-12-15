@@ -8,6 +8,7 @@ use quantick_backpressure::progress::{
 use quantick_backpressure::worker::test_threads::TestThreads;
 use quantick_engine::Side;
 use quantick_orderflow::engine::VisibleOrderflow;
+use quantick_orderflow::interaction::AggressionCluster;
 use quantick_orderflow::projection::PaneGeometry;
 use std::sync::Arc;
 
@@ -64,14 +65,69 @@ fn frame(view: &mut OrderflowPane<TestThreads>, prints: &[Trade]) -> Option<Arc<
     )
 }
 
-fn tape(frame: &VisibleOrderflow) -> Vec<quantick_orderflow::AggressionPrimitive> {
-    frame
-        .tape_projection()
-        .aggressions
-        .iter()
-        .filter(|mark| mark.live)
-        .cloned()
-        .collect()
+/// The tape's live cells as the painter draws them, compared on their facts
+/// and never their placement. A sealed published frame leaves its live marks
+/// to its cells (`tape_facts`): the painter draws those over its floor in a
+/// dot window past its eviction horizon. A frame with pending prints builds
+/// them.
+fn tape(frame: &VisibleOrderflow) -> Vec<AggressionCluster> {
+    let projection = frame.tape_projection();
+    let dot_ms = frame
+        .volume_dots
+        .as_ref()
+        .map_or(1, |dots| dots.tape_window_ms.max(1));
+    let mut cells: Vec<AggressionCluster> = match (
+        projection.unbuilt_live_marks,
+        projection.tape_facts.as_deref(),
+    ) {
+        (Some(_), Some(facts)) => facts
+            .clusters
+            .iter()
+            .filter(|cell| {
+                let window = cell.first_timestamp_ms.div_euclid(dot_ms) * dot_ms;
+                cell.quantity > Decimal::ZERO
+                    && cell.quantity >= facts.floor
+                    && facts
+                        .evicted_through_ms
+                        .is_none_or(|horizon| window > horizon)
+            })
+            .map(|cell| AggressionCluster {
+                timestamp_ms: 0,
+                ..cell.clone()
+            })
+            .collect(),
+        _ => projection
+            .aggressions
+            .iter()
+            .filter(|mark| mark.live)
+            .map(cell_of)
+            .collect(),
+    };
+    cells.sort_by_key(|cell| (cell.first_timestamp_ms, cell.agg_id));
+    cells
+}
+
+/// A built mark's facts, its placement dropped.
+fn cell_of(mark: &quantick_orderflow::AggressionPrimitive) -> AggressionCluster {
+    AggressionCluster {
+        agg_id: mark.agg_id,
+        agg_ids: mark.agg_ids.clone(),
+        generation: mark.generation,
+        side: mark.side,
+        consumed_side: mark.consumed_side,
+        price_bucket: mark.price_bucket,
+        price_span: mark.price_span,
+        quantity: mark.quantity,
+        buy_quantity: mark.buy_quantity,
+        price: mark.price,
+        timestamp_ms: 0,
+        timestamp_quantity: mark.timestamp_quantity,
+        first_timestamp_ms: mark.first_timestamp_ms,
+        last_timestamp_ms: mark.last_timestamp_ms,
+        trade_count: mark.trade_count,
+        matched_quantity: mark.matched_quantity,
+        liquidity_event_ids: mark.liquidity_event_ids.clone(),
+    }
 }
 
 #[test]
@@ -213,9 +269,11 @@ fn reentering_tape_mode_never_uses_a_legacy_dot_window_for_the_pending_print() {
     let shown = shown.expect("enabling tape can draw before its config is published");
     assert_eq!(shown.volume_dots.as_ref().unwrap().tape_window_ms, 100);
     assert!(
-        tape(&shown)
+        shown
+            .tape_projection()
+            .aggressions
             .iter()
-            .any(|mark| mark.agg_ids.contains(&2) && mark.x == 1.0)
+            .any(|mark| mark.live && mark.agg_ids.contains(&2) && mark.x == 1.0)
     );
 }
 
@@ -386,9 +444,7 @@ fn book_snapshot(generation: u64, effective_at_ms: i64) -> DepthEvent {
     }
 }
 
-fn without_book_generation(
-    mut marks: Vec<quantick_orderflow::AggressionPrimitive>,
-) -> Vec<quantick_orderflow::AggressionPrimitive> {
+fn without_book_generation(mut marks: Vec<AggressionCluster>) -> Vec<AggressionCluster> {
     for mark in &mut marks {
         mark.generation = None;
     }

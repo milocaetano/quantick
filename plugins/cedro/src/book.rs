@@ -66,9 +66,9 @@ pub struct OrderBookState {
     unreadable: bool,
 }
 
-/// Price levels a side the host receives: enough for WIN's whole book (about
-/// 750 levels a side), so the trader sees the full depth Cedro sells. Only a
-/// runaway book is cut, nearest levels kept.
+/// Price levels a side the host receives, nearest the touch: WIN's book runs
+/// to about 750 levels a side, so the host sees the 300 nearest, not the
+/// whole depth Cedro sells; the levels past them are cut.
 pub const PUBLISHED_LEVELS_PER_SIDE: usize = 300;
 
 impl OrderBookState {

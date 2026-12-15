@@ -131,7 +131,7 @@ fn grouped(history: &mut LiquidityHistory, grouping: DisplayGrouping) {
 }
 
 #[test]
-fn grouped_cells_colour_by_size_per_level() {
+fn grouped_cells_colour_by_their_largest_level() {
     // A uniform book, whole buckets at every multiple: one colour throughout.
     let uniform = [400_u32; 40];
     let mut history = standing(heat_config(DisplayGrouping::Native), &uniform, &uniform);
@@ -165,8 +165,8 @@ fn grouped_cells_colour_by_size_per_level() {
     );
     assert_eq!(intensities.len(), 1, "{intensities:?}");
 
-    // The real book: a band reads the average size per level of its range,
-    // and its quantity stays the honest sum.
+    // The real book: a band reads its largest level, and its quantity stays
+    // the honest sum.
     let mut history = standing(heat_config(DisplayGrouping::Native), &WIN_BIDS, &WIN_ASKS);
     let wall_price = Decimal::from(super::super::heat_scale::tests::WIN_TOUCH - 5 * 33);
     for multiple in [1_u32, 2, 5] {
@@ -178,6 +178,19 @@ fn grouped_cells_colour_by_size_per_level() {
             .iter()
             .filter(|cell| cell.side == BookSide::Bid)
             .collect();
+        let members = |cell: &HeatmapCell| -> Vec<u32> {
+            let range = cell.price_bucket..cell.price_bucket + Decimal::from(5 * multiple);
+            WIN_BIDS
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| {
+                    let price = Decimal::from(super::super::heat_scale::tests::WIN_TOUCH)
+                        - Decimal::from(5 * *index as i64);
+                    range.contains(&price)
+                })
+                .map(|(_, size)| *size)
+                .collect()
+        };
         let wall = bids
             .iter()
             .find(|cell| {
@@ -185,28 +198,21 @@ fn grouped_cells_colour_by_size_per_level() {
                     .contains(&wall_price)
             })
             .unwrap();
-        let members: u32 = WIN_BIDS
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| {
-                let price = Decimal::from(super::super::heat_scale::tests::WIN_TOUCH)
-                    - Decimal::from(5 * *index as i64);
-                (wall.price_bucket..wall.price_bucket + Decimal::from(5 * multiple))
-                    .contains(&price)
-            })
-            .map(|(_, size)| *size)
-            .sum();
-        assert_eq!(wall.quantity, Decimal::from(members));
-        if multiple == 1 {
-            assert!(
-                bids.iter()
-                    .all(|cell| cell.price_bucket == wall_price || cell.intensity < wall.intensity)
-            );
-        }
-        // A larger average per level never reads quieter.
+        assert_eq!(
+            wall.quantity,
+            Decimal::from(members(wall).iter().sum::<u32>())
+        );
+        assert!(
+            bids.iter()
+                .all(|cell| cell.price_bucket == wall.price_bucket
+                    || cell.intensity <= wall.intensity),
+            "no band outshines the wall's at multiple {multiple}"
+        );
+        // A larger largest level never reads quieter.
+        let peak = |cell: &HeatmapCell| members(cell).into_iter().max().unwrap_or(0);
         for a in &bids {
             for b in &bids {
-                if a.quantity < b.quantity {
+                if peak(a) < peak(b) {
                     assert!(a.intensity <= b.intensity, "{a:?} over {b:?}");
                 }
             }

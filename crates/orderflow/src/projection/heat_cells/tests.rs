@@ -28,7 +28,33 @@ fn one() -> HeatKey {
     HeatKey {
         reference: Decimal::ONE,
         scale: None,
-        multiple: 1,
+    }
+}
+
+/// A wall of 300 among dust in a band of 432 base levels reads full on a
+/// scale whose full end is one level of ~181: the band is coloured by its
+/// largest level, not its average of about one a level. A single level
+/// (peak equal to the quantity) reads as it always did.
+#[test]
+fn a_band_reads_its_largest_level_on_the_scale() {
+    let key = HeatKey {
+        reference: Decimal::ONE,
+        scale: Some(HeatScale {
+            floor_q: -12,
+            full_q: 30,
+        }),
+    };
+    let wall = Decimal::from(300);
+    let band = wall + Decimal::new(3, 1) * Decimal::from(431);
+    assert_eq!(key.intensity(band, wall, 1.8), 1.0, "the wall reads full");
+    let scale = key.scale.unwrap();
+    for size in [Decimal::new(5, 1), Decimal::from(4), Decimal::from(300)] {
+        let level = size.to_f64().unwrap();
+        assert_eq!(
+            key.intensity(size, size, 1.8),
+            scale.intensity(level, 1.8),
+            "a single level of {size} reads as before"
+        );
     }
 }
 
@@ -47,6 +73,7 @@ fn drafts(count: usize) -> Vec<DraftCell> {
                 },
                 price_bucket: Decimal::new((key % 4) as i64, 1),
                 quantity: Decimal::new((key % 7 + 1) as i64, 2),
+                peak: Decimal::new((key % 7 + 1) as i64, 2),
                 x0: (key % 5) as f64 / 10.0,
                 x1: (index + 1) as f64 / (count + 1) as f64,
                 y0: 0.2,
@@ -132,6 +159,7 @@ fn the_integer_cap_keeps_what_the_draft_ranking_keeps() {
                 },
                 price_bucket: Decimal::new(100 + index % 17, u32::try_from(index % 3).unwrap()),
                 quantity: Decimal::new((index * 37) % 23, u32::try_from(index % 4).unwrap()),
+                peak: Decimal::new((index * 37) % 23, u32::try_from(index % 4).unwrap()),
                 x0: [-0.0, 0.0, -0.25, 0.5][usize::try_from(index % 4).unwrap()],
                 x1: f64::from(i32::try_from((index * 11) % 7).unwrap()) / 7.0,
                 y0: 0.0,

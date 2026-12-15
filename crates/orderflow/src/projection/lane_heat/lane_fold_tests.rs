@@ -65,6 +65,7 @@ fn run(
         side,
         price_bucket: price.into(),
         quantity,
+        peak: quantity,
         start_ms,
         end_ms,
     }
@@ -327,4 +328,40 @@ fn a_static_book_keeps_its_bins_as_the_lane_slides() {
             assert_eq!(bin.start_ms, same.start_ms.max(start_ms));
         }
     }
+}
+
+/// A grouped row carries its largest capture level beside its sum, exact
+/// and averaged: a wall among dust stays a wall when the lane groups.
+#[test]
+fn a_grouped_row_carries_its_largest_level() {
+    let mut history = history();
+    snapshot(
+        &mut history,
+        0,
+        1,
+        vec![level(96, 1), level(97, 300), level(98, 2)],
+        vec![],
+    );
+    delta(&mut history, 500, vec![level(97, 0)], vec![]);
+    let grouping = EffectiveGrouping::resolve(DisplayGrouping::Multiple(8), Decimal::ONE, 8.into());
+    let shape = |cap| {
+        let mut runs: Vec<_> = LaneFold::default()
+            .project(&history, grouping, window(0, 1_000), 1_000, cap)
+            .into_iter()
+            .map(|depth| (depth.run.quantity, depth.run.peak, depth.run.start_ms))
+            .collect();
+        runs.sort();
+        runs
+    };
+    assert_eq!(
+        shape(0),
+        [(3.into(), 2.into(), 500), (303.into(), 300.into(), 0)],
+        "exact intervals"
+    );
+    let averaged = shape(1);
+    let (sum, peak, _) = averaged[averaged.len() - 1];
+    assert!(
+        averaged.len() == 2 && peak > Decimal::from(100) && sum > peak,
+        "the averaged history keeps the wall's weight: {averaged:?}"
+    );
 }

@@ -124,6 +124,7 @@ fn sums_base_runs_and_emits_one_visual_transition() {
                 side: BookSide::Ask,
                 price_bucket: dec("100"),
                 quantity: dec("10"),
+                peak: dec("6"),
                 start_ms: 100,
                 end_ms: 500,
             },
@@ -132,6 +133,7 @@ fn sums_base_runs_and_emits_one_visual_transition() {
                 side: BookSide::Ask,
                 price_bucket: dec("100"),
                 quantity: dec("7"),
+                peak: dec("6"),
                 start_ms: 500,
                 end_ms: 1_000,
             }
@@ -148,6 +150,32 @@ fn sums_base_runs_and_emits_one_visual_transition() {
             after: dec("7"),
         }]
     );
+}
+
+#[test]
+fn a_new_peak_under_an_unchanged_sum_splits_the_run_without_a_transition() {
+    let runs = [
+        run(BookSide::Ask, "100", "4", 100, Some(500)),
+        run(BookSide::Ask, "100", "1", 500, None),
+        run(BookSide::Ask, "101", "2", 100, Some(500)),
+        run(BookSide::Ask, "101", "5", 500, None),
+    ];
+    let grouping = EffectiveGrouping::resolve(DisplayGrouping::Multiple(2), Decimal::ONE, dec("5"));
+    let grouped = sweep_grouped_runs(&runs, [&coverage(100, None)], grouping, window());
+
+    let shape: Vec<_> = grouped
+        .runs
+        .iter()
+        .map(|run| (run.quantity, run.peak, run.start_ms, run.end_ms))
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (dec("6"), dec("4"), 100, 500),
+            (dec("6"), dec("5"), 500, 1_000)
+        ]
+    );
+    assert!(grouped.transitions.is_empty(), "the sum never changed");
 }
 
 #[test]
