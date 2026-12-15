@@ -236,17 +236,8 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
         "the candles kept auto-fitting"
     );
 
-    let price_gutter = {
-        let pane = &app.active_tab().flow_pane;
-        plot_split(
-            pane.frame.plot_area.expect("a frame has been drawn").egui(),
-            pane.live_strip_width(app.active_tab().capabilities(&app.config)),
-            pane.indicators.pane_sizing(
-                &mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES],
-            ),
-        )
-        .price_gutter
-    };
+    let price_gutter = (app.active_tab().flow_pane.frame.price_gutter).expect("drawn");
+    let price_gutter = price_gutter.egui();
     let untouched = pane_range(&app, other);
     drag_chart(
         &mut app,
@@ -289,17 +280,15 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
-    let plot = (app
+    let time_pane = app
         .active_tab()
         .time_pane()
-        .expect("the split has a time pane"))
-    .frame
-    .plot_area
-    .expect("laid out by the frames above")
-    .egui();
-    // The time pane carries no tape and no indicator panes, so its own
-    // layout call reduces to this.
-    let strip = plot_split(plot, 0.0, &[]).time_strip;
+        .expect("the split has a time pane");
+    let strip = time_pane
+        .frame
+        .time_strip
+        .expect("laid out by the frames above");
+    let strip = strip.egui();
     let before_time = time_zoom(&app);
     let before_flow = app.active_tab().flow_pane.model.viewport.px_per_bar();
     // Stretch first, squeeze back: both directions are proven from wherever
@@ -323,34 +312,20 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
     );
 }
 
-/// The scripted menu hooks (`QUANTICK_CONTEXT_MENU=axis|time`) land on the
-/// strip the draw published, never a guess about where the axis probably is;
-/// and a right click on the price gutter opens the axis's own menu.
+/// A right click on the price gutter the draw published opens the axis's
+/// own menu. Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
+/// land on the published strips is `quantick_ui_model::harness`'s
+/// `the_axis_and_time_hooks_land_on_their_published_strips`.
 #[test]
-fn the_axis_and_time_menus_land_on_their_published_strips() {
+fn a_right_click_on_the_price_gutter_opens_the_axis_menu() {
     let (mut app, _cmd_rx) = app_with_history(50);
     let ctx = egui::Context::default();
-    let point = |app: &QuantickApp, pane| context_menu_point(pane, &app.active_tab().flow_pane);
-    for pane in [ContextMenuPane::Axis, ContextMenuPane::Time] {
-        assert_eq!(point(&app, pane), None, "{pane:?}: no draw yet");
-    }
     run_frame(&mut app, &ctx);
-    let frame = &app.active_tab().flow_pane.frame;
-    let chart = frame.chart_rect.expect("the canvas laid out").egui();
-    let gutter = frame.price_gutter.expect("the draw published the gutter");
-    let strip = frame.time_strip.expect("the draw published the strip");
-    let axis = point(&app, ContextMenuPane::Axis).expect("one frame published it");
-    assert!(
-        gutter.egui().contains(axis) && axis.x > chart.right(),
-        "the price axis, not the canvas: {axis:?} vs {chart:?}"
-    );
-    let time = point(&app, ContextMenuPane::Time).expect("one frame published it");
-    assert!(
-        strip.egui().contains(time) && time.y > chart.bottom(),
-        "the time axis, not the canvas: {time:?} vs {chart:?}"
-    );
-
-    let target = gutter.egui().center();
+    let gutter = app.active_tab().flow_pane.frame.price_gutter;
+    let target = gutter
+        .expect("the draw published the gutter")
+        .egui()
+        .center();
     let secondary = |pressed| egui::Event::PointerButton {
         pos: target,
         button: egui::PointerButton::Secondary,
@@ -876,6 +851,10 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
     }
 }
 
+/// `layout.pane.resize_pair` moves the addressed divider and only it,
+/// refuses a reversed or unknown pair and a bad fraction with nothing moved,
+/// names the visible divider in the scene, folds the lower pane at "1", and
+/// refuses while the column is folded.
 #[test]
 fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
     let ctx = egui::Context::default();
@@ -886,22 +865,17 @@ fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
     run_frame(&mut app, &ctx);
     let upper = app.active_tab().pane(PaneSide::Time(0)).id;
     let lower = app.active_tab().pane(PaneSide::Time(1)).id;
-    let input = |upper: u64, lower: u64, fraction: &str| {
-        serde_json::json!({
+    let resize = |app: &mut QuantickApp, (upper, lower): (u64, u64), fraction: &str| {
+        let input = serde_json::json!({
             "upper_pane_id": upper.to_string(), "lower_pane_id": lower.to_string(),
             "fraction": fraction
-        })
+        });
+        let human = crate::control::ActionOrigin::Human;
+        app.control_action("layout.pane.resize_pair", 1, human, input)
     };
     let width = app.active_tab().canvas.split_fraction;
     let before = app.active_tab().ui.context_dividers[0];
-    let result = app
-        .control_action(
-            "layout.pane.resize_pair",
-            1,
-            crate::control::ActionOrigin::Human,
-            input(upper, lower, "0.35"),
-        )
-        .unwrap();
+    let result = resize(&mut app, (upper, lower), "0.35").unwrap();
     assert_eq!(result["upper_pane_id"], upper.to_string());
     assert_eq!(result["lower_pane_id"], lower.to_string());
     assert_eq!(result["changed"], true);
@@ -909,21 +883,14 @@ fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
     let moved = app.active_tab().ui.context_dividers[0];
     assert!(moved.center().y < before.center().y);
     assert_eq!(app.active_tab().canvas.split_fraction, width);
-    for invalid in [
-        input(lower, upper, "0.8"),
-        input(upper, u64::MAX, "0.8"),
-        input(upper, lower, "1.1"),
-        input(upper, lower, "0.1234567"),
+    for (pair, fraction) in [
+        ((lower, upper), "0.8"),
+        ((upper, u64::MAX), "0.8"),
+        ((upper, lower), "1.1"),
+        ((upper, lower), "0.1234567"),
     ] {
-        assert!(
-            app.control_action(
-                "layout.pane.resize_pair",
-                1,
-                crate::control::ActionOrigin::Human,
-                invalid
-            )
-            .is_err()
-        );
+        let refused = resize(&mut app, pair, fraction);
+        assert!(refused.is_err(), "{pair:?} at {fraction}");
     }
     run_frame(&mut app, &ctx);
     assert_eq!(app.active_tab().ui.context_dividers[0], moved);
@@ -937,32 +904,13 @@ fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
         scene_control_ids(&observer_scene(&app)).contains(&id),
         "the visible divider is discoverable"
     );
-    app.control_action(
-        "layout.pane.resize_pair",
-        1,
-        crate::control::ActionOrigin::Human,
-        input(upper, lower, "1"),
-    )
-    .unwrap();
+    resize(&mut app, (upper, lower), "1").unwrap();
     run_frame(&mut app, &ctx);
-    assert!(app.active_tab().canvas.pane_collapsed(PaneSide::Time(1)));
-    assert!(
-        app.active_tab()
-            .pane(PaneSide::Time(1))
-            .frame
-            .area
-            .is_none()
-    );
+    let tab = app.active_tab();
+    assert!(tab.canvas.pane_collapsed(PaneSide::Time(1)));
+    assert!(tab.pane(PaneSide::Time(1)).frame.area.is_none());
     app.active_tab_mut().canvas.fold(false, true);
-    assert!(
-        app.control_action(
-            "layout.pane.resize_pair",
-            1,
-            crate::control::ActionOrigin::Human,
-            input(upper, lower, "0.5")
-        )
-        .is_err()
-    );
+    assert!(resize(&mut app, (upper, lower), "0.5").is_err());
 }
 
 /// A context column folded at a stale width: Ctrl+0 reopens it, and a slow
