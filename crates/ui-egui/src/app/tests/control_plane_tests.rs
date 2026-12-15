@@ -1037,6 +1037,12 @@ fn observer_resolves_mirrored_drawings_without_leaking_user_text() {
     assert_eq!(selection["user_label_present"], true);
 }
 
+/// Criteria 1 and 2 of roadmap 5.4: an agent explains the running session
+/// from a bundle alone, without a picture of the window — and the events
+/// it carries continue through the very cursor `events.read` takes.
+///
+/// Everything here goes over the loopback socket into the running
+/// instance: capture, manifest, paged read, reassembly, digest.
 #[test]
 fn an_evidence_bundle_explains_the_session_without_an_image_and_its_events_keep_reading() {
     let ctx = egui::Context::default();

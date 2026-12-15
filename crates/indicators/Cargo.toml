@@ -19,6 +19,13 @@ thiserror = { workspace = true }
 # test: `quantick-ui-egui` turns it on in its `[dev-dependencies]` and nowhere
 # else, so `cargo build --workspace` never ships it. Not for `--all-features`.
 fake-native = []
+# `golden::assert_golden` and `golden::bars_from_trades_csv` for integration
+# tests; only `[dev-dependencies]` turn it on, so no production build compiles it.
+test-support = []
+
+[dev-dependencies]
+# The integration tests under tests/ call the dev-only golden helpers.
+quantick-indicators = { path = ".", features = ["test-support"] }
 
 [[bench]]
 name = "eval"
