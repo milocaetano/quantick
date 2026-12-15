@@ -199,6 +199,7 @@ capability that cannot change application state.
 | `session.lock_mark.set` | 1 | `session` | no | `cockpit` |
 | `session.pnl_display.set` | 1 | `session` | no | `cockpit` |
 | `session.report.open` | 1 | `session` | no | `cockpit` |
+| `session.set_aside_files.read` | 1 | `session` | yes | `observe` |
 | `settings.open` | 1 | `settings` | no | `cockpit`, `cockpit.layout` |
 | `settings.set` | 1 | `settings` | no | `cockpit`, `cockpit.layout` |
 | `snapshot.read` | 1 | `snapshot` | yes | `observe` |

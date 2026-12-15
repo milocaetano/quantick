@@ -94,6 +94,7 @@ macro_rules! control_families {
             semantic { wire: none, handlers: [pub semantic], actions: [] }
             session { wire: [catalog], handlers: [pub session], actions: [] }
             session_reports { wire: [catalog, readbacks], handlers: [pub session_reports], actions: [register] }
+            set_aside { wire: none, handlers: [pub set_aside], actions: [register] }
             settings { wire: none, handlers: [pub settings], actions: [], ui: BEHAVIOURS }
             settings_sections { wire: [], handlers: [], actions: [] }
             standard { wire: none, handlers: [pub standard], actions: [] }

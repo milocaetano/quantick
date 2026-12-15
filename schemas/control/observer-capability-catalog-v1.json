@@ -6696,6 +6696,42 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Lists the store files this session set aside or refused, ordered by path, as the launch toast says: kind set_aside (unusable, renamed to an .unreadable-N name, renamed_to names it, the store opened on defaults), newer_kept (a newer quantick wrote it, version is the format found; kept in place, never written) or not_moved (unusable and could not be renamed; kept in place, never written). Each entry carries the toast's one-line notice. Empty when nothing was set aside. Changes nothing.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "observe",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "session.set_aside_files.read",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "session-set-aside-files-read-input-v1.schema.json"
+      },
+      "module": "session",
+      "output_schema": {
+        "$ref": "session-set-aside-files-read-result-v1.schema.json"
+      },
+      "persistence": "none",
+      "preconditions": [],
+      "read_only": true,
+      "required_permissions": [
+        "observe"
+      ],
+      "reversible": false,
+      "revision_policy": "forbidden",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "title": "Read the store files set aside this session",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Opens Settings on a section, as Ctrl+Comma and the status-bar clock do. Changes no setting. The Agent access section is refused: a connection cannot bring up the switch that widens its own authority.",
       "destructive": false,
       "dry_run_supported": false,
