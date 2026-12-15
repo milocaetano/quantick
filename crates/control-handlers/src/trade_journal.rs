@@ -46,8 +46,6 @@ pub struct JournalExportResult {
 pub enum ExportRefusal {
     /// The window keeps no desk to export from.
     NoChart,
-    /// The panel's export is still writing.
-    Running,
     /// No saved or closed trade yet.
     Nothing,
     /// The file could not be written.
@@ -58,10 +56,6 @@ impl ExportRefusal {
     fn error(self) -> ControlError {
         match self {
             Self::NoChart => no_chart_open(),
-            Self::Running => write_failed(
-                "export_running",
-                "an export is already running; ask again when it lands".to_owned(),
-            ),
             Self::Nothing => {
                 let mut error = known_error(
                     codes::CAPABILITY_UNAVAILABLE,
@@ -88,7 +82,7 @@ impl<H: PaperHost + ?Sized> Call<H> for JournalExportInput {
             id: EXPORT_CAPABILITY_ID,
             module: MODULE_ID,
             title: "Export the trade journal to a CSV",
-            description: "Writes every trade the Trades ledger lists - the saved history and this session's closed trades - to one new CSV under the journal home, and answers with its `path` and the trade `count`. Each call writes a new file. Refused with `details.code` export_running while the panel's export is still writing, nothing_to_export before any trade closed, or write_failed.",
+            description: "Writes every trade the Trades ledger lists - the saved history and this session's closed trades - to one new CSV under the journal home, and answers with its `path` and the trade `count`. Each call writes a new file. Refused with `details.code` nothing_to_export before any trade closed, or write_failed.",
             permissions: COCKPIT_PERMISSIONS,
             stale_input_safety: Some(
                 "Each call writes a new file stamped with the time, so a repeat adds a second copy and removes nothing.",

@@ -61,12 +61,6 @@ fn a_finished_export_answers_its_path_and_count() {
 }
 
 #[test]
-fn an_export_already_running_is_refused() {
-    let error = export(&mut ExportWindow(Err(ExportRefusal::Running))).unwrap_err();
-    assert_eq!(code(&error), Some("export_running"));
-}
-
-#[test]
 fn nothing_to_export_is_refused() {
     let error = export(&mut ExportWindow(Err(ExportRefusal::Nothing))).unwrap_err();
     assert_eq!(code(&error), Some("nothing_to_export"));

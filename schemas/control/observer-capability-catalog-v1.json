@@ -7886,7 +7886,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Writes every trade the Trades ledger lists - the saved history and this session's closed trades - to one new CSV under the journal home, and answers with its `path` and the trade `count`. Each call writes a new file. Refused with `details.code` export_running while the panel's export is still writing, nothing_to_export before any trade closed, or write_failed.",
+      "description": "Writes every trade the Trades ledger lists - the saved history and this session's closed trades - to one new CSV under the journal home, and answers with its `path` and the trade `count`. Each call writes a new file. Refused with `details.code` nothing_to_export before any trade closed, or write_failed.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "cockpit",

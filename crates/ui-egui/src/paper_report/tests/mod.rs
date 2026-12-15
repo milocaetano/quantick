@@ -354,16 +354,9 @@ fn paper_report_immediate_journal_and_export_paths_use_nested_model() {
         1,
         "export loaded saved history and excluded the live session's own journal"
     );
-    let mut note = None;
-    for _ in 0..500 {
-        paper.account_mut().poll_export();
-        note = paper.take_toast();
-        if note.is_some() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    let note = note.expect("the existing export worker returns its receipt");
+    let note = paper
+        .take_toast()
+        .expect("the export answers with its receipt");
     assert!(
         note.contains("2 trade"),
         "export includes both halves: {note}"
