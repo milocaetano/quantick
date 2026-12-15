@@ -3012,8 +3012,7 @@ fn full_restart_channel_rolls_back_grouping_without_losing_history() {
         .base_capture_grouping_for_test();
     let (full_tx, mut full_rx) = mpsc::channel(1);
     quantick_feed::port::test_support::set_commands(&mut app.active_tab_mut().port, full_tx);
-    app.active_tab()
-        .port_commands()
+    quantick_feed::port::test_support::commands(&app.active_tab().port)
         .try_send(FeedCommand::LoadOlder { count: 1 })
         .unwrap();
 
@@ -3911,8 +3910,10 @@ fn a_mark_during_replay_is_traced_and_replayed_at_the_same_logical_time() {
 
     // First run: a human takes a mark while the session is linked.
     let (mut app, _commands) = app_with_history(12);
-    app.active_tab_mut()
-        .play_detached_for_test(replay_test_support::detached_link(session));
+    crate::shell::play_detached(
+        app.active_tab_mut(),
+        replay_test_support::detached_link(session),
+    );
     hover_bar(&mut app, &ctx, 6);
     app.take_mark(Some("traced".to_owned()));
     assert!(
@@ -3944,7 +3945,7 @@ fn a_mark_during_replay_is_traced_and_replayed_at_the_same_logical_time() {
     let (mut app, _commands) = app_with_history(12);
     let recording = replay_test_support::detached_link(recording_at(&dir));
     let status = std::sync::Arc::clone(&recording.status);
-    app.active_tab_mut().play_detached_for_test(recording);
+    crate::shell::play_detached(app.active_tab_mut(), recording);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     let replayed_events = app

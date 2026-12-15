@@ -9,7 +9,7 @@ use quantick_control_handlers::workspace::{
 
 use crate::app::control_host::ControlPort;
 use crate::pane::PaneSide;
-use crate::tab::Tab;
+use crate::shell::Tab;
 
 impl WorkspaceScopePort for dyn ControlPort {
     fn workspace_window(&self) -> WorkspaceWindowReading<'_> {

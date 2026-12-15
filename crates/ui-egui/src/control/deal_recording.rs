@@ -16,7 +16,7 @@ pub(crate) use quantick_control_handlers::deal_recording::snapshot;
 use quantick_replay::recorder::RecordingView;
 
 use crate::deal_recording::DealRecordingAction;
-use crate::tab::Tab;
+use crate::shell::Tab;
 
 impl DealRecorder for Tab {
     fn replaying(&self) -> bool {

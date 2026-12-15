@@ -12,7 +12,7 @@ use quantick_session::link::Stall;
 use crate::feed_notice;
 use crate::floating_panes::screen_rect;
 use crate::loading;
-use crate::tab::Tab;
+use crate::shell::Tab;
 
 /// Synchronize the existing canvas owners before painting or accepting input.
 pub(super) fn prepare(

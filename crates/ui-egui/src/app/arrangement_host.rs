@@ -3,7 +3,7 @@
 use crate::layouts::LayoutId;
 use crate::orderflow_view::OrderflowView;
 use crate::pane::{ChartPane, PaneSide};
-use crate::tab::Tab;
+use crate::shell::Tab;
 use quantick_session::series::PaneSeries;
 use quantick_ui_model::pane_layers::PaneLayerRead;
 use quantick_ui_model::tab_record::{PaneRecordRead, TabRecordRead};

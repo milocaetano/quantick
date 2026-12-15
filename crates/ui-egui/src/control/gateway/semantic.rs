@@ -12,7 +12,7 @@ use quantick_control_handlers::semantic::{SelectionIdentity, SemanticSource, Sem
 use quantick_control_handlers::wire::interaction::SelectionSnapshot;
 
 use crate::app::ControlWindow;
-use crate::tab::Tab;
+use crate::shell::Tab;
 
 use super::super::interaction::{selection_identity, selection_snapshot};
 use super::super::{PaneSideDto, pane_side_dto};

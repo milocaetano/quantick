@@ -12,7 +12,7 @@ pub(crate) use quantick_control_handlers::wire::interaction::{
 
 use crate::{
     pane::{ChartPane, ControlDrawingHit, ControlPointerHit, PaneSide},
-    tab::Tab,
+    shell::Tab,
 };
 
 use super::{

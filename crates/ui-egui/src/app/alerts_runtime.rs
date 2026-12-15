@@ -130,7 +130,7 @@ impl quantick_control_handlers::alerts::AlertDefinitionsPort for WorkspaceCalls<
 }
 
 pub(crate) fn context(
-    tab: &crate::tab::Tab,
+    tab: &crate::shell::Tab,
     pane: &crate::pane::ChartPane,
     tab_id: u64,
     display_offset_minutes: i32,

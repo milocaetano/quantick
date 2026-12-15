@@ -1,9 +1,9 @@
 //! Arrangement shell: named runtime, document and chrome ports, never the app root.
 use super::ArrangementHost;
 use crate::config::AppConfig;
+use crate::shell::Tab;
 use crate::state::BarConfiguration;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
-use crate::tab::Tab;
 use crate::timezone::TzOffset;
 use crate::ui_state;
 use quantick_control_handlers::market_palette::TabOpening;

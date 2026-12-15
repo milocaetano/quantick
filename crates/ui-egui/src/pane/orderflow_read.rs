@@ -2,7 +2,7 @@
 //! and the window's footprint setup, and its view's last published frame.
 use super::ChartPane;
 use crate::footprint_config::FootprintConfig;
-use crate::{control::pane_side_dto, tab::Tab};
+use crate::{control::pane_side_dto, shell::Tab};
 use quantick_control_handlers::orderflow::{
     OpeningScaleSnapshot, OrderflowEngine, OrderflowPane, OrderflowPaneEntry,
 };

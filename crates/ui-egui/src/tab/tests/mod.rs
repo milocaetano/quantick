@@ -3,6 +3,8 @@
 //! The four suites that were inline in `tab.rs`, kept under their own names.
 
 use super::*;
+use crate::pane::ChartPane;
+use crate::shell::Tab;
 use quantick_session::link::FeedEvent;
 
 #[cfg(test)]
@@ -24,7 +26,7 @@ mod shared_routing_tests {
             "binance".to_owned(),
             "BTCUSDT".to_owned(),
             BarSpec::Tick(50),
-            crate::tab_link::test_handle(evt_rx),
+            crate::shell::test_handle(evt_rx),
             // Its own directory, never the shared temp root: a tab opens a
             // paper-trading ledger, and pointing every test tab at one folder
             // makes them read each other's trades.
@@ -135,7 +137,7 @@ mod move_pane_tests {
             "binance".to_owned(),
             "BTCUSDT".to_owned(),
             BarSpec::Tick(50),
-            crate::tab_link::test_handle(evt_rx),
+            crate::shell::test_handle(evt_rx),
             crate::scratch::thread_dir("opening-test").join(
                 NEXT_DIR
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -226,7 +228,7 @@ mod collapse_path_tests {
             "binance".to_owned(),
             "BTCUSDT".to_owned(),
             BarSpec::Tick(50),
-            crate::tab_link::test_handle(evt_rx),
+            crate::shell::test_handle(evt_rx),
             crate::scratch::thread_dir("collapse-test").join(
                 NEXT_DIR
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed)

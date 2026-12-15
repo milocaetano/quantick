@@ -17,13 +17,13 @@
 use crate::canvas_layout::PaneIdAllocator;
 use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::{LoadingTask, LoadingTracker};
-use crate::pane::{ChartPane, PaneSide};
-use crate::paper_trading::PaperTrading;
+use crate::pane::PaneSide;
 use crate::state::BarConfiguration;
-use crate::tab_link::{self, FeedHandle, FeedPort};
 use quantick_session::feed_state::FeedState;
 use quantick_session::pane_stack::TabPane;
 pub use quantick_session::tab_core::Now;
+use quantick_session::tab_shell::{OpenedFeed, TabShell};
+use std::borrow::BorrowMut;
 use std::path::PathBuf;
 
 pub(crate) mod alerts;
@@ -76,7 +76,7 @@ pub(crate) struct CanvasCollapseRestore<'a> {
 }
 
 /// One open market. See the module docs for what does and does not live here.
-pub struct Tab {
+pub struct Tab<S: TabShell> {
     /// The market state: selection, records and the decisions a switch makes.
     /// A named field, never `Deref`, so `tab.core.session` and the panes
     /// borrow apart.
@@ -86,7 +86,7 @@ pub struct Tab {
     /// readings and the newest live trade.
     pub link: FeedState,
     /// The running feed session's channels. Replaced wholesale on every attach.
-    pub port: FeedPort,
+    pub port: S::Port,
     // Every wait currently in flight in this tab, drawn by one overlay (see
     // crate::loading) while the tab is on screen.
     pub loading: LoadingTracker,
@@ -97,12 +97,12 @@ pub struct Tab {
     /// Per tab, because a simulated position belongs to a tape. Two tabs on
     /// two markets hold two independent positions, and a position can never
     /// be marked against prints it was not opened against — the invariant
-    /// [`PaperTrading::on_timeline_reset`] protects when one tab switches
+    /// [`TabPaper::on_timeline_reset`](quantick_session::paper::TabPaper::on_timeline_reset) protects when one tab switches
     /// symbol is the same one tab-scoping protects between tabs.
-    pub paper: PaperTrading,
+    pub paper: S::Desk,
 
     /// quantick's own chart, and the only one in the default layout.
-    pub flow_pane: ChartPane,
+    pub flow_pane: S::Pane,
     /// The context charts beside it, top to bottom in the left column.
     ///
     /// Built the first time a layout that shows one is picked, and kept for as
@@ -115,12 +115,12 @@ pub struct Tab {
     /// trades retained once per pane: one tape, N `ChartState`s, and still
     /// only one bar-building path. `MAX_CONTEXT_PANES` is what bounds that
     /// cost. On the heap, never inline: 8 inline panes overflowed the stack.
-    pub time_panes: Vec<ChartPane>,
+    pub time_panes: Vec<S::Pane>,
     /// Which panes the canvas shows, how they are sized and folded, and what
     /// the context panes not built yet open with.
     pub canvas: layout::TabCanvas,
     /// What paint and input keep of the canvas between frames.
-    pub(crate) ui: layout::CanvasUi,
+    pub(crate) ui: S::Ui,
     /// The pane the chrome speaks for while this tab is active: status bar,
     /// indicator targeting and the keyboard's drawing grammar (§11).
     /// Meaningless while the canvas is Single — read it through
@@ -128,7 +128,7 @@ pub struct Tab {
     pub focus: PaneSide,
 }
 
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// A tab on `feed_id`/`symbol`, already streaming through `feed`, showing
     /// bar `spec`.
     ///
@@ -142,7 +142,7 @@ impl Tab {
         feed_id: String,
         symbol: String,
         spec: impl Into<BarConfiguration>,
-        feed: FeedHandle,
+        feed: S::Handle,
         trades_dir: PathBuf,
         now: Now,
     ) -> Self {
@@ -150,18 +150,21 @@ impl Tab {
         // The feed starts backfilling the moment it is spawned, so the tab
         // opens with that one load already in flight.
         loading.begin(LoadingTask::History);
-        let (port, recording) = FeedPort::open(feed);
-        let reading = tab_link::reading(&port);
+        let OpenedFeed {
+            port,
+            recording,
+            reading,
+        } = S::open(feed);
         Self {
-            link: FeedState::new(recording, reading, tab_link::hooks(), now.wall_ms),
+            link: FeedState::new(recording, reading, S::hooks(), now.wall_ms),
             port,
             loading,
-            paper: PaperTrading::with_trades_dir(trades_dir),
-            flow_pane: ChartPane::flow(flow_pane_id, spec, symbol.clone()),
+            paper: S::desk(trades_dir),
+            flow_pane: S::Pane::flow(flow_pane_id, spec, symbol.clone()),
             core: crate::strategy_anchors::TabCore::new(feed_id, symbol, now),
             time_panes: Vec::new(),
             canvas: layout::TabCanvas::default(),
-            ui: layout::CanvasUi::default(),
+            ui: S::Ui::default(),
             focus: PaneSide::Flow,
         }
     }
@@ -190,12 +193,15 @@ impl Tab {
     /// socket that dropped and came back is still the same instrument.
     /// Everything tied to the handle itself is replaced either way, because an
     /// in-flight reply belongs to a channel that is about to be dropped.
-    fn attach_with(&mut self, handle: FeedHandle, keep_timeline: bool) {
+    fn attach_with(&mut self, handle: S::Handle, keep_timeline: bool) {
         // The old market's candles, and how far back it reached, describe the
         // old market; anything in flight belongs to the channel about to be
         // dropped, and the run to the old session's tape. New capabilities first.
-        let (port, recording) = FeedPort::open(handle);
-        let reading = tab_link::reading(&port);
+        let OpenedFeed {
+            port,
+            recording,
+            reading,
+        } = S::open(handle);
         self.link.feed_capabilities = reading.capabilities;
         self.run_session(None, quantick_session::Act::Attach { keep_timeline });
         if !keep_timeline {
@@ -217,9 +223,13 @@ impl Tab {
         self.link.attach(recording, reading, self.core.now.wall_ms);
         // The journal records where a session's trades came from; the
         // attached handle is the single truth for that.
-        self.paper.account_mut().set_feed(&self.core.feed_id);
         self.paper
             .account_mut()
+            .borrow_mut()
+            .set_feed(&self.core.feed_id);
+        self.paper
+            .account_mut()
+            .borrow_mut()
             .set_session_source(if self.link.replay.is_some() {
                 quantick_paper::report::SessionSource::Replay
             } else {
@@ -230,7 +240,7 @@ impl Tab {
     /// Tell the feed state what the running feed says now: once a tick, as
     /// its drain begins.
     pub fn tell_feed(&mut self) {
-        self.link.tell(tab_link::reading(&self.port));
+        self.link.tell(S::reading(&self.port));
     }
 
     /// Drop the transient pointer state of every pane's overlay, for a change
@@ -273,7 +283,7 @@ impl Tab {
 }
 
 #[cfg(test)]
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// Forget which candle generation was acted on, so the next poll treats
     /// the feed's as new — what a reconnect storing a fresh block does.
     pub fn forget_ohlcv_generation_for_test(&mut self) {
@@ -281,30 +291,8 @@ impl Tab {
     }
 
     /// Swap in a feed the test drives, through the same path a respawn takes.
-    pub fn attach_for_test(&mut self, handle: FeedHandle) {
+    pub fn attach_for_test(&mut self, handle: S::Handle) {
         self.attach_with(handle, false);
-    }
-
-    /// The command channel this tab's feed port sends on.
-    pub fn port_commands(&self) -> &tokio::sync::mpsc::Sender<quantick_feed::FeedCommand> {
-        quantick_feed::port::test_support::commands(&self.port)
-    }
-
-    /// The replay playhead this tab's feed port reads, while it plays one.
-    pub fn port_replay_status(
-        &self,
-    ) -> Option<&std::sync::Arc<quantick_feed::replay::ReplayStatus>> {
-        quantick_feed::port::test_support::replay_status(&self.port)
-    }
-
-    /// Make `recording`, with no worker behind it, this tab's source without
-    /// an attach: the state plays its session, the port its playhead.
-    pub fn play_detached_for_test(&mut self, recording: quantick_feed::ReplayLink) {
-        quantick_feed::replay::test_support::play_on(&mut self.port, &recording);
-        self.link.replay = Some(quantick_session::feed_state::ReplayView {
-            session: recording.session,
-            status: recording.status.reading(),
-        });
     }
 }
 

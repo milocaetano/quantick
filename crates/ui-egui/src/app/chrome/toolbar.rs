@@ -22,7 +22,7 @@ use crate::app::{GatewayPort, QuantickApp};
 // A failed recut still owns older prints after venue paging is exhausted.
 // The history button retries those retained pages through its ordinary action.
 fn toolbar_caps(
-    tab: &crate::tab::Tab,
+    tab: &crate::shell::Tab,
     config: &crate::config::AppConfig,
 ) -> crate::config::FeedCapabilities {
     let mut caps = tab.capabilities(config);

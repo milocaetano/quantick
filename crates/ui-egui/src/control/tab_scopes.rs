@@ -10,7 +10,7 @@ use quantick_control_handlers::wire::interaction::CursorSnapshot;
 
 use crate::app::control_host::{ControlPort, WorkspaceRuntime};
 use crate::config::AppConfig;
-use crate::tab::Tab;
+use crate::shell::Tab;
 use crate::toolrail::ToolRailExt as _;
 
 impl OpenTabs for dyn ControlPort {

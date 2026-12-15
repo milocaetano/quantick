@@ -4,7 +4,7 @@
 
 use crate::app::GatewayPort;
 use crate::pane::PaneSide;
-use crate::tab::Tab;
+use crate::shell::Tab;
 pub(crate) use quantick_control_handlers::layout::*;
 
 use eframe::egui::lerp;

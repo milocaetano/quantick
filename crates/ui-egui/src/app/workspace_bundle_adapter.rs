@@ -104,7 +104,7 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
         let files = &mut self.arrangement.workspace.files;
         read.maintain(files, tabs.id_at(active), self.arrangement.style);
         let tabs = self.arrangement.tabs.iter_mut();
-        tabs.for_each(crate::tab::Tab::sync_asset_bubbles);
+        tabs.for_each(crate::shell::Tab::sync_asset_bubbles);
         let assets = self.arrangement.workspace.files.bubble_assets();
         let unsaved = assets.borrow_mut().write_now();
         let tabs = self.arrangement.tabs.iter();
@@ -150,7 +150,7 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
                 let assets = files.bubble_assets();
                 assets.borrow_mut().reload(self.arrangement.config);
                 let tabs = self.arrangement.tabs.iter_mut();
-                tabs.for_each(crate::tab::Tab::sync_asset_bubbles);
+                tabs.for_each(crate::shell::Tab::sync_asset_bubbles);
             }
             ReloadStep::Layouts => self.layout_adapter().reload_layouts(imported),
         }

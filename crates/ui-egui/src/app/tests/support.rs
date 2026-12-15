@@ -3,7 +3,7 @@ use quantick_layers::OrderflowSwitch;
 
 /// The live window and its workspace files, read as a desk write reads them.
 pub(crate) struct WorkspaceState<'a> {
-    live: quantick_ui_model::live_desk::LiveView<'a, crate::tab::Tab>,
+    live: quantick_ui_model::live_desk::LiveView<'a, crate::shell::Tab>,
     files: &'a quantick_stores::workspace_files::WorkspaceFiles,
 }
 

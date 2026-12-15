@@ -156,7 +156,7 @@ impl<'a> StatusLead<'a> {
     /// What the feed-state cell shows for this tab, and the reason behind the word.
     #[must_use]
     pub fn of(
-        tab: &'a crate::tab::Tab,
+        tab: &'a crate::shell::Tab,
         stall: Option<&'a quantick_session::link::Stall>,
         now_ms: i64,
         open: bool,

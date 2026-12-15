@@ -6,9 +6,10 @@ use quantick_control_handlers::market_tab::{FeedSelection, MarketTab, RecoveredF
 use quantick_control_handlers::script_strategy::ScriptTab;
 use quantick_session::link::Recovery;
 use quantick_session::tab_core::source::SourceOutcome;
+use quantick_session::tab_shell::TabShell;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 
-impl MarketTab for Tab {
+impl<S: TabShell> MarketTab for Tab<S> {
     fn market(&self) -> FeedSelection {
         FeedSelection {
             feed_id: self.core.active.0.clone(),

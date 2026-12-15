@@ -58,6 +58,7 @@ pub mod switch_prompt;
 pub mod tab_chip;
 pub mod tab_core;
 pub mod tab_quote;
+pub mod tab_shell;
 pub mod trade_scene;
 mod venue;
 mod view;

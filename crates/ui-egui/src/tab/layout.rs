@@ -5,12 +5,15 @@
 
 use eframe::egui;
 use quantick_session::canvas_model::CanvasModel;
+use quantick_session::pane_core::PaneCore;
 use quantick_session::pane_stack::TabPane;
+use quantick_session::tab_shell::TabShell;
 use smallvec::SmallVec;
+use std::ops::DerefMut;
 
 use super::CanvasLayout;
 use crate::canvas_layout::{LayoutPreset, PaneIdAllocator, PaneKind};
-use crate::pane::{ChartPane, PaneIndex, PaneSide};
+use crate::pane::{PaneIndex, PaneSide};
 use quantick_workspace::canvas::CanvasRect;
 
 /// The geometry owner of one tab's canvas: the headless [`CanvasModel`]
@@ -120,11 +123,13 @@ impl TabCanvas {
     }
     /// The context pane due in `slot`, empty and opening on what a restored
     /// workspace named for that slot, or `None` when no layout change asked.
-    pub(super) fn take_pending_pane(
+    pub(super) fn take_pending_pane<
+        P: TabPane + DerefMut<Target = PaneCore<P::Threads, P::Flow>>,
+    >(
         &mut self,
         slot: usize,
         ids: &mut PaneIdAllocator,
-    ) -> Option<ChartPane> {
+    ) -> Option<P> {
         // A chart the canvas holds beyond what a layout asked for (one added
         // or floating) is built like any other.
         let time = |(_, kind, _): &(_, PaneKind, _)| *kind == PaneKind::Time;
@@ -139,7 +144,7 @@ impl TabCanvas {
             .get(slot)
             .copied()
             .unwrap_or(self.time_pane_opening_interval_ms);
-        let mut pane = ChartPane::time(ids.alloc(), interval_ms);
+        let mut pane = P::time(ids.alloc(), interval_ms);
         let saved_style = self.context_opening.take_style(slot + 1);
         pane.presentation.candles =
             quantick_stores::pane_style::restore(saved_style.as_slice(), slot + 1);
@@ -157,8 +162,12 @@ impl TabCanvas {
 
     /// A new chart for `seat`, opening as a chart nobody saved: the canvas's
     /// opening interval, no saved layout.
-    pub(super) fn fresh_pane(&self, seat: usize, ids: &mut PaneIdAllocator) -> ChartPane {
-        let mut pane = ChartPane::time(ids.alloc(), self.time_pane_opening_interval_ms);
+    pub(super) fn fresh_pane<P: TabPane + DerefMut<Target = PaneCore<P::Threads, P::Flow>>>(
+        &self,
+        seat: usize,
+        ids: &mut PaneIdAllocator,
+    ) -> P {
+        let mut pane = P::time(ids.alloc(), self.time_pane_opening_interval_ms);
         pane.presentation.candles = quantick_stores::pane_style::restore(&[], seat + 1);
         pane.layout.opening = Some(None);
         pane
@@ -193,7 +202,7 @@ impl TabCanvas {
 /// Lay `tab` out as `preset`, the split where the preset's tree puts it:
 /// the one way every picker, menu and call applies a layout. Answers whether
 /// the canvas changed.
-pub(crate) fn pick(tab: &mut super::Tab, preset: &'static LayoutPreset) -> bool {
+pub(crate) fn pick<S: TabShell>(tab: &mut super::Tab<S>, preset: &'static LayoutPreset) -> bool {
     let read = |canvas: &TabCanvas| (canvas.layout, canvas.state.clone(), canvas.split_fraction);
     let before = read(&tab.canvas);
     tab.set_layout(CanvasLayout::from_preset(preset));

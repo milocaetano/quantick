@@ -18,7 +18,6 @@ use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::LoadingTask;
 use crate::pane::PaneSide;
 use crate::strategy_anchors::TabCore;
-use crate::tab_link::{self, FeedPort, ReplayRequest};
 use quantick_engine::Trade;
 use quantick_layers::ChartLayer;
 use quantick_session::feed_state::FeedState;
@@ -33,21 +32,22 @@ use quantick_session::tab_core::book::{self, BookFacts, BookOwners};
 use quantick_session::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
 use quantick_session::tab_core::drain::{self, DrainOwners, DrainParts, DrainReset};
 use quantick_session::tab_core::source::{SourceCommand, SourceOutcome};
+use quantick_session::tab_shell::{LiveSpawn, TabDesk, TabShell};
 use quantick_session::{Act, OlderCandles, Wait, WaitChange};
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
 use quantick_workspace::canvas::CanvasRect;
 
 /// The tab as the feed drain's owners, with the alert observer the frame lends.
-struct TabDrain<'a> {
-    tab: &'a mut Tab,
+struct TabDrain<'a, S: TabShell> {
+    tab: &'a mut Tab<S>,
     observer: &'a mut dyn super::alerts::Observer,
 }
 
 /// The effect sink for [`drain::drain_source`] and [`drain::drain_book`].
-impl DrainOwners for TabDrain<'_> {
-    type Pane = crate::pane::ChartPane;
+impl<S: TabShell> DrainOwners for TabDrain<'_, S> {
+    type Pane = S::Pane;
     type Drawing = crate::drawings::DrawingId;
-    type Depth = tab_link::DepthEvent;
+    type Depth = <S::Port as LinkPort>::Depth;
     fn parts(&mut self) -> DrainParts<'_, Self::Pane, Self::Drawing> {
         let Tab {
             core,
@@ -128,7 +128,7 @@ impl DrainOwners for TabDrain<'_> {
 }
 
 #[cfg(test)]
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// A drain whose stages run in the given order, for the mutant-order
     /// proofs; production drains only through the validated plan.
     pub(crate) fn drain_feed_test_order(
@@ -177,13 +177,13 @@ impl Tab {
 
 /// The window's half of book capture ([`book::BookOwners`]): the feed's
 /// command channel and the tape.
-struct TabBook<'a> {
+struct TabBook<'a, S: TabShell> {
     link: &'a mut FeedState,
-    port: &'a mut FeedPort,
-    tape: &'a mut crate::orderflow_view::OrderflowView,
+    port: &'a mut S::Port,
+    tape: &'a mut S::Flow,
 }
 
-impl BookOwners for TabBook<'_> {
+impl<S: TabShell> BookOwners for TabBook<'_, S> {
     fn capturing(&self) -> bool {
         self.tape.enabled()
     }
@@ -204,7 +204,7 @@ impl BookOwners for TabBook<'_> {
     }
 }
 
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// Allocate a capture generation ([`book::next_generation`]).
     pub fn next_book_generation(&mut self) -> u64 {
         book::next_generation(&mut self.link.book.capture_epoch)
@@ -215,10 +215,10 @@ impl Tab {
     fn judge_book(
         &mut self,
         config: Option<&AppConfig>,
-        judge: impl FnOnce(BookFacts<'_>, &mut TabBook<'_>),
+        judge: impl FnOnce(BookFacts<'_>, &mut TabBook<'_, S>),
     ) {
         let supported = config.is_some_and(|config| self.capabilities(config).book_capture);
-        let Tab {
+        let Self {
             core,
             link,
             port,
@@ -252,7 +252,7 @@ impl Tab {
     /// ([`SourceCommand::Switch`]), answering the source owner's outcome.
     pub fn maybe_switch_feed(&mut self, config: &AppConfig) -> SourceOutcome {
         let switch = SourceCommand::Switch;
-        super::source_owners::execute(self, config, switch, &mut tab_link::spawn_live)
+        super::source_owners::execute(self, config, switch, &mut S::spawn_live)
     }
 
     /// Bring the arrived-at asset's own bubble settings on screen, filing the
@@ -470,7 +470,7 @@ impl Tab {
         if self.core.connection.overlay_owns_canvas() {
             return Some(self.canvas.last_canvas);
         }
-        let area = |pane: &crate::pane::ChartPane| {
+        let area = |pane: &S::Pane| {
             let at = pane.drawn_area()?;
             Some(CanvasRect::new(at.left, at.top, at.width(), at.height()))
         };
@@ -577,15 +577,15 @@ impl Tab {
 
     /// Make a recorded session the chart's source
     /// ([`SourceCommand::OpenRecording`]); the live selection is untouched.
-    pub fn open_replay(&mut self, config: &AppConfig, request: ReplayRequest) {
+    pub fn open_replay(&mut self, config: &AppConfig, request: S::Recording) {
         let open = SourceCommand::OpenRecording(request);
-        let _ = super::source_owners::execute(self, config, open, &mut tab_link::spawn_live);
+        let _ = super::source_owners::execute(self, config, open, &mut S::spawn_live);
     }
 
     /// Leave replay and put the live feed back; `None` when none was playing.
     pub fn close_replay(&mut self, config: &AppConfig) -> Option<()> {
         let close = SourceCommand::CloseRecording;
-        (super::source_owners::execute(self, config, close, &mut tab_link::spawn_live).applied())
+        (super::source_owners::execute(self, config, close, &mut S::spawn_live).applied())
             .then_some(())
     }
 
@@ -594,13 +594,13 @@ impl Tab {
     /// respawned: a caller told `true` when nothing happened is the
     /// inferred-versus-observed lie the honesty rule forbids.
     pub fn reconnect_feed(&mut self, config: &AppConfig) -> bool {
-        self.reconnect_feed_with_spawn(config, &mut tab_link::spawn_live)
+        self.reconnect_feed_with_spawn(config, &mut S::spawn_live)
     }
 
     pub(crate) fn reconnect_feed_with_spawn(
         &mut self,
         config: &AppConfig,
-        spawn: &mut tab_link::LiveFeedSpawn<'_>,
+        spawn: &mut LiveSpawn<'_, S::Handle>,
     ) -> bool {
         (super::source_owners::execute(self, config, SourceCommand::Reconnect, spawn)).applied()
     }
@@ -610,13 +610,13 @@ impl Tab {
     /// position and disarmed strategies included. Returns whether the chart
     /// was really rebuilt.
     pub fn reload_feed(&mut self, config: &AppConfig) -> bool {
-        self.reload_feed_with_spawn(config, &mut tab_link::spawn_live)
+        self.reload_feed_with_spawn(config, &mut S::spawn_live)
     }
 
     pub(crate) fn reload_feed_with_spawn(
         &mut self,
         config: &AppConfig,
-        spawn: &mut tab_link::LiveFeedSpawn<'_>,
+        spawn: &mut LiveSpawn<'_, S::Handle>,
     ) -> bool {
         (super::source_owners::execute(self, config, SourceCommand::Reload, spawn)).applied()
     }
@@ -672,23 +672,21 @@ impl Tab {
         let feed = self.core.connection.state();
         self.tape_mut().observe_market(feed);
         let spoken = self.core.connection.spoken_link(now_ms);
-        let (view, state) = (
-            self.flow_pane.core.orderflow.as_mut(),
-            &self.flow_pane.core.series.state,
-        );
+        let flow = &mut *self.flow_pane;
+        let (view, state) = (flow.orderflow.as_mut(), &flow.series.state);
         if let Some(view) = view {
             view.hold_tape_window(spoken, state);
         }
     }
 }
 
-struct TabBus<'a> {
-    tab: &'a mut Tab,
+struct TabBus<'a, S: TabShell> {
+    tab: &'a mut Tab<S>,
 }
 
 /// The shell half of the session bus: what only the window can read or do.
-impl BusOwners for TabBus<'_> {
-    type Pane = crate::pane::ChartPane;
+impl<S: TabShell> BusOwners for TabBus<'_, S> {
+    type Pane = S::Pane;
     type Drawing = crate::drawings::DrawingId;
     fn parts(&mut self) -> BusParts<'_, Self::Pane, Self::Drawing> {
         let Tab {
@@ -731,12 +729,12 @@ impl BusOwners for TabBus<'_> {
 }
 
 /// The first slot the last frame drew on `pane`.
-fn first_visible(pane: &crate::pane::ChartPane) -> Option<usize> {
+fn first_visible<P: TabPane>(pane: &P) -> Option<usize> {
     pane.visible_slots().map(|(start, _)| start)
 }
 
 /// See [`bus`] for the contract.
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// Hand the session `act` now, and carry out what it decides.
     pub fn run_session(&mut self, config: Option<&AppConfig>, act: Act<'_>) -> SessionRun {
         self.run_session_at(config, act, self.core.now.at)

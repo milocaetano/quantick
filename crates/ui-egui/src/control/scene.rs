@@ -38,7 +38,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneLens<P> for super::registry::Lens {
 struct Painted<'a, P: ?Sized>(&'a P);
 
 impl<P: TabsPort + ?Sized> Painted<'_, P> {
-    fn active(&self) -> &crate::tab::Tab {
+    fn active(&self) -> &crate::shell::Tab {
         let tabs = self.0.tab_reads().tabs();
         &tabs[tabs.active_index()]
     }

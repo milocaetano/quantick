@@ -34,7 +34,8 @@ fn native_resize_all_edges_and_both_arms_of_each_free_corner_emit_the_native_dir
     for width in [300.0, 1200.0] {
         let mut h = sized(egui::vec2(width, 760.0));
         let market = h.state().runtime.tabs.active_id();
-        let channel = h.state().active_tab().port_commands().clone();
+        let channel =
+            quantick_feed::port::test_support::commands(&h.state().active_tab().port).clone();
         for (x, y, direction, cursor) in [
             (2.0, 8.0, D::NorthWest, C::ResizeNwSe),
             (8.0, 2.0, D::NorthWest, C::ResizeNwSe),
@@ -78,7 +79,8 @@ fn native_resize_all_edges_and_both_arms_of_each_free_corner_emit_the_native_dir
             assert!(resize_commands(&held).is_empty(), "one command per gesture");
             frame(&mut h, vec![pointer_button(at, false)]);
             assert_eq!(h.state().runtime.tabs.active_id(), market);
-            let commands = h.state().active_tab().port_commands();
+            let commands =
+                quantick_feed::port::test_support::commands(&h.state().active_tab().port);
             assert!(commands.same_channel(&channel));
         }
     }

@@ -3,7 +3,7 @@
 //! readings, loading work and panes itself.
 
 use crate::app::control_host::ControlPort;
-use crate::{control::pane_side_dto, tab::Tab};
+use crate::{control::pane_side_dto, shell::Tab};
 use quantick_chart::loading::LoadingTracker;
 use quantick_control_handlers::health::{FrameReading, HealthScopePort, HealthTab, PaneHealthRead};
 use quantick_control_handlers::wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};

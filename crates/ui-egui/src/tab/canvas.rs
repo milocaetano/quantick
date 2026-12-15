@@ -18,7 +18,7 @@ use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_workspace::canvas::{Hand, PANE_MENU_BUTTON_PX, RailHolds, RailLook, seat_slot};
 use smallvec::SmallVec;
 
-use super::{FOCUS_FRAME_PX, Tab};
+use super::FOCUS_FRAME_PX;
 use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES, PaneKind};
 use crate::config::FeedCapabilities;
 use crate::floating_panes::model_rect;
@@ -28,6 +28,7 @@ use crate::pane::{
     CANVAS_DIVIDER_HANDLE_PX, PaneChrome, PaneIndex, PaneSide, SharedInteraction, SharedPick,
 };
 use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect, premultiplied};
+use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::theme;
 use crate::timezone::TzOffset;

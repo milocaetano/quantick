@@ -10,15 +10,15 @@ pub(crate) use quantick_workspace::canvas_layout::{
 
 use super::layout::TabCanvas;
 use crate::canvas_layout::{self, PaneKind, RowAreas};
-use crate::pane::ChartPane;
+use quantick_session::pane_stack::StackPane;
 
 /// The stack's frame for a column drawn at `column` holding `panes`.
 /// Record the stack as drawn at `column` holding `panes`, reusing the
 /// frame's storage; `None` when the column is not drawn.
-pub(super) fn show_stack(
+pub(super) fn show_stack<P: StackPane>(
     stack: &mut ContextStack,
     column: Option<egui::Rect>,
-    panes: &[ChartPane],
+    panes: &[P],
 ) {
     let Some(at) = column else {
         stack.frame = None;
@@ -29,7 +29,9 @@ pub(super) fn show_stack(
     let frame = stack.frame.get_or_insert(StackFrame { column, pane_ids });
     frame.column = column;
     frame.pane_ids.clear();
-    frame.pane_ids.extend(panes.iter().map(|pane| pane.id));
+    frame
+        .pane_ids
+        .extend(panes.iter().map(|pane| pane.core().id));
 }
 
 impl TabCanvas {
@@ -41,16 +43,16 @@ impl TabCanvas {
 
     /// Current geometry from the same splitter the painter uses. Old layouts
     /// and reordered/replaced panes cannot lend their rectangles to an action.
-    pub(crate) fn context_stack_geometry(
+    pub(crate) fn context_stack_geometry<P: StackPane>(
         &self,
-        time_panes: &[ChartPane],
+        time_panes: &[P],
     ) -> Option<(egui::Rect, RowAreas)> {
         let frame = self.context_stack.frame.as_ref()?;
         let kinds = self.layout.kinds().iter();
         let count = kinds.filter(|kind| **kind == PaneKind::Time).count();
         let count = count.min(time_panes.len());
         let mut ids = frame.pane_ids.iter().zip(time_panes);
-        let same = count == frame.pane_ids.len() && ids.all(|(id, pane)| *id == pane.id);
+        let same = count == frame.pane_ids.len() && ids.all(|(id, pane)| *id == pane.core().id);
         if !self.shows_context_charts(time_panes.len())
             || count < 2
             || !same
@@ -65,12 +67,12 @@ impl TabCanvas {
     }
 
     /// Pointer and admitted remote callers share this operation and its floors.
-    pub(crate) fn resize_context_pair(
+    pub(crate) fn resize_context_pair<P: StackPane>(
         &mut self,
         tab_id: u64,
         request: ResizeContextPair,
         actor: ActorKind,
-        time_panes: &[ChartPane],
+        time_panes: &[P],
     ) -> Result<ContextPairResult, ContextResizeError> {
         let (column, bands) = self
             .context_stack_geometry(time_panes)

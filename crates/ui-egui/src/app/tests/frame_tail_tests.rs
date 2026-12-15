@@ -17,7 +17,7 @@ fn frame(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     events: Vec<egui::Event>,
-    spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
+    spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
     late: bool,
 ) -> egui::FullOutput {
     let now = frame_instant(ctx);
@@ -326,7 +326,8 @@ fn frame_tail_failed_reset_write_shows_no_saved_row_or_healthy_toast() {
 fn frame_tail_recoveries_read_the_tab_facts_and_spawn_through_the_injected_spawn() {
     let (mut app, _commands) = app_with_history(50);
     let dir = crate::scratch::ScratchDir::new("tail-recovery-outcomes");
-    app.active_tab_mut().play_detached_for_test(
+    crate::shell::play_detached(
+        app.active_tab_mut(),
         quantick_feed::replay::test_support::detached_link(recording_at(&dir.join("recording"))),
     );
     let calls = std::cell::Cell::new(0);

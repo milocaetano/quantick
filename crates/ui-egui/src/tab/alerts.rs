@@ -1,16 +1,21 @@
 //! The alert observer port, and the feed link's lifecycle as facts
 //! ([`quantick_session::pane_alerts`] is the port).
 pub(crate) use quantick_session::pane_alerts::{Facts, Observer};
+use quantick_session::pane_stack::StackPane;
+use quantick_session::tab_shell::TabShell;
 pub(crate) use quantick_stores::alerts::{Observation, Source};
 
 /// The pane's facts, its marks scoped by its layout.
-pub(crate) fn facts(pane: &crate::pane::ChartPane) -> Facts<'_> {
-    let key = pane.layout.drawings_key.as_ref();
-    quantick_session::pane_alerts::facts(&pane.core, key)
+pub(crate) fn facts<P: StackPane>(pane: &P) -> Facts<'_> {
+    let core = pane.core();
+    quantick_session::pane_alerts::facts(core, core.layout.drawings_key.as_ref())
 }
 
 /// The feed projection: the link's connection and replay state, as facts.
-pub(crate) fn observe_alert_lifecycle(tab: &super::Tab, observer: &mut dyn Observer) {
+pub(crate) fn observe_alert_lifecycle<S: TabShell>(
+    tab: &super::Tab<S>,
+    observer: &mut dyn Observer,
+) {
     observer.source(Source {
         feed: &tab.core.active.0,
         symbol: &tab.core.active.1,

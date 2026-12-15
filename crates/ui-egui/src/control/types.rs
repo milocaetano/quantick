@@ -4,7 +4,8 @@
 
 use crate::{
     pane::{ChartPane, PaneSide},
-    tab::{CanvasLayout, Tab},
+    shell::Tab,
+    tab::CanvasLayout,
 };
 
 pub(crate) use quantick_control_host::wire::*;

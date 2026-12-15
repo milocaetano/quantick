@@ -4,26 +4,28 @@
 //! session reads them and installs a prefix into.
 
 use quantick_engine::DealSample;
+use std::borrow::BorrowMut;
 
 use super::{CanvasCollapseRestore, CanvasLayout, LegendFold, Tab};
 use crate::canvas_layout::{MAX_CONTEXT_PANES, PaneIdAllocator, PaneKind};
 use crate::config::AppConfig;
 use crate::deal_recording::{DealChip, DealRecordingAction, RecordingView};
 use crate::loading::LoadingTask;
-use crate::orderflow_view::OrderflowView;
-use crate::pane::{ChartPane, PaneIndex, PaneSide, clamp_pane_fraction};
+use crate::pane::{PaneIndex, PaneSide, clamp_pane_fraction};
 use crate::strategy_anchors::TabCore;
 use crate::style::ChartStyle;
 use quantick_chart_interaction::pane_focus::DrawnPanes;
 use quantick_engine::bar_selection::SelectionError;
+use quantick_session::pane_core::PaneCore;
 use quantick_session::pane_stack::{PaneStack, PaneStackMut, TabPane};
 use quantick_session::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
+use quantick_session::tab_shell::TabShell;
 use quantick_workspace::market_settings_store::MarketSettingsStore;
 
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// The canvas's leading pane — the top context chart, else the flow pane. A
     /// takeover fills the canvas with its plot colour and speaks in its palette.
-    pub fn lead_pane(&self) -> &crate::pane::ChartPane {
+    pub fn lead_pane(&self) -> &S::Pane {
         let time = self.canvas.layout.kinds().contains(&PaneKind::Time);
         let lead = self.time_panes.first().filter(|_| time);
         lead.unwrap_or(&self.flow_pane)
@@ -32,7 +34,7 @@ impl Tab {
     /// The pane at `viewer` while it shows other panes' marks: on screen,
     /// its own marks not hidden. Paint and pick both ask it, so a mark is
     /// never taken where it is not drawn.
-    pub(crate) fn shared_viewer(&self, viewer: PaneIndex) -> Option<&crate::pane::ChartPane> {
+    pub(crate) fn shared_viewer(&self, viewer: PaneIndex) -> Option<&S::Pane> {
         let shown = !self.canvas.pane_collapsed(PaneSide::from_index(viewer));
         let pane = self.pane_at(viewer).filter(|_| shown)?;
         (!pane.drawings.all_hidden()).then_some(pane)
@@ -55,7 +57,7 @@ impl Tab {
     }
 
     /// The panes as one stack: the flow pane, then the context column.
-    pub(crate) fn stack(&self) -> PaneStack<'_, ChartPane> {
+    pub(crate) fn stack(&self) -> PaneStack<'_, S::Pane> {
         PaneStack {
             flow: &self.flow_pane,
             context: &self.time_panes,
@@ -63,12 +65,12 @@ impl Tab {
     }
 
     /// See [`Self::stack`].
-    pub(crate) fn stack_mut(&mut self) -> PaneStackMut<'_, ChartPane> {
+    pub(crate) fn stack_mut(&mut self) -> PaneStackMut<'_, S::Pane> {
         self.stack_beside_core().1
     }
 
     /// The pane stack and the tab's core, borrowed apart.
-    fn stack_beside_core(&mut self) -> (&mut TabCore, PaneStackMut<'_, ChartPane>) {
+    fn stack_beside_core(&mut self) -> (&mut TabCore, PaneStackMut<'_, S::Pane>) {
         let (flow, context) = (&mut self.flow_pane, &mut self.time_panes);
         (&mut self.core, PaneStackMut { flow, context })
     }
@@ -102,12 +104,12 @@ impl Tab {
 
     /// See [`PaneStack::pane_at`].
     #[must_use]
-    pub fn pane_at(&self, index: PaneIndex) -> Option<&ChartPane> {
+    pub fn pane_at(&self, index: PaneIndex) -> Option<&S::Pane> {
         self.stack().pane_at(index)
     }
 
     /// See [`PaneStackMut::pane_at_mut`].
-    pub fn pane_at_mut(&mut self, index: PaneIndex) -> Option<&mut ChartPane> {
+    pub fn pane_at_mut(&mut self, index: PaneIndex) -> Option<&mut S::Pane> {
         self.stack_mut().pane_at_mut(index)
     }
 
@@ -117,12 +119,12 @@ impl Tab {
     /// layouts show one. The ones that show more reach for `time_panes`
     /// directly; this is the convenience, not the truth.
     #[must_use]
-    pub fn time_pane(&self) -> Option<&ChartPane> {
+    pub fn time_pane(&self) -> Option<&S::Pane> {
         self.time_panes.first()
     }
 
     /// The first context pane, mutably.
-    pub fn time_pane_mut(&mut self) -> Option<&mut ChartPane> {
+    pub fn time_pane_mut(&mut self) -> Option<&mut S::Pane> {
         self.time_panes.first_mut()
     }
 
@@ -171,7 +173,7 @@ impl Tab {
     }
 
     /// See [`PaneStack::pane`].
-    pub fn pane(&self, side: PaneSide) -> &ChartPane {
+    pub fn pane(&self, side: PaneSide) -> &S::Pane {
         self.stack().pane(side)
     }
 
@@ -181,7 +183,7 @@ impl Tab {
     }
 
     /// See [`PaneStackMut::pane_mut`].
-    pub fn pane_mut(&mut self, side: PaneSide) -> &mut ChartPane {
+    pub fn pane_mut(&mut self, side: PaneSide) -> &mut S::Pane {
         self.stack_mut().pane_mut(side)
     }
 
@@ -191,12 +193,12 @@ impl Tab {
     }
 
     /// The pane every chrome surface reads from — see [`Self::focused_side`].
-    pub fn focused_pane(&self) -> &ChartPane {
+    pub fn focused_pane(&self) -> &S::Pane {
         self.pane(self.focused_side())
     }
 
     /// See [`Self::focused_pane`].
-    pub fn focused_pane_mut(&mut self) -> &mut ChartPane {
+    pub fn focused_pane_mut(&mut self) -> &mut S::Pane {
         self.pane_mut(self.focused_side())
     }
 
@@ -215,40 +217,40 @@ impl Tab {
     }
 
     /// The pane every drawing surface reads from — see [`Self::drawing_side`].
-    pub fn drawing_pane(&self) -> &ChartPane {
+    pub fn drawing_pane(&self) -> &S::Pane {
         self.pane(self.drawing_side())
     }
 
     /// See [`Self::drawing_pane`].
-    pub fn drawing_pane_mut(&mut self) -> &mut ChartPane {
+    pub fn drawing_pane_mut(&mut self) -> &mut S::Pane {
         self.pane_mut(self.drawing_side())
     }
 
     /// See [`PaneStack::panes`].
-    pub fn panes(&self) -> impl Iterator<Item = (&ChartPane, PaneSide)> {
+    pub fn panes(&self) -> impl Iterator<Item = (&S::Pane, PaneSide)> {
         self.stack().panes()
     }
 
     /// See [`PaneStackMut::panes_with_sides_mut`].
-    pub fn panes_with_sides_mut(&mut self) -> impl Iterator<Item = (&mut ChartPane, PaneSide)> {
+    pub fn panes_with_sides_mut(&mut self) -> impl Iterator<Item = (&mut S::Pane, PaneSide)> {
         self.stack_mut().panes_with_sides_mut()
     }
 
     /// See [`PaneStackMut::panes_mut`].
-    pub fn panes_mut(&mut self) -> impl Iterator<Item = &mut ChartPane> {
+    pub fn panes_mut(&mut self) -> impl Iterator<Item = &mut S::Pane> {
         self.stack_mut().panes_mut()
     }
 
     /// The flow pane's tape.
     ///
-    /// The flow pane is built with one ([`ChartPane::flow`]) and never gives it
+    /// The flow pane is built with one ([`TabPane::flow`]) and never gives it
     /// up; the `Option` on the pane exists so a *time* pane can go without a
     /// book worker, not because this one can be missing.
     #[allow(
         clippy::expect_used,
         reason = "the flow pane is built with a tape and never drops it"
     )]
-    pub fn tape(&self) -> &OrderflowView {
+    pub fn tape(&self) -> &S::Flow {
         self.flow_pane
             .orderflow
             .as_ref()
@@ -260,7 +262,7 @@ impl Tab {
         clippy::expect_used,
         reason = "the flow pane is built with a tape and never drops it"
     )]
-    pub fn tape_mut(&mut self) -> &mut OrderflowView {
+    pub fn tape_mut(&mut self) -> &mut S::Flow {
         self.flow_pane
             .orderflow
             .as_mut()
@@ -289,7 +291,7 @@ impl Tab {
 }
 
 #[cfg(test)]
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// Put the tab back in the state it opens in: never drawn, so no canvas
     /// width is known — how a background tab looks after a workspace restore.
     pub fn forget_canvas_width_for_test(&mut self) {
@@ -316,9 +318,9 @@ impl Tab {
 /// The deal readings every pane retains: what the feed counts, what the REC
 /// control asks for, and the views the chrome reads. What they decide is
 /// [`TabDeals`]'s; the tab recuts the panes and reveals the folder.
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// The recorder beside the pane stack, borrowed apart.
-    pub(crate) fn deals(&mut self) -> TabDeals<'_, ChartPane> {
+    pub(crate) fn deals(&mut self) -> TabDeals<'_, S::Pane> {
         let (core, stack) = self.stack_beside_core();
         TabDeals::new(&mut core.deal_recorder, stack)
     }
@@ -395,7 +397,7 @@ impl Tab {
 
 /// The strategies armed on the panes, as the tab settles them against its
 /// paper account, and the market state a rewound source throws away.
-impl Tab {
+impl<S: TabShell> Tab<S> {
     /// Apply the cleanup the panes' drawing menus queued this frame — see
     /// [`PaneStack::strategy_cleanup`]. Runs on the UI frame that clicked,
     /// not on the next print: a cancel that waits for the market to move may
@@ -406,7 +408,11 @@ impl Tab {
             context: &self.time_panes,
         };
         for command in stack.strategy_cleanup(&mut self.core.market.strategies) {
-            let _ = self.paper.account_mut().apply_strategy_command(command);
+            let _ = self
+                .paper
+                .account_mut()
+                .borrow_mut()
+                .apply_strategy_command(command);
         }
     }
 
@@ -415,7 +421,7 @@ impl Tab {
     pub(crate) fn pane_with_strategies(
         &mut self,
         side: PaneSide,
-    ) -> (&mut ChartPane, &mut crate::strategy_anchors::PaneStrategies) {
+    ) -> (&mut S::Pane, &mut crate::strategy_anchors::PaneStrategies) {
         let (core, stack) = self.stack_beside_core();
         stack.pane_with_strategies(side, &mut core.market.strategies)
     }
@@ -452,7 +458,10 @@ impl Tab {
         let (core, stack) = self.stack_beside_core();
         let strategies = &mut core.market.strategies;
         let cue = stack.arm_strategy(side, strategies, drawing, form, preset_label)?;
-        self.paper.account_mut().set_bot_listening(true);
+        self.paper
+            .account_mut()
+            .borrow_mut()
+            .set_bot_listening(true);
         // Only now, past every gate: the sink opens its device at arm time
         // so the first signal does not pay for it on the tape's path, but a
         // *refused* arm must open nothing. Ctrl+D over a band the copy
@@ -576,7 +585,7 @@ impl Tab {
         let built = self.time_panes.len();
         let reseed = (self.canvas.seats.take_reseed()).filter(|seat| *seat < built);
         let slot = reseed.unwrap_or(built);
-        let pane = match reseed {
+        let pane: Option<S::Pane> = match reseed {
             Some(seat) => Some(self.canvas.fresh_pane(seat, ids)),
             None => self.canvas.take_pending_pane(slot, ids),
         };
@@ -804,7 +813,7 @@ impl Tab {
         &mut self,
         index: PaneIndex,
         reason: quantick_strategy::DisarmReason,
-        recut: impl FnOnce(&mut crate::pane::PaneCore),
+        recut: impl FnOnce(&mut PaneCore<S::Threads, S::Flow>),
     ) {
         let Some(pane) = self.pane_at_mut(index) else {
             return;
@@ -837,7 +846,11 @@ impl Tab {
         let id = pane.id;
         let cleanup = self.core.market.strategies.pane_mut(id).disarm_all(reason);
         for command in cleanup {
-            let _ = self.paper.account_mut().apply_strategy_command(command);
+            let _ = self
+                .paper
+                .account_mut()
+                .borrow_mut()
+                .apply_strategy_command(command);
         }
         self.drop_overlay_gestures();
     }
