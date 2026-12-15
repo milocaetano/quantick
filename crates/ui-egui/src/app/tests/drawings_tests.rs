@@ -2,6 +2,7 @@ use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use crate::theme;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_layers::OrderflowSwitch;
 #[path = "text_note_tests.rs"]
 mod text_note_tests;
 
@@ -162,44 +163,6 @@ fn a_secondary_drag_is_temporary_until_it_is_dismissed_or_converted() {
     let drawings = app.active_tab().flow_pane.drawings.items();
     assert_eq!(drawings.len(), 1);
     assert_eq!(drawings[0].tool.id(), crate::frvp::TOOL_ID);
-}
-
-/// The buy modifier never trades under a held secondary drag: the paper aim
-/// stands down while the button is held, so even a primary press under Shift
-/// rests nothing.
-#[test]
-fn a_shifted_press_under_a_held_range_rests_no_order() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame_at(&mut app, &ctx, TEST_WINDOW);
-    let (_, start, end) = quick_range_ends(&app);
-    let shift = egui::Modifiers::SHIFT;
-    let frame = |app: &mut QuantickApp, events: Vec<egui::Event>| {
-        run_frame_with_modifiers(app, &ctx, events, shift);
-    };
-
-    let elsewhere = end + egui::vec2(-40.0, 30.0);
-    frame(
-        &mut app,
-        vec![
-            egui::Event::PointerMoved(start),
-            secondary_button(start, true),
-        ],
-    );
-    frame(&mut app, vec![egui::Event::PointerMoved(elsewhere)]);
-    assert!(
-        app.surfaces.drawing_chrome.quick_range_read().held(),
-        "a live range"
-    );
-    for pressed in [true, false] {
-        frame(&mut app, vec![pointer_button(elsewhere, pressed)]);
-    }
-    frame(&mut app, vec![secondary_button(elsewhere, false)]);
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.active_tab().paper.working_orders().is_empty(),
-        "no order rests while the range is held"
-    );
 }
 
 #[test]
@@ -3801,4 +3764,169 @@ fn the_repeat_pin_keeps_the_drawing_tool_armed() {
         "the repeat pin keeps the tool armed"
     );
     assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 1);
+}
+
+#[test]
+fn quick_range_never_starts_in_the_live_tape_lane() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands) = app_with_history(200);
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(OrderflowSwitch::Tape, true);
+    app.active_tab_mut().tape_mut().record_trade(&trade(201));
+    app.active_tab_mut().tape_mut().flush_for_test();
+    run_frame_at(&mut app, &ctx, TEST_WINDOW);
+    let pane = &app.active_tab().flow_pane;
+    let chart = pane.frame.chart_area.unwrap().egui();
+    let divider = pane.frame.lane_divider_x.expect("the tape lane is visible");
+    assert!(divider < chart.right());
+    let start = egui::pos2((divider + chart.right()) * 0.5, chart.center().y);
+    let end = egui::pos2(divider - 80.0, chart.center().y - 55.0);
+    drag_quick_range(&mut app, &ctx, start, end);
+    assert!(control_quick_range(&app).is_none());
+    assert!(app.active_tab().flow_pane.drawings.items().is_empty());
+}
+
+#[test]
+fn escape_walks_confirm_draft_selection_then_pointer() {
+    let mut h = canvas_harness();
+
+    // Draft first: Esc cancels it and returns to Pointer.
+    arm_drawing_from_toolbox(&mut h, "rectangle");
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    assert_eq!(h.state().active_tab().flow_pane.drawings.draft_len(), 1);
+    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
+    assert!(
+        h.state().active_tab().flow_pane.drawings.draft().is_none(),
+        "Esc cancels the draft"
+    );
+    assert_eq!(h.state().surfaces.toolrail.tool(), Tool::Pointer);
+
+    // A locked selection with a pending confirmation: Esc peels one
+    // layer per press — confirm, then selection, then nothing new.
+    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    click_at(&mut h, egui::pos2(700.0, 300.0));
+    (h.state_mut().active_tab_mut().flow_pane.drawings).set_selected_locked(true);
+    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
+    assert!(
+        h.state().surfaces.drawing_chrome.delete_confirm(),
+        "the confirmation is pending"
+    );
+    let texts = painted_text(&frame(&mut h));
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Delete locked drawing?")),
+        "the confirmation appears next to the trigger; painted: {texts:?}"
+    );
+    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
+
+    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
+    assert!(
+        !h.state().surfaces.drawing_chrome.delete_confirm(),
+        "first Esc cancels the confirm"
+    );
+    assert!(
+        (h.state().active_tab().flow_pane.drawings.selected()).is_some(),
+        "the selection survives"
+    );
+
+    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
+    assert_eq!(
+        h.state().active_tab().flow_pane.drawings.selected(),
+        None,
+        "second Esc deselects"
+    );
+    assert_eq!(
+        h.state().active_tab().flow_pane.drawings.items().len(),
+        1,
+        "nothing was deleted"
+    );
+}
+
+/// Every chart of the market holds a mark shown on all timeframes itself: it is
+/// selected where it is pressed, and deleted there it leaves every chart.
+#[test]
+fn a_shared_mark_is_selected_and_deleted_from_the_other_chart() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands, on_the_time_pane) = split_with_a_shared_line(&ctx);
+
+    click_chart(&mut app, &ctx, on_the_time_pane);
+
+    let time_pane = app.active_tab().pane(PaneSide::Time(0));
+    assert_eq!(
+        time_pane.drawings.selected(),
+        Some(0),
+        "pressing the mark takes the chart's own copy"
+    );
+    assert_eq!(app.active_tab().drawing_side(), PaneSide::Time(0));
+
+    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Delete)]);
+    run_frame(&mut app, &ctx);
+    assert!(
+        app.active_tab().flow_pane.drawings.items().is_empty(),
+        "Delete on the chart the mark was seen on deletes the mark everywhere"
+    );
+}
+
+/// Shift during a held secondary drag levels the ruler, and the buy
+/// modifier never trades there: the paper aim stands down while the button
+/// is held, so even a primary press under Shift rests nothing.
+#[test]
+fn shift_levels_a_secondary_drag_and_never_rests_an_order() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands) = app_with_history(200);
+    run_frame_at(&mut app, &ctx, TEST_WINDOW);
+    let (_, start, end) = quick_range_ends(&app);
+    let shift = egui::Modifiers::SHIFT;
+    let frame = |app: &mut QuantickApp, events: Vec<egui::Event>| {
+        run_frame_with_modifiers(app, &ctx, events, shift);
+    };
+
+    frame(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(start),
+            secondary_button(start, true),
+        ],
+    );
+    frame(&mut app, vec![egui::Event::PointerMoved(end)]);
+    frame(
+        &mut app,
+        vec![egui::Event::PointerMoved(end), secondary_button(end, false)],
+    );
+    let retracement = crate::surfaces::drawing_chrome::QuickRangeAction::Retracement;
+    click_quick_range_action(&mut app, &ctx, retracement);
+    let points = &app.active_tab().flow_pane.drawings.items()[0].points;
+    assert!((points[1].bar - 160.5).abs() < 0.01, "{points:?}");
+    assert_eq!(
+        points[0].price, points[1].price,
+        "Shift held the far end level"
+    );
+
+    // The new fib is selected; Escape clears it so the next press can open
+    // a range rather than be refused under the selection.
+    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+    let elsewhere = end + egui::vec2(-40.0, 30.0);
+    frame(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(start),
+            secondary_button(start, true),
+        ],
+    );
+    frame(&mut app, vec![egui::Event::PointerMoved(elsewhere)]);
+    assert!(
+        app.surfaces.drawing_chrome.quick_range_read().held(),
+        "a live range"
+    );
+    for pressed in [true, false] {
+        frame(&mut app, vec![pointer_button(elsewhere, pressed)]);
+    }
+    frame(&mut app, vec![secondary_button(elsewhere, false)]);
+    run_frame(&mut app, &ctx);
+    assert!(
+        app.active_tab().paper.working_orders().is_empty(),
+        "no order rests while the range is held"
+    );
 }
