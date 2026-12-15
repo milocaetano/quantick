@@ -823,7 +823,9 @@ fn a_keyed_call_that_expired_before_the_application_saw_it_leaves_its_key_free()
     );
 
     // Each retry is served as soon as it is queued, so its own deadline is
-    // never spent waiting; an in-flight refusal means the window is open.
+    // rarely spent waiting. An in-flight refusal means the window is open; a
+    // timeout means a loaded machine let the retry's own deadline lapse too
+    // (#410). Neither is the answer this waits for, so try again.
     let deadline = Instant::now() + GATEWAY_TEST_WAIT;
     let mut attempt = 0;
     let answered = loop {
@@ -833,9 +835,10 @@ fn a_keyed_call_that_expired_before_the_application_saw_it_leaves_its_key_free()
             .serve_until_reply(&mut client)
             .unwrap_or_else(|| panic!("no answer to retry-{attempt}"));
         assert_eq!(response.request_id, sent);
-        let in_progress = !is_success(&response)
-            && response_error(&response).code.as_str() == codes::REQUEST_IN_PROGRESS;
-        if !in_progress {
+        let try_again = !is_success(&response)
+            && [codes::REQUEST_IN_PROGRESS, codes::TIMEOUT]
+                .contains(&response_error(&response).code.as_str());
+        if !try_again {
             break response;
         }
         assert!(Instant::now() < deadline, "the settle window never closed");
