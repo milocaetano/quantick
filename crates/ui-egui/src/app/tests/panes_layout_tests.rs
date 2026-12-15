@@ -471,470 +471,152 @@ fn each_layouts_headers_speak_once_and_the_time_header_recuts_only_its_pane() {
     );
 }
 
-/// One dead terminal stalls every MetaTrader tab at once, and the popup
-/// must not follow the trader into a chart whose chip they never pressed.
-///
-/// Leaving the chart closes it, which is the second half of the same rule:
-/// the popup is a glance, not a mode, so it never waits on a chart the
-/// trader walked away from.
+/// The chrome speaks for the tab on screen and the pane in focus (§11):
+/// - the status bar's price-scale hint follows the focused pane, while
+///   provenance is the market's and never moves with focus;
+/// - the latency split the provider publishes on its port reaches the tape
+///   cell, and a provider that stops splitting takes it away;
+/// - the status bar names the market on screen, not the first one;
+/// - one dead terminal stalls every MetaTrader tab at once, and the feed
+///   popup belongs to the tab whose chip opened it: it is a glance, not a
+///   mode, so leaving the chart puts it away;
+/// - a recording in a background tab keeps its own clock but claims none of
+///   the chrome.
 #[test]
-fn the_popup_belongs_to_the_tab_whose_chip_opened_it() {
-    let (mut app, _notices, _channels) = test_app_with_notices();
-    let ctx = egui::Context::default();
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "TESTUSDT".to_owned(), None);
-    for tab in app.runtime.tabs.iter_mut() {
+fn the_chrome_speaks_for_the_active_tab_and_the_focused_pane() {
+    let (mut h, _commands) = split_harness(200);
+    let time = h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0));
+    assert!(time.price_view.set_manual_range(99.0, 103.0));
+    let status_on = |h: &mut AppHarness, side| {
+        let point = pane_point(h.state(), side);
+        click_at(h, point);
+        h.state().status_model()
+    };
+    let flow_status = status_on(&mut h, PaneSide::Flow);
+    let time_status = status_on(&mut h, PaneSide::Time(0));
+    assert!(flow_status.price_auto, "the flow pane still auto-fits");
+    assert!(!time_status.price_auto, "the time pane was set by hand");
+    assert_eq!(
+        (flow_status.symbol, flow_status.venue),
+        (time_status.symbol, time_status.venue),
+        "provenance is the market's and never moves with focus"
+    );
+
+    let (latency_tx, latency) = tokio::sync::watch::channel(None);
+    let (mut handle, _ends) = stub_feed();
+    handle.latency = latency;
+    h.state_mut().active_tab_mut().attach_for_test(handle);
+    let split = feed::FeedLatency {
+        arrival_lag_ms: 40,
+        source_lag_ms: Some(30),
+        source_lag_peak_ms: Some(35),
+        transport_lag_ms: Some(10),
+        hop: Some("MT5"),
+        prints: 64,
+    };
+    latency_tx.send(Some(split)).unwrap();
+    h.step();
+    assert_eq!(h.state().status_model().feed_latency, Some(split));
+    latency_tx.send(None).unwrap();
+    h.step();
+    assert_eq!(h.state().status_model().feed_latency, None);
+
+    assert_eq!(h.state().status_model().symbol, "TESTUSDT");
+    let _second = open_second_tab_on(&mut h, "ETHUSDT");
+    assert_eq!(h.state().status_model().symbol, "ETHUSDT");
+    h.state_mut().apply_tab_action(TabAction::Activate(0));
+    assert_eq!(h.state().status_model().symbol, "TESTUSDT");
+
+    for tab in h.state_mut().runtime.tabs.iter_mut() {
         tab.link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     }
-    app.runtime.tabs.select(0);
-    run_frame(&mut app, &ctx);
-    let chip = app
-        .chrome_reads()
-        .feed_drawn()
-        .chip
-        .expect("the corner is up");
-    click_chart(&mut app, &ctx, chip.center());
+    h.step();
+    let popup_open = |h: &AppHarness| h.state().chrome_reads().feed_popup_open();
+    let chip = |h: &AppHarness| h.state().chrome_reads().feed_drawn().chip;
+    let corner = chip(&h).expect("the corner is up");
+    click_at(&mut h, corner.center());
+    assert!(popup_open(&h), "opened on the first chart");
+    h.state_mut().runtime.tabs.select(1);
+    h.step();
     assert!(
-        app.chrome_reads().feed_popup_open(),
-        "opened on the first chart"
-    );
-
-    app.runtime.tabs.select(1);
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.chrome_reads().feed_drawn().chip.is_some(),
+        chip(&h).is_some(),
         "the second chart is stalled too, so it has its own corner"
     );
+    assert!(!popup_open(&h), "but nobody pressed that corner");
+    h.state_mut().runtime.tabs.select(0);
+    h.step();
     assert!(
-        !app.chrome_reads().feed_popup_open(),
-        "but nobody pressed that corner"
-    );
-
-    app.runtime.tabs.select(0);
-    run_frame(&mut app, &ctx);
-    assert!(
-        !app.chrome_reads().feed_popup_open(),
+        !popup_open(&h),
         "and leaving the chart put it away, the way clicking elsewhere does"
     );
     assert!(
-        app.chrome_reads().feed_drawn().chip.is_some(),
+        chip(&h).is_some(),
         "the corner itself stays: the feed is still stalled"
+    );
+
+    let text = "# quantick,csv,1\n# symbol=WINJ26\n# timezone=-03:00\n\
+                Date,Time,Price,Volume,Side\n\
+                2026-03-16,10:01:08.000,182035,12,B\n";
+    let session = quantick_replay::Session::from_text(
+        std::path::Path::new("WINJ26_2026-03-16.csv"),
+        text,
+        quantick_replay::ParseOptions::default(),
+    )
+    .expect("fixture session parses");
+    with_config(h.state_mut(), |tab, config| {
+        tab.open_replay(
+            config,
+            quantick_feed::ReplayRequest {
+                session: std::sync::Arc::new(session),
+                options: quantick_feed::ReplayOptions {
+                    autoplay: false,
+                    ..Default::default()
+                },
+            },
+        )
+    });
+    h.step();
+    let texts = painted_text(h.output());
+    assert!(
+        texts.iter().any(|text| text.contains("WINJ26")),
+        "the active tab's session is named on screen: {texts:?}"
+    );
+    assert!(h.state().status_model().replay.is_some());
+    h.state_mut().apply_tab_action(TabAction::Activate(1));
+    h.step();
+    assert!(
+        h.state().runtime.tabs[0].link.replay.is_some(),
+        "the background tab is still the one holding the recording"
+    );
+    assert!(
+        h.state().status_model().replay.is_none(),
+        "no transport for a tab that is not on screen"
     );
 }
 
-/// The reverse, so the test above cannot pass on a stroke that was always
-/// there: switching sharing off takes the foreign copy away again.
+/// A mark shared to All charts reaches the pane beside it on the same layout,
+/// and switching sharing off takes the copy away again. The inspector's All
+/// windows switch puts a mark on a pane showing another layout at once, lent
+/// by its own pane and never copied into the other layout's set; with no pane
+/// on its layout left, the store lends it to every pane; switched off, it
+/// leaves at once.
 #[test]
-fn unsharing_removes_the_copy_from_the_other_pane() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-
-    let slot = 100;
-    let anchored = {
-        let pane = &app.active_tab().flow_pane;
-        let time = pane.slot_open_time(slot).expect("a closed bar has a time");
-        let price = pane
-            .closed_bar(slot)
-            .and_then(|bar| rust_decimal::prelude::ToPrimitive::to_f64(&bar.close))
-            .expect("the bar has a close");
-        drawings::ChartPoint::at_time(slot as f32 + 0.5, price, Some(time))
-    };
-    let pane = &mut app.active_tab_mut().flow_pane;
-    pane.drawings.place_with(
-        drawing_tool("horizontal-line"),
-        &drawings::DrawingBand::Price,
-        anchored,
-        |tool| {
-            drawings::NewDrawing::explicit(
-                drawings::DrawingStyle::default(),
-                tool.default_payload(),
-            )
-        },
-    );
-    app.active_tab_mut()
-        .flow_pane
-        .drawings
-        .selected_mut()
-        .expect("selected")
-        .scope = DrawingScope::AllCharts;
-    let shared = drawing_strokes(&run_frame(&mut app, &ctx));
-
-    set_scope_on(&mut app, PaneSide::Flow, DrawingScope::ThisChart);
-    let alone = drawing_strokes(&run_frame(&mut app, &ctx));
+fn a_shared_mark_reaches_a_neighbour_pane_lent_not_copied_and_leaves_when_unshared() {
+    let (mut h, _commands) = split_harness(200);
+    let time = PaneSide::Time(0);
+    place_level(h.state_mut(), time, 101.0);
+    set_scope_on(h.state_mut(), time, DrawingScope::AllCharts);
+    h.step();
+    let shared = drawing_strokes(h.output());
+    set_scope_on(h.state_mut(), time, DrawingScope::ThisChart);
+    h.step();
+    let alone = drawing_strokes(h.output());
     assert!(
         alone < shared,
         "unsharing must take the foreign copy away: {shared} -> {alone}"
     );
-}
+    (h.state_mut().active_tab_mut().pane_mut(time).drawings).delete_all();
 
-/// A position parked on a full-width canvas has to survive the canvas
-/// being split under it: the bar is repaired into the pane the selection
-/// lives on, never left hovering over its neighbour or off the view — and
-/// the point the hand chose is repaired for drawing, never overwritten.
-#[test]
-fn a_parked_context_bar_is_repaired_into_the_pane_it_reappears_on() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
-    let line = place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
-    h.state_mut().surfaces.toolrail.arm(Tool::Pointer);
-    h.state_mut().drawing_pane_mut().drawings.select(Some(line));
-    h.step();
-
-    // Parked far to the right of what either pane of a split will offer.
-    let parked = egui::pos2(1200.0, 780.0);
-    let app = h.state_mut();
-    app.surfaces
-        .drawing_chrome
-        .context_bar_mut()
-        .set_manual(parked);
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    // Blank the mirror first: it is written only when the bar reaches
-    // `show`, and every early return leaves the previous frame's value —
-    // here the full-width rect, which would satisfy the assertion below
-    // with the repair never having run.
-    app.surfaces.drawing_chrome.forget_context_bar_rect();
-    h.run_steps(2);
-
-    let app = h.state();
-    let chart = app
-        .active_tab()
-        .drawing_pane()
-        .frame
-        .chart_area
-        .expect("the pane holding the selection drew")
-        .egui();
-    let bar = app
-        .surfaces
-        .drawing_chrome
-        .context_bar_rect()
-        .expect("the bar is still up");
-    assert!(
-        chart.contains_rect(bar),
-        "the parked bar is repaired into {chart:?}, drawn at {bar:?}"
-    );
-    assert_eq!(
-        app.surfaces.drawing_chrome.context_bar().manual_position(),
-        Some(parked),
-        "and the point the hand chose survives the repair"
-    );
-}
-
-/// Order entry follows the focused pane — both charts are trading
-/// surfaces, and the press that focuses a pane is the press that acts.
-///
-/// Proven through the consequence, not the flag: with a fully bracketed
-/// position the entry line consumes a press without moving (it is
-/// history, not an order), so a vertical drag that starts on it pans
-/// nothing — on *either* pane, because the press itself moves the focus
-/// (and with it the simulator's pointer) to the pane it landed in.
-#[test]
-fn the_focused_pane_hands_the_pointer_to_the_simulator() {
-    let (mut h, _commands) = split_harness(200);
-    h.state_mut().apply_toolbar_action(ToolbarAction::PaperBuy);
-    let fill = trade(4);
-    (h.state_mut().active_tab_mut()).ingest_live_trade_at(&fill, 0);
-    h.step();
-    assert!(
-        h.state().active_tab().paper.status_cell().is_some(),
-        "this proof needs an open simulated position to grab"
-    );
-    // Both legs set, so the entry-line press blocks instead of starting
-    // a bracket-creating drag — the no-pan consequence stays provable.
-    h.state_mut()
-        .active_tab_mut()
-        .paper
-        .apply_sim_command_for_tests(quantick_trading::Command::SetBracket {
-            stop_loss: Some(fill.price - rust_decimal::Decimal::from(10)),
-            take_profit: Some(fill.price + rust_decimal::Decimal::from(10)),
-        });
-    let entry =
-        rust_decimal::prelude::ToPrimitive::to_f64(&fill.price).expect("the fill price is finite");
-
-    for side in [PaneSide::Time(0), PaneSide::Flow] {
-        (h.state_mut().active_tab_mut().pane_mut(side).price_view).reset();
-        let chart = (h.state().active_tab().pane(side).frame.chart_area)
-            .expect("the pane reported its rect")
-            .egui();
-        let start = egui::pos2(chart.center().x, price_y(h.state(), side, entry));
-        assert!(
-            chart.contains(start),
-            "{side:?}: the entry line must cross this pane to be grabbed"
-        );
-        drag_on(&mut h, start, start + egui::vec2(0.0, 40.0));
-
-        assert!(
-            h.state().active_tab().pane(side).price_view.is_auto(),
-            "{side:?}: the entry line owns the gesture on the pane the \
-                 press focused — the chart must not pan under it"
-        );
-        assert_eq!(
-            h.state().active_tab().focused_side(),
-            side,
-            "the press that traded is the press that focused"
-        );
-    }
-}
-
-#[test]
-fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    app.active_tab_mut()
-        .set_layout(CanvasLayout::TimeTimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let upper = app.active_tab().pane(PaneSide::Time(0)).id;
-    let lower = app.active_tab().pane(PaneSide::Time(1)).id;
-    let input = |upper: u64, lower: u64, fraction: &str| {
-        serde_json::json!({
-            "upper_pane_id": upper.to_string(), "lower_pane_id": lower.to_string(),
-            "fraction": fraction
-        })
-    };
-    let width = app.active_tab().canvas.split_fraction;
-    let before = app.active_tab().ui.context_dividers[0];
-    let result = app
-        .control_action(
-            "layout.pane.resize_pair",
-            1,
-            crate::control::ActionOrigin::Human,
-            input(upper, lower, "0.35"),
-        )
-        .unwrap();
-    assert_eq!(result["upper_pane_id"], upper.to_string());
-    assert_eq!(result["lower_pane_id"], lower.to_string());
-    assert_eq!(result["changed"], true);
-    run_frame(&mut app, &ctx);
-    let moved = app.active_tab().ui.context_dividers[0];
-    assert!(moved.center().y < before.center().y);
-    assert_eq!(app.active_tab().canvas.split_fraction, width);
-    for invalid in [
-        input(lower, upper, "0.8"),
-        input(upper, u64::MAX, "0.8"),
-        input(upper, lower, "1.1"),
-        input(upper, lower, "0.1234567"),
-    ] {
-        assert!(
-            app.control_action(
-                "layout.pane.resize_pair",
-                1,
-                crate::control::ActionOrigin::Human,
-                invalid
-            )
-            .is_err()
-        );
-    }
-    run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().ui.context_dividers[0], moved);
-    let scene = observer_scene(&app);
-    let id = format!(
-        "tab.{}.context_divider.{upper}.{lower}",
-        app.runtime.tabs.active_id()
-    );
-    let divider = scene["controls"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|control| control["control_id"] == id)
-        .expect("the visible divider is discoverable");
-    assert_eq!(divider["capability_id"], "layout.pane.resize_pair");
-    assert!(divider["bounds"].is_object());
-    app.control_action(
-        "layout.pane.resize_pair",
-        1,
-        crate::control::ActionOrigin::Human,
-        input(upper, lower, "1"),
-    )
-    .unwrap();
-    run_frame(&mut app, &ctx);
-    assert!(app.active_tab().canvas.pane_collapsed(PaneSide::Time(1)));
-    assert!(
-        app.active_tab()
-            .pane(PaneSide::Time(1))
-            .frame
-            .area
-            .is_none()
-    );
-    app.active_tab_mut().canvas.fold(false, true);
-    assert!(
-        app.control_action(
-            "layout.pane.resize_pair",
-            1,
-            crate::control::ActionOrigin::Human,
-            input(upper, lower, "0.5")
-        )
-        .is_err()
-    );
-}
-
-#[test]
-fn a_slow_drag_widens_an_open_column_from_its_drawn_floor() {
-    let (mut h, _commands) = split_harness(200);
-    h.state_mut().active_tab_mut().canvas.split_fraction = 0.072;
-    h.step();
-    let divider = (h.state().active_tab().ui.canvas_divider).expect("the split has a divider");
-    let before = divider.center().x;
-
-    slow_primary_drag(&mut h, divider.center(), egui::vec2(5.0, 0.0), 8);
-    h.step();
-
-    assert!(
-        !h.state().active_tab().canvas.folds().0,
-        "a stale fraction must not snap an open column shut"
-    );
-    let after = (h.state().active_tab().ui.canvas_divider)
-        .expect("the divider remains available")
-        .center()
-        .x;
-    assert!(
-        after > before + 35.0,
-        "the slow drag moved {before} to only {after}"
-    );
-}
-
-#[test]
-fn ctrl_zero_reopens_a_stale_fraction_at_the_drawn_floor() {
-    let (mut h, _commands) = split_harness(200);
-    h.state_mut().active_tab_mut().canvas.split_fraction = 0.072;
-    h.state_mut().active_tab_mut().canvas.fold(false, true);
-    h.step();
-
-    frame_with_modifiers(
-        &mut h,
-        vec![key_press_with(egui::Key::Num0, egui::Modifiers::CTRL)],
-        egui::Modifiers::CTRL,
-    );
-    h.step();
-
-    let tab = h.state().active_tab();
-    assert!(!tab.canvas.folds().0, "Ctrl+0 remains the reopen path");
-    assert!(
-        tab.canvas.split_fraction * tab.last_canvas_width()
-            >= crate::canvas_layout::MIN_PANE_WIDTH_PX - 1.0,
-        "reopen retained a {} px stale width below the {} px floor",
-        tab.canvas.split_fraction * tab.last_canvas_width(),
-        crate::canvas_layout::MIN_PANE_WIDTH_PX
-    );
-}
-
-/// A divider drag belongs to the tab it started on. egui keeps drag state
-/// per interaction id, so one id shared across tabs would hand the
-/// in-flight gesture to the next tab's divider the moment `Ctrl+Tab`
-/// fires under a held button — the tab-level case of the rule
-/// [`crate::pane`] states for panes.
-#[test]
-fn a_divider_drag_does_not_follow_a_tab_switch() {
-    let (mut h, _commands) = split_harness(200);
-    // A second market, split as well, so both tabs register a divider.
-    h.state_mut().arrangement_adapter().adopt_tab(
-        "binance".to_owned(),
-        "ETHUSDT".to_owned(),
-        stub_feed().0,
-        None,
-    );
-    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeAndFlow);
-    h.step();
-    h.step();
-    let untouched = h.state().runtime.tabs[1].canvas.split_fraction;
-
-    // Back to the first tab, and press its divider.
-    h.state_mut().runtime.tabs.select(0);
-    h.step();
-    let grab = (h.state().active_tab().ui.canvas_divider)
-        .expect("the first tab's divider was registered")
-        .center();
-    step_events(
-        &mut h,
-        vec![egui::Event::PointerMoved(grab), pointer_button(grab, true)],
-    );
-
-    // Ctrl+Tab mid-gesture, with the button still down.
-    h.state_mut().arrangement_adapter().cycle_tab(1);
-    let moved = egui::pos2(grab.x + 120.0, grab.y);
-    step_events(&mut h, vec![egui::Event::PointerMoved(moved)]);
-    step_events(&mut h, vec![pointer_button(moved, false)]);
-
-    assert_eq!(
-        h.state().runtime.tabs[1].canvas.split_fraction,
-        untouched,
-        "the second tab's divider must not inherit the first tab's drag"
-    );
-}
-
-/// The keyboard's drawing grammar follows focus as well: Delete removes
-/// the selection on the pane the user is in, never its opposite number on
-/// the chart beside it.
-#[test]
-fn the_keyboard_deletes_from_the_focused_pane() {
-    let (mut h, _commands) = split_harness(200);
-
-    for side in [PaneSide::Flow, PaneSide::Time(0)] {
-        (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
-        let point = pane_point(h.state(), side);
-        click_at(&mut h, point);
-        set_scope_on(h.state_mut(), side, DrawingScope::ThisChart);
-    }
-    h.step();
-    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
-    assert_eq!(
-        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
-            .items()
-            .len(),
-        1
-    );
-    assert_eq!(
-        h.state().active_tab().focused_side(),
-        PaneSide::Time(0),
-        "the last click was on the time pane"
-    );
-
-    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
-
-    assert!(
-        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
-            .items()
-            .is_empty(),
-        "Delete removes the focused pane's selection"
-    );
-    assert_eq!(
-        h.state().active_tab().flow_pane.drawings.items().len(),
-        1,
-        "and leaves the pane beside it untouched"
-    );
-}
-
-/// The status bar's price-scale hint speaks for the focused pane (§11), so
-/// it always describes the chart the user is working in.
-#[test]
-fn the_status_bar_follows_the_focused_pane() {
-    let (mut h, _commands) = split_harness(200);
-    let time = h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0));
-    assert!(time.price_view.set_manual_range(99.0, 103.0));
-
-    let point = pane_point(h.state(), PaneSide::Flow);
-    click_at(&mut h, point);
-    let flow_status = h.state().status_model();
-    let point = pane_point(h.state(), PaneSide::Time(0));
-    click_at(&mut h, point);
-    let time_status = h.state().status_model();
-
-    assert!(flow_status.price_auto, "the flow pane still auto-fits");
-    assert!(!time_status.price_auto, "the time pane was set by hand");
-    // Provenance is the market's and never moves with focus.
-    assert_eq!(flow_status.symbol, time_status.symbol);
-    assert_eq!(flow_status.venue, time_status.venue);
-}
-
-/// The inspector's All windows switch puts a mark on the flow pane showing
-/// another layout at once, lent by its own pane and never copied into the
-/// other layout's set; with no pane on its layout left, the store lends it
-/// to every pane; switched off, it leaves at once.
-#[test]
-fn all_windows_shows_a_mark_on_a_pane_of_another_layout() {
-    let (mut h, _commands) = split_harness(200);
-    let time = PaneSide::Time(0);
     let point = pane_point(h.state(), time);
     click_at(&mut h, point);
     let first = (h.state().active_tab().pane(time).layout.layout_id()).expect("a layout");
@@ -1007,6 +689,354 @@ fn all_windows_shows_a_mark_on_a_pane_of_another_layout() {
     toggle(h.state_mut());
     h.step();
     assert_eq!(painted(h.state()), 0, "switched off, it leaves at once");
+}
+
+/// A position parked on a full-width canvas has to survive the canvas
+/// being split under it: the bar is repaired into the pane the selection
+/// lives on, never left hovering over its neighbour or off the view — and
+/// the point the hand chose is repaired for drawing, never overwritten.
+#[test]
+fn a_parked_context_bar_is_repaired_into_the_pane_it_reappears_on() {
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let line = place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
+    h.state_mut().surfaces.toolrail.arm(Tool::Pointer);
+    h.state_mut().drawing_pane_mut().drawings.select(Some(line));
+    h.step();
+
+    // Parked far to the right of what either pane of a split will offer.
+    let parked = egui::pos2(1200.0, 780.0);
+    let app = h.state_mut();
+    app.surfaces
+        .drawing_chrome
+        .context_bar_mut()
+        .set_manual(parked);
+    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
+    // Blank the mirror first: it is written only when the bar reaches
+    // `show`, and every early return leaves the previous frame's value —
+    // here the full-width rect, which would satisfy the assertion below
+    // with the repair never having run.
+    app.surfaces.drawing_chrome.forget_context_bar_rect();
+    h.run_steps(2);
+
+    let app = h.state();
+    let chart = app
+        .active_tab()
+        .drawing_pane()
+        .frame
+        .chart_area
+        .expect("the pane holding the selection drew")
+        .egui();
+    let bar = app
+        .surfaces
+        .drawing_chrome
+        .context_bar_rect()
+        .expect("the bar is still up");
+    assert!(
+        chart.contains_rect(bar),
+        "the parked bar is repaired into {chart:?}, drawn at {bar:?}"
+    );
+    assert_eq!(
+        app.surfaces.drawing_chrome.context_bar().manual_position(),
+        Some(parked),
+        "and the point the hand chose survives the repair"
+    );
+}
+
+/// A press egui routed to a floating window is not a click on the pane
+/// underneath it, and the press that focuses a pane is the press that acts.
+///
+/// The toast, the object manager and the inspector all float over the
+/// canvas. Taking their presses as pane clicks made the focused pane follow
+/// whichever pane the *window* happened to overlap, so the toast's Undo —
+/// which acts on the focused pane — undid an edit on the other chart.
+///
+/// Delete removes the selection on the focused pane, never its opposite
+/// number beside it. Order entry is proven through the consequence, not the
+/// flag: with a fully bracketed position the entry line consumes a press
+/// without moving (it is history, not an order), so a vertical drag that
+/// starts on it pans nothing — on *either* pane, because the press itself
+/// moves the focus (and with it the simulator's pointer) to the pane it
+/// landed in.
+#[test]
+fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_not_a_pane() {
+    let (mut h, _commands) = split_harness(200);
+    let marks = |h: &AppHarness, side| h.state().active_tab().pane(side).drawings.items().len();
+    let place_on = |h: &mut AppHarness, side| {
+        (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+        let point = pane_point(h.state(), side);
+        click_at(h, point);
+    };
+    // A mark on the time pane, then delete it: the toast comes up with an
+    // Undo that acts on whatever pane has focus.
+    place_on(&mut h, PaneSide::Time(0));
+    assert_eq!(h.state().active_tab().focused_side(), PaneSide::Time(0));
+    assert_eq!(marks(&h, PaneSide::Time(0)), 1);
+    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
+    assert_eq!(marks(&h, PaneSide::Time(0)), 0);
+    // A fresh egui Area sizes itself on its first frame.
+    h.step();
+    h.step();
+    let undo = (h.state().surfaces.toast.view.undo_rect()).expect("the toast offers Undo");
+    let divider = (h.state().active_tab().ui.canvas_divider).expect("the split is on");
+    assert!(
+        undo.center().x > divider.right(),
+        "the regression needs the toast's button to float over the *other* pane"
+    );
+    click_at(&mut h, undo.center());
+    assert_eq!(
+        h.state().active_tab().focused_side(),
+        PaneSide::Time(0),
+        "a press routed to the toast is not a click on the pane behind it"
+    );
+    assert_eq!(
+        marks(&h, PaneSide::Time(0)),
+        1,
+        "so Undo puts back the mark it was offered for"
+    );
+    assert_eq!(
+        marks(&h, PaneSide::Flow),
+        0,
+        "and touches nothing on the pane the button happens to float over"
+    );
+
+    // Delete follows focus: a mark on each pane, the time pane clicked last.
+    for side in [PaneSide::Flow, PaneSide::Time(0)] {
+        place_on(&mut h, side);
+        set_scope_on(h.state_mut(), side, DrawingScope::ThisChart);
+    }
+    h.step();
+    assert_eq!(
+        (marks(&h, PaneSide::Flow), marks(&h, PaneSide::Time(0))),
+        (1, 2)
+    );
+    assert_eq!(
+        h.state().active_tab().focused_side(),
+        PaneSide::Time(0),
+        "the last click was on the time pane"
+    );
+    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
+    assert_eq!(
+        marks(&h, PaneSide::Time(0)),
+        1,
+        "Delete removes the focused pane's selection"
+    );
+    assert_eq!(
+        marks(&h, PaneSide::Flow),
+        1,
+        "and leaves the pane beside it untouched"
+    );
+
+    // The marks go, so the entry line is the only thing under the next presses.
+    for side in [PaneSide::Flow, PaneSide::Time(0)] {
+        (h.state_mut().active_tab_mut().pane_mut(side).drawings).delete_all();
+    }
+
+    h.state_mut().apply_toolbar_action(ToolbarAction::PaperBuy);
+    let fill = trade(4);
+    (h.state_mut().active_tab_mut()).ingest_live_trade_at(&fill, 0);
+    h.step();
+    assert!(
+        h.state().active_tab().paper.status_cell().is_some(),
+        "this proof needs an open simulated position to grab"
+    );
+    // Both legs set, so the entry-line press blocks instead of starting
+    // a bracket-creating drag — the no-pan consequence stays provable.
+    h.state_mut()
+        .active_tab_mut()
+        .paper
+        .apply_sim_command_for_tests(quantick_trading::Command::SetBracket {
+            stop_loss: Some(fill.price - rust_decimal::Decimal::from(10)),
+            take_profit: Some(fill.price + rust_decimal::Decimal::from(10)),
+        });
+    let entry =
+        rust_decimal::prelude::ToPrimitive::to_f64(&fill.price).expect("the fill price is finite");
+    for side in [PaneSide::Time(0), PaneSide::Flow] {
+        (h.state_mut().active_tab_mut().pane_mut(side).price_view).reset();
+        let chart = (h.state().active_tab().pane(side).frame.chart_area)
+            .expect("the pane reported its rect")
+            .egui();
+        let start = egui::pos2(chart.center().x, price_y(h.state(), side, entry));
+        assert!(
+            chart.contains(start),
+            "{side:?}: the entry line must cross this pane to be grabbed"
+        );
+        drag_on(&mut h, start, start + egui::vec2(0.0, 40.0));
+        assert!(
+            h.state().active_tab().pane(side).price_view.is_auto(),
+            "{side:?}: the entry line owns the gesture on the pane the \
+             press focused — the chart must not pan under it"
+        );
+        assert_eq!(
+            h.state().active_tab().focused_side(),
+            side,
+            "the press that traded is the press that focused"
+        );
+    }
+}
+
+#[test]
+fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands) = app_with_history(200);
+    app.active_tab_mut()
+        .set_layout(CanvasLayout::TimeTimeAndFlow);
+    run_frame(&mut app, &ctx);
+    run_frame(&mut app, &ctx);
+    let upper = app.active_tab().pane(PaneSide::Time(0)).id;
+    let lower = app.active_tab().pane(PaneSide::Time(1)).id;
+    let input = |upper: u64, lower: u64, fraction: &str| {
+        serde_json::json!({
+            "upper_pane_id": upper.to_string(), "lower_pane_id": lower.to_string(),
+            "fraction": fraction
+        })
+    };
+    let width = app.active_tab().canvas.split_fraction;
+    let before = app.active_tab().ui.context_dividers[0];
+    let result = app
+        .control_action(
+            "layout.pane.resize_pair",
+            1,
+            crate::control::ActionOrigin::Human,
+            input(upper, lower, "0.35"),
+        )
+        .unwrap();
+    assert_eq!(result["upper_pane_id"], upper.to_string());
+    assert_eq!(result["lower_pane_id"], lower.to_string());
+    assert_eq!(result["changed"], true);
+    run_frame(&mut app, &ctx);
+    let moved = app.active_tab().ui.context_dividers[0];
+    assert!(moved.center().y < before.center().y);
+    assert_eq!(app.active_tab().canvas.split_fraction, width);
+    for invalid in [
+        input(lower, upper, "0.8"),
+        input(upper, u64::MAX, "0.8"),
+        input(upper, lower, "1.1"),
+        input(upper, lower, "0.1234567"),
+    ] {
+        assert!(
+            app.control_action(
+                "layout.pane.resize_pair",
+                1,
+                crate::control::ActionOrigin::Human,
+                invalid
+            )
+            .is_err()
+        );
+    }
+    run_frame(&mut app, &ctx);
+    assert_eq!(app.active_tab().ui.context_dividers[0], moved);
+    // The app names each divider by the panes either side of it; the control
+    // it becomes is `scene_tests::a_drawn_context_divider_is_a_control_named_by_its_pair`.
+    let id = format!(
+        "tab.{}.context_divider.{upper}.{lower}",
+        app.runtime.tabs.active_id()
+    );
+    assert!(
+        scene_control_ids(&observer_scene(&app)).contains(&id),
+        "the visible divider is discoverable"
+    );
+    app.control_action(
+        "layout.pane.resize_pair",
+        1,
+        crate::control::ActionOrigin::Human,
+        input(upper, lower, "1"),
+    )
+    .unwrap();
+    run_frame(&mut app, &ctx);
+    assert!(app.active_tab().canvas.pane_collapsed(PaneSide::Time(1)));
+    assert!(
+        app.active_tab()
+            .pane(PaneSide::Time(1))
+            .frame
+            .area
+            .is_none()
+    );
+    app.active_tab_mut().canvas.fold(false, true);
+    assert!(
+        app.control_action(
+            "layout.pane.resize_pair",
+            1,
+            crate::control::ActionOrigin::Human,
+            input(upper, lower, "0.5")
+        )
+        .is_err()
+    );
+}
+
+/// A context column folded at a stale width: Ctrl+0 reopens it, and a slow
+/// drag widens it from the drawn floor without snapping it shut. The floor
+/// itself is `column_tests::an_open_split_raises_a_stale_fraction_to_the_floor`.
+///
+/// A divider drag belongs to the tab it started on. egui keeps drag state
+/// per interaction id, so one id shared across tabs would hand the
+/// in-flight gesture to the next tab's divider the moment `Ctrl+Tab`
+/// fires under a held button — the tab-level case of the rule
+/// [`crate::pane`] states for panes.
+#[test]
+fn a_stale_column_reopens_and_widens_from_the_floor_and_a_drag_stays_on_its_tab() {
+    let (mut h, _commands) = split_harness(200);
+    h.state_mut().active_tab_mut().canvas.split_fraction = 0.072;
+    h.state_mut().active_tab_mut().canvas.fold(false, true);
+    h.step();
+    assert!(h.state().active_tab().canvas.folds().0);
+    frame_with_modifiers(
+        &mut h,
+        vec![key_press_with(egui::Key::Num0, egui::Modifiers::CTRL)],
+        egui::Modifiers::CTRL,
+    );
+    h.step();
+    assert!(
+        !h.state().active_tab().canvas.folds().0,
+        "Ctrl+0 remains the reopen path"
+    );
+
+    let divider = (h.state().active_tab().ui.canvas_divider).expect("the split has a divider");
+    let before = divider.center().x;
+    slow_primary_drag(&mut h, divider.center(), egui::vec2(5.0, 0.0), 8);
+    h.step();
+    assert!(
+        !h.state().active_tab().canvas.folds().0,
+        "a stale fraction must not snap an open column shut"
+    );
+    let after = (h.state().active_tab().ui.canvas_divider)
+        .expect("the divider remains available")
+        .center()
+        .x;
+    assert!(
+        after > before + 35.0,
+        "the slow drag moved {before} to only {after}"
+    );
+
+    // A second market, split as well, so both tabs register a divider.
+    h.state_mut().arrangement_adapter().adopt_tab(
+        "binance".to_owned(),
+        "ETHUSDT".to_owned(),
+        stub_feed().0,
+        None,
+    );
+    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeAndFlow);
+    h.step();
+    h.step();
+    let untouched = h.state().runtime.tabs[1].canvas.split_fraction;
+    h.state_mut().runtime.tabs.select(0);
+    h.step();
+    let grab = (h.state().active_tab().ui.canvas_divider)
+        .expect("the first tab's divider was registered")
+        .center();
+    step_events(
+        &mut h,
+        vec![egui::Event::PointerMoved(grab), pointer_button(grab, true)],
+    );
+    // Ctrl+Tab mid-gesture, with the button still down.
+    h.state_mut().arrangement_adapter().cycle_tab(1);
+    let moved = egui::pos2(grab.x + 120.0, grab.y);
+    step_events(&mut h, vec![egui::Event::PointerMoved(moved)]);
+    step_events(&mut h, vec![pointer_button(moved, false)]);
+    assert_eq!(
+        h.state().runtime.tabs[1].canvas.split_fraction,
+        untouched,
+        "the second tab's divider must not inherit the first tab's drag"
+    );
 }
 
 /// Deleting a layout settles the pane onto its neighbour without carrying
@@ -1492,68 +1522,6 @@ fn deleting_a_layout_moves_the_panes_on_its_copies_and_the_dialog_counts_them() 
         "moved to the neighbour"
     );
 }
-
-/// A press egui routed to a floating window is not a click on the pane
-/// underneath it.
-///
-/// The toast, the object manager and the inspector all float over the
-/// canvas. Taking their presses as pane clicks made the focused pane
-/// follow whichever pane the *window* happened to overlap, so the toast's
-/// Undo — which acts on the focused pane — undid an edit on the other
-/// chart, and the manager's list flipped under the click that opened it.
-#[test]
-fn a_press_on_a_floating_window_does_not_move_pane_focus() {
-    let (mut h, _commands) = split_harness(200);
-
-    // A mark on the time pane, then delete it: the toast comes up with an
-    // Undo that acts on whatever pane has focus.
-    (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    let point = pane_point(h.state(), PaneSide::Time(0));
-    click_at(&mut h, point);
-    assert_eq!(h.state().active_tab().focused_side(), PaneSide::Time(0));
-    assert_eq!(
-        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
-            .items()
-            .len(),
-        1
-    );
-
-    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
-    assert!(
-        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
-            .items()
-            .is_empty()
-    );
-    // A fresh egui Area sizes itself on its first frame.
-    h.step();
-    h.step();
-    let undo = (h.state().surfaces.toast.view.undo_rect()).expect("the toast offers Undo");
-    let divider = (h.state().active_tab().ui.canvas_divider).expect("the split is on");
-    assert!(
-        undo.center().x > divider.right(),
-        "the regression needs the toast's button to float over the *other* pane"
-    );
-
-    click_at(&mut h, undo.center());
-
-    assert_eq!(
-        h.state().active_tab().focused_side(),
-        PaneSide::Time(0),
-        "a press routed to the toast is not a click on the pane behind it"
-    );
-    assert_eq!(
-        (h.state().active_tab().pane(PaneSide::Time(0)).drawings)
-            .items()
-            .len(),
-        1,
-        "so Undo puts back the mark it was offered for"
-    );
-    assert!(
-        h.state().active_tab().flow_pane.drawings.items().is_empty(),
-        "and touches nothing on the pane the button happens to float over"
-    );
-}
-
 /// The window's last target reaches a tab that never pressed. A tab that
 /// pressed keeps its own: `HistoryRun`'s `the_main_click_repeats_this_tabs_last_action`,
 /// and `drawings_tests`' `a_run_in_flight_keeps_its_target_when_the_default_changes`.
@@ -1707,58 +1675,6 @@ fn closing_a_tab_ends_its_worker_threads() {
     );
 }
 
-/// (f) The transport speaks for one tab at a time (§11). A recording in a
-/// background tab keeps its own clock but claims none of the chrome.
-#[test]
-fn the_transport_shows_only_while_the_active_tab_replays() {
-    let ctx = egui::Context::default();
-    let (mut app, _cmd_rx) = app_with_history(50);
-    let text = "# quantick,csv,1\n# symbol=WINJ26\n# timezone=-03:00\n\
-                    Date,Time,Price,Volume,Side\n\
-                    2026-03-16,10:01:08.000,182035,12,B\n";
-    let session = quantick_replay::Session::from_text(
-        std::path::Path::new("WINJ26_2026-03-16.csv"),
-        text,
-        quantick_replay::ParseOptions::default(),
-    )
-    .expect("fixture session parses");
-    with_config(&mut app, |tab, config| {
-        tab.open_replay(
-            config,
-            quantick_feed::ReplayRequest {
-                session: std::sync::Arc::new(session),
-                options: quantick_feed::ReplayOptions {
-                    autoplay: false,
-                    ..Default::default()
-                },
-            },
-        )
-    });
-    assert!(app.active_tab().link.replay.is_some());
-    let texts = painted_text(&run_frame(&mut app, &ctx));
-    assert!(
-        texts.iter().any(|text| text.contains("WINJ26")),
-        "the active tab's session is named on screen: {texts:?}"
-    );
-
-    // Open a live tab beside it and switch: the recording keeps playing in
-    // its own tab, but the transport belongs to whoever is on screen.
-    let _ends = open_second_tab(&mut app, &ctx, "ETHUSDT");
-    assert!(
-        app.runtime.tabs[0].link.replay.is_some(),
-        "the background tab is still the one holding the recording"
-    );
-    assert!(
-        app.active_tab().link.replay.is_none(),
-        "and the active tab is streaming"
-    );
-    let texts = painted_text(&run_frame(&mut app, &ctx));
-    assert!(
-        !texts.iter().any(|text| text.contains("Speed")),
-        "no transport for a tab that is not on screen: {texts:?}"
-    );
-}
-
 /// (g) `Ctrl+Tab` walks the strip (§10). The walk and its wrap are the
 /// arrangement's `cycles_wrap_and_clamped_restore_selection_keeps_literal_position`.
 #[test]
@@ -1808,21 +1724,6 @@ fn the_tab_shortcuts_open_and_close() {
         app.surfaces.market_palette.model_state.is_open(),
         "Ctrl+T opens the picker"
     );
-}
-
-/// Provenance follows the active tab (§11): the status bar names the
-/// market on screen, not the one that happens to be first.
-#[test]
-fn the_status_bar_follows_the_active_tab() {
-    let ctx = egui::Context::default();
-    let (mut app, _cmd_rx) = app_with_history(50);
-    assert_eq!(app.status_model().symbol, "TESTUSDT");
-
-    let _ends = open_second_tab(&mut app, &ctx, "ETHUSDT");
-    assert_eq!(app.status_model().symbol, "ETHUSDT");
-
-    app.apply_tab_action(TabAction::Activate(0));
-    assert_eq!(app.status_model().symbol, "TESTUSDT");
 }
 
 #[test]
