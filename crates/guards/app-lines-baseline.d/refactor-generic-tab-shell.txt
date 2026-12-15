@@ -1,5 +1,0 @@
-# #1783 splits the tab canvas into its model and its UI state and paints the
-# tab through free functions, ahead of moving the tab into session. This is an
-# architecture move, not new behaviour; moving the tab into session pays it back.
-crates/ui-egui +19
-!budget +19
