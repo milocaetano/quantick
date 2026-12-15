@@ -186,3 +186,7 @@ impl TraceWalks {
         due
     }
 }
+
+#[cfg(test)]
+#[path = "trace_replay_tests.rs"]
+mod trace_replay_tests;
