@@ -149,7 +149,7 @@ pub struct StatusLead<'a> {
     /// Why the tab shows another contract than it was opened on.
     pub note: Option<String>,
     /// Why entries pause, while the pause offers Reconnect beside the tape cell.
-    pub gate: Option<&'a quantick_session::link::Desync>,
+    pub gate: Option<&'a quantick_sources::sync::Desync>,
 }
 
 impl<'a> StatusLead<'a> {
@@ -157,7 +157,7 @@ impl<'a> StatusLead<'a> {
     #[must_use]
     pub fn of(
         tab: &'a crate::shell::Tab,
-        stall: Option<&'a quantick_session::link::Stall>,
+        stall: Option<&'a quantick_sources::recovery::Stall>,
         now_ms: i64,
         open: bool,
     ) -> Self {

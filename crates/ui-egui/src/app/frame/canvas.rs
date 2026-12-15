@@ -7,7 +7,7 @@
 
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use eframe::egui;
-use quantick_session::link::Stall;
+use quantick_sources::recovery::Stall;
 
 use crate::feed_notice;
 use crate::floating_panes::screen_rect;
@@ -175,7 +175,7 @@ fn draw_recovery_popup(
                 next_step: Some(feed_notice::HELD_NEXT_STEP),
                 needs_user: true,
                 severity: feed_notice::Severity::Offline,
-                primary: quantick_session::link::Recovery::Reconnect,
+                primary: quantick_sources::recovery::Recovery::Reconnect,
                 roll: None,
             }
         }

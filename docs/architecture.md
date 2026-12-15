@@ -56,7 +56,7 @@ A feature is a new file plus one registration line, not edits spread through
 1. A feed thread (`crates/feed` and the `feed-*` venues) puts `FeedEvent`
    values on a channel; the type is in `crates/sources/src/feed_event.rs`.
 2. `crates/session/src/tab_core/drain.rs` reads it; `FeedEvent::Live(trade)`
-   calls `live_trade`, implemented in `crates/ui-egui/src/tab/feed.rs`.
+   calls `live_trade`, implemented in `crates/session/src/tab/feed.rs`.
 3. That goes through `ingest_live_trade_observed` and
    `ingest_live_trade_with_stages` (same file) to
    `TabMarket::execute_live_trade` (`crates/session/src/market.rs`), which runs

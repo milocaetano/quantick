@@ -4,7 +4,7 @@ mod refill_ingest_tests;
 
 use super::*;
 use quantick_feed::history_reach;
-use quantick_session::link::Recovery;
+use quantick_sources::recovery::Recovery;
 
 #[test]
 fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades() {
@@ -374,7 +374,7 @@ fn a_click_on_the_popup_never_reaches_the_chart() {
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
-    app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+    app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     run_frame(&mut app, &ctx);
     let chip = app
         .chrome_reads()
@@ -433,7 +433,7 @@ fn a_click_on_the_popup_never_reaches_the_chart() {
 fn a_recovered_feed_puts_the_popup_away() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
-    app.active_tab_mut().link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+    app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     run_frame(&mut app, &ctx);
     let chip = app
         .chrome_reads()

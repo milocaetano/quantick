@@ -717,7 +717,7 @@ fn the_popup_belongs_to_the_tab_whose_chip_opened_it() {
     app.arrangement_adapter()
         .open_tab("binance".to_owned(), "TESTUSDT".to_owned(), None);
     for tab in app.runtime.tabs.iter_mut() {
-        tab.link.forced_stall = Some(quantick_session::link::ForcedStall::Silent);
+        tab.link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     }
     app.runtime.tabs.select(0);
     run_frame(&mut app, &ctx);
