@@ -210,7 +210,7 @@ impl DealRecorder for FakeTab {
     fn recorder_view(&self) -> Option<RecordingView> {
         self.recording.clone()
     }
-    fn act_on_recorder(&mut self, action: DealRecordingAction) -> Result<(), DealRefusal> {
+    fn act_on_recorder(&mut self, action: DealRecordingAction, _: i64) -> Result<(), DealRefusal> {
         self.record_act(format!("{action:?}"))
     }
 }
