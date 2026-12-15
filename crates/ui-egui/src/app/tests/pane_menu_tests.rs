@@ -14,7 +14,7 @@ fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::Ful
 
 /// Where the control the tab published as `id` was drawn.
 fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
-    (app.active_tab().canvas.menus.drawn.iter())
+    (app.active_tab().ui.menus.drawn.iter())
         .find(|control| control.id == id)
         .map(|control| control.rect)
 }
@@ -85,10 +85,10 @@ fn minimize_strip_and_maximize_restore() {
         texts.iter().any(|text| text.starts_with("Time · ")),
         "the strip names the chart along itself: {texts:?}"
     );
-    let canvas = app.active_tab().canvas.last_canvas;
+    let canvas = crate::floating_panes::screen_rect(app.active_tab().canvas.last_canvas);
     let strip = drawn(&app, &format!("pane_menu.{time}.strip")).expect("the strip's restore");
     assert!(strip.width() <= 26.0, "a strip, not a chart");
-    let bands = &app.active_tab().canvas.drawn_bands;
+    let bands = &app.active_tab().ui.drawn_bands;
     let flow_band = bands
         .iter()
         .find(|(side, _)| *side == PaneSide::Flow)
@@ -193,7 +193,7 @@ fn remove_cancel_and_escape_clear_pending_without_mutation() {
             let id = format!("remove_chart.{}", choice.id());
             let control = app
                 .active_tab()
-                .canvas
+                .ui
                 .menus
                 .drawn
                 .iter()

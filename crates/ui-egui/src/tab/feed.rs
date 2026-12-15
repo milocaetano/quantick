@@ -8,10 +8,8 @@
 //! has no print. Written against the `FeedEvent` channel alone, so a replay
 //! and a live venue take the same path through it.
 
-use crate::scene_painter::EguiRect;
 use std::time::Instant;
 
-use eframe::egui;
 use quantick_chart_interaction::live_trade_plan::{LiveTradePlan, LiveTradeStage};
 use quantick_chart_interaction::tab_drain_plan::{TabDrainPlan, TabDrainStage};
 
@@ -37,6 +35,7 @@ use quantick_session::tab_core::drain::{self, DrainOwners, DrainParts, DrainRese
 use quantick_session::tab_core::source::{SourceCommand, SourceOutcome};
 use quantick_session::{Act, OlderCandles, Wait, WaitChange};
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
+use quantick_workspace::canvas::CanvasRect;
 
 /// The tab as the feed drain's owners, with the alert observer the frame lends.
 struct TabDrain<'a> {
@@ -467,16 +466,19 @@ impl Tab {
     /// on venue candles stays visible. Empty panes that are not neighbours would
     /// cross a chart with bars as a union, so the overlay takes the largest of them.
     #[must_use]
-    pub fn empty_panes_rect(&self) -> Option<egui::Rect> {
+    pub fn empty_panes_rect(&self) -> Option<CanvasRect> {
         if self.core.connection.overlay_owns_canvas() {
             return Some(self.canvas.last_canvas);
         }
-        let area = |pane: &crate::pane::ChartPane| pane.drawn_area().map(EguiRect::egui);
+        let area = |pane: &crate::pane::ChartPane| {
+            let at = pane.drawn_area()?;
+            Some(CanvasRect::new(at.left, at.top, at.width(), at.height()))
+        };
         let empty = || {
             self.panes()
                 .filter_map(|(p, _)| area(p).filter(|_| p.slots() == 0))
         };
-        let union = empty().reduce(egui::Rect::union);
+        let union = empty().reduce(CanvasRect::union);
         let largest = empty().min_by(|a, b| b.area().total_cmp(&a.area()));
         let crosses_a_chart = union.is_some_and(|whole| {
             self.panes().any(|(pane, _)| {

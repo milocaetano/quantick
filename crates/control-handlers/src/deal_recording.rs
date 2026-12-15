@@ -50,7 +50,7 @@ pub fn register<H: DeskHost + TabDirectory + ?Sized, A>(
 fn set<H: DeskHost + TabDirectory + ?Sized, A>(
     host: &mut H,
     _access: &mut A,
-    _actor: &ActorContext,
+    actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: DealRecordingInput = parse(input)?;
@@ -83,7 +83,7 @@ fn set<H: DeskHost + TabDirectory + ?Sized, A>(
         ],
     };
     for action in acts.into_iter().flatten() {
-        tab.act_on_recorder(action).map_err(recording_error)?;
+        (tab.act_on_recorder(action, actor.requested_at_unix_ms)).map_err(recording_error)?;
     }
     if let Some(on) = input.record_by_default {
         desk.settle(SettingsAct::RecordDeals(on))?;

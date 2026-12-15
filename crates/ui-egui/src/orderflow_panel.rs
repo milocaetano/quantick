@@ -20,7 +20,7 @@ const TITLE_SIZE: f32 = 15.0;
 pub(crate) fn flow_pane_shown(tab: &Tab) -> bool {
     if !tab.canvas.column_painted() {
         return tab
-            .canvas
+            .ui
             .drawn_bands
             .iter()
             .any(|(side, _)| *side == crate::pane::PaneSide::Flow);

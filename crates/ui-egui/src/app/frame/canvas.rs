@@ -10,6 +10,7 @@ use eframe::egui;
 use quantick_session::link::Stall;
 
 use crate::feed_notice;
+use crate::floating_panes::screen_rect;
 use crate::loading;
 use crate::tab::Tab;
 
@@ -101,7 +102,7 @@ pub(super) fn settle_overlay_control(
         .core
         .connection
         .overlay(source_name(tab, config), now)
-        .zip(tab.empty_panes_rect())
+        .zip(tab.empty_panes_rect().map(screen_rect))
         .is_some_and(|(words, rect)| {
             let label = tab.link.quick_action().label();
             loading::reconnect_fits(ctx, rect, &tab.core.symbol, &words, &label)
@@ -125,7 +126,7 @@ pub(super) fn overlays(
     let feed_name = source_name(tab, config);
     if !answers.popup_open
         && let Some(words) = tab.core.connection.overlay(feed_name, now)
-        && let Some(rect) = tab.empty_panes_rect()
+        && let Some(rect) = tab.empty_panes_rect().map(screen_rect)
     {
         let clock = (now, answers.popup_tab);
         let owns = tab.core.connection.overlay_owns_canvas();

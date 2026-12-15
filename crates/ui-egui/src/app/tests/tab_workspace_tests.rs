@@ -2911,7 +2911,7 @@ fn a_folded_stacked_chart_survives_a_workspace_switch() {
     assert!(canvas.state.railed().contains(&slot), "the model");
     let rail = format!("pane_menu.{slot}.rail");
     assert!(
-        canvas.menus.drawn.iter().any(|control| control.id == rail),
+        tab.ui.menus.drawn.iter().any(|control| control.id == rail),
         "the scene"
     );
     let (_, bands) = canvas
