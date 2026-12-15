@@ -76,11 +76,14 @@ pub struct Readback {
     /// before the call.
     pub applied_when: &'static str,
     /// The tests that exercise this row: transport tests through the real
-    /// local gateway, or a `control-handlers` test through a fake host.
+    /// local gateway, a `control-handlers` test through a fake host, or a
+    /// test in the crate that owns the rule the row relies on.
     pub proven_by: &'static [&'static str],
     /// How [`EVERY_OPTIONAL_TEST`] replays this row's call with its answer
-    /// dropped, or [`EVERY_FORBIDDEN_TEST`] sends it keyed. Not rendered: it is the transport suite's input, kept on the
-    /// row so a new call docks its sample here and touches no app test.
+    /// dropped. A `forbidden` row's sample is sent by no test: the drift
+    /// guard checks it against the input schema. Not rendered: it is the
+    /// transport suite's input, kept on the row so a new call docks its
+    /// sample here and touches no app test.
     pub replay: Option<Replay>,
 }
 

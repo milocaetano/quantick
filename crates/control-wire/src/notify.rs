@@ -146,8 +146,8 @@ pub const fn notification(
     }
 }
 
-/// The owner test that journals a notification with its message.
-pub const NOTIFY_TEST: &str = "a_popup_carries_the_default_title_and_the_interfaces_attribution";
+/// The owner test that journals each channel's notification with its message.
+pub const NOTIFY_TEST: &str = "every_channel_journals_the_message_it_raised";
 /// How a client reconciles an interrupted notification.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs
