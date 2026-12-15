@@ -583,6 +583,9 @@ fn a_hidden_context_chart_keeps_its_marks_and_keeps_being_fed() {
     assert_eq!(held(&tab), before + 1, "a hidden chart keeps draining");
 
     tab.set_layout(CanvasLayout::TimeAndFlow);
+    // Let the next frame build whatever the switch asked for: a rebuilt chart
+    // would come back empty of marks, or as a second chart.
+    build_pending(&mut tab, &declaring(None, None));
     assert_eq!(tab.time_panes.len(), 1, "the same chart, not a rebuilt one");
     let marks = tab.time_panes[0].drawings.items().len();
     assert_eq!(marks, 1, "its marks survived the round trip");
