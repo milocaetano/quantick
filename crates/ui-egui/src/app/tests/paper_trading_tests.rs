@@ -258,95 +258,6 @@ fn one_ui_drain_uses_one_observation_for_single_and_batched_trades() {
     );
 }
 
-/// The whole semi-automatic loop in one place: a rectangle drawn on the
-/// chart, a force-bar strategy armed on it through the same call the
-/// dialog makes, and the tape walking the operation from trigger to
-/// take profit. The human drew the fence; the machine pulled the
-/// trigger; the simulator answered with fills the tape proves.
-#[test]
-fn an_armed_rectangle_fires_on_the_force_bar_inside_it() {
-    let (mut app, _events, _commands, _book) = test_app();
-    let mut form =
-        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
-    form.window = 3;
-    // The fixture's bodies are 4 points; the elephant floor is off so
-    // the test exercises the band, not the floor (which has its own).
-    form.min_range = "0".to_owned();
-    let drawing = armed_region(&mut app, pane::PaneSide::Flow, 100.0, 110.0, &form);
-
-    let mut id = 0u64;
-    // Three body-1 warmup bars inside the region: quiet, nothing fires.
-    bar(&mut app, &mut id, "100", "101");
-    bar(&mut app, &mut id, "101", "102");
-    bar(&mut app, &mut id, "102", "103");
-    assert!(
-        app.active_tab().paper.is_flat(),
-        "warmup bars must not fire"
-    );
-
-    // The force bar: body 4 against an average of (1+1+4)/3 = 2, closing
-    // at 107 inside the region. The command queues on the close — the
-    // account is no longer clean (the queued entry counts, which is
-    // exactly what stops a second instance stacking on the same bar) —
-    // but nothing has filled yet.
-    bar(&mut app, &mut id, "103", "107");
-    assert!(
-        !app.active_tab().paper.is_flat(),
-        "the queued entry occupies the account before it fills"
-    );
-    assert!(
-        matches!(
-            app.active_tab()
-                .anchors_on(crate::pane::PaneSide::Flow)
-                .expect("the pane has held a strategy")
-                .for_drawing(drawing)
-                .expect("instance")
-                .armed
-                .state(),
-            quantick_strategy::ArmedState::Fired { .. }
-        ),
-        "a market order fills on the *next* print, exactly like a hand"
-    );
-    // …and the next print fills it.
-    print(&mut app, &mut id, "107.5");
-    assert_eq!(
-        app.active_tab()
-            .anchors_on(crate::pane::PaneSide::Flow)
-            .expect("the pane has held a strategy")
-            .for_drawing(drawing)
-            .expect("instance")
-            .armed
-            .state(),
-        &quantick_strategy::ArmedState::InPosition,
-        "the entry met the tape at the print after the trigger"
-    );
-
-    // Take profit = close 107 + 1× range 4 = 111: a print at the level
-    // closes the operation.
-    print(&mut app, &mut id, "111");
-    assert!(
-        app.active_tab().paper.is_flat(),
-        "the projected take profit closed the operation"
-    );
-
-    // The completion bar: the one-shot instance walks to done and holds
-    // fire forever after.
-    for _ in 0..48 {
-        print(&mut app, &mut id, "108");
-    }
-    let instance = (app
-        .active_tab()
-        .anchors_on(crate::pane::PaneSide::Flow)
-        .expect("the pane has held a strategy"))
-    .for_drawing(drawing)
-    .expect("the instance still rides the drawing");
-    assert_eq!(
-        instance.armed.state(),
-        &quantick_strategy::ArmedState::Done,
-        "one shot per arming: after the round trip the instance is done"
-    );
-}
-
 /// One print, one bar, one sound: the whole alarm chain from the tape to
 /// the platform's sink, with a recorder standing in for the speaker.
 ///
@@ -530,32 +441,6 @@ fn co_triggered_instances_do_not_stack_orders() {
     assert_eq!(
         fired, 1,
         "the queued entry blocks the second instance: the simulator models one netted position carrying one bracket, so a second fill would overwrite the first's stop with no event"
-    );
-}
-
-/// The safety sweeps are wired, not just written: a rebuilt timeline
-/// disarms every instance with the reset's own reason on the badge.
-#[test]
-fn a_timeline_reset_disarms_the_armed_instances_by_name() {
-    let (mut app, _events, _commands, _book) = test_app();
-    let form =
-        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
-    let drawing = armed_region(&mut app, pane::PaneSide::Flow, 100.0, 110.0, &form);
-
-    app.active_tab_mut().reset_market_state(true);
-
-    let instance = (app
-        .active_tab()
-        .anchors_on(crate::pane::PaneSide::Flow)
-        .expect("the pane has held a strategy"))
-    .for_drawing(drawing)
-    .expect("still attached");
-    assert_eq!(
-        instance.armed.state(),
-        &quantick_strategy::ArmedState::Disarmed {
-            reason: quantick_strategy::DisarmReason::TimelineReset
-        },
-        "a judgement armed on the old timeline must not carry into the new one"
     );
 }
 

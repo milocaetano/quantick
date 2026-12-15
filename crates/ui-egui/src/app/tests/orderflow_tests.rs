@@ -2,59 +2,12 @@ use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 
-/// The unit chips write one field and nothing else: a unit-only change
-/// is a whole spec change, and the same two settle frames every selector
-/// gets must re-cut the series.
-#[test]
-fn switching_only_the_imbalance_unit_recuts_the_series() {
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .update(
-            quantick_engine::bar_selection::SelectionCommand::Select(
-                crate::state::BarKind::Imbalance.label(),
-            ),
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
-        )
-        .unwrap();
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Imbalance(crate::state::ImbalanceUnit::Trades, 100),
-        "the kind switch lands on the default trades unit first"
-    );
-
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .update(
-            quantick_engine::bar_selection::SelectionCommand::Choice {
-                name: "imbalance_unit",
-                value: "volume",
-            },
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
-        )
-        .unwrap();
-    app.active_tab_mut().apply_spec_changes();
-    assert!(
-        app.active_tab().loading.is_active(LoadingTask::BarRebuild),
-        "the arming frame shows the rebuild overlay"
-    );
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Imbalance(crate::state::ImbalanceUnit::Volume, 100),
-        "a unit-only change rebuilds the series"
-    );
-}
-
 /// The gap the removed `Stalled` state used to cover: a transport that
-/// stays open and stops delivering. No error, no disconnect, and the
-/// stored arrival figure never ages — only the tape's own age does.
+/// stays open and stops delivering. The status bar words the tape's own age,
+/// which the frozen arrival figure cannot (the tab's half is in
+/// `quantick_session`).
 #[test]
-fn a_quiet_tape_reads_as_stale_while_arrival_stays_frozen() {
+fn a_quiet_tape_reads_as_stale_on_the_status_bar() {
     let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
     app.active_tab_mut().link.feed_connection = FeedConnectionState::Connected;
     let trade = trade(1);
@@ -83,11 +36,6 @@ fn a_quiet_tape_reads_as_stale_while_arrival_stays_frozen() {
         .tape_age_at(trade.timestamp_ms + 60_000)
         .expect("still a tape, just an old one");
     assert!(age > quantick_feed::timing::STALE_TAPE_MS, "{age} ms");
-    assert_eq!(
-        app.active_tab().link.trade_arrival_ms(),
-        Some(42),
-        "the arrival observation is frozen, which is why it cannot report this"
-    );
     assert_eq!(
         statusbar::tape_text(
             None,

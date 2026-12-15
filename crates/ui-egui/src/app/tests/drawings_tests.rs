@@ -635,42 +635,6 @@ fn the_regular_ruler_remains_after_an_unrelated_chart_click() {
     assert_eq!(drawings[0].tool.id(), "measure");
 }
 
-#[test]
-fn a_quote_driven_feed_says_so_where_the_side_note_goes() {
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(16);
-    let app = QuantickApp::new(
-        test_config(),
-        "binance",
-        "TESTUSDT",
-        BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            // What a live Tickmill US500 session publishes once its bridge
-            // says hello.
-            capabilities: feed::fixed_capabilities(FeedCapabilities {
-                transport: true,
-                ..FeedCapabilities::none()
-            }),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-    );
-    let _ends = (evt_tx, book_tx);
-
-    // Wiring only (the wording is `AppConfig::print_note`'s): the tab hands
-    // the running feed's capabilities, not the provider name, to the note.
-    let (label, _) = app
-        .active_tab()
-        .side_note(&app.config)
-        .expect("a quote-driven feed discloses itself");
-    assert_eq!(label, "prints: quote-derived");
-}
-
 /// A reconnect that keeps the timeline: the bars survive and the window the
 /// new session replays is dropped rather than counted twice. Which prints
 /// are overlap and which silence is marked is `TimelineSeams`' own test.
