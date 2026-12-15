@@ -69,26 +69,22 @@ impl ReplayTransportPort for super::workspace_calls::WorkspaceCalls<'_> {
 }
 
 /// Where a scripted right-click should land to reach `pane`'s menu on
-/// `flow`, the active tab's flow pane.
-///
-/// Uses geometry published by the draw; `None` until that geometry exists.
+/// `flow`, the active tab's flow pane: `quantick_ui_model`'s rule over the
+/// geometry its draw published.
 #[cfg(any(feature = "scenario-harness", test))]
 pub(crate) fn context_menu_point(pane: ContextMenuPane, flow: &ChartPane) -> Option<egui::Pos2> {
-    match pane {
-        ContextMenuPane::Axis => Some(flow.frame.price_gutter?.egui().center()),
-        ContextMenuPane::Time => Some(flow.frame.time_strip?.egui().center()),
-        ContextMenuPane::Indicator => flow.first_indicator_pane_center(),
-        ContextMenuPane::Chart | ContextMenuPane::Tape => {
-            let rect = flow.frame.chart_rect?.egui();
-            let [x, y] = quantick_ui_model::harness::context_menu_canvas_position(
-                pane,
-                rect.min.into(),
-                rect.size().into(),
-                flow.frame.lane_divider_x,
-            )?;
-            Some(egui::pos2(x, y))
-        }
-    }
+    let frame = &flow.frame;
+    let [x, y] = quantick_ui_model::harness::context_menu_point(
+        pane,
+        quantick_ui_model::harness::MenuTargets {
+            price_gutter: frame.price_gutter,
+            time_strip: frame.time_strip,
+            indicator_center: flow.first_indicator_pane_center().map(Into::into),
+            chart: frame.chart_rect,
+            lane_divider_x: frame.lane_divider_x,
+        },
+    )?;
+    Some(egui::pos2(x, y))
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
