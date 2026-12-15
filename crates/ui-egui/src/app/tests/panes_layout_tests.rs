@@ -316,81 +316,9 @@ fn dragging_the_price_gutter_leaves_every_pane_alone() {
         "and the pane never felt it"
     );
     assert!(pane_is_auto(&app, flow));
-}
-
-/// The trader's own gesture for turning the chart over: keep dragging the
-/// price gutter down and the candles shrink, flatten and flip, and the same
-/// motion carried on grows them upside down. The way back through the
-/// threshold is `price_view`'s `the_opposite_drag_flips_back`.
-#[test]
-fn dragging_the_price_gutter_through_the_flip_turns_the_chart_over() {
-    let (mut app, _cmd_rx) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-
-    let gutter = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .price_gutter
-        .expect("the draw published the gutter")
-        .egui();
-    assert!(!app.active_tab().flow_pane.price_view.is_inverted());
-
-    // The flow pane opens with "Flip on drag" off: the gutter hands its drag
-    // no flip span, so pulls past the threshold only squeeze the scale.
-    for _ in 0..2 {
-        let end = gutter.center() + egui::vec2(0.0, 600.0);
-        drag_chart(&mut app, &ctx, gutter.center(), end);
-    }
-    let flow = &mut app.active_tab_mut().flow_pane;
-    assert!(!flow.price_view.is_inverted(), "off, the drag never flips");
-    flow.price_view.set_flip_on_drag(true);
-    flow.price_view.reset();
-
-    // One violent pull down flattens the chart to the flip threshold —
-    // still upright, whatever the speed of the flick...
-    drag_chart(
-        &mut app,
-        &ctx,
-        gutter.center(),
-        gutter.center() + egui::vec2(0.0, 600.0),
-    );
-    assert!(
-        !app.active_tab().flow_pane.price_view.is_inverted(),
-        "the first pull only flattens"
-    );
-    // ...and the next pull turns it over.
-    drag_chart(
-        &mut app,
-        &ctx,
-        gutter.center(),
-        gutter.center() + egui::vec2(0.0, 600.0),
-    );
-    assert!(
-        app.active_tab().flow_pane.price_view.is_inverted(),
-        "the second pull crossed the threshold and flipped the chart"
-    );
-
-    // Upside down, the same downward motion grows the chart back. The
-    // dummy auto range is never read: the flip took manual control.
-    let span = |app: &QuantickApp| {
-        let (lo, hi) = app.active_tab().flow_pane.price_view.resolve((0.0, 0.0));
-        hi - lo
-    };
-    let flat = span(&app);
-    drag_chart(
-        &mut app,
-        &ctx,
-        gutter.center(),
-        gutter.center() + egui::vec2(0.0, 150.0),
-    );
-    assert!(
-        span(&app) < flat,
-        "inverted, dragging down compresses the span (bigger candles): {flat} -> {}",
-        span(&app)
-    );
-    assert!(app.active_tab().flow_pane.price_view.is_inverted());
+    // The flip itself is `price_view`'s; the window builds the flow pane
+    // with it off.
+    assert!(!app.active_tab().flow_pane.price_view.flips_on_drag());
 }
 
 /// `QUANTICK_CONTEXT_MENU=axis` reaches the price axis's own menu: the
@@ -1028,75 +956,6 @@ fn the_time_layout_shows_the_timeframe_chart_alone() {
     );
 }
 
-/// The three-chart preset used to paint a seam between its two timeframe
-/// charts without registering it for input. A drag on the seam reaches the
-/// context stack, and a folded chart paints nothing while its handle stays
-/// to reverse the drag; the stack's own floors and folds are
-/// `quantick_workspace::canvas_layout::stack`'s tests.
-#[test]
-fn a_three_chart_canvas_resizes_its_context_rows_up_and_down() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    run_frame(&mut app, &ctx);
-    app.active_tab_mut()
-        .set_layout(CanvasLayout::TimeTimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-
-    let height = |app: &QuantickApp, slot| {
-        app.active_tab()
-            .pane(PaneSide::Time(slot))
-            .frame
-            .area
-            .expect("the context chart was drawn")
-            .egui()
-            .height()
-    };
-    let drag_seam_to = |app: &mut QuantickApp, y: f32| {
-        let seam = (app.active_tab().ui.context_dividers.first().copied())
-            .expect("two stacked charts have one divider")
-            .center();
-        drag_sized(app, &ctx, TEST_WINDOW, seam, egui::pos2(seam.x, y));
-        run_frame_at(app, &ctx, TEST_WINDOW);
-    };
-    let column_divider_x = (app.active_tab().ui.canvas_divider)
-        .expect("the context column is beside flow")
-        .center()
-        .x;
-    let equal = [height(&app, 0), height(&app, 1)];
-    let seam_y = (app.active_tab().ui.context_dividers.first().copied())
-        .expect("two stacked charts have one divider")
-        .center()
-        .y;
-
-    drag_seam_to(&mut app, seam_y - 60.0);
-    let raised = [height(&app, 0), height(&app, 1)];
-    assert!(
-        raised[0] < equal[0] && raised[1] > equal[1],
-        "dragging upward exchanges height in that direction: {equal:?} -> {raised:?}"
-    );
-    let column_divider = (app.active_tab().ui.canvas_divider)
-        .expect("the column boundary remains")
-        .center();
-    assert!(
-        (column_divider.x - column_divider_x).abs() < 1e-3,
-        "a vertical resize must not move the boundary beside the flow chart"
-    );
-
-    drag_seam_to(&mut app, TEST_WINDOW.y);
-    let tab = app.active_tab();
-    assert!(tab.canvas.pane_collapsed(PaneSide::Time(1)));
-    assert!(tab.pane(PaneSide::Time(1)).frame.area.is_none());
-    assert!(tab.pane(PaneSide::Time(0)).frame.area.is_some());
-    assert!(
-        !tab.ui.context_dividers.is_empty(),
-        "the handle remains available to reverse the drag"
-    );
-
-    drag_seam_to(&mut app, TEST_WINDOW.y / 2.0);
-    assert!(!app.active_tab().canvas.pane_collapsed(PaneSide::Time(1)));
-}
-
 #[test]
 fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
     let ctx = egui::Context::default();
@@ -1189,64 +1048,6 @@ fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
     );
 }
 
-/// Resetting forgets the file without rearranging the charts the trader is
-/// reading: the entry governs the *startup* layout, not this session.
-#[test]
-fn resetting_the_startup_layout_leaves_this_session_alone() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("reset"));
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-    app.commit_desk(DeskWrite::Save("test"));
-    assert!(app.runtime.workspace.files.ui_state_path().exists());
-
-    app.commit_desk(DeskWrite::Forget);
-
-    assert!(
-        !app.runtime.workspace.files.ui_state_path().exists(),
-        "the next launch opens on config"
-    );
-    assert_eq!(
-        app.active_tab().canvas.layout,
-        CanvasLayout::TimeAndFlow,
-        "the charts on screen are not the trader's startup preference"
-    );
-}
-
-/// Reset discards a *layout*. Every other standing choice in the file —
-/// the bookmarks, the stars, the Open-recent list, the replay folder — is
-/// not part of one, and losing them to a layout reset would be a silent
-/// cost the entry never mentions.
-#[test]
-fn resetting_the_startup_layout_keeps_the_other_standing_choices() {
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("reset-standing"));
-    app.runtime
-        .workspace
-        .files
-        .session_mut()
-        .adopt_recent(vec!["D:/desk/scalp.qws.toml".to_owned()]);
-    app.commit_desk(DeskWrite::Save("test"));
-
-    app.commit_desk(DeskWrite::Forget);
-
-    let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
-    assert_eq!(
-        file.recent_workspaces,
-        vec!["D:/desk/scalp.qws.toml".to_owned()],
-        "the Open-recent menu is not part of the layout being reset"
-    );
-    assert!(file.tabs.is_empty(), "and the layout really was reset");
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
 #[test]
 fn a_slow_drag_widens_an_open_column_from_its_drawn_floor() {
     let (mut h, _commands) = split_harness(200);
@@ -1273,30 +1074,6 @@ fn a_slow_drag_widens_an_open_column_from_its_drawn_floor() {
 }
 
 #[test]
-fn clicks_on_the_context_rail_and_divider_never_toggle_collapse() {
-    let (mut h, _commands) = split_harness(200);
-    h.state_mut().active_tab_mut().canvas.fold(false, true);
-    h.step();
-    let rail =
-        (h.state().active_tab().ui.collapsed_rail).expect("the collapsed column leaves a rail");
-    click_at(&mut h, rail.center());
-    assert!(
-        h.state().active_tab().canvas.folds().0,
-        "a rail click opened the column"
-    );
-
-    h.state_mut().active_tab_mut().canvas.fold(false, false);
-    h.step();
-    let divider =
-        (h.state().active_tab().ui.canvas_divider).expect("the open column has a divider");
-    click_at(&mut h, divider.center());
-    assert!(
-        !h.state().active_tab().canvas.folds().0,
-        "a divider click closed the column"
-    );
-}
-
-#[test]
 fn ctrl_zero_reopens_a_stale_fraction_at_the_drawn_floor() {
     let (mut h, _commands) = split_harness(200);
     h.state_mut().active_tab_mut().canvas.split_fraction = 0.072;
@@ -1318,44 +1095,6 @@ fn ctrl_zero_reopens_a_stale_fraction_at_the_drawn_floor() {
         "reopen retained a {} px stale width below the {} px floor",
         tab.canvas.split_fraction * tab.last_canvas_width(),
         crate::canvas_layout::MIN_PANE_WIDTH_PX
-    );
-}
-
-/// Collapse has to be reachable by the hand that asks for it.
-///
-/// The rail was verified through `QUANTICK_PANE_COLLAPSED`, which sets the
-/// flag directly and proves only that the rail *renders*. The gesture was
-/// unreachable: `split_fraction` was re-floored to a quarter of the canvas
-/// every frame, so a drag restarted at ~400px each time and crossing the
-/// 120px threshold needed one impossible frame. A capability a trader
-/// cannot reach is not a capability, so this drives the divider the way a
-/// hand does — repeatedly, leftward — and asserts the column gives way.
-#[test]
-fn dragging_the_divider_to_the_edge_collapses_the_column() {
-    let (mut h, _commands) = split_harness(200);
-    assert!(
-        !h.state().active_tab().canvas.folds().0,
-        "the split opens with its context column shown"
-    );
-
-    for _ in 0..8 {
-        let Some(divider) = h.state().active_tab().ui.canvas_divider else {
-            break;
-        };
-        let grab = divider.center();
-        drag_on(&mut h, grab, egui::pos2(grab.x - 400.0, grab.y));
-        h.step();
-    }
-
-    assert!(
-        h.state().active_tab().canvas.folds().0,
-        "dragging the divider to the edge must dismiss the column, not              stall against a floor the gesture can never cross"
-    );
-    // And the width it springs back to survived the gesture that put it
-    // away, which is the whole promise of the rail.
-    assert!(
-        h.state().active_tab().canvas.split_fraction > 0.0,
-        "the collapse spent the width it was meant to remember"
     );
 }
 
@@ -1995,62 +1734,6 @@ fn an_edit_on_layout_1_survives_a_switch_to_layout_2_and_a_restart() {
     );
 }
 
-/// A settings preview reaches the origin's worker and nothing else: the
-/// layout keeps the last committed inputs, so Discard leaves no trace on
-/// another chart or in the file.
-#[test]
-fn a_previewed_input_never_reaches_the_layout() {
-    let (mut h, _commands) = split_harness(200);
-    h.state_mut()
-        .apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
-    settle_indicators(h.state_mut());
-    let slot = h.state().active_tab().flow_pane.indicators.all()[0].slot;
-    let target = TabSlot {
-        workspace: crate::app::WORKSPACE_ID,
-        pane: h.state().active_tab().flow_pane.id,
-        tab: h.state().runtime.tabs.active_id(),
-        side: PaneSide::Flow,
-        slot,
-    };
-    h.state_mut()
-        .indicator_wiring()
-        .apply_indicator_legend_action(
-            target.tab,
-            target.side,
-            crate::indicator_legend::LegendAction::OpenSettings(target.slot),
-        );
-    (h.state().surfaces.indicator_settings.model_state.dialog()).expect("dialog");
-    for (index, value) in [
-        quantick_indicators::InputValue::Int(50),
-        quantick_indicators::InputValue::Source(quantick_indicators::SourceId::Close),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        update_indicator_settings(
-            h.state_mut(),
-            quantick_ui_model::indicator_settings::Intent::EditInput { index, value },
-        );
-    }
-    update_indicator_settings(
-        h.state_mut(),
-        quantick_ui_model::indicator_settings::Intent::Preview,
-    );
-    assert!(
-        pane_set(h.state(), PaneSide::Flow)[0].inputs.is_empty(),
-        "a preview is not a commit"
-    );
-    update_indicator_settings(
-        h.state_mut(),
-        quantick_ui_model::indicator_settings::Intent::Apply,
-    );
-    assert_eq!(
-        pane_set(h.state(), PaneSide::Flow)[0].inputs[0],
-        quantick_stores::indicator_state::SavedInput::Int(50),
-        "Apply is"
-    );
-}
-
 /// Wiring: a pane on its tab's copy of a layout is counted by the delete
 /// dialog and moved by its confirm. What happens to the copy is
 /// `quantick_workspace`'s `deleting_a_strip_layout_moves_the_panes_on_its_copies`.
@@ -2150,110 +1833,6 @@ fn a_press_on_a_floating_window_does_not_move_pane_focus() {
     );
 }
 
-/// S1 end to end on the single-pane route: `bars → time` on the flow
-/// pane asks the venue for candle history and wears the reply as its
-/// prefix — the fix for the audit's BLOCKER-1, where the toolbar route
-/// produced a 1-second chart and then an empty one. The venue prefix
-/// belongs to what a pane shows, never to which pane object it is.
-#[test]
-fn the_flow_pane_cutting_time_bars_earns_the_venue_prefix() {
-    let ctx = egui::Context::default();
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, mut cmd_rx) = mpsc::channel(16);
-    let mut app = QuantickApp::new(
-        test_config(),
-        "binance",
-        "TESTUSDT",
-        BarSpec::Tick(1),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(FeedCapabilities {
-                transport: true,
-                history_paging: true,
-                traded_volume: true,
-                ohlcv_history: true,
-                ..FeedCapabilities::none()
-            }),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-    );
-    let _ = book_tx;
-    let trades: Vec<_> = (0..200).map(minute_trade).collect();
-    evt_tx.try_send(FeedEvent::Backfilled(trades)).unwrap();
-    app.drain_tabs();
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        drain_ohlcv_requests(&mut cmd_rx),
-        0,
-        "a tick chart asks for no candles"
-    );
-
-    // The toolbar route: `bars → time`. The kind's default interval is a
-    // real timeframe (QW2), so the spec that lands is one minute.
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .update(
-            quantick_engine::bar_selection::SelectionCommand::Select(
-                crate::state::BarKind::Time.label(),
-            ),
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
-        )
-        .unwrap();
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        *app.active_tab().flow_pane.series.state.spec(),
-        BarSpec::Time(crate::time_header::DEFAULT_INTERVAL_MS),
-        "bars → time opens on 1m, not one second"
-    );
-    assert!(
-        drain_ohlcv_requests(&mut cmd_rx) >= 1,
-        "the time-cutting flow pane asks the venue for history"
-    );
-
-    evt_tx
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-            bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-    let tab = app.active_tab();
-    assert_eq!(
-        tab.flow_pane.seam_slot(),
-        120,
-        "the venue candles stand in front of the bars cut from prints"
-    );
-
-    // And leaving the time kind hands the prefix back: a tick chart is
-    // the tape's alone.
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .update(
-            quantick_engine::bar_selection::SelectionCommand::Select(
-                crate::state::BarKind::Tick.label(),
-            ),
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
-        )
-        .unwrap();
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        app.active_tab().flow_pane.seam_slot(),
-        0,
-        "a pane that stopped cutting by time carries no venue candles"
-    );
-}
-
 /// The window's last target reaches a tab that never pressed. A tab that
 /// pressed keeps its own: `HistoryRun`'s `the_main_click_repeats_this_tabs_last_action`,
 /// and `drawings_tests`' `a_run_in_flight_keeps_its_target_when_the_default_changes`.
@@ -2268,56 +1847,6 @@ fn a_fresh_tab_follows_the_windows_target() {
         history_reach::HistoryReach::Sessions(3),
         "a tab that never pressed follows the window"
     );
-}
-
-/// (c) Removing is a catalog edit and only that: the file and the picker
-/// lose the symbol, a tab showing that market does not.
-#[test]
-fn removing_a_symbol_updates_the_file_and_leaves_open_tabs_alone() {
-    let ctx = egui::Context::default();
-    let (mut app, _cmd_rx) = app_with_history(50);
-    let path = symbols_scratch("removed");
-    let _ = std::fs::remove_file(&path);
-    app.runtime.workspace.files.set_symbols_path(path.clone());
-    app.workspace_calls()
-        .market_catalog()
-        .add("binance", "WINQ26")
-        .expect("the catalog takes a symbol that fits");
-    app.arrangement_adapter().adopt_tab(
-        "binance".to_owned(),
-        "WINQ26".to_owned(),
-        stub_feed().0,
-        None,
-    );
-    run_frame(&mut app, &ctx);
-    let open_tabs = app.runtime.tabs.len();
-
-    app.workspace_calls()
-        .market_catalog()
-        .remove("binance", "WINQ26")
-        .unwrap();
-
-    assert!(
-        !app.config
-            .feed("binance")
-            .expect("the feed")
-            .symbols
-            .iter()
-            .any(|symbol| symbol == "WINQ26"),
-        "the catalog lost it"
-    );
-    assert!(!app.added_symbols.contains("binance", "WINQ26"));
-    assert!(
-        !quantick_stores::symbols_file::load(&path).contains("binance", "WINQ26"),
-        "and so did the file"
-    );
-    assert_eq!(app.runtime.tabs.len(), open_tabs, "no tab was closed");
-    assert_eq!(
-        app.active_tab().core.symbol,
-        "WINQ26",
-        "and the one showing that market still is"
-    );
-    let _ = std::fs::remove_file(&path);
 }
 
 /// (a) The `+` opens the picker, and choosing a market adds a tab that

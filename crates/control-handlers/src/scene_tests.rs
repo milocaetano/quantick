@@ -19,6 +19,8 @@ struct Fake {
     title: Option<TitleBar>,
     title_controls: Vec<&'static str>,
     panes: Vec<PaneRow>,
+    /// The context stack's dividers: upper pane, lower pane, rect.
+    dividers: Vec<(u64, u64, ScreenRect)>,
     /// Each tab, and where the strip drew it.
     strip: Vec<(u64, Option<ScreenRect>)>,
     /// How many strip rows the walk asked for.
@@ -53,7 +55,11 @@ impl SceneSource for Fake {
     fn visit_panes(&self, visit: &mut dyn FnMut(PaneRow)) {
         self.panes.iter().copied().for_each(visit);
     }
-    fn visit_dividers(&self, _: &mut dyn FnMut(u64, u64, ScreenRect)) {}
+    fn visit_dividers(&self, visit: &mut dyn FnMut(u64, u64, ScreenRect)) {
+        for &(upper, lower, rect) in &self.dividers {
+            visit(upper, lower, rect);
+        }
+    }
     fn visit_quick_range(&self, _: &mut dyn FnMut(QuickRangeRow)) {}
     fn visit_pane_headers(&self, _: &mut dyn FnMut(HeaderRow<'_>)) {}
     fn visit_toolbar(&self, _: &mut dyn FnMut(DrawnRow<'_>)) {}
@@ -172,6 +178,24 @@ fn a_canvas_names_the_refusal_its_rectangle_earns() {
         (bounds.x_pt.as_str(), bounds.width_pt.as_str()),
         ("10", "30")
     );
+}
+
+/// A drawn context divider is an action named by the pair it sits between,
+/// operated by the pair resize the pointer's handle also takes.
+#[test]
+fn a_drawn_context_divider_is_a_control_named_by_its_pair() {
+    let fake = Fake {
+        dividers: vec![(11, 12, RECT)],
+        ..Fake::default()
+    };
+    let scene = scene_snapshot(&fake);
+    assert_eq!(ids(&scene), ["tab.7.context_divider.11.12"]);
+    let divider = control(&scene, "tab.7.context_divider.11.12");
+    assert_eq!(
+        divider.capability_id.as_deref(),
+        Some(crate::layout::RESIZE_PAIR_CAPABILITY_ID)
+    );
+    assert!(divider.bounds.is_some(), "the drawn rect is reported");
 }
 
 #[test]
