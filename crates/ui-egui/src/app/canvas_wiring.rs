@@ -86,8 +86,10 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
         }
     }
     #[cfg(any(feature = "scenario-harness", test))]
-    let tab = app.active_tab_mut();
-    tab.ui.hold_from_hook(&tab.canvas);
+    {
+        let tab = app.active_tab_mut();
+        tab.ui.hold_from_hook(&tab.canvas);
+    }
     if !app.surfaces.remove_chart.scoped(scope).0.has_pick() && pending.is_none() && !escape {
         return;
     }
