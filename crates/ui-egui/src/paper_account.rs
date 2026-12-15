@@ -63,8 +63,6 @@ pub struct PaperAccount {
     /// paper trading, which owns its own state (`paper_report`). Its numbers
     /// are cut in `quantick_paper::report`; this is the window around them.
     pub(crate) report: crate::paper_report::ReportState,
-    /// The in-flight export, if any; resolved by [`Self::settle`]'s poll.
-    export_rx: Option<std::sync::mpsc::Receiver<Result<(PathBuf, usize), std::io::Error>>>,
     /// The in-flight history-folder import, if any; resolved by
     /// [`Self::settle`]'s poll. Imports copy — the picked folder keeps its
     /// files.
@@ -111,7 +109,6 @@ impl PaperAccount {
             core,
             journal_written: false,
             report: crate::paper_report::ReportState::default(),
-            export_rx: None,
             import_rx: Default::default(),
         }
     }
@@ -145,7 +142,6 @@ impl PaperAccount {
     /// reached the journal through a core call this host does not shadow —
     /// `place_intent` or a strategy's own command, say.
     pub(crate) fn settle(&mut self) {
-        self.poll_export();
         self.poll_import();
         self.follow_journal();
     }
