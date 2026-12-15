@@ -435,6 +435,10 @@ fn clicking_the_armed_pencil_again_puts_it_down() {
 /// Ctrl held alone over the chart opens the favorites beside the pointer;
 /// a click on one arms it, even with Ctrl let go before the button, and the
 /// popup is gone on the next frame. A clipboard chord never opens it.
+///
+/// The input is what egui-winit sends for a held Ctrl: the modifier change,
+/// a physical `ControlLeft` press, and the OS auto-repeat of that press on
+/// every later frame of the hold.
 #[test]
 fn holding_ctrl_offers_the_favorites_at_the_pointer() {
     const CTRL: egui::Modifiers = egui::Modifiers {
@@ -449,11 +453,21 @@ fn holding_ctrl_offers_the_favorites_at_the_pointer() {
     let members = first_family();
     rail.toggle_favorite(members[1]);
     let pointer = egui::pos2(500.0, 400.0);
-    let mut frame = |rail: &mut ToolRail, time: f64, modifiers, events: Vec<egui::Event>| {
+    let mut frame = |rail: &mut ToolRail, time: f64, modifiers: egui::Modifiers, events: Vec<egui::Event>| {
+        let ctrl_key = egui::Event::Key {
+            key: egui::Key::ControlLeft,
+            physical_key: Some(egui::Key::ControlLeft),
+            pressed: modifiers.ctrl,
+            repeat: false,
+            modifiers,
+        };
         let input = egui::RawInput {
             screen_rect: Some(screen),
             time: Some(time),
-            events: std::iter::once(egui::Event::ModifiersChanged(modifiers)).chain(events).collect(),
+            events: [egui::Event::ModifiersChanged(modifiers), ctrl_key]
+                .into_iter()
+                .chain(events)
+                .collect(),
             ..Default::default()
         };
         let mut manager_open = false;

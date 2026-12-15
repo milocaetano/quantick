@@ -26,14 +26,10 @@ impl RailPaint<'_, '_> {
         });
         let input = ctx.input(|input| PopupInput {
             ctrl_alone: input.modifiers.command_only() && !typing,
-            chord: input.events.iter().any(|event| {
-                matches!(
-                    event,
-                    egui::Event::Key { pressed: true, .. }
-                        | egui::Event::Copy
-                        | egui::Event::Cut
-                        | egui::Event::Paste(_)
-                )
+            chord: input.events.iter().any(|event| match event {
+                egui::Event::Key { key, pressed: true, .. } => !is_modifier(*key),
+                egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) => true,
+                _ => false,
             }) || crate::widgets::raw_scroll_delta(input) != egui::Vec2::ZERO
                 || input.zoom_delta() != 1.0,
             pressed_outside: input.pointer.any_pressed()
@@ -80,4 +76,22 @@ impl RailPaint<'_, '_> {
             });
         self.view.popup_rect = Some(area.response.rect);
     }
+}
+
+/// A modifier key's own press. egui-winit sends one when Ctrl goes down, and
+/// the OS repeats it for as long as Ctrl is held: that is the hold itself,
+/// never a chord.
+fn is_modifier(key: egui::Key) -> bool {
+    use egui::Key;
+    matches!(
+        key,
+        Key::ControlLeft
+            | Key::ControlRight
+            | Key::ShiftLeft
+            | Key::ShiftRight
+            | Key::AltLeft
+            | Key::AltRight
+            | Key::SuperLeft
+            | Key::SuperRight
+    )
 }
