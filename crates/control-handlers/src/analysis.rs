@@ -24,9 +24,8 @@
 //! option set is an enumeration, not prose, so its value is published like any
 //! other name.
 //!
-//! `observer_resolves_mirrored_drawings_without_leaking_user_text` guards the
-//! drawing half, and now captures this module's enumerating scope alongside
-//! the pointer scopes it already covered.
+//! `the_listing_says_a_mark_was_named_without_its_text_and_reads_hide_all`
+//! guards the drawing half: neither a typed name nor a note's words cross.
 //!
 //! Each open tab hands its panes over through [`AnalysisTab`], and the
 //! window lends its tabs and the tool rail's magnet through [`OpenTabs`]:
