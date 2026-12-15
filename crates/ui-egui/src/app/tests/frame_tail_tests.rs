@@ -488,7 +488,8 @@ fn frame_tail_none_settles_every_tab_and_preserves_toast_priority() {
     app.runtime
         .tabs
         .append(opening, third.runtime.tabs.into_single_runtime());
-    app.runtime.tabs.select(0);
+    // Watching the last tab, so the watched message is not merely the first.
+    app.runtime.tabs.select(2);
     app.runtime.tabs.runtime_mut(1).core.symbol = "BACKGROUND".to_owned();
     let run = |app: &mut QuantickApp| {
         let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
@@ -530,13 +531,14 @@ fn frame_tail_none_settles_every_tab_and_preserves_toast_priority() {
         tab.paper.show_toast(format!("message{index}"));
     }
     run(&mut app);
-    assert_eq!(app.surfaces.toast.model_state.message(), Some("message0"));
+    assert_eq!(app.surfaces.toast.model_state.message(), Some("message2"));
     assert!(
         app.runtime
             .tabs
             .iter_mut()
             .all(|tab| tab.paper.take_toast().is_none())
     );
+    app.runtime.tabs.select(0);
     app.runtime
         .tabs
         .runtime_mut(1)
