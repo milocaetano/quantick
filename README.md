@@ -56,6 +56,26 @@ To open elsewhere, set `QUANTICK_DEFAULT_FEED` and `QUANTICK_DEFAULT_SYMBOL` (fo
 
 To connect an agent: `cargo build --release -p quantick-mcp`, then `target/release/quantick-mcp setup --client claude` (or `codex`) prints the registration command; enable **Tools → Local agent access** in the app.
 
+## What an agent can and cannot do
+
+An agent connects through `quantick-mcp --profile <profile>`. The profile is a ceiling: the window intersects it with the scopes the trader ticked under **Tools → Local agent access**, and a tick is never implied. Each tier holds everything below it.
+
+| Profile | Adds | MCP tools |
+| --- | --- | --- |
+| `observer` (default) | Reads bars, layout, scene, health and the event journal | `quantick_describe`, `quantick_get_snapshot`, `quantick_get_chart_window`, `quantick_get_scene`, `quantick_get_diagnostics`, `quantick_read_events`, `quantick_wait_for_change`, `quantick_search_capabilities`, `quantick_invoke` |
+| `analyst` | Private reads: paper account, the trader's own labels, notes and scripts, logs, evidence bundles, screenshots. Still read-only | + `quantick_capture_evidence`, `quantick_capture_chart` |
+| `annotator` | Labels, arrows, zones and the other drawings; notifications; Pine scripts | + `quantick_annotate`, `quantick_remove_annotation`, `quantick_notify`, `quantick_attach_script`, `quantick_detach_script` |
+| `cockpit` | Layout, alerts, feed reconnect; recovery, alert deletion and indicators only with their own flag and tick | same tools; the rest through `quantick_invoke` |
+| `trader` | `trade.*`: place, bracket and cancel orders | none: no connection can hold it |
+
+An agent cannot:
+
+- place an order. Nothing grants `trader`: the access panel does not offer it, its `trade` permission is denied by default, and `quantick-mcp` never asks for it.
+- start Quantick. `quantick_describe` lists the running instances, or none with a next step.
+- arm a drawing tool, the brush included, so its next click is the trader's ([issue 401](https://github.com/milocaetano/quantick/issues/401)).
+
+Every capability the app registers, 240 of them with 20 that need `trade`, is in the generated [capability inventory](docs/control-plane/capability-inventory.md). The [UI behaviour matrix](docs/control-plane/ui-behaviour-matrix.md) maps each of the 223 behaviours a trader can reach to its capability; 20 have none, each with a recorded reason (4 `authority`, 6 `ui_only_by_decision`, 10 pending in issue 401). Both files are generated and fail CI when they drift. The contract is [docs/control-plane/control-contract.md](docs/control-plane/control-contract.md).
+
 ## Test
 
 ```sh
