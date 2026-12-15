@@ -295,3 +295,19 @@ impl<S: TabShell> Tab<S> {
 #[cfg(test)]
 #[path = "tab_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tab_rebuild_tests.rs"]
+mod rebuild_tests;
+
+#[cfg(test)]
+#[path = "tab_feed_reading_tests.rs"]
+mod feed_reading_tests;
+
+#[cfg(test)]
+#[path = "tab_armed_region_tests.rs"]
+mod armed_region_tests;
+
+#[cfg(test)]
+#[path = "tab_asset_look_tests.rs"]
+mod asset_look_tests;

@@ -1,5 +1,4 @@
 use crate::panel_test_support::TestPass as _;
-mod pane_model_tests;
 mod refill_ingest_tests;
 
 use super::*;
@@ -216,16 +215,6 @@ fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
         None,
         "the new feed refills from the chart's seam and reports for itself"
     );
-}
-
-/// Wiring only: the feed state owns which notice wins (`quantick_session::feed_state`).
-#[test]
-fn the_tab_drains_its_feed_notices_onto_the_link() {
-    let (mut app, notices, _feed_ends) = test_app_with_notices();
-    let down = FeedNotice::attention("MetaTrader 5 is not running", "Log in.");
-    notices.blocking_send(down.clone()).unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(app.active_tab().link.notice, down);
 }
 
 #[test]
@@ -478,91 +467,6 @@ fn a_market_switch_leaves_no_floor_and_no_seam_behind() {
     app.active_tab_mut().reset_market_state(true);
     assert_eq!(app.active_tab().link.seams.floor(), None);
     assert!(app.active_tab().link.seams.gaps().is_empty());
-}
-
-/// Finer, not coarser: the series grows and the same market time moves to
-/// a much higher index. Following that is what keeps the user's place.
-#[test]
-fn a_finer_spec_follows_the_same_market_time_forward() {
-    let (mut app, _cmd_rx) = app_with_history(400);
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(40));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    let slots = app.active_tab().flow_pane.slots();
-    app.active_tab_mut()
-        .flow_pane
-        .model
-        .viewport
-        .pan_pixels(5.0 * 8.0, slots); // back to bar 4 of 10
-    let was_showing = app
-        .active_tab()
-        .flow_pane
-        .right_edge_time()
-        .expect("a bar under the edge");
-
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(1));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(app.active_tab().flow_pane.series.state.bars().len(), 400);
-    let edge = app
-        .active_tab()
-        .flow_pane
-        .model
-        .viewport
-        .right_edge_bar(app.active_tab().flow_pane.slots());
-    assert_eq!(
-        edge, 160.0,
-        "bar 4 of tick(40) opens on trade 161 — bar 160 of tick(1)"
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.right_edge_time(),
-        Some(was_showing)
-    );
-}
-
-#[test]
-fn each_symbol_of_a_feed_keeps_its_own_panel_look() {
-    let mut config = test_config();
-    config.feeds[0].bubble_preset = Some("live lane pie".to_string());
-    config.feeds[0].symbols.push("OTHERUSDT".to_string());
-    let mut app = app_on(config, "binance", "TESTUSDT");
-    assert_eq!(
-        app.active_tab().tape().active_preset_for_test(),
-        "live lane pie"
-    );
-
-    // The user picks a different look by hand on this symbol...
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .apply_preset("dense tape", false)
-    );
-    // ...then hops to another symbol of the same feed, which is another
-    // asset: it opens on the look the feed declares for it.
-    app.active_tab_mut().core.symbol = "OTHERUSDT".to_string();
-    with_config(&mut app, |tab, config| {
-        tab.apply_asset_bubbles_after_switch(config)
-    });
-    assert_eq!(
-        app.active_tab().tape().active_preset_for_test(),
-        "live lane pie"
-    );
-
-    // Coming back brings the hand-picked look back with it.
-    app.active_tab_mut().core.symbol = "TESTUSDT".to_string();
-    with_config(&mut app, |tab, config| {
-        tab.apply_asset_bubbles_after_switch(config)
-    });
-    assert_eq!(
-        app.active_tab().tape().active_preset_for_test(),
-        "dense tape"
-    );
 }
 
 #[test]

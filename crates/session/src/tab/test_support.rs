@@ -1,6 +1,6 @@
 //! A tab on a test shell, for this crate's tests: a feed port the test
-//! queues events on, a pane and its order flow on the test host's threads,
-//! and a paper desk journaling under a scratch directory.
+//! queues events on and sets readings on, a pane and its order flow on the
+//! test host's threads, and a paper desk journaling under a scratch directory.
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -19,15 +19,20 @@ use quantick_layers::ChartLayer;
 use quantick_orderbook::DepthEvent;
 use quantick_orderflow::{ConfigDoor, HeatmapConfig};
 use quantick_paper::account::PaperAccount;
-use quantick_sources::config::{MetaTraderSettings, ProviderKind};
+use quantick_replay::Session;
+use quantick_replay::clock::{Playback, PlaybackConfig, Playhead};
+use quantick_sources::config::{FeedCapabilities, MetaTraderSettings, ProviderKind};
 use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 use quantick_sources::link_port::{LinkPort, Pull};
 use quantick_sources::link_request::{Delivery, LinkRequest};
+use quantick_sources::timing::FeedLatency;
+use quantick_stores::bubble_asset_store::AssetBubblesStore;
+use quantick_stores::config::{AppConfig, FeedConfig};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 
 use super::Tab;
-use crate::feed_state::{FeedHooks, FeedReading};
+use crate::feed_state::{FeedHooks, FeedReading, ReplayView};
 use crate::pane_core::{Drawings, PaneCore, PaneFlow};
 use crate::pane_flow::OrderflowPane;
 use crate::pane_live_trade::PrintPaper;
@@ -36,13 +41,18 @@ use crate::paper::TabPaper;
 use crate::tab_core::source::RecordingNote;
 use crate::tab_shell::{OpenedFeed, TabDesk, TabShell};
 
-/// A feed the test speaks through: queued events and notices, and whether
-/// the event channel is closed behind them.
+/// A feed the test speaks through: queued events and notices, whether the
+/// event channel is closed behind them, and what the feed reads out. A
+/// reading left unset is a Binance feed with no latency split and no
+/// recording.
 #[derive(Default)]
 pub(crate) struct FakePort {
     pub(crate) events: VecDeque<FeedEvent>,
     pub(crate) events_closed: bool,
     pub(crate) notices: VecDeque<FeedNotice>,
+    pub(crate) capabilities: Option<FeedCapabilities>,
+    pub(crate) latency: Option<FeedLatency>,
+    pub(crate) playback: Option<Playback>,
 }
 
 impl LinkPort for FakePort {
@@ -223,11 +233,13 @@ impl TabShell for TestShell {
             reading,
         }
     }
-    fn reading(_port: &FakePort) -> FeedReading {
+    fn reading(port: &FakePort) -> FeedReading {
         FeedReading {
-            capabilities: ProviderKind::Binance.capabilities(),
-            latency: None,
-            playback: None,
+            capabilities: port
+                .capabilities
+                .unwrap_or_else(|| ProviderKind::Binance.capabilities()),
+            latency: port.latency,
+            playback: port.playback,
         }
     }
     fn hooks() -> FeedHooks {
@@ -260,6 +272,49 @@ impl TabShell for TestShell {
     }
 }
 
+/// A paper trade at `agg_id`, a tenth of a second apart from its neighbours.
+pub(crate) fn trade(agg_id: u64) -> Trade {
+    Trade {
+        agg_id,
+        timestamp_ms: 1_000 + agg_id as i64 * 100,
+        price: Decimal::from(100) + Decimal::new(agg_id as i64 % 20, 1),
+        quantity: Decimal::ONE,
+        side: if agg_id.is_multiple_of(2) {
+            quantick_engine::Side::Buy
+        } else {
+            quantick_engine::Side::Sell
+        },
+    }
+}
+
+/// A sink that plays nothing, for a call that only needs somewhere to warm up.
+pub(crate) struct Silent;
+
+impl quantick_alerts::delivery::AlertSink for Silent {
+    fn play(&mut self, _cues: &[quantick_alerts::sound::Cue]) -> Result<(), &'static str> {
+        Ok(())
+    }
+}
+
+/// A one-feed config on `binance` with symbols `TESTUSDT` and `ETHUSDT`.
+pub(crate) fn test_config() -> AppConfig {
+    AppConfig {
+        default_feed: "binance".to_owned(),
+        default_symbol: "TESTUSDT".to_owned(),
+        feeds: vec![FeedConfig::new(
+            "binance",
+            "Binance",
+            ProviderKind::Binance,
+            &["TESTUSDT", "ETHUSDT"],
+        )],
+        broker: Default::default(),
+        metatrader: Default::default(),
+        paper: Default::default(),
+        deals: Default::default(),
+        history: Default::default(),
+    }
+}
+
 /// A test tab.
 pub(crate) type TestTab = Tab<TestShell>;
 
@@ -267,16 +322,74 @@ pub(crate) type TestTab = Tab<TestShell>;
 /// under its own directory: two tabs pointed at one folder read each other's
 /// trades.
 pub(crate) fn tab() -> TestTab {
+    open_tab("binance", "BTCUSDT")
+}
+
+fn open_tab(feed_id: &str, symbol: &str) -> TestTab {
     static NEXT_DIR: AtomicU32 = AtomicU32::new(0);
     let dir = crate::scratch::thread_dir("tab-test");
     let dir = dir.join(NEXT_DIR.fetch_add(1, Ordering::Relaxed).to_string());
     Tab::new(
         0,
-        "binance".to_owned(),
-        "BTCUSDT".to_owned(),
+        feed_id.to_owned(),
+        symbol.to_owned(),
         BarSpec::Tick(50),
         FakePort::default(),
         dir,
         crate::tab_core::test_now(),
     )
+}
+
+/// A tab on `feed_id`/`symbol` with its asset's bubble settings applied as the
+/// window applies them when it opens: the look the feed declares, if any.
+pub(crate) fn tab_on(config: &AppConfig, feed_id: &str, symbol: &str) -> TestTab {
+    let mut tab = open_tab(feed_id, symbol);
+    let store = AssetBubblesStore::default().shared();
+    tab.bind_asset_bubbles(config, &store);
+    tab
+}
+
+/// A tab holding `count` one-trade bars, as a feed's backfill leaves it:
+/// `Tick(1)` bars settled, the feed drained.
+pub(crate) fn tab_with_history(count: u64) -> TestTab {
+    let mut tab = tab();
+    tab.flow_pane.spec.retain(BarSpec::Tick(1));
+    tab.apply_spec_changes();
+    tab.apply_spec_changes();
+    let trades = (1..=count).map(trade).collect();
+    tab.port.events.push_back(FeedEvent::Backfilled(trades));
+    tab.drain_feed(0);
+    assert_eq!(tab.flow_pane.series.state.bars().len() as u64, count);
+    tab
+}
+
+/// Make `session` the tab's source with no worker behind it: the state plays
+/// the session, the port publishes the playhead of a fresh run over it.
+pub(crate) fn play_detached(tab: &mut TestTab, session: Session) {
+    let playhead = Playhead::new(&session.trades, PlaybackConfig::default());
+    let playback = Playback {
+        position_ms: playhead.position_ms(),
+        start_ms: playhead.start_ms(),
+        end_ms: playhead.end_ms(),
+        played: playhead.cursor(),
+        total: playhead.total(),
+        speed: playhead.speed(),
+        playing: playhead.is_playing(),
+        finished: playhead.is_finished(),
+        rewinds: 0,
+        rewind_target_ms: playhead.position_ms(),
+    };
+    tab.port.playback = Some(playback);
+    tab.link.replay = Some(ReplayView {
+        session: std::sync::Arc::new(session),
+        status: playback,
+    });
+}
+
+/// Move the published playhead, as a worker's forward play would; the tab
+/// hears it at its next [`Tab::tell_feed`].
+pub(crate) fn set_position_ms(tab: &mut TestTab, position_ms: i64) {
+    if let Some(playback) = tab.port.playback.as_mut() {
+        playback.position_ms = position_ms;
+    }
 }
