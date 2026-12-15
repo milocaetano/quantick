@@ -136,6 +136,34 @@ pub fn elide_path(path: &Path) -> String {
     })
 }
 
+/// A finished export: the file's name, its CSV and how many trades it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JournalExport {
+    pub file_name: String,
+    pub text: String,
+    pub count: usize,
+}
+
+/// Order the rows by close then open time and spell them as one export, named
+/// from `stamp_ms` (the moment the trader asked, read by the host). `None`
+/// when there is nothing to export.
+#[must_use]
+pub fn journal_export(
+    mut rows: Vec<HistoryRow>,
+    book: &PnlBook<'_>,
+    stamp_ms: i64,
+) -> Option<JournalExport> {
+    if rows.is_empty() {
+        return None;
+    }
+    rows.sort_by_key(|row| (row.trade.closed_ms, row.trade.opened_ms));
+    Some(JournalExport {
+        file_name: format!("export-{}.csv", utc_compact(stamp_ms)),
+        text: export_csv(&rows, book),
+        count: rows.len(),
+    })
+}
+
 /// The export CSV: one merged, Excel-facing artifact (the journal stays the
 /// source of truth). UTC stamps ride beside the venue epoch, decimals use `.`,
 /// and running equity is a column.
