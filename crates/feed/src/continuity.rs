@@ -1,13 +1,9 @@
 //! Ordered, provider-neutral evidence of incomplete feed delivery: how each
-//! venue's own ids become the [`FeedContinuity`] the host publishes. The
-//! evidence types themselves live headless in `quantick_sources::feed_event`.
+//! venue's own ids become the [`FeedContinuity`] the host publishes.
 
-pub use quantick_sources::feed_event::{FeedContinuity, FeedIntegrity};
-pub use quantick_sources::seams::ResumeSeam;
-
-use crate::FeedGap;
 use quantick_engine::Trade;
 use quantick_feed_mt5::SeqAnomaly;
+use quantick_sources::feed_event::{FeedContinuity, FeedGap};
 
 #[cfg(test)]
 mod tests;

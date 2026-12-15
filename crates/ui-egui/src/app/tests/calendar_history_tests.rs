@@ -113,7 +113,7 @@ fn answer(events: &mpsc::Sender<FeedEvent>, interval_ms: i64, bars: Vec<quantick
         .try_send(FeedEvent::OhlcvHistory {
             interval_ms,
             bars,
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
 }
@@ -128,12 +128,12 @@ fn a_weekly_pane_asks_for_daily_candles_and_folds_them_into_monday_weeks() {
     assert!(
         opening
             .iter()
-            .all(|(interval, ..)| *interval == quantick_feed::OHLCV_BASE_INTERVAL_MS),
+            .all(|(interval, ..)| *interval == quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS),
         "a minute pane asks for minutes: {opening:?}"
     );
     answer(
         &events,
-        quantick_feed::OHLCV_BASE_INTERVAL_MS,
+        quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
         venue_history(120),
     );
     app.drain_tabs();
@@ -143,8 +143,8 @@ fn a_weekly_pane_asks_for_daily_candles_and_folds_them_into_monday_weeks() {
     assert_eq!(
         drain_ohlcv_bases(&mut commands),
         vec![(
-            quantick_feed::OHLCV_DAILY_INTERVAL_MS,
-            quantick_feed::DAILY_HISTORY_SPAN_MS,
+            quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS,
+            quantick_sources::ohlcv::DAILY_HISTORY_SPAN_MS,
             None
         )],
         "one unsliced request for five years of days"
@@ -155,7 +155,7 @@ fn a_weekly_pane_asks_for_daily_candles_and_folds_them_into_monday_weeks() {
     // the week the fixture's own trades open, which the trades own.
     answer(
         &events,
-        quantick_feed::OHLCV_DAILY_INTERVAL_MS,
+        quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS,
         daily_history(35),
     );
     app.drain_tabs();
@@ -193,7 +193,7 @@ fn a_trip_to_a_daily_pane_and_back_keeps_the_paged_minutes() {
     drain_ohlcv_bases(&mut commands);
     answer(
         &events,
-        quantick_feed::OHLCV_BASE_INTERVAL_MS,
+        quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
         venue_history(120),
     );
     app.drain_tabs();
@@ -206,13 +206,13 @@ fn a_trip_to_a_daily_pane_and_back_keeps_the_paged_minutes() {
     );
     answer(
         &events,
-        quantick_feed::OHLCV_BASE_INTERVAL_MS,
+        quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
         venue_history_range(-240, -120),
     );
     app.drain_tabs();
     drain_ohlcv_bases(&mut commands);
     assert_eq!(app.active_tab().core.session.venue_candles_held(), 240);
-    let five_minutes = 5 * quantick_feed::OHLCV_BASE_INTERVAL_MS;
+    let five_minutes = 5 * quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
     set_time_pane(&mut app, five_minutes);
     let seam_on_minutes = app.active_tab().pane(PaneSide::Time(0)).seam_slot();
     assert_eq!(seam_on_minutes, 48, "240 minutes are 48 five-minute bars");
@@ -224,12 +224,12 @@ fn a_trip_to_a_daily_pane_and_back_keeps_the_paged_minutes() {
             .iter()
             .map(|asked| asked.0)
             .collect::<Vec<_>>(),
-        vec![quantick_feed::OHLCV_DAILY_INTERVAL_MS],
+        vec![quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS],
         "the days are asked for once"
     );
     answer(
         &events,
-        quantick_feed::OHLCV_DAILY_INTERVAL_MS,
+        quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS,
         daily_history(10),
     );
     app.drain_tabs();
@@ -299,7 +299,7 @@ fn the_control_plane_sets_and_refuses_calendar_intervals() {
 /// The seam day: Thursday 1970-01-08, the fixture's first trade at 06:14:01.
 const SEAM_DAY: i64 = 7;
 const FIRST_MINUTE: i64 = SEAM_DAY * 1_440 + 374;
-const FIRST_TRADE_MS: i64 = FIRST_MINUTE * quantick_feed::OHLCV_BASE_INTERVAL_MS + 1_000;
+const FIRST_TRADE_MS: i64 = FIRST_MINUTE * quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS + 1_000;
 
 /// Two hundred prints a minute apart from 06:14:01 on the seam day.
 fn seam_day_trades() -> Vec<quantick_engine::Trade> {
@@ -359,8 +359,8 @@ fn the_forming_day_week_and_month_hold_the_venue_part_before_the_first_trade() {
     let ctx = egui::Context::default();
     let (mut app, events, mut commands, _caps) =
         push_feed_app_restoring(&ctx, Some(DAY_MS), seam_day_trades());
-    let minute = quantick_feed::OHLCV_BASE_INTERVAL_MS;
-    let day = quantick_feed::OHLCV_DAILY_INTERVAL_MS;
+    let minute = quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
+    let day = quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS;
     assert_eq!(
         drain_ohlcv_bases(&mut commands)
             .iter()
@@ -495,7 +495,7 @@ fn the_forming_day_week_and_month_hold_the_venue_part_before_the_first_trade() {
 fn venue_candles_ahead_of_the_first_print_meet_it_at_the_seam() {
     let ctx = egui::Context::default();
     let (mut app, events, mut commands) = app_backfilled_with(&ctx, Vec::new());
-    let minute = quantick_feed::OHLCV_BASE_INTERVAL_MS;
+    let minute = quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
     let five = 5 * minute;
     set_time_pane(&mut app, five);
     drain_ohlcv_bases(&mut commands);

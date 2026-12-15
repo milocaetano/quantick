@@ -1,10 +1,11 @@
 //! Golden test harness for bar builders: replays a committed trade fixture through a
 //! [`BarBuilder`] and diffs the bars against a committed expected-bars fixture.
-//! [`assert_golden`] also runs the builder twice and requires byte-identical output.
+//! `assert_golden` also runs the builder twice and requires byte-identical output; it
+//! panics to fail a test, so it lives in the dev-only `test_support` module.
 
 use std::fmt::Write as _;
 
-use crate::{Bar, BarBuilder, Trade, fixture};
+use crate::{Bar, BarBuilder, Trade};
 
 /// Feed every trade through `builder` in order, collecting the closed bars.
 /// The trailing in-progress bar is not emitted (it is not closed); use [`BarBuilder::partial`].
@@ -31,24 +32,20 @@ pub fn diff_bars(expected: &[Bar], got: &[Bar]) -> Option<String> {
         return None;
     }
     let mut body = String::new();
-    for i in 0..expected.len().max(got.len()) {
-        match (expected.get(i), got.get(i)) {
-            (Some(e), Some(g)) if e == g => {}
-            (Some(e), Some(g)) => {
-                let diffs = field_diffs(e, g);
-                let _ = writeln!(body, "  bar[{i}]: {}", diffs.join("\n          "));
-            }
-            (Some(_), None) => {
-                let _ = writeln!(body, "  bar[{i}]: missing (builder produced no such bar)");
-            }
-            (None, Some(_)) => {
-                let _ = writeln!(
-                    body,
-                    "  bar[{i}]: unexpected (builder produced an extra bar)"
-                );
-            }
-            (None, None) => unreachable!("index is below the longer length"),
+    for (i, (e, g)) in expected.iter().zip(got).enumerate() {
+        if e != g {
+            let diffs = field_diffs(e, g);
+            let _ = writeln!(body, "  bar[{i}]: {}", diffs.join("\n          "));
         }
+    }
+    for i in got.len()..expected.len() {
+        let _ = writeln!(body, "  bar[{i}]: missing (builder produced no such bar)");
+    }
+    for i in expected.len()..got.len() {
+        let _ = writeln!(
+            body,
+            "  bar[{i}]: unexpected (builder produced an extra bar)"
+        );
     }
     Some(format!(
         "golden mismatch (expected {} bars, got {}):\n{}",
@@ -84,43 +81,10 @@ fn field_diffs(e: &Bar, g: &Bar) -> Vec<String> {
     diffs
 }
 
-/// A golden check failed: this module exists to fail the test that called it.
-#[allow(clippy::panic, reason = "golden assertions panic like `assert!`")]
-fn fail(message: &str) -> ! {
-    panic!("{message}")
-}
-
-/// Assert replaying `trades_csv` yields `expected_bars_csv` twice over (`make_builder` is a factory).
-/// # Panics
-/// On a fixture parse failure, non-determinism, or bars differing (with the [`diff_bars`] report).
-pub fn assert_golden<B, F>(make_builder: F, trades_csv: &str, expected_bars_csv: &str)
-where
-    B: BarBuilder,
-    F: Fn() -> B,
-{
-    let trades = match fixture::parse_trades(trades_csv) {
-        Ok(trades) => trades,
-        Err(why) => fail(&format!("trade fixture should parse: {why:?}")),
-    };
-    let expected = match fixture::parse_bars(expected_bars_csv) {
-        Ok(bars) => bars,
-        Err(why) => fail(&format!("expected-bars fixture should parse: {why:?}")),
-    };
-
-    let run1 = replay(&mut make_builder(), &trades);
-    let run2 = replay(&mut make_builder(), &trades);
-
-    assert_eq!(
-        fixture::write_bars(&run1),
-        fixture::write_bars(&run2),
-        "non-deterministic builder: replaying the same {} trades twice produced different bars",
-        trades.len(),
-    );
-
-    if let Some(report) = diff_bars(&expected, &run1) {
-        fail(&report);
-    }
-}
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support::assert_golden;
 
 #[cfg(test)]
 #[path = "golden_tests.rs"]

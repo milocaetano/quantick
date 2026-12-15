@@ -102,8 +102,15 @@ impl ConfigDoor for TestFlow {
     }
 }
 
-/// A pane on the test host's threads, never drawn.
-pub(crate) struct TestPane(PaneCore<TestThreads, TestFlow>);
+/// A pane on the test host's threads, drawn only where a test says it landed.
+pub(crate) struct TestPane(PaneCore<TestThreads, TestFlow>, Option<PixelRect>);
+
+impl TestPane {
+    /// Where the last frame painted this pane, as the window would publish it.
+    pub(crate) fn drawn_at(&mut self, area: PixelRect) {
+        self.1 = Some(area);
+    }
+}
 
 impl Deref for TestPane {
     type Target = PaneCore<TestThreads, TestFlow>;
@@ -144,7 +151,7 @@ impl TabPane for TestPane {
         None
     }
     fn drawn_area(&self) -> Option<PixelRect> {
-        None
+        self.1
     }
     fn forget_lane_divider(&mut self) {}
     fn apply_layer_states(&mut self, _states: &BTreeMap<ChartLayer, bool>) {}
@@ -156,14 +163,10 @@ fn open(id: u64, spec: BarConfiguration, flow: Option<TestFlow>) -> TestPane {
     let worker =
         IndicatorWorker::start::<TestThreads>(monotonic(), INDICATOR_EVENT_QUEUE, str::to_owned);
     let drawings = Drawings::default();
-    TestPane(PaneCore::new(
-        id,
-        spec,
-        flow,
-        worker,
-        drawings,
-        Default::default(),
-    ))
+    TestPane(
+        PaneCore::new(id, spec, flow, worker, drawings, Default::default()),
+        None,
+    )
 }
 
 /// The paper desk a test tab trades on.

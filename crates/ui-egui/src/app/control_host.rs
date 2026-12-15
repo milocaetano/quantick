@@ -38,7 +38,7 @@ use crate::timezone::TzOffset;
 use crate::toolrail::ToolRail;
 use quantick_ui_model::dock::State as Dock;
 
-use quantick_feed::history_reach;
+use quantick_sources::history_reach;
 
 use super::QuantickApp;
 use super::arrangement_host::ArrangementHost;

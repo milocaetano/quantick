@@ -56,8 +56,7 @@ quantick-gateway = { path = "../gateway" }
 quantick-control-host = { path = "../control-host" }
 quantick-control-handlers = { path = "../control-handlers" }
 quantick-engine = { path = "../engine" }
-# The feed host: the FeedEvent/FeedCommand port, the venue adapters that run
-# it, and the feed-shaped config types this crate re-exports.
+# The feed host: the FeedCommand port and the venue adapters that run it.
 quantick-feed = { path = "../feed" }
 quantick-indicators = { path = "../indicators" }
 quantick-orderflow = { path = "../orderflow" }

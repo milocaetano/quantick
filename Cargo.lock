@@ -3228,6 +3228,7 @@ dependencies = [
 name = "quantick-engine"
 version = "0.1.0"
 dependencies = [
+ "quantick-engine",
  "rust_decimal",
  "thiserror 2.0.19",
 ]
@@ -3359,6 +3360,7 @@ version = "0.1.0"
 dependencies = [
  "libm",
  "quantick-engine",
+ "quantick-indicators",
  "rust_decimal",
  "thiserror 2.0.19",
 ]

@@ -39,9 +39,9 @@ use tokio::process::{Child, ChildStderr, Command};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
-use crate::config::{MetaTraderSettings, Mt5Endpoint};
+use quantick_sources::config::{MetaTraderSettings, Mt5Endpoint};
 
-use super::FeedNotice;
+use quantick_sources::feed_event::FeedNotice;
 
 mod autostart;
 use autostart::{Action, Autostart};

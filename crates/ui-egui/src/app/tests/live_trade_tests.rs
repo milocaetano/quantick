@@ -269,7 +269,7 @@ fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
 /// read as this feed's latency. A refill is history: bars and the mark.
 #[test]
 fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency() {
-    use quantick_feed::config::{BackfillState, TapeBackfill};
+    use quantick_sources::config::{BackfillState, TapeBackfill};
     let trades = scenario();
     let (mut app, events, drawing) = armed_app();
     ingest(&mut app, &trades[..150]);
