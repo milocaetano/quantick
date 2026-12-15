@@ -38,60 +38,18 @@ fn evidence_gateway(
     (directory, client)
 }
 
+/// A folded pane leaves nothing behind: no frame geometry, no viewport, no
+/// scene canvas and no visible workspace row; the pane left open keeps all
+/// of them. Which panes a fold draws is `canvas_model_tests`'s; this is the
+/// window clearing what it no longer paints.
 #[test]
-fn collapsed_context_canvases_are_hidden_in_both_scene_and_workspace() {
+fn a_folded_pane_leaves_no_geometry_scene_canvas_or_visible_row() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(40);
     run_frame(&mut app, &ctx);
     app.active_tab_mut()
         .set_layout(CanvasLayout::TimeTimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    app.active_tab_mut().canvas.fold(false, true);
-    run_frame(&mut app, &ctx);
-
-    let context_ids = app
-        .active_tab()
-        .time_panes
-        .iter()
-        .map(|pane| pane.id)
-        .collect::<Vec<_>>();
-    let mut registry = crate::control::standard_registry().unwrap();
-    let scopes = [
-        observer_scope("scene.controls"),
-        observer_scope("workspace.summary"),
-    ];
-    let capture = registry
-        .capture(&app, &observer_instance(), &scopes)
-        .unwrap()
-        .into_serialized()
-        .unwrap();
-    let scene = &capture.scopes[&scopes[0]].value;
-    let workspace = &capture.scopes[&scopes[1]].value;
-
-    for pane_id in context_ids {
-        assert!(
-            !scene_control_ids(scene).contains(&format!("pane.{pane_id}.canvas")),
-            "a collapsed context canvas was reported as visible"
-        );
-    }
-    assert_eq!(workspace["tabs"][0]["context_collapsed"], true);
-    let visible = workspace["tabs"][0]["panes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|pane| pane["visible"] == true)
-        .count();
-    assert_eq!(visible, 1, "only the flow canvas remains visible");
-}
-
-#[test]
-fn folded_flow_and_upper_context_have_no_stale_geometry_or_scene_canvases() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(40);
-    run_frame(&mut app, &ctx);
-    app.active_tab_mut()
-        .set_layout(CanvasLayout::TimeTimeAndFlow);
+    // One pending context pane is built per frame.
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     let tab = app.active_tab();
@@ -107,11 +65,10 @@ fn folded_flow_and_upper_context_have_no_stale_geometry_or_scene_canvases() {
     run_frame(&mut app, &ctx);
 
     let tab = app.active_tab();
-    assert_eq!(tab.focused_side(), PaneSide::Time(1));
     for pane in [&tab.flow_pane, &tab.time_panes[0]] {
-        assert!(pane.frame.chart_area.is_none());
-        assert!(pane.frame.plot_area.is_none());
-        assert!(pane.frame.price_gutter.is_none());
+        let frame = &pane.frame;
+        assert!(frame.chart_area.is_none() && frame.plot_area.is_none());
+        assert!(frame.price_gutter.is_none());
         let viewport = crate::control::chart::viewport_snapshot(pane);
         assert!(!viewport.geometry_available);
         assert_eq!(viewport.visible_start_slot.0, 0);
@@ -119,45 +76,84 @@ fn folded_flow_and_upper_context_have_no_stale_geometry_or_scene_canvases() {
         assert!(viewport.price_range.is_none());
     }
     assert!(tab.time_panes[1].frame.chart_area.is_some());
-    let scene = observer_scene(&app);
-    let ids = scene_control_ids(&scene);
+
+    let mut registry = crate::control::standard_registry().unwrap();
+    let scopes = [
+        observer_scope("scene.controls"),
+        observer_scope("workspace.summary"),
+    ];
+    let capture = registry
+        .capture(&app, &observer_instance(), &scopes)
+        .unwrap()
+        .into_serialized()
+        .unwrap();
+    let ids = scene_control_ids(&capture.scopes[&scopes[0]].value);
     for id in hidden_ids {
-        assert!(!ids.contains(&format!("pane.{id}.canvas")));
+        assert!(!ids.contains(&format!("pane.{id}.canvas")), "{id}");
     }
     assert!(ids.contains(&format!("pane.{visible_id}.canvas")));
+    let visible: Vec<_> = capture.scopes[&scopes[1]].value["tabs"][0]["panes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|pane| pane["visible"] == true)
+        .map(|pane| pane["pane_id"].clone())
+        .collect();
+    assert_eq!(visible, [serde_json::json!(visible_id.to_string())]);
 }
 
-/// An operator sees what the trader sees: the corner is named in the
-/// scene, with the rectangle it was drawn at, and the popup's two controls
-/// name the capabilities that operate them.
+/// The scene names what the frame painted, under names a frame passing or
+/// a dock toggle cannot change. The status corner stands in it with the
+/// rectangle it was drawn at; a click opens the popup, and the scene then
+/// lists the calls that operate it. Their order is `feed_status_tests`'s.
 #[test]
-fn the_scene_names_the_corner_and_what_operates_it() {
+fn the_scene_names_what_the_frame_painted() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
     app.active_tab_mut().link.forced_stall = Some(quantick_sources::stall::ForcedStall::Silent);
     run_frame(&mut app, &ctx);
-
-    let scene = observer_scene(&app);
-    let chip = scene["controls"]
-        .as_array()
-        .expect("the scene reports a control list")
-        .iter()
-        .find(|control| control["control_id"] == "feed_status.chip")
-        .expect("the corner is on screen, so the scene names it")
-        .clone();
-    assert_eq!(chip["label"], "quiet", "the word the status bar paints");
-    assert_eq!(chip["role"], "toggle");
-    assert_eq!(chip["selected"], false, "the popup is shut");
+    let first = observer_scene(&app);
+    let chip = scene_control(&first, "feed_status.chip");
+    assert_eq!(
+        (&chip["label"], &chip["role"]),
+        (&"quiet".into(), &"toggle".into())
+    );
     assert!(
         chip["bounds"].is_object(),
         "the one control with no capability behind it has to be reachable by its rectangle"
     );
     assert!(
-        !scene_control_ids(&scene)
-            .iter()
-            .any(|id| id == "feed_status.reconnect"),
+        !scene_control_ids(&first).contains(&"feed_status.reconnect".to_owned()),
         "a control behind a click is not on screen"
     );
+    run_frame(&mut app, &ctx);
+    let before = scene_control_ids(&first);
+    assert_eq!(
+        before,
+        scene_control_ids(&observer_scene(&app)),
+        "a frame passing may not rename anything on screen"
+    );
+
+    // The identifiers are not positions in disguise: the dock's strip of
+    // tabs sits ahead of the chart canvases, so toggling it moves every
+    // control after it, and none of them may be renamed by that alone.
+    let dock_was_open = app.surfaces.dock.visible();
+    app.surfaces.dock.toggle_visible();
+    run_frame(&mut app, &ctx);
+    let after = scene_control_ids(&observer_scene(&app));
+    assert_ne!(
+        after.iter().any(|id| id.starts_with("dock.")),
+        dock_was_open,
+        "switching the dock changes what is on screen"
+    );
+    let survivors: Vec<&String> = before
+        .iter()
+        .filter(|id| id.starts_with("tool_rail.") || id.starts_with("toolbar."))
+        .collect();
+    assert!(!survivors.is_empty(), "the rail and toolbar are on screen");
+    for id in survivors {
+        assert!(after.contains(id), "{id} kept its place and its name");
+    }
 
     let chip_rect = app
         .chrome_reads()
@@ -166,7 +162,7 @@ fn the_scene_names_the_corner_and_what_operates_it() {
         .expect("the corner is up");
     click_chart(&mut app, &ctx, chip_rect.center());
     let scene = observer_scene(&app);
-    let calls: Vec<String> = scene["controls"]
+    let calls: Vec<&str> = scene["controls"]
         .as_array()
         .expect("the scene reports a control list")
         .iter()
@@ -175,10 +171,8 @@ fn the_scene_names_the_corner_and_what_operates_it() {
                 .as_str()
                 .is_some_and(|id| id.starts_with("feed_status."))
         })
-        .filter_map(|control| control["capability_id"].as_str().map(str::to_owned))
+        .filter_map(|control| control["capability_id"].as_str())
         .collect();
-    // A connected feed gone silent leads with Reload: the popup fills and
-    // paints it first, and the scene lists it first.
     assert_eq!(calls, ["feed.reload", "feed.reconnect"]);
 }
 
@@ -545,9 +539,15 @@ fn gateway_client_reads_the_running_application() {
     close_test_gateway(&mut app, &ctx, &directory);
 }
 
+/// Every registered scope, captured once over the real split window,
+/// validates against its schema, and the pane-addressed ones name both panes
+/// by the ids and focus the rest of the capture uses. Each scope's rows are
+/// its owner test's; this is the window feeding all of them alike.
 #[test]
-fn observer_modules_project_headless_state_that_matches_their_schemas() {
-    let (app, _commands) = app_with_history(12);
+fn every_scope_over_the_real_window_validates_and_names_panes_alike() {
+    let (mut h, _commands) = split_harness(80);
+    h.state_mut().active_tab_mut().focus = PaneSide::Time(0);
+    let app = h.state();
     let mut registry = crate::control::standard_registry().unwrap();
     let descriptors = registry
         .descriptors()
@@ -557,141 +557,61 @@ fn observer_modules_project_headless_state_that_matches_their_schemas() {
         .iter()
         .map(|(scope_id, _)| scope_id.clone())
         .collect::<Vec<_>>();
-
     let capture = registry
-        .capture(&app, &observer_instance(), &scopes)
+        .capture(app, &observer_instance(), &scopes)
         .unwrap()
         .into_serialized()
         .unwrap();
     assert!(capture.omitted_scopes.is_empty());
-    assert_eq!(
-        capture.scopes.len(),
-        descriptors.len(),
-        "every registered scope is projected"
-    );
-    for (scope_id, schema) in descriptors {
-        let value = &capture
-            .scopes
-            .get(&scope_id)
-            .unwrap_or_else(|| panic!("{scope_id} was projected"))
-            .value;
-        quantick_control::schema::validate_instance(&schema, value)
+    assert_eq!(capture.scopes.len(), descriptors.len());
+    for (scope_id, schema) in &descriptors {
+        let value = &capture.scopes[scope_id].value;
+        quantick_control::schema::validate_instance(schema, value)
             .unwrap_or_else(|error| panic!("{scope_id} instance is invalid: {error}"));
     }
+    let value = |scope: &str| &capture.scopes[&observer_scope(scope)].value;
 
-    let chart = &capture.scopes[&observer_scope("chart.summary")].value;
-    assert_eq!(chart["panes"][0]["closed_bar_count"], "12");
-    assert_eq!(chart["panes"][0]["symbol"], "TESTUSDT");
-    assert_eq!(chart["panes"][0]["viewport"]["geometry_available"], false);
-    assert_eq!(chart["panes"][0]["viewport"]["visible_start_slot"], "0");
-    assert_eq!(
-        chart["panes"][0]["viewport"]["visible_end_slot_exclusive"],
-        "0"
-    );
-    let feed = &capture.scopes[&observer_scope("feed.status")].value;
-    assert_eq!(feed["tabs"][0]["history_trade_count"], "12");
-    assert_eq!(
-        feed["tabs"][0]["provenance"]["price"],
-        "venue_or_broker_trade"
-    );
-}
-
-/// Criterion 2 of roadmap 5.1, for the nine new scopes: a split chart
-/// captures both panes, keeps them apart, and keeps the focus and the
-/// provenance the trader can see on screen.
-#[test]
-fn observer_new_scopes_preserve_two_pane_focus_and_provenance() {
-    let (mut h, _commands) = split_harness(80);
-    let time_point = pane_point(h.state(), PaneSide::Time(0));
-    click_at(&mut h, time_point);
-    assert_eq!(h.state().active_tab().focused_side(), PaneSide::Time(0));
-
-    let mut registry = crate::control::standard_registry().unwrap();
-    let scopes = [
-        observer_scope("analysis.indicators"),
-        observer_scope("analysis.drawings"),
-        observer_scope("orderflow.footprint"),
-        observer_scope("session.paper"),
-        observer_scope("workspace.summary"),
-        observer_scope("chart.summary"),
-    ];
-    let capture = registry
-        .capture(h.state(), &observer_instance(), &scopes)
-        .unwrap()
-        .into_serialized()
-        .unwrap();
-
-    // The three pane-addressed scopes see both panes, and tell them apart
-    // by id and by side rather than by position.
-    let flow_id = h.state().active_tab().pane(PaneSide::Flow).id.to_string();
-    let time_id = (h.state().active_tab().pane(PaneSide::Time(0)).id).to_string();
-    for scope in [&scopes[0], &scopes[1], &scopes[2]] {
-        let panes = capture.scopes[scope].value["tabs"][0]["panes"]
+    let flow_id = app.active_tab().pane(PaneSide::Flow).id.to_string();
+    let time_id = app.active_tab().pane(PaneSide::Time(0)).id.to_string();
+    for scope in [
+        "analysis.indicators",
+        "analysis.drawings",
+        "orderflow.footprint",
+    ] {
+        let mut panes: Vec<_> = value(scope)["tabs"][0]["panes"]
             .as_array()
-            .unwrap_or_else(|| panic!("{scope} publishes a pane list"));
-        assert_eq!(panes.len(), 2, "{scope} captures both panes of a split");
-        let sides = panes
+            .unwrap_or_else(|| panic!("{scope} publishes a pane list"))
             .iter()
-            .map(|pane| pane["side"].as_str().unwrap())
-            .collect::<Vec<_>>();
-        assert!(
-            sides.contains(&"flow") && sides.contains(&"time"),
-            "{scope} names each pane's side; got {sides:?}"
-        );
-        let ids = panes
-            .iter()
-            .map(|pane| pane["pane_id"].as_str().unwrap().to_owned())
-            .collect::<Vec<_>>();
-        assert!(
-            ids.contains(&flow_id) && ids.contains(&time_id),
-            "{scope} addresses panes by the ids the rest of the capture uses"
+            .map(|pane| (pane["side"].clone(), pane["pane_id"].clone()))
+            .collect();
+        panes.sort_by_key(|(side, _)| side.to_string());
+        assert_eq!(
+            panes,
+            [
+                ("flow".into(), flow_id.clone().into()),
+                ("time".into(), time_id.clone().into())
+            ],
+            "{scope} names each pane by side and by the capture's ids"
         );
     }
-
-    // The focus itself stays where the interaction scope reports it: the
-    // new scopes address panes, they do not re-answer which one is focused,
-    // so the two can never disagree.
-    let focus = registry
-        .capture(
-            h.state(),
-            &observer_instance(),
-            std::slice::from_ref(&observer_scope("interaction.selection")),
-        )
-        .unwrap()
-        .into_serialized()
-        .unwrap();
-    let selection = &focus.scopes[&observer_scope("interaction.selection")].value;
+    let selection = value("interaction.selection");
     assert_eq!(selection["focused_pane_side"], "time");
     assert_eq!(selection["focused_pane_id"], time_id);
-
-    // Provenance survives the split: the paper ledger names its source once
-    // per tab, not once per pane, because that is where it lives.
-    let paper = &capture.scopes[&scopes[3]].value["tabs"][0];
-    assert_eq!(paper["provenance"], "paper_trading_session_ledger");
-    assert_eq!(paper["symbol"], "TESTUSDT");
-
-    // The workspace and chart summaries agree: both panes visible, one
-    // focused, each on the market the tab names.
-    let workspace = &capture.scopes[&scopes[4]].value["tabs"][0];
-    assert_eq!(workspace["layout"], "time_and_flow");
-    assert_eq!(workspace["focused_pane"], "time");
-    let visible = workspace["panes"]
+    assert_eq!(
+        value("workspace.summary")["tabs"][0]["focused_pane"],
+        "time"
+    );
+    let focused: Vec<_> = value("chart.summary")["panes"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|pane| pane["visible"] == true)
-        .collect::<Vec<_>>();
-    assert_eq!(visible.len(), 2);
-    let focused = visible.iter().filter(|pane| pane["focused"] == true);
-    assert_eq!(focused.count(), 1);
-    let panes = capture.scopes[&scopes[5]].value["panes"]
-        .as_array()
-        .unwrap();
-    assert_eq!(panes.len(), 2);
-    assert!(panes.iter().all(|pane| pane["feed_id"] == "binance"));
-    assert!(panes.iter().all(|pane| pane["symbol"] == "TESTUSDT"));
-    let focused = panes.iter().filter(|pane| pane["focused"] == true);
-    assert_eq!(focused.count(), 1);
+        .filter(|pane| pane["focused"] == true)
+        .map(|pane| (pane["pane_id"].clone(), pane["symbol"].clone()))
+        .collect();
+    assert_eq!(focused, [(time_id.into(), "TESTUSDT".into())]);
+    let feed = &value("feed.status")["tabs"][0];
+    assert_eq!(feed["history_trade_count"], "80");
+    assert_eq!(feed["provenance"]["price"], "venue_or_broker_trade");
 }
 
 /// Where a capture's time actually goes, scope by scope.
@@ -810,157 +730,12 @@ fn observer_max_chart_window_capture_stays_within_the_ui_budget() {
     );
 }
 
+/// The pointer resolves, from the frame it moved in, the exact bar under it
+/// and the canvas the scene names with its rectangle; over the time chart of
+/// a split it hits that chart's own copy of an all-charts mark. No capture
+/// carries the text the trader typed into the mark or the feed's notice.
 #[test]
-fn observer_cursor_resolves_the_exact_bar_under_the_pointer() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(40);
-    run_frame(&mut app, &ctx);
-    let expected_slot = 20usize;
-    let position = {
-        let pane = &app.active_tab().flow_pane;
-        let chart = pane
-            .frame
-            .chart_area
-            .expect("the pane reported its rect")
-            .egui();
-        let right = pane.frame.candles_right.unwrap_or_else(|| chart.right());
-        egui::pos2(
-            pane.model
-                .viewport
-                .x_center(expected_slot, right, pane.slots()),
-            chart.center().y,
-        )
-    };
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(position)]);
-
-    let mut registry = crate::control::standard_registry().unwrap();
-    let scope = observer_scope("interaction.cursor");
-    let capture = registry
-        .capture(&app, &observer_instance(), std::slice::from_ref(&scope))
-        .unwrap()
-        .into_serialized()
-        .unwrap();
-    let cursor = &capture.scopes[&scope].value;
-    assert_eq!(cursor["pointer_availability"]["available"], true);
-    assert_eq!(cursor["pointer"]["slot"], expected_slot.to_string());
-    assert_eq!(cursor["pointer"]["bar"]["slot"], expected_slot.to_string());
-    assert_eq!(cursor["pointer"]["bar"]["state"], "closed");
-    assert_eq!(cursor["pointer"]["symbol"], "TESTUSDT");
-}
-
-#[test]
-fn the_scene_names_the_same_controls_two_frames_running() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(20);
-    run_frame(&mut app, &ctx);
-    let first = observer_scene(&app);
-    run_frame(&mut app, &ctx);
-    let second = observer_scene(&app);
-    assert_eq!(
-        first, second,
-        "a frame passing may not rename anything on screen"
-    );
-
-    // And the identifiers are not positions in disguise. Switching the
-    // dock adds or removes a strip of tabs ahead of the chart canvases,
-    // moving every control after it; one that answered to its index would
-    // be renamed by that alone, and an assistant told to press it a moment
-    // later would press whatever had slid into its place.
-    let before = scene_control_ids(&first);
-    let dock_was_open = app.surfaces.dock.visible();
-    app.surfaces.dock.toggle_visible();
-    run_frame(&mut app, &ctx);
-    let after = scene_control_ids(&observer_scene(&app));
-    let dock_now_listed = after.iter().any(|id| id.starts_with("dock."));
-    assert_ne!(
-        dock_now_listed, dock_was_open,
-        "switching the dock changes what is on screen"
-    );
-    assert_ne!(
-        after.len(),
-        before.len(),
-        "so the controls after it have all moved"
-    );
-    let survivors: Vec<&String> = before
-        .iter()
-        .filter(|id| id.starts_with("tool_rail.") || id.starts_with("toolbar."))
-        .collect();
-    assert!(
-        !survivors.is_empty(),
-        "the rail and the layer toggles are on screen in this fixture"
-    );
-    for id in survivors {
-        assert!(
-            after.contains(id),
-            "{id} kept its place on screen and must keep its name"
-        );
-    }
-}
-
-#[test]
-fn the_control_the_cursor_resolves_to_is_one_the_scene_names() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(40);
-    run_frame(&mut app, &ctx);
-    let position = {
-        let pane = &app.active_tab().flow_pane;
-        let chart = pane
-            .frame
-            .chart_area
-            .expect("the pane reported its rect")
-            .egui();
-        chart.center()
-    };
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(position)]);
-
-    // One capture, so the two scopes cannot describe different moments.
-    let mut registry = crate::control::standard_registry().unwrap();
-    let scopes = [
-        observer_scope("interaction.cursor"),
-        observer_scope("scene.controls"),
-    ];
-    let capture = registry
-        .capture(&app, &observer_instance(), &scopes)
-        .unwrap()
-        .into_serialized()
-        .unwrap();
-    let cursor = &capture.scopes[&scopes[0]].value;
-    let scene = &capture.scopes[&scopes[1]].value;
-
-    assert_eq!(cursor["semantic_scene"]["available"], true);
-    assert_eq!(
-        cursor["pointer"]["control_id_availability"]["available"],
-        true
-    );
-    let under_pointer = cursor["pointer"]["control_id"]
-        .as_str()
-        .expect("the pointer resolves to a control");
-    assert!(
-        scene_control_ids(scene).contains(&under_pointer.to_owned()),
-        "the cursor answered {under_pointer}, which the scene does not name"
-    );
-
-    // And it is the canvas of the pane the cursor reports, not merely some
-    // control that happens to exist.
-    let control = scene_control(scene, under_pointer);
-    assert_eq!(control["role"], "canvas");
-    assert_eq!(control["owner"]["kind"], "tab");
-    assert_eq!(
-        control["control_id"],
-        format!(
-            "pane.{}.canvas",
-            cursor["pointer"]["pane_id"].as_str().unwrap()
-        )
-    );
-
-    // A canvas is the one control the frame already measured, so it is the
-    // one that answers with a rectangle instead of saying it has none.
-    assert_eq!(control["bounds_availability"]["available"], true);
-    assert!(control["bounds"]["width_pt"].is_string());
-}
-
-#[test]
-fn observer_resolves_mirrored_drawings_without_leaking_user_text() {
+fn the_cursor_resolves_the_bar_canvas_and_mark_under_the_pointer() {
     const CANARY: &str = "CANARY_PRIVATE_PATH_C:\\Users\\Trader\\secret";
 
     let (mut h, _commands) = split_harness(200);
@@ -992,49 +767,91 @@ fn observer_resolves_mirrored_drawings_without_leaking_user_text() {
     h.state_mut().active_tab_mut().link.notice = FeedNotice::attention(CANARY, CANARY);
     h.step();
 
-    let time_chart = (h.state().active_tab().pane(PaneSide::Time(0)).frame)
-        .chart_area
-        .expect("time pane reported its rect")
-        .egui();
-    let position = egui::pos2(
-        time_chart.center().x,
-        price_y(h.state(), PaneSide::Time(0), price),
-    );
-    step_events(&mut h, vec![egui::Event::PointerMoved(position)]);
-
     let mut registry = crate::control::standard_registry().unwrap();
     let scopes = [
         observer_scope("feed.status"),
         observer_scope("interaction.cursor"),
         observer_scope("interaction.selection"),
+        observer_scope("scene.controls"),
     ];
-    let capture = registry
-        .capture(h.state(), &observer_instance(), &scopes)
-        .unwrap()
-        .into_serialized()
-        .unwrap();
-    let encoded = serde_json::to_string(&capture).unwrap();
+    let mut point_at = |h: &mut AppHarness, position| {
+        step_events(h, vec![egui::Event::PointerMoved(position)]);
+        let capture = (registry.capture(h.state(), &observer_instance(), &scopes))
+            .unwrap()
+            .into_serialized()
+            .unwrap();
+        assert!(
+            !serde_json::to_string(&capture).unwrap().contains(CANARY),
+            "observer output redacts user text"
+        );
+        scopes
+            .clone()
+            .map(|scope| capture.scopes[&scope].value.clone())
+    };
+
+    // A closed bar the flow chart shows.
+    let (bar_slot, position) = {
+        let pane = &h.state().active_tab().flow_pane;
+        let (start, end) = pane.visible_slots().expect("the pane is drawn");
+        let bar_slot = (start + end.min(pane.closed_slots())) / 2;
+        let chart = (pane.frame.chart_area)
+            .expect("the pane reported its rect")
+            .egui();
+        let right = pane.frame.candles_right.unwrap_or_else(|| chart.right());
+        let x = (pane.model.viewport).x_center(bar_slot, right, pane.slots());
+        (bar_slot, egui::pos2(x, chart.center().y))
+    };
+    let [_, cursor, _, scene] = point_at(&mut h, position);
+    let pointer = &cursor["pointer"];
+    let expected = serde_json::Value::from(bar_slot.to_string());
+    assert_eq!(
+        (&pointer["slot"], &pointer["bar"]["slot"]),
+        (&expected, &expected)
+    );
+    assert_eq!(
+        (&pointer["bar"]["state"], &pointer["symbol"]),
+        (&"closed".into(), &"TESTUSDT".into())
+    );
+    let available = |reading: &serde_json::Value| reading["available"] == true;
+    assert!(available(&cursor["semantic_scene"]) && available(&pointer["control_id_availability"]));
+    let under = pointer["control_id"]
+        .as_str()
+        .expect("the pointer resolves to a control");
+    let flow_id = h.state().active_tab().flow_pane.id;
+    assert_eq!(under, format!("pane.{flow_id}.canvas"));
+    assert_eq!(pointer["pane_id"], flow_id.to_string());
+    let control = scene_control(&scene, under);
+    assert_eq!(
+        (&control["role"], &control["owner"]["kind"]),
+        (&"canvas".into(), &"tab".into())
+    );
     assert!(
-        !encoded.contains(CANARY),
-        "observer output redacts user text"
+        control["bounds"]["width_pt"].is_string(),
+        "a canvas has its rectangle"
     );
 
-    let notice = &capture.scopes[&scopes[0]].value["tabs"][0]["notice"];
-    assert_eq!(notice["kind"], "attention");
-    assert_eq!(notice["headline_present"], true);
-    assert_eq!(notice["next_step_present"], true);
+    // The mark on the time chart: every chart of the market holds it itself,
+    // so the hit is the time chart's own copy, not a mirror of the flow's.
+    let time_chart = (h.state().active_tab().pane(PaneSide::Time(0)).frame)
+        .chart_area
+        .expect("time pane reported its rect")
+        .egui();
+    let y = price_y(h.state(), PaneSide::Time(0), price);
+    let [feed, cursor, selection, _] = point_at(&mut h, egui::pos2(time_chart.center().x, y));
     assert_eq!(
-        notice["text_availability"],
-        "redacted_pending_attention_scope"
+        feed["tabs"][0]["notice"],
+        serde_json::json!({
+            "kind": "attention",
+            "headline_present": true,
+            "next_step_present": true,
+            "text_availability": "redacted_pending_attention_scope",
+        })
     );
-    let drawing = &capture.scopes[&scopes[1]].value["pointer"]["drawing"];
-    // Every chart of the market holds the mark itself: the hit is the time
-    // chart's own copy, not a mirror of the flow chart's.
+    let drawing = &cursor["pointer"]["drawing"];
     assert_eq!(drawing["mirrored"], false);
     assert_eq!(drawing["owner_pane_side"], "time");
     assert_eq!(drawing["user_label_present"], true);
-    let selection = &capture.scopes[&scopes[2]].value["drawing"];
-    assert_eq!(selection["user_label_present"], true);
+    assert_eq!(selection["drawing"]["user_label_present"], true);
 }
 
 /// Criteria 1 and 2 of roadmap 5.4: an agent explains the running session
