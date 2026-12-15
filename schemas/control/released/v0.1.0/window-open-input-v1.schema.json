@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Which window to open: an id of the windows table.",
+  "properties": {
+    "id": {
+      "enum": [
+        "replay_browser",
+        "discipline",
+        "keyboard_shortcuts",
+        "replay_format_help",
+        "about_workspaces",
+        "about_quantick"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "title": "WindowOpenInput",
+  "type": "object"
+}

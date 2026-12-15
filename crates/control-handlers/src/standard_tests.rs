@@ -5,6 +5,8 @@ use unreached::Unreached;
 
 #[path = "standard/contract_tests.rs"]
 mod contract_tests;
+#[path = "published_schema_compatibility_tests.rs"]
+mod published_schema_compatibility;
 #[path = "standard/retry_matrix_tests.rs"]
 mod retry_matrix;
 #[path = "standard/schemas_tests.rs"]
