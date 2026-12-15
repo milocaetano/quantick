@@ -11,10 +11,13 @@
 //!
 //! Two tests stay here because the composed window is their subject: every
 //! reachable `optional` row retried under its key through the real app host,
-//! and a keyed action held past its deadline. What one owner decides is
-//! proven by that owner: the idempotency store in `control-host`, the key
-//! policy in `control`, revocation in `gateway`, each handler's effect in
-//! `control-handlers`; the matrix's proof column names those tests.
+//! and a keyed action held past its deadline. A row's own rule is proven by
+//! the crate that decides it, and the matrix's proof column names that test:
+//! the key policy in `control`, the grants and refusals in `control-host`,
+//! the answer the wire refuses in `gateway`, each handler's effect in
+//! `control-handlers`, the feed state in `session`. Rules every row shares
+//! are their owners' own tests, not cited per row: the idempotency store in
+//! `control-host` and revocation in `gateway`.
 //!
 //! The application thread is served through the `#[cfg(test)]` seams in
 //! `control/gateway/tests/retry_seams_tests.rs` where a test has to see what reached it:

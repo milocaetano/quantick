@@ -2,6 +2,7 @@ use super::*;
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_control::error::codes;
 use quantick_control_host::authority::COCKPIT_LAYOUT_PERMISSION_ID;
+use quantick_engine::BarSpec;
 use serde_json::{Value, json};
 
 /// Resizing a context pair is a layout call: the cockpit scope alone
@@ -28,6 +29,8 @@ struct FakeCanvas {
     flow_rail: bool,
     hidden: Vec<PaneSide>,
     focus: PaneSide,
+    /// The bars every context chart shares here.
+    bars: SpecSelector,
 }
 
 struct FakeLayout {
@@ -48,6 +51,7 @@ impl FakeLayout {
                 flow_rail: true,
                 hidden: Vec::new(),
                 focus: PaneSide::Flow,
+                bars: SpecSelector::new(BarSpec::Tick(1)),
             },
             book: LayoutBook::default(),
         }
@@ -95,8 +99,8 @@ impl LayoutTab for FakeCanvas {
     fn focus(&mut self, side: PaneSide) -> bool {
         std::mem::replace(&mut self.focus, side) != side
     }
-    fn bars_mut(&mut self, _: usize) -> Option<&mut SpecSelector> {
-        None
+    fn bars_mut(&mut self, pane: usize) -> Option<&mut SpecSelector> {
+        (pane > 0).then_some(&mut self.bars)
     }
     fn set_pane_bar_spec(&mut self, _: usize, _: BarConfiguration) -> Result<bool, OwnerFault> {
         Ok(false)
@@ -237,6 +241,10 @@ fn every_v2_layout_call_answers_the_share_as_a_decimal_string() {
         (EXPAND_CAPABILITY_ID, json!({})),
         (FLOW_COLLAPSE_CAPABILITY_ID, json!({})),
         (FLOW_EXPAND_CAPABILITY_ID, json!({})),
+        (
+            INTERVAL_CAPABILITY_ID,
+            json!({ "pane": "1", "interval_ms": 300_000 }),
+        ),
     ] {
         let mut layout = FakeLayout::drawn();
         let answer = call(&mut layout, capability, v2::VERSION, input.clone())

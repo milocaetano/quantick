@@ -11,13 +11,14 @@ use crate::retry_matrix::{READBACKS, drift};
 
 /// Where the tests that prove the rows live, relative to
 /// `crates/control-handlers`: the transport tests, and the owners of the key
-/// policy, the idempotency store, the grants and the feed state. A row's
+/// policy, the grants, the answer the wire refuses and the feed state. A row's
 /// proving test must be a function under one of them or under
 /// [`HANDLER_PROOFS`].
 const PROOF_SOURCES: &[&str] = &[
     "../ui-egui/src/app/tests",
     "../control/src",
     "../control-host/src",
+    "../gateway/src",
     "../session/src",
 ];
 
