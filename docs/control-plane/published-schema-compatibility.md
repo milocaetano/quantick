@@ -79,8 +79,8 @@ Real-schema variants demonstrate the production version policy:
 - Deleting `intake_lag`, which `observer-health-summary-v1` published at
   v0.1.0, fails at v1.
 - Adding an optional `client_note` property passes at v1.
-- The request-envelope breaking variant are accepted at explicit v2 while still classified
-  `Breaking`; zero and decreasing versions are rejected.
+- The request-envelope breaking variant is accepted at explicit v2 while still
+  classified `Breaking`; zero and decreasing versions are rejected.
 
 The breaking variants run through the same complete generated-document gate
 as the normal tests, so they fail even if a current snapshot were regenerated
