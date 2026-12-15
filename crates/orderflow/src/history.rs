@@ -9,10 +9,12 @@ use quantick_orderbook::{
 };
 use rust_decimal::Decimal;
 
-use super::config::{BubbleSizeReference, HeatmapConfig};
+use super::config::theme::PRESENCE_INTENSITY;
+use super::config::{BubbleSizeReference, HeatmapConfig, IntensityMode};
 use super::scale::{SessionScale, SummaryScale};
 
 mod bbo;
+mod heat_scale;
 mod ingest;
 mod openings;
 mod queries;
@@ -24,6 +26,9 @@ mod tape_range;
 #[cfg(test)]
 pub(crate) use bbo::tests::fixture as bbo_fixture;
 pub use bbo::{BboStep, BboTrail};
+pub use heat_scale::HeatScale;
+#[cfg(test)]
+pub(crate) use heat_scale::tests as heat_scale_tests;
 pub use openings::{RecordedOpeningAnchors, RecordedOpenings};
 
 /// Resting side represented by a liquidity run.
@@ -287,6 +292,9 @@ pub struct LiquidityHistory {
     /// `approximate_history_bytes`, like `aggression_max_ms`; retention and the cap
     /// prune it beside the runs.
     bbo: BboTrail,
+    /// The heat scale in force over book time ([`Self::heat_scale_at`]); pruned
+    /// beside the runs and left out of `approximate_history_bytes`.
+    heat_scales: heat_scale::HeatScaleLog,
 }
 
 impl LiquidityHistory {
@@ -319,6 +327,7 @@ impl LiquidityHistory {
             pending_gap: None,
             counters: HistoryCounters::default(),
             bbo: BboTrail::default(),
+            heat_scales: heat_scale::HeatScaleLog::default(),
         }
     }
 }

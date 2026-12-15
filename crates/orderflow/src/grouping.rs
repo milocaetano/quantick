@@ -109,6 +109,12 @@ pub struct VisualLiquidityRun {
     pub start_ms: i64,
     /// Exclusive change timestamp.
     pub end_ms: i64,
+    /// When the range last changed: `start_ms`, or earlier for a run the
+    /// window's start clips, as far back as the supplied base runs show.
+    /// What a band's colour is dated by
+    /// ([`LiquidityHistory::heat_scale_at`](crate::history::LiquidityHistory::heat_scale_at)),
+    /// so a moving window cannot recolour a level that only rested.
+    pub since_ms: i64,
 }
 
 /// One factual change between two visual-range quantities.
@@ -181,6 +187,8 @@ struct Change {
 #[derive(Debug, Default)]
 struct Group {
     changes: BTreeMap<i64, Change>,
+    /// The latest start among the base runs that began before the window.
+    began_before_ms: Option<i64>,
     sizes: Vec<(i64, bool, Decimal)>,
 }
 
@@ -272,6 +280,9 @@ pub fn sweep_grouped_runs<'a>(
         let key = GroupKey::new(run.generation, run.side, price_bucket);
         let group = groups.entry(key).or_default();
         let start_ms = run.start_ms.max(window.start_ms);
+        if run.start_ms < window.start_ms {
+            group.began_before_ms = group.began_before_ms.max(Some(run.start_ms));
+        }
         if start_ms <= render_end {
             let start = group.changes.entry(start_ms).or_default();
             start.starts += run.quantity;
@@ -305,6 +316,7 @@ pub fn sweep_grouped_runs<'a>(
         let mut standing = Sizes::default();
         let mut peak = Decimal::ZERO;
         let mut interval_start = window.start_ms;
+        let mut interval_since = window.start_ms;
         // Added first at an instant: a run that starts and ends at one
         // instant leaves nothing standing.
         group
@@ -338,6 +350,7 @@ pub fn sweep_grouped_runs<'a>(
                     peak: peak_before,
                     start_ms: interval_start,
                     end_ms: timestamp_ms.min(render_end),
+                    since_ms: interval_since,
                 });
             }
 
@@ -358,6 +371,13 @@ pub fn sweep_grouped_runs<'a>(
             }
             (quantity, peak) = (after, peak_after);
             interval_start = timestamp_ms;
+            // At the window's start with no base run truly starting there,
+            // the range stands as its clipped runs left it.
+            interval_since = if timestamp_ms == window.start_ms && !change.observed {
+                group.began_before_ms.unwrap_or(timestamp_ms)
+            } else {
+                timestamp_ms
+            };
         }
 
         if quantity > Decimal::ZERO && render_end > interval_start {
@@ -369,6 +389,7 @@ pub fn sweep_grouped_runs<'a>(
                 peak,
                 start_ms: interval_start,
                 end_ms: render_end,
+                since_ms: interval_since,
             });
         }
     }

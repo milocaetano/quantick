@@ -311,19 +311,20 @@ pub(super) fn project_lane_heat_folded(
     reference: Decimal,
     fold: &mut LaneFold,
 ) -> (Vec<HeatmapCell>, usize, Option<BookSource>) {
-    let key = (reference, None);
+    let key = (reference, false);
     project_lane_heat_scaled(history, timeline, prices, grouping, key, fold)
 }
 
 /// [`project_lane_heat`] on a lane `fold` kept between requests: an averaged
-/// lane folds only the runs closed since the last one. Bands colour on the
-/// settled half's book scale, falling back to `reference` without one.
+/// lane folds only the runs closed since the last one. With `scaled` (the
+/// settled half measured a book) each band colours on the scale in force
+/// when it began; otherwise on `reference`.
 pub(super) fn project_lane_heat_scaled(
     history: &LiquidityHistory,
     timeline: &BarTimeline,
     prices: PriceWindow,
     grouping: EffectiveGrouping,
-    (reference, scale): (Decimal, Option<super::HeatScale>),
+    (reference, scaled): (Decimal, bool),
     fold: &mut LaneFold,
 ) -> (Vec<HeatmapCell>, usize, Option<BookSource>) {
     let config = history.config();
@@ -420,6 +421,7 @@ pub(super) fn project_lane_heat_scaled(
                     x1,
                     y0,
                     y1,
+                    at_ms: run.since_ms,
                     carried,
                     time_averaged: depth.time_averaged,
                     current_book: false,
@@ -461,6 +463,7 @@ pub(super) fn project_lane_heat_scaled(
                     x1,
                     y0,
                     y1,
+                    at_ms: source.event_ms,
                     carried: false,
                     time_averaged: false,
                     current_book: true,
@@ -520,7 +523,10 @@ pub(super) fn project_lane_heat_scaled(
             (drafts, 0, lead_drafts)
         }
     };
-    let key = HeatKey { reference, scale };
+    let key = HeatKey {
+        reference,
+        scales: scaled.then_some(history),
+    };
     let (mut cells, mut dropped) = finish_with_priority(drafts, key, config, averaging);
     dropped += capped_out;
     // The lead only takes what the lane left of the cap, newest first: it

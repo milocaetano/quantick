@@ -128,6 +128,7 @@ pub(super) fn select(
             x1,
             y0,
             y1,
+            at_ms: runs.since((generation, ask, price_bucket), from_ms),
             carried: false,
             time_averaged: false,
             current_book: false,

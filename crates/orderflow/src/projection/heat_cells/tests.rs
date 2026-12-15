@@ -24,10 +24,10 @@ fn cached_rows_match_exact_clipping_on_each_price_grid() {
 }
 
 /// The pre-existing reference path: a reference of one, no measured book.
-fn one() -> HeatKey {
+fn one() -> HeatKey<'static> {
     HeatKey {
         reference: Decimal::ONE,
-        scale: None,
+        scales: None,
     }
 }
 
@@ -37,21 +37,27 @@ fn one() -> HeatKey {
 /// (peak equal to the quantity) reads as it always did.
 #[test]
 fn a_band_reads_its_largest_level_on_the_scale() {
+    let pinned = LiquidityHistory::new(HeatmapConfig {
+        intensity_mode: IntensityMode::Fixed(Decimal::from(181)),
+        ..HeatmapConfig::default()
+    });
     let key = HeatKey {
         reference: Decimal::ONE,
-        scale: Some(HeatScale {
-            floor_q: -12,
-            full_q: 30,
-        }),
+        scales: Some(&pinned),
     };
     let wall = Decimal::from(300);
     let band = wall + Decimal::new(3, 1) * Decimal::from(431);
-    assert_eq!(key.intensity(band, wall, 1.8), 1.0, "the wall reads full");
-    let scale = key.scale.unwrap();
+    assert_eq!(
+        key.intensity(0, band, wall, 1.8),
+        1.0,
+        "the wall reads full"
+    );
+    let scale = pinned.heat_scale_at(0).unwrap();
+    assert_eq!(scale.full_q, 30);
     for size in [Decimal::new(5, 1), Decimal::from(4), Decimal::from(300)] {
         let level = size.to_f64().unwrap();
         assert_eq!(
-            key.intensity(size, size, 1.8),
+            key.intensity(0, size, size, 1.8),
             scale.intensity(level, 1.8),
             "a single level of {size} reads as before"
         );
@@ -78,6 +84,7 @@ fn drafts(count: usize) -> Vec<DraftCell> {
                 x1: (index + 1) as f64 / (count + 1) as f64,
                 y0: 0.2,
                 y1: 0.3,
+                at_ms: 0,
                 carried: index.is_multiple_of(3),
                 time_averaged: false,
                 current_book: false,
@@ -164,6 +171,7 @@ fn the_integer_cap_keeps_what_the_draft_ranking_keeps() {
                 x1: f64::from(i32::try_from((index * 11) % 7).unwrap()) / 7.0,
                 y0: 0.0,
                 y1: 1.0,
+                at_ms: 0,
                 carried: index % 5 == 0,
                 time_averaged: index % 7 == 0,
                 current_book: index % 11 == 0,

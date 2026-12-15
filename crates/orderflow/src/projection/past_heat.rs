@@ -431,6 +431,7 @@ pub fn project_past_heat(
                 x1,
                 y0,
                 y1,
+                at_ms: run.since_ms,
                 carried: false,
                 time_averaged: false,
                 current_book: false,
@@ -447,7 +448,7 @@ pub fn project_past_heat(
         liquidity_reference(config, blocks.iter().map(|draft| draft.quantity));
     let key = HeatKey {
         reference: heat.liquidity_reference,
-        scale: super::HeatScale::measure(history, config),
+        scales: Some(history),
     };
     (heat.cells, _) = finish_cells(blocks, key, config);
     // The insets take a budget of their own, nearest the window first; past

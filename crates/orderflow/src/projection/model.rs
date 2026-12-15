@@ -500,8 +500,10 @@ pub struct SettledProjection {
     pub gaps: Arc<Vec<GapPrimitive>>,
     pub effective_grouping: EffectiveGrouping,
     pub liquidity_reference: Decimal,
-    /// The scale the bands are coloured on ([`HeatScale::measure`]); the live
-    /// half colours on it too. `None` when no book was measured.
+    /// The scale in force at the newest book
+    /// ([`LiquidityHistory::heat_scale_at`](crate::history::LiquidityHistory::heat_scale_at));
+    /// each band colours on the one in force when it began, on both halves.
+    /// `None` when no book was measured.
     pub heat_scale: Option<super::HeatScale>,
     pub aggression_reference: Decimal,
     pub summary_reference: Decimal,

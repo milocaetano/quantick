@@ -16,7 +16,7 @@ use crate::history::{CoverageSegment, LiquidityHistory};
 use quantick_orderbook::BookSide;
 
 /// A visual range: generation, ask side, lower edge.
-type Range = (u64, bool, Decimal);
+pub(super) type Range = (u64, bool, Decimal);
 /// A run's place in the sweep's order: start, end, then its range.
 type Order = (i64, i64, u64, bool, Decimal);
 /// A run's quantity and peak ([`VisualLiquidityRun::peak`]).
@@ -43,6 +43,12 @@ pub(crate) struct LaneRuns {
     frontier_ms: i64,
     /// Runs ending at or before this were dropped; an earlier window refolds.
     pruned_through_ms: i64,
+    /// Where the runs were last swept whole: a run starting there may be
+    /// one that window's start clipped.
+    refolded_ms: i64,
+    /// The runs the whole sweep clipped at its start, and when each last
+    /// changed ([`VisualLiquidityRun::since_ms`]).
+    clipped_since: BTreeMap<Range, i64>,
     /// Runs ending before the frontier, in the band.
     settled: BTreeMap<Order, Depth>,
     /// Each range's run reaching the frontier: its start and depth.
@@ -109,6 +115,7 @@ impl LaneRuns {
                 band: (window.price_low - height, window.price_high + height),
                 frontier_ms: window.start_ms,
                 pruned_through_ms: window.start_ms,
+                refolded_ms: window.start_ms,
                 #[cfg(test)]
                 refolds,
                 ..Self::default()
@@ -116,7 +123,8 @@ impl LaneRuns {
         }
         self.seen = seen;
         self.prune(window.start_ms);
-        let stitched = self.stitch(history, grouping, window);
+        let (stitched, clipped) = self.stitch(history, grouping, window);
+        self.clipped_since.extend(clipped);
         let frontier_ms = history
             .latest_book_ms()
             .map_or(self.frontier_ms, |latest| latest.min(render_end))
@@ -198,14 +206,27 @@ impl LaneRuns {
         self.pruned_through_ms = start_ms;
     }
 
+    /// When the run of `range` held as starting at `start_ms` last changed
+    /// ([`VisualLiquidityRun::since_ms`]): its start, unless the whole sweep
+    /// clipped it there.
+    pub(super) fn since(&self, range: Range, start_ms: i64) -> i64 {
+        if start_ms == self.refolded_ms {
+            self.clipped_since.get(&range).copied().unwrap_or(start_ms)
+        } else {
+            start_ms
+        }
+    }
+
     /// The runs from the frontier on, each run held open there continued
-    /// from its start, sorted.
+    /// from its start, sorted; and, while the frontier is still where the
+    /// runs were swept whole, the runs that sweep clipped with when each
+    /// last changed.
     fn stitch(
         &self,
         history: &LiquidityHistory,
         grouping: EffectiveGrouping,
         window: GroupingWindow,
-    ) -> Vec<(Order, Depth)> {
+    ) -> (Vec<(Order, Depth)>, Vec<(Range, i64)>) {
         // The window's own read takes the open runs only when the book
         // changed after its start; from the frontier, which can be the
         // newest change, they are taken as that read takes them.
@@ -228,11 +249,16 @@ impl LaneRuns {
             },
         );
         let mut open = self.open.clone();
+        let refolding = self.frontier_ms == self.refolded_ms;
+        let mut clipped = Vec::new();
         let mut stitched: Vec<(Order, Depth)> = tail
             .runs
             .into_iter()
             .map(|run| {
                 let range = (run.generation, run.side == BookSide::Ask, run.price_bucket);
+                if refolding && run.since_ms < run.start_ms {
+                    clipped.push((range, run.since_ms));
+                }
                 let start_ms = match open.get(&range) {
                     Some(&(start_ms, depth))
                         if run.start_ms == self.frontier_ms
@@ -257,7 +283,7 @@ impl LaneRuns {
             )
         }));
         stitched.sort_unstable_by_key(|(order, _)| *order);
-        stitched
+        (stitched, clipped)
     }
 
     /// The held runs clipped to `window`, in the sweep's order. With
@@ -288,6 +314,7 @@ impl LaneRuns {
                     peak,
                     start_ms,
                     end_ms,
+                    since_ms: self.since((order.2, order.3, order.4), order.0),
                 },
             )
         };

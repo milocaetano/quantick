@@ -102,6 +102,7 @@ impl LiquidityHistory {
         self.archived.clear();
         self.active.clear();
         self.bbo.clear();
+        self.heat_scales.clear();
         self.coverage.clear();
         self.book_eviction = None;
         self.gaps.clear();

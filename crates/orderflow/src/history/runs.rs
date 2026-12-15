@@ -156,6 +156,7 @@ impl LiquidityHistory {
     pub(super) fn prune(&mut self, now_ms: i64) {
         let cutoff = now_ms.saturating_sub(self.config.retention_ms);
         self.truncate_before(cutoff);
+        self.heat_scales.prune(cutoff);
 
         while self.archived.len() > self.config.max_history_runs {
             let Some(end_ms) = self.archived.front().and_then(|run| run.end_ms) else {

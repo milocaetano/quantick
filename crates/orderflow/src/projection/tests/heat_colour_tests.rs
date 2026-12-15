@@ -4,11 +4,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rust_decimal::prelude::ToPrimitive as _;
+
 use super::*;
 use crate::config::IntensityMode;
 use crate::config::theme::PaletteChoice;
 use crate::config::theme::{OrderflowRenderStyle, PRESENCE_ALPHA, heat_fill_parts};
-use crate::projection::heat_scale::tests::{WIN_ASKS, WIN_BIDS, win_snapshot};
+use crate::history::heat_scale_tests::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
 
 fn heat_config(display_grouping: DisplayGrouping) -> HeatmapConfig {
     HeatmapConfig {
@@ -120,7 +122,7 @@ fn colour_of_a_level_is_identical_across_zoom_and_pan() {
             "{:?}",
             Some(HeatScale {
                 floor_q: 32,
-                full_q: 40
+                full_q: 42
             })
         )]
     );
@@ -168,7 +170,7 @@ fn grouped_cells_colour_by_their_largest_level() {
     // The real book: a band reads its largest level, and its quantity stays
     // the honest sum.
     let mut history = standing(heat_config(DisplayGrouping::Native), &WIN_BIDS, &WIN_ASKS);
-    let wall_price = Decimal::from(super::super::heat_scale::tests::WIN_TOUCH - 5 * 33);
+    let wall_price = Decimal::from(WIN_TOUCH - 5 * 33);
     for multiple in [1_u32, 2, 5] {
         grouped(&mut history, DisplayGrouping::Multiple(multiple));
         let settled = project_settled(&history, &timeline, window(99_600, 100_400), None);
@@ -184,8 +186,7 @@ fn grouped_cells_colour_by_their_largest_level() {
                 .iter()
                 .enumerate()
                 .filter(|(index, _)| {
-                    let price = Decimal::from(super::super::heat_scale::tests::WIN_TOUCH)
-                        - Decimal::from(5 * *index as i64);
+                    let price = Decimal::from(WIN_TOUCH) - Decimal::from(5 * *index as i64);
                     range.contains(&price)
                 })
                 .map(|(_, size)| *size)
@@ -305,4 +306,95 @@ fn the_same_history_colours_the_same() {
     let second = project_settled(&history, &timeline, prices, None);
     assert!(first.heat_scale.is_some());
     assert_eq!(first, second);
+}
+
+/// A level's painted colour and where its band begins, per level.
+fn painted(cells: &[HeatmapCell]) -> BTreeMap<(bool, Decimal, u64), Colour> {
+    let style = dark_style();
+    cells
+        .iter()
+        .map(|cell| {
+            let colour = (
+                cell.intensity.to_bits(),
+                fill(&style, cell).map(|(rgb, alpha)| (rgb, alpha.to_bits())),
+            );
+            (
+                (
+                    cell.side == BookSide::Bid,
+                    cell.price_bucket,
+                    cell.x0.to_bits(),
+                ),
+                colour,
+            )
+        })
+        .collect()
+}
+
+/// Heat already painted keeps its colour when a later book moves the scale:
+/// a band reads the scale in force when it began, on the whole chart and on
+/// a window that begins after the scale moved.
+#[test]
+fn a_later_wall_does_not_recolour_the_past() {
+    let mut history = standing(heat_config(DisplayGrouping::Native), &WIN_BIDS, &WIN_ASKS);
+    let closed: Vec<Bar> = (0..8)
+        .map(|i| bar(i * 10_000, i * 10_000 + 9_999))
+        .collect();
+    let timeline = BarTimeline::from_bars(0, &closed, None, None);
+    let prices = window(99_600, 100_400);
+    let before = project_settled(&history, &timeline, prices, None);
+    let before_scale = before.heat_scale.unwrap();
+    let was = painted(&before.cells);
+    assert_eq!(was.len(), WIN_BIDS.len() + WIN_ASKS.len());
+
+    // Forty seconds on, twenty bid levels hold sixteen times their size.
+    let walls: Vec<BookLevel> = (20..40)
+        .map(|index| {
+            BookLevel::new(
+                Decimal::from(WIN_TOUCH - 5 * index as i64),
+                Decimal::from(WIN_BIDS[index] * 16),
+            )
+            .unwrap()
+        })
+        .collect();
+    history
+        .apply_delta(40_000, &BookDelta::new(3, 3, walls, vec![]))
+        .unwrap();
+    history
+        .apply_delta(79_000, &BookDelta::new(4, 4, vec![], vec![]))
+        .unwrap();
+    let after = project_settled(&history, &timeline, prices, None);
+    let after_scale = after.heat_scale.unwrap();
+    assert!(
+        after_scale.full_q >= before_scale.full_q + 8,
+        "the walls must move the scale: {before_scale:?} to {after_scale:?}"
+    );
+    assert_eq!(history.heat_scale_at(39_999), Some(before_scale));
+    let now = painted(&after.cells);
+    for (band, colour) in &was {
+        assert_eq!(now.get(band), Some(colour), "{band:?} was recoloured");
+    }
+    // What began after the scale moved reads the new one.
+    let fresh: Vec<&HeatmapCell> = after.cells.iter().filter(|cell| cell.x0 > 0.0).collect();
+    assert_eq!(fresh.len(), 20);
+    for cell in fresh {
+        let peak = cell.quantity.to_f64().unwrap();
+        assert_eq!(cell.intensity, after_scale.intensity(peak, 1.8), "{cell:?}");
+    }
+
+    // A window opening after the move clips the levels that only rested:
+    // they keep the colour they began with.
+    let late = BarTimeline::from_bars(5, &closed[5..], None, None);
+    let clipped = project_settled(&history, &late, prices, None);
+    let mut rested = 0;
+    for cell in clipped.cells.iter() {
+        let level = (cell.side == BookSide::Bid, cell.price_bucket);
+        let walled = cell.side == BookSide::Bid
+            && (20..40).any(|index| cell.price_bucket == Decimal::from(WIN_TOUCH - 5 * index));
+        if !walled {
+            let began = was[&(level.0, level.1, 0.0_f64.to_bits())];
+            assert_eq!(cell.intensity.to_bits(), began.0, "{level:?} recoloured");
+            rested += 1;
+        }
+    }
+    assert_eq!(rested, WIN_BIDS.len() + WIN_ASKS.len() - 20);
 }

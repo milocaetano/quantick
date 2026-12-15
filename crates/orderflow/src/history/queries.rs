@@ -227,6 +227,21 @@ impl LiquidityHistory {
             })
     }
 
+    /// The scale a heat band that began at `time_ms` is coloured against:
+    /// the one measured then, never a later one, so the book that came after
+    /// cannot recolour it. The trader's pinned maximum
+    /// ([`IntensityMode::Fixed`]) replaces every measured scale. `None`
+    /// before any book held a size.
+    #[must_use]
+    pub fn heat_scale_at(&self, time_ms: i64) -> Option<HeatScale> {
+        match self.config.intensity_mode {
+            IntensityMode::Fixed(_) => {
+                HeatScale::from_sample(Vec::new(), &self.config.intensity_mode)
+            }
+            IntensityMode::VisibleP99 => self.heat_scales.at(time_ms),
+        }
+    }
+
     /// Retained aggressive executions.
     pub fn aggressions(&self) -> impl Iterator<Item = &Aggression> {
         self.aggressions.iter()

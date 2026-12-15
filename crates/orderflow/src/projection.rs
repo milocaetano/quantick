@@ -25,7 +25,6 @@ mod dots;
 pub mod flow_tape;
 mod fold;
 mod heat_cells;
-mod heat_scale;
 mod lane_heat;
 mod lane_shift;
 mod model;
@@ -105,10 +104,10 @@ use fold::{FoldOrder, fold_to_budget, pane_budgets};
 use model::event_cap_key;
 use tiers::{TierClusters, TierCut, TierGrouping, cluster_tier, refine_tier, tier_primitives};
 
+pub use crate::history::HeatScale;
 #[cfg(test)]
 use heat_cells::percentile_99;
 use heat_cells::{DraftCell, HeatKey, PriceRows, book_gaps, finish_cells};
-pub use heat_scale::HeatScale;
 
 /// One level's resting liquidity inside one bar: every size it showed and
 /// for how long.
@@ -124,6 +123,8 @@ struct SlotHeat {
     stands: Vec<(Decimal, Decimal, i64)>,
     /// The bar's own duration.
     span_ms: i64,
+    /// When the level last changed inside this bar: what dates its colour.
+    since_ms: i64,
     y0: f64,
     y1: f64,
 }
@@ -277,6 +278,7 @@ pub fn project_settled(
             x1,
             y0,
             y1,
+            at_ms: run.since_ms,
             carried: false,
             time_averaged: false,
             current_book: false,
@@ -300,6 +302,7 @@ pub fn project_settled(
                         weighted: (Decimal::ZERO, Decimal::ZERO),
                         stands: Vec::new(),
                         span_ms: (span.end_ms - span.start_ms).max(1),
+                        since_ms: run.since_ms,
                         y0,
                         y1,
                     });
@@ -316,6 +319,7 @@ pub fn project_settled(
                 );
                 entry.stands.push((run.quantity, run.peak, overlap));
                 entry.generation = entry.generation.max(run.generation);
+                entry.since_ms = entry.since_ms.max(run.since_ms);
                 drawn = true;
             }
             // The run's bands on the tape are the live half's: they are read
@@ -343,7 +347,7 @@ pub fn project_settled(
     }
     for ((index, price_bucket, side), heat) in summary {
         let (x0, x1) = timeline.slot_bounds(index);
-        let (generation, y0, y1) = (heat.generation, heat.y0, heat.y1);
+        let (generation, y0, y1, at_ms) = (heat.generation, heat.y0, heat.y1, heat.since_ms);
         let (quantity, peak) = heat.standing_quantity();
         drafts.push(DraftCell {
             generation,
@@ -355,6 +359,7 @@ pub fn project_settled(
             x1,
             y0,
             y1,
+            at_ms,
             carried: false,
             time_averaged: false,
             current_book: false,
@@ -367,14 +372,14 @@ pub fn project_settled(
     // Hidden heat is gated after the reference, so the depletion floors keyed to the
     // P99 never move with the map switch, and before the drop accounting, so the health
     // counters never blame the cap for hidden cells. The cap keeps the strongest walls.
-    // Colour reads the whole newest book, never the drawn slice: zoom and pan
-    // cannot recolour a level.
+    // Colour reads the scale the book had when a band began, never the drawn
+    // slice nor a later book: zoom, pan and time cannot recolour a level.
     let heat_scale = depth_enabled
-        .then(|| HeatScale::measure(history, config))
+        .then(|| history.heat_scale_at(open_run_end_ms))
         .flatten();
     let key = HeatKey {
         reference: liquidity_reference,
-        scale: heat_scale,
+        scales: heat_scale.map(|_| history),
     };
     let (cells, dropped_cells) = finish_cells(drafts, key, config);
 
@@ -602,7 +607,7 @@ pub fn project_live_folded(
         timeline,
         prices,
         settled.effective_grouping,
-        (settled.liquidity_reference, settled.heat_scale),
+        (settled.liquidity_reference, settled.heat_scale.is_some()),
         fold,
     );
     let gaps = lane_heat::lead_gaps(history, timeline);

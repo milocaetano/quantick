@@ -9,7 +9,6 @@ use rust_decimal::Decimal;
 
 use rust_decimal::prelude::ToPrimitive as _;
 
-use super::heat_scale::HeatScale;
 use super::model::{BEFORE_CAPTURE, GapPrimitive, HISTORY_EVICTED, HeatmapCell, PriceWindow};
 use crate::config::theme::PRESENCE_INTENSITY;
 use crate::config::{HeatmapConfig, IntensityMode};
@@ -30,6 +29,10 @@ pub(super) struct DraftCell {
     pub(super) x1: f64,
     pub(super) y0: f64,
     pub(super) y1: f64,
+    /// When the band's size last changed
+    /// ([`crate::grouping::VisualLiquidityRun::since_ms`]): the instant whose
+    /// scale colours it ([`LiquidityHistory::heat_scale_at`]).
+    pub(super) at_ms: i64,
     /// Past the last confirmation, carried to the live edge.
     pub(super) carried: bool,
     pub(super) time_averaged: bool,
@@ -100,26 +103,35 @@ pub(super) fn percentile_99(values: impl Iterator<Item = Decimal>) -> Decimal {
     *positive.select_nth_unstable(rank.saturating_sub(1)).1
 }
 
-/// What a projection colours its bands against: the book's [`HeatScale`],
-/// read on a band's largest base level, or the pre-existing `reference`
-/// while no book has been measured.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct HeatKey {
+/// What a projection colours its bands against: the scale `scales`' book
+/// had in force when a band began, read on the band's largest base level,
+/// or the pre-existing `reference` without a history or before its book
+/// was measured.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct HeatKey<'a> {
     pub(super) reference: Decimal,
-    pub(super) scale: Option<HeatScale>,
+    pub(super) scales: Option<&'a LiquidityHistory>,
 }
 
-impl HeatKey {
-    /// The ramp position of a band holding `quantity` whose largest base
-    /// level holds `peak`: the peak on the scale's log range
-    /// ([`HeatScale::intensity`]), since its anchors are single levels and a
-    /// wall averaged over a wide band of dust would never read full; never
-    /// below the presence band while anything rests there.
-    pub(super) fn intensity(&self, quantity: Decimal, peak: Decimal, gamma: f32) -> f32 {
+impl HeatKey<'_> {
+    /// The ramp position of a band that last changed at `at_ms`, holding
+    /// `quantity`, whose largest base level holds `peak`: the peak on the
+    /// log range of the scale in force then
+    /// ([`HeatScale::intensity`](super::HeatScale::intensity)), since its
+    /// anchors are single levels and a wall averaged over a wide band of
+    /// dust would never read full; never below the presence band while
+    /// anything rests there.
+    pub(super) fn intensity(
+        &self,
+        at_ms: i64,
+        quantity: Decimal,
+        peak: Decimal,
+        gamma: f32,
+    ) -> f32 {
         if quantity <= Decimal::ZERO {
             return 0.0;
         }
-        match self.scale {
+        match self.scales.and_then(|history| history.heat_scale_at(at_ms)) {
             Some(scale) => scale.intensity(peak.to_f64().unwrap_or(0.0), gamma),
             None => super::normalized_log_intensity(quantity, self.reference, gamma)
                 .max(PRESENCE_INTENSITY),
@@ -132,7 +144,7 @@ impl HeatKey {
 /// cap dropped. Hidden heat drops nothing: the trader chose to hide it.
 pub(super) fn finish_cells(
     drafts: Vec<DraftCell>,
-    key: HeatKey,
+    key: HeatKey<'_>,
     config: &HeatmapConfig,
 ) -> (Vec<HeatmapCell>, usize) {
     finish_with_priority(drafts, key, config, false)
@@ -144,7 +156,7 @@ pub(super) fn finish_cells(
 /// the current rows compete with the lane's runs like any band.
 pub(super) fn finish_with_priority(
     mut drafts: Vec<DraftCell>,
-    key: HeatKey,
+    key: HeatKey<'_>,
     config: &HeatmapConfig,
     current_first: bool,
 ) -> (Vec<HeatmapCell>, usize) {
@@ -158,7 +170,7 @@ pub(super) fn finish_with_priority(
     let cells = drafts
         .into_iter()
         .map(|draft| {
-            let intensity = key.intensity(draft.quantity, draft.peak, config.gamma);
+            let intensity = key.intensity(draft.at_ms, draft.quantity, draft.peak, config.gamma);
             HeatmapCell {
                 generation: draft.generation,
                 side: draft.side,

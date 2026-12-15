@@ -374,6 +374,7 @@ impl Fold {
                         peak,
                         start_ms: low,
                         end_ms: high,
+                        since_ms: low,
                     },
                     time_averaged: averaged,
                 });
@@ -592,6 +593,7 @@ impl LaneFold {
             peak,
             start_ms: from_ms,
             end_ms: to_ms,
+            since_ms: from_ms,
         };
         let width_ms = self
             .fold

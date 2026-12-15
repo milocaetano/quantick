@@ -68,6 +68,7 @@ fn run(
         peak: quantity,
         start_ms,
         end_ms,
+        since_ms: start_ms,
     }
 }
 

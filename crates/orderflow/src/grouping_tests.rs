@@ -127,6 +127,7 @@ fn sums_base_runs_and_emits_one_visual_transition() {
                 peak: dec("6"),
                 start_ms: 100,
                 end_ms: 500,
+                since_ms: 100,
             },
             VisualLiquidityRun {
                 generation: 7,
@@ -136,6 +137,7 @@ fn sums_base_runs_and_emits_one_visual_transition() {
                 peak: dec("6"),
                 start_ms: 500,
                 end_ms: 1_000,
+                since_ms: 500,
             }
         ]
     );
@@ -264,4 +266,51 @@ fn a_range_reports_only_the_reduction_it_observed() {
     );
     let quantities: Vec<_> = grouped.runs.iter().map(|run| run.quantity).collect();
     assert_eq!(quantities, [dec("18"), dec("4")]);
+}
+
+/// A range the window's start clips is dated by its own last change, not by
+/// the window: the latest start among the base runs standing there. One that
+/// changes at or after the window's start is dated by that change.
+#[test]
+fn a_clipped_range_is_dated_by_its_last_change() {
+    let runs = [
+        run(BookSide::Ask, "100", "4", 100, None),
+        run(BookSide::Ask, "101", "6", 250, Some(700)),
+        run(BookSide::Ask, "102", "2", 100, None),
+        run(BookSide::Ask, "103", "9", 400, None),
+    ];
+    let clipping = GroupingWindow {
+        start_ms: 400,
+        ..window()
+    };
+    for (multiple, expected) in [
+        (
+            1,
+            vec![
+                ("100", 400, 100),
+                ("101", 400, 250),
+                ("102", 400, 100),
+                ("103", 400, 400),
+            ],
+        ),
+        (
+            2,
+            vec![("100", 400, 250), ("100", 700, 700), ("102", 400, 400)],
+        ),
+    ] {
+        let grouping =
+            EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), Decimal::ONE, dec("5"));
+        let mut dated: Vec<(Decimal, i64, i64)> =
+            sweep_grouped_runs(&runs, [&coverage(100, None)], grouping, clipping)
+                .runs
+                .iter()
+                .map(|run| (run.price_bucket, run.start_ms, run.since_ms))
+                .collect();
+        dated.sort_unstable();
+        let expected: Vec<(Decimal, i64, i64)> = expected
+            .into_iter()
+            .map(|(price, start_ms, since_ms)| (dec(price), start_ms, since_ms))
+            .collect();
+        assert_eq!(dated, expected, "x{multiple}");
+    }
 }
