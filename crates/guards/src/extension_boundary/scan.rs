@@ -52,8 +52,7 @@ pub(super) fn scan(source: &str) -> Result<FileScan, GuardError> {
             at += 1;
             continue;
         }
-        // Item-generating macros are not Rust items until expanded. Never
-        // accept an apparent protected impl inside their token trees as proof.
+        // Item-generating macros are not Rust items until expanded; never accept an impl inside their token trees as proof.
         if token.text == "!" {
             let next = at + 1;
             let open = if tokens.get(next).is_some_and(|t| t.pair.is_some()) {
@@ -121,8 +120,6 @@ pub(super) fn scan(source: &str) -> Result<FileScan, GuardError> {
             let end = terminator(&tokens, at + 1, ";")?;
             if let Some(eq) = (at + 1..end).find(|i| tokens[*i].text == "=") {
                 let rhs = &tokens[eq + 1..end];
-                // The existing callbacks mention a root as an argument, but
-                // name a function pointer, never the root itself.
                 let callback = rhs.first().is_some_and(|t| t.text == "fn")
                     && rhs.get(1).is_some_and(|t| t.text == "(")
                     || rhs
@@ -188,8 +185,7 @@ pub(super) fn scan(source: &str) -> Result<FileScan, GuardError> {
                 || tokens[..at]
                     .iter()
                     .rev()
-                    // A nested block can contain real items even inside a
-                    // parenthesized expression or an array's const length.
+                    // A nested block can contain real items even inside an expression.
                     .find(|t| t.pair.is_some_and(|end| end > at))
                     .is_some_and(|t| matches!(t.text.as_str(), "(" | "[")));
         if token.text == "impl" && !type_position {
@@ -386,8 +382,7 @@ fn validate_exclusions(source: &str, tokens: &[Token], flags: &[bool]) -> Result
                 format!("production classifier marker is not top-level: {text}"),
             ));
         }
-        // A classifier exclusion must end at a lexical boundary, not at a
-        // column-zero brace inside a raw string or nested block.
+        // A classifier exclusion must end at a lexical boundary, not inside a raw string or nested block.
         let last = flags
             .iter()
             .enumerate()

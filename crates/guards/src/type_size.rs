@@ -1,7 +1,4 @@
-//! How large one type may grow, rationed two ways under one guard: its
-//! fields ([`fields`]) and the files its inherent impls span ([`spread`]).
-//! Each keeps its own baseline, budget and `--tighten`, so neither can pay
-//! for the other's growth; [`check`] reports both.
+//! Two rationed measures of one type: its fields ([`fields`]) and the files its inherent impls span ([`spread`]), each on its own baseline so neither pays for the other's growth.
 
 pub mod fields;
 pub(crate) mod lex;
@@ -11,7 +8,6 @@ use std::path::Path;
 
 use crate::Finding;
 
-/// The tree every struct and crate is taken from.
 const SOURCE: &str = "crates/";
 
 /// What the guard asks for when the tree could not be scanned whole.
@@ -20,7 +16,6 @@ pub const UNMEASURED_REMEDY: &str = "The struct widths or impl spreads could not
     finding names. Until then the guard is not reporting a clean tree; it is reporting that it \
     could not look.";
 
-/// Every field-count and impl-spread finding across the repository.
 pub fn check(root: &Path) -> Vec<Finding> {
     let mut findings = fields::check(root);
     findings.extend(spread::check(root));

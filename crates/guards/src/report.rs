@@ -1,37 +1,12 @@
 //! The repository's health numbers, as one stable text table.
 //!
-//! Every mission of the refactor sprint has been graded on the same dozen
-//! numbers — how much of the workspace is `ui-egui`, which files are still the
-//! largest, how wide the widest structs are, what the two ratchets have signed
-//! for against what the tree actually weighs — and each grading re-derived
-//! them by hand from ad-hoc `wc`, `grep` and `awk` runs. Re-derivation is not
-//! free and it is not reproducible: two sessions counting "production lines"
-//! with two different `grep` invocations produce two different answers, and
-//! neither can be diffed against the other.
+//! [`render`] returns a `label<TAB>value` table with one line per number, in a fixed order, with no timestamps and no absolute paths, so a `diff` of a report taken before a merge and one after is the report of what the merge changed.
 //!
-//! So the crate that already owns the measurements answers the question
-//! itself. [`render`] returns a `label<TAB>value` table with one line per
-//! number, in a fixed order, with no timestamps and no absolute paths — which
-//! makes `diff` between a report taken before a merge and one taken after
-//! *the report of what the merge changed*.
+//! # Measurement rules
 //!
-//! # Why the rules here are the size guard's rules
+//! Nothing here decides what "production" means: it walks with [`size::measure`] and strips test items with [`size::production_source`], so per-crate totals always agree with the ratchet that rations them.
 //!
-//! Nothing in this module decides for itself what "production" means. It
-//! walks with [`size::measure`] and strips test items with
-//! [`size::production_source`], because a second definition of production
-//! source is the duplicated-constant defect this repository files against its
-//! own code — and the first symptom would be a report whose per-crate totals
-//! disagree with the ratchet that rations them, with no way to tell which of
-//! the two is lying.
-//!
-//! # Why this measures and enforces nothing
-//!
-//! The report itself enforces none of these numbers; the ratchet rows only
-//! repeat what the guards enforce elsewhere. The mode exists to make "did it
-//! improve?" answerable, and a number that fails a build is a number people
-//! negotiate with rather than read. A number that earns a ceiling earns it in
-//! a guard, never here — as `app.lines.without_egui` did in #443.
+//! The report measures and enforces nothing. A number that earns a ceiling earns it in a guard, never here.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -41,39 +16,20 @@ use crate::type_size::fields;
 use crate::{GUARDS, graph, headless, size, ui_free};
 
 /// How many of the largest production files the report names.
-///
-/// Eight because that is roughly where this repository's tail flattens: the
-/// files above it are the extraction targets a sprint argues about, and the
-/// ones below are ordinary. A longer list would move more lines per diff
-/// without adding a decision to take.
+/// Eight is roughly where the tail flattens: the files above it are the extraction targets.
 pub const LARGEST_FILES: usize = 8;
 
-/// The substrings counted per production line, each with the label it is
-/// reported under.
+/// The substrings counted per production line, each with the label it is reported under.
 ///
-/// A table rather than three counters because the three questions are the
-/// same question — how many sites of a thing the tree still carries — and
-/// three hand-written loops is how one of them silently starts counting over
-/// a different set of files than the other two.
-///
-/// Each needle is spelled in two halves so this table cannot match itself.
-/// The scan walks every production file in the workspace, this one included,
-/// and a whole literal here would add a phantom site to its own count — a
-/// number wrong by construction, in the direction that makes the tree look
-/// worse than it is, and wrong again the day somebody splits the module.
+/// Each needle is spelled in two halves so this table cannot match itself: the scan walks this file too, and a whole literal would add a phantom site.
 pub const SITES: [(&str, &str); 2] = [
     ("site.allow", concat!("#[all", "ow(")),
     ("site.process_id", concat!("process:", ":id()")),
 ];
 
-/// How many times each entry of [`SITES`] occurs in one file's production
-/// source, in that order.
+/// How many times each entry of [`SITES`] occurs in one file's production source, in that order.
 ///
-/// Public so a fixture can pin the one property that is easy to get wrong and
-/// impossible to notice: these counts see production source only, so a
-/// `process::id()` a test module opens a scratch directory with is *not* a
-/// site the repository still carries. Counting it would score the branch that
-/// moved tests out of a production file as no improvement at all.
+/// Public so a fixture can pin that these counts see production source only: a test module's `process::id()` is not a site the repository still carries.
 pub fn site_counts(production: &[&str]) -> Vec<usize> {
     SITES
         .iter()
@@ -88,25 +44,16 @@ pub fn site_counts(production: &[&str]) -> Vec<usize> {
 
 /// The site counted over the *whole* file rather than over production source.
 ///
-/// `#[cfg(test)]` is exactly what [`size::production_source`] strips, so
-/// counting it in production source would score zero by construction and the
-/// row would be a lie that never moves. What the sprint wants to know is how
-/// many production files still carry their tests inside them, which is a
-/// count over the file as written.
+/// `#[cfg(test)]` is what [`size::production_source`] strips, so counting it there would always score zero. The row counts production files that still carry their tests inside them.
 ///
 /// Spelled in halves for the reason [`SITES`] gives.
 const TEST_MODULE_SITE: &str = concat!("#[cfg(te", "st)]");
 
-/// The crate whose share of the workspace the sprint is trying to shrink.
+/// The crate whose share of the workspace is being shrunk.
 const TRUNK_CRATE: &str = "ui-egui";
 
 /// The whole report, ready to print.
-///
-/// Deterministic by construction: every section sorts before it prints, the
-/// only paths are workspace-relative with forward slashes, and nothing here
-/// reads a clock, an environment variable or a random number. Two calls
-/// against the same tree return equal tables, which is the property
-/// `report_is_byte_identical_across_runs` pins.
+/// Deterministic: every section sorts before it prints, paths are workspace-relative with forward slashes, and nothing reads a clock, an environment variable or a random number. `report_is_byte_identical_across_runs` pins it.
 pub fn render(root: &Path) -> Rendered {
     let sizes = size::measure(root);
     let scanned = Scan::of(root, &sizes.counts);
@@ -117,22 +64,14 @@ pub fn render(root: &Path) -> Rendered {
     wide_structs_section(&mut out, &scanned);
     let failures = ratchets_section(&mut out, root);
     sites_section(&mut out, &scanned);
-    // The number the `app-ui-free` ratchet rations, under the label it had
-    // before it was rationed. It used to count *lines* not spelling the
-    // library, which scored 97% of `ui-egui` as portable; the guard's measurement
-    // (whole files, or items in files under its UI density cut) is the one
-    // definition now. A failure prints `failed` and is counted once, by the
-    // ratchet's own row above.
+    // The number the `app-ui-free` ratchet rations: whole files, or items in files under its UI density cut. A failure prints `failed` and is counted once, by the ratchet's own row above.
     let portable = ui_free::measured(root).map_or_else(|_| "failed".to_owned(), |n| n.to_string());
     row(
         &mut out,
         format!("{TRUNK_CRATE}.lines.without_egui"),
         portable,
     );
-    // The two architecture invariants, as numbers a merge can be diffed on:
-    // how wide and deep the graph is, and whether the headless rule holds. All
-    // are measurements here and enforcement elsewhere -- `--report` describes
-    // the tree, it does not judge it.
+    // The two architecture invariants as numbers a merge can be diffed on: graph width and depth, and whether the headless rule holds.
     row(&mut out, "graph.edges", graph::edges(root));
     row(&mut out, "graph.max_depth", graph::max_depth(root));
     // The count, then the list: which crates have one consumer, and who.
@@ -156,16 +95,11 @@ pub fn render(root: &Path) -> Rendered {
 pub struct Rendered {
     /// The `label<TAB>value` table.
     pub table: String,
-    /// One reason per ratchet whose walk failed, in registry order, each
-    /// opening with the ratchet's name. Kept out of the table because a
-    /// reason carries operating-system text and absolute paths, which would
-    /// break the byte-identical property; the table carries the count, as
-    /// `scan.failed`, and `failed` in place of each missing number.
+    /// One reason per ratchet whose walk failed, in registry order, each opening with the ratchet's name. Kept out of the table because a reason carries operating-system text and absolute paths; the table carries the count as `scan.failed`, and `failed` in place of each missing number.
     pub failures: Vec<String>,
 }
 
-/// One `label<TAB>value` line. The single owner of the report's shape, so a
-/// section cannot invent a second one.
+/// One `label<TAB>value` line. The single owner of the report's shape.
 fn row(out: &mut String, label: impl AsRef<str>, value: impl std::fmt::Display) {
     let _ = writeln!(out, "{}\t{value}", label.as_ref());
 }
@@ -178,9 +112,7 @@ fn crate_of(path: &str) -> Option<&str> {
 
 /// Production lines per crate, the workspace total, and the trunk's share.
 ///
-/// The percentage is integer arithmetic on purpose. A fractional percent
-/// invites a formatting decision that can differ between float paths, and a
-/// report whose last digit wobbles is one nobody can diff.
+/// The percentage is integer arithmetic so the last digit cannot wobble between float paths.
 fn crates_section(out: &mut String, counts: &[(String, usize)]) {
     let mut per_crate: Vec<(&str, usize)> = Vec::new();
     for (path, lines) in counts {
@@ -200,19 +132,14 @@ fn crates_section(out: &mut String, counts: &[(String, usize)]) {
         .find(|(name, _)| *name == TRUNK_CRATE)
         .map_or(0, |(_, lines)| *lines);
     row(out, "crate.lines.total", total);
-    // A zero total is an unreadable `crates/`, which `render` also reports as
-    // `scan.blind`. Printing 0 rather than dividing keeps the report from
-    // panicking on the one tree it most needs to describe.
+    // A zero total is an unreadable `crates/`, which `render` also reports as `scan.blind`; print 0 rather than divide.
     let share = (trunk * 100).checked_div(total).unwrap_or(0);
     row(out, format!("crate.lines.{TRUNK_CRATE}_percent"), share);
 }
 
 /// The [`LARGEST_FILES`] biggest production files.
 ///
-/// Selected by line count, then printed by path. Printing them in rank order
-/// would make one file overtaking another rewrite every line between them;
-/// sorting the output by path means a diff shows the files that actually
-/// changed and nothing else.
+/// Selected by line count, then printed by path, so a diff shows only the files that actually changed.
 fn largest_files_section(out: &mut String, counts: &[(String, usize)]) {
     let mut ranked: Vec<&(String, usize)> = counts.iter().collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -230,22 +157,11 @@ fn wide_structs_section(out: &mut String, scanned: &Scan) {
     }
 }
 
-/// Each ratchet's signed `!budget`, the recorded ceilings it caps, and what
-/// the files it tracks weigh today.
+/// Each ratchet's signed `!budget`, the recorded ceilings it caps, and what the files it tracks weigh today.
 ///
-/// Three numbers rather than the two the mission asked for, because the
-/// budget caps the *recorded* total and not the measured one. The slack
-/// between recorded and measured is the debt a sprint pays down before
-/// `--tighten` writes it off, and it is the number that moves first when a
-/// refactor lands.
+/// The slack between recorded and measured is the debt `--tighten` writes off. The registry is the only list: a ratchet added to [`GUARDS`] appears here without an edit.
 ///
-/// The registry is the only list. A ratchet added to [`GUARDS`] appears here
-/// without an edit, which is the property that stopped the cycle ratchet from
-/// being invisible to `--tighten` when it was added.
-///
-/// Returns the reason for every measurement that failed. Such a row reads
-/// `failed`, never a number: the first version printed `0` for a failed
-/// extension-boundary scan, the one value that looks best (#365).
+/// Returns the reason for every measurement that failed; such a row reads `failed`, never a number.
 fn ratchets_section(out: &mut String, root: &Path) -> Vec<String> {
     let mut failures = Vec::new();
     for ratchet in GUARDS.iter().flat_map(|guard| guard.ratchets) {
@@ -254,17 +170,12 @@ fn ratchets_section(out: &mut String, root: &Path) -> Vec<String> {
             Ok(baseline) => {
                 match &baseline.budget {
                     Some(budget) => row(out, format!("ratchet.{name}.budget"), budget.allowed),
-                    // Not silently zero. A missing directive is a cap that
-                    // stopped existing, and a `0` here would read as a
-                    // ratchet holding the line perfectly.
+                    // Not silently zero: a missing directive is a cap that stopped existing.
                     None => row(out, format!("ratchet.{name}.budget"), "absent"),
                 }
                 row(out, format!("ratchet.{name}.recorded"), baseline.recorded());
             }
-            // The report describes the tree; it does not fail on it. The
-            // guards themselves already turn an unparsable baseline into a
-            // finding with a remedy, and duplicating that here would give the
-            // sprint two voices on the same problem.
+            // The report describes the tree; it does not fail on it. The guards already turn an unparsable baseline into a finding.
             Err(_) => {
                 row(out, format!("ratchet.{name}.budget"), "unparsed");
                 row(out, format!("ratchet.{name}.recorded"), "unparsed");
@@ -292,9 +203,7 @@ fn sites_section(out: &mut String, scanned: &Scan) {
 
 /// Everything the report reads out of file *contents*, gathered in one pass.
 ///
-/// The paths come from [`size::measure`], so this never decides for itself
-/// which files are in scope; it only re-reads what that walk already found
-/// and asks three more questions of each one.
+/// The paths come from [`size::measure`], so this never decides which files are in scope.
 struct Scan {
     /// Wide structs by crate-qualified name, sorted.
     wide_structs: Vec<(String, usize)>,
@@ -312,14 +221,11 @@ impl Scan {
             test_modules: 0,
         };
         for (path, _) in counts {
-            // A file the walk measured and this pass cannot read is left out
-            // rather than guessed at; `size::measure` is the surface that
-            // reports it, and `render` prints its count as `scan.unreadable`.
+            // A file the walk measured and this pass cannot read is left out; `render` prints the count as `scan.unreadable`.
             let Ok(source) = fs::read_to_string(root.join(path)) else {
                 continue;
             };
-            // `size`'s walk already drops `tests/`, `tests.rs` and
-            // `*_tests.rs`, so every path here is a production file.
+            // `size`'s walk already drops test files, so every path here is a production file.
             scan.test_modules += source.matches(TEST_MODULE_SITE).count();
             let production = size::production_source(&source);
             for (total, found) in scan.sites.iter_mut().zip(site_counts(&production)) {

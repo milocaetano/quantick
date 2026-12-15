@@ -95,8 +95,6 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, GuardError> {
             } else {
                 None
             };
-            // An apostrophe followed by an identifier without a closing quote
-            // is a lifetime (or label). Character literals have the close.
             let lifetime = quote == Some(at)
                 && bytes[at] == b'\''
                 && bytes.get(at + 1).is_some_and(|b| ident_start(*b))

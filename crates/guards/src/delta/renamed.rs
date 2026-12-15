@@ -1,16 +1,6 @@
 //! A merge base from before `crates/app` became `crates/ui-egui`.
 //!
-//! The delta ratchets read the head and its merge base with one set of names:
-//! the directory they measure and the keys their baselines record both spell
-//! the shell crate. A base older than the rename spells it `crates/app`, so
-//! every one of them would call the base unmeasurable and its signed
-//! fragments edited, though a rename moves no line and signs no growth.
-//!
-//! Such a base is read through a copy that spells today's names: its `crates/`
-//! tree with the shell's directory renamed, and the guards' own `.txt` files
-//! (baselines, fragments, allowlists) rewritten the way the rename rewrote
-//! them. Source files are copied as they are: the base's code is what is being
-//! measured. Any other base is read in place.
+//! The delta ratchets read head and base with one set of names, so a base that spells the shell crate `crates/app` would be called unmeasurable. Such a base is read through a copy that spells today's names: its `crates/` tree with the shell's directory renamed and the guards' own `.txt` files rewritten the way the rename rewrote them; source files are copied as they are. Any other base is read in place.
 //!
 //! Remove this module once no open branch's merge base predates the rename.
 
@@ -29,14 +19,10 @@ const CURRENT: &str = "crates/ui-egui";
 const FORMER_KEY: &str = "app::";
 const CURRENT_KEY: &str = "ui-egui::";
 
-/// The file that marks a directory as a view this module built, so a rebuild
-/// only ever removes what it made.
+/// The file that marks a directory as a view this module built, so a rebuild only removes what it made.
 const MARKER: &str = ".quantick-guards-renamed-base";
 
-/// The root to read `base` through: `base` itself, or a renamed copy of it.
-///
-/// Each base is copied once per process, beside it, and rebuilt fresh on the
-/// next run.
+/// The root to read `base` through: `base` itself, or a renamed copy of it, built once per process.
 pub fn view(base: &Path) -> Result<PathBuf, GuardError> {
     if !base.join(FORMER).join("Cargo.toml").is_file() || base.join(CURRENT).exists() {
         return Ok(base.to_path_buf());
@@ -72,8 +58,7 @@ pub fn view(base: &Path) -> Result<PathBuf, GuardError> {
     Ok(view)
 }
 
-/// Copy the tree at `from` to `to`, `relative` being `from`'s path from the
-/// base root, renaming the shell's directory and rewriting the guards' text.
+/// Copy the tree at `from` to `to`, renaming the shell's directory and rewriting the guards' text.
 fn copy(from: &Path, to: &Path, relative: &str) -> Result<(), GuardError> {
     let entries = fs::read_dir(from).map_err(|error| GuardError::io(from.display(), error))?;
     fs::create_dir_all(to).map_err(|error| GuardError::io(to.display(), error))?;
@@ -104,8 +89,7 @@ fn copy(from: &Path, to: &Path, relative: &str) -> Result<(), GuardError> {
     Ok(())
 }
 
-/// A guards text file as the rename left it: `crates/app` where it is the
-/// whole directory name, and `app::` where it opens a line.
+/// A guards text file as the rename left it: `crates/app` and `app::` renamed.
 fn rewrite(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;

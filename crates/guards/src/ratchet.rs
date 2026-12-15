@@ -1,37 +1,24 @@
 //! The ratchet mechanism, once, for every guard that rations a measurable
 //! quantity per file.
 //!
-//! [`size`](crate::size) rations production lines of Rust;
-//! [`context`](crate::context) rations the bytes a file adds to every Claude
-//! session. The two measure different things over different trees, but
-//! everything between the measurement and the finding is identical: a data
-//! file of recorded ceilings, a threshold below which a file needs no entry, a
-//! slack that asks for a ceiling to be tightened when a file shrinks, a
-//! `!budget` line capping the sum of every ceiling so growth is
-//! pay-as-you-go, and a `--tighten` that only ever moves numbers down.
+//! [`size`](crate::size) rations production lines; [`context`](crate::context)
+//! rations the bytes a file adds to every Claude session. Everything between
+//! the measurement and the finding is shared: a data file of recorded
+//! ceilings, a threshold below which a file needs no entry, a slack that asks
+//! for a ceiling to be tightened when a file shrinks, a `!budget` line capping
+//! the sum of every ceiling, and a `--tighten` that only ever moves numbers
+//! down. That shared half is a [`Policy`]: a third ratchet is a constant, not
+//! a copy.
 //!
-//! That shared half used to be one copy inside `size.rs`. Writing it a second
-//! time for the context guard would have been the duplicated-constant defect
-//! this repository files against its own code — two baseline parsers drifting
-//! apart, two wordings of the same finding, and a `--tighten` that fixed one
-//! file format correctly and the other by accident. So the shared half is a
-//! [`Policy`]: a third ratchet is a constant, not a copy.
+//! A policy does not own measurement; each guard measures its own tree and
+//! hands the counts here.
 //!
-//! What a policy does *not* own is measurement. Walking `crates/` for `.rs`
-//! files and counting the lines that ship in the binary has nothing in common
-//! with reading a known list of markdown files, and a pair of `fn` pointers
-//! wide enough to cover both would have been a worse abstraction than two
-//! honest scans. Each guard measures its own tree and hands the counts here.
-//!
-//! A raise is written as a file of its own, never as an edit to the baseline.
-//! Beside every baseline sits a raises directory ([`Policy::raises_dir`]):
-//! each file in it holds signed deltas, `crates/ui-egui +239` and `!budget +239`,
-//! with the comment saying why, and the parser adds them to the numbers the
-//! baseline records. A baseline of one total used to take an edit to the same
-//! two lines from every branch that grew `app` — nine of fifteen merged pull
-//! requests in a row — so any two open at once conflicted. A new file per
-//! branch cannot conflict with another branch's new file. `--tighten` writes
-//! its cuts the same way; `--tighten --fold` consolidates them into the baseline.
+//! A raise is a file of its own, never an edit to the baseline. Beside every
+//! baseline sits a raises directory ([`Policy::raises_dir`]); each file in it
+//! holds signed deltas, `crates/ui-egui +239` and `!budget +239`, with a
+//! comment saying why, and the parser adds them to the baseline's numbers, so
+//! two branches cannot conflict. `--tighten` writes its cuts the same way;
+//! `--tighten --fold` consolidates them into the baseline.
 
 use std::fs;
 use std::path::Path;
@@ -39,64 +26,43 @@ use std::path::Path;
 use crate::Finding;
 use crate::error::GuardError;
 
-/// The line in a baseline that caps the *sum* of every recorded ceiling.
-///
-/// A directive rather than a comment because the parser strips comments, and
-/// a budget the parser cannot see is one that silently stops existing the day
-/// somebody reflows the file.
+/// The line in a baseline that caps the *sum* of every recorded ceiling. A
+/// directive, not a comment, because the parser strips comments.
 pub const BUDGET_DIRECTIVE: &str = "!budget";
 
 /// Lines another reader of the same baseline owns, which the ratchet parser
 /// leaves to it: [`crate::extension_boundary`]'s `!shape` declarations and
 /// [`crate::ui_free`]'s `!exempt` signatures. Only these two, so a typo still
-/// fails as a malformed entry rather than vanishing.
+/// fails as a malformed entry.
 pub const SHAPE_DIRECTIVE: &str = "!shape";
 pub const EXEMPT_DIRECTIVE: &str = "!exempt";
 
-/// What follows `name` on a baseline line opening with it and whitespace.
 pub fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     let rest = line.trim_start().strip_prefix(name)?;
     rest.starts_with(char::is_whitespace)
         .then(|| rest.trim_start())
 }
 
-/// Whether a baseline line opens with [`SHAPE_DIRECTIVE`] or [`EXEMPT_DIRECTIVE`].
 pub fn foreign(line: &str) -> bool {
     [SHAPE_DIRECTIVE, EXEMPT_DIRECTIVE]
         .iter()
         .any(|name| directive(line, name).is_some())
 }
 
-/// What a baseline's raises directory is called, in place of the baseline's
-/// `.txt`: `app-lines-baseline.txt` takes its raises from
-/// `app-lines-baseline.d/`.
+/// What a baseline's raises directory is called: `x-baseline.txt` takes `x-baseline.d/`.
 pub const RAISES_SUFFIX: &str = ".d";
 
-/// What a guard's own walk measured, summed.
-///
-/// One owner for the arithmetic; each guard's `measured` reaches it through
-/// [`complete_total`] over its own `measure`. The copies this replaced were
-/// byte-identical, in a change that elsewhere removed a duplicated constant
-/// for exactly this reason — and the failure they invited is quiet: a guard
-/// summing its counts differently from its siblings makes [`crate::report`]
-/// print totals that are not comparable, with nothing to fail.
-///
-/// Deliberately the *measurement* and not [`Baseline::recorded`]. The budget
-/// caps what the repository has signed for; this is what its files actually
-/// weigh, and the gap between the two is the debt `--tighten` has yet to
-/// write off.
+/// What a guard's own walk measured, summed: the *measurement*, not
+/// [`Baseline::recorded`], which is what the repository has signed for.
 pub fn total(counts: &[(String, usize)]) -> usize {
     counts.iter().map(|(_, count)| count).sum()
 }
 
 /// [`total`], refused when the walk did not measure every path it tracks.
 ///
-/// A sum over a walk that skipped something is smaller than the tree, and
-/// smaller is the flattering direction: `--report` printed 0 root lines for
-/// the extension boundary whenever its scan failed (#365), which reads as
-/// "excellent" and cannot be told apart from "measured nothing". Each line of
-/// `missed` names one path or directory the walk could not measure; any at
-/// all turns the total into a failure the caller has to print as one.
+/// A sum over a walk that skipped something is smaller than the tree, which is
+/// the flattering direction. Each line of `missed` names one path or directory
+/// the walk could not measure; any at all turns the total into a failure.
 pub fn complete_total(counts: &[(String, usize)], missed: &[String]) -> Result<usize, Unmeasured> {
     if missed.is_empty() {
         return Ok(total(counts));
@@ -106,15 +72,10 @@ pub fn complete_total(counts: &[(String, usize)], missed: &[String]) -> Result<u
     })
 }
 
-/// A measurement that could not be taken, and why.
-///
-/// Typed rather than a message so a caller can enumerate what was missed —
-/// tell a missing root from one unreadable file — without parsing prose;
-/// [`Display`](std::fmt::Display) gives the sentence `--report` prints.
+/// A measurement that could not be taken, and why; [`Display`](std::fmt::Display) is the `--report` sentence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unmeasured {
-    /// One `"  <path>: <reason>"` line per path or directory the walk could
-    /// not measure, in the order the walk met them.
+    /// One `"  <path>: <reason>"` line per path or directory the walk could not measure.
     pub missed: Vec<String>,
 }
 
@@ -131,113 +92,74 @@ impl std::fmt::Display for Unmeasured {
     }
 }
 
-/// One recorded ceiling, with the position that lets [`Policy::tighten`]
-/// rewrite it.
+/// One recorded ceiling, with the position that lets [`Policy::tighten`] rewrite it.
 #[derive(Debug, Clone)]
 pub struct Entry {
-    /// Workspace-relative path, with forward slashes.
     pub path: String,
-    /// What this file has been signed for: the baseline's number plus every
-    /// raise.
+    /// What this file has been signed for: the baseline's number plus every raise.
     pub ceiling: usize,
-    /// Index into the baseline file's lines, so a rewrite touches the number
-    /// and leaves every comment where its author put it. `None` for an entry
-    /// only a raise file names.
+    /// Index into the baseline file's lines; `None` for an entry only a raise file names.
     pub line: Option<usize>,
 }
 
-/// The cap on the sum of every recorded ceiling, with the position that lets
-/// [`Policy::tighten`] rewrite it.
+/// The cap on the sum of every recorded ceiling, with its position for [`Policy::tighten`].
 #[derive(Debug, Clone)]
 pub struct Budget {
-    /// The signed total.
     pub allowed: usize,
-    /// Index into the baseline file's lines.
     pub line: usize,
 }
 
-/// Everything a baseline file states: the per-file ceilings, and the cap on
-/// their total.
+/// Everything a baseline file states: the per-file ceilings and the cap on their total.
 #[derive(Debug)]
 pub struct Baseline {
-    /// Every `path ceiling` pair, in file order.
     pub entries: Vec<Entry>,
-    /// Absent only when the directive is missing, which is itself a finding.
-    /// Parsed as an option rather than defaulted, because a default would
-    /// make deleting the line the cheapest way past the budget — the guard
-    /// would hand out its own bypass.
+    /// Absent only when the directive is missing, which is itself a finding; not defaulted, or deleting the line would bypass the budget.
     pub budget: Option<Budget>,
-    /// Every raise file applied, workspace-relative, in name order.
     pub raise_files: Vec<String>,
 }
 
 impl Baseline {
-    /// The recorded debt: what the repository has signed for, not what its
-    /// files currently measure. Deliberately the ceilings rather than the
-    /// counts — the budget rations *permission* to be large, so a file
-    /// sitting under its ceiling still spends the whole entry until the entry
-    /// is tightened, and [`Policy::slack`] is what bounds that gap.
+    /// The recorded debt: the *ceilings*, not what files measure now. A file
+    /// under its ceiling still spends the whole entry; [`Policy::slack`] bounds
+    /// that gap.
     pub fn recorded(&self) -> usize {
         self.entries.iter().map(|entry| entry.ceiling).sum()
     }
 
-    /// The entry for one path, if it has one.
     pub fn entry(&self, path: &str) -> Option<&Entry> {
         self.entries.iter().find(|entry| entry.path == path)
     }
 }
 
-/// One ratchet's numbers and wordings: everything that differs between the
-/// size guard and the context guard, and nothing that does not.
+/// One ratchet's numbers and wordings: what differs between the size and context guards.
 pub struct Policy {
     /// The recorded ceilings, as a workspace-relative path.
     pub baseline_file: &'static str,
-    /// The measurement above which a file must carry a baseline entry. Files
-    /// below it are not the problem the guard exists for, and tracking them
-    /// would turn every ordinary edit into a baseline update — the reliable
-    /// way to get a guard disabled.
+    /// The measurement above which a file must carry a baseline entry.
     pub threshold: usize,
-    /// How far below its ceiling a tracked file may sit before the entry must
-    /// be tightened.
+    /// How far below its ceiling a tracked file may sit before the entry must be tightened.
     pub slack: usize,
-    /// How far below the budget the recorded total may sit before the budget
-    /// itself has to come down. Wider than [`Policy::slack`] on purpose: this
-    /// number tracks every entry at once, so ordinary tightening moves it
-    /// constantly, and a budget needing a rewrite on every extraction is a
-    /// budget people delete.
+    /// How far below the budget the recorded total may sit before the budget must come down.
     pub budget_slack: usize,
-    /// How far *over* the budget the total may go before it is a finding.
-    ///
-    /// Zero for a ratchet whose budget sums permissions: a ceiling raise is
-    /// deliberate, so there is nothing to absorb. Non-zero for one that sums
-    /// measured bytes, where an ordinary edit moves the total and a budget
-    /// that fails on every sentence is a budget somebody deletes.
+    /// How far *over* the budget the total may go before it is a finding. Zero
+    /// when the budget sums permissions; non-zero when it sums measured bytes.
     pub budget_headroom: usize,
-    /// What is being counted, as it reads inside a finding — `production
-    /// lines`, `bytes of context`.
+    /// What is being counted, as it reads inside a finding.
     pub unit: &'static str,
     /// What the guard asks for when a file is over its ceiling.
     pub remedy: &'static str,
     /// What it asks for when the recorded total is over budget.
     pub budget_remedy: &'static str,
-    /// What it asks for when the recorded total has fallen *below* budget.
-    /// Good news, with the number already computed, so it is one command
-    /// rather than an argument — and deliberately not
-    /// [`Policy::budget_remedy`], which would tell an author to pay for a
-    /// raise they never made.
+    /// What it asks for when the recorded total has fallen *below* budget: one command, not [`Policy::budget_remedy`].
     pub budget_slack_remedy: &'static str,
-    /// What it asks for when the baseline itself cannot be read as data.
-    /// Neither of the others applies: nothing docked in the trunk and no
-    /// raise was made, so both would send an author to restructure code over
-    /// a typo in a data file.
+    /// What it asks for when the baseline cannot be read as data.
     pub baseline_remedy: &'static str,
 }
 
 impl Policy {
-    /// Read the ceilings and the budget. Comments and blank lines are
-    /// skipped; anything else must be `path ceiling` or the
-    /// [`BUDGET_DIRECTIVE`] line, because a typo silently dropping an entry
-    /// would leave a file unguarded and looking green.
+    /// Read the ceilings and the budget. Comments and blank lines are skipped;
+    /// anything else must be `path ceiling` or the [`BUDGET_DIRECTIVE`] line, so
+    /// a typo cannot leave a file unguarded.
     pub fn baseline(&self, root: &Path) -> Result<Baseline, GuardError> {
         let file = root.join(self.baseline_file);
         let text =
@@ -257,9 +179,7 @@ impl Policy {
                         format!("`{}` is not a count: {e}", rest.trim()),
                     )
                 })?;
-                // Two budgets is not a harmless duplicate: whichever one loses
-                // is a cap somebody wrote and nothing enforces, and the file
-                // gives no hint which that was.
+                // Two budgets: one is a cap nothing enforces.
                 if let Some(first) = &budget {
                     return Err(GuardError::located(
                         format!("{name}:{}", line + 1),
@@ -283,12 +203,8 @@ impl Policy {
                 )
             })?;
             let path = path.trim().to_owned();
-            // A path listed twice is the same defect as a second `!budget`,
-            // one level down: [`Baseline::entry`] answers from the first, so
-            // the second is a ceiling somebody wrote and nothing enforces,
-            // while [`Baseline::recorded`] sums both and charges the budget
-            // twice. Refused rather than picked, because the file gives no
-            // hint which of the two was meant.
+            // A path listed twice is refused, not picked: [`Baseline::entry`]
+            // answers from the first while [`Baseline::recorded`] sums both.
             if let Some(first) = entries.iter().find(|e: &&Entry| e.path == path) {
                 return Err(GuardError::located(
                     format!("{name}:{}", line + 1),
@@ -313,8 +229,6 @@ impl Policy {
         })
     }
 
-    /// The directory of raise files beside [`Policy::baseline_file`],
-    /// workspace-relative.
     pub fn raises_dir(&self) -> String {
         let stem = self
             .baseline_file
@@ -323,9 +237,6 @@ impl Policy {
         format!("{stem}{RAISES_SUFFIX}")
     }
 
-    /// Whether a workspace-relative path is this ratchet's data — the
-    /// baseline or one of its raise files — so an edit to either asks the
-    /// edit-time hook the whole question.
     pub fn owns(&self, relative: &str) -> bool {
         relative == self.baseline_file
             || relative
@@ -334,12 +245,10 @@ impl Policy {
     }
 
     /// Add every raise file's deltas to the entries and the budget, in file
-    /// name order so the result never depends on how the directory lists.
-    /// Returns the files applied. A missing directory is no raises.
+    /// name order. Returns the files applied. A missing directory is no raises.
     ///
-    /// Each line is `path +N`, `path -N` or `!budget +N`. The sign is
-    /// required: a bare number would read as a ceiling, and a ceiling written
-    /// in a raise file would be added to the one it meant to replace.
+    /// Each line is `path +N`, `path -N` or `!budget +N`; the sign is required,
+    /// or a bare number would read as a ceiling.
     fn apply_raises(
         &self,
         root: &Path,
@@ -352,10 +261,7 @@ impl Policy {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(GuardError::unreadable(&dir, e)),
         };
-        // Anything but a flat `.txt` file is refused rather than skipped: a
-        // raise saved under the wrong name, or under `fix/` because the
-        // branch name has a slash, would otherwise be a signed raise the
-        // guard silently does not apply.
+        // Anything but a flat `.txt` file is refused, so a misnamed raise is never silently unapplied.
         let mut names = Vec::new();
         for item in listing {
             let item = item.map_err(|e| GuardError::unreadable(&dir, e))?;
@@ -436,30 +342,22 @@ impl Policy {
             }
             applied.push(relative);
         }
-        // A cut to zero is how a raise file drops an entry, so a deleted
-        // file's ceiling can go without an edit to the baseline.
+        // A cut to zero is how a raise file drops an entry.
         entries.retain(|entry| entry.ceiling > 0);
         Ok(applied)
     }
 
-    /// Whether a finding is one of this ratchet's cleanups, told apart by the
-    /// remedy it carries so a guard's two ratchets settle each on its own.
     pub fn cleaned(&self, finding: &Finding) -> bool {
         finding.cleanup
             && (finding.remedy == self.remedy || finding.remedy == self.budget_slack_remedy)
     }
 
-    /// A baseline that would not parse, worded as the finding an author acts
-    /// on. Kept here so both guards and both of their entry points say it the
-    /// same way.
     pub fn unparsed(&self, problem: impl std::fmt::Display) -> Finding {
         Finding::new(format!("  {problem}"), self.baseline_remedy)
     }
 
-    /// How one measured file stands against its recorded ceiling. The single
-    /// place the three verdicts are worded, so a whole-repo scan and the
-    /// single-file check the edit-time hook runs can never disagree about the
-    /// same file.
+    /// How one measured file stands against its recorded ceiling; one owner of
+    /// the verdict wording, so the scan and the edit-time hook agree.
     pub fn verdict(&self, entry: Option<&Entry>, path: &str, actual: usize) -> Option<Finding> {
         let unit = self.unit;
         match entry {
@@ -495,7 +393,6 @@ impl Policy {
         }
     }
 
-    /// An entry whose file the scan no longer sees.
     pub fn stale(&self, path: &str) -> Finding {
         Finding::new(
             format!(
@@ -510,23 +407,13 @@ impl Policy {
 
     /// How the total stands against the budget.
     ///
-    /// `unrecorded` is what the guard measured in files that carry no entry.
-    /// A guard passes `0` to keep the budget a pure statement of signed
-    /// permissions; it passes a real sum when a file below the threshold
-    /// still costs something the budget is meant to see.
-    ///
-    /// That choice is the difference between a cap and a bypass. With `0`,
-    /// growth reaches this function only once somebody has written a raise
-    /// down — a branch that grows a file without raising its ceiling is
-    /// caught by [`Policy::verdict`] instead. But it also means a tracked
-    /// file can be split into pieces that each sit under the threshold, and
-    /// the recorded total *falls* while the real weight does not move. The
-    /// context ratchet was built on a branch that did exactly that by
-    /// accident: 37,490 of the 49,281 bytes it removed from three files
-    /// landed in sub-threshold siblings, and the budget applauded. Counting
-    /// the unrecorded remainder closes that, at the cost of a total that
-    /// drifts with ordinary edits — which is what [`Policy::budget_slack`]
-    /// absorbs.
+    /// `unrecorded` is what the guard measured in files that carry no entry. A
+    /// guard passes `0` to keep the budget a pure statement of signed
+    /// permissions, or a real sum when a file below the threshold still costs
+    /// something the budget should see: otherwise a tracked file split into
+    /// sub-threshold pieces lowers the recorded total while the real weight
+    /// does not move. A real sum drifts with ordinary edits, which
+    /// [`Policy::budget_slack`] absorbs.
     pub fn budget_verdict(&self, recorded: &Baseline, unrecorded: usize) -> Option<Finding> {
         let name = self.baseline_file;
         let total = recorded.recorded() + unrecorded;
@@ -570,16 +457,10 @@ impl Policy {
         None
     }
 
-    /// Every way a set of measurements and the recorded baseline disagree:
-    /// each file against its ceiling, the total against the budget, and each
-    /// entry whose file the scan no longer sees.
+    /// Every way a set of measurements and the recorded baseline disagree.
     ///
-    /// `seen` answers "is this path still there?" rather than "did it
-    /// measure?". A file that exists but could not be decoded or opened is
-    /// present, not gone, and telling the author to drop its entry would
-    /// delete a ceiling over a live file — after which it is re-added at
-    /// whatever size it has since grown to, laundering a raise through the
-    /// guard's own instructions.
+    /// `seen` answers "is this path still there?", not "did it measure?": a
+    /// file that could not be decoded is present, so its entry is not stale.
     pub fn against(
         &self,
         recorded: &Baseline,
@@ -602,19 +483,12 @@ impl Policy {
         findings
     }
 
-    /// Apply the one direction that never needs an argument: a file that
-    /// shrank more than [`Policy::slack`] below its ceiling has its entry
-    /// cut to the size it actually is. Growth is untouched — that is the
-    /// decision a human signs.
+    /// Rewrite entries more than [`Policy::slack`] below their ceiling to their
+    /// actual size. Growth is untouched: that is the decision a human signs.
     ///
-    /// The cut is written as a raise file of its own, never as an edit to the
-    /// baseline, so two branches never conflict on one line. The file is
-    /// named for the checked-out branch, and a second run on the branch
-    /// appends to it. A cut includes the drift the branch inherited, so two
-    /// branches cut from one base can both claim it: after merging main, a
-    /// branch whose cut now overshoots deletes its own cut file and runs
-    /// `--tighten` again.
-    ///
+    /// The cut is a raise file named for the checked-out branch; a second run
+    /// appends to it. A branch whose cut overshoots after merging main deletes
+    /// its cut file and runs `--tighten` again.
     /// Returns one line per number cut.
     pub fn tighten(
         &self,
@@ -625,9 +499,8 @@ impl Policy {
         self.tighten_where(root, counts, unrecorded, &|_| true)
     }
 
-    /// [`Policy::tighten`] for a ratchet whose budget covers only some of its
-    /// entries: every entry is still tightened, but only those `budgeted`
-    /// accepts count toward the budget written down.
+    /// [`Policy::tighten`] for a budget covering only some entries: every entry
+    /// is tightened, but only those `budgeted` accepts count toward the budget.
     pub fn tighten_where(
         &self,
         root: &Path,
@@ -639,16 +512,11 @@ impl Policy {
         let mut applied = Vec::new();
         let mut cuts = Vec::new();
 
-        // The total as it will stand once every cut below has been applied.
-        // Seeded with what the guard measured outside the baseline, so the
-        // number written here is the same total `budget_verdict` compares.
+        // The total as it will stand after every cut, seeded with what the guard measured outside the baseline.
         let mut tightened_total = unrecorded;
 
         for entry in &recorded.entries {
-            // An entry with no measured file keeps its ceiling and still
-            // spends it. The check reports it as stale; dropping it from the
-            // total here would let a deleted file's budget quietly finance
-            // the next raise.
+            // An entry with no measured file keeps its ceiling and still spends it, so a deleted file cannot finance a raise.
             let lowered = counts
                 .iter()
                 .find(|(path, _)| path == &entry.path)
@@ -663,15 +531,9 @@ impl Policy {
             }
         }
 
-        // The budget follows the ceilings down, and **only** down. Letting
-        // this raise the number would turn `--tighten` into the bypass the
-        // whole mechanism is built to deny: a branch over budget would run
-        // the command the failure message recommends and have its raise
-        // signed by a tool instead of by a person.
-        //
-        // And only once the gap is wide enough to *be* a finding — the same
-        // test `budget_verdict` applies. Lowering on any gap at all would
-        // revoke headroom somebody deliberately signed for.
+        // The budget follows the ceilings down and **only** down, or `--tighten`
+        // would sign a raise for a person; and only once the gap is a finding,
+        // as in `budget_verdict`.
         if let Some(budget) = &recorded.budget
             && budget.allowed.saturating_sub(tightened_total) > self.budget_slack
         {
@@ -701,9 +563,6 @@ impl Policy {
         Ok(applied)
     }
 
-    /// Where a budget finding's number comes from: the baseline's line, and
-    /// every raise file that moved it, so an author who opens that line and
-    /// reads a different number knows where the rest is.
     fn budget_source(&self, recorded: &Baseline, budget: &Budget) -> String {
         let at = format!("{}:{}", self.baseline_file, budget.line + 1);
         match recorded.raise_files.len() {
@@ -717,9 +576,8 @@ impl Policy {
 /// the worktree's own `HEAD`; `tighten-<commit>` on a detached `HEAD`, and
 /// `tighten` with no repository at all.
 ///
-/// Read rather than asked of `git`, because this crate has no dependencies
-/// and runs no processes. A worktree's `.git` is a file pointing at its git
-/// directory; the main checkout's is the directory itself.
+/// Read, not asked of `git`: this crate has no dependencies and runs no
+/// processes. A worktree's `.git` is a file pointing at its git directory.
 fn branch_slug(root: &Path) -> String {
     let dot_git = root.join(".git");
     let git_dir = match fs::read_to_string(&dot_git) {
@@ -733,8 +591,7 @@ fn branch_slug(root: &Path) -> String {
         .and_then(|dir| fs::read_to_string(dir.join("HEAD")).ok())
         .map(|head| match head.trim().strip_prefix("ref: refs/heads/") {
             Some(branch) => branch.replace('/', "-"),
-            // A detached HEAD names its commit, so two detached runs on
-            // different commits still write two files.
+            // A detached HEAD names its commit, so runs on different commits write different files.
             None => format!("tighten-{}", head.trim().get(..8).unwrap_or("detached")),
         })
         .unwrap_or_else(|| "tighten".to_owned())

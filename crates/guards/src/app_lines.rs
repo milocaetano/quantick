@@ -1,23 +1,8 @@
 //! The UI crate's absolute size, rationed.
 //!
-//! The number the refactor sprints were graded on was `ui-egui`'s *share* of the
-//! workspace, `crate.lines.ui-egui_percent`. A share is a proxy that can be moved
-//! without touching the trunk: it falls when any other crate grows, so a
-//! branch that adds 5,000 lines to `pine` and none anywhere else reads as an
-//! architectural improvement. The file-size ratchet cannot see it either —
-//! splitting a file lowers every per-file number while the crate stays the
-//! size it was.
+//! A share of the workspace can be moved without touching the trunk, so this guard caps the absolute count: the production lines of every tracked file under `crates/ui-egui/`, as [`size`] counts them, recorded as the `crates/ui-egui` entry of [`BASELINE_FILE`] on the shared [`Policy`]. Over the ceiling fails; more than [`SLACK`] below it asks for `--tighten`; a raise is two signed edits a reviewer can argue with.
 //!
-//! What the goal actually asks is that `ui-egui` get smaller. So this guard caps
-//! the absolute count: the production lines of every tracked file under
-//! `crates/ui-egui/`, as [`size`] counts them, recorded once as the `crates/ui-egui`
-//! entry of [`BASELINE_FILE`] on the shared [`Policy`]. Over the ceiling
-//! fails; more than [`SLACK`] below it asks for `--tighten`; a raise is two
-//! signed edits a reviewer can argue with.
-//!
-//! The measurement is the one `--report` prints as `crate.lines.ui-egui`, and a
-//! test in `tests/guards.rs` holds the two rows equal, so the report and the
-//! ratchet cannot drift into two definitions of "the size of `ui-egui`".
+//! The measurement is the one `--report` prints as `crate.lines.ui-egui`; a test in `tests/guards.rs` holds the two equal.
 
 use std::path::Path;
 
@@ -32,12 +17,10 @@ pub const BASELINE_FILE: &str = "crates/guards/app-lines-baseline.txt";
 /// The one baseline entry: the UI crate.
 pub const ENTRY: &str = "crates/ui-egui";
 
-/// The tree the total is taken over. The trailing slash keeps a sibling such
-/// as a future `crates/ui-egui-core` out of the count.
+/// The tree the total is taken over; the trailing slash keeps a sibling crate out.
 const SOURCE: &str = "crates/ui-egui/";
 
-/// How far below its ceiling the total may sit before the entry must be
-/// tightened: the size and UI-free ratchets' number, for their reason.
+/// How far below its ceiling the total may sit before the entry must be tightened.
 pub const SLACK: usize = size::SLACK;
 
 /// What the guard asks for when the total is over, or far under, its ceiling.
@@ -68,13 +51,9 @@ pub const UNMEASURED_REMEDY: &str = "The size of crates/ui-egui could not be tak
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
-    // Zero: the one entry is always required, so a missing `crates/ui-egui` line
-    // is a finding rather than a free pass.
     threshold: 0,
     slack: SLACK,
-    // One entry, so the budget moves exactly when the entry does.
     budget_slack: SLACK,
-    // Zero: the budget sums signed permissions, and a raise is an act.
     budget_headroom: 0,
     unit: "production lines",
     remedy: REMEDY,
@@ -83,8 +62,7 @@ pub const POLICY: Policy = Policy {
     baseline_remedy: BASELINE_REMEDY,
 };
 
-/// The rationed total today: production lines under [`SOURCE`]. An error
-/// when the walk could not measure every path there, never a smaller number.
+/// The rationed total: production lines under `SOURCE`; an error, never a smaller number, when a path could not be measured.
 pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
     size::measure_under(root, SOURCE).map(|counts| ratchet::total(&counts))
 }
@@ -103,17 +81,14 @@ pub fn check(root: &Path) -> Vec<Finding> {
     }
 }
 
-/// The edit-time question. The quantity is a sum over the whole crate, so a
-/// write to any tracked file under it — or to the baseline — asks the whole
-/// question; anything else is out of scope.
+/// The edit-time question: a write to any tracked file under the crate, or to the baseline, asks the whole question.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     let in_scope =
         (relative.starts_with(SOURCE) && size::tracked(relative)) || POLICY.owns(relative);
     if in_scope { check(root) } else { Vec::new() }
 }
 
-/// Lower the entry, and the budget with it, once the total has fallen more
-/// than [`SLACK`] below. Refused when the crate could not be measured whole.
+/// Lower the entry and the budget once the total has fallen more than [`SLACK`] below; refused when the crate could not be measured whole.
 pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
     let total =
         measured(root).map_err(|unmeasured| GuardError::unmeasured("app-lines", unmeasured))?;

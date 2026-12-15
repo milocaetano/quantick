@@ -1,70 +1,22 @@
 //! UI-free code in the UI crate, rationed.
 //!
-//! `ui-egui` is the only crate allowed to know the UI library, and the only one
-//! the [`headless`](crate::headless) guard does not scan. So a module that
-//! never names the library — a paper account, a gateway server, an
-//! idempotency store — can live in `ui-egui` for ever with no wall-clock rule, no
-//! UI rule and no second consumer, and every change to it rebuilds the
-//! largest crate in the workspace. Nothing stopped that code from
-//! accumulating: `--report` measured it and enforced nothing.
-//!
-//! This guard caps it. The quantity is the production lines `crates/ui-egui/src`
-//! charges as UI-free (below), summed, minus the files [`BASELINE_FILE`]
-//! signs for with `!exempt <path> <reason>` lines. It is recorded once, as
-//! the `crates/ui-egui` entry of that file, on the same [`Policy`] the size
-//! and cycle ratchets run on: over the ceiling fails, more than [`SLACK`] below it asks for
-//! `--tighten`, and a raise is two signed edits a reviewer can argue with.
+//! `ui-egui` is the only crate that may know the UI library and the only one the [`headless`] guard does not scan, so UI-free code could accumulate there unchecked. This guard caps it: the quantity is the production lines `crates/ui-egui/src` charges as UI-free (below), summed, minus the files [`BASELINE_FILE`] signs for with `!exempt <path> <reason>` lines. It is recorded as the `crates/ui-egui` entry of that file, on the same [`Policy`] as the size and cycle ratchets: over the ceiling fails, more than [`SLACK`] below it asks for `--tighten`, and a raise is two signed edits.
 //!
 //! # What is charged
 //!
 //! Per file, by how densely its production lines name the UI library:
 //!
 //! - no line names it: the whole file;
-//! - fewer than one line in [`DENSITY`] names it: the lines of every item
-//!   (and every `impl`/`trait`/`mod` member) that names no UI identifier, as
-//!   [`items`] splits them;
+//! - fewer than one line in [`DENSITY`] names it: the lines of every item (and every `impl`/`trait`/`mod` member) that names no UI identifier, as [`items`] splits them;
 //! - otherwise: nothing.
 //!
-//! The dense case is a UI module with helpers: its helpers sit next to the
-//! painter that calls them, and counting lines that merely do not spell the
-//! library — `ui.label(...)` does not — scored 97% of `ui-egui` as portable.
-//! Charging per item everywhere is wrong for the same reason: it scores 46k
-//! of 77k lines, because it counts the fields, calls and input `ui-egui` is
-//! supposed to keep. Below the cut the file is logic with a UI seam: the one
-//! item that takes an `egui::Rect` is UI, the rest is the seam's logic, and
-//! charging the file whole used to let one signature take a thousand lines
-//! off the books.
+//! A dense file is a UI module with helpers; below the cut the file is logic with a UI seam, so only the items that name the library are UI.
 //!
 //! # What counts as naming the library
 //!
-//! Exactly what the headless guard forbids below `ui-egui` for the UI toolkit,
-//! asked through its own matcher ([`headless::forbidden_on`], entries marked
-//! [`headless::UI_TOOLKIT`]): a whole identifier, comments stripped with
-//! quotes respected. One list and one matcher, so the two guards cannot
-//! disagree — this one never tells an author to move a file into a headless
-//! crate that the other would reject. So `timeframe` is not `eframe`, and a
-//! comment is not a reference: `//! drawn with egui elsewhere` is prose, and
-//! if it counted, one comment line would take a whole file off the books.
-//! The test is over [`size::production_source`], so a UI name only a test
-//! module carries does not make a file UI code either.
+//! Exactly what the headless guard forbids below `ui-egui` for the UI toolkit, asked through its own matcher ([`headless::forbidden_on`], entries marked [`headless::UI_TOOLKIT`]): a whole identifier, comments stripped with quotes respected, so the two guards cannot disagree and `timeframe` is not `eframe`. The test is over [`size::production_source`], so a name only a test module carries does not count. A name a `use` rooted at the library binds (`use eframe::egui::{self, Rect}` binds `egui` and `Rect`) is a UI name too; [`items`] owns that list.
 //!
-//! A name a `use` rooted at the library binds (`use eframe::egui::{self,
-//! Rect}` binds `egui` and `Rect`) is a UI name too, so a file painting with a
-//! bare `Rect` reads as UI code; [`items`] owns that list.
-//!
-//! The rule errs toward charging: a UI file that reaches the library only
-//! through a re-export (`use crate::prelude::Ui`) is counted as UI-free. That
-//! is the direction a ratchet may err in, and the fix is to name the import.
-//!
-//! The rule is lexical, so the other direction exists too: a name that is
-//! not a use — an unused `use eframe::egui as _;`, the name inside a block
-//! comment or a string — keeps a file off the books. No scan short of the
-//! compiler tells a use from a mention; the diff shows the line, and that is
-//! a reviewer's finding. Padding a file with toolkit names past the density
-//! cut frees it the same way, and the diff shows those lines too. A string
-//! literal spelling `egui` counts toward that density, as it always counted
-//! toward presence; and a name a toolkit `use` binds is matched bare, so a
-//! domain `engine::Event` beside `use egui::Event` reads as a UI line.
+//! The rule is lexical. It errs toward charging a file that reaches the library only through a re-export (`use crate::prelude::Ui`); the fix is to name the import. In the other direction a name that is not a use (`use eframe::egui as _;`, a block comment, a string) keeps a file off the books, as does padding past the density cut; a string literal spelling `egui` counts toward density, and a bound name is matched bare, so a domain `engine::Event` beside `use egui::Event` reads as UI. The diff shows those lines to a reviewer.
 
 use std::fs;
 use std::path::Path;
@@ -77,8 +29,7 @@ use crate::{headless, size};
 
 pub mod items;
 
-/// The recorded ceiling, its budget, and the signed exceptions:
-/// `!exempt <path> <reason>` per line.
+/// The recorded ceiling, its budget, and the signed exceptions: `!exempt <path> <reason>` per line.
 pub const BASELINE_FILE: &str = "crates/guards/ui-free-baseline.txt";
 
 /// The one baseline entry: the UI crate, whose UI-free total is rationed.
@@ -87,10 +38,7 @@ pub const ENTRY: &str = "crates/ui-egui";
 /// The source tree the total is taken over.
 const SOURCE: &str = "crates/ui-egui/src/";
 
-/// How far below its ceiling the total may sit before the entry must be
-/// tightened. The size ratchet's number, for the size ratchet's reason: a
-/// ceiling that must move on every deleted line is a ceiling that turns
-/// every unrelated change into a baseline conflict.
+/// How far below its ceiling the total may sit before the entry must be tightened; the size ratchet's number.
 pub const SLACK: usize = 200;
 
 /// The density cut: a file with a UI line is charged per item while
@@ -109,9 +57,7 @@ pub const REMEDY: &str = "Over the ceiling, the UI crate gained code in items th
     a comment saying why, never an edit to the baseline. A total that fell needs no argument: `cargo run -p quantick-guards -- \
     --tighten` writes the new number.";
 
-/// What the guard asks for when the budget has fallen far below the entry it
-/// caps: good news with the number already computed, and deliberately not
-/// [`REMEDY`], which would tell an author to pay for a raise never made.
+/// What the guard asks for when the budget has fallen far below the entry it caps; not [`REMEDY`], which would ask for a raise never made.
 pub const BUDGET_SLACK_REMEDY: &str = "The recorded ceiling fell and the !budget has not caught \
     up. Nothing has to be argued: `cargo run -p quantick-guards -- --tighten` writes the new \
     total, and only ever downward.";
@@ -122,8 +68,7 @@ pub const BASELINE_REMEDY: &str = "crates/guards/ui-free-baseline.txt could not 
     directive, an `!exempt <path> <reason>` line, or `crates/ui-egui <count>`. Fix the line the \
     finding names.";
 
-/// What the guard asks for when the total could not be taken at all. Neither
-/// ceiling remedy applies: nothing grew and nothing shrank that anyone knows.
+/// What the guard asks for when the total could not be taken at all; neither ceiling remedy applies.
 pub const UNMEASURED_REMEDY: &str = "The UI-free total could not be taken, so no ceiling was \
     checked: a path under crates/ui-egui/src could not be listed, read or decoded. Fix the path the \
     finding names. Until then the guard is not reporting a clean tree; it is reporting that it \
@@ -138,8 +83,7 @@ pub const EXEMPTION_REMEDY: &str = "Every `!exempt` line in crates/guards/ui-fre
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
-    // Zero: the one entry is always required, so a missing `crates/ui-egui` line
-    // is a finding rather than a free pass.
+    // Zero: the one entry is always required, so a missing `crates/ui-egui` line is a finding.
     threshold: 0,
     slack: SLACK,
     // One entry, so the budget moves exactly when the entry does.
@@ -153,8 +97,7 @@ pub const POLICY: Policy = Policy {
     baseline_remedy: BASELINE_REMEDY,
 };
 
-/// Whether any code of this production source names the UI library, as the
-/// headless guard's matcher reads it (see the module doc).
+/// Whether any code of this production source names the UI library, as the headless guard's matcher reads it.
 pub fn names_ui(production: &[&str]) -> bool {
     production.iter().any(|line| {
         headless::forbidden_on(line)
@@ -176,8 +119,7 @@ pub fn charged(production: &[&str]) -> usize {
     }
 }
 
-/// Read the exemptions. A malformed line is a finding and no exemption, so a
-/// typo can never widen the list.
+/// Read the exemptions. A malformed line is a finding and no exemption.
 fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
     let directive = Some(EXEMPT_DIRECTIVE);
     exemption::read(root, BASELINE_FILE, directive, EXEMPTION_REMEDY, &|path| {
@@ -186,13 +128,9 @@ fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError>
     })
 }
 
-/// Every production file under [`SOURCE`] with its charged lines, sorted by
-/// path.
+/// Every production file under [`SOURCE`] with its charged lines, sorted by path.
 ///
-/// The walk and the definition of production are the size guard's, so the
-/// two ratchets can never disagree about which lines ship. An error rather
-/// than a smaller list when anything under `crates/ui-egui` could not be read:
-/// a partial walk is the flattering number.
+/// The walk and the definition of production are the size guard's. An error rather than a smaller list when anything under `crates/ui-egui` could not be read.
 fn files(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     let mut missed = Vec::new();
     let mut files = Vec::new();
@@ -212,8 +150,7 @@ fn files(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     }
 }
 
-/// The total the ratchet rations: charged production lines under
-/// [`SOURCE`], less the exempt files.
+/// The total the ratchet rations: charged production lines under [`SOURCE`], less the exempt files.
 fn total(files: &[(String, usize)], exempt: &[Exemption]) -> usize {
     files
         .iter()
@@ -222,9 +159,7 @@ fn total(files: &[(String, usize)], exempt: &[Exemption]) -> usize {
         .sum()
 }
 
-/// The rationed total today, for [`crate::report`] and the registry. An
-/// error when the walk or the exemption list could not be read, never a
-/// smaller number.
+/// The rationed total today; an error rather than a smaller number when the walk or the exemption list could not be read.
 pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
     let files = files(root)?;
     let (exempt, _) = exemptions(root).map_err(|problem| Unmeasured {
@@ -271,18 +206,14 @@ pub fn check(root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// The edit-time question. The quantity is a sum over the whole source
-/// tree, so a write to any file under it — or to its baseline — asks the
-/// whole question; anything else is out of scope.
+/// The edit-time question: the quantity sums the whole source tree, so a write under it or to its baseline asks the whole question.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     let in_scope =
         (relative.starts_with(SOURCE) && size::tracked(relative)) || POLICY.owns(relative);
     if in_scope { check(root) } else { Vec::new() }
 }
 
-/// Lower the entry, and the budget with it, once the total has fallen more
-/// than [`SLACK`] below. Refused when the tree could not be measured whole:
-/// a partial walk would write a ceiling the real tree is already over.
+/// Lower the entry, and the budget with it, once the total has fallen more than [`SLACK`] below. Refused when the tree could not be measured whole.
 pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
     let total =
         measured(root).map_err(|unmeasured| GuardError::unmeasured("app-ui-free", unmeasured))?;

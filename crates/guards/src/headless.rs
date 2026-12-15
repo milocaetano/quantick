@@ -1,78 +1,39 @@
 //! The headless rule, checked instead of remembered.
 //!
-//! `CLAUDE.md` states it in one sentence: **everything below the shell layer
-//! is headless — no UI, no network, no async, no wall clock**, and it names the
-//! eleven crates it binds. Until this guard existed the sentence was enforced
-//! by review alone, and review is exactly what it survived: `quantick-orderflow`
-//! was extracted *as a headless crate* and arrived carrying `Instant::now()`.
-//! Nothing failed. fmt, clippy, build and the whole suite stayed green, which
-//! is the signature of every rule this crate exists to make mechanical.
-//!
-//! A clock in a domain crate is not a style problem. The determinism rule
-//! downstream of it — same trades in, same bars out — is what makes a golden
-//! test meaningful and what lets the chart, the backtest and the bot share one
-//! aggregator. A crate that reads the wall clock cannot promise it, and the
-//! promise fails silently: the golden fixture still passes, because the clock
-//! only changes an answer under a load the fixture does not reproduce.
+//! `CLAUDE.md` states it: **everything below the shell layer is headless: no UI, no
+//! network, no async, no wall clock**. A clock in a domain crate breaks determinism (same
+//! trades in, same bars out), and the break is silent because golden fixtures do not
+//! reproduce the load that changes the answer.
 //!
 //! # What is scanned, and what is deliberately not
 //!
-//! Only the crates `CLAUDE.md` names, and only their **production source** —
-//! [`size::production_source`], the same definition the size ratchet rations
-//! by, so there is one answer in this crate to "where does the test code
-//! start?". A bench harness timing itself and a test that spells `Instant::now()`
-//! to stand in for a caller's argument are not what the rule forbids; they
-//! never ship, and reporting them would teach an author to write fewer tests.
-//!
-//! `feed` and the `feed-*` venue crates are out of scope by the same sentence
-//! that puts the others in: the feed level *owns* the runtimes, the threads and
-//! the clock, and stamps arrival. So is `gateway`, which owns the loopback
-//! control listener, its threads and its clock for `ui-egui`. So are `ui-egui`, which
-//! owns the UI, and `backtest` and `mcp`, whose single wall-clock reads
-//! `CLAUDE.md` documents by name. Widening the scan to them would produce
-//! findings the rule does not ask for, which is how a guard gets switched off.
+//! Only the crates `CLAUDE.md` names, and only their **production source**, as
+//! [`size::production_source`] defines it. Bench harnesses and tests never ship and are
+//! not reported. `feed`, the `feed-*` crates, `gateway`, `ui-egui`, `backtest` and `mcp`
+//! are out of scope: the rule exempts them by name.
 //!
 //! # Identifiers, not substrings
 //!
-//! The first version of this scan matched text, and `pine` — a crate whose
-//! whole job is refusing `timeframe.*` — lit up on every error message it
-//! writes about clocks it does not have. So the scan tokenises: a hit is a
-//! *sequence of identifiers*, so `Instant :: now` and `Instant::now` are the
-//! same hit and `timeframe` is not one at all.
-//!
-//! Comments are stripped first, deliberately. Every `egui` and `HashMap` in
-//! these crates today sits in a doc comment explaining the very rule this
-//! guard enforces — "this crate never depends on egui", "`HashMap`'s
-//! iteration order would fail that check". Documentation stays free to name
-//! what it forbids, and the allowlist stays a record of real code rather than
-//! of prose.
+//! The scan tokenises: a hit is a *sequence of identifiers*, so `Instant :: now` and
+//! `Instant::now` are the same hit and `timeframe` is not one. Comments are stripped
+//! first, so documentation stays free to name what it forbids.
 //!
 //! # The allowlist
 //!
-//! A remaining hit is legitimate only with a signed reason, in
-//! `crates/guards/headless-allowlist.txt`: the file, the identifier, and the
-//! sentence saying why. A stale entry — one naming a hit that no longer
-//! exists — is itself a finding, because an allowlist nobody prunes becomes a
-//! list of permissions granted to code that is gone, and the next author reads
-//! it as precedent.
-//!
-//! There is no ratchet here and no recorded count. The tree is clean from the
-//! commit that adds this guard, and a number to negotiate with is the one
-//! thing that would let it drift back.
+//! A remaining hit is legitimate only with a signed reason in
+//! `crates/guards/headless-allowlist.txt`: the file, the identifier, and the sentence
+//! saying why. A stale entry is itself a finding. There is no ratchet and no recorded
+//! count: the tree is clean, and a number to negotiate with would let it drift back.
 
 use std::fs;
 use std::path::Path;
 
 use crate::{Finding, size};
 
-/// The crates `CLAUDE.md`'s headless sentence names, in the order it names
-/// them.
+/// The crates `CLAUDE.md`'s headless sentence names, in the order it names them.
 ///
-/// A constant rather than a walk of `crates/`, because the rule is a list and
-/// not a shape: `feed` and the venues sit in the same directory and are
-/// exempt. `the_scanned_crates_are_the_ones_the_rule_names` checks this list
-/// against that sentence, so a crate added to one and forgotten in the other
-/// fails rather than going quietly unguarded.
+/// A constant rather than a walk of `crates/`, because the rule is a list, not a shape.
+/// `the_scanned_crates_are_the_ones_the_rule_names` checks it against that sentence.
 pub const HEADLESS_CRATES: &[&str] = &[
     "ui-model",
     "alerts",
@@ -105,19 +66,14 @@ pub const HEADLESS_CRATES: &[&str] = &[
     "strategy",
 ];
 
-/// One thing the headless rule forbids: how a finding spells it, and the
-/// identifier sequence that finds it.
+/// One thing the headless rule forbids: how a finding spells it, and what finds it.
 pub struct Forbidden {
     /// How the finding names it — the spelling an author recognises.
     pub name: &'static str,
     /// The consecutive identifiers that constitute a hit.
     ///
-    /// Deliberately shorter than the display name where a call has more than
-    /// one spelling: `use std::thread;` then `thread::spawn(…)` is the same
-    /// call as `std::thread::spawn(…)`, and a needle insisting on the full
-    /// path would miss the spelling this workspace actually writes. Matching
-    /// the call rather than one way of writing it is the rule
-    /// [`crate::scratch`] already settled on.
+    /// Shorter than the display name where a call has several spellings, so
+    /// `use std::thread;` then `thread::spawn(…)` still matches, like [`crate::scratch`].
     pub identifiers: &'static [&'static str],
     /// Which half of the sentence this belongs to, for the finding's prose.
     pub because: &'static str,
@@ -125,19 +81,11 @@ pub struct Forbidden {
 
 /// The `because` every [`FORBIDDEN`] entry naming the UI toolkit carries.
 ///
-/// Public so [`crate::ui_free`] asks this list which identifiers are the UI
-/// library instead of keeping a second one: a UI crate added here is then UI
-/// code to both guards, and the ratchet can never tell an author to move a
-/// file into a headless crate that this guard would reject.
+/// Public so [`crate::ui_free`] reads the same list of UI identifiers.
 pub const UI_TOOLKIT: &str = "the UI toolkit";
 
-/// Everything the scan looks for.
-///
-/// The four clauses of one sentence — no UI, no network, no async, no wall
-/// clock — plus the determinism rule's `HashMap`, which belongs here rather
-/// than in a guard of its own: an iteration order that differs between runs
-/// breaks "same trades in, same bars out" exactly as a clock read does, and
-/// these are the same crates.
+/// Everything the scan looks for: the four clauses of the sentence plus the determinism
+/// rule's `HashMap`.
 pub const FORBIDDEN: &[Forbidden] = &[
     Forbidden {
         name: "tokio",
@@ -192,8 +140,7 @@ pub const ALLOWLIST_FILE: &str = "crates/guards/headless-allowlist.txt";
 /// The rule every finding from this guard cites.
 const RULE: &str = "CLAUDE.md: Architecture, headless";
 
-/// What the guard asks for when production source in a headless crate reaches
-/// something the rule forbids.
+/// What the guard asks for when production source in a headless crate reaches something forbidden.
 pub const REMEDY: &str = "Production source in a crate `CLAUDE.md` calls headless reaches a runtime, a thread, the \
      wall clock, the UI toolkit or a non-deterministic map. Invert it: let the caller in `ui-egui` \
      or `feed` own the runtime and *tell* this crate what it needs, the way `replay` and \
@@ -216,13 +163,9 @@ struct Allowed {
     line: usize,
 }
 
-/// Read the allowlist. A missing file is an empty allowlist and no error: the
-/// guard's clean state is zero exceptions, and refusing to run without the
-/// file would make deleting it the cheapest way past the check.
+/// Read the allowlist. A missing file is an empty allowlist, not an error.
 ///
-/// Every other malformed shape *is* reported, through the returned findings —
-/// a line naming an identifier the guard does not scan for, or a line with no
-/// reason, is an exception nobody can audit.
+/// Other malformed shapes are reported through the returned findings.
 fn allowlist(root: &Path) -> (Vec<Allowed>, Vec<Finding>) {
     let mut allowed = Vec::new();
     let mut findings = Vec::new();
@@ -284,12 +227,9 @@ struct Hit {
     forbidden: &'static Forbidden,
 }
 
-/// Every workspace-relative Rust file this guard reads, sorted, so findings
-/// come out in the same order on every platform.
+/// Every workspace-relative Rust file this guard reads, sorted for stable order.
 ///
-/// A crate directory that will not list is reported rather than skipped: a
-/// green verdict over sources nobody opened is the failure this whole family
-/// exists to remove.
+/// A crate directory that will not list is reported rather than skipped.
 fn sources(root: &Path, findings: &mut Vec<Finding>) -> Vec<String> {
     let (paths, unlisted) = rust_sources(root, HEADLESS_CRATES, &in_scope);
     for problem in unlisted {
@@ -298,13 +238,9 @@ fn sources(root: &Path, findings: &mut Vec<Finding>) -> Vec<String> {
     paths
 }
 
-/// Every workspace-relative file under `crates/<name>/src/` for each of
-/// `crates` that `in_scope` accepts, sorted; and each directory that would
-/// not list, as `<dir>/: directory could not be listed: <error>`.
-///
-/// Shared with [`crate::durable_write`], so the two source scans cannot
-/// disagree about what a walk that failed to open a directory owes the
-/// author.
+/// Every workspace-relative file under `crates/<name>/src/` for each of `crates` that
+/// `in_scope` accepts, sorted; and each directory that would not list, as
+/// `<dir>/: directory could not be listed: <error>`. Shared with [`crate::durable_write`].
 pub(crate) fn rust_sources(
     root: &Path,
     crates: &[&str],
@@ -329,12 +265,8 @@ fn collect(
 ) {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
-        // A directory that is not there is not this guard's finding to
-        // make. A renamed or removed crate is what `graph`'s coverage check
-        // and `the_scanned_crates_are_the_ones_the_rule_names` are for, and
-        // reporting it twice would give the tree two voices on one problem.
-        // Every other error still speaks: a locked or unreadable directory
-        // must not produce a green verdict over sources nobody opened.
+        // A directory that is not there is not this guard's finding (the graph guard owns that);
+        // every other error still speaks.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
         Err(e) => {
             unlisted.push(format!(
@@ -351,16 +283,14 @@ fn collect(
             continue;
         }
         let relative = relative_to(&path, root);
-        // Through `in_scope`, so the walk and `check_file` cannot disagree --
-        // which they did while this arm carried its own `.rs` test.
+        // Through `in_scope`, so the walk and `check_file` agree.
         if in_scope(&relative) {
             paths.push(relative);
         }
     }
 }
 
-/// A workspace-relative path with forward slashes, so a finding reads the
-/// same on either platform.
+/// A workspace-relative path with forward slashes.
 fn relative_to(path: &Path, root: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
@@ -370,25 +300,9 @@ fn relative_to(path: &Path, root: &Path) -> String {
 
 /// Whether a workspace-relative path is one this guard reads.
 ///
-/// The single owner of that question, called by the walk and by
-/// [`check_file`], so the whole-repo run and the edit-time hook can never
-/// disagree about scope.
-///
-/// A path under a `tests/` directory, and a `*_tests.rs` file, are out of
-/// scope, for the reason this module's own header gives: test code never
-/// ships, so reporting it would teach an author to write fewer tests.
-/// [`size::production_source`] already drops an *inline* `#[cfg(test)]`
-/// module, which covered every test in the repository while every test lived
-/// inside its host. A test module that moves out to `<host>/tests/mod.rs` is
-/// a whole file the slice cannot see into, and without this the guard would
-/// read a `#[test]` fn that reaches `Instant::now` as shipping production
-/// code -- a finding against a file compiled out of the binary entirely.
-///
-/// Both spellings, because both are this repository's: `app/tests/` holds
-/// twelve `*_tests.rs` files beside its `mod.rs`. [`crate::cycle::module_of`]
-/// is the existing owner of that pair and the rule copied here; excluding
-/// only the directory would leave the guard blind to the other half the day
-/// a headless crate splits a suite the way `ui-egui` did.
+/// The single owner of that question, shared by the walk and [`check_file`]. A path under
+/// a `tests/` directory and a `*_tests.rs` file are out of scope: test code never ships.
+/// The pair matches [`crate::cycle::module_of`].
 fn in_scope(relative: &str) -> bool {
     relative.ends_with(".rs")
         && !is_test_path(relative)
@@ -398,9 +312,6 @@ fn in_scope(relative: &str) -> bool {
 }
 
 /// Whether a crate-relative path holds test code rather than shipping source.
-///
-/// The same pair [`crate::cycle::module_of`] excludes. Stated once here so
-/// the two arms of `in_scope` read as one rule.
 pub(crate) fn is_test_path(relative: &str) -> bool {
     relative.split('/').any(|part| part == "tests")
         || relative.ends_with("/tests.rs")
@@ -409,16 +320,9 @@ pub(crate) fn is_test_path(relative: &str) -> bool {
 
 /// Every hit in one file's production source.
 ///
-/// The line numbers are the file's own, not the production slice's: an author
-/// given the wrong line goes looking in the wrong place, and the slice drops
-/// whole test modules out of the middle of a file.
-///
-/// Recovered from each retained line's byte offset rather than by walking the
-/// file and the slice in step. Stepping looked simpler and was wrong: the
-/// slice is a *subsequence*, and a blank line inside a test module matches the
-/// next blank line of the slice, after which every number is off by the size
-/// of the module. Offsets cannot desync, and they keep
-/// [`size::production_source`] the one owner of where test code starts.
+/// Line numbers are the file's own, recovered from each retained line's byte offset: the
+/// slice is a subsequence, and stepping it in lockstep with the file desyncs after a
+/// dropped test module.
 fn hits(source: &str, path: &str) -> Vec<Hit> {
     let mut found = Vec::new();
     for (number, line) in numbered_production_lines(source) {
@@ -433,8 +337,7 @@ fn hits(source: &str, path: &str) -> Vec<Hit> {
     found
 }
 
-/// Each line of [`size::production_source`] with its one-based number in the
-/// whole file. [`crate::durable_write`] numbers its findings through it too.
+/// Each line of [`size::production_source`] with its one-based number in the whole file.
 pub(crate) fn numbered_production_lines(source: &str) -> Vec<(usize, &str)> {
     let base = source.as_ptr() as usize;
     // Where each line of the file begins, strictly increasing.
@@ -451,11 +354,8 @@ pub(crate) fn numbered_production_lines(source: &str) -> Vec<(usize, &str)> {
         .collect()
 }
 
-/// Every [`FORBIDDEN`] entry one line of code reaches, in list order: its
-/// comment stripped with quotes respected, then matched as whole identifiers.
-///
-/// The one matcher. [`crate::ui_free`] asks it whether a line names the UI
-/// toolkit, so the two guards cannot disagree about what a reference is.
+/// Every [`FORBIDDEN`] entry one line of code reaches, in list order. The one matcher:
+/// [`crate::ui_free`] asks it too.
 pub fn forbidden_on(line: &str) -> Vec<&'static Forbidden> {
     let tokens = code_identifiers(line);
     FORBIDDEN
@@ -466,17 +366,9 @@ pub fn forbidden_on(line: &str) -> Vec<&'static Forbidden> {
 
 /// A line with its comment removed, quotes respected.
 ///
-/// Tracking the quote state costs ten lines and buys the direction the
-/// approximation errs in: without it, a `//` inside a string literal would
-/// blind the scan to everything after it on that line, which is an
-/// under-report — the one direction a guard may not be wrong in.
-///
-/// Block comments are not tracked. That is a false positive on paper and none
-/// in practice — this workspace's Rust holds a handful of block comments, none
-/// of them naming a forbidden identifier — and the alternative is carrying
-/// comment state across lines, which is a parser, in the crate that is allowed
-/// no dependencies. If one ever appears, the finding says which line and the
-/// fix is to reword it or to sign it.
+/// Tracking quotes keeps the approximation erring toward over-reporting: a `//` in a
+/// string must not blind the scan. Block comments are not tracked; if one names a
+/// forbidden identifier, reword it or sign it.
 pub(crate) fn without_comments(line: &str) -> &str {
     let bytes = line.as_bytes();
     let mut in_string = false;
@@ -484,18 +376,8 @@ pub(crate) fn without_comments(line: &str) -> &str {
     while index < bytes.len() {
         match bytes[index] {
             b'\\' if in_string => index += 1,
-            // A char literal holding a quote -- `'"'`, and `b'"'` -- would
-            // otherwise flip the string state and leave the scanner inside a
-            // string it never entered, so a `//` after it on the same line
-            // stops being stripped and the comment is scanned as code. Eight
-            // lines in the headless crates carry one today, `control`'s
-            // canonical JSON writer and `pine`'s lexer among them; the scan
-            // was clean only because none of them also held a comment naming
-            // a forbidden identifier.
-            //
-            // Only a literal that actually closes is consumed: `'a` is a
-            // lifetime, and swallowing it would be the same desync wearing
-            // the other hat.
+            // A char literal holding a quote (`'"'`) must not flip the string state. Only a literal
+            // that closes is consumed: `'a` is a lifetime.
             b'\'' if !in_string => {
                 let after_escape = if bytes.get(index + 1) == Some(&b'\\') {
                     index + 2
@@ -515,19 +397,14 @@ pub(crate) fn without_comments(line: &str) -> &str {
     line
 }
 
-/// The identifiers of a line's code, its comment stripped: the tokens every
-/// needle in this module and in [`crate::durable_write`] is matched against.
+/// The identifiers of a line's code, comment stripped.
 pub(crate) fn code_identifiers(line: &str) -> Vec<&str> {
     identifiers(without_comments(line))
 }
 
-/// The identifiers on a line, in order. Everything else — punctuation,
-/// operators, the `::` between two halves of a path — is separator.
+/// The identifiers on a line, in order; everything else is separator.
 ///
-/// A hyphen between two word characters joins them into one token: that is a
-/// kebab-case name (`ui-egui`, a package or a directory), which no Rust path
-/// can spell, and rustfmt puts spaces around a binary minus. Without it the
-/// shell crate's own path, `crates/ui-egui`, would read as the toolkit.
+/// A hyphen between word characters joins them (`ui-egui` is a path, not the toolkit).
 fn identifiers(line: &str) -> Vec<&str> {
     let bytes = line.as_bytes();
     let word = |at: usize| {
@@ -608,13 +485,8 @@ pub fn check(root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// The same scan for one file, for the edit-time hook.
-///
-/// Stale allowlist entries are deliberately not reported here: the file being
-/// edited says nothing about whether some *other* file still needs its
-/// exception, and a hook that accused an author of an unrelated stale line
-/// after every write is a hook that gets turned off. The whole-repo run owns
-/// that half.
+/// The same scan for one file, for the edit-time hook. Stale allowlist entries are not
+/// reported here: the whole-repo run owns that half.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     if !in_scope(relative) {
         return Vec::new();
@@ -639,9 +511,8 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     findings
 }
 
-/// How many findings the repository carries today. [`crate::report`] prints
-/// it; the number is expected to be zero and is not ratcheted, because a
-/// number to negotiate with is what would let the rule drift back.
+/// How many findings the repository carries today, for [`crate::report`]; expected zero,
+/// not ratcheted.
 pub fn findings(root: &Path) -> usize {
     check(root).len()
 }

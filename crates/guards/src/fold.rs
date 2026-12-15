@@ -1,4 +1,4 @@
-//! Consolidate signed fragments into their baselines without raising any ceiling.
+//! Consolidate signed fragments into their baselines without raising any ceiling; a plain rewrite with no crash recovery.
 
 use std::fs;
 use std::path::Path;
@@ -7,9 +7,6 @@ use crate::GUARDS;
 use crate::error::GuardError;
 use crate::ratchet::Policy;
 
-/// Validate every baseline before rewriting any, then delete consumed fragments.
-/// This is a plain rewrite: after an I/O failure, restore affected files from Git
-/// before retrying. It deliberately provides no crash recovery or concurrent writer.
 pub fn run(root: &Path) -> Result<(), GuardError> {
     let pending = GUARDS
         .iter()

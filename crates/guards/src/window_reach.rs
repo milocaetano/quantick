@@ -1,31 +1,14 @@
 //! How far the window reaches into the UI crate's production code, rationed.
 //!
-//! The target shape is Lent Owner, named in [`REMEDY`]: the window only
-//! lends, through the one `WorkspaceLender`, and owners do the work; a
-//! family adds a blanket host, never an impl on the window. Several shapes
-//! coexisted on that path and an agent copies the nearest one, so every new
-//! impl on the window was a precedent for the next.
+//! The target shape is Lent Owner, named in [`REMEDY`]: the window only lends, through the one `WorkspaceLender`, and owners do the work; a family adds a blanket host, never an impl on the window. So the reach is a ratchet. In `crates/ui-egui/src` production code it counts:
 //!
-//! So the reach is a ratchet. In `crates/ui-egui/src` production code it counts:
-//!
-//! - every `impl` block, inherent or trait, whose self type is the window:
-//!   `QuantickApp`, `ControlWindow`, or `dyn ControlPort`, which
-//!   `ControlWindow` names;
-//! - every function outside those blocks with a parameter holding either by
-//!   reference (`&`, `&mut`, `&'a mut`, `&mut impl`, any path prefix);
+//! - every `impl` block, inherent or trait, whose self type is the window: `QuantickApp`, `ControlWindow`, or `dyn ControlPort`;
+//! - every function outside those blocks with a parameter holding either by reference;
 //! - every struct or enum with a field holding either by reference.
 //!
-//! Production code is what [`production`] leaves: comments and literal
-//! contents blanked by the type-size lexer's mask, test files skipped, and
-//! only an *item* under a bare `#[cfg(test)]` blanked. That lexer's own test
-//! spans also swallow a `#[cfg(test)]` field or argument and whatever follows
-//! it, and treat `cfg(any(feature = "...", test))` as test-only; either would
-//! hide production reach, so this view does neither.
+//! Production code is what `production` leaves: comments and literal contents blanked, test files skipped, and only an *item* under a bare `#[cfg(test)]` blanked. A `#[cfg(test)]` field or argument stays counted so production reach is never hidden.
 //!
-//! The total must stay at the one signed ceiling, [`LABEL`] in
-//! [`BASELINE_FILE`], on the shared [`Policy`]. The slack is zero: a reach
-//! that falls is a finding until `--tighten` writes the new ceiling, so a
-//! method moved to its owner cannot quietly come back.
+//! The total must stay at the one signed ceiling, [`LABEL`] in [`BASELINE_FILE`], on the shared [`Policy`], with the slack at zero: a reach that falls is a finding until `--tighten` writes the new ceiling.
 
 use std::fs;
 use std::path::Path;
@@ -42,11 +25,9 @@ pub const BASELINE_FILE: &str = "crates/guards/window-reach-baseline.txt";
 /// The baseline entry holding the ceiling.
 pub const LABEL: &str = "window-reach";
 
-/// The tree the reach is counted in.
 const SOURCE: &str = "crates/ui-egui/src";
 
-/// The names the window goes by: the app, its control alias, and the trait
-/// object that alias stands for.
+/// The names the window goes by: the app, its control alias and the trait object it stands for.
 const WINDOW: [&str; 3] = ["QuantickApp", "ControlWindow", "ControlPort"];
 
 /// What the guard asks for when the reach grows.
@@ -83,9 +64,7 @@ pub const UNMEASURED_REMEDY: &str = "The window's reach could not be taken: a pa
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
-    // Zero: with no entry, any reach is unsigned.
     threshold: 0,
-    // Zero both ways: one more impl on the window is a precedent, not noise.
     slack: 0,
     budget_slack: 0,
     budget_headroom: 0,
@@ -96,8 +75,7 @@ pub const POLICY: Policy = Policy {
     baseline_remedy: BASELINE_REMEDY,
 };
 
-/// Every production `.rs` file under `dir`, sorted; directories that could
-/// not be listed go to `missed`, never read as empty.
+/// Every production `.rs` file under `dir`, sorted; directories that could not be listed go to `missed`.
 pub(crate) fn files(root: &Path, dir: &str, found: &mut Vec<String>, missed: &mut Vec<String>) {
     let listed = fs::read_dir(root.join(dir)).and_then(|entries| {
         entries
@@ -147,9 +125,7 @@ pub fn reach_of(source: &str) -> usize {
     window_impls.len() + functions + holders
 }
 
-/// The items a bare `#[cfg(test)]` may stand on: blanking one of these
-/// removes test code, while a field, argument or statement under the same
-/// attribute stays counted rather than risk hiding what follows it.
+/// The items a bare `#[cfg(test)]` may stand on; blanking anything else could hide what follows.
 const ITEMS: [&str; 12] = [
     "mod",
     "fn",
@@ -165,8 +141,7 @@ const ITEMS: [&str; 12] = [
     "macro_rules",
 ];
 
-/// One file's production view as bytes: comments and literal contents
-/// blanked, then every item under a bare `#[cfg(test)]`, newlines kept.
+/// One file's production view as bytes: comments and literals blanked, then items under a bare `#[cfg(test)]`.
 pub(crate) fn production(source: &str) -> Vec<u8> {
     let source: Vec<char> = source.replace("\r\n", "\n").chars().collect();
     let masked: String = lex::mask(&source).into_iter().collect();
@@ -203,7 +178,6 @@ fn find_bytes(text: &[u8], needle: &[u8], from: usize) -> Option<usize> {
         .map(|offset| from + offset)
 }
 
-/// The `]` closing the attribute bracket opened at `open`.
 fn closing_bracket(text: &[u8], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (offset, byte) in text[open..].iter().enumerate() {
@@ -221,9 +195,7 @@ fn closing_bracket(text: &[u8], open: usize) -> Option<usize> {
     None
 }
 
-/// The last byte of the item starting after an attribute at `from`, if it
-/// is one of [`ITEMS`]: further attributes and a visibility are skipped, and
-/// the item ends at its body's closing brace or its `;`.
+/// The last byte of the item starting after an attribute at `from`, if it is one of [`ITEMS`].
 fn item_end(text: &[u8], from: usize) -> Option<usize> {
     let mut at = skip_space(text, from);
     while text[at..].starts_with(b"#[") {
@@ -300,8 +272,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// The edit-time question: the whole check, for an edit that can move the
-/// reach — a production file under `crates/ui-egui/src` or the baseline.
+/// The edit-time question: the whole check, for an edit that can move the reach.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     let counted =
         relative.starts_with(SOURCE) && size::tracked(relative) && !lex::is_test_file(relative);
@@ -323,7 +294,6 @@ pub(crate) fn is_ident(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-/// Every offset where `word` stands as a whole word.
 pub(crate) fn words<'a>(text: &'a [u8], word: &'a str) -> impl Iterator<Item = usize> + 'a {
     let needle = word.as_bytes();
     (0..text.len().saturating_sub(needle.len() - 1)).filter(move |&at| {
@@ -365,9 +335,7 @@ pub(crate) fn skip_space(text: &[u8], mut at: usize) -> usize {
     at
 }
 
-/// The spans, header to closing brace, of every `impl` block whose self type
-/// is the window. An `impl` counts only at the start of a line (after an
-/// optional `unsafe`), so `impl Trait` in a signature never does.
+/// The spans of every `impl` block whose self type is the window; only at the start of a line counts.
 fn window_impls(text: &[u8]) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     for at in words(text, "impl") {
@@ -408,7 +376,6 @@ fn window_impls(text: &[u8]) -> Vec<(usize, usize)> {
     spans
 }
 
-/// Whether an impl's self type is the window, by reference or not.
 fn names_window(ty: &[u8]) -> bool {
     let at = skip_space(ty, 0);
     if ty.get(at) == Some(&b'&') {
@@ -418,8 +385,6 @@ fn names_window(ty: &[u8]) -> bool {
     }
 }
 
-/// Whether the type at `at` — after an optional lifetime, `mut`, `dyn`,
-/// `impl` and an opening parenthesis — is a path ending in one of [`WINDOW`].
 fn names_window_at(text: &[u8], mut at: usize) -> bool {
     at = skip_space(text, at);
     if text.get(at) == Some(&b'\'') {
@@ -454,8 +419,6 @@ fn names_window_at(text: &[u8], mut at: usize) -> bool {
     WINDOW.contains(&last)
 }
 
-/// The parameter list of the function named at `at` (the `fn` keyword), or
-/// `None` for a function-pointer type, which names no function.
 fn parameters(text: &[u8], at: usize) -> Option<&[u8]> {
     let name = skip_space(text, at + 2);
     if !text.get(name).is_some_and(|b| is_ident(*b)) {
@@ -475,8 +438,6 @@ fn parameters(text: &[u8], at: usize) -> Option<&[u8]> {
     Some(&text[open..=closing(text, open)?])
 }
 
-/// The body of the struct or enum named at `at` (its keyword); `None` for a
-/// unit struct.
 fn fields(text: &[u8], at: usize) -> Option<&[u8]> {
     let body = text[at..]
         .iter()
@@ -488,8 +449,6 @@ fn fields(text: &[u8], at: usize) -> Option<&[u8]> {
     Some(&text[body..=closing(text, body)?])
 }
 
-/// Whether `text` holds the window by reference anywhere: `&`, then what
-/// [`names_window_at`] accepts.
 fn holds_window(text: &[u8]) -> bool {
     text.iter()
         .enumerate()
