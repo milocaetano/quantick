@@ -14,17 +14,26 @@ pub type ChartPane = PaneCore<TestThreads, ()>;
 impl ChartPane {
     /// The flow pane on `spec`; the symbol names no book here.
     pub fn flow(id: u64, spec: impl Into<BarConfiguration>, _symbol: String) -> Self {
-        Self::new(id, spec.into(), Some(()), indicators(), Drawings::default())
+        open(id, spec.into(), Some(()))
     }
 
     /// The time pane: time bars of `interval_ms`.
     pub fn time(id: u64, interval_ms: i64) -> Self {
-        let spec = BarSpec::Time(interval_ms.max(1)).into();
-        Self::new(id, spec, None, indicators(), Drawings::default())
+        open(id, BarSpec::Time(interval_ms.max(1)).into(), None)
     }
 }
 
-/// The indicator worker on the test host, titles passed through verbatim.
-fn indicators() -> IndicatorWorker {
-    IndicatorWorker::start::<TestThreads>(monotonic(), INDICATOR_EVENT_QUEUE, str::to_owned)
+/// A pane on `spec` with no marks and the default layer catalog, its
+/// indicator worker on the test host, titles passed through verbatim.
+fn open(id: u64, spec: BarConfiguration, flow: Option<()>) -> ChartPane {
+    let worker =
+        IndicatorWorker::start::<TestThreads>(monotonic(), INDICATOR_EVENT_QUEUE, str::to_owned);
+    ChartPane::new(
+        id,
+        spec,
+        flow,
+        worker,
+        Drawings::default(),
+        Default::default(),
+    )
 }

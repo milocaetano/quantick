@@ -11,6 +11,7 @@ use quantick_control_handlers::chart_layer::{LayerBlocked, LayerRead};
 pub(crate) use quantick_control_handlers::wire::chart::*;
 use quantick_control_handlers::wire::layers::LayerSnapshot;
 use quantick_layers::ChartLayer;
+use quantick_session::pane_stack::TabPane;
 
 use quantick_engine::Bar;
 

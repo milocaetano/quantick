@@ -8,9 +8,6 @@ use quantick_chart_interaction::live_trade_plan::LiveTradePlan;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, RECTANGLE_TOOL_ID};
 use quantick_engine::{Side, Trade};
-use quantick_session::market::TabMarket;
-use quantick_session::pane_core::PaneCore;
-use quantick_session::pane_core::test_support::ChartPane;
 use quantick_stores::alerts::Source;
 use quantick_stores::script_alarms::{AlarmLabels, SourceRef};
 use quantick_strategy::presets::StoredPreset;
@@ -18,6 +15,8 @@ use quantick_workspace::drawing_identity;
 use rust_decimal::Decimal;
 
 use super::*;
+use crate::market::TabMarket;
+use crate::pane_core::test_support::ChartPane;
 
 const FLOW: u64 = 1;
 const MINUTE_MS: i64 = 60_000;
@@ -360,4 +359,31 @@ fn a_cut_with_the_retest_preset_rests_a_limit_and_cancels_at_the_target() {
         }
     );
     assert_eq!(said, "target hit before retest");
+}
+
+/// A band that visibly runs back to the chart's left edge is a region the
+/// strategy seat reads as active there too, as `extend_right` is forward.
+#[test]
+fn extend_left_makes_the_region_active_before_its_left_anchor() {
+    let rectangle = DrawingTool::by_id(RECTANGLE_TOOL_ID).expect("registered");
+    let mut drawings = Drawings::default();
+    drawings.place(rectangle, ChartPoint::at_time(5.0, 100.0, None));
+    drawings.place(rectangle, ChartPoint::at_time(8.0, 110.0, None));
+    let id = drawings.items()[0].id;
+    let active = |drawings: &Drawings<DrawingTool>| {
+        drawing_region(drawings, id, 2)
+            .expect("the region is testable")
+            .1
+    };
+    assert!(
+        !active(&drawings),
+        "before the left anchor the region waits"
+    );
+    drawings.items_mut()[0]
+        .payload
+        .as_any_mut()
+        .downcast_mut::<quantick_drawings::RectanglePayload>()
+        .expect("a rectangle carries a rectangle payload")
+        .extend_left = true;
+    assert!(active(&drawings), "extended left, it is active there");
 }

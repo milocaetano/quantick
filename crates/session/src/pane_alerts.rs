@@ -3,9 +3,10 @@
 //! history scan or rule decisions; the cache lives in `quantick_stores::alerts`.
 use quantick_alerts::ResetReason;
 use quantick_backpressure::worker::WorkerThreads;
-use quantick_session::pane_core::{PaneCore, PaneFlow};
 use quantick_stores::alerts::{Observation, PaneFacts, Source};
 use quantick_workspace::market_settings::DrawingKey;
+
+use crate::pane_core::{PaneCore, PaneFlow};
 
 /// One pane's facts at the cache's boundary.
 pub type Facts<'a> = PaneFacts<'a, quantick_drawings::alerts::Facts<'a>>;

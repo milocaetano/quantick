@@ -16,6 +16,7 @@ use quantick_chart::indicator_session::{
 };
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_series::PaneSeriesRead;
+use quantick_chart::price_view::PriceView;
 use quantick_chart::state::{BarConfiguration, ChartState, SpecSelector};
 use quantick_chart_interaction::pane::Model;
 use quantick_chart_interaction::pane_history::PrefixInstallEffect;
@@ -25,6 +26,10 @@ use quantick_drawings::gesture::{
 use quantick_drawings::{DrawingTool, TextSpacing};
 use quantick_engine::{Bar, Trade};
 use quantick_indicators::FootprintBar;
+use quantick_layers::LayerState;
+use quantick_stores::pane_style::PanePresentation;
+use quantick_workspace::layout_document::LayoutId;
+use quantick_workspace::pane_layout::PaneLayout;
 use rust_decimal::Decimal;
 
 use crate::series::{PaneSeries, SeriesEffect};
@@ -117,18 +122,35 @@ pub struct PaneCore<T: WorkerThreads, F> {
     pub drawings: Drawings,
     /// A drawing gesture in flight — see [`PaneGestures`].
     pub gestures: PaneGestures,
+    /// Headless pane binding; the workspace session owns authoritative membership.
+    pub layout: PaneLayout<BarConfiguration>,
+    /// Whether this pane's on-chart indicator legend is folded to its count puck. Per pane, not per
+    /// window: a split is two readings of the same market, and the corner pressure that makes a
+    /// trader fold the flow pane's legend (bubbles, book, the position HUD) is absent on the time
+    /// pane. Expanded by default.
+    pub legend_collapsed: bool,
+    /// Requested switches not already owned by another feature, and the
+    /// headless catalog that resolves policy for every layer.
+    pub layers: LayerState,
+    /// The candle footprint layer and candle style as this pane has them.
+    pub presentation: PanePresentation,
+    /// Manual price-axis pan/zoom (auto-fit until the user drags vertically).
+    pub price_view: PriceView,
 }
 
 impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// A pane on `spec`, its indicators on `indicator_worker`, its marks in
-    /// `drawings`; `orderflow` makes it a flow pane.
+    /// `drawings`, its layer switches over `layers`' catalog; `orderflow`
+    /// makes it a flow pane.
     pub fn new(
         id: u64,
         spec: BarConfiguration,
         orderflow: Option<F>,
         indicator_worker: IndicatorWorker,
         drawings: Drawings,
+        layers: LayerState,
     ) -> Self {
+        let price_view = PriceView::for_pane(orderflow.is_some());
         let model = Model {
             selection: drawings.selection_handle(),
             ..Default::default()
@@ -146,6 +168,11 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             lane: LaneTransport::default(),
             drawings,
             gestures: PaneGestures::default(),
+            layout: PaneLayout::default(),
+            legend_collapsed: false,
+            layers,
+            presentation: PanePresentation::default(),
+            price_view,
         }
     }
 
@@ -159,6 +186,19 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     ) -> TextSpacing {
         let scale = on.and_then(|drawing| band_of(bands, drawing)?.scale);
         TextSpacing::at(self.model.viewport.px_per_bar(), scale.as_ref())
+    }
+
+    /// Current membership, or the pending imported/opening choice before seeding.
+    #[must_use]
+    pub fn layout_id(&self) -> Option<LayoutId> {
+        self.layout.layout_id()
+    }
+    #[must_use]
+    pub fn layout_seeded(&self) -> bool {
+        self.layout.seeded()
+    }
+    pub fn request_opening_layout(&mut self, id: Option<LayoutId>) {
+        self.layout.request_opening(id);
     }
 
     pub fn series_read(&self) -> PaneSeriesRead<'_> {
@@ -546,6 +586,7 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// rebuild of the same market.
     pub fn reset_series_with(&mut self, keep_readings: bool) {
         self.history_worker.cancel();
+        self.price_view.forget_framing();
         if let Some(owner) = self.orderflow.as_mut() {
             owner.reset_flow_executions();
         }

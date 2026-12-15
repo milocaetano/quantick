@@ -1,5 +1,5 @@
 //! The test reads of the strategies armed on a tab's panes; the per-print
-//! evaluation is [`quantick_ui_model::pane_strategies`].
+//! evaluation is [`quantick_session::pane_live_trade`].
 
 #[cfg(test)]
 impl super::Tab {

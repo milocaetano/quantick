@@ -7,10 +7,10 @@ use crate::surfaces::strategy_describe::provider::Worker;
 use quantick_control::error::ControlError;
 use quantick_control_handlers::strategy_describe::{Command, DescribeOwner, Status as Wire};
 use quantick_session::{
-    script_draft, script_strategies::ScriptPlacement, strategies::TabStrategies,
+    pane_live_trade::drawing_region, script_draft, script_strategies::ScriptPlacement,
+    strategies::TabStrategies,
 };
 use quantick_ui_model::error::ModelError;
-use quantick_ui_model::pane_strategies::drawing_region;
 use quantick_ui_model::strategy_describe::{
     ChartFacts, Context, Effects, HistoricalClose, Intent, MAX_BARS, State, Status,
     conversation::{self, Chart, Provider as _},

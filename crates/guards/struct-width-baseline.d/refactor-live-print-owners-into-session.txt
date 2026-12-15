@@ -1,0 +1,3 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+ui-egui::ChartPane -5
+!budget -5
