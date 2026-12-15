@@ -119,7 +119,7 @@ them. What the repository itself defines:
 | Merge readiness | `ci-ok` job, the one aggregate check | all full jobs green |
 | Agent PR gate | `.claude/hooks/guardrails.sh`, [hooks/README.md](../.claude/hooks/README.md) | worktree use, review marker, head-pinned auto-merge |
 | Supply chain | `deny.toml`, `supply-chain.yml` | advisories, bans, licences |
-| Review | Copilot code review comments on each push ([copilot-instructions.md](../.github/copilot-instructions.md)); it gates nothing | seven rules the review checks |
+| Review | One independent agent review per PR, at a level sized by risk ([execute.md](../.claude/skills/implement/references/execute.md)) | acceptance, checks and size, recorded in the PR body |
 | Merge | GitHub auto-merge, armed on the PR with `gh pr merge <n> --auto --match-head-commit <sha>` | lands on `main` when protections pass |
 
 Why the process looks like this, and what it does not claim:

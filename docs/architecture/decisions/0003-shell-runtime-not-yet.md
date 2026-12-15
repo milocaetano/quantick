@@ -1,13 +1,13 @@
 # ADR 0003: no `shell-runtime` crate yet
 
-- Status: proposed, 2026-12-13. It recommends not creating the crate, for the
-  orchestrator of #1682 to accept or reject.
+- Status: proposed, 2026-12-13. It recommends not creating the crate; the
+  maintainer decides.
 - Measured at: `origin/main` `1f17107c1`.
 
 ## Context
 
-At the #1682 re-grade, all three outside reviewers marked down the same gap:
-`ui-egui` is a wiring hub. One proposed fix is to move the wiring into a
+`ui-egui` is a wiring hub: it has 24 internal production dependencies (see
+"Production dependencies" below). One proposed fix is to move the wiring into a
 `shell-runtime` crate, so that `ui-egui` depends only on `ui-model` plus the
 crates its painters need. ADR 0001 already makes room for that crate in the
 shell layer, but scopes it to cold tiers of about 3.1k lines. ADR 0001 also
