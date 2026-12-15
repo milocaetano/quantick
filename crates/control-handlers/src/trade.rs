@@ -378,8 +378,8 @@ pub trait PaperOwner {
     /// the write failing.
     fn export_journal(
         &mut self,
-    ) -> Result<(std::path::PathBuf, usize), crate::trade_journal::ExportRefusal> {
-        Err(crate::trade_journal::ExportRefusal::NoChart)
+    ) -> Result<(std::path::PathBuf, usize), crate::session_journal_export::ExportRefusal> {
+        Err(crate::session_journal_export::ExportRefusal::NoChart)
     }
     /// Why an order from `actor` is refused on the route in force, if it is.
     fn broker_write_block(
@@ -864,7 +864,7 @@ where
     dock_call::<FlattenPosition, _, _>(registry)?;
     dock_call::<ReversePosition, _, _>(registry)?;
     crate::trade_account::register(registry)?;
-    crate::trade_journal::register(registry)?;
+    crate::session_journal_export::register(registry)?;
     crate::trade_lock::register(registry)
 }
 

@@ -6,7 +6,7 @@
 //! the rows it closed this session, the CSV it spells them in, and the
 //! journal home it copies into.
 
-use quantick_control_handlers::trade_journal::ExportRefusal;
+use quantick_control_handlers::session_journal_export::ExportRefusal;
 use quantick_paper::account::journal_export;
 use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
 use std::path::PathBuf;

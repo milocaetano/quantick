@@ -1,4 +1,4 @@
-//! `trade.journal.export`: the Trades ledger's Export button, as a named call.
+//! `session.journal.export`: the Trades ledger's Export button, as a named call.
 //!
 //! The window gathers the rows, stamps the file from its clock and writes it
 //! (`PaperOwner::export_journal`); this module is the call's shape: what it
@@ -20,12 +20,12 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, write_failed};
 use crate::trade::{PaperHost, no_chart_open};
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
-use quantick_control_host::authority::TRADE_MODULE_ID as MODULE_ID;
+use crate::wire::session::MODULE_ID;
 
-pub const EXPORT_CAPABILITY_ID: &str = "trade.journal.export";
+pub const EXPORT_CAPABILITY_ID: &str = "session.journal.export";
 
 /// What a finished export journals under; the payload is the answer.
-pub const EXPORTED_EVENT_KIND: &str = "trade.journal.exported";
+pub const EXPORTED_EVENT_KIND: &str = "session.journal.exported";
 
 /// Takes nothing: the export covers what the ledger lists.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -143,5 +143,5 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
 }];
 
 #[cfg(test)]
-#[path = "trade_journal_tests.rs"]
-mod trade_journal_tests;
+#[path = "session_journal_export_tests.rs"]
+mod session_journal_export_tests;

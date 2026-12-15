@@ -195,6 +195,7 @@ capability that cannot change application state.
 | `replay.transport.set` | 1 | `replay` | no | `cockpit`, `cockpit.layout` |
 | `scene.read` | 1 | `scene` | yes | `observe`, `observe.attention`, `observe.market`, `observe.workspace` |
 | `session.journal.delete` | 1 | `session` | no | `cockpit`, `cockpit.journal.delete` |
+| `session.journal.export` | 1 | `session` | no | `cockpit` |
 | `session.journal.set` | 1 | `session` | no | `cockpit` |
 | `session.lock_mark.set` | 1 | `session` | no | `cockpit` |
 | `session.pnl_display.set` | 1 | `session` | no | `cockpit` |
@@ -230,7 +231,6 @@ capability that cannot change application state.
 | `trade.account.read` | 1 | `trade` | yes | `observe`, `observe.paper` |
 | `trade.account.select` | 1 | `trade` | no | `trade` |
 | `trade.instrument.set_money` | 1 | `trade` | no | `trade` |
-| `trade.journal.export` | 1 | `trade` | no | `cockpit` |
 | `trade.lock.mark.read` | 1 | `trade` | yes | `observe` |
 | `trade.lock.read` | 1 | `trade` | yes | `observe` |
 | `trade.lock.restore_last_good` | 1 | `trade` | no | `trade` |

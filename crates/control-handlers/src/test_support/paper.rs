@@ -79,7 +79,7 @@ impl<T: PaperOwner + ?Sized> PaperOwner for &mut T {
     }
     fn export_journal(
         &mut self,
-    ) -> Result<(std::path::PathBuf, usize), crate::trade_journal::ExportRefusal> {
+    ) -> Result<(std::path::PathBuf, usize), crate::session_journal_export::ExportRefusal> {
         (**self).export_journal()
     }
     fn broker_write_block(

@@ -110,7 +110,7 @@ macro_rules! control_families {
             trace_replay { wire: [], handlers: [], actions: [] }
             trade { wire: [handler_readbacks: trade], handlers: [pub trade], actions: [register], ui: BEHAVIOURS }
             trade_account { wire: [handler_readbacks: trade_account], handlers: [pub trade_account], actions: [], ui: BEHAVIOURS }
-            trade_journal { wire: [handler_readbacks: trade_journal], handlers: [pub trade_journal], actions: [], ui: BEHAVIOURS }
+            session_journal_export { wire: [handler_readbacks: session_journal_export], handlers: [pub session_journal_export], actions: [], ui: BEHAVIOURS }
             trade_lock { wire: [handler_readbacks: trade_lock], handlers: [pub trade_lock], actions: [], ui: BEHAVIOURS }
             trade_position { wire: [handler_readbacks: trade_position], handlers: [pub trade_position], actions: [register], ui: BEHAVIOURS }
             widget { wire: [catalog, readbacks], handlers: [], actions: [] }

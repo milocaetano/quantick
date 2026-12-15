@@ -6,8 +6,8 @@ pub(super) mod panel_effects;
 
 use std::path::PathBuf;
 
+use quantick_control_handlers::session_journal_export::ExportRefusal;
 use quantick_control_handlers::trade::PaperOwner;
-use quantick_control_handlers::trade_journal::ExportRefusal;
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError, apply_journal_edit, edit_toast,
 };
