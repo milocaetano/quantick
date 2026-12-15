@@ -40,8 +40,8 @@ use quantick_sources::config::FeedCapabilities;
 use quantick_stores::market_settings::{DrawingKey, MarketSettingsStore};
 
 use crate::drawing_chrome::DrawingChromeAsk;
-use crate::pane_layers::{FlowLayers, PaneLayerRead, PaneLayerWrite};
 use crate::pane_menu::{PaneMenuRead, drawing_fact};
+use quantick_session::pane_layers::{FlowLayers, PaneLayerRead, PaneLayerWrite};
 
 /// The order-flow owner as the pane's menus and header reach it: its
 /// headless pane, lent whole like the settings panel, so a new flow setting is
