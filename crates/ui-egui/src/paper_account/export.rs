@@ -6,8 +6,10 @@
 //! the rows it closed this session, the CSV it spells them in, and the
 //! journal home it copies into.
 
+use quantick_control_handlers::session_journal_export::ExportRefusal;
 use quantick_paper::account::journal_export;
 use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
+use std::path::PathBuf;
 
 use super::{PaperAccount, elide_path};
 use crate::paper_report::HistoryRow;
@@ -56,14 +58,9 @@ impl PaperAccount {
     // Export
     // ------------------------------------------------------------------
 
-    /// Write everything the ledger lists (this session plus the saved
-    /// history, in the ledger's scope) to one CSV, off the UI thread. The
-    /// toast answers with the path or the failure.
-    pub(crate) fn start_export(&mut self) {
-        if self.export_rx.is_some() {
-            self.set_toast("SIM: an export is already running.".to_owned());
-            return;
-        }
+    /// Everything the ledger lists, spelled as one CSV named for now, or
+    /// `None` with no trade to list.
+    fn build_export(&mut self) -> Option<quantick_paper::account::JournalExport> {
         // The saved half of the export, loaded if the ledger has not been
         // drawn yet: an export that silently skipped it because nobody had
         // opened the tab would write a history that is missing most of
@@ -81,33 +78,26 @@ impl PaperAccount {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
             .unwrap_or(0);
-        let Some(export) = journal_export(rows, &self.pnl_book(), stamp) else {
-            self.set_toast("SIM: nothing to export yet - close a trade first.".to_owned());
-            return;
-        };
-        let count = export.count;
-        let dir = self.trades_dir().to_path_buf();
-        let path = dir.join(export.file_name);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let result = std::fs::create_dir_all(&dir)
-                .and_then(|()| std::fs::write(&path, export.text))
-                .map(|()| (path, count));
-            let _ = sender.send(result);
-        });
-        self.export_rx = Some(receiver);
+        journal_export(rows, &self.pnl_book(), stamp)
     }
 
-    /// Land the export's result, if it arrived.
-    pub(crate) fn poll_export(&mut self) {
-        let Some(receiver) = &self.export_rx else {
-            return;
-        };
-        let Ok(result) = receiver.try_recv() else {
-            return;
-        };
-        self.export_rx = None;
-        match result {
+    /// Write everything the ledger lists (this session plus the saved
+    /// history, in the ledger's scope) to one new CSV and answer where it
+    /// landed and how many trades it holds. The panel button and the control
+    /// call share this one path; the file is small, so it is written inline.
+    pub(crate) fn export_now(&mut self) -> Result<(PathBuf, usize), ExportRefusal> {
+        let export = self.build_export().ok_or(ExportRefusal::Nothing)?;
+        let dir = self.trades_dir().to_path_buf();
+        let path = dir.join(&export.file_name);
+        std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(&path, &export.text))
+            .map_err(|error| ExportRefusal::Write(error.to_string()))?;
+        Ok((path, export.count))
+    }
+
+    /// The panel's export: the toast answers with the path or the failure.
+    pub(crate) fn start_export(&mut self) {
+        match self.export_now() {
             Ok((path, count)) => {
                 tracing::info!(
                     target: "quantick::app",
@@ -119,12 +109,15 @@ impl PaperAccount {
                 );
                 self.set_toast(format!("Exported {count} trades to {}", elide_path(&path)));
             }
+            Err(ExportRefusal::Nothing) => {
+                self.set_toast("SIM: nothing to export yet - close a trade first.".to_owned());
+            }
             Err(error) => {
                 tracing::warn!(
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "PAPER_TRADES_EXPORT_FAILED",
-                    %error,
+                    ?error,
                     action = "export_not_saved",
                     "could not write the trade export"
                 );

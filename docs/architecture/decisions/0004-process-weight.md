@@ -7,9 +7,10 @@
 
 ## Context
 
-Three blind outside reviews on 2026-12-13 rated contributor experience between
-5.5 and 6.5. The last lever they named is process weight:
+Process weight is measurable friction on every feature PR:
 
+- 141 `app_lines` baseline fragments were signed in the 30 days since
+  2026-11-13, each a PR that grew past the ratchet.
 - `crates/guards` is 21,508 lines, with 17 baseline, allowlist and exemption
   files.
 - CI runs Python meta-jobs (read-cost, edit-loop, the prose classifier, the

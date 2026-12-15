@@ -1,0 +1,5 @@
+# #1783: not new code. Four egui-free tab reads moved from the painter file into
+# panes.rs, and the tab canvas model and its empty-area rect stopped naming egui,
+# so the guard now counts them as UI-free. Moving the tab into session pays it back.
+crates/ui-egui +54
+!budget +54
