@@ -41,14 +41,14 @@ use crate::pane::ChartPane;
 use crate::surfaces::drawing_chrome::demo::{
     self, DraftHost, GalleryHost, ProfileFacts, ProfileHost, ProfilePreparation, SeriesFacts,
 };
-#[cfg(any(feature = "drawing-harness", test))]
-use crate::tab::CanvasLayout;
 #[cfg(any(feature = "control-harness", test))]
 use eframe::egui;
 #[cfg(any(feature = "drawing-harness", test))]
 use quantick_ui_model::drawing_chrome::scenario::{
     Effect as ScenarioEffect, Intent as ScenarioIntent,
 };
+#[cfg(any(feature = "drawing-harness", test))]
+use quantick_workspace::canvas_layout::CanvasLayout;
 
 /// The `QUANTICK_CONTROL_EVIDENCE` hook: capture one evidence bundle
 /// through the very read a connected client calls.

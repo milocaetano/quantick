@@ -1,19 +1,21 @@
 //! The tab as a source command's owners: the window effects
-//! [`quantick_session::tab_core::source`] decides, carried out on the feed
+//! [`crate::tab_core::source`] decides, carried out on the feed
 //! link, the panes, the paper account and the book.
 
-use quantick_session::Act;
-use quantick_session::link::LinkPort;
-use quantick_session::link::{LinkRequest, ResumeSeam};
-use quantick_session::pane_stack::TabPane;
-use quantick_session::tab_core::source::{
+use crate::Act;
+use crate::pane_stack::TabPane;
+use crate::tab_core::source::{
     self, RecordingNote, SourceCommand, SourceFacts, SourceOutcome, SourceOwners, SourceParts,
 };
-use quantick_session::tab_shell::{LiveSpawn, TabShell};
+use crate::tab_shell::{LiveSpawn, TabShell};
+use quantick_drawings::DrawingId;
+use quantick_sources::link_port::LinkPort;
+use quantick_sources::link_request::LinkRequest;
+use quantick_sources::seams::ResumeSeam;
 
 use super::Tab;
-use crate::config::{AppConfig, ProviderKind};
-use crate::loading::LoadingTask;
+use quantick_chart::loading::LoadingTask;
+use quantick_stores::config::{AppConfig, ProviderKind};
 
 /// Carry out `command` on `tab`, spawning a live feed through `spawn`.
 pub(super) fn execute<S: TabShell>(
@@ -39,7 +41,7 @@ struct TabSource<'a, 's, S: TabShell> {
 }
 
 impl<S: TabShell> SourceOwners for TabSource<'_, '_, S> {
-    type Drawing = crate::drawings::DrawingId;
+    type Drawing = DrawingId;
     type Recording = S::Recording;
     fn parts(&mut self) -> SourceParts<'_, Self::Drawing> {
         let Tab { core, link, .. } = &mut *self.tab;

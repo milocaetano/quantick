@@ -2914,9 +2914,8 @@ fn a_folded_stacked_chart_survives_a_workspace_switch() {
         tab.ui.menus.drawn.iter().any(|control| control.id == rail),
         "the scene"
     );
-    let (_, bands) = canvas
-        .context_stack_geometry(&tab.time_panes)
-        .expect("the stack");
+    let (_, bands) =
+        crate::shell::canvas::context_stack_geometry(canvas, &tab.time_panes).expect("the stack");
     let painted = bands.panes[1].height();
     assert!(
         (painted - crate::canvas_layout::COLLAPSED_PANE_WIDTH_PX).abs() < 0.5,

@@ -15,14 +15,14 @@ use quantick_chart_interaction::pane_focus::{
     AimFacts, DrawnPanes, Pass, PressFacts, aim, pin_after, press_focus,
 };
 use quantick_engine::bar_selection::BarInputAvailability;
+use quantick_session::pane_stack::StackPane;
+use quantick_session::tab::layout::TabCanvas;
 use quantick_workspace::canvas::{Hand, PANE_MENU_BUTTON_PX, RailHolds, RailLook, seat_slot};
 use smallvec::SmallVec;
 
-use super::FOCUS_FRAME_PX;
 use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES, PaneKind};
 use crate::config::FeedCapabilities;
 use crate::floating_panes::model_rect;
-use crate::layout_strip::STRIP_HEIGHT;
 use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{
     CANVAS_DIVIDER_HANDLE_PX, PaneChrome, PaneIndex, PaneSide, SharedInteraction, SharedPick,
@@ -34,8 +34,26 @@ use crate::theme;
 use crate::timezone::TzOffset;
 use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
 use quantick_ui_model::canvas_chrome_scene;
+use quantick_workspace::canvas_layout::STRIP_HEIGHT;
 
 pub(crate) mod tree;
+
+/// Thickness of the accent frame marking the focused pane. Drawn only while
+/// two or more panes are on screen: a lone pane is focused by definition. The
+/// trader asked for it over the old 1 px header rule, which read as nothing
+/// and left no way to tell which chart a click had activated.
+pub(crate) const FOCUS_FRAME_PX: f32 = 2.0;
+
+/// The context column the last frame drew, carved as the painter carves it;
+/// `None` unless it stacks two or more of `time_panes` as they stand now.
+pub(crate) fn context_stack_geometry<P: StackPane>(
+    canvas: &TabCanvas,
+    time_panes: &[P],
+) -> Option<(egui::Rect, canvas_layout::RowAreas)> {
+    let (column, heights) = canvas.context_column(time_panes)?;
+    let column = crate::floating_panes::screen_rect(column);
+    Some((column, canvas_layout::split_column(column, heights)))
+}
 
 use tree::{bar_inputs, draw_floating, draw_flow_band, draw_tree, draw_tree_seams, strip_name};
 
@@ -225,7 +243,8 @@ fn draw_context_column(
     #[cfg(test)]
     tab.ui.context_dividers.clear();
     let shown = &tab.time_panes[..context_shown.min(tab.time_panes.len())];
-    super::context_resize::show_stack(&mut tab.canvas.context_stack, frame.time_area, shown);
+    let column = frame.time_area.map(model_rect);
+    quantick_session::tab::context_resize::show_stack(&mut tab.canvas.context_stack, column, shown);
     if let Some(column) = frame.time_area {
         // Focus before input, so the click that focuses a pane is also the
         // click that pane goes on to handle. Only a split has focus to
@@ -1042,7 +1061,7 @@ fn draw_context_dividers(tab: &mut Tab, tab_id: u64, ui: &egui::Ui, dividers: &[
         if let Some(wanted_y) = tab.canvas.on_stack(|stack| stack.hand(index, hand, at)) {
             let _ = tab.canvas.resize_context_pair(
                 tab_id,
-                super::context_resize::ResizeContextPair {
+                quantick_workspace::canvas_layout::ResizeContextPair {
                     upper_pane_id: tab.time_panes[index].id,
                     lower_pane_id: tab.time_panes[index + 1].id,
                     wanted_y,

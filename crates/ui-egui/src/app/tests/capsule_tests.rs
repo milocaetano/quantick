@@ -56,7 +56,7 @@ fn layout_change_shows_unsaved_marks_until_ctrl_s() {
     );
     assert!(control(&app, "toolbar.capsule.save").is_none());
 
-    _ = crate::tab::layout::pick(app.active_tab_mut(), preset("charts-4").unwrap());
+    _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset("charts-4").unwrap());
     // A frame builds each new chart; the tab settles once all four stand.
     frames(&mut app, &ctx, 6);
     let (_, unsaved, layout) = snapshot(&app, &egui::Context::default()).marks();
@@ -119,7 +119,10 @@ fn the_picker_is_its_contents_size_and_hangs_below_its_button() {
             .book_mut()
             .set_autosave(autosave);
         if !autosave {
-            _ = crate::tab::layout::pick(app.active_tab_mut(), preset("charts-2").unwrap());
+            _ = quantick_session::tab::layout::pick(
+                app.active_tab_mut(),
+                preset("charts-2").unwrap(),
+            );
             frames(&mut app, &ctx, 4);
         }
         for _ in 0..3 {
@@ -415,7 +418,7 @@ fn the_revert_arrow_puts_the_saved_layout_back_and_its_restore_the_change() {
         "a clean tab"
     );
     let saved = app.active_tab().canvas.state.tree().clone();
-    _ = crate::tab::layout::pick(app.active_tab_mut(), preset("charts-4").unwrap());
+    _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset("charts-4").unwrap());
     frames(&mut app, &ctx, 6);
     let edited = app.active_tab().canvas.state.tree().clone();
     assert_ne!(edited, saved);

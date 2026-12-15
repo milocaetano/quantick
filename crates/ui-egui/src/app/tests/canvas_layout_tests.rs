@@ -66,7 +66,7 @@ fn canvas_draws_every_preset_exactly() {
     let (app, _evt, _cmd, _book) = test_app();
     let mut h = app_harness(app, TEST_WINDOW);
     for preset in LAYOUT_PRESETS {
-        _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
+        _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
         h.run_steps(3);
         let canvas = &h.state().active_tab().canvas;
         let area = crate::floating_panes::screen_rect(canvas.last_canvas);
@@ -100,7 +100,7 @@ fn two_charts() -> AppHarness {
     let preset = (LAYOUT_PRESETS.iter())
         .find(|preset| preset.id == "charts-2")
         .expect("the two-chart preset is registered");
-    _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
+    _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
     h.run_steps(3);
     h
 }
@@ -140,12 +140,15 @@ fn tree_seams_paint_as_dividers_and_headers_stay_chart_chrome() {
         }),
         "the seam between the charts is one divider wide and the canvas tall"
     );
-    let frame = egui::Stroke::new(crate::tab::FOCUS_FRAME_PX, palette.widget_active_border());
+    let frame = egui::Stroke::new(
+        crate::shell::canvas::FOCUS_FRAME_PX,
+        palette.widget_active_border(),
+    );
     assert!(
         rects.iter().any(|shape| shape.stroke == frame),
         "the focused chart is framed in the active-widget border"
     );
-    let accent = egui::Stroke::new(crate::tab::FOCUS_FRAME_PX, palette.accent());
+    let accent = egui::Stroke::new(crate::shell::canvas::FOCUS_FRAME_PX, palette.accent());
     assert!(
         !rects.iter().any(|shape| shape.stroke == accent),
         "never in the accent"
@@ -253,7 +256,7 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
     let preset = (LAYOUT_PRESETS.iter())
         .find(|preset| preset.id == "time+time+flow")
         .expect("the 2 TF + Flow preset is registered");
-    _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
+    _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
     h.run_steps(3);
     let app = h.state();
     let area = crate::floating_panes::screen_rect(app.active_tab().canvas.last_canvas);
@@ -339,7 +342,7 @@ fn a_maximized_railed_chart_draws_and_restores_to_its_rail() {
     for id in ["time+flow", "charts-3", "charts-2"] {
         let (app, _evt, _cmd, _book) = test_app();
         let mut h = app_harness(app, TEST_WINDOW);
-        _ = crate::tab::layout::pick(
+        _ = quantick_session::tab::layout::pick(
             h.state_mut().active_tab_mut(),
             crate::canvas_layout::preset(id).expect("registered"),
         );
@@ -398,7 +401,7 @@ fn one_grid_chart_folded_keeps_the_other_legends() {
     use quantick_control_handlers::layout::LayoutTab as _;
     let (app, _commands) = app_with_history(200);
     let mut h = app_harness(app, TEST_WINDOW);
-    _ = crate::tab::layout::pick(
+    _ = quantick_session::tab::layout::pick(
         h.state_mut().active_tab_mut(),
         crate::canvas_layout::preset("grid4+flow").expect("registered"),
     );
@@ -464,7 +467,7 @@ fn a_second_fold_on_grid4_flow_keeps_the_first_rail_through_frames() {
     use quantick_workspace::canvas::{SeamAddress, tree_rails};
     let (app, _evt, _cmd, _book) = test_app();
     let mut h = app_harness(app, TEST_WINDOW);
-    _ = crate::tab::layout::pick(
+    _ = quantick_session::tab::layout::pick(
         h.state_mut().active_tab_mut(),
         crate::canvas_layout::preset("grid4+flow").expect("registered"),
     );
@@ -514,7 +517,7 @@ fn flow_layout(id: &str) -> (AppHarness, u32, CanvasRect) {
     let preset = (LAYOUT_PRESETS.iter())
         .find(|preset| preset.id == id)
         .expect("a registered preset");
-    _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
+    _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
     h.run_steps(3);
     let area = crate::floating_panes::screen_rect(h.state().active_tab().canvas.last_canvas);
     let whole = CanvasRect::new(area.left(), area.top(), area.width(), area.height());

@@ -14,8 +14,9 @@ use quantick_control_handlers::wire::interaction::SelectionSnapshot;
 use crate::app::ControlWindow;
 use crate::shell::Tab;
 
+use super::super::PaneSideDto;
 use super::super::interaction::{selection_identity, selection_snapshot};
-use super::super::{PaneSideDto, pane_side_dto};
+use quantick_control_handlers::tab_doors::pane_side_dto;
 
 /// One open tab with its id, lent for the walk.
 struct TabRead<'a> {

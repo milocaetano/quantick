@@ -156,7 +156,7 @@ fn live_trade_mutant_fills_on_the_trigger_print_instead_of_the_next_print() {
 fn armed_strategy_on_a_stacked_pane_reaches_paper() {
     let (mut app, _events, _commands, _book) = test_app();
     app.active_tab_mut()
-        .set_layout(crate::tab::CanvasLayout::TimeAndFlow);
+        .set_layout(quantick_workspace::canvas_layout::CanvasLayout::TimeAndFlow);
     let mut h = app_harness(app, TEST_WINDOW);
     let app = h.state_mut();
     let side = PaneSide::Time(0);

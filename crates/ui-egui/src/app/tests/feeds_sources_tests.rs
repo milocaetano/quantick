@@ -854,7 +854,7 @@ fn the_settled_reach_paints_its_sentence_over_the_chart() {
 
     // And it leaves on its own, with nothing to dismiss.
     app.active_tab_mut()
-        .expire_history_note(std::time::Instant::now() + crate::tab::HISTORY_NOTE_LINGER);
+        .expire_history_note(std::time::Instant::now() + quantick_session::HISTORY_NOTE_LINGER);
     let after = painted_text(&run_frame(&mut app, &ctx));
     assert!(
         !after.iter().any(|text| text == sentence),

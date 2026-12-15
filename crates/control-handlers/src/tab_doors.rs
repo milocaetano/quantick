@@ -1,15 +1,88 @@
-//! The tab as its feed and market calls read and change it.
-use super::Tab;
-use crate::config::AppConfig;
-use quantick_control_handlers::contract_roll::AutoRoll;
-use quantick_control_handlers::market_tab::{FeedSelection, MarketTab, RecoveredFeed};
-use quantick_control_handlers::script_strategy::ScriptTab;
-use quantick_session::link::Recovery;
+//! The session tab as every control scope reads and changes it: each
+//! scope's tab trait, implemented once for [`Tab`] over any shell.
+//!
+//! Contract: a tab answers here from its own state. The few reads that need
+//! the window's paint or its launch go through [`TabHooks`], which the
+//! window's shell implements; nothing else here names the window. Owner:
+//! `quantick_control_handlers`.
+
+use quantick_chart::loading::LoadingTracker;
+use quantick_chart::state::{BarConfiguration, SpecSelector};
+use quantick_chart_interaction::pane::PaneSide;
+use quantick_control::annotation::PaneSideDto;
+use quantick_control::wire::ActorKind;
+use quantick_control_host::wire::CanvasLayoutDto;
+use quantick_drawings::DrawingId;
+use quantick_replay::recorder::{DealRecordingAction, RecordingView};
+use quantick_session::pane_flow::OrderflowPane;
+use quantick_session::strategy_reading::ArmedReading;
+use quantick_session::tab::Tab;
+use quantick_session::tab::layout;
 use quantick_session::tab_core::source::SourceOutcome;
 use quantick_session::tab_shell::TabShell;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
+use quantick_sources::recovery::Recovery;
+use quantick_sources::sync::Desync;
+use quantick_sources::timing::FeedLatency;
+use quantick_stores::config::AppConfig;
+use quantick_workspace::arrangement_document::DeclaredLayout;
+use quantick_workspace::canvas_layout::{CanvasLayout, LayoutPreset, ResizeContextPair};
 
-impl<S: TabShell> MarketTab for Tab<S> {
+use crate::analysis::{AnalysisPane, AnalysisPaneEntry, AnalysisTab};
+use crate::attention::MarkTab;
+use crate::chart::{ChartTab, ChartTabPane};
+use crate::chart_context::ArmedTab;
+use crate::contract_roll::AutoRoll;
+use crate::deal_recorder::{DealRecorder, DealRefusal};
+use crate::health::{HealthTab, PaneHealthRead};
+use crate::layout::{CanvasReading, LayoutTab};
+use crate::market_tab::{FeedSelection, MarketTab, RecoveredFeed};
+use crate::owner_fault::OwnerFault;
+use crate::script_strategy::ScriptTab;
+use crate::session::{ReplayReading, SessionTab};
+use crate::trade::TradeDesk;
+use crate::wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
+use crate::wire::interaction::CursorSnapshot;
+use crate::workspace::{WorkspacePaneRead, WorkspaceScopeTab, WorkspaceTabReading};
+
+/// The reads a tab's control scopes need from the shell it runs in: what
+/// its last paint laid out, and where the launch keeps its files.
+pub trait TabHooks: TabShell + Sized {
+    /// Visit `tab`'s panes in its order, each read under `config` against
+    /// where the last frame drew it.
+    fn visit_chart_panes(
+        tab: &Tab<Self>,
+        config: &AppConfig,
+        visit: &mut dyn FnMut(ChartTabPane<'_>),
+    );
+    /// What is under the pointer on `tab`, whose stable id is `tab_id`.
+    fn cursor_snapshot(tab: &Tab<Self>, tab_id: u64, config: &AppConfig) -> CursorSnapshot;
+    /// The strategy library folder the launch named, if it named one.
+    fn strategy_library() -> Option<&'static str>;
+}
+
+/// The wire's word for `side`.
+#[must_use]
+pub fn pane_side_dto(side: PaneSide) -> PaneSideDto {
+    match side {
+        PaneSide::Flow => PaneSideDto::Flow,
+        PaneSide::Time(_) => PaneSideDto::Time,
+    }
+}
+
+/// The wire's word for `layout`: a registry entry reads as its nearest word.
+#[must_use]
+pub fn layout_dto(layout: CanvasLayout) -> CanvasLayoutDto {
+    match layout {
+        CanvasLayout::Single => CanvasLayoutDto::Flow,
+        CanvasLayout::Time => CanvasLayoutDto::Time,
+        CanvasLayout::TimeAndFlow => CanvasLayoutDto::TimeAndFlow,
+        CanvasLayout::TimeTimeAndFlow => CanvasLayoutDto::TimeTimeAndFlow,
+        CanvasLayout::Preset(preset) => layout_dto(DeclaredLayout::nearest(preset).into()),
+    }
+}
+
+impl<S: TabHooks> MarketTab for Tab<S> {
     fn market(&self) -> FeedSelection {
         FeedSelection {
             feed_id: self.core.active.0.clone(),
@@ -55,11 +128,240 @@ impl<S: TabShell> MarketTab for Tab<S> {
     fn script_tab(&mut self) -> Option<ScriptTab<'_>> {
         let panes = std::iter::once(&self.flow_pane).chain(&self.time_panes);
         let panes = panes.map(|pane| (pane.id, pane.series_read(), &pane.drawings));
-        let library = crate::launch::operator_paths().strategies_dir.as_deref();
         Some(ScriptTab::lend(
             &mut self.core.market.strategies,
-            library,
+            S::strategy_library(),
             panes,
         ))
+    }
+}
+
+impl<S: TabHooks> ChartTab for Tab<S> {
+    fn chart_market(&self) -> (&str, &str) {
+        (&self.core.feed_id, &self.core.symbol)
+    }
+    fn market_clock_ms(&self) -> Option<i64> {
+        self.tape().market_now_ms()
+    }
+    fn visit_chart_panes(&self, config: &AppConfig, visit: &mut dyn FnMut(ChartTabPane<'_>)) {
+        S::visit_chart_panes(self, config, visit);
+    }
+}
+
+impl<S: TabShell> DealRecorder for Tab<S> {
+    fn replaying(&self) -> bool {
+        self.link.replay.is_some()
+    }
+    fn recorded_symbol(&self) -> &str {
+        &self.core.symbol
+    }
+    fn recorder_view(&self) -> Option<RecordingView> {
+        self.deal_recording_view()
+    }
+    /// Through [`quantick_session::tab_core::deals::TabDeals::try_execute`]:
+    /// the outcome carried out as the button's is.
+    fn act_on_recorder(
+        &mut self,
+        action: DealRecordingAction,
+        now_ms: i64,
+    ) -> Result<(), DealRefusal> {
+        let focused = self.focused_side().index();
+        let caps = self.link.feed_capabilities;
+        let outcome = self.deals().try_execute(action, now_ms, focused, caps)?;
+        Ok(self.carry_out_deal(outcome)?)
+    }
+}
+
+impl<S: TabShell> HealthTab for Tab<S> {
+    fn feed_integrity(&self) -> FeedIntegritySnapshot {
+        crate::health::feed_integrity_snapshot(self.link.feed_integrity)
+    }
+    fn loading(&self) -> &LoadingTracker {
+        &self.loading
+    }
+    fn arrival_latency_ms(&self) -> Option<i64> {
+        self.link.trade_arrival_ms()
+    }
+    fn latency_split(&self) -> Option<FeedLatency> {
+        self.link.latency_split()
+    }
+    fn drain_time(&self) -> Option<DrainTimeSnapshot> {
+        self.link.drain_time.summary().map(Into::into)
+    }
+    fn trade_gate(&self) -> Option<&Desync> {
+        self.paper.trade_gate()
+    }
+    fn visit_panes(&self, visit: &mut dyn FnMut(&mut dyn Iterator<Item = PaneHealthRead<'_>>)) {
+        visit(&mut self.panes().map(|(pane, side)| PaneHealthRead {
+            pane_id: pane.id,
+            side: pane_side_dto(side),
+            indicators: &pane.indicators,
+            orderflow: pane.orderflow.as_deref().map(OrderflowPane::cached_health),
+        }));
+    }
+}
+
+impl<S: TabShell> LayoutTab for Tab<S> {
+    fn reading(&self) -> CanvasReading {
+        let (collapsed, flow_collapsed) = self.canvas.folds();
+        CanvasReading {
+            preset_id: self.canvas.layout.preset().id,
+            pane_count: self.pane_count(),
+            focused_pane: self.focused_side().index(),
+            fraction: self.canvas.split_fraction,
+            collapsed,
+            flow_collapsed,
+        }
+    }
+    fn has_pane(&self, pane: usize) -> bool {
+        self.pane_at(pane).is_some()
+    }
+    fn focused_side(&self) -> PaneSide {
+        Tab::focused_side(self)
+    }
+    fn last_canvas_width(&self) -> f32 {
+        Tab::last_canvas_width(self)
+    }
+    fn pick_preset(&mut self, preset: &'static LayoutPreset) -> bool {
+        layout::pick(self, preset)
+    }
+    fn set_split_fraction(&mut self, fraction: f32) -> bool {
+        let changed = (self.canvas.split_fraction - fraction).abs() > f32::EPSILON;
+        self.canvas.split_fraction = fraction;
+        self.canvas.mirror_split(true);
+        changed
+    }
+    fn set_context_collapsed(&mut self, collapsed: bool) -> bool {
+        self.canvas.state.fold_context(collapsed)
+    }
+    fn flow_has_rail(&self) -> bool {
+        let layout = self.canvas.layout;
+        (layout.shows_flow() && layout.shows_time()) || self.canvas.state.has_flow_sides()
+    }
+    fn set_flow_collapsed(&mut self, collapsed: bool) -> bool {
+        self.canvas.fold(true, collapsed)
+    }
+    fn shows(&self, side: PaneSide) -> bool {
+        self.drawn_panes().shows(side)
+    }
+    fn focus(&mut self, side: PaneSide) -> bool {
+        std::mem::replace(&mut self.focus, side) != side
+    }
+    fn bars_mut(&mut self, pane: usize) -> Option<&mut SpecSelector> {
+        self.pane_at_mut(pane).map(|chart| &mut chart.spec)
+    }
+    fn set_pane_bar_spec(
+        &mut self,
+        pane: usize,
+        spec: BarConfiguration,
+    ) -> Result<bool, OwnerFault> {
+        Tab::set_pane_bar_spec(self, pane, spec).map_err(|error| OwnerFault::new(error.to_string()))
+    }
+    fn resize_context_pair(
+        &mut self,
+        tab_id: u64,
+        (upper_pane_id, lower_pane_id): (u64, u64),
+        fraction: f32,
+        actor: ActorKind,
+    ) -> Option<Result<(f32, bool), OwnerFault>> {
+        let (column, _) = self.canvas.context_column(&self.time_panes)?;
+        let request = ResizeContextPair {
+            upper_pane_id,
+            lower_pane_id,
+            wanted_y: column.y + column.h * fraction,
+        };
+        let result = self
+            .canvas
+            .resize_context_pair(tab_id, request, actor, &self.time_panes);
+        Some(
+            result
+                .map(|done| (done.fraction, done.changed))
+                .map_err(|error| OwnerFault::new(error.to_string())),
+        )
+    }
+}
+
+impl<S: TabShell> SessionTab for Tab<S>
+where
+    S::Desk: TradeDesk,
+{
+    fn symbol(&self) -> &str {
+        &self.core.symbol
+    }
+    fn desk(&self) -> &dyn TradeDesk {
+        &self.paper
+    }
+    fn replay(&self) -> Option<ReplayReading<'_>> {
+        let link = self.link.replay.as_ref()?;
+        let status = &link.status;
+        Some(ReplayReading {
+            session: &link.session,
+            playing: status.playing,
+            finished: status.finished,
+            position_ms: status.position_ms,
+            start_ms: status.start_ms,
+            end_ms: status.end_ms,
+            elapsed_ms: status.elapsed_ms(),
+            progress: status.progress(),
+            speed: status.speed,
+            rewinds: status.rewinds,
+            day_prints: link.day_prints(),
+        })
+    }
+}
+
+impl<S: TabShell> AnalysisTab for Tab<S>
+where
+    S::Pane: AnalysisPane,
+{
+    fn analysis_panes(&self) -> Vec<AnalysisPaneEntry<'_>> {
+        self.panes()
+            .map(|(pane, side)| AnalysisPaneEntry {
+                side: pane_side_dto(side),
+                pane,
+            })
+            .collect()
+    }
+}
+
+impl<S: TabHooks> MarkTab for Tab<S> {
+    fn cursor_snapshot(&self, tab_id: u64, config: &AppConfig) -> CursorSnapshot {
+        S::cursor_snapshot(self, tab_id, config)
+    }
+}
+
+impl<S: TabShell> ArmedTab for Tab<S> {
+    fn armed_on(&self, pane_id: u64) -> Vec<ArmedReading<DrawingId>> {
+        self.core.market.strategies.readings(pane_id)
+    }
+}
+
+impl<S: TabShell> WorkspaceScopeTab for Tab<S> {
+    fn workspace_reading(&self) -> WorkspaceTabReading<'_> {
+        let focused = self.focused_side();
+        WorkspaceTabReading {
+            label: self.core.chip_label(),
+            feed_id: &self.core.feed_id,
+            symbol: &self.core.symbol,
+            layout: layout_dto(self.canvas.layout),
+            focused_side: pane_side_dto(focused),
+            focused_index: focused.index(),
+            split_fraction: self.canvas.split_fraction,
+            folds: self.canvas.folds(),
+            canvas: crate::canvas::view(&self.canvas.state, self.canvas.drawn()),
+        }
+    }
+    fn visit_panes(&self, visit: &mut dyn FnMut(&mut dyn Iterator<Item = WorkspacePaneRead>)) {
+        let drawn = self.drawn_panes();
+        visit(&mut self.panes().map(|(pane, side)| WorkspacePaneRead {
+            pane_id: pane.id,
+            side: pane_side_dto(side),
+            index: side.index(),
+            drawn: drawn.shows(side),
+            collapsed: self.canvas.pane_collapsed(side),
+        }));
+    }
+    fn history_reach_running(&self) -> bool {
+        self.core.session.history_reach_running()
     }
 }

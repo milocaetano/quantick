@@ -32,8 +32,8 @@ use eframe::egui;
 
 use crate::dock::DockTab;
 use crate::pane;
+use crate::shell::canvas::CanvasChrome;
 use crate::statusbar;
-use crate::tab::CanvasChrome;
 
 use super::QuantickApp;
 use super::menu_bar::MenuCommand;
@@ -400,7 +400,7 @@ impl QuantickApp {
                     settings: self.runtime.workspace.files.canvas_settings(),
                     panel_folds,
                 };
-                crate::tab::canvas::draw_canvas(tab, popup_tab, ui, area, &mut chrome);
+                crate::shell::canvas::draw_canvas(tab, popup_tab, ui, area, &mut chrome);
                 super::canvas_wiring::settle_canvas(self, ui.ctx());
                 // Each visible pane published its own reserved footer during
                 // the canvas split. Draw the shared catalogue into every one

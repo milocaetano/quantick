@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use eframe::egui;
 use quantick_chart::connection_state::{ATTEMPT_DOT_MS, Dot, DotLook, OverlayWords};
-pub use quantick_chart::loading::{LoadingTask, LoadingTracker};
+pub use quantick_chart::loading::LoadingTask;
 pub use quantick_chart::loading_scene::Slot;
 use quantick_chart::loading_scene::{self as scene, ChipLook};
 use quantick_chart::logo_shatter::{LogoRun, symbol_seed};

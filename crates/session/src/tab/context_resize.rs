@@ -1,30 +1,25 @@
-//! The context stack as the window draws and addresses it. Its height rules,
-//! folds and boundary operation are `quantick_workspace::canvas_layout::stack`'s.
+//! The context stack as the tab addresses it. Its height rules, folds and
+//! boundary operation are `quantick_workspace::canvas_layout::stack`'s; the
+//! window draws the column.
 
-use eframe::egui;
-use quantick_control::wire::ActorKind;
+use std::fmt::Debug;
+
 use quantick_workspace::canvas::CanvasRect;
-pub(crate) use quantick_workspace::canvas_layout::{
+use quantick_workspace::canvas_layout::{
     ContextPairResult, ContextResizeError, ContextStack, ResizeContextPair, StackFrame,
 };
+use quantick_workspace::canvas_layout::{PaneKind, PaneWidth, STRIP_HEIGHT, split};
 
 use super::layout::TabCanvas;
-use crate::canvas_layout::{self, PaneKind, RowAreas};
-use quantick_session::pane_stack::StackPane;
+use crate::pane_stack::StackPane;
 
-/// The stack's frame for a column drawn at `column` holding `panes`.
 /// Record the stack as drawn at `column` holding `panes`, reusing the
 /// frame's storage; `None` when the column is not drawn.
-pub(super) fn show_stack<P: StackPane>(
-    stack: &mut ContextStack,
-    column: Option<egui::Rect>,
-    panes: &[P],
-) {
-    let Some(at) = column else {
+pub fn show_stack<P: StackPane>(stack: &mut ContextStack, column: Option<CanvasRect>, panes: &[P]) {
+    let Some(column) = column else {
         stack.frame = None;
         return;
     };
-    let column = CanvasRect::new(at.left(), at.top(), at.width(), at.height());
     let pane_ids = Vec::new();
     let frame = stack.frame.get_or_insert(StackFrame { column, pane_ids });
     frame.column = column;
@@ -36,17 +31,19 @@ pub(super) fn show_stack<P: StackPane>(
 
 impl TabCanvas {
     /// Fold the upper or the lower of two stacked charts, as a launch hook asks.
-    #[cfg(any(feature = "scenario-harness", test))]
-    pub(crate) fn fold_context_pane(&mut self, upper: bool) {
+    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    pub fn fold_context_pane(&mut self, upper: bool) {
         self.on_stack(|stack| stack.fold_one(upper));
     }
 
-    /// Current geometry from the same splitter the painter uses. Old layouts
-    /// and reordered/replaced panes cannot lend their rectangles to an action.
-    pub(crate) fn context_stack_geometry<P: StackPane>(
+    /// The context column the last frame drew and the heights of the charts
+    /// it stacks, when it stacks two or more of `time_panes` as they stand
+    /// now. Old layouts and reordered or replaced panes cannot lend their
+    /// geometry to an action.
+    pub fn context_column<P: StackPane>(
         &self,
         time_panes: &[P],
-    ) -> Option<(egui::Rect, RowAreas)> {
+    ) -> Option<(CanvasRect, &[PaneWidth])> {
         let frame = self.context_stack.frame.as_ref()?;
         let kinds = self.layout.kinds().iter();
         let count = kinds.filter(|kind| **kind == PaneKind::Time).count();
@@ -60,32 +57,28 @@ impl TabCanvas {
         {
             return None;
         }
-        let at = frame.column;
-        let column = egui::Rect::from_min_size(egui::pos2(at.x, at.y), egui::vec2(at.w, at.h));
-        let heights = &self.context_stack.heights[..count];
-        Some((column, canvas_layout::split_column(column, heights)))
+        Some((frame.column, &self.context_stack.heights[..count]))
     }
 
-    /// Pointer and admitted remote callers share this operation and its floors.
-    pub(crate) fn resize_context_pair<P: StackPane>(
+    /// Pointer and admitted remote callers share this operation and its
+    /// floors; `actor` names who asked, for the log.
+    pub fn resize_context_pair<P: StackPane>(
         &mut self,
         tab_id: u64,
         request: ResizeContextPair,
-        actor: ActorKind,
+        actor: impl Debug,
         time_panes: &[P],
     ) -> Result<ContextPairResult, ContextResizeError> {
-        let (column, bands) = self
-            .context_stack_geometry(time_panes)
+        let (column, heights) = self
+            .context_column(time_panes)
             .ok_or(ContextResizeError::NotDrawn)?;
+        let dividers = split::split_column(column.y, column.h, heights)
+            .dividers()
+            .to_vec();
         let index = self.context_stack.pair_index(&request)?;
-        let column = CanvasRect::new(column.left(), column.top(), column.width(), column.height());
-        let dividers: Vec<_> = (bands.dividers.iter())
-            .map(|at| (at.top(), at.bottom()))
-            .collect();
-        let footer = crate::layout_strip::STRIP_HEIGHT;
         let wanted = request.wanted_y;
         let result =
-            self.on_stack(|stack| stack.resize(index, wanted, column, &dividers, footer))?;
+            self.on_stack(|stack| stack.resize(index, wanted, column, &dividers, STRIP_HEIGHT))?;
         if result.changed {
             tracing::info!(target: "quantick::app", event_code = "LAYOUT_CONTEXT_PAIR_RESIZED",
                 tab_id = tab_id, upper_pane_id = request.upper_pane_id,

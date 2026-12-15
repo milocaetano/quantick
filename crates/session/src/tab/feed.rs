@@ -8,45 +8,50 @@
 //! has no print. Written against the `FeedEvent` channel alone, so a replay
 //! and a live venue take the same path through it.
 
+use quantick_drawings::DrawingId;
 use std::time::Instant;
 
 use quantick_chart_interaction::live_trade_plan::{LiveTradePlan, LiveTradeStage};
 use quantick_chart_interaction::tab_drain_plan::{TabDrainPlan, TabDrainStage};
 
-use super::{BOOK_DRAIN_BUDGET, CanvasLayout, HistoryPolicy, Tab};
-use crate::config::{AppConfig, FeedCapabilities};
-use crate::loading::LoadingTask;
-use crate::pane::PaneSide;
-use crate::strategy_anchors::TabCore;
+use super::{BOOK_DRAIN_BUDGET, Tab};
+use crate::HistoryPolicy;
+use crate::feed_state::FeedState;
+use crate::live_sync::LiveSync;
+use crate::pane_live_trade::StackPrint;
+use crate::pane_stack::{PaneStackMut, TabPane};
+use crate::tab_core::TabCore;
+use crate::tab_core::book::{self, BookFacts, BookOwners};
+use crate::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
+use crate::tab_core::drain::{self, DrainOwners, DrainParts, DrainReset};
+use crate::tab_core::source::{SourceCommand, SourceOutcome};
+use crate::tab_shell::{LiveSpawn, TabDesk, TabShell};
+use crate::{Act, OlderCandles, Wait, WaitChange};
+use quantick_chart::loading::LoadingTask;
+use quantick_chart_interaction::pane::PaneSide;
 use quantick_engine::Trade;
 use quantick_layers::ChartLayer;
-use quantick_session::feed_state::FeedState;
-use quantick_session::link::{BookCommand, Delivery, FeedRequest, LinkRequest};
-use quantick_session::link::{Cancelled, HistoryReach, Press, Stall};
-use quantick_session::link::{FeedConnectionState, FeedEvent, FeedNotice};
-use quantick_session::link::{LinkPort, Pull};
-use quantick_session::live_sync::LiveSync;
-use quantick_session::pane_live_trade::StackPrint;
-use quantick_session::pane_stack::{PaneStackMut, TabPane};
-use quantick_session::tab_core::book::{self, BookFacts, BookOwners};
-use quantick_session::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
-use quantick_session::tab_core::drain::{self, DrainOwners, DrainParts, DrainReset};
-use quantick_session::tab_core::source::{SourceCommand, SourceOutcome};
-use quantick_session::tab_shell::{LiveSpawn, TabDesk, TabShell};
-use quantick_session::{Act, OlderCandles, Wait, WaitChange};
+use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedNotice};
+use quantick_sources::history_reach::HistoryReach;
+use quantick_sources::history_run::{Cancelled, Press};
+use quantick_sources::link_port::{LinkPort, Pull};
+use quantick_sources::link_request::{BookCommand, Delivery, FeedRequest, LinkRequest};
+use quantick_sources::recovery::Stall;
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
+use quantick_stores::config::{AppConfig, FeedCapabilities};
 use quantick_workspace::canvas::CanvasRect;
+use quantick_workspace::canvas_layout::CanvasLayout;
 
 /// The tab as the feed drain's owners, with the alert observer the frame lends.
 struct TabDrain<'a, S: TabShell> {
     tab: &'a mut Tab<S>,
-    observer: &'a mut dyn super::alerts::Observer,
+    observer: &'a mut dyn crate::pane_alerts::Observer,
 }
 
 /// The effect sink for [`drain::drain_source`] and [`drain::drain_book`].
 impl<S: TabShell> DrainOwners for TabDrain<'_, S> {
     type Pane = S::Pane;
-    type Drawing = crate::drawings::DrawingId;
+    type Drawing = DrawingId;
     type Depth = <S::Port as LinkPort>::Depth;
     fn parts(&mut self) -> DrainParts<'_, Self::Pane, Self::Drawing> {
         let Tab {
@@ -64,7 +69,7 @@ impl<S: TabShell> DrainOwners for TabDrain<'_, S> {
             quote: &mut link.quote,
             latest_trade_ms: &mut link.latest_trade_ms,
             replay: replay.map(|replay| replay.session.path.as_path()),
-            stack: quantick_session::pane_stack::PaneStackMut {
+            stack: crate::pane_stack::PaneStackMut {
                 flow: flow_pane,
                 context: time_panes,
             },
@@ -127,11 +132,11 @@ impl<S: TabShell> DrainOwners for TabDrain<'_, S> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl<S: TabShell> Tab<S> {
     /// A drain whose stages run in the given order, for the mutant-order
     /// proofs; production drains only through the validated plan.
-    pub(crate) fn drain_feed_test_order(
+    pub fn drain_feed_test_order(
         &mut self,
         tab_id: u64,
         stages: impl IntoIterator<
@@ -142,7 +147,7 @@ impl<S: TabShell> Tab<S> {
     }
     /// A tab intake whose stages run in the given order, for the
     /// mutant-order proofs; production drains only through the validated plan.
-    pub(crate) fn drain_frame_test_order(
+    pub fn drain_frame_test_order(
         &mut self,
         tab_id: u64,
         config: &AppConfig,
@@ -166,7 +171,7 @@ impl<S: TabShell> Tab<S> {
     pub fn can_load_older_candles(&self, capabilities: FeedCapabilities) -> bool {
         self.older_candles(capabilities).is_available()
     }
-    pub(crate) fn ingest_live_trade_test_order(
+    pub fn ingest_live_trade_test_order(
         &mut self,
         trade: &Trade,
         stages: impl IntoIterator<Item = LiveTradeStage>,
@@ -358,19 +363,19 @@ impl<S: TabShell> Tab<S> {
     /// [`TabDrainPlan`].
     ///
     /// Production drains only through the validated plan; tests replay a
-    /// swapped order through these same stage bodies, via the `#[cfg(test)]`
+    /// swapped order through these same stage bodies, via the test-only
     /// door, to show what the declaration prevents.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn drain_frame(&mut self, tab_id: u64, config: &AppConfig, policy: HistoryPolicy) {
         self.drain_frame_observed(tab_id, config, policy, &mut ());
     }
 
-    pub(crate) fn drain_frame_observed(
+    pub fn drain_frame_observed(
         &mut self,
         tab_id: u64,
         config: &AppConfig,
         policy: HistoryPolicy,
-        observer: &mut dyn super::alerts::Observer,
+        observer: &mut dyn crate::pane_alerts::Observer,
     ) {
         super::alerts::observe_alert_lifecycle(self, observer);
         self.drain_frame_with_stages(tab_id, config, policy, TabDrainPlan::stages(), observer);
@@ -387,7 +392,7 @@ impl<S: TabShell> Tab<S> {
         config: &AppConfig,
         policy: HistoryPolicy,
         stages: impl IntoIterator<Item = TabDrainStage>,
-        observer: &mut dyn super::alerts::Observer,
+        observer: &mut dyn crate::pane_alerts::Observer,
     ) {
         for stage in stages {
             match stage {
@@ -429,7 +434,7 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// The source drain through the validated plan, at the tab's told time.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn drain_feed(&mut self, tab_id: u64) {
         let stages = quantick_chart_interaction::source_drain_plan::SourceDrainPlan::stages();
         self.drain_feed_with_stages(tab_id, stages, &mut ());
@@ -441,7 +446,7 @@ impl<S: TabShell> Tab<S> {
         stages: impl IntoIterator<
             Item = quantick_chart_interaction::source_drain_plan::SourceDrainStage,
         >,
-        observer: &mut dyn super::alerts::Observer,
+        observer: &mut dyn crate::pane_alerts::Observer,
     ) {
         let now_ms = self.core.now.wall_ms;
         let mut owners = TabDrain {
@@ -505,7 +510,7 @@ impl<S: TabShell> Tab<S> {
     ///
     /// The transport observation is the window's; what the trade does to the
     /// bars, the tape and the indicators is the pane's.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn ingest_live_trade_at(&mut self, trade: &Trade, received_at_ms: i64) {
         self.ingest_live_trade_observed(trade, received_at_ms, &mut ());
     }
@@ -514,7 +519,7 @@ impl<S: TabShell> Tab<S> {
         &mut self,
         trade: &Trade,
         received_at_ms: i64,
-        observer: &mut dyn super::alerts::Observer,
+        observer: &mut dyn crate::pane_alerts::Observer,
     ) {
         let stages = LiveTradePlan::stages();
         self.ingest_live_trade_with_stages(trade, received_at_ms, stages, observer);
@@ -525,7 +530,7 @@ impl<S: TabShell> Tab<S> {
         trade: &Trade,
         received_at_ms: i64,
         stages: impl IntoIterator<Item = LiveTradeStage>,
-        observer: &mut dyn super::alerts::Observer,
+        observer: &mut dyn crate::pane_alerts::Observer,
     ) {
         super::alerts::observe_alert_lifecycle(self, observer);
         self.link.observe_live_trade(received_at_ms, trade);
@@ -535,7 +540,7 @@ impl<S: TabShell> Tab<S> {
         // against its own tape.
         let core = &mut self.core;
         let now_ms = core.now.wall_ms;
-        let source = TabCore::alert_source(&core.active, self.link.replay_path());
+        let source = TabCore::<DrawingId>::alert_source(&core.active, self.link.replay_path());
         let mut owners = StackPrint {
             alarms: core.alarm_labels.on(source, &core.symbol),
             paper: &mut self.paper,
@@ -597,7 +602,7 @@ impl<S: TabShell> Tab<S> {
         self.reconnect_feed_with_spawn(config, &mut S::spawn_live)
     }
 
-    pub(crate) fn reconnect_feed_with_spawn(
+    pub fn reconnect_feed_with_spawn(
         &mut self,
         config: &AppConfig,
         spawn: &mut LiveSpawn<'_, S::Handle>,
@@ -613,7 +618,7 @@ impl<S: TabShell> Tab<S> {
         self.reload_feed_with_spawn(config, &mut S::spawn_live)
     }
 
-    pub(crate) fn reload_feed_with_spawn(
+    pub fn reload_feed_with_spawn(
         &mut self,
         config: &AppConfig,
         spawn: &mut LiveSpawn<'_, S::Handle>,
@@ -622,15 +627,10 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Tell this tab's connection state what the frame found.
-    pub(crate) fn observe_connection(
-        &mut self,
-        config: &AppConfig,
-        now_ms: i64,
-        stall: Option<&Stall>,
-    ) {
+    pub fn observe_connection(&mut self, config: &AppConfig, now_ms: i64, stall: Option<&Stall>) {
         use quantick_chart::connection_state::{ConnectionFacts, Transport, Verdict};
-        let report = crate::feed_notice::report(&self.link.notice, stall)
-            .filter(crate::feed_notice::Report::is_offline);
+        let report = quantick_sources::notice_report::report(&self.link.notice, stall)
+            .filter(quantick_sources::notice_report::Report::is_offline);
         let verdict = match (&self.link.notice, report) {
             (_, None) => Verdict::None,
             (FeedNotice::Attention { headline, .. }, Some(_)) => Verdict::Failed {
@@ -687,7 +687,7 @@ struct TabBus<'a, S: TabShell> {
 /// The shell half of the session bus: what only the window can read or do.
 impl<S: TabShell> BusOwners for TabBus<'_, S> {
     type Pane = S::Pane;
-    type Drawing = crate::drawings::DrawingId;
+    type Drawing = DrawingId;
     fn parts(&mut self) -> BusParts<'_, Self::Pane, Self::Drawing> {
         let Tab {
             core,
@@ -785,7 +785,7 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Drop the note once it has had its
-    /// [`quantick_session::HISTORY_NOTE_LINGER`].
+    /// [`crate::HISTORY_NOTE_LINGER`].
     pub fn expire_history_note(&mut self, now: Instant) {
         if self.core.session.history_note().is_some() {
             self.run_session_at(None, Act::ExpireNote, now);
@@ -793,13 +793,13 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Rebuild every pane's prefix from the candles held; reports which changed.
-    pub(crate) fn refold_history_prefix(&mut self) -> SessionRun {
+    pub fn refold_history_prefix(&mut self) -> SessionRun {
         self.run_session(None, Act::Refold)
     }
 
     /// The main click: load back to this tab's last target (yesterday until
     /// it has pressed), as `QUANTICK_LOAD_OLDER` presses it.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
     pub fn request_older_history(&mut self, config: &AppConfig) -> Press {
         self.run_session(Some(config), Act::PressMainHistory);
         self.core
@@ -810,20 +810,25 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Put one sentence about the last press where the trader is looking.
-    #[cfg(any(feature = "scenario-harness", test))]
-    pub(crate) fn raise_history_note(&mut self, text: impl Into<String>) {
+    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    pub fn raise_history_note(&mut self, text: impl Into<String>) {
         self.run_session(None, Act::RaiseNote(text.into()));
     }
 
     /// Hand the tab one candle-history reply directly, as the feed drain does:
     /// the `QUANTICK_VENUE_HISTORY_DEMO` hook's one door in.
-    #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
+    #[cfg(any(
+        feature = "drawing-harness",
+        feature = "scenario-harness",
+        feature = "test-support",
+        test
+    ))]
     pub fn deliver_ohlcv_slice(
         &mut self,
         tab_id: u64,
         interval_ms: i64,
         bars: Vec<quantick_engine::Bar>,
-        slice: quantick_session::link::OhlcvSlice,
+        slice: quantick_sources::ohlcv::OhlcvSlice,
     ) {
         let act = Act::DeliverCandles {
             tab_id,

@@ -66,6 +66,11 @@ pub use crate::canvas::{
     LayoutPreset, MAX_CANVAS_PANES, MIN_PANE_WIDTH_PX, PaneKind, PresetGroup, preset,
 };
 
+/// The layout strip's height under each chart, in pixels: one text line, its
+/// padding, and a floating horizontal scrollbar when the pane cannot hold the
+/// whole catalogue. A context resize keeps it clear.
+pub const STRIP_HEIGHT: f32 = 28.0;
+
 pub mod column;
 #[cfg(test)]
 mod column_tests;

@@ -1,29 +1,28 @@
 //! The tab's canvas as the window holds it: the headless arrangement
-//! (`quantick_session::canvas_model`), the canvas the last frame painted and
+//! (`crate::canvas_model`), the canvas the last frame painted and
 //! the context panes a layout switch builds; beside it, what paint and input
 //! keep between frames ([`CanvasUi`]).
 
-use eframe::egui;
-use quantick_session::canvas_model::CanvasModel;
-use quantick_session::pane_core::PaneCore;
-use quantick_session::pane_stack::TabPane;
-use quantick_session::tab_shell::TabShell;
-use smallvec::SmallVec;
+use crate::canvas_model::CanvasModel;
+use crate::pane_core::PaneCore;
+use crate::pane_stack::TabPane;
+use crate::tab_shell::TabShell;
 use std::ops::DerefMut;
 
-use super::CanvasLayout;
-use crate::canvas_layout::{LayoutPreset, PaneIdAllocator, PaneKind};
-use crate::pane::{PaneIndex, PaneSide};
+#[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+use quantick_chart_interaction::pane::PaneSide;
 use quantick_workspace::canvas::CanvasRect;
+use quantick_workspace::canvas_layout::CanvasLayout;
+use quantick_workspace::canvas_layout::{LayoutPreset, PaneIdAllocator, PaneKind};
 
 /// The geometry owner of one tab's canvas: the headless [`CanvasModel`]
 /// and the canvas the last frame painted. The tab holds one and reads its
 /// panes against it; the painter writes the canvas back.
 pub struct TabCanvas {
-    /// The arrangement, folds and drags: `quantick_session::canvas_model`.
+    /// The arrangement, folds and drags: `crate::canvas_model`.
     pub model: CanvasModel,
     /// The canvas the last drawn frame used. See `Tab::last_canvas_width`.
-    pub(crate) last_canvas: CanvasRect,
+    pub last_canvas: CanvasRect,
 }
 
 impl Default for TabCanvas {
@@ -48,69 +47,17 @@ impl std::ops::DerefMut for TabCanvas {
     }
 }
 
-/// What the painter and the pointer keep of one tab's canvas between frames:
-/// the floating charts, the pane menus, the bands drawn last and the pane a
-/// paper drag belongs to. Only paint and input read it.
-#[derive(Default)]
-pub(crate) struct CanvasUi {
-    /// The floating chart held by its grip or an edge, and what letting go
-    /// or its own window asked for.
-    pub(crate) floats: crate::floating_panes::FloatingPanes,
-    /// The charts' ⋯ menus, their strips and the remove dialog.
-    pub(crate) menus: crate::pane_menu::PaneMenus,
-    /// Every pane band the last drawn frame laid out, header to strip.
-    pub(crate) drawn_bands:
-        SmallVec<[(PaneSide, egui::Rect); crate::canvas_layout::MAX_CANVAS_PANES]>,
-    /// Which pane the order-entry gesture belonged to last frame.
-    ///
-    /// Only consulted while a paper drag is in progress: the pointer may
-    /// wander out of the pane that owns the grabbed line — or into another
-    /// one — and the price under the drag must keep being read against the
-    /// scale the gesture started on. Between gestures the pointer decides
-    /// afresh every frame, so this never pins anything.
-    pub(crate) paper_drag_pane: Option<PaneIndex>,
-    #[cfg(test)]
-    pub(crate) canvas_divider: Option<egui::Rect>,
-    #[cfg(test)]
-    pub(crate) context_dividers: SmallVec<[egui::Rect; crate::canvas_layout::MAX_CONTEXT_PANES]>,
-    #[cfg(test)]
-    pub(crate) collapsed_rail: Option<egui::Rect>,
-}
-
-impl CanvasUi {
-    /// The flow column's rail, while that column is the folded one.
-    #[cfg(test)]
-    pub(crate) fn flow_rail(&self, canvas: &TabCanvas) -> Option<egui::Rect> {
-        canvas.folds().1.then_some(self.collapsed_rail).flatten()
-    }
-
-    /// Hold a floating chart as the `QUANTICK_CANVAS_HOLD` hook asks.
-    #[cfg(any(feature = "scenario-harness", test))]
-    pub(crate) fn hold_from_hook(&mut self, canvas: &TabCanvas) {
-        let held = quantick_control_handlers::canvas::owner::hold_from_hook(
-            &canvas.state,
-            || crate::hooks::captured::var("QUANTICK_CANVAS_HOLD").unwrap_or_default(),
-            canvas.last_canvas,
-            self.floats.pinned.is_some(),
-        );
-        if let Some((held, (x, y))) = held {
-            self.floats.held = Some(held);
-            self.floats.pinned = Some(egui::pos2(x, y));
-        }
-    }
-}
-
 impl TabCanvas {
-    pub(crate) fn area(&self) -> quantick_workspace::canvas::CanvasRect {
-        quantick_control_handlers::canvas::owner::canvas_area(self.last_canvas)
+    pub fn area(&self) -> quantick_workspace::canvas::CanvasRect {
+        self.last_canvas.or_nominal()
     }
-    pub(crate) fn drawn(&self) -> quantick_workspace::canvas::Drawn {
+    pub fn drawn(&self) -> quantick_workspace::canvas::Drawn {
         quantick_workspace::canvas::Drawn {
             area: self.area(),
             columns: self.column_painted(),
         }
     }
-    pub(crate) fn with_canvas(
+    pub fn with_canvas(
         &self,
         mut recipe: quantick_stores::workspaces::WorkspaceRecipe,
     ) -> quantick_stores::workspaces::WorkspaceRecipe {
@@ -155,7 +102,7 @@ impl TabCanvas {
                 .get(slot)
                 .copied()
                 .flatten()
-                .map(crate::layouts::LayoutId),
+                .map(quantick_workspace::layout_document::LayoutId),
         );
         Some(pane)
     }
@@ -181,15 +128,19 @@ impl TabCanvas {
     /// carries its indicators and its drawings across too; writing
     /// `pane.layout` under a standing pane would leave the field disagreeing
     /// with what that chart is showing.
-    #[cfg(any(feature = "scenario-harness", test))]
-    pub fn set_opening_layout(&mut self, side: PaneSide, id: crate::layouts::LayoutId) {
+    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    pub fn set_opening_layout(
+        &mut self,
+        side: PaneSide,
+        id: quantick_workspace::layout_document::LayoutId,
+    ) {
         // The flow pane is built with the tab and is never pending, so the
         // only address that can be waiting is a context slot.
         let PaneSide::Time(slot) = side else {
             debug_assert!(false, "the flow pane is never waiting to be built");
             return;
         };
-        if slot >= crate::canvas_layout::MAX_CONTEXT_PANES {
+        if slot >= quantick_workspace::canvas_layout::MAX_CONTEXT_PANES {
             return;
         }
         if self.context_opening.layouts.len() <= slot {
@@ -202,7 +153,7 @@ impl TabCanvas {
 /// Lay `tab` out as `preset`, the split where the preset's tree puts it:
 /// the one way every picker, menu and call applies a layout. Answers whether
 /// the canvas changed.
-pub(crate) fn pick<S: TabShell>(tab: &mut super::Tab<S>, preset: &'static LayoutPreset) -> bool {
+pub fn pick<S: TabShell>(tab: &mut super::Tab<S>, preset: &'static LayoutPreset) -> bool {
     let read = |canvas: &TabCanvas| (canvas.layout, canvas.state.clone(), canvas.split_fraction);
     let before = read(&tab.canvas);
     tab.set_layout(CanvasLayout::from_preset(preset));
@@ -211,6 +162,3 @@ pub(crate) fn pick<S: TabShell>(tab: &mut super::Tab<S>, preset: &'static Layout
     }
     before != read(&tab.canvas)
 }
-
-#[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_CANVAS_HOLD"];

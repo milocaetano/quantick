@@ -90,7 +90,6 @@ mod strategy_desk;
 #[cfg(any(feature = "scenario-harness", test))]
 mod stress_input;
 mod surfaces;
-mod tab;
 mod tabstrip;
 mod theme;
 mod time_header;

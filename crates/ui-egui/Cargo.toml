@@ -21,6 +21,7 @@ harness = ["quick-range-harness", "drawing-harness", "control-harness", "scenari
 quick-range-harness = []
 drawing-harness = [
     "quantick-drawings/drawing-harness",
+    "quantick-session/drawing-harness",
     "quantick-ui-model/drawing-harness",
 ]
 control-harness = []

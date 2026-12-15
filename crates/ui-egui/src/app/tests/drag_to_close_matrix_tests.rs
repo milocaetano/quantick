@@ -172,7 +172,7 @@ fn laid_out(preset: &'static LayoutPreset, size: egui::Vec2, torn: bool) -> (Qua
     pin_frame_clock(&ctx);
     let (mut app, events, commands, book) = test_app();
     run_frame_sized(&mut app, &ctx, size, Vec::new(), egui::Modifiers::NONE);
-    _ = crate::tab::layout::pick(app.active_tab_mut(), preset);
+    _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset);
     let root_tab = app.runtime.tabs.active_id();
     let mut rig = Rig {
         ctx,
@@ -183,7 +183,7 @@ fn laid_out(preset: &'static LayoutPreset, size: egui::Vec2, torn: bool) -> (Qua
     };
     if torn {
         rig._feeds.3 = Some(open_second_tab(&mut app, &rig.ctx, "ETHUSDT"));
-        _ = crate::tab::layout::pick(app.active_tab_mut(), preset);
+        _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset);
         rig.tab = app.runtime.tabs.active_id();
         assert_ne!(rig.tab, root_tab, "the second market is its own tab");
         let (transfer, target) = (TabId(rig.tab), TransferTarget::NewWindow);
@@ -494,7 +494,8 @@ fn painted_rail(
         let PaneSide::Time(seat) = side else {
             return None;
         };
-        let (_, bands) = tab.canvas.context_stack_geometry(&tab.time_panes)?;
+        let (_, bands) =
+            crate::shell::canvas::context_stack_geometry(&tab.canvas, &tab.time_panes)?;
         return bands.panes.get(seat).copied();
     }
     model_rail(tab, slot)

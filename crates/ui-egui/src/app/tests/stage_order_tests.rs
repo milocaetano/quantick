@@ -429,7 +429,7 @@ fn the_note_hook_before_the_expiry_draws_a_frame_with_an_empty_lane() {
         app.active_tab_mut().raise_history_note(ending.reason());
         app.chrome.harness.arm_history_note(ending, 8);
         // The frame on which the held note has outlived its linger.
-        let past_linger = Instant::now() + crate::tab::HISTORY_NOTE_LINGER;
+        let past_linger = Instant::now() + quantick_session::HISTORY_NOTE_LINGER;
         staged_frame_at(&mut app, &ctx, order, past_linger);
         app.active_tab().core.session.history_note().is_some()
     };

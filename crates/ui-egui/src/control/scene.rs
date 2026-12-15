@@ -119,7 +119,9 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
 
     fn visit_dividers(&self, visit: &mut dyn FnMut(u64, u64, ScreenRect)) {
         let tab = self.active();
-        let Some((_, bands)) = tab.canvas.context_stack_geometry(&tab.time_panes) else {
+        let Some((_, bands)) =
+            crate::shell::canvas::context_stack_geometry(&tab.canvas, &tab.time_panes)
+        else {
             return;
         };
         for (index, divider) in bands.dividers.iter().enumerate() {

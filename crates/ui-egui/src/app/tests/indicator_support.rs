@@ -212,7 +212,7 @@ pub(super) fn attach_script_for_test(
     );
     (
         owner.tab,
-        crate::control::pane_side_dto(owner.side),
+        quantick_control_handlers::tab_doors::pane_side_dto(owner.side),
         owner.slot,
     )
 }

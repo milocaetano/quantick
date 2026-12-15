@@ -47,7 +47,7 @@ impl ScriptsPort for IndicatorWiring<'_> {
         self.apply_indicator_edit(IndicatorEdit::Attached(attached));
         AttachedScript {
             tab_id: owner.tab,
-            pane_side: crate::control::pane_side_dto(owner.side),
+            pane_side: quantick_control_handlers::tab_doors::pane_side_dto(owner.side),
             slot: owner.slot.0,
         }
     }

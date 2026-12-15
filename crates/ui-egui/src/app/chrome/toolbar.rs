@@ -14,8 +14,8 @@ use quantick_session::paper::TradeCommand;
 
 use crate::app::indicator_manager::IndicatorEdit;
 use crate::indicator_worker::SlotId;
-use crate::tab::layout;
 use crate::toolbar::{self, ToolbarAction};
+use quantick_session::tab::layout;
 
 use crate::app::{GatewayPort, QuantickApp};
 

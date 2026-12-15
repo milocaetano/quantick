@@ -55,6 +55,7 @@ pub mod strategy_desk;
 mod strategy_desk_book;
 pub mod strategy_reading;
 pub mod switch_prompt;
+pub mod tab;
 pub mod tab_chip;
 pub mod tab_core;
 pub mod tab_quote;

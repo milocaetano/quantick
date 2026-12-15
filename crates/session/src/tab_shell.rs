@@ -8,7 +8,7 @@
 //! implements the trait once.
 
 use std::ops::DerefMut;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use quantick_backpressure::worker::WorkerThreads;
@@ -61,6 +61,8 @@ pub trait TabShell {
     fn spawn_recording(recording: Self::Recording, mt: &MetaTraderSettings) -> Self::Handle;
     /// Spawn the registered plugin `plugin_id` on `symbol`.
     fn spawn_plugin(plugin_id: &str, symbol: &str) -> Self::Handle;
+    /// Show `dir` in the system's file browser.
+    fn reveal(dir: &Path);
     /// The paper shelf a live spawn is handed.
     fn shelf() -> Option<PathBuf>;
     /// Spawn the live feed `provider` serves `symbol` from.

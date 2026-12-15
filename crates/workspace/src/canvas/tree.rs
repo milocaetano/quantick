@@ -89,6 +89,17 @@ impl CanvasRect {
         self.w * self.h
     }
 
+    /// This rect once painted; before the first paint, the same nominal
+    /// area for every host.
+    #[must_use]
+    pub fn or_nominal(self) -> Self {
+        if self.w > 0.0 && self.h > 0.0 {
+            self
+        } else {
+            Self::new(0.0, 0.0, 1280.0, 720.0)
+        }
+    }
+
     /// This rect's size, centred in `area`.
     #[must_use]
     pub fn centred_in(self, area: Self) -> Self {

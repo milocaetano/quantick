@@ -1,7 +1,7 @@
 //! The canvas stage's overlays and what the canvas answers the frame tail.
 //!
 //! The chart itself is drawn by the active tab through its own
-//! [`CanvasChrome`](crate::tab::CanvasChrome) borrow; what lives here reads
+//! [`CanvasChrome`](crate::shell::canvas::CanvasChrome) borrow; what lives here reads
 //! that tab after it drew: the one overlay over the panes with no bars, and the
 //! recovery popup the status word opens.
 

@@ -17,9 +17,6 @@ use crate::layouts::{ChartLayout, LayoutId, MAX_LAYOUT_NAME};
 use crate::scene_painter::{self, FontMeasure, boxed};
 use crate::theme;
 
-/// The strip's height, in pixels. One text line, its padding, and a floating
-/// horizontal scrollbar when the pane cannot hold the whole catalogue.
-pub const STRIP_HEIGHT: f32 = 28.0;
 /// Gap between tabs.
 const TAB_GAP_PX: f32 = 2.0;
 /// Width of the rename box: room for [`MAX_LAYOUT_NAME`] characters of body

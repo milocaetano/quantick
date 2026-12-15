@@ -20,7 +20,7 @@ fn laid_out(id: &str) -> (QuantickApp, egui::Context) {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     frames(&mut app, &ctx, 2);
-    _ = crate::tab::layout::pick(app.active_tab_mut(), preset(id).unwrap());
+    _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset(id).unwrap());
     frames(&mut app, &ctx, 6);
     (app, ctx)
 }
@@ -71,7 +71,10 @@ fn focus_leaves_a_minimized_pane() {
     assert!(!tab.drawn_panes().shows(PaneSide::Time(0)), "a strip only");
     let band = band(&app, focused).expect("the focused chart has a band");
     let palette = crate::theme::get(&ctx);
-    let frame = egui::Stroke::new(crate::tab::FOCUS_FRAME_PX, palette.widget_active_border());
+    let frame = egui::Stroke::new(
+        crate::shell::canvas::FOCUS_FRAME_PX,
+        palette.widget_active_border(),
+    );
     assert!(
         painted_rects(&output)
             .iter()

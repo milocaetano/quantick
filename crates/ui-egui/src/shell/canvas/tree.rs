@@ -21,7 +21,6 @@ use super::{
     shared_picks,
 };
 use crate::canvas_layout::{CANVAS_DIVIDER_PX, MAX_CANVAS_PANES};
-use crate::layout_strip::STRIP_HEIGHT;
 use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{CANVAS_DIVIDER_HANDLE_PX, PaneSide};
 use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect};
@@ -29,6 +28,7 @@ use crate::{floating_panes, theme};
 use quantick_appearance::Token;
 use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
 use quantick_ui_model::canvas_chrome_scene;
+use quantick_workspace::canvas_layout::STRIP_HEIGHT;
 
 /// The resize cursor over a seam laying charts top to bottom, then side by side.
 const CURSORS: [egui::CursorIcon; 2] = [

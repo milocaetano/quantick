@@ -1,9 +1,10 @@
 //! Native shell adapter for the workspace's headless alert owner.
 use super::workspace_calls::WorkspaceCalls;
 use crate::metrics::wall_clock_ms;
-use crate::tab::alerts::{Facts, Observation, Observer, Source};
 use quantick_alerts::{AlertError, DurableDrawingRef};
 use quantick_control_handlers::wire::alerts::{DrawingSelector, TargetResolveError};
+use quantick_session::pane_alerts::{Facts, Observer};
+use quantick_stores::alerts::{Observation, Source};
 use quantick_ui_model::alerts::requests;
 
 /// Only native clock state lives here. The workspace book/store stay headless.

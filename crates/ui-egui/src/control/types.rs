@@ -5,7 +5,6 @@
 use crate::{
     pane::{ChartPane, PaneSide},
     shell::Tab,
-    tab::CanvasLayout,
 };
 
 pub(crate) use quantick_control_host::wire::*;
@@ -21,26 +20,6 @@ pub(crate) fn finite_f32(
     decimal_places: u32,
 ) -> quantick_control::wire::CanonicalDecimal {
     canonical_f32(value, decimal_places).expect("a finite value has a decimal form")
-}
-
-pub(crate) fn pane_side_dto(side: PaneSide) -> PaneSideDto {
-    match side {
-        PaneSide::Flow => PaneSideDto::Flow,
-        PaneSide::Time(_) => PaneSideDto::Time,
-    }
-}
-
-/// The wire's word for `layout`: a registry entry reads as its nearest word.
-pub(crate) fn layout_dto(layout: CanvasLayout) -> CanvasLayoutDto {
-    match layout {
-        CanvasLayout::Single => CanvasLayoutDto::Flow,
-        CanvasLayout::Time => CanvasLayoutDto::Time,
-        CanvasLayout::TimeAndFlow => CanvasLayoutDto::TimeAndFlow,
-        CanvasLayout::TimeTimeAndFlow => CanvasLayoutDto::TimeTimeAndFlow,
-        CanvasLayout::Preset(preset) => {
-            layout_dto(crate::config::DeclaredLayout::nearest(preset).into())
-        }
-    }
 }
 
 /// The panes the active layout actually shows, in the order they are drawn.
