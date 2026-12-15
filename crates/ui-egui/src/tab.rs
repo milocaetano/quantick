@@ -17,7 +17,7 @@
 use crate::canvas_layout::PaneIdAllocator;
 use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::{LoadingTask, LoadingTracker};
-use crate::pane::{ChartPane, PaneIndex, PaneSide};
+use crate::pane::{ChartPane, PaneSide};
 use crate::paper_trading::PaperTrading;
 use crate::state::BarConfiguration;
 use crate::tab_link::{self, FeedHandle, FeedPort};
@@ -92,15 +92,6 @@ pub struct Tab {
     // crate::loading) while the tab is on screen.
     pub loading: LoadingTracker,
 
-    /// Which pane the order-entry gesture belonged to last frame.
-    ///
-    /// Only consulted while a paper drag is in progress: the pointer may
-    /// wander out of the pane that owns the grabbed line — or into another
-    /// one — and the price under the drag must keep being read against the
-    /// scale the gesture started on. Between gestures the pointer decides
-    /// afresh every frame, so this never pins anything.
-    paper_drag_pane: Option<PaneIndex>,
-
     /// Paper trading for this market: the deterministic simulator plus its
     /// journal, chart layer, dock tab and report.
     ///
@@ -129,6 +120,8 @@ pub struct Tab {
     /// Which panes the canvas shows, how they are sized and folded, and what
     /// the context panes not built yet open with.
     pub canvas: layout::TabCanvas,
+    /// What paint and input keep of the canvas between frames.
+    pub(crate) ui: layout::CanvasUi,
     /// The pane the chrome speaks for while this tab is active: status bar,
     /// indicator targeting and the keyboard's drawing grammar (§11).
     /// Meaningless while the canvas is Single — read it through
@@ -165,11 +158,11 @@ impl Tab {
             port,
             loading,
             paper: PaperTrading::with_trades_dir(trades_dir),
-            paper_drag_pane: None,
             flow_pane: ChartPane::flow(flow_pane_id, spec, symbol.clone()),
             core: crate::strategy_anchors::TabCore::new(feed_id, symbol, now),
             time_panes: Vec::new(),
             canvas: layout::TabCanvas::default(),
+            ui: layout::CanvasUi::default(),
             focus: PaneSide::Flow,
         }
     }

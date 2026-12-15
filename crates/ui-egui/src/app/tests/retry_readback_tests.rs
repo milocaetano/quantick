@@ -1077,7 +1077,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         ("canvas.seam.drag", 1, Moves, |app, _| {
             // The first seam that moves, dragged shut.
             let canvas = &app.active_tab().canvas;
-            let at = canvas.last_canvas;
+            let at = crate::floating_panes::screen_rect(canvas.last_canvas);
             let whole = quantick_workspace::canvas::CanvasRect::new(
                 at.left(),
                 at.top(),
@@ -2191,7 +2191,7 @@ fn expanding_a_charts_only_layout_reopens_its_rails() {
         for _ in 0..3 {
             run_frame(&mut app, &ctx);
         }
-        let area = app.active_tab().canvas.last_canvas;
+        let area = crate::floating_panes::screen_rect(app.active_tab().canvas.last_canvas);
         let whole = quantick_workspace::canvas::CanvasRect::new(
             area.left(),
             area.top(),

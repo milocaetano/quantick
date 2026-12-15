@@ -42,7 +42,7 @@ impl Tab {
         area: egui::Rect,
         chrome: &mut CanvasChrome<'_>,
     ) -> (CanvasFrame, PaneRects) {
-        self.canvas.last_canvas = area;
+        self.canvas.last_canvas = floating_panes::model_rect(area);
         let palette = theme::get(ui.ctx());
         let bar_inputs = self.bar_inputs(chrome);
         let canvas = CanvasRect::new(area.left(), area.top(), area.width(), area.height());
@@ -66,7 +66,7 @@ impl Tab {
         self.canvas.context_stack.at_least(built);
         self.canvas.context_stack.frame = None;
         #[cfg(test)]
-        self.canvas.context_dividers.clear();
+        self.ui.context_dividers.clear();
         let mut rects = PaneRects {
             context_charts: SmallVec::from_elem(None, built),
             kept: (self.floating_sides().iter())
@@ -90,7 +90,7 @@ impl Tab {
                     tab_id,
                     |_| {},
                     |_, session| {
-                        let menus = &mut self.canvas.menus;
+                        let menus = &mut self.ui.menus;
                         let door = crate::pane_menu::strip(ui, rect, &name, slot, menus, session);
                         let (at, ink) = ((slot, &self.canvas.model.state), palette.text_muted());
                         crate::pane_menu::button(ui, door, at, menus, ink, session);
@@ -180,7 +180,7 @@ impl Tab {
         for ((rail, words), hits) in rails.iter().zip(words).zip(&grabs) {
             let (at, lit) = (rect(rail.rect), super::rail_hot(ui.painter(), hits));
             super::paint_rail(ui.painter(), at, rail.look(canvas), lit);
-            self.canvas.menus.publish_rail(rail.control_id(), at, words);
+            self.ui.menus.publish_rail(rail.control_id(), at, words);
         }
     }
 
@@ -245,33 +245,35 @@ impl Tab {
         chrome: &mut CanvasChrome<'_>,
     ) {
         let floating = self.floating_sides();
-        let (ctx, canvas) = (ui.ctx().clone(), self.canvas.last_canvas);
-        self.canvas.floats.drawn.clear();
+        let (ctx, canvas) = (
+            ui.ctx().clone(),
+            floating_panes::screen_rect(self.canvas.last_canvas),
+        );
+        self.ui.floats.drawn.clear();
         for (slot, side, host) in floating {
             let window = match host {
                 FloatHost::Canvas { rect } => {
-                    self.canvas.floats.placed.remove(&slot);
-                    let rect = floating_panes::placed(&self.canvas.floats, slot, rect, &ctx);
+                    self.ui.floats.placed.remove(&slot);
+                    let rect = floating_panes::placed(&self.ui.floats, slot, rect, &ctx);
                     let mut layer = floating_panes::layer(&ctx, (tab_id, slot), rect);
-                    let floats = &mut self.canvas.floats;
+                    let floats = &mut self.ui.floats;
                     let content = floating_panes::frame(&mut layer, rect, slot, floats);
                     self.draw_solo(tab_id, &mut layer, chrome, (side, content, false));
                     continue;
                 }
                 FloatHost::OsWindow { rect, .. } => rect,
             };
-            let placed = self.canvas.floats.placed.entry(slot);
+            let placed = self.ui.floats.placed.entry(slot);
             let mut at = *placed.or_insert((window, window));
             let events = floating_panes::os_window(&ctx, (tab_id, slot), (window, &mut at), |ui| {
                 let content = ui.max_rect();
                 self.draw_solo(tab_id, ui, chrome, (side, content, true));
             });
-            self.canvas.floats.placed.insert(slot, at);
-            self.canvas.floats.windows.push((slot, events));
+            self.ui.floats.placed.insert(slot, at);
+            self.ui.floats.windows.push((slot, events));
         }
-        let canvas_state = &mut self.canvas;
-        let floats = &mut canvas_state.floats;
-        floating_panes::preview(&ctx, floats, &canvas_state.model.state, canvas);
+        let floats = &mut self.ui.floats;
+        floating_panes::preview(&ctx, floats, &self.canvas.model.state, canvas);
         let cap = quantick_control_handlers::canvas::target_capability;
         let drawn = floats
             .drawn
@@ -287,7 +289,7 @@ impl Tab {
                     description: None,
                 }
             });
-        canvas_state.menus.drawn.extend(drawn);
+        self.ui.menus.drawn.extend(drawn);
     }
 
     /// One floating chart's pane pass on its layer or native window.
@@ -333,7 +335,7 @@ impl Tab {
         }
         // A window's own coordinates mean nothing to the canvas's readers.
         let bands = rects.pane_bands.iter().filter(|_| !windowed);
-        self.canvas.drawn_bands.extend(bands.copied());
+        self.ui.drawn_bands.extend(bands.copied());
         if ui.input(|input| input.pointer.primary_pressed()) && ui.rect_contains_pointer(content) {
             self.focus = side;
         }

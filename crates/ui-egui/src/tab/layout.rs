@@ -1,6 +1,7 @@
 //! The tab's canvas as the window holds it: the headless arrangement
-//! (`quantick_session::canvas_model`) and what the last frame painted, and
-//! the context panes a layout switch builds.
+//! (`quantick_session::canvas_model`), the canvas the last frame painted and
+//! the context panes a layout switch builds; beside it, what paint and input
+//! keep between frames ([`CanvasUi`]).
 
 use eframe::egui;
 use quantick_session::canvas_model::CanvasModel;
@@ -9,46 +10,24 @@ use smallvec::SmallVec;
 
 use super::CanvasLayout;
 use crate::canvas_layout::{LayoutPreset, PaneIdAllocator, PaneKind};
-use crate::pane::{ChartPane, PaneSide};
+use crate::pane::{ChartPane, PaneIndex, PaneSide};
+use quantick_workspace::canvas::CanvasRect;
 
 /// The geometry owner of one tab's canvas: the headless [`CanvasModel`]
-/// and what the last frame painted. The tab holds one and reads its panes
-/// against it; the painter writes the drawn rectangles back.
+/// and the canvas the last frame painted. The tab holds one and reads its
+/// panes against it; the painter writes the canvas back.
 pub struct TabCanvas {
     /// The arrangement, folds and drags: `quantick_session::canvas_model`.
     pub model: CanvasModel,
     /// The canvas the last drawn frame used. See `Tab::last_canvas_width`.
-    pub(crate) last_canvas: egui::Rect,
-    /// The floating chart held by its grip or an edge, and what letting go
-    /// or its own window asked for.
-    pub(crate) floats: crate::floating_panes::FloatingPanes,
-    /// The charts' ⋯ menus, their strips and the remove dialog.
-    pub(crate) menus: crate::pane_menu::PaneMenus,
-    /// Every pane band the last drawn frame laid out, header to strip.
-    pub(crate) drawn_bands:
-        SmallVec<[(PaneSide, egui::Rect); crate::canvas_layout::MAX_CANVAS_PANES]>,
-    #[cfg(test)]
-    pub(crate) canvas_divider: Option<egui::Rect>,
-    #[cfg(test)]
-    pub(crate) context_dividers: SmallVec<[egui::Rect; crate::canvas_layout::MAX_CONTEXT_PANES]>,
-    #[cfg(test)]
-    pub(crate) collapsed_rail: Option<egui::Rect>,
+    pub(crate) last_canvas: CanvasRect,
 }
 
 impl Default for TabCanvas {
     fn default() -> Self {
         Self {
             model: CanvasModel::default(),
-            last_canvas: egui::Rect::ZERO,
-            floats: Default::default(),
-            menus: Default::default(),
-            drawn_bands: SmallVec::new(),
-            #[cfg(test)]
-            canvas_divider: None,
-            #[cfg(test)]
-            context_dividers: SmallVec::new(),
-            #[cfg(test)]
-            collapsed_rail: None,
+            last_canvas: CanvasRect::new(0.0, 0.0, 0.0, 0.0),
         }
     }
 }
@@ -66,19 +45,61 @@ impl std::ops::DerefMut for TabCanvas {
     }
 }
 
-#[cfg(test)]
-impl TabCanvas {
+/// What the painter and the pointer keep of one tab's canvas between frames:
+/// the floating charts, the pane menus, the bands drawn last and the pane a
+/// paper drag belongs to. Only paint and input read it.
+#[derive(Default)]
+pub(crate) struct CanvasUi {
+    /// The floating chart held by its grip or an edge, and what letting go
+    /// or its own window asked for.
+    pub(crate) floats: crate::floating_panes::FloatingPanes,
+    /// The charts' ⋯ menus, their strips and the remove dialog.
+    pub(crate) menus: crate::pane_menu::PaneMenus,
+    /// Every pane band the last drawn frame laid out, header to strip.
+    pub(crate) drawn_bands:
+        SmallVec<[(PaneSide, egui::Rect); crate::canvas_layout::MAX_CANVAS_PANES]>,
+    /// Which pane the order-entry gesture belonged to last frame.
+    ///
+    /// Only consulted while a paper drag is in progress: the pointer may
+    /// wander out of the pane that owns the grabbed line — or into another
+    /// one — and the price under the drag must keep being read against the
+    /// scale the gesture started on. Between gestures the pointer decides
+    /// afresh every frame, so this never pins anything.
+    pub(crate) paper_drag_pane: Option<PaneIndex>,
+    #[cfg(test)]
+    pub(crate) canvas_divider: Option<egui::Rect>,
+    #[cfg(test)]
+    pub(crate) context_dividers: SmallVec<[egui::Rect; crate::canvas_layout::MAX_CONTEXT_PANES]>,
+    #[cfg(test)]
+    pub(crate) collapsed_rail: Option<egui::Rect>,
+}
+
+impl CanvasUi {
     /// The flow column's rail, while that column is the folded one.
-    pub(crate) fn flow_rail(&self) -> Option<egui::Rect> {
-        self.folds().1.then_some(self.collapsed_rail).flatten()
+    #[cfg(test)]
+    pub(crate) fn flow_rail(&self, canvas: &TabCanvas) -> Option<egui::Rect> {
+        canvas.folds().1.then_some(self.collapsed_rail).flatten()
+    }
+
+    /// Hold a floating chart as the `QUANTICK_CANVAS_HOLD` hook asks.
+    #[cfg(any(feature = "scenario-harness", test))]
+    pub(crate) fn hold_from_hook(&mut self, canvas: &TabCanvas) {
+        let held = quantick_control_handlers::canvas::owner::hold_from_hook(
+            &canvas.state,
+            || crate::hooks::captured::var("QUANTICK_CANVAS_HOLD").unwrap_or_default(),
+            canvas.last_canvas,
+            self.floats.pinned.is_some(),
+        );
+        if let Some((held, (x, y))) = held {
+            self.floats.held = Some(held);
+            self.floats.pinned = Some(egui::pos2(x, y));
+        }
     }
 }
 
 impl TabCanvas {
     pub(crate) fn area(&self) -> quantick_workspace::canvas::CanvasRect {
-        quantick_control_handlers::canvas::owner::canvas_area(crate::floating_panes::model_rect(
-            self.last_canvas,
-        ))
+        quantick_control_handlers::canvas::owner::canvas_area(self.last_canvas)
     }
     pub(crate) fn drawn(&self) -> quantick_workspace::canvas::Drawn {
         quantick_workspace::canvas::Drawn {
@@ -97,20 +118,6 @@ impl TabCanvas {
         );
         recipe
     }
-    #[cfg(any(feature = "scenario-harness", test))]
-    pub(crate) fn hold_from_hook(&mut self) {
-        let held = quantick_control_handlers::canvas::owner::hold_from_hook(
-            &self.state,
-            || crate::hooks::captured::var("QUANTICK_CANVAS_HOLD").unwrap_or_default(),
-            crate::floating_panes::model_rect(self.last_canvas),
-            self.floats.pinned.is_some(),
-        );
-        if let Some((held, (x, y))) = held {
-            self.floats.held = Some(held);
-            self.floats.pinned = Some(egui::pos2(x, y));
-        }
-    }
-
     /// The context pane due in `slot`, empty and opening on what a restored
     /// workspace named for that slot, or `None` when no layout change asked.
     pub(super) fn take_pending_pane(

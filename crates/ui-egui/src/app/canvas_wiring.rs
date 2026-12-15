@@ -41,14 +41,14 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     let at = |at: Option<egui::Pos2>| at.map(|at| (at.x, at.y));
     let pointer = ctx.input(|input| input.pointer.clone());
     let (press, now) = (at(pointer.press_origin()), at(pointer.latest_pos()));
-    let canvas = &mut app.active_tab_mut().canvas;
-    let floats = &mut canvas.floats;
+    let tab = app.active_tab_mut();
+    let (canvas, floats) = (&tab.canvas, &mut tab.ui.floats);
     (floats.origin, floats.scale) = (origin, ctx.pixels_per_point());
     let (dropped, windows) = (floats.dropped.take(), std::mem::take(&mut floats.windows));
     let lift = lifted(
         &canvas.model.state,
         area,
-        canvas.menus.lift.take(),
+        tab.ui.menus.lift.take(),
         press,
         now,
     );
@@ -58,7 +58,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     let hooked = {
         let var = crate::hooks::captured::var;
         let (open, acts) = quantick_control_handlers::canvas::owner::canvas_hooks(
-            app.active_tab().canvas.last_canvas.width() > 0.0,
+            app.active_tab().canvas.last_canvas.w > 0.0,
             &mut app.chrome.add_menu.hooked,
             || {
                 (
@@ -86,7 +86,8 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
         }
     }
     #[cfg(any(feature = "scenario-harness", test))]
-    app.active_tab_mut().canvas.hold_from_hook();
+    let tab = app.active_tab_mut();
+    tab.ui.hold_from_hook(&tab.canvas);
     if !app.surfaces.remove_chart.scoped(scope).0.has_pick() && pending.is_none() && !escape {
         return;
     }
@@ -98,7 +99,8 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     );
     let surface = &mut app.surfaces.remove_chart;
     let runtime = app.runtime.bound_mut(&app.presentation.binding);
-    let canvas = &mut runtime.active_tab_mut().canvas;
+    let tab = runtime.active_tab_mut();
+    let (canvas, ui) = (&mut tab.canvas, &mut tab.ui);
     let mut act = None;
     if surface.supports_pass(quantick_ui_model::Slot::Overlay) {
         surface.with_scoped_updates(
@@ -126,10 +128,10 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
                     Some(Some(seat)) => crate::pane::PaneSide::Time(seat),
                     _ => crate::pane::PaneSide::Flow,
                 };
-                let doomed = canvas.drawn_bands.iter().find(|(drawn, _)| *drawn == side);
+                let doomed = ui.drawn_bands.iter().find(|(drawn, _)| *drawn == side);
                 let doomed = doomed.map_or(egui::Rect::NOTHING, |(_, rect)| *rect);
                 if let Some(intent) =
-                    crate::surfaces::remove_chart::draw(ctx, prompt, doomed, &mut canvas.menus)
+                    crate::surfaces::remove_chart::draw(ctx, prompt, doomed, &mut ui.menus)
                 {
                     session.update(intent);
                 }

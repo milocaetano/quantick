@@ -17,7 +17,7 @@ use crate::panel_test_support::TestPass as _;
 use super::*;
 
 use crate::canvas_layout::{CANVAS_DIVIDER_PX, COLLAPSED_PANE_WIDTH_PX, LAYOUT_PRESETS};
-use crate::floating_panes::{model_rect, screen_rect};
+use crate::floating_panes::screen_rect;
 use quantick_workspace::arrangement::{
     TabId,
     windows::{TransferTarget, WindowId},
@@ -195,7 +195,7 @@ fn laid_out(preset: &'static LayoutPreset, size: egui::Vec2, torn: bool) -> (Qua
     // each draws its band.
     for _ in 0..SETTLE_FRAMES {
         rig.frame(&mut app, Vec::new());
-        if rig.tab(&app).canvas.drawn_bands.len() == preset.kinds.len() {
+        if rig.tab(&app).ui.drawn_bands.len() == preset.kinds.len() {
             break;
         }
     }
@@ -374,14 +374,14 @@ fn sides(tab: &crate::tab::Tab, slots: &[PaneSlot]) -> Vec<PaneSide> {
 
 /// The bands the window drew this frame for `sides`.
 fn bands(tab: &crate::tab::Tab, sides: &[PaneSide]) -> Vec<egui::Rect> {
-    let drawn = tab.canvas.drawn_bands.iter();
+    let drawn = tab.ui.drawn_bands.iter();
     let ours = drawn.filter(|(side, _)| sides.contains(side));
     ours.map(|(_, band)| *band).collect()
 }
 
 /// Every band the window drew, in a fixed order.
 fn all_bands(tab: &crate::tab::Tab) -> Vec<(usize, egui::Rect)> {
-    let drawn = tab.canvas.drawn_bands.iter();
+    let drawn = tab.ui.drawn_bands.iter();
     let mut out: Vec<_> = drawn.map(|(side, band)| (side.index(), *band)).collect();
     out.sort_by_key(|(index, _)| *index);
     out
@@ -470,12 +470,12 @@ fn held(tab: &crate::tab::Tab) -> Held {
 fn divider(tab: &crate::tab::Tab, seam: &SeamAddress) -> Option<egui::Rect> {
     if tab.canvas.column_painted() {
         return match seam.path.as_slice() {
-            [] => tab.canvas.canvas_divider,
-            [0] => tab.canvas.context_dividers.get(seam.index).copied(),
+            [] => tab.ui.canvas_divider,
+            [0] => tab.ui.context_dividers.get(seam.index).copied(),
             _ => None,
         };
     }
-    let whole = model_rect(tab.canvas.last_canvas);
+    let whole = tab.canvas.last_canvas;
     let seams = tree_seams(&tab.canvas.state, whole, CANVAS_DIVIDER_PX).into_iter();
     let mut ours = seams.filter(|held| held.address == *seam);
     ours.next().map(|held| screen_rect(held.rect))
@@ -489,7 +489,7 @@ fn painted_rail(
 ) -> Option<egui::Rect> {
     if tab.canvas.column_painted() {
         if seam.path.is_empty() {
-            return tab.canvas.collapsed_rail;
+            return tab.ui.collapsed_rail;
         }
         let PaneSide::Time(seat) = side else {
             return None;
@@ -502,7 +502,7 @@ fn painted_rail(
 
 /// The rail the canvas model lays for the node whose first pane is `slot`.
 fn model_rail(tab: &crate::tab::Tab, slot: PaneSlot) -> Option<egui::Rect> {
-    let whole = model_rect(tab.canvas.last_canvas);
+    let whole = tab.canvas.last_canvas;
     let rails = tree_rails(&tab.canvas.state, whole, CANVAS_DIVIDER_PX).into_iter();
     let mut ours = rails.filter(|rail| rail.slot == slot);
     ours.next().map(|rail| screen_rect(rail.rect))
@@ -511,7 +511,7 @@ fn model_rail(tab: &crate::tab::Tab, slot: PaneSlot) -> Option<egui::Rect> {
 /// The boundary between the pair of `seam` along its axis in the canvas
 /// model: where the first side ends.
 fn model_boundary(tab: &crate::tab::Tab, slots: &[PaneSlot], axis: SplitAxis) -> f32 {
-    let whole = model_rect(tab.canvas.last_canvas);
+    let whole = tab.canvas.last_canvas;
     let rects = tab.canvas.state.rects(whole).into_iter();
     let ours: Vec<egui::Rect> = (rects.filter(|(slot, _)| slots.contains(slot)))
         .map(|(_, rect)| screen_rect(rect))
@@ -774,7 +774,11 @@ fn travel_back(case: &Case, tab: &crate::tab::Tab, before: &Before, rail: egui::
     let rail_mid = (lo + hi) / 2.0;
     match (tab.canvas.column_painted(), case.seam.path.is_empty()) {
         (true, true) => {
-            let start = along(tab.canvas.last_canvas, case.axis).0;
+            let start = along(
+                crate::floating_panes::screen_rect(tab.canvas.last_canvas),
+                case.axis,
+            )
+            .0;
             let at = if case.first {
                 start + rail_mid - lo
             } else {
@@ -783,7 +787,7 @@ fn travel_back(case: &Case, tab: &crate::tab::Tab, before: &Before, rail: egui::
             before.divider - at
         }
         (true, false) => {
-            let now = tab.canvas.context_dividers.get(case.seam.index).copied();
+            let now = tab.ui.context_dividers.get(case.seam.index).copied();
             now.map_or(0.0, |at| {
                 before.divider - (along(at, case.axis).0 + along(at, case.axis).1) / 2.0
             })
@@ -806,7 +810,7 @@ fn check_other_way(
     if tab.canvas.column_painted() {
         return;
     }
-    let whole = model_rect(tab.canvas.last_canvas);
+    let whole = tab.canvas.last_canvas;
     let slot = before.fold.0[0];
     let rails = tree_rails(&tab.canvas.state, whole, CANVAS_DIVIDER_PX);
     let Some(rail) = rails.into_iter().find(|rail| rail.slot == slot) else {
@@ -1037,27 +1041,19 @@ fn a_stacked_fold_outlives_the_column_dragged_edge_to_edge() {
     let lower = pair_of(rig.tab(app).canvas.state.tree(), &stack)[1][0];
     let across = |rect: egui::Rect| rect.top() + rect.height() * GRAB_AT;
     let at = divider(rig.tab(app), &stack).expect("the stack's divider");
-    let canvas = rig.tab(app).canvas.last_canvas;
+    let canvas = crate::floating_panes::screen_rect(rig.tab(app).canvas.last_canvas);
     let x = at.center().x;
     rig.drag(app, at.center(), egui::pos2(x, canvas.bottom() - 1.0));
     assert!(
         rig.tab(app).canvas.state.railed().contains(&lower),
         "folded"
     );
-    let column = rig
-        .tab(app)
-        .canvas
-        .canvas_divider
-        .expect("the column divider");
+    let column = rig.tab(app).ui.canvas_divider.expect("the column divider");
     let y = across(column);
     let left = egui::pos2(canvas.left() + 1.0, y);
     rig.drag(app, egui::pos2(column.center().x, y), left);
     assert_eq!(rig.tab(app).canvas.folds(), (true, false), "the column");
-    let rail = rig
-        .tab(app)
-        .canvas
-        .collapsed_rail
-        .expect("the column's rail");
+    let rail = rig.tab(app).ui.collapsed_rail.expect("the column's rail");
     let right = egui::pos2(canvas.right() - 1.0, y);
     rig.drag(app, egui::pos2(rail.center().x, y), right);
     let tab = rig.tab(app);

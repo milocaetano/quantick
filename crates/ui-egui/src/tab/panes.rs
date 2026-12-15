@@ -106,7 +106,7 @@ impl Tab {
     /// than as a canvas of no width.
     #[must_use]
     pub fn last_canvas_width(&self) -> f32 {
-        self.canvas.last_canvas.width()
+        self.canvas.last_canvas.w
     }
 
     /// Whether any context chart is actually on screen.
@@ -259,7 +259,8 @@ impl Tab {
     /// Put the tab back in the state it opens in: never drawn, so no canvas
     /// width is known — how a background tab looks after a workspace restore.
     pub fn forget_canvas_width_for_test(&mut self) {
-        self.canvas.last_canvas.max = self.canvas.last_canvas.min;
+        self.canvas.last_canvas.w = 0.0;
+        self.canvas.last_canvas.h = 0.0;
     }
 }
 

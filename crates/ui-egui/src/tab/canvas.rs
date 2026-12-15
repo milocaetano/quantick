@@ -128,7 +128,7 @@ impl Tab {
         area: egui::Rect,
         chrome: &mut CanvasChrome<'_>,
     ) {
-        self.canvas.menus.drawn.clear();
+        self.ui.menus.drawn.clear();
         let monotonic_ms = (ui.input(|input| input.time).max(0.0) * 1_000.0) as u64;
         self.update_tape_clock_at(monotonic_ms);
         // Undecorated Windows can report a small positive client area while
@@ -137,7 +137,7 @@ impl Tab {
             return;
         }
         if self.core.connection.overlay_owns_canvas() {
-            self.canvas.last_canvas = area;
+            self.canvas.last_canvas = model_rect(area);
             let plot = self.lead_pane().plot_style(chrome.style, ui.ctx());
             let fill = crate::pane::background_color(&plot);
             let palette = theme::get(ui.ctx());
@@ -154,7 +154,7 @@ impl Tab {
         } else {
             self.draw_tree(tab_id, ui, area, chrome)
         };
-        self.canvas.drawn_bands = rects.pane_bands.clone();
+        self.ui.drawn_bands = rects.pane_bands.clone();
 
         // Which shared mark the pointer is over, on each pane, against the
         // other pane's store. Answered here because answering it needs both
@@ -192,7 +192,7 @@ impl Tab {
     /// Measure this frame's [`CanvasFrame`], clamping the split fraction so
     /// neither column is narrower than a pane.
     fn canvas_frame(&mut self, area: egui::Rect) -> CanvasFrame {
-        self.canvas.last_canvas = area;
+        self.canvas.last_canvas = model_rect(area);
         let canvas = &mut self.canvas;
         let folds = canvas.folds();
         let (fraction, across) = (
@@ -230,7 +230,7 @@ impl Tab {
         let bar_inputs = self.bar_inputs(chrome);
         let mut rects = PaneRects::default();
         #[cfg(test)]
-        self.canvas.context_dividers.clear();
+        self.ui.context_dividers.clear();
         let shown = &self.time_panes[..context_shown.min(self.time_panes.len())];
         super::context_resize::show_stack(&mut self.canvas.context_stack, frame.time_area, shown);
         if let Some(column) = frame.time_area {
@@ -268,7 +268,7 @@ impl Tab {
                         seat_slot(&canvas.model.state, &mut canvas.model.seats, Some(slot))
                     {
                         let id = format!("pane_menu.{at}.rail");
-                        canvas.menus.publish_rail(id, *band, words);
+                        self.ui.menus.publish_rail(id, *band, words);
                     }
                     rects.context_charts.push(None);
                     continue;
@@ -522,7 +522,7 @@ impl Tab {
     fn header_drag(&mut self, ui: &egui::Ui, strip: egui::Rect, seat: Option<usize>) {
         let canvas = &mut self.canvas;
         if let Some(slot) = seat_slot(&canvas.model.state, &mut canvas.model.seats, seat) {
-            canvas.menus.header(ui, strip, slot, &canvas.model.state);
+            self.ui.menus.header(ui, strip, slot, &canvas.model.state);
         }
     }
 
@@ -546,7 +546,7 @@ impl Tab {
                         ui,
                         strip,
                         (slot, &canvas.model.state),
-                        &mut canvas.menus,
+                        &mut self.ui.menus,
                         ink,
                         session,
                     );
@@ -587,7 +587,7 @@ impl Tab {
                     ..
                 },
             link,
-            paper_drag_pane,
+            ui: canvas_ui,
             focus,
             ..
         } = self;
@@ -626,7 +626,7 @@ impl Tab {
         let trading_pane = aim(AimFacts {
             hovered: hovered.map(|(side, _)| *side),
             dragging: paper.gesture_active(),
-            pinned: *paper_drag_pane,
+            pinned: canvas_ui.paper_drag_pane,
             focused,
             focus_kept: rects.kept.contains(&focused),
         });
@@ -723,7 +723,8 @@ impl Tab {
         let solo = Pass::Solo(addressed.first().map(|(side, _)| *side));
         let pass = if rects.solo { solo } else { Pass::Canvas };
         let dragging = paper.gesture_active();
-        *paper_drag_pane = pin_after(*paper_drag_pane, trading_pane, dragging, pass);
+        canvas_ui.paper_drag_pane =
+            pin_after(canvas_ui.paper_drag_pane, trading_pane, dragging, pass);
         edits
     }
 
@@ -939,7 +940,7 @@ impl Tab {
     ) {
         #[cfg(test)]
         {
-            self.canvas.collapsed_rail = Some(rail);
+            self.ui.collapsed_rail = Some(rail);
         }
         let (held, look) = self
             .canvas
@@ -966,7 +967,7 @@ impl Tab {
 
         paint_rail(ui.painter(), rail, look, rail_hot(ui.painter(), &[hit]));
         if let Some(id) = self.canvas.state.side_rail_id(right) {
-            self.canvas.menus.publish_rail(id, rail, words);
+            self.ui.menus.publish_rail(id, rail, words);
         }
         let drawn_width = if right {
             rail.left() - canvas.left()
@@ -992,7 +993,7 @@ impl Tab {
         let palette = theme::get(ui.ctx());
         #[cfg(test)]
         {
-            self.canvas.canvas_divider = Some(divider);
+            self.ui.canvas_divider = Some(divider);
         }
         if let Some(prim) = canvas_chrome_scene::divider(boxed(divider), true) {
             scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
@@ -1027,9 +1028,7 @@ impl Tab {
     fn draw_context_dividers(&mut self, tab_id: u64, ui: &egui::Ui, dividers: &[egui::Rect]) {
         let palette = theme::get(ui.ctx());
         #[cfg(test)]
-        self.canvas
-            .context_dividers
-            .extend(dividers.iter().copied());
+        self.ui.context_dividers.extend(dividers.iter().copied());
 
         for (index, divider) in dividers.iter().copied().enumerate() {
             let upper_collapsed = self.canvas.context_stack.heights[index].is_collapsed();

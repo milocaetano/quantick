@@ -31,10 +31,10 @@ impl CanvasOwner for WorkspaceCalls<'_> {
             .unsaved(tab, super::tab_workspaces::live_recipe(self.runtime, tab))
     }
     fn origin(&self) -> (f32, f32) {
-        self.runtime.active_tab().canvas.floats.origin
+        self.runtime.active_tab().ui.floats.origin
     }
     fn monitor(&self, rect: CanvasRect) -> Option<String> {
-        crate::floating_panes::monitor_of(rect, self.runtime.active_tab().canvas.floats.scale)
+        crate::floating_panes::monitor_of(rect, self.runtime.active_tab().ui.floats.scale)
     }
     fn pick_layout(&mut self, preset: &'static LayoutPreset) {
         crate::tab::layout::pick(self.runtime.active_tab_mut(), preset);

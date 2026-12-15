@@ -157,7 +157,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         let capabilities = tab.capabilities(self.0.tab_reads().config());
         let style = self.0.chrome_reads().style();
         let folds = self.0.tab_reads().tabs().panel_folds();
-        for control in &tab.canvas.menus.drawn {
+        for control in &tab.ui.menus.drawn {
             visit(HeaderRow::Menu(drawn_row(control)));
         }
         for (pane, _) in tab.panes() {
