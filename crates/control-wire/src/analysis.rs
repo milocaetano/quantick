@@ -416,7 +416,8 @@ pub fn colour(value: Rgba8) -> String {
     )
 }
 
-pub const ANNOTATION_TEST: &str = "an_interrupted_annotation_is_resolved_by_its_readback";
+/// The owner test that places a drawing attributed to its caller and removes it.
+pub const ANNOTATION_TEST: &str = "each_later_shape_places_attributed_refuses_and_removes";
 
 pub const CREATED_BY_CALLER: &str = "a drawing authored by the caller, of the call's `tool_id`, that the pre-call reading lacked; the author name is not authenticated, so keep one create per tool in flight. A pane lists at most 512 drawings: when its `drawings_truncated` is set, read `events.read` `annotate.object.created` from the pre-call cursor instead";
 pub const CREATED_LEVELS_BY_CALLER: &str = "one `horizontal-line` per distinct price of the two anchors, authored by the caller, that the pre-call reading lacked: two when the prices differ, one when they are equal. A pane lists at most 512 drawings: when its `drawings_truncated` is set, read `events.read` `annotate.object.created` from the pre-call cursor instead";

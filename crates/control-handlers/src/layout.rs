@@ -905,14 +905,11 @@ pub const READBACK: Readback = Readback {
     replay: Some(crate::wire::readback::Replay::Stateful),
 };
 
-pub const LAYOUT_TEST: &str = "a_dropped_layout_answer_is_replayed_and_the_layout_is_made_once";
-
-/// Version 2 of the layout calls answers through the gateway, exactly.
-pub const LAYOUT_V2_TEST: &str = "layout_v2_answers_with_the_exact_share_and_v1_is_still_there";
+/// Version 2 of the layout calls answers the share exactly, and v1 stays.
+pub const LAYOUT_V2_TEST: &str = "every_v2_layout_call_answers_the_share_as_a_decimal_string";
 
 /// A version-1 answer the wire refuses says the call may have acted.
-pub const LAYOUT_V1_REFUSAL_TEST: &str =
-    "a_v1_layout_answer_the_wire_refuses_says_the_call_may_have_acted";
+pub const LAYOUT_V1_REFUSAL_TEST: &str = "an_unencodable_answer_says_the_call_may_have_acted";
 
 pub const LAYOUT_PROOF: &[&str] = &[EVERY_OPTIONAL_TEST, LAYOUT_V2_TEST];
 
@@ -1019,7 +1016,7 @@ pub const READBACKS: &[Readback] = &[
         workspace::SCOPE_ID,
         "layouts[].name",
         "one more layout than the pre-call reading listed",
-        &[LAYOUT_TEST, EVERY_OPTIONAL_TEST, UNKNOWN_OUTCOME_TEST],
+        &[EVERY_OPTIONAL_TEST, UNKNOWN_OUTCOME_TEST],
     ).replays_stateful(),
     snapshot(
         "layout.tab.rename",

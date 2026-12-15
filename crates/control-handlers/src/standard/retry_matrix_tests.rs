@@ -9,10 +9,17 @@
 use super::{contract, retry_matrix_markdown};
 use crate::retry_matrix::{READBACKS, drift};
 
-/// Where the transport tests that prove the rows live, relative to
-/// `crates/control-handlers`. A row's proving test must be a function under it
-/// or under [`HANDLER_PROOFS`].
-const PROOF_SOURCES: &str = "../ui-egui/src/app/tests";
+/// Where the tests that prove the rows live, relative to
+/// `crates/control-handlers`: the transport tests, and the owners of the key
+/// policy, the idempotency store, the grants and the feed state. A row's
+/// proving test must be a function under one of them or under
+/// [`HANDLER_PROOFS`].
+const PROOF_SOURCES: &[&str] = &[
+    "../ui-egui/src/app/tests",
+    "../control/src",
+    "../control-host/src",
+    "../session/src",
+];
 
 /// This crate's sources: a row may name a fake-host test anywhere under them,
 /// for a call whose result is decided here.
@@ -84,12 +91,14 @@ fn every_mutable_capability_has_one_row_and_no_row_has_drifted() {
 }
 
 /// Every row names the tests that prove it, and every name is a function in
-/// the transport suite or the handler crate — a proof column that could name
+/// the proof sources or the handler crate — a proof column that could name
 /// a deleted test would be a column of claims.
 #[test]
 fn every_proving_test_is_a_function_in_the_proof_sources() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut sources = sources_under(&manifest.join(PROOF_SOURCES));
+    let mut sources: String = (PROOF_SOURCES.iter())
+        .map(|directory| sources_under(&manifest.join(directory)))
+        .collect();
     sources.push_str(&sources_under(&manifest.join(HANDLER_PROOFS)));
     for row in READBACKS {
         assert!(
@@ -100,7 +109,7 @@ fn every_proving_test_is_a_function_in_the_proof_sources() {
         for test in row.proven_by {
             assert!(
                 sources.contains(&format!("fn {test}(")),
-                "the row for {} names `{test}`, which is not a test under {PROOF_SOURCES} or {HANDLER_PROOFS}",
+                "the row for {} names `{test}`, which is not a test under {PROOF_SOURCES:?} or {HANDLER_PROOFS}",
                 row.capability
             );
         }

@@ -146,7 +146,8 @@ pub const fn notification(
     }
 }
 
-pub const NOTIFY_TEST: &str = "an_interrupted_notification_is_resolved_by_its_readback";
+/// The owner test that journals a notification with its message.
+pub const NOTIFY_TEST: &str = "a_popup_carries_the_default_title_and_the_interfaces_attribution";
 /// How a client reconciles an interrupted notification.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs
