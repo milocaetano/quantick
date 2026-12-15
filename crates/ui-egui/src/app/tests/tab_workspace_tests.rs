@@ -3125,3 +3125,17 @@ fn the_switch_prompt_s_esc_leaves_the_chart_s_selection_alone() {
     let selected = app.active_tab().flow_pane.drawings.selected();
     assert_eq!(selected, Some(0), "the drawing stays selected");
 }
+
+/// The window's tab is moved by value through the main thread's frames when a
+/// tab opens, and its context charts inline once overflowed Windows' 1 MiB
+/// main-thread stack. Session's own test measures its test shell; this one
+/// measures the tab the window holds.
+#[test]
+fn the_window_tab_keeps_its_context_charts_off_the_stack() {
+    const BUDGET_BYTES: usize = 32 * 1024;
+    let size = std::mem::size_of::<crate::shell::Tab>();
+    assert!(
+        size <= BUDGET_BYTES,
+        "the window tab is {size} bytes, over its {BUDGET_BYTES}-byte budget; box the field that grew"
+    );
+}

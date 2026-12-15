@@ -268,7 +268,7 @@ impl<S: TabShell> LayoutTab for Tab<S> {
         let request = ResizeContextPair {
             upper_pane_id,
             lower_pane_id,
-            wanted_y: column.y + column.h * fraction,
+            wanted_y: (1.0 - fraction) * column.y + fraction * (column.y + column.h),
         };
         let result = self
             .canvas
