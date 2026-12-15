@@ -10,7 +10,9 @@ use crate::test_support::{FakeAccess, FakeWindow};
 fn files_under(dir: &std::path::Path) -> Vec<Value> {
     let mut registry = ActionRegistry::<(), FakeAccess>::new();
     register(&mut registry).unwrap();
-    let call = registry.lookup(SET_ASIDE_FILES_CAPABILITY_ID, 1).expect(SET_ASIDE_FILES_CAPABILITY_ID);
+    let call = registry
+        .lookup(SET_ASIDE_FILES_CAPABILITY_ID, 1)
+        .expect(SET_ASIDE_FILES_CAPABILITY_ID);
     let answer = (call.handler)(
         &mut (),
         &mut FakeAccess::with_budget(0),
