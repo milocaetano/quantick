@@ -12,41 +12,58 @@ use quantick_orderbook::BookSide;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use super::{IntensityMode, LiquidityHistory, LiquidityRun, PRESENCE_INTENSITY};
+use super::{LiquidityHistory, LiquidityRun, PRESENCE_INTENSITY};
 
-/// The scale's anchors in quarter-octave indices: a value is `2^(index / 4)`.
-///
-/// Snapping to quarter octaves (about 19%) keeps the anchors still while the
-/// book breathes: one moves only when its percentile crosses a boundary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HeatScale {
-    /// The quiet end: the 10th percentile, snapped down.
-    pub floor_q: i32,
-    /// The full end, snapped up: [`HEADROOM`] times the book's usual spread
-    /// above its usual top, so only a size far outside the book reads full.
-    pub full_q: i32,
+/// Sizes are compared in sixteenths of an octave (about 4%): a size is
+/// `2^(index / 16)`. Snapping there keeps a cut still while the book breathes.
+fn sixteenths(size: f64) -> Option<f64> {
+    (size.is_finite() && size > 0.0).then(|| 16.0 * size.log2())
 }
 
-/// Narrowest and widest span between the anchors, in quarter octaves.
-const MIN_SPAN_Q: i32 = 8;
-const MAX_SPAN_Q: i32 = 48;
+/// The share of the book's levels at or under each band's largest size,
+/// for bands 1 to 15 of the ramp's 16: about two thirds of the book in the
+/// blue half (bands 1-9), a fifth in the green (10-11), a tenth in the
+/// yellow and orange (12-14), and the largest two in a hundred at the
+/// white top (15-16).
+pub(crate) const BAND_RANKS: [f64; 15] = [
+    0.07, 0.14, 0.22, 0.29, 0.36, 0.43, 0.51, 0.58, 0.65, 0.76, 0.86, 0.91, 0.95, 0.98, 0.995,
+];
 
-/// How far above the book's usual top (its 90th percentile) the full end
-/// sits, in multiples of the log distance from the median to that top. On a
-/// log-normal book the full end is then about 4.5 deviations out: the body
-/// of the book, and the largest level of a wide display band, stay in the
-/// low half of the ramp, and only a wall reaches its top.
-const HEADROOM: f64 = 2.5;
+/// The book's own distribution of resting sizes, cut into the ramp's bands:
+/// a level is coloured by where it ranks among the book's levels, so each
+/// stretch of the ramp holds its share of the book ([`BAND_RANKS`]) whatever
+/// the instrument's sizes are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeatScale {
+    /// The largest size of each band from 1 to 15, in sixteenths of an
+    /// octave: the sample's quantile at that band's [`BAND_RANKS`] entry.
+    pub cuts: [i32; 15],
+    /// The size from which a level is a wall and reads at the top band
+    /// whatever its rank or its band's width, in sixteenths of an octave:
+    /// [`WALL_SPREADS`] spreads above the median, which the book's own
+    /// largest levels may already pass.
+    pub wall: i32,
+}
 
-/// The least headroom, in quarter octaves: a book of near-equal sizes still
-/// needs twice its usual top to read full.
-const MIN_HEADROOM_Q: f64 = 4.0;
+/// How far above the median a wall begins, in spreads: a spread is the log
+/// distance from the median to the 90th percentile, so this is about 3.5
+/// deviations of a log-normal book, a size two levels in ten thousand hold.
+/// Rank alone cannot tell such a level from the top of the book's body:
+/// both are simply the largest.
+const WALL_SPREADS: f64 = 2.73;
+
+/// The least spread, in sixteenths of an octave: in a book of near-equal
+/// sizes a wall still begins about 1.6 times the usual level.
+const MIN_SPREAD: f64 = 4.0;
+
+/// The pinned scale's span under its maximum, in sixteenths of an octave:
+/// a sixty-fourth of the maximum is its quiet end.
+const PINNED_SPAN: f64 = 96.0;
 
 /// Price levels a side, nearest the touch, the scale is measured on. A deep
 /// book (BTC: 1,850 levels a side) is mostly far dust and far round-number
-/// walls; measured whole, the dust set the quiet anchor and every level a
-/// trader reads climbed the ramp. A book no deeper than this is measured
-/// whole.
+/// walls; measured whole, the dust would be most of the distribution. A book
+/// no deeper than this is measured whole.
 pub(crate) const NEAR_LEVELS: usize = 200;
 
 /// How far back a measurement remembers the book, so one update cannot move it.
@@ -55,15 +72,16 @@ pub(crate) const SCALE_WINDOW_MS: i64 = 60_000;
 /// How often, in book time, the scale is measured again.
 pub(crate) const SCALE_STEP_MS: i64 = 15_000;
 
-/// The least an anchor must move, in quarter octaves, for the scale in
-/// force to change: under it the book is only breathing.
-const SCALE_HYSTERESIS_Q: i32 = 2;
+/// The least a cut or the wall must move, in sixteenths of an octave (about
+/// 14%), for the scale in force to change: under it the book is only
+/// breathing.
+pub(crate) const SCALE_HYSTERESIS: i32 = 3;
 
 impl HeatScale {
     /// The scale of the book `history` held over the last [`SCALE_WINDOW_MS`]:
     /// every size the price levels nearest the touch rested at in that
     /// window. A level that comes and goes between updates (a shallow MT5
-    /// book's top wall) stays in the sample, so the anchors hold still while
+    /// book's top wall) stays in the sample, so the cuts hold still while
     /// the book breathes. Without a book timestamp, the open runs alone.
     /// `None` when nothing holds a positive size. The trader's pinned maximum
     /// is not read here: [`LiquidityHistory::heat_scale_at`] applies it.
@@ -78,70 +96,108 @@ impl HeatScale {
             }),
             None => near_touch(|| history.open_runs()),
         };
-        Self::from_sample(sample, &IntensityMode::VisibleP99)
+        Self::from_sample(sample)
     }
 
-    /// The scale of `sample` (positive sizes per base price level) under `mode`.
+    /// The distribution of `sample` (positive sizes per base price level).
     #[must_use]
-    pub fn from_sample(mut sample: Vec<Decimal>, mode: &IntensityMode) -> Option<Self> {
+    pub fn from_sample(mut sample: Vec<Decimal>) -> Option<Self> {
         sample.retain(|quantity| *quantity > Decimal::ZERO);
-        let (floor_q, full_q) = match mode {
-            IntensityMode::Fixed(maximum) if *maximum > Decimal::ZERO => (
-                quarter_octaves(*maximum / Decimal::from(64))?,
-                quarter_octaves(*maximum)?,
-            ),
-            _ => {
-                if sample.is_empty() {
-                    return None;
-                }
-                sample.sort_unstable();
-                let [quiet, typical, top] =
-                    [10, 50, 90].map(|k| quarter_octaves(percentile(&sample, k)));
-                let top = top?;
-                let headroom = (HEADROOM * (top - typical?)).max(MIN_HEADROOM_Q);
-                (quiet?, top + headroom)
-            }
+        if sample.is_empty() {
+            return None;
+        }
+        sample.sort_unstable();
+        let at = |rank: f64| -> Option<f64> {
+            let index = ((rank * sample.len() as f64).ceil() as usize).clamp(1, sample.len());
+            sixteenths(sample[index - 1].to_f64()?)
         };
-        let full_q = (full_q - 1e-9).ceil() as i32;
-        let floor_q = (floor_q + 1e-9).floor() as i32;
-        let span_q = (full_q - floor_q).clamp(MIN_SPAN_Q, MAX_SPAN_Q);
+        let mut cuts = [0; 15];
+        for (cut, rank) in cuts.iter_mut().zip(BAND_RANKS) {
+            *cut = at(rank)?.round() as i32;
+        }
+        let median = at(0.5)?;
+        let spread = (at(0.9)? - median).max(MIN_SPREAD);
+        let wall = (median + WALL_SPREADS * spread).round() as i32;
+        Some(Self { cuts, wall })
+    }
+
+    /// The scale the trader pinned: full at `maximum`, the bands spaced on
+    /// the log range down to a sixty-fourth of it and bent by the look's
+    /// `gamma`, as the ramp position `position^gamma` cuts them.
+    #[must_use]
+    pub fn pinned(maximum: Decimal, gamma: f32) -> Option<Self> {
+        let full = sixteenths(maximum.to_f64()?)?;
+        let mut cuts = [0; 15];
+        for (band, cut) in cuts.iter_mut().enumerate() {
+            let position = ((band as f64 + 1.5) / 16.0).powf(1.0 / f64::from(gamma));
+            *cut = (full - PINNED_SPAN * (1.0 - position)).ceil() as i32;
+        }
         Some(Self {
-            floor_q: full_q - span_q,
-            full_q,
+            cuts,
+            wall: cuts[14],
         })
     }
 
-    /// The size per base price level that reads full.
+    /// The ramp band, 1 to 16, of a display band of `levels` capture levels
+    /// whose largest holds `peak`.
+    ///
+    /// One level reads its rank among the book's levels. The largest of
+    /// `levels` independent levels is under a size when all of them are, so
+    /// its rank among such bands is the single level's rank raised to
+    /// `levels`: a wide band whose largest level is only the usual largest
+    /// of that many reads as a usual level does, not at the top of the ramp.
+    /// A wall reads the top at every width.
     #[must_use]
-    pub fn full(&self) -> f64 {
-        2.0_f64.powf(f64::from(self.full_q) / 4.0)
-    }
-
-    /// The size per base price level at the quiet end.
-    #[must_use]
-    pub fn floor(&self) -> f64 {
-        2.0_f64.powf(f64::from(self.floor_q) / 4.0)
-    }
-
-    /// Where `per_level` (resting size per base price level) sits between the
-    /// anchors on a log scale, 0 at the floor and 1 at full: equal size
-    /// ratios are equal steps, and at or above the full end is the top.
-    #[must_use]
-    pub fn position(&self, per_level: f64) -> f64 {
-        if !(per_level.is_finite() && per_level > 0.0) {
-            return 0.0;
+    pub fn band(&self, peak: f64, levels: u32) -> u32 {
+        let Some(size) = sixteenths(peak) else {
+            return 1;
+        };
+        let size = size.round() as i32;
+        if size >= self.wall {
+            return 16;
         }
-        let span = f64::from((self.full_q - self.floor_q).max(1));
-        ((4.0 * per_level.log2() - f64::from(self.floor_q)) / span).clamp(0.0, 1.0)
+        let rank = self
+            .rank(size)
+            .powi(i32::try_from(levels.max(1)).unwrap_or(i32::MAX));
+        1 + BAND_RANKS.iter().filter(|cut| **cut < rank).count() as u32
     }
 
-    /// The ramp position of `per_level` under the look's `gamma`: the
-    /// position raised to it, never below the presence band, so any resting
-    /// size is painted.
+    /// The share of the book's levels at or under `size`. A size several
+    /// cuts share takes the middle of their ranks, and a size between two
+    /// cut sizes reads between their middles, so a larger size never ranks
+    /// lower. Only sizes under the wall are ranked.
+    fn rank(&self, size: i32) -> f64 {
+        let rank_of = |count: usize| count.checked_sub(1).map_or(0.0, |index| BAND_RANKS[index]);
+        // One cut at a size is that size's rank; several are a tie.
+        let middle = |from: usize, to: usize| {
+            if to == from + 1 {
+                rank_of(to)
+            } else {
+                (rank_of(from) + rank_of(to)) / 2.0
+            }
+        };
+        let under = self.cuts.partition_point(|cut| *cut < size);
+        let within = self.cuts.partition_point(|cut| *cut <= size);
+        if within > under {
+            return middle(under, within);
+        }
+        let Some(low) = under.checked_sub(1).map(|index| self.cuts[index]) else {
+            return BAND_RANKS[0] / 2.0;
+        };
+        let low_rank = middle(self.cuts.partition_point(|cut| *cut < low), under);
+        let (high, high_rank) = self.cuts.get(under).map_or((self.wall, 1.0), |high| {
+            let shared = self.cuts.partition_point(|cut| cut <= high);
+            (*high, middle(under, shared))
+        });
+        let share = f64::from(size - low) / f64::from((high - low).max(1));
+        low_rank + (high_rank - low_rank) * share
+    }
+
+    /// The ramp position of that band ([`Self::band`]): its band of the
+    /// ramp's sixteen, never under the presence band.
     #[must_use]
-    pub fn intensity(&self, per_level: f64, gamma: f32) -> f32 {
-        let curve = self.position(per_level).powf(f64::from(gamma)) as f32;
-        curve.max(PRESENCE_INTENSITY)
+    pub fn intensity(&self, peak: f64, levels: u32) -> f32 {
+        (self.band(peak, levels) as f32 * PRESENCE_INTENSITY).max(PRESENCE_INTENSITY)
     }
 }
 
@@ -162,8 +218,17 @@ where
     }
     let [bids, asks] = prices;
     // The farthest price of each side still inside the near band.
-    let lowest_bid = bids.iter().rev().take(NEAR_LEVELS).last().copied();
-    let highest_ask = asks.iter().take(NEAR_LEVELS).last().copied();
+    let lowest_bid = bids
+        .iter()
+        .rev()
+        .nth(NEAR_LEVELS - 1)
+        .or_else(|| bids.first())
+        .copied();
+    let highest_ask = asks
+        .iter()
+        .nth(NEAR_LEVELS - 1)
+        .or_else(|| asks.last())
+        .copied();
     let mut sample = Vec::with_capacity(held);
     sample.extend(
         resting()
@@ -174,18 +239,6 @@ where
             .map(|run| run.quantity),
     );
     sample
-}
-
-/// `p(k)` over an ascending, non-empty `sorted`: the element at
-/// `max(1, ceil(k * n / 100)) - 1`.
-fn percentile(sorted: &[Decimal], k: usize) -> Decimal {
-    let rank = (k * sorted.len()).div_ceil(100).max(1);
-    sorted[rank - 1]
-}
-
-/// `quantity` in quarter octaves, unsnapped.
-fn quarter_octaves(quantity: Decimal) -> Option<f64> {
-    Some(4.0 * quantity.to_f64()?.log2())
 }
 
 /// The scale in force over time: a step function of book time, extended
@@ -206,13 +259,17 @@ impl HeatScaleLog {
             .is_none_or(|measured| now_ms.saturating_sub(measured) >= SCALE_STEP_MS)
     }
 
-    /// Put `measured` in force from `now_ms` when it left the scale in force
-    /// by [`SCALE_HYSTERESIS_Q`] on either anchor.
+    /// Put `measured` in force from `now_ms` when a cut or the wall left the
+    /// scale in force by [`SCALE_HYSTERESIS`].
     pub(super) fn record(&mut self, now_ms: i64, measured: HeatScale) {
         self.measured_ms = Some(now_ms);
         let moved = self.steps.last().is_none_or(|(_, held)| {
-            (measured.full_q - held.full_q).abs() >= SCALE_HYSTERESIS_Q
-                || (measured.floor_q - held.floor_q).abs() >= SCALE_HYSTERESIS_Q
+            (measured.wall - held.wall).abs() >= SCALE_HYSTERESIS
+                || measured
+                    .cuts
+                    .iter()
+                    .zip(held.cuts)
+                    .any(|(cut, held)| (cut - held).abs() >= SCALE_HYSTERESIS)
         });
         if moved {
             self.steps.push((now_ms, measured));

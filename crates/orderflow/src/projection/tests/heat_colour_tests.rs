@@ -116,16 +116,7 @@ fn colour_of_a_level_is_identical_across_zoom_and_pan() {
     }
     assert_eq!(projections, 8);
     assert_eq!(seen.len(), WIN_BIDS.len() + WIN_ASKS.len());
-    assert_eq!(
-        scales.into_iter().collect::<Vec<_>>(),
-        [format!(
-            "{:?}",
-            Some(HeatScale {
-                floor_q: 32,
-                full_q: 42
-            })
-        )]
-    );
+    assert_eq!(scales.len(), 1, "{scales:?}");
 }
 
 fn grouped(history: &mut LiquidityHistory, grouping: DisplayGrouping) {
@@ -134,12 +125,12 @@ fn grouped(history: &mut LiquidityHistory, grouping: DisplayGrouping) {
 
 #[test]
 fn grouped_cells_colour_by_their_largest_level() {
-    // A uniform book, whole buckets at every multiple: one colour throughout.
+    // A uniform book, whole buckets at every multiple: one colour at each
+    // grouping, and never a warmer one in a wider band.
     let uniform = [400_u32; 40];
     let mut history = standing(heat_config(DisplayGrouping::Native), &uniform, &uniform);
     let timeline = BarTimeline::from_bars(0, &bars(), None, None);
-    let mut intensities = BTreeSet::new();
-    let mut multiples = BTreeSet::new();
+    let mut read: BTreeMap<u32, f32> = BTreeMap::new();
     for (grouping, prices) in [
         (DisplayGrouping::Native, window(99_700, 100_300)),
         (DisplayGrouping::Multiple(2), window(99_700, 100_300)),
@@ -156,16 +147,27 @@ fn grouped_cells_colour_by_their_largest_level() {
     ] {
         grouped(&mut history, grouping);
         let settled = project_settled(&history, &timeline, prices, None);
-        multiples.insert(settled.effective_grouping.multiple);
         assert_present(&settled.cells);
-        intensities.extend(settled.cells.iter().map(|cell| cell.intensity.to_bits()));
+        let intensities: BTreeSet<u32> = settled
+            .cells
+            .iter()
+            .map(|cell| cell.intensity.to_bits())
+            .collect();
+        assert_eq!(intensities.len(), 1, "{grouping:?}: {intensities:?}");
+        let multiple = settled.effective_grouping.multiple;
+        let intensity = settled.cells[0].intensity;
+        assert_eq!(*read.entry(multiple).or_insert(intensity), intensity);
     }
     assert_eq!(
-        multiples.into_iter().collect::<Vec<_>>(),
+        read.keys().copied().collect::<Vec<_>>(),
         [1, 2, 5, 10],
         "the adaptive zooms resolve to two different multiples"
     );
-    assert_eq!(intensities.len(), 1, "{intensities:?}");
+    let by_width: Vec<f32> = read.into_values().collect();
+    assert!(
+        by_width.windows(2).all(|pair| pair[1] <= pair[0]),
+        "{by_width:?}"
+    );
 
     // The real book: a band reads its largest level, and its quantity stays
     // the honest sum.
@@ -365,7 +367,7 @@ fn a_later_wall_does_not_recolour_the_past() {
     let after = project_settled(&history, &timeline, prices, None);
     let after_scale = after.heat_scale.unwrap();
     assert!(
-        after_scale.full_q >= before_scale.full_q + 8,
+        after_scale.cuts[14] >= before_scale.cuts[14] + 32,
         "the walls must move the scale: {before_scale:?} to {after_scale:?}"
     );
     assert_eq!(history.heat_scale_at(39_999), Some(before_scale));
@@ -378,7 +380,7 @@ fn a_later_wall_does_not_recolour_the_past() {
     assert_eq!(fresh.len(), 20);
     for cell in fresh {
         let peak = cell.quantity.to_f64().unwrap();
-        assert_eq!(cell.intensity, after_scale.intensity(peak, 1.8), "{cell:?}");
+        assert_eq!(cell.intensity, after_scale.intensity(peak, 1), "{cell:?}");
     }
 
     // A window opening after the move clips the levels that only rested:

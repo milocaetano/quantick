@@ -21,6 +21,9 @@ pub(super) type Range = (u64, bool, Decimal);
 type Order = (i64, i64, u64, bool, Decimal);
 /// A run's quantity and peak ([`VisualLiquidityRun::peak`]).
 type Depth = (Decimal, Decimal);
+/// What a stitch yields: the runs, and the clipped ranges with when each
+/// last changed.
+type Stitched = (Vec<(Order, Depth)>, Vec<(Range, i64)>);
 /// A settled run's place in the cell cap's order: biggest quantity first,
 /// then generation, bucket and start (where its band begins), then end and
 /// side, the order the sweep lists two runs that tie on all of those; the
@@ -226,7 +229,7 @@ impl LaneRuns {
         history: &LiquidityHistory,
         grouping: EffectiveGrouping,
         window: GroupingWindow,
-    ) -> (Vec<(Order, Depth)>, Vec<(Range, i64)>) {
+    ) -> Stitched {
         // The window's own read takes the open runs only when the book
         // changed after its start; from the frontier, which can be the
         // newest change, they are taken as that read takes them.

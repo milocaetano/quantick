@@ -148,10 +148,9 @@ pub struct HeatmapCell {
     /// Normalized top and bottom positions.
     pub y0: f64,
     pub y1: f64,
-    /// Gamma-adjusted colour-ramp position of the average resting size per
-    /// base price level in this band (`quantity` over the grouping multiple)
-    /// on the book's [`HeatScale`](super::HeatScale); at least the presence
-    /// band whenever `quantity` is positive.
+    /// Colour-ramp position of the band's largest base level on the book's
+    /// [`HeatScale`](super::HeatScale) in force when the band began; at
+    /// least the presence band whenever `quantity` is positive.
     pub intensity: f32,
     /// Final alpha after applying configured opacity.
     pub alpha: f32,

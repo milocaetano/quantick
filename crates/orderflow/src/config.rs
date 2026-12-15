@@ -195,7 +195,9 @@ pub enum HeatmapTheme {
 /// How displayed liquidity is normalized before applying the colour ramp.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IntensityMode {
-    /// Use the 99th percentile of positive quantities visible in this frame.
+    /// Rank each level in the book's own distribution of resting sizes
+    /// ([`HeatScale`](super::projection::HeatScale)); without a measured
+    /// book, the 99th percentile of the drawn quantities reads full.
     VisibleP99,
     /// Use an explicit quantity as full intensity.
     Fixed(Decimal),

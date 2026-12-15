@@ -111,16 +111,28 @@ pub(super) fn percentile_99(values: impl Iterator<Item = Decimal>) -> Decimal {
 pub(super) struct HeatKey<'a> {
     pub(super) reference: Decimal,
     pub(super) scales: Option<&'a LiquidityHistory>,
+    /// Capture levels in one band ([`band_levels`]).
+    pub(super) levels: u32,
+}
+
+/// The capture levels a band of `grouping` reads its largest level among.
+/// Under the trader's pinned maximum a level of that size reads full at
+/// every grouping, so a band reads as one level.
+pub(super) fn band_levels(config: &HeatmapConfig, grouping: EffectiveGrouping) -> u32 {
+    match config.intensity_mode {
+        IntensityMode::Fixed(_) => 1,
+        IntensityMode::VisibleP99 => grouping.multiple,
+    }
 }
 
 impl HeatKey<'_> {
     /// The ramp position of a band that last changed at `at_ms`, holding
-    /// `quantity`, whose largest base level holds `peak`: the peak on the
-    /// log range of the scale in force then
-    /// ([`HeatScale::intensity`](super::HeatScale::intensity)), since its
-    /// anchors are single levels and a wall averaged over a wide band of
-    /// dust would never read full; never below the presence band while
-    /// anything rests there.
+    /// `quantity`, whose largest base level holds `peak`: the peak ranked
+    /// on the scale in force then, as a band that wide ranks
+    /// ([`HeatScale::band`](super::HeatScale::band)), since a wall averaged
+    /// over a wide band of dust would never read full; never below the
+    /// presence band while anything rests there. `gamma` bends only the
+    /// pre-existing reference path: the measured scale places sizes by rank.
     pub(super) fn intensity(
         &self,
         at_ms: i64,
@@ -132,7 +144,7 @@ impl HeatKey<'_> {
             return 0.0;
         }
         match self.scales.and_then(|history| history.heat_scale_at(at_ms)) {
-            Some(scale) => scale.intensity(peak.to_f64().unwrap_or(0.0), gamma),
+            Some(scale) => scale.intensity(peak.to_f64().unwrap_or(0.0), self.levels),
             None => super::normalized_log_intensity(quantity, self.reference, gamma)
                 .max(PRESENCE_INTENSITY),
         }

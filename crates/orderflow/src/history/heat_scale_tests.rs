@@ -1,5 +1,5 @@
 use super::*;
-use crate::config::HeatmapConfig;
+use crate::config::{HeatmapConfig, IntensityMode};
 use quantick_orderbook::{BookCoverage, BookLevel, BookSnapshot};
 
 /// A real B3 mini-index book, lots per 5-point level: 74 asks ascending from
@@ -51,67 +51,40 @@ fn win_sample() -> Vec<Decimal> {
         .collect()
 }
 
+fn win_scale() -> HeatScale {
+    HeatScale::from_sample(win_sample()).unwrap()
+}
+
 #[test]
 fn heat_scale_golden() {
-    let mut sorted = win_sample();
-    sorted.sort_unstable();
-    assert_eq!(percentile(&sorted, 10), Decimal::from(288));
-    assert_eq!(percentile(&sorted, 50), Decimal::from(430));
-    assert_eq!(percentile(&sorted, 90), Decimal::from(590));
-    // The top, 590, is 1.83 quarter octaves over the median: the full end
-    // sits 2.5 times that above it, snapped up, past the book's own 1,213.
-    let scale = HeatScale::from_sample(win_sample(), &IntensityMode::VisibleP99).unwrap();
+    let scale = win_scale();
+    // Sixteenths of an octave: 140 is the median, 430 lots; the wall begins
+    // 2.73 spreads (430 to 590) above it, at 1,024 lots.
     assert_eq!(
         scale,
         HeatScale {
-            floor_q: 32,
-            full_q: 42
+            cuts: [
+                129, 132, 134, 136, 137, 139, 140, 141, 143, 145, 147, 147, 149, 152, 164
+            ],
+            wall: 160,
         }
     );
-    assert!((scale.full() - 1448.15).abs() < 0.01, "{}", scale.full());
-
-    // The book breathing mid-range moves an anchor less than the scale in
-    // force waits for, so it stays in force.
-    let (p20, p80) = (percentile(&sorted, 20), percentile(&sorted, 80));
-    for factor in [Decimal::new(11, 1), Decimal::new(9, 1)] {
-        let breathed = win_sample()
-            .into_iter()
-            .map(|size| {
-                if (p20..=p80).contains(&size) {
-                    size * factor
-                } else {
-                    size
-                }
-            })
-            .collect();
-        let breathed = HeatScale::from_sample(breathed, &IntensityMode::VisibleP99).unwrap();
-        assert_eq!(breathed.floor_q, scale.floor_q);
-        assert!(
-            (breathed.full_q - scale.full_q).abs() < SCALE_HYSTERESIS_Q,
-            "{breathed:?}"
-        );
-    }
-
-    // Equal sizes have no spread: full is still twice the level.
+    assert_eq!(HeatScale::from_sample(Vec::new()), None);
     assert_eq!(
-        HeatScale::from_sample(vec![Decimal::from(400); 80], &IntensityMode::VisibleP99),
-        Some(HeatScale {
-            floor_q: 31,
-            full_q: 39
-        })
-    );
-
-    assert_eq!(
-        HeatScale::from_sample(Vec::new(), &IntensityMode::Fixed(Decimal::from(1000))),
-        Some(HeatScale {
-            floor_q: 15,
-            full_q: 40
-        })
-    );
-    assert_eq!(
-        HeatScale::from_sample(Vec::new(), &IntensityMode::VisibleP99),
+        HeatScale::from_sample(vec![Decimal::ZERO, Decimal::from(-1)]),
         None
     );
+
+    // The pinned scale at gamma 1: sixteen equal log steps under the maximum.
+    let pinned = HeatScale::pinned(Decimal::from(1024), 1.0).unwrap();
+    assert_eq!(
+        (pinned.cuts[0], pinned.cuts[7], pinned.wall),
+        (73, 115, 157)
+    );
+    assert_eq!(pinned.band(1024.0, 1), 16);
+    assert_eq!(pinned.band(1024.0 / 64.0, 1), 1);
+    assert_eq!(pinned.band(1024.0 / 8.0, 1), 8);
+    assert_eq!(HeatScale::pinned(Decimal::ZERO, 1.0), None);
 }
 
 #[test]
@@ -125,74 +98,130 @@ fn the_scale_is_measured_on_the_whole_newest_book() {
     history
         .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
         .unwrap();
-    assert_eq!(
-        HeatScale::measure(&history),
-        HeatScale::from_sample(win_sample(), &IntensityMode::VisibleP99)
-    );
+    assert_eq!(HeatScale::measure(&history), Some(win_scale()));
 }
 
-/// The band a size per level paints on `scale` at gamma 1, 1 through 16.
-fn band(scale: &HeatScale, per_level: f64) -> u32 {
-    let intensity = crate::config::theme::quantize_heat(scale.intensity(per_level, 1.0));
-    (intensity * crate::config::theme::HEAT_LEVELS).round() as u32
-}
-
-#[test]
-fn mapping_golden() {
-    let scale = HeatScale::from_sample(win_sample(), &IntensityMode::VisibleP99).unwrap();
-    assert_eq!(scale.floor(), 256.0);
-    for (size, t) in [
-        (256.0, 0.0),
-        (362.0, 0.2),
-        (512.0, 0.4),
-        (724.0, 0.6),
-        (1024.0, 0.8),
-        (1213.0, 0.898),
-        (1448.2, 1.0),
-        (2000.0, 1.0),
-    ] {
-        let position = scale.position(size);
-        assert!((position - t).abs() < 0.005, "{size}: {position}");
+/// Share of `bands` in the ramp's blue half (1-9), its green (10-11), its
+/// yellow and orange (12-14) and its white top (15-16).
+fn colour_shares(bands: &[u32]) -> [f64; 4] {
+    let mut counts = [0_usize; 4];
+    for band in bands {
+        counts[match band {
+            0..=9 => 0,
+            10..=11 => 1,
+            12..=14 => 2,
+            _ => 3,
+        }] += 1;
     }
-    // The floor itself paints the presence band.
-    assert_eq!(
-        scale.intensity(256.0, 1.0),
-        crate::config::theme::PRESENCE_INTENSITY
-    );
-    let mut census = [0_u32; 17];
-    for size in WIN_ASKS.iter().chain(&WIN_BIDS) {
-        census[band(&scale, f64::from(*size)) as usize] += 1;
-    }
-    assert_eq!(
-        census,
-        [0, 21, 11, 18, 16, 21, 19, 16, 16, 5, 1, 0, 1, 0, 1, 0, 0]
-    );
-    assert!(census.iter().filter(|count| **count > 0).count() >= 12);
+    counts.map(|count| count as f64 / bands.len() as f64)
 }
 
-/// Doubling a size moves it the same number of bands wherever it sits, on
-/// the widest scale (eight octaves) and the narrowest (two).
+/// The largest level of each run of `levels` consecutive levels.
+fn band_peaks(side: &[f64], levels: usize) -> Vec<f64> {
+    side.chunks(levels)
+        .map(|band| band.iter().copied().fold(0.0, f64::max))
+        .collect()
+}
+
+/// One side of a deep book of log-normal sizes (median a quarter) from a
+/// fixed generator, with `walls` set far above them.
+fn deep_side(seed: u64, walls: &[(usize, u32)]) -> Vec<f64> {
+    let mut state = seed;
+    let mut uniform = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((state >> 11) as f64 + 0.5) / (1_u64 << 53) as f64
+    };
+    let mut side: Vec<f64> = (0..2_000)
+        .map(|_| {
+            // Twelve uniforms summed: a unit normal near enough.
+            let normal = (0..12).map(|_| uniform()).sum::<f64>() - 6.0;
+            0.25 * (1.4 * normal).exp()
+        })
+        .collect();
+    for (index, size) in walls {
+        side[*index] = f64::from(*size);
+    }
+    side
+}
+
+/// Each stretch of the ramp holds its share of the book at every display
+/// grouping: about two thirds blue, a fifth green, a tenth yellow and
+/// orange, and the white top for the largest few in a hundred and every
+/// wall. Rows are a book and how many levels a band groups.
 #[test]
-fn equal_ratios_are_equal_steps() {
-    for scale in [
-        HeatScale {
-            floor_q: 8,
-            full_q: 40,
-        },
-        HeatScale {
-            floor_q: 32,
-            full_q: 40,
-        },
+fn each_stretch_of_the_ramp_holds_its_share_of_the_book() {
+    let bids = deep_side(1, &[(140, 55), (700, 140), (1_500, 60)]);
+    let asks = deep_side(2, &[(90, 90), (900, 300), (1_700, 200)]);
+    let near: Vec<Decimal> = bids[..NEAR_LEVELS]
+        .iter()
+        .chain(&asks[..NEAR_LEVELS])
+        .map(|size| Decimal::try_from(*size).unwrap())
+        .collect();
+    let deep = HeatScale::from_sample(near).unwrap();
+    let win_sides: [Vec<f64>; 2] =
+        [&WIN_BIDS[..], &WIN_ASKS[..]].map(|side| side.iter().map(|s| f64::from(*s)).collect());
+    for (book, scale, sides, levels, tolerance) in [
+        ("deep", deep, [&bids, &asks], 1, 0.05),
+        ("deep", deep, [&bids, &asks], 10, 0.08),
+        ("deep", deep, [&bids, &asks], 50, 0.25),
+        ("WIN", win_scale(), [&win_sides[0], &win_sides[1]], 1, 0.08),
+        ("WIN", win_scale(), [&win_sides[0], &win_sides[1]], 5, 0.25),
+        ("WIN", win_scale(), [&win_sides[0], &win_sides[1]], 10, 0.3),
     ] {
-        let span = f64::from(scale.full_q - scale.floor_q);
-        let expected = (crate::config::theme::HEAT_LEVELS as f64 * 4.0 / span).round() as i64;
-        let mut size = scale.floor();
-        while size * 2.0 <= scale.full() {
-            let step = i64::from(band(&scale, size * 2.0)) - i64::from(band(&scale, size));
-            assert!((step - expected).abs() <= 1, "{scale:?} at {size}: {step}");
-            size *= 1.07;
+        let bands: Vec<u32> = sides
+            .iter()
+            .flat_map(|side| band_peaks(side, levels))
+            .map(|peak| scale.band(peak, levels as u32))
+            .collect();
+        let shares = colour_shares(&bands);
+        println!("{book} x{levels}: {shares:.3?}");
+        for (share, target) in shares.iter().zip([0.65, 0.21, 0.12, 0.02]) {
+            assert!(
+                (share - target).abs() <= tolerance,
+                "{book} x{levels}: {shares:.3?}"
+            );
         }
     }
+    // Every wall reads the white top at every grouping; the body's usual
+    // largest level in a wide band does not.
+    for levels in [1, 10, 50, 200, 1_000] {
+        for wall in [55.0, 90.0, 300.0] {
+            assert_eq!(deep.band(wall, levels), 16, "{wall} x{levels}");
+        }
+        assert_eq!(win_scale().band(1_213.0, levels), 16, "x{levels}");
+    }
+    assert!(deep.band(4.0, 50) <= 9, "{}", deep.band(4.0, 50));
+    assert!(deep.band(4.0, 1) >= 12);
+}
+
+/// A larger level never reads cooler, and the same largest level never
+/// reads warmer in a wider band.
+#[test]
+fn a_band_reads_its_largest_level_among_bands_that_wide() {
+    let scale = win_scale();
+    let mut size = 10.0;
+    let mut last = [1_u32; 4];
+    while size < 3_000.0 {
+        let bands = [1, 2, 10, 100].map(|levels| scale.band(size, levels));
+        for (index, band) in bands.iter().enumerate() {
+            assert!((1..=16).contains(band) && *band >= last[index], "{size}");
+            assert!(index == 0 || *band <= bands[index - 1], "{size}: {bands:?}");
+        }
+        last = bands;
+        size *= 1.03;
+    }
+    assert_eq!(last, [16; 4]);
+    assert_eq!(scale.band(0.0, 1), 1);
+    assert_eq!(scale.band(f64::NAN, 1), 1);
+    assert_eq!(scale.intensity(430.0, 1), 7.0 / 16.0);
+
+    // A book of one size has no ranks to tell apart: it reads mid-ramp, and
+    // only a level well over it is a wall.
+    let flat = HeatScale::from_sample(vec![Decimal::from(400); 80]).unwrap();
+    assert_eq!(flat.band(400.0, 1), 7);
+    assert_eq!(flat.band(700.0, 1), 16);
 }
 
 /// `count` levels a side cycling through the WIN sizes from the touch out,
@@ -232,42 +261,32 @@ fn measured(snapshot: BookSnapshot) -> Option<HeatScale> {
     HeatScale::measure(&history)
 }
 
+fn sizes(snapshot: &BookSnapshot) -> Vec<Decimal> {
+    snapshot
+        .bids()
+        .iter()
+        .chain(snapshot.asks())
+        .map(|level| level.quantity())
+        .collect()
+}
+
 /// A deep book's far dust and far round-number walls never set the scale:
-/// only the levels nearest the touch do, so the liquidity a trader reads
-/// is not pushed up the ramp by a floor of distant dust.
+/// only the levels nearest the touch do, and a book no deeper than the near
+/// band is measured whole.
 #[test]
 fn the_scale_ignores_the_book_beyond_the_near_band() {
     let near = measured(deep_snapshot(NEAR_LEVELS, 0, 0, 0)).unwrap();
     let deep = deep_snapshot(NEAR_LEVELS, 1_600, 1, 100_000);
-    let whole: Vec<Decimal> = deep
-        .bids()
-        .iter()
-        .chain(deep.asks())
-        .map(|level| level.quantity())
-        .collect();
-    let whole = HeatScale::from_sample(whole, &IntensityMode::VisibleP99).unwrap();
     assert_ne!(
-        whole, near,
+        HeatScale::from_sample(sizes(&deep)),
+        Some(near),
         "the far book must be able to move a whole-book scale"
     );
     assert_eq!(measured(deep), Some(near));
-}
-
-/// A book no deeper than the near band reads exactly as the whole book did.
-#[test]
-fn a_book_inside_the_near_band_is_measured_whole() {
     for count in [WIN_BIDS.len(), NEAR_LEVELS] {
         let snapshot = deep_snapshot(count, 0, 0, 0);
-        let whole: Vec<Decimal> = snapshot
-            .bids()
-            .iter()
-            .chain(snapshot.asks())
-            .map(|level| level.quantity())
-            .collect();
-        assert_eq!(
-            measured(snapshot),
-            HeatScale::from_sample(whole, &IntensityMode::VisibleP99)
-        );
+        let whole = HeatScale::from_sample(sizes(&snapshot));
+        assert_eq!(measured(snapshot), whole, "{count} levels a side");
     }
 }
 
@@ -292,14 +311,11 @@ fn a_wall_that_comes_and_goes_does_not_move_the_scale() {
         } else {
             bids
         };
+        let at = SCALE_STEP_MS * update as i64;
         history
-            .install_snapshot(
-                1_000 * update as i64,
-                update + 1,
-                win_snapshot(update + 1, book, asks),
-            )
+            .install_snapshot(at, update + 1, win_snapshot(update + 1, book, asks))
             .unwrap();
-        scales.push(HeatScale::measure(&history));
+        scales.push(history.heat_scale_at(at));
     }
     assert!(scales.iter().all(|scale| *scale == scales[0]), "{scales:?}");
 }
@@ -328,7 +344,7 @@ fn scaled(sizes: &[u32], factor: u32) -> Vec<u32> {
 fn a_later_book_never_changes_the_scale_of_a_past_instant() {
     let mut history = win_history();
     let first = history.heat_scale_at(0).unwrap();
-    assert_eq!(Some(first), HeatScale::measure(&history));
+    assert_eq!(first, win_scale());
     let (bids, asks) = (scaled(&WIN_BIDS, 16), scaled(&WIN_ASKS, 16));
     // Before a measurement is due the scale in force stays, whatever the book.
     let early = SCALE_STEP_MS - 1;
@@ -341,30 +357,32 @@ fn a_later_book_never_changes_the_scale_of_a_past_instant() {
         .install_snapshot(late, 3, win_snapshot(3, &bids, &asks))
         .unwrap();
     let moved = history.heat_scale_at(late).unwrap();
-    assert_eq!(moved.full_q, first.full_q + 16, "four octaves up");
+    assert_eq!(moved.wall, first.wall + 64, "four octaves up");
     for past in [-1, 0, early, late - 1] {
         assert_eq!(history.heat_scale_at(past), Some(first), "at {past}");
     }
     assert_eq!(history.heat_scale_at(i64::MAX), Some(moved));
 }
 
-/// A book that only breathes (every anchor within the hysteresis) keeps the
+/// A book that only breathes (every cut within the hysteresis) keeps the
 /// scale in force: no new step, so nothing new is coloured differently.
 #[test]
 fn a_breathing_book_keeps_the_scale_in_force() {
     let mut history = win_history();
     let first = history.heat_scale_at(0);
     for step in 1..=8_i64 {
-        let breathed: Vec<u32> = WIN_BIDS
-            .iter()
-            .map(|size| size * (100 + 4 * (step as u32 % 3)) / 100)
-            .collect();
+        let breathe = |sizes: &[u32]| -> Vec<u32> {
+            sizes
+                .iter()
+                .map(|size| size * (100 + 3 * (step as u32 % 3)) / 100)
+                .collect()
+        };
         let at = step * SCALE_STEP_MS;
         history
             .install_snapshot(
                 at,
                 step as u64 + 1,
-                win_snapshot(step as u64 + 1, &breathed, &WIN_ASKS),
+                win_snapshot(step as u64 + 1, &breathe(&WIN_BIDS), &breathe(&WIN_ASKS)),
             )
             .unwrap();
         assert_eq!(history.heat_scale_at(at), first, "step {step}");
@@ -382,10 +400,7 @@ fn a_pinned_maximum_and_a_new_grid_replace_the_measured_scale() {
     history.update_config(pinned.clone()).unwrap();
     assert_eq!(
         history.heat_scale_at(0),
-        Some(HeatScale {
-            floor_q: 15,
-            full_q: 40
-        })
+        HeatScale::pinned(Decimal::from(1000), pinned.gamma)
     );
     pinned.intensity_mode = IntensityMode::VisibleP99;
     history.update_config(pinned).unwrap();
@@ -395,105 +410,26 @@ fn a_pinned_maximum_and_a_new_grid_replace_the_measured_scale() {
 }
 
 /// Retention drops the steps nothing retained can read, never the one in
-/// force at the retained edge.
+/// force at the retained edge; a step within the hysteresis is not taken.
 #[test]
 fn pruning_keeps_the_scale_in_force_at_the_cutoff() {
     let step = |q: i32| HeatScale {
-        floor_q: q,
-        full_q: q + 10,
+        cuts: [q; 15],
+        wall: q + 10,
     };
     let mut log = HeatScaleLog::default();
-    for (at, q) in [(0, 0), (100_000, 4), (200_000, 8)] {
+    for (at, q) in [
+        (0, 0),
+        (50_000, SCALE_HYSTERESIS - 1),
+        (100_000, 4),
+        (200_000, 8),
+    ] {
         assert!(log.due(at));
         log.record(at, step(q));
     }
+    assert_eq!(log.at(60_000), Some(step(0)), "under the hysteresis");
     log.prune(150_000);
     assert_eq!(log.at(150_000), Some(step(4)));
     assert_eq!(log.at(0), Some(step(4)), "before the first step, the first");
     assert_eq!(log.at(200_000), Some(step(8)));
-}
-
-/// A deep book of log-normal sizes (median a quarter, nearly all under 5)
-/// with `walls` far above them, from a fixed generator: one side's levels.
-fn deep_side(seed: u64, walls: &[(usize, u32)]) -> Vec<f64> {
-    let mut state = seed;
-    let mut uniform = || {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        ((state >> 11) as f64 + 0.5) / (1_u64 << 53) as f64
-    };
-    let mut side: Vec<f64> = (0..2_000)
-        .map(|_| {
-            // Twelve uniforms summed: a unit normal near enough.
-            let normal = (0..12).map(|_| uniform()).sum::<f64>() - 6.0;
-            (0.25 * (1.4 * normal).exp()).clamp(0.001, 8.0)
-        })
-        .collect();
-    for (index, size) in walls {
-        side[*index] = f64::from(*size);
-    }
-    side
-}
-
-/// Share of `sizes` in the ramp's blue half (bands 1-9), its green
-/// (10-11), its yellow and orange (12-14) and its white-hot top (15-16),
-/// at the default gamma.
-fn colour_shares(scale: &HeatScale, sizes: &[f64]) -> [f64; 4] {
-    let mut counts = [0_usize; 4];
-    for size in sizes {
-        let band = crate::config::theme::quantize_heat(scale.intensity(*size, 1.8))
-            * crate::config::theme::HEAT_LEVELS;
-        counts[match band.round() as u32 {
-            0..=9 => 0,
-            10..=11 => 1,
-            12..=14 => 2,
-            _ => 3,
-        }] += 1;
-    }
-    counts.map(|count| count as f64 / sizes.len() as f64)
-}
-
-/// The body of a book reads in the blue half of the ramp at every display
-/// grouping, where a band is coloured by its largest level; only the walls
-/// leave it, and only the largest reach the white top.
-#[test]
-fn the_book_reads_blue_and_only_walls_read_white() {
-    let bids = deep_side(1, &[(140, 55), (700, 140), (1_500, 60)]);
-    let asks = deep_side(2, &[(90, 90), (900, 300), (1_700, 200)]);
-    let near: Vec<Decimal> = bids[..NEAR_LEVELS]
-        .iter()
-        .chain(&asks[..NEAR_LEVELS])
-        .map(|size| Decimal::try_from(*size).unwrap())
-        .collect();
-    let scale = HeatScale::from_sample(near, &IntensityMode::VisibleP99).unwrap();
-    for (multiple, least_blue) in [(1, 0.99), (10, 0.97), (50, 0.90)] {
-        let peaks: Vec<f64> = bids
-            .chunks(multiple)
-            .chain(asks.chunks(multiple))
-            .map(|band| band.iter().copied().fold(0.0, f64::max))
-            .collect();
-        let [blue, _, _, white] = colour_shares(&scale, &peaks);
-        assert!(blue >= least_blue, "x{multiple}: {blue} blue on {scale:?}");
-        let walls = peaks.iter().filter(|peak| **peak >= 55.0).count();
-        assert!(
-            white * peaks.len() as f64 <= walls as f64,
-            "x{multiple}: {white} white"
-        );
-    }
-    // The largest wall reads white; the body's own top never does.
-    assert_eq!(colour_shares(&scale, &[300.0])[3], 1.0);
-    assert_eq!(colour_shares(&scale, &[8.0])[0], 1.0);
-
-    // The real mini-index book: its own largest level is its only warm one.
-    let win = HeatScale::from_sample(win_sample(), &IntensityMode::VisibleP99).unwrap();
-    let sizes: Vec<f64> = WIN_ASKS
-        .iter()
-        .chain(&WIN_BIDS)
-        .map(|s| f64::from(*s))
-        .collect();
-    let [blue, green, warm, white] = colour_shares(&win, &sizes);
-    assert!(blue > 0.98 && white == 0.0, "{blue} {green} {warm} {white}");
-    assert_eq!(colour_shares(&win, &[1_213.0])[2], 1.0);
-    assert_eq!(colour_shares(&win, &[1_500.0])[3], 1.0);
 }

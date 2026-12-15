@@ -526,6 +526,7 @@ pub(super) fn project_lane_heat_scaled(
     let key = HeatKey {
         reference,
         scales: scaled.then_some(history),
+        levels: super::heat_cells::band_levels(config, grouping),
     };
     let (mut cells, mut dropped) = finish_with_priority(drafts, key, config, averaging);
     dropped += capped_out;

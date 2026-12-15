@@ -235,9 +235,7 @@ impl LiquidityHistory {
     #[must_use]
     pub fn heat_scale_at(&self, time_ms: i64) -> Option<HeatScale> {
         match self.config.intensity_mode {
-            IntensityMode::Fixed(_) => {
-                HeatScale::from_sample(Vec::new(), &self.config.intensity_mode)
-            }
+            IntensityMode::Fixed(maximum) => HeatScale::pinned(maximum, self.config.gamma),
             IntensityMode::VisibleP99 => self.heat_scales.at(time_ms),
         }
     }

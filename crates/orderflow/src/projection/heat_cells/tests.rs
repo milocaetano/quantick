@@ -28,13 +28,14 @@ fn one() -> HeatKey<'static> {
     HeatKey {
         reference: Decimal::ONE,
         scales: None,
+        levels: 1,
     }
 }
 
 /// A wall of 300 among dust in a band of 432 base levels reads full on a
-/// scale whose full end is one level of ~181: the band is coloured by its
-/// largest level, not its average of about one a level. A single level
-/// (peak equal to the quantity) reads as it always did.
+/// scale pinned at 181: the band is coloured by its largest level, not its
+/// average of about one a level. A single level (peak equal to the
+/// quantity) reads the pinned scale's band for its size.
 #[test]
 fn a_band_reads_its_largest_level_on_the_scale() {
     let pinned = LiquidityHistory::new(HeatmapConfig {
@@ -44,6 +45,7 @@ fn a_band_reads_its_largest_level_on_the_scale() {
     let key = HeatKey {
         reference: Decimal::ONE,
         scales: Some(&pinned),
+        levels: 1,
     };
     let wall = Decimal::from(300);
     let band = wall + Decimal::new(3, 1) * Decimal::from(431);
@@ -53,15 +55,15 @@ fn a_band_reads_its_largest_level_on_the_scale() {
         "the wall reads full"
     );
     let scale = pinned.heat_scale_at(0).unwrap();
-    assert_eq!(scale.full_q, 30);
     for size in [Decimal::new(5, 1), Decimal::from(4), Decimal::from(300)] {
         let level = size.to_f64().unwrap();
         assert_eq!(
             key.intensity(0, size, size, 1.8),
-            scale.intensity(level, 1.8),
-            "a single level of {size} reads as before"
+            scale.intensity(level, 1),
+            "a single level of {size}"
         );
     }
+    assert!(key.intensity(0, Decimal::from(4), Decimal::from(4), 1.8) < 0.5);
 }
 
 fn drafts(count: usize) -> Vec<DraftCell> {
