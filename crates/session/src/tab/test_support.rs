@@ -17,6 +17,7 @@ use quantick_chart::style::ChartStyle;
 use quantick_engine::Trade;
 use quantick_layers::ChartLayer;
 use quantick_orderbook::DepthEvent;
+use quantick_orderflow::{ConfigDoor, HeatmapConfig};
 use quantick_paper::account::PaperAccount;
 use quantick_sources::config::{MetaTraderSettings, ProviderKind};
 use quantick_sources::feed_event::{FeedEvent, FeedNotice};
@@ -89,6 +90,15 @@ impl PaneFlow for TestFlow {
     }
     fn reset_flow_executions(&mut self) {
         self.0.reset_flow_executions();
+    }
+}
+
+impl ConfigDoor for TestFlow {
+    fn config(&self) -> &HeatmapConfig {
+        ConfigDoor::config(&self.0)
+    }
+    fn edit_config(&mut self, edit: &mut dyn FnMut(&mut HeatmapConfig)) -> bool {
+        ConfigDoor::edit_config(&mut self.0, edit)
     }
 }
 

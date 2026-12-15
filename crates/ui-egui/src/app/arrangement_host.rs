@@ -24,7 +24,7 @@ impl PaneRecordRead for ChartPane {
         self.legend_collapsed
     }
     fn layer_read(&self) -> PaneLayerRead<'_, OrderflowView> {
-        ChartPane::layer_read(self)
+        self.core.layer_read()
     }
     fn price_view(&self) -> &quantick_chart::price_view::PriceView {
         &self.price_view
