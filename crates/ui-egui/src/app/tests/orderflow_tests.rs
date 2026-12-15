@@ -342,32 +342,6 @@ fn a_right_click_on_the_tape_configures_the_tape_without_losing_the_chart() {
     std::fs::remove_file(&path).ok();
 }
 
-/// The gesture itself: a right-click on the canvas opens the menu, and the
-/// primary button — which pans, zooms and places drawings — never does.
-///
-/// The tape's view: candles only takes the band away, beside brings it back.
-#[test]
-fn the_tape_view_takes_the_band_away_and_gives_it_back() {
-    use quantick_orderflow::LaneView;
-    let (mut app, _events, _commands, _book) = test_app();
-    const WIDTH: f32 = 1_000.0;
-    assert!(layer_on(&app, ChartLayer::TapeChart), "the tape opens on");
-
-    let tape = app.active_tab_mut().tape_mut();
-    assert!(tape.set_lane_view(LaneView::CandlesOnly));
-    assert_eq!(
-        tape.lane_width_px(WIDTH),
-        0.0,
-        "no band is reserved: the candles have the whole canvas"
-    );
-    assert!(!layer_on(&app, ChartLayer::TapeChart), "the switch agrees");
-
-    let tape = app.active_tab_mut().tape_mut();
-    assert!(tape.set_lane_view(LaneView::Beside));
-    assert!(tape.lane_width_px(WIDTH) > 0.0);
-    assert!(layer_on(&app, ChartLayer::TapeChart));
-}
-
 /// Every point carries its own (bar, price), which is what lets a
 /// circled cluster stay on top of what was circled when the view moves.
 /// The alternative — anchoring the first point and keeping the shape in

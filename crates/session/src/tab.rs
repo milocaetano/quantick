@@ -301,3 +301,7 @@ impl<S: TabShell> Tab<S> {
 #[cfg(test)]
 #[path = "tab_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tab_layer_reads_tests.rs"]
+mod layer_reads_tests;
