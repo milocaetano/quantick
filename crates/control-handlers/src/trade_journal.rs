@@ -82,10 +82,10 @@ impl<H: PaperHost + ?Sized> Call<H> for JournalExportInput {
             id: EXPORT_CAPABILITY_ID,
             module: MODULE_ID,
             title: "Export the trade journal to a CSV",
-            description: "Writes every trade the Trades ledger lists - the saved history and this session's closed trades - to one new CSV under the journal home, and answers with its `path` and the trade `count`. Each call writes a new file. Refused with `details.code` nothing_to_export before any trade closed, or write_failed.",
+            description: "Writes every trade the Trades ledger lists - the saved history and this session's closed trades - to one new CSV under the journal home, and answers with its `path` and the trade `count`. The file is named for the second it is written in, so a repeat within the same second rewrites it. Refused with `details.code` nothing_to_export before any trade closed, or write_failed.",
             permissions: COCKPIT_PERMISSIONS,
             stale_input_safety: Some(
-                "Each call writes a new file stamped with the time, so a repeat adds a second copy and removes nothing.",
+                "The file is stamped with the second it is written in, so a repeat later adds another copy and a repeat in the same second rewrites it; nothing else is removed.",
             ),
             posture: DURABLE,
             pagination: None,

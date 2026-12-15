@@ -7886,7 +7886,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Writes every trade the Trades ledger lists - the saved history and this session's closed trades - to one new CSV under the journal home, and answers with its `path` and the trade `count`. Each call writes a new file. Refused with `details.code` nothing_to_export before any trade closed, or write_failed.",
+      "description": "Writes every trade the Trades ledger lists - the saved history and this session's closed trades - to one new CSV under the journal home, and answers with its `path` and the trade `count`. The file is named for the second it is written in, so a repeat within the same second rewrites it. Refused with `details.code` nothing_to_export before any trade closed, or write_failed.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "cockpit",
@@ -7914,7 +7914,7 @@
       "revision_policy": "optional_for_additive",
       "risk_flags": [],
       "risk_reducing": false,
-      "stale_input_safety": "Each call writes a new file stamped with the time, so a repeat adds a second copy and removes nothing.",
+      "stale_input_safety": "The file is stamped with the second it is written in, so a repeat later adds another copy and a repeat in the same second rewrites it; nothing else is removed.",
       "title": "Export the trade journal to a CSV",
       "version": 1
     },
