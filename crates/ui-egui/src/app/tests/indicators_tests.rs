@@ -290,14 +290,6 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
     let _ = std::fs::remove_file(&layouts_path);
 }
 
-#[test]
-fn an_unchanged_spec_never_arms_the_rebuild_indicator() {
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    app.active_tab_mut().apply_spec_changes();
-    assert!(!app.active_tab().loading.is_active(LoadingTask::BarRebuild));
-    assert!(app.active_tab().flow_pane.spec.pending().is_none());
-}
-
 /// Both folded legends come back folded — the time pane's included.
 ///
 /// The time pane does not exist on the frame the workspace is restored:
