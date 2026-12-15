@@ -8,6 +8,10 @@ use std::cell::Cell;
 struct Fake {
     /// Whether the pane has an order-flow engine at all.
     detached: bool,
+    /// Whether the footprint shows, and whether this pane overrides the
+    /// workspace's footprint setup.
+    footprint_shown: bool,
+    footprint_own: bool,
     /// What the engine reports of its health; the tape scope reads it.
     health: Option<OrderflowHealth>,
     /// Every "now" the tape's age was asked at.
@@ -60,10 +64,10 @@ impl OrderflowPane for Fake {
         7
     }
     fn footprint_visible(&self) -> bool {
-        false
+        self.footprint_shown
     }
     fn footprint_overridden(&self) -> bool {
-        false
+        self.footprint_own
     }
     fn footprint_config(&self) -> &FootprintConfig {
         &self.footprint
@@ -145,6 +149,17 @@ fn the_footprint_scope_names_every_style_as_the_schema_does() {
         captured_at_unix_ms: 0,
     };
     let mut port = fake();
+    for (shown, own) in [(false, false), (true, false), (false, true)] {
+        port.footprint_shown = shown;
+        port.footprint_own = own;
+        let read = serde_json::to_value(project_footprint(&port, context)).expect("serializes");
+        let pane = &read["tabs"][0]["panes"][0];
+        assert_eq!(
+            (&pane["visible"], &pane["overridden"]),
+            (&shown.into(), &own.into()),
+            "the pane's own footprint facts cross as they are"
+        );
+    }
     for (style, name) in [
         (FootprintStyle::Split, "split"),
         (FootprintStyle::Ladder, "ladder"),
@@ -156,10 +171,6 @@ fn the_footprint_scope_names_every_style_as_the_schema_does() {
         let read = serde_json::to_value(project_footprint(&port, context)).expect("serializes");
         let pane = &read["tabs"][0]["panes"][0];
         assert_eq!(pane["setup"]["style"], name, "{style:?}");
-        assert_eq!(
-            (&pane["visible"], &pane["overridden"]),
-            (&false.into(), &false.into())
-        );
         assert!(pane["setup"]["imbalance_ratio"].is_string(), "{style:?}");
     }
 }

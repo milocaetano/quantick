@@ -297,6 +297,15 @@ fn the_listing_says_a_mark_was_named_without_its_text_and_reads_hide_all() {
 
     let mut shown = pane(drawings);
     let listed = pane_drawings(&shown, PaneSideDto::Flow);
+    assert_eq!(
+        listed
+            .drawings
+            .iter()
+            .map(|mark| mark.tool_id.as_str())
+            .collect::<Vec<_>>(),
+        ["horizontal-line", "text"],
+        "the note is listed, so its words had a way to cross"
+    );
     let wire = serde_json::to_string(&listed).expect("the pane serializes");
     assert!(!wire.contains(NAME), "the typed name never crosses");
     assert!(!wire.contains(WORDS), "the note's words never cross");
