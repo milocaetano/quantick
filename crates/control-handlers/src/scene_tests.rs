@@ -283,19 +283,33 @@ fn a_maximized_window_offers_restore_and_both_state_buttons_name_their_call() {
 #[test]
 fn the_rail_lists_what_it_painted_under_its_registry_and_a_folded_one_nothing() {
     let painted = Fake {
-        rail: vec![RailControl {
-            kind: RailControlKind::Family,
-            id: "brush",
-            label: "Brushes",
-            armed: true,
-        }],
+        rail: vec![
+            RailControl {
+                kind: RailControlKind::Family,
+                id: "brush",
+                label: "Brushes",
+                armed: true,
+            },
+            // A starred tool is painted a second time in the pinned section,
+            // so it answers to a name of its own beside its run slot.
+            RailControl {
+                kind: RailControlKind::Favorite,
+                id: "measure",
+                label: "Measure",
+                armed: false,
+            },
+        ],
         magnet: Some(true),
         ..Fake::default()
     };
     let scene = scene_snapshot(&painted);
     assert_eq!(
         ids(&scene),
-        ["tool_rail.family.brush", "tool_rail.toggle.magnet"]
+        [
+            "tool_rail.family.brush",
+            "tool_rail.favorite.measure",
+            "tool_rail.toggle.magnet"
+        ]
     );
     assert!(control(&scene, "tool_rail.family.brush").selected);
     assert_eq!(

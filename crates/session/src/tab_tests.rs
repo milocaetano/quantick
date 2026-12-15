@@ -320,3 +320,49 @@ fn a_tab_keeps_its_context_charts_off_the_stack() {
         "Tab is {size} bytes, over its {BUDGET_BYTES}-byte budget; box the field that grew"
     );
 }
+
+/// BTCUSDT on a cent grid near $80k, with no book: the flow pane hands the engine
+/// the tape's own price beside its grid, so the bucket folds up to a dollar.
+#[test]
+fn a_bitcoin_magnitude_tape_sizes_the_capture_bucket_without_a_book() {
+    let mut tab = tab();
+    let trades = [1, 3, 2, 5, 4, 6, 3, 7, 5, 8].map(|cents| 8_000_000 + cents);
+    let trades = (0..)
+        .zip(trades)
+        .map(|(agg_id, price)| quantick_engine::Trade {
+            agg_id,
+            timestamp_ms: 1_000 + agg_id as i64 * 100,
+            price: rust_decimal::Decimal::new(price, 2),
+            quantity: rust_decimal::Decimal::ONE,
+            side: quantick_engine::Side::Buy,
+        });
+    for trade in trades {
+        tab.flow_pane.ingest_live_trade(&trade);
+    }
+    assert_eq!(
+        tab.flow_pane.series.state.tape_price_step(),
+        Some(rust_decimal::Decimal::new(1, 2))
+    );
+    assert_eq!(
+        tab.tape_mut().base_capture_grouping_for_test(),
+        rust_decimal::Decimal::ONE,
+        "an $80k market stayed on the cent-wide rows its tick names"
+    );
+}
+
+/// A deal-counter reading from the feed reaches the tab's recorder and the
+/// panes, on the same drain that carries the prints.
+#[test]
+fn a_deal_counter_reading_from_the_feed_reaches_the_panes() {
+    let mut tab = tab();
+    tab.port
+        .events
+        .push_back(FeedEvent::DealCounter(quantick_engine::DealSample {
+            time_ms: 1_000,
+            session_deals: 2_301_455,
+        }));
+    tab.drain_feed(0);
+    let held = tab.flow_pane.series.state.deal_samples();
+    assert_eq!(held.len(), 1, "the reading is held");
+    assert_eq!(held[0].session_deals, 2_301_455);
+}
