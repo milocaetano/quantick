@@ -204,6 +204,8 @@ pub enum Disarm {
     LinkLost,
     AccountChanged,
     AccountRefused(&'static str),
+    /// The chart the route is armed on stopped routing: its own source changed.
+    SourceCannotRoute,
     BrokerOff,
 }
 
@@ -215,6 +217,7 @@ impl Disarm {
             Self::LinkLost => "no link with the broker - disarmed",
             Self::AccountChanged => "the terminal changed account - disarmed",
             Self::AccountRefused(sentence) => sentence,
+            Self::SourceCannotRoute => "this source does not route orders - disarmed",
             Self::BrokerOff => "broker routes are off - disarmed",
         }
     }
@@ -551,6 +554,15 @@ impl AccountRoute {
         self.disarm(reason, now_ms)
     }
 
+    /// The chart the route waits away from is the one it is armed on: its own
+    /// source stopped routing, so the route goes back to the simulator.
+    pub fn home_stopped_routing(&mut self, now_ms: i64) -> RouteChange {
+        if !self.away {
+            return RouteChange::None;
+        }
+        self.disarm(Disarm::SourceCannotRoute, now_ms)
+    }
+
     fn disarm(&mut self, reason: Disarm, now_ms: i64) -> RouteChange {
         self.route = Route::Sim;
         self.hold_started_ms = None;
@@ -564,15 +576,13 @@ impl AccountRoute {
     }
 
     /// Why a broker order from `actor` is refused, if it is: anyone's while
-    /// the route reconnects or waits on a chart that cannot route, and on a
-    /// broker route an agent's unless the config allows it.
+    /// the route reconnects, and on a broker route an agent's unless the
+    /// config allows it. A chart standing by refuses its own entries
+    /// ([`crate::PaperAccount::stand_by`]).
     #[must_use]
     pub fn write_block(&self, actor: Actor, allow_agent_orders: bool) -> Option<Refusal> {
         if self.reconnecting_since.is_some() {
             return Some(Refusal::Reconnecting);
-        }
-        if self.away {
-            return Some(Refusal::SourceCannotRoute);
         }
         (self.route.is_broker() && actor == Actor::Agent && !allow_agent_orders)
             .then_some(Refusal::AgentOrdersOff)

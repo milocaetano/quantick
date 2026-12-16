@@ -137,16 +137,10 @@ fn a_source_that_cannot_route_locks_and_the_armed_route_waits() {
     assert!(route.away());
     assert_eq!(route.last_disarm(), None);
     assert_eq!(
-        route.write_block(Actor::Trader, true),
-        Some(Refusal::SourceCannotRoute),
-        "nothing is sent from a chart that cannot route"
-    );
-    assert_eq!(
         route.observe(&armed_facts(Route::Demo), 8),
         RouteChange::None
     );
     assert!(!route.away(), "back on a chart that routes");
-    assert_eq!(route.write_block(Actor::Trader, true), None);
 }
 
 const ACCOUNT_A: AccountKey = AccountKey {

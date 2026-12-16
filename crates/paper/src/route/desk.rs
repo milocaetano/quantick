@@ -3,8 +3,11 @@
 //! A terminal is logged into one account, so there is one broker venue per
 //! run, unattached or inside the account of the chart it routes for.
 //! [`BrokerDesk`] follows the active chart while armed and parks it while
-//! exposure stays open. A chart that cannot route never takes it: the route
-//! stays armed in its home account and that chart's entries stand by. Tabs come as an [`AccountsPort`]; nothing reads a clock.
+//! exposure stays open.
+//!
+//! A chart that cannot route never takes it: the route stays armed in its
+//! home account and that chart's entries stand by. The home chart itself
+//! ceasing to route disarms. Tabs come as an [`AccountsPort`]; nothing reads a clock.
 
 use quantick_trading::{BrokerVenue, LinkState, VenueNotice};
 
@@ -146,6 +149,10 @@ impl BrokerDesk {
         let facts = self.facts(port, source);
         let change = self.route.observe(&facts, now_ms);
         self.apply(port, change);
+        if self.home == Some(port.active_tab()) {
+            let change = self.route.home_stopped_routing(now_ms);
+            self.apply(port, change);
+        }
         self.place(port);
         if let Some((reason, _)) = self.route.last_disarm()
             && self.route.last_disarm() != before

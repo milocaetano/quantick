@@ -312,10 +312,6 @@ fn a_chart_that_cannot_route_keeps_the_route_armed_and_sends_nothing() {
         sheet.notice.text,
         "XP 51234567 · REAL · armed on another chart - orders refused here"
     );
-    assert_eq!(
-        desk.write_block(&tabs, Actor::Trader, true),
-        Some(Refusal::SourceCannotRoute)
-    );
     let away = tabs.active();
     assert_eq!(
         away.entry_block(),
@@ -331,6 +327,22 @@ fn a_chart_that_cannot_route_keeps_the_route_armed_and_sends_nothing() {
         "the simulator never fills an entry meant for the broker"
     );
     assert!(away.venue().position().is_none());
+    let rested = away.dispatch(quantick_trading::Command::PlaceLimit {
+        side: Side::Buy,
+        quantity: Decimal::ONE,
+        price: Decimal::from(99),
+        bracket: Bracket::default(),
+        cancel_at: None,
+        flat_only: false,
+    });
+    assert_eq!(
+        rested,
+        [VenueEvent::Rejected(RejectReason::Blocked(
+            crate::account::STANDBY_ENTRY_BLOCK
+        ))],
+        "a resting entry stands by too"
+    );
+    assert!(away.venue().working_orders().is_empty());
 
     tabs.active = 1;
     desk.frame(&mut tabs, LIVE, 4);
@@ -340,7 +352,6 @@ fn a_chart_that_cannot_route_keeps_the_route_armed_and_sends_nothing() {
         None,
         "the stand-by is lifted"
     );
-    assert_eq!(desk.write_block(&tabs, Actor::Trader, true), None);
 }
 #[test]
 fn broker_closes_go_to_their_own_journal() {
@@ -765,16 +776,19 @@ fn a_broker_account_words_the_tickets_complaints_in_its_own_route() {
 #[test]
 fn a_disarm_toast_names_the_route_that_was_disarmed() {
     let (mut desk, mut tabs, _script) = armed(TradeMode::Demo);
-    let off = SourceFacts {
-        broker_enabled: false,
-        ..LIVE
+    let replay = SourceFacts {
+        broker_enabled: true,
+        source_routes: false,
+        replay: true,
     };
-    desk.frame(&mut tabs, off, 5_000);
+    // The armed chart itself turns to a recording: it no longer routes.
+    desk.frame(&mut tabs, replay, 5_000);
     assert_eq!(desk.route().route(), Route::Sim);
     assert_eq!(
         desk.take_toast().as_deref(),
-        Some("DEMO: broker routes are off - disarmed, orders now go to Simulated")
+        Some("DEMO: this source does not route orders - disarmed, orders now go to Simulated")
     );
+    assert_eq!(tabs.active().entry_block(), None, "nothing stands by");
 }
 
 /// Reverse opens the other side, so a parked broker venue holds it as it
