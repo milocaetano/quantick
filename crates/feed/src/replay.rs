@@ -18,6 +18,7 @@
 //! The clock itself lives in [`quantick_replay::clock`], is deterministic, and
 //! never reads a wall clock — this module measures the time and tells it.
 
+use crate::invariant::Invariant;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -238,7 +239,7 @@ pub fn spawn(request: ReplayRequest) -> FeedHandle {
     std::thread::Builder::new()
         .name("quantick-replay".into())
         .spawn(move || play(session, playhead, status, tx, cmd_rx))
-        .expect("spawn replay thread");
+        .invariant("spawn replay thread");
 
     FeedHandle {
         events: rx,

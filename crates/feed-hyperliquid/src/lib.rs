@@ -21,6 +21,18 @@
 //! moves behind the last published event rejects the complete image and ends
 //! that connection generation; it is never clamped to an invented time.
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
+
+mod invariant;
+
 pub mod candles;
 pub mod depth;
 pub mod stream;

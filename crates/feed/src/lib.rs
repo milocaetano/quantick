@@ -20,6 +20,18 @@
 //! clock (see [`clock`]); everything below it stays clock-free. `README.md`
 //! states the rule in full.
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
+
+mod invariant;
+
 pub mod binance;
 #[cfg(test)]
 mod binance_admission_tests;

@@ -8,6 +8,7 @@
 //! file was cut along, and an auditor asking what a client can put on the wire
 //! reads this file whole.
 
+use crate::invariant::Invariant;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
@@ -173,7 +174,7 @@ fn gateway_run(
             CURRENT_PROTOCOL_VERSION,
             CURRENT_PROTOCOL_VERSION,
         )
-        .expect("current protocol range is valid"),
+        .invariant("current protocol range is valid"),
         transport: INSTANCE_DESCRIPTOR_TRANSPORT.to_owned(),
         host: INSTANCE_DESCRIPTOR_HOST.to_owned(),
         port: address.port(),
@@ -900,7 +901,7 @@ fn handshake_grant(
             CURRENT_PROTOCOL_VERSION,
             CURRENT_PROTOCOL_VERSION,
         )
-        .expect("current protocol range is valid"),
+        .invariant("current protocol range is valid"),
         instance_id: authority.identity.instance_id.clone(),
         process_nonce: authority.identity.process_nonce.clone(),
         bearer_token: authority.bearer_token.clone(),

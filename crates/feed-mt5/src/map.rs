@@ -456,7 +456,7 @@ impl TickMapper {
                     DropReason::NoTickRuleContext => self.stats.dropped_no_tick_rule_context += 1,
                     // BadPrice / ZeroVolume / MissingQuote returned earlier.
                     DropReason::BadPrice | DropReason::ZeroVolume | DropReason::MissingQuote => {
-                        unreachable!("returned before the side decision")
+                        crate::invariant::broken("returned before the side decision")
                     }
                 }
                 MapOutcome::Dropped(reason)
