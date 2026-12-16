@@ -85,3 +85,70 @@ fn a_frame_merges_its_halves_in_the_order_one_sort_gives() {
         );
     }
 }
+
+fn reduction(step: u64) -> LiquidityEventPrimitive {
+    LiquidityEventPrimitive {
+        event_id: step * 13 % 7,
+        generation: 1,
+        side: BookSide::Bid,
+        price_bucket: Decimal::ONE,
+        timestamp_ms: i64::try_from(step % 5).unwrap(),
+        before: Decimal::TEN,
+        after: Decimal::ZERO,
+        // Mixed scales, so the cap must rank them as the decimals order.
+        removed: Decimal::new(
+            i64::try_from(step % 4).unwrap() * 10,
+            1 + u32::try_from(step % 2).unwrap(),
+        ),
+        fraction: 0.5,
+        full_removal: false,
+        matched_quantity: Decimal::ZERO,
+        matched_fraction: 0.0,
+        evidence: if step.is_multiple_of(3) {
+            LiquidityEvidence::AggressionAligned
+        } else {
+            LiquidityEvidence::DepthOnly
+        },
+        x: step as f64,
+        y0: 0.0,
+        y1: 1.0,
+    }
+}
+
+/// Over the frame's cap, the strongest reductions are kept in the order the
+/// stable sort by the cap key gave.
+#[test]
+fn a_frame_over_the_reduction_cap_keeps_what_one_sort_kept() {
+    let grouping =
+        EffectiveGrouping::resolve(DisplayGrouping::default(), Decimal::ONE, Decimal::TEN);
+    let mut settled = SettledProjection::empty(true, grouping);
+    settled.liquidity_events = (0..30).map(reduction).collect();
+    let live: Vec<_> = (30..70).map(reduction).collect();
+    let config = HeatmapConfig {
+        max_visible_cells: 25,
+        ..HeatmapConfig::default()
+    };
+    let mut expected: Vec<_> = settled
+        .liquidity_events
+        .iter()
+        .chain(&live)
+        .cloned()
+        .collect();
+    expected.sort_by_key(|event| {
+        model::event_cap_key(
+            event.evidence,
+            event.removed,
+            event.timestamp_ms,
+            event.event_id,
+        )
+    });
+    expected.truncate(25);
+    let frame = settled.with_live(
+        LiveMarks {
+            liquidity_events: live,
+            ..LiveMarks::default()
+        },
+        &config,
+    );
+    assert_eq!(frame.liquidity_events, expected);
+}
