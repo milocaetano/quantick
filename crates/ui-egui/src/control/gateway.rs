@@ -190,7 +190,6 @@ impl ControlAccess {
         app: &mut ControlWindow,
         request: &UiRequest,
     ) -> Result<UiReadExecution, ControlError> {
-        // Fresh: a deadline is checked at the moment the request runs.
         if request.deadline <= instant_now() {
             return Err(request.started.interrupted(codes::TIMEOUT, false));
         }
