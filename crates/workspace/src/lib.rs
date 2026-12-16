@@ -1,4 +1,15 @@
 //! Headless workspace document and layout-session policy.
+
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
+
 pub mod arrangement;
 pub mod arrangement_document;
 pub mod book_upkeep;
@@ -14,6 +25,7 @@ pub mod indicator_document;
 pub mod indicator_mirror;
 #[cfg(test)]
 mod indicator_mirror_tests;
+mod invariant;
 pub mod layout_commit;
 pub mod layout_document;
 pub mod layout_store;
