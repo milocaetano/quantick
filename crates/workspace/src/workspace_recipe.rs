@@ -18,6 +18,7 @@
 //! reaches another tab until Save to.
 use crate::canvas::{CanvasState, PaneKind, PaneTree, Seats, preset, shown_seats};
 use crate::indicator_document::SavedIndicator;
+use crate::invariant::Invariant;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -340,7 +341,7 @@ impl WorkspaceRecipe {
         self.canvas.clone().unwrap_or_else(|| {
             CanvasState::from_preset(
                 preset(self.layout.preset_id())
-                    .expect("every declared layout is a registered preset"),
+                    .invariant("every declared layout is a registered preset"),
             )
         })
     }
