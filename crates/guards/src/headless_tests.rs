@@ -481,3 +481,53 @@ fn the_hook_reads_the_shell_runtime_too() {
     assert!(toolkit_free_manifest("crates/shell-runtime/Cargo.toml"));
     assert!(!toolkit_free_manifest("crates/ui-egui/Cargo.toml"));
 }
+
+/// The toolkit hides behind no manifest shape: a sub-table, a target's dev
+/// sub-table, a rename and an alias the root's `[workspace.dependencies]`
+/// renames are each the toolkit crate they name. A key that names the toolkit
+/// is a finding whatever crate it renames; an innocent key renaming another
+/// crate is not. The plain spelling is
+/// [`the_shell_runtime_manifest_may_not_name_the_ui_toolkit`]'s.
+#[test]
+fn the_shell_runtime_manifest_may_not_name_the_ui_toolkit_in_any_shape() {
+    let root = workspace(
+        "headless-toolkit-manifest-shapes",
+        "crates/shell-runtime/Cargo.toml",
+        "[package]\nname = \"quantick-shell-runtime\"\n\n\
+         [dependencies.egui]\nworkspace = true\n\n\
+         [dependencies]\npainter = { package = \"eframe\", version = \"0.38\" }\n\
+         icons = { workspace = true }\negui_free = { package = \"serde\", version = \"1\" }\n\
+         json = { package = \"serde_json\", version = \"1\" }\n\n\
+         [target.'cfg(windows)'.dev-dependencies.egui_kittest]\nworkspace = true\n",
+    );
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace.dependencies]\nicons = { package = \"egui-phosphor\", version = \"0.15\" }\n",
+    )
+    .expect("the root manifest is writable");
+    let names: Vec<String> = check(root.path()).into_iter().map(|f| f.line).collect();
+    for name in [
+        "egui",
+        "eframe",
+        "egui-phosphor",
+        "egui_kittest",
+        "egui_free",
+    ] {
+        assert!(
+            names
+                .iter()
+                .any(|line| line.contains(&format!("depends on `{name}`"))),
+            "{name}: {names:#?}"
+        );
+    }
+    assert_eq!(
+        names.len(),
+        5,
+        "the innocent `json` key and the crates it and `egui_free` rename are no toolkit: \
+         {names:#?}"
+    );
+    assert_eq!(
+        check_file(root.path(), "crates/shell-runtime/Cargo.toml").len(),
+        5
+    );
+}
