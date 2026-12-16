@@ -7,8 +7,6 @@
 use super::candle_aggression::context_fixture;
 use super::candle_aggression::context_harness;
 use super::*;
-use crate::panel_test_support::ShowInRoot as _;
-use crate::panel_test_support::TestPass as _;
 use crate::state::BarSpec;
 use crate::ui_state::PanelSection;
 use quantick_chart::pane_header::{BubbleSample, HeaderControl, LayerToggle};
@@ -577,6 +575,344 @@ fn the_side_switches_carry_the_header_through_every_view() {
     );
 }
 
+/// A narrowing window walks the flow header through every width: no control
+/// runs past the strip's end, none overlaps another or the `ƒx`, the side
+/// switches stay and lose their words, and the `ƒx` still opens the library.
+/// What gives way first is `chart::pane_header`'s
+/// `a_narrowing_strip_gives_things_up_in_order`.
+#[test]
+fn a_narrow_flow_header_neither_overlaps_nor_clips_and_keeps_its_fx() {
+    let (mut h, _ends) = flow_harness();
+    let texts = painted_text(&frame(&mut h));
+    for word in ["Trail", "Tape"] {
+        assert!(texts.iter().any(|text| text == word), "{word} in {texts:?}");
+    }
+    let wide = flow_control(h.state(), TRAIL).width();
+    h.state_mut()
+        .active_tab_mut()
+        .set_layout(CanvasLayout::Single);
+    for width in (160..=460).step_by(3) {
+        h.set_size(egui::vec2(width as f32, 700.0));
+        h.run_steps(2);
+        let frame = &h.state().active_tab().flow_pane.frame;
+        let Some(chart) = frame.area.map(|area| area.egui()) else {
+            continue;
+        };
+        for (control, rect) in &frame.header_controls {
+            assert!(
+                rect.right() <= chart.right(),
+                "{control:?} {rect:?} at {width}"
+            );
+        }
+    }
+    for width in [1_400.0, 420.0, 340.0, 260.0] {
+        h.set_size(egui::vec2(width, 700.0));
+        h.run_steps(2);
+        let controls = h
+            .state()
+            .active_tab()
+            .flow_pane
+            .frame
+            .header_controls
+            .clone();
+        let fx = fx_of(&h, PaneSide::Flow);
+        for (index, (control, rect)) in controls.iter().enumerate() {
+            assert!(
+                !rect.shrink(0.5).intersects(fx),
+                "{control:?} on the ƒx at {width}"
+            );
+            for (other, other_rect) in controls.iter().skip(index + 1) {
+                let overlap = rect.shrink(0.5).intersects(*other_rect);
+                assert!(!overlap, "{control:?} on {other:?} at {width}");
+            }
+        }
+        let switches = controls.iter().any(|(control, _)| *control == TRAIL);
+        assert!(switches, "the switches stay at {width}");
+    }
+    h.set_size(egui::vec2(240.0, 700.0));
+    h.run_steps(2);
+    let bare = flow_control(h.state(), TRAIL).width();
+    assert!(bare < wide, "{bare} at 240, {wide} wide");
+    assert_eq!(bare, quantick_chart::pane_header::segment_px(None));
+    let fx = fx_of(&h, PaneSide::Flow);
+    click(&mut h, fx.center());
+    h.step();
+    let picker = &h.state().surfaces.indicator_picker.model_state.picker;
+    assert!(picker.target.is_some(), "the narrow ƒx still answers");
+}
+
+/// A narrow tape's header also spans the price axis, so its glyphs stay where
+/// the tape's lane alone is thinner than they are. Narrow is measured rather
+/// than assumed; `flow_band`'s tests walk the fit's order down to nothing.
+#[test]
+fn a_narrow_tapes_header_spans_the_price_axis() {
+    use quantick_chart::flow_band::{SECOND_SIDE_PAD_LEFT_PX, SIDE_PAD_RIGHT_PX};
+    use quantick_chart::pane_header::SLOT_GAP_PX;
+    let (mut h, _ends) = flow_harness();
+    let frame = &h.state().active_tab().flow_pane.frame;
+    let divider = frame.lane_divider_x.expect("a tape beside the candles");
+    let slots = (frame.header_controls.iter())
+        .filter(|(painted, rect)| {
+            matches!(painted, HeaderControl::Layer(_) | HeaderControl::Sample(_))
+                && rect.left() > divider
+        })
+        .fold(egui::Rect::NOTHING, |all, (_, rect)| all.union(*rect))
+        .width();
+    let room = SECOND_SIDE_PAD_LEFT_PX + 2.0 * SLOT_GAP_PX + slots + SIDE_PAD_RIGHT_PX;
+    let gutter = frame.price_gutter.expect("a price axis").width();
+    let chart = frame.chart_rect.expect("the pane drew").width();
+    assert!(
+        room - gutter < slots,
+        "the axis carries what the lane cannot"
+    );
+    let lane = (room - gutter + slots) / 2.0;
+    (h.state_mut().active_tab_mut().tape_mut())
+        .edit_config(|config| config.live_lane.width_share = lane / chart);
+    h.run_steps(2);
+    let frame = &h.state().active_tab().flow_pane.frame;
+    let divider = frame.lane_divider_x.expect("still beside");
+    let axis = frame.price_gutter.expect("a price axis").left;
+    assert!(
+        axis - divider < slots,
+        "the tape alone cannot hold its glyphs"
+    );
+    flow_control(h.state(), layer(LayerToggle::TapeBubbles));
+    flow_control(h.state(), layer(LayerToggle::Bubbles));
+}
+
+/// The approved grid: the 26 px band holds the view keys, the row under it the
+/// glyphs docked clear of the band and the window selector on the tape's side,
+/// the bars control centred in it, the chart below; a time pane's capsule docks
+/// in its own header, clear of the `⋯`. The headers split where a dragged
+/// divider left the chart. The frame inside is `flow_band`'s
+/// `the_pane_carves_band_row_and_chart_inside_the_frame`.
+#[test]
+fn the_headers_sit_on_the_band_grid_and_follow_the_divider() {
+    use quantick_chart::flow_band::{
+        BAND_HEIGHT_PX, DOCKED_SLOT_HEIGHT_PX, SECOND_SIDE_PAD_LEFT_PX, SIDE_HEADER_HEIGHT_PX,
+    };
+    let (mut h, _ends) = flow_harness();
+    let app = h.state();
+    let flow = &app.active_tab().flow_pane;
+    let area = chart_area(app, PaneSide::Flow);
+    let row_top = area.top() - SIDE_HEADER_HEIGHT_PX;
+    for control in [TRAIL, TAPE] {
+        let rect = flow_control(app, control);
+        let in_band = rect.top() >= row_top - BAND_HEIGHT_PX && rect.bottom() <= row_top;
+        assert!(in_band, "{control:?}");
+        assert_eq!(
+            rect.height(),
+            quantick_chart::pane_header::SEGMENT_HEIGHT_PX
+        );
+    }
+    let bars = bars_of(&h, PaneSide::Flow);
+    assert_eq!(area.top() - bars.center().y, SIDE_HEADER_HEIGHT_PX / 2.0);
+    let bubbles = flow_control(app, layer(LayerToggle::Bubbles));
+    assert_eq!(bubbles.height(), DOCKED_SLOT_HEIGHT_PX);
+    assert!(
+        bubbles.top() - row_top >= 4.0,
+        "clear of the band: {bubbles:?}"
+    );
+    let split = flow.frame.lane_divider_x.expect("the split");
+    let selector = flow_control(app, HeaderControl::TapeWindow);
+    assert!(
+        selector.left() - split > SECOND_SIDE_PAD_LEFT_PX,
+        "{selector:?}"
+    );
+    for (control, tape) in [
+        (layer(LayerToggle::Bubbles), false),
+        (HeaderControl::Sample(BubbleSample::Candle), false),
+        (layer(LayerToggle::Heatmap), false),
+        (layer(LayerToggle::Footprint), false),
+        (layer(LayerToggle::LiveStrip), false),
+        (HeaderControl::TapeWindow, true),
+        (layer(LayerToggle::TapeBubbles), true),
+        (HeaderControl::Sample(BubbleSample::Tape), true),
+        (layer(LayerToggle::TapeHeatmap), true),
+    ] {
+        let rect = flow_control(app, control);
+        let in_row = rect.top() >= row_top && rect.bottom() <= area.top();
+        assert!(in_row, "{control:?}");
+        assert_eq!(rect.left() >= split, tape, "{control:?} on its side");
+        let end = if tape { area.right() } else { split };
+        assert!(rect.right() <= end - 8.0, "{control:?} inside its end");
+    }
+    assert_eq!(
+        flow.frame.capsules, [None; 2],
+        "nothing floats on the chart"
+    );
+
+    let time = &app.active_tab().pane(PaneSide::Time(0)).frame;
+    let only: Vec<_> = time
+        .header_controls
+        .iter()
+        .map(|(control, _)| *control)
+        .collect();
+    assert_eq!(only, [layer(LayerToggle::Footprint)]);
+    let (_, footprint) = time.header_controls[0];
+    let chart = time.area.expect("time chart").egui();
+    let header = chart.top() - crate::time_header::HEIGHT_PX;
+    let docked = footprint.top() >= header && footprint.bottom() <= chart.top();
+    assert!(
+        docked,
+        "the capsule docks in the header: {footprint:?} over {chart:?}"
+    );
+    let menu = quantick_workspace::canvas::PANE_MENU_BUTTON_PX;
+    assert!(chart.right() - footprint.right() >= menu, "clear of the ⋯");
+    assert!(
+        chart.right() - footprint.right() < 20.0 + menu,
+        "at its right end"
+    );
+
+    let y = area.center().y;
+    slow_drag(&mut h, egui::pos2(split, y), egui::pos2(split - 40.0, y));
+    let moved = h
+        .state()
+        .active_tab()
+        .flow_pane
+        .frame
+        .lane_divider_x
+        .unwrap();
+    assert!(moved < split, "{moved} from {split}");
+    let selector = flow_control(h.state(), HeaderControl::TapeWindow);
+    let footprint = flow_control(h.state(), layer(LayerToggle::Footprint));
+    assert!(selector.left() > moved && footprint.right() < moved);
+}
+
+/// The band reads left to right, the mark, its rule, Trail, Tape, and ends on
+/// the gear; Dark keeps its slate band and Light turns graphite, each with its
+/// own ink and closing rule. On every header the glyphs stand bare, no case
+/// around them, and the flow pane's time axis stands on the frame's tone over
+/// the chart's dark where a context pane keeps its own.
+#[test]
+fn the_header_band_paints_bare_glyphs_in_both_themes() {
+    let (mut h, _ends) = flow_harness();
+    let output = frame(&mut h);
+    let rects: Vec<_> = (painted_rects(&output).into_iter())
+        .map(|seen| (seen.rect, seen.fill))
+        .collect();
+    let axis_of = |side| {
+        let frame = &h.state().active_tab().pane(side).frame;
+        let area = frame.area.expect("drawn").egui();
+        (
+            area,
+            area.with_min_y(frame.time_strip.expect("an axis").egui().top()),
+        )
+    };
+    let at = |rect, fill| rects.iter().position(|seen| *seen == (rect, fill));
+    let (area, axis) = axis_of(PaneSide::Flow);
+    assert!(
+        axis.height() > 0.0 && axis.bottom() == area.bottom(),
+        "{axis:?}"
+    );
+    let canvas = at(area, crate::theme::CANVAS);
+    let tone = at(axis, crate::theme::FLOW_SURFACE);
+    assert!(
+        canvas.zip(tone).is_some_and(|(canvas, tone)| canvas < tone),
+        "the frame's tone lies over the chart's dark: {canvas:?} {tone:?}"
+    );
+    let (_, context_axis) = axis_of(PaneSide::Time(0));
+    assert_eq!(
+        at(context_axis, crate::theme::FLOW_SURFACE),
+        None,
+        "context keeps its own"
+    );
+    let rgb = egui::Color32::from_rgb;
+    for (source, band, ink, rule) in [
+        (
+            quantick_appearance::DARK,
+            rgb(0x1E, 0x24, 0x33),
+            rgb(0xE8, 0xEC, 0xF2),
+            rgb(0x2E, 0x36, 0x48),
+        ),
+        (
+            quantick_appearance::LIGHT,
+            rgb(0x4A, 0x50, 0x59),
+            rgb(0xF2, 0xF4, 0xF7),
+            rgb(0x3A, 0x3F, 0x45),
+        ),
+    ] {
+        (h.state_mut().runtime.appearance)
+            .apply_candidate(source, false)
+            .unwrap();
+        h.step();
+        let output = frame(&mut h);
+        let shapes = flat_shapes(&output);
+        let app = h.state();
+        let mark = painted_text_rects(&output, "ORDER FLOW")[0];
+        let [trail, tape, gear] = [TRAIL, TAPE, GEAR].map(|control| flow_control(app, control));
+        assert!(mark.right() < trail.left() && trail.right() < tape.left());
+        assert!(tape.right() < gear.left(), "{tape:?} {gear:?}");
+        let fill = shapes.iter().any(|shape| {
+            matches!(shape, egui::Shape::Rect(seen)
+                if seen.fill == band && seen.rect.contains_rect(trail.union(gear)))
+        });
+        assert!(fill, "the band's fill");
+        let lines = |colour: egui::Color32| {
+            (shapes.iter())
+                .filter_map(move |shape| match shape {
+                    egui::Shape::LineSegment { points, stroke } if stroke.color == colour => {
+                        Some(*points)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let separator = lines(ink.gamma_multiply(0.35))
+            .into_iter()
+            .any(|[from, to]| from.x == to.x && from.x > mark.right() && from.x < trail.left());
+        assert!(separator, "the rule between the mark and the keys");
+        let closing = lines(rule)
+            .into_iter()
+            .any(|[from, to]| from.y == to.y && from.y > gear.bottom());
+        assert!(closing, "the band's closing rule");
+        let mark_ink = shapes.iter().find_map(|shape| match shape {
+            egui::Shape::Text(text) if text.galley.text() == "ORDER FLOW" => {
+                Some(text.galley.job.sections[0].format.color)
+            }
+            _ => None,
+        });
+        assert_eq!(mark_ink, Some(ink), "the mark's ink");
+
+        let trail_glyphs = [
+            LayerToggle::Bubbles,
+            LayerToggle::Heatmap,
+            LayerToggle::Footprint,
+            LayerToggle::LiveStrip,
+        ];
+        let tape_glyphs = [LayerToggle::TapeBubbles, LayerToggle::TapeHeatmap];
+        let capsules: [(PaneSide, &[LayerToggle]); 3] = [
+            (PaneSide::Flow, &trail_glyphs),
+            (PaneSide::Flow, &tape_glyphs),
+            (PaneSide::Time(0), &[LayerToggle::Footprint]),
+        ];
+        for (side, toggles) in capsules {
+            let mut icons: Vec<_> = (toggles.iter())
+                .filter_map(|toggle| control_rect(app, side, layer(*toggle)))
+                .collect();
+            assert_eq!(icons.len(), toggles.len(), "{side:?} docks {toggles:?}");
+            icons.sort_by(|a, b| a.left().total_cmp(&b.left()));
+            let all = (icons.iter()).fold(egui::Rect::NOTHING, |all, icon| all.union(*icon));
+            // A row or band fill is taller than a docked capsule; a case is not.
+            let case = shapes.iter().find(|shape| {
+                matches!(shape, egui::Shape::Rect(seen)
+                    if seen.rect.height() <= quantick_chart::flow_band::DOCKED_CAPSULE_HEIGHT_PX + 1.0
+                        && seen.rect.contains_rect(all))
+            });
+            assert!(
+                case.is_none(),
+                "{side:?}: a case around the icons: {case:?}"
+            );
+            for pair in icons.windows(2) {
+                assert!(
+                    pair[1].left() - pair[0].right() >= 6.0,
+                    "{side:?}: {pair:?}"
+                );
+            }
+        }
+    }
+}
+
 /// What a key on the band wears: its dot's fill and whether it glows, and the
 /// fill of any body painted under it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -617,6 +953,82 @@ fn key_look(shapes: &[egui::Shape], key: egui::Rect) -> KeyLook {
         glow: circles.iter().any(|(radius, _)| *radius > dot),
         body,
     }
+}
+
+/// The band's keys wear no body: a dot lit and glowing for a shown side, grey for
+/// the other, red while the market holds the tape; the gear is bare until its
+/// panel opens, then sinks into a well. Under the pointer a lit dot glows
+/// brighter, and held down it dims.
+#[test]
+fn a_band_key_wears_a_dot_that_answers_the_hand() {
+    use crate::pane_header::{DOT_GLOW_HOVERED, KEY_PRESSED_OPACITY};
+    let (mut h, _ends) = flow_harness();
+    let looks = |h: &mut AppHarness| {
+        step_events(h, vec![egui::Event::PointerGone]);
+        let shapes = flat_shapes(&frame(h));
+        [TRAIL, TAPE, GEAR].map(|control| key_look(&shapes, flow_control(h.state(), control)))
+    };
+    let palette = crate::theme::get(&h.ctx);
+    let bare = KeyLook {
+        dot: None,
+        glow: false,
+        body: None,
+    };
+    let lit = KeyLook {
+        dot: Some(palette.flow_key_lit_dot()),
+        glow: true,
+        ..bare
+    };
+    let unlit = KeyLook {
+        dot: Some(palette.flow_key_unlit_dot()),
+        ..bare
+    };
+    assert_eq!(
+        looks(&mut h),
+        [lit, lit, bare],
+        "both sides, the panel shut"
+    );
+
+    let key = flow_control(h.state(), TRAIL);
+    let center =
+        key.left_center() + egui::vec2(quantick_chart::pane_header::key_dot_inset(true), 0.0);
+    let rest = dot_circles(&flat_shapes(&frame(&mut h)), key);
+    step_events(&mut h, vec![egui::Event::PointerMoved(center)]);
+    let hovered = dot_circles(&flat_shapes(&frame(&mut h)), key);
+    let dot = quantick_chart::pane_header::KEY_DOT_PX / 2.0;
+    let lit_dot = palette.flow_key_lit_dot();
+    let glow =
+        DOT_GLOW_HOVERED.map(|(past, strength)| (dot + past, lit_dot.gamma_multiply(strength)));
+    assert_eq!(hovered[..2], glow, "a brighter glow under the pointer");
+    assert_ne!(hovered[..2], rest[..2]);
+    step_events(&mut h, vec![pointer_button(center, true)]);
+    let pressed = dot_circles(&flat_shapes(&frame(&mut h)), key);
+    let dimmed = lit_dot.gamma_multiply(KEY_PRESSED_OPACITY);
+    assert_eq!(pressed.last(), Some(&(dot, dimmed)), "held down");
+    step_events(&mut h, vec![pointer_button(center, false)]);
+    set_view(&mut h, LaneView::Beside);
+
+    set_view(&mut h, LaneView::CandlesOnly);
+    assert_eq!(looks(&mut h), [lit, unlit, bare], "the tape put away");
+    click_flow(&mut h, GEAR);
+    assert!(panel_open(h.state()));
+    let well = KeyLook {
+        body: Some(palette.flow_key_down()),
+        ..bare
+    };
+    assert_eq!(
+        looks(&mut h),
+        [lit, unlit, well],
+        "the open panel sinks the gear"
+    );
+    set_view(&mut h, LaneView::Beside);
+    hold_the_market(h.state_mut());
+    let [_, tape, _] = looks(&mut h);
+    let held = KeyLook {
+        dot: Some(crate::theme::WARN),
+        ..unlit
+    };
+    assert_eq!(tape, held, "held by the market");
 }
 
 /// Held by the market, the readback names the hold, the scene says why Tape
@@ -791,32 +1203,6 @@ fn the_fx_opens_the_library_on_its_pane_and_a_click_off_hands_the_app_back() {
     }
 }
 
-/// Where the bars control of the pane at `side` landed last frame.
-fn control_of(app: &QuantickApp, ctx: &egui::Context, side: PaneSide) -> egui::Rect {
-    let id = crate::pane_header::menu_id(app.active_tab().pane(side).id);
-    ctx.data(|data| data.get_temp(id)).expect("the header drew")
-}
-
-/// The flow pane's strip comes off its chart, as a time pane's does.
-#[test]
-fn the_flow_chart_starts_below_its_header() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = context_fixture(&ctx);
-    run_frame(&mut app, &ctx);
-    let tab = app.active_tab();
-    let control = control_of(&app, &ctx, PaneSide::Flow);
-    let chart = tab.flow_pane.frame.area.expect("flow chart").egui();
-    assert!(
-        control.bottom() <= chart.top(),
-        "the control at {control:?} sits on the chart at {chart:?}"
-    );
-    assert_eq!(
-        chart.top() - control.center().y,
-        quantick_chart::flow_band::SIDE_HEADER_HEIGHT_PX / 2.0,
-        "the control centres in its side's header"
-    );
-}
-
 fn flow_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized + use<>) {
     let (mut app, events, commands) = context_fixture(ctx);
     set_flow_bars(&mut app, BarSpec::Tick(2000));
@@ -842,82 +1228,6 @@ fn press_key(
     };
     run_frame_with_modifiers(app, ctx, vec![down(true), down(false)], modifiers);
     run_frame(app, ctx);
-}
-
-fn drag(app: &mut QuantickApp, ctx: &egui::Context, from: egui::Pos2, to: egui::Pos2) {
-    let button = |pos, pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
-    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(from)]);
-    run_frame_with_events(app, ctx, vec![button(from, true)]);
-    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(to)]);
-    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(to)]);
-    run_frame_with_events(app, ctx, vec![button(to, false)]);
-    run_frame(app, ctx);
-}
-
-/// The toolbar has no LAYERS: a flow pane's band keeps its side switches, and a
-/// time pane's capsule docks at its own header's right end. Each side's capsule
-/// is `pane_header`'s `each_side_holds_its_own_controls`, placed by
-/// `the_flow_pane_wears_its_band_frame_and_side_headers`.
-#[test]
-fn each_pane_paints_only_the_controls_it_accepts() {
-    let ctx = egui::Context::default();
-    let (app, _ends) = flow_fixture(&ctx);
-    let area = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .area
-        .expect("flow chart")
-        .egui();
-    for control in [TRAIL, TAPE] {
-        let rect = flow_control(&app, control);
-        assert!(
-            rect.bottom() <= area.top(),
-            "{control:?} sits off the chart"
-        );
-        assert!(rect.right() < area.center().x, "{control:?} stands left");
-    }
-    let time = &app.active_tab().pane(PaneSide::Time(0)).frame;
-    let only: Vec<_> = time
-        .header_controls
-        .iter()
-        .map(|(control, _)| *control)
-        .collect();
-    assert_eq!(only, [HeaderControl::Layer(LayerToggle::Footprint)]);
-    let (_, footprint) = time.header_controls[0];
-    let chart = time.area.expect("time chart").egui();
-    let header = chart.top() - crate::time_header::HEIGHT_PX;
-    assert!(
-        footprint.top() >= header && footprint.bottom() <= chart.top(),
-        "the capsule docks in the header: {footprint:?} over {chart:?}"
-    );
-    let menu = quantick_workspace::canvas::PANE_MENU_BUTTON_PX;
-    let gap = chart.right() - footprint.right();
-    assert!(gap < 20.0 + menu, "at its right end, left of the ⋯");
-}
-
-/// The words stand beside the glyphs while the line has room.
-#[test]
-fn the_side_switches_wear_their_words_and_lose_them_on_a_narrow_line() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let texts = painted_text(&run_frame(&mut app, &ctx));
-    for word in ["Trail", "Tape"] {
-        assert!(texts.iter().any(|text| text == word), "{word} in {texts:?}");
-    }
-    let wide = flow_control(&app, TRAIL).width();
-    app.active_tab_mut().set_layout(CanvasLayout::Single);
-    for _ in 0..2 {
-        run_frame_at(&mut app, &ctx, egui::vec2(240.0, 700.0));
-    }
-    let bare = flow_control(&app, TRAIL).width();
-    assert!(bare < wide, "{bare} at 240, {wide} wide");
-    assert_eq!(bare, quantick_chart::pane_header::segment_px(None));
 }
 
 /// Each side's plate names it in its header and leaves with its side. How far
@@ -1062,53 +1372,6 @@ fn a_glyph_the_data_blocks_is_not_painted_and_returns_with_the_data() {
     }
 }
 
-/// A narrow tape's header also spans the price axis, so its capsule stays;
-/// `flow_band`'s tests walk the fit's order down to nothing. Narrow is
-/// measured rather than assumed: the tape's own lane is thinner than the
-/// capsule's slots, so only the axis beside it can carry them.
-#[test]
-fn a_narrow_tape_keeps_its_capsule() {
-    use quantick_chart::flow_band::{SECOND_SIDE_PAD_LEFT_PX, SIDE_PAD_RIGHT_PX};
-    use quantick_chart::pane_header::SLOT_GAP_PX;
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    // The tape's capsule at the default share, where all of it fits.
-    let frame = &app.active_tab().flow_pane.frame;
-    let divider = frame.lane_divider_x.expect("a tape beside the candles");
-    let slots = frame
-        .header_controls
-        .iter()
-        .filter(|(painted, rect)| {
-            matches!(painted, HeaderControl::Layer(_) | HeaderControl::Sample(_))
-                && rect.left() > divider
-        })
-        .fold(egui::Rect::NOTHING, |all, (_, rect)| all.union(*rect))
-        .width();
-    let room = SECOND_SIDE_PAD_LEFT_PX + 2.0 * SLOT_GAP_PX + slots + SIDE_PAD_RIGHT_PX;
-    let gutter = frame.price_gutter.expect("a price axis").width();
-    let chart = frame.chart_rect.expect("the pane drew").width();
-    assert!(
-        room - gutter < slots,
-        "the axis must be wide enough to carry what the lane alone cannot"
-    );
-    // Thinner than the slots, and with the axis beside it past the room.
-    let lane = (room - gutter + slots) / 2.0;
-    app.active_tab_mut()
-        .tape_mut()
-        .edit_config(|config| config.live_lane.width_share = lane / chart);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let frame = &app.active_tab().flow_pane.frame;
-    let divider = frame.lane_divider_x.expect("still beside");
-    let axis = frame.price_gutter.expect("a price axis").left;
-    assert!(
-        axis - divider < slots,
-        "the tape alone cannot hold its capsule"
-    );
-    flow_control(&app, HeaderControl::Layer(LayerToggle::TapeBubbles));
-    flow_control(&app, HeaderControl::Layer(LayerToggle::Bubbles));
-}
-
 /// A flow pane with candles to pan and zoom, laid out.
 fn charted_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized) {
     let (mut app, commands) = app_with_history(200);
@@ -1220,127 +1483,6 @@ fn the_scene_names_each_header_control_and_its_call() {
     let scene = observer_scene(&app);
     let strip = scene_control(&scene, &id("layer.live_strip"));
     assert_eq!(strip["availability"]["available"], true);
-}
-
-/// On a narrow pane the switches stay and nothing overlaps; a control the strip
-/// clips, even by a pixel, is not listed, at every width a narrowing window walks
-/// through. What gives way first is `pane_header`'s and `flow_band`'s narrowing
-/// tests.
-#[test]
-fn a_narrow_header_never_overlaps_or_lists_a_clipped_control() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    app.active_tab_mut().set_layout(CanvasLayout::Single);
-    for width in (160..=460).step_by(3) {
-        for _ in 0..2 {
-            run_frame_at(&mut app, &ctx, egui::vec2(width as f32, 700.0));
-        }
-        let flow = &app.active_tab().flow_pane;
-        let Some(chart) = flow.frame.area.map(|area| area.egui()) else {
-            continue;
-        };
-        for (control, rect) in &flow.frame.header_controls {
-            assert!(
-                rect.right() <= chart.right(),
-                "{control:?} {rect:?} runs past the strip's end {} at {width}",
-                chart.right()
-            );
-        }
-    }
-    for width in [1_400.0, 420.0, 340.0, 260.0] {
-        for _ in 0..2 {
-            run_frame_at(&mut app, &ctx, egui::vec2(width, 700.0));
-        }
-        let controls = app.active_tab().flow_pane.frame.header_controls.clone();
-        let indicators = glyph_of(&app, &ctx, PaneSide::Flow);
-        for (index, (control, rect)) in controls.iter().enumerate() {
-            assert!(
-                !rect.shrink(0.5).intersects(indicators),
-                "{control:?} {rect:?} overlaps the indicators button at {width}"
-            );
-            for (other, other_rect) in controls.iter().skip(index + 1) {
-                assert!(
-                    !rect.shrink(0.5).intersects(*other_rect),
-                    "{control:?} {rect:?} overlaps {other:?} {other_rect:?} at {width}"
-                );
-            }
-        }
-        assert!(
-            controls.iter().any(|(control, _)| *control == TRAIL),
-            "the switches stay at {width}"
-        );
-    }
-}
-
-fn glyph_of(app: &QuantickApp, ctx: &egui::Context, side: PaneSide) -> egui::Rect {
-    let id = crate::pane_header::indicators_id(app.active_tab().pane(side).id);
-    ctx.data(|data| data.get_temp(id)).expect("the header drew")
-}
-
-/// However narrow the pane, the glyph is on it, off the bars control, and it
-/// answers a click: the trail's header, plate and all, gives the rest up first.
-#[test]
-fn a_narrow_pane_keeps_its_indicators_glyph_in_reach() {
-    let ctx = egui::Context::default();
-    let strip = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(90.0, 24.0));
-    let header = quantick_chart::pane_header::PaneHeader::of(
-        quantick_chart::pane_header::PaneIdentity::OrderFlow,
-        BarSpec::Tick(2000).into(),
-    );
-    let mut selection = crate::state::SpecSelector::default();
-    let mut painted = crate::pane_header::PaintedControls::new();
-    let mut frame = |events: Vec<egui::Event>| {
-        let mut clicked = false;
-        let _ = ctx.test_pass(
-            egui::RawInput {
-                events,
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                    let side = crate::pane_header::SideHeader {
-                        which: quantick_chart::pane_header::CapsuleSide::Candles,
-                        salt: 7,
-                        pad_left: quantick_chart::flow_band::SIDE_PAD_LEFT_PX,
-                        plate: true,
-                        clock: &String::new,
-                        bars: Some(crate::pane_header::BarsPart {
-                            header: &header,
-                            selection: &mut selection,
-                            inputs: BarInputAvailability::PRINTS,
-                            rebuilding: false,
-                        }),
-                        window: None,
-                        capsule: None,
-                    };
-                    let mut intent = None;
-                    clicked = crate::pane_header::draw_side_header(
-                        ui,
-                        strip,
-                        side,
-                        &mut painted,
-                        &mut intent,
-                        &Default::default(),
-                    );
-                });
-            },
-        );
-        clicked
-    };
-    frame(Vec::new());
-    let glyph: egui::Rect = ctx
-        .data(|data| data.get_temp(crate::pane_header::indicators_id(7)))
-        .expect("the header drew");
-    assert!(strip.contains_rect(glyph), "{glyph:?} left {strip:?}");
-    let press = |pressed| egui::Event::PointerButton {
-        pos: glyph.center(),
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    frame(vec![egui::Event::PointerMoved(glyph.center())]);
-    frame(vec![press(true)]);
-    assert!(frame(vec![press(false)]));
 }
 
 /// The gear opens the panel beside the price axis and the chart pays for it, with
@@ -1840,91 +1982,6 @@ fn each_gear_menu_entry_opens_its_section() {
     }
 }
 
-/// The numbers of the approved mock, as the trader cut them: the 26 px band holds
-/// the view keys 20 tall, the 28 px row under it the capsules, docked 18 tall
-/// clear of the band, and the selector; the 3 px frame around the chart is
-/// `flow_band`'s `the_pane_carves_band_row_and_chart_inside_the_frame`.
-#[test]
-fn the_flow_pane_wears_its_band_frame_and_side_headers() {
-    use quantick_chart::flow_band::{
-        BAND_HEIGHT_PX, DOCKED_SLOT_HEIGHT_PX, SECOND_SIDE_PAD_LEFT_PX, SIDE_HEADER_HEIGHT_PX,
-    };
-    let ctx = egui::Context::default();
-    let (app, _ends) = flow_fixture(&ctx);
-    let flow = &app.active_tab().flow_pane;
-    let area = flow.frame.area.expect("flow chart").egui();
-    let row_top = area.top() - SIDE_HEADER_HEIGHT_PX;
-    let band_top = row_top - BAND_HEIGHT_PX;
-    for control in [TRAIL, TAPE] {
-        let rect = flow_control(&app, control);
-        assert!(
-            rect.top() >= band_top && rect.bottom() <= row_top,
-            "{control:?}"
-        );
-        assert_eq!(
-            rect.height(),
-            quantick_chart::pane_header::SEGMENT_HEIGHT_PX
-        );
-    }
-    let bubbles = flow_control(&app, HeaderControl::Layer(LayerToggle::Bubbles));
-    assert_eq!(bubbles.height(), DOCKED_SLOT_HEIGHT_PX);
-    assert!(
-        bubbles.top() - row_top >= 4.0,
-        "clear of the band: {bubbles:?}"
-    );
-    let split = flow.frame.lane_divider_x.expect("the split");
-    let selector = flow_control(&app, HeaderControl::TapeWindow);
-    assert!(
-        selector.left() - split > SECOND_SIDE_PAD_LEFT_PX,
-        "{selector:?}"
-    );
-    for (control, tape) in [
-        (HeaderControl::Layer(LayerToggle::Bubbles), false),
-        (HeaderControl::Sample(BubbleSample::Candle), false),
-        (HeaderControl::Layer(LayerToggle::Heatmap), false),
-        (HeaderControl::Layer(LayerToggle::Footprint), false),
-        (HeaderControl::Layer(LayerToggle::LiveStrip), false),
-        (HeaderControl::TapeWindow, true),
-        (HeaderControl::Layer(LayerToggle::TapeBubbles), true),
-        (HeaderControl::Sample(BubbleSample::Tape), true),
-        (HeaderControl::Layer(LayerToggle::TapeHeatmap), true),
-    ] {
-        let rect = flow_control(&app, control);
-        assert!(
-            rect.top() >= row_top && rect.bottom() <= area.top(),
-            "{control:?}"
-        );
-        assert_eq!(rect.left() >= split, tape, "{control:?} on its side");
-        let end = if tape { area.right() } else { split };
-        assert!(rect.right() <= end - 8.0, "{control:?} inside its end");
-    }
-    assert_eq!(
-        flow.frame.capsules, [None; 2],
-        "nothing floats on the chart"
-    );
-}
-
-/// The headers split where the chart split, in the frame the divider moved.
-#[test]
-fn the_side_headers_follow_a_dragged_divider() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let flow = &app.active_tab().flow_pane;
-    let before = flow.frame.lane_divider_x.expect("the split");
-    let y = flow.frame.area.expect("flow chart").egui().center().y;
-    drag(
-        &mut app,
-        &ctx,
-        egui::pos2(before, y),
-        egui::pos2(before - 40.0, y),
-    );
-    let moved = app.active_tab().flow_pane.frame.lane_divider_x.unwrap();
-    assert!(moved < before, "{moved} from {before}");
-    let selector = flow_control(&app, HeaderControl::TapeWindow);
-    let footprint = flow_control(&app, HeaderControl::Layer(LayerToggle::Footprint));
-    assert!(selector.left() > moved && footprint.right() < moved);
-}
-
 /// Where the header last drew this pane's bars control and indicators button,
 /// cleared first so a rect left from an earlier frame cannot pass for this one.
 fn bars_and_indicators(app: &mut QuantickApp, ctx: &egui::Context) -> [Option<egui::Rect>; 2] {
@@ -1964,315 +2021,6 @@ fn a_tape_alone_shows_no_bars_and_no_indicators_button() {
     let (bars, indicators) = (bars.expect("the bars"), indicators.expect("the ƒx"));
     let split = app.active_tab().flow_pane.frame.lane_divider_x.unwrap();
     assert!(bars.right() <= indicators.left() && indicators.right() < split);
-}
-
-/// The flow pane's time axis and its bottom padding stand on the frame's tone, the
-/// chart's dark ending at the plot's bottom edge, square across the price gutter's
-/// corner; a context pane keeps its axis on the chart's own background.
-#[test]
-fn the_flow_time_axis_stands_on_the_frame_tone() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let output = run_frame(&mut app, &ctx);
-    fn rects(shape: &egui::Shape, found: &mut Vec<(egui::Rect, egui::Color32)>) {
-        match shape {
-            egui::Shape::Rect(rect) => found.push((rect.rect, rect.fill)),
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| rects(shape, found)),
-            _ => {}
-        }
-    }
-    let mut painted = Vec::new();
-    output
-        .shapes
-        .iter()
-        .for_each(|clipped| rects(&clipped.shape, &mut painted));
-    let axis_of = |side| {
-        let frame = &app.active_tab().pane(side).frame;
-        let (area, strip) = (
-            frame.area.expect("drawn").egui(),
-            frame.time_strip.expect("an axis").egui(),
-        );
-        (area, area.with_min_y(strip.top()))
-    };
-    let (area, axis) = axis_of(PaneSide::Flow);
-    assert!(
-        axis.height() > 0.0 && axis.bottom() == area.bottom(),
-        "{axis:?} in {area:?}"
-    );
-    let at = |rect: egui::Rect, fill| painted.iter().position(|seen| *seen == (rect, fill));
-    let canvas = at(area, crate::theme::CANVAS).expect("the chart's dark goes down first");
-    let tone = at(axis, crate::theme::FLOW_SURFACE).expect("then the frame's tone below the plot");
-    assert!(canvas < tone, "the tone lies over the dark, not under it");
-    let (_, context_axis) = axis_of(PaneSide::Time(0));
-    assert_eq!(
-        at(context_axis, crate::theme::FLOW_SURFACE),
-        None,
-        "context panes keep theirs"
-    );
-}
-
-/// The docked capsules, on the flow pane's sides and on a time pane alike, stand
-/// bare: no case encloses their icons, and neighbouring icons keep clear air
-/// between them. The band's keys wear no body either (below).
-#[test]
-fn the_headers_paint_no_wrapper_behind_their_icons() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let output = run_frame(&mut app, &ctx);
-    fn rects(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
-        match shape {
-            egui::Shape::Rect(rect) => found.push(rect.clone()),
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| rects(shape, found)),
-            _ => {}
-        }
-    }
-    let mut painted = Vec::new();
-    output
-        .shapes
-        .iter()
-        .for_each(|clipped| rects(&clipped.shape, &mut painted));
-    let trail = [
-        LayerToggle::Bubbles,
-        LayerToggle::Heatmap,
-        LayerToggle::Footprint,
-        LayerToggle::LiveStrip,
-    ];
-    let tape = [LayerToggle::TapeBubbles, LayerToggle::TapeHeatmap];
-    let capsules: [(PaneSide, &[LayerToggle]); 3] = [
-        (PaneSide::Flow, &trail),
-        (PaneSide::Flow, &tape),
-        (PaneSide::Time(0), &[LayerToggle::Footprint]),
-    ];
-    for (side, toggles) in capsules {
-        let mut icons: Vec<_> = toggles
-            .iter()
-            .filter_map(|toggle| control_rect(&app, side, HeaderControl::Layer(*toggle)))
-            .collect();
-        assert_eq!(icons.len(), toggles.len(), "{side:?} docks {toggles:?}");
-        icons.sort_by(|a, b| a.left().total_cmp(&b.left()));
-        let all = icons
-            .iter()
-            .fold(egui::Rect::NOTHING, |all, icon| all.union(*icon));
-        // A row or band fill is taller than a docked capsule; a case is not.
-        let case = painted.iter().find(|shape| {
-            shape.rect.height() <= quantick_chart::flow_band::DOCKED_CAPSULE_HEIGHT_PX + 1.0
-                && shape.rect.contains_rect(all)
-        });
-        assert!(
-            case.is_none(),
-            "{side:?}: a case around the icons: {case:?}"
-        );
-        for pair in icons.windows(2) {
-            assert!(
-                pair[1].left() - pair[0].right() >= 6.0,
-                "{side:?}: {pair:?}"
-            );
-        }
-    }
-}
-
-/// The band's keys wear no body: a dot lit and glowing for a shown side, grey for
-/// the other, red while the market holds the tape. The gear is bare until its
-/// panel opens, then sinks into a well.
-#[test]
-fn the_band_keys_wear_a_dot_and_no_body() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    // No pointer on the band, for a whole frame: a hovered key is brighter.
-    let looks = |app: &mut QuantickApp| {
-        run_frame_with_events(app, &ctx, vec![egui::Event::PointerGone]);
-        let shapes = flat_shapes(&run_frame(app, &ctx));
-        [TRAIL, TAPE, GEAR].map(|control| key_look(&shapes, flow_control(app, control)))
-    };
-    let palette = crate::theme::get(&ctx);
-    let lit = KeyLook {
-        dot: Some(palette.flow_key_lit_dot()),
-        glow: true,
-        body: None,
-    };
-    let unlit = KeyLook {
-        dot: Some(palette.flow_key_unlit_dot()),
-        glow: false,
-        body: None,
-    };
-    let bare = KeyLook {
-        dot: None,
-        glow: false,
-        body: None,
-    };
-    assert_eq!(
-        looks(&mut app),
-        [lit, lit, bare],
-        "both sides, the panel shut"
-    );
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::CandlesOnly);
-    assert_eq!(looks(&mut app), [lit, unlit, bare], "the tape put away");
-    let gear = flow_control(&app, GEAR).center();
-    click_chart(&mut app, &ctx, gear);
-    run_frame(&mut app, &ctx);
-    assert!(panel_open(&app));
-    let well = KeyLook {
-        body: Some(palette.flow_key_down()),
-        ..bare
-    };
-    assert_eq!(
-        looks(&mut app),
-        [lit, unlit, well],
-        "the open panel sinks the gear"
-    );
-
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::Beside);
-    let quiet = quantick_chart::connection_state::ConnectionState {
-        link: quantick_chart::connection_state::Link::Quiet,
-        ..app.active_tab().core.connection.state()
-    };
-    app.active_tab_mut().tape_mut().observe_market(quiet);
-    let [_, tape, _] = looks(&mut app);
-    assert_eq!(
-        tape,
-        KeyLook {
-            dot: Some(crate::theme::WARN),
-            ..unlit
-        },
-        "held by the market"
-    );
-}
-
-/// With no body to light or sink, a key still answers the hand: a lit key's dot
-/// glows brighter under the pointer, and a held key dims its dot and word.
-#[test]
-fn a_bodiless_key_answers_hover_and_press() {
-    use crate::pane_header::{DOT_GLOW_HOVERED, KEY_PRESSED_OPACITY};
-    use quantick_chart::pane_header::{KEY_DOT_PX, key_dot_inset};
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerGone]);
-    run_frame(&mut app, &ctx);
-    let key = flow_control(&app, TRAIL);
-    let center = key.left_center() + egui::vec2(key_dot_inset(true), 0.0);
-    // The fills of the circles round the dot, widest first, and the dot's own.
-    let circles = |output: &egui::FullOutput| {
-        let mut found: Vec<_> = flat_shapes(output)
-            .into_iter()
-            .filter_map(|shape| match shape {
-                egui::Shape::Circle(circle) if circle.center == center => {
-                    Some((circle.radius, circle.fill))
-                }
-                _ => None,
-            })
-            .collect();
-        found.sort_by(|a, b| b.0.total_cmp(&a.0));
-        found
-    };
-    let palette = crate::theme::get(&ctx);
-    let lit = palette.flow_key_lit_dot();
-    let rest = circles(&run_frame(&mut app, &ctx));
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(center)]);
-    let hovered = circles(&run_frame(&mut app, &ctx));
-    let glow = DOT_GLOW_HOVERED
-        .map(|(past, strength)| (KEY_DOT_PX / 2.0 + past, lit.gamma_multiply(strength)));
-    assert_eq!(hovered[..2], glow, "a brighter glow under the pointer");
-    assert_ne!(hovered[..2], rest[..2]);
-    assert_eq!(hovered[2], (KEY_DOT_PX / 2.0, lit));
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(center),
-            egui::Event::PointerButton {
-                pos: center,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
-    );
-    let pressed = circles(&run_frame(&mut app, &ctx));
-    let dimmed = lit.gamma_multiply(KEY_PRESSED_OPACITY);
-    assert_eq!(
-        pressed.last(),
-        Some(&(KEY_DOT_PX / 2.0, dimmed)),
-        "held down"
-    );
-}
-
-/// The band reads left to right: the mark, its rule, Trail, Tape; the gear ends
-/// it on the right. Dark keeps its slate band, Light turns graphite, each with its
-/// own ink and closing rule.
-#[test]
-fn the_band_reads_mark_rule_keys_and_gear_in_both_themes() {
-    let rgb = egui::Color32::from_rgb;
-    for (source, band, ink, rule) in [
-        (
-            quantick_appearance::DARK,
-            rgb(0x1E, 0x24, 0x33),
-            rgb(0xE8, 0xEC, 0xF2),
-            rgb(0x2E, 0x36, 0x48),
-        ),
-        (
-            quantick_appearance::LIGHT,
-            rgb(0x4A, 0x50, 0x59),
-            rgb(0xF2, 0xF4, 0xF7),
-            rgb(0x3A, 0x3F, 0x45),
-        ),
-    ] {
-        let ctx = egui::Context::default();
-        let (mut app, _ends) = flow_fixture(&ctx);
-        app.runtime
-            .appearance
-            .apply_candidate(source, false)
-            .unwrap();
-        run_frame(&mut app, &ctx);
-        let output = run_frame(&mut app, &ctx);
-        let shapes = flat_shapes(&output);
-        let mark = painted_text_rects(&output, "ORDER FLOW")[0];
-        let [trail, tape, gear] = [TRAIL, TAPE, GEAR].map(|control| flow_control(&app, control));
-        assert!(
-            mark.right() < trail.left() && trail.right() < tape.left(),
-            "{mark:?} {trail:?} {tape:?}"
-        );
-        assert!(tape.right() < gear.left(), "{tape:?} {gear:?}");
-        let fill = shapes.iter().any(|shape| {
-            matches!(shape, egui::Shape::Rect(seen)
-                if seen.fill == band && seen.rect.contains_rect(trail.union(gear)))
-        });
-        assert!(fill, "the band's fill");
-        let lines = |colour: egui::Color32| {
-            shapes
-                .iter()
-                .filter_map(move |shape| match shape {
-                    egui::Shape::LineSegment { points, stroke } if stroke.color == colour => {
-                        Some(*points)
-                    }
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        };
-        let separator = lines(ink.gamma_multiply(0.35));
-        assert!(
-            separator
-                .iter()
-                .any(|[from, to]| from.x == to.x && from.x > mark.right() && from.x < trail.left()),
-            "the rule between the mark and the keys: {separator:?}"
-        );
-        assert!(
-            lines(rule)
-                .iter()
-                .any(|[from, to]| from.y == to.y && from.y > gear.bottom()),
-            "the band's closing rule"
-        );
-        let mark_ink = shapes.iter().find_map(|shape| match shape {
-            egui::Shape::Text(text) if text.galley.text() == "ORDER FLOW" => {
-                Some(text.galley.job.sections[0].format.color)
-            }
-            _ => None,
-        });
-        assert_eq!(mark_ink, Some(ink), "the mark's ink");
-    }
 }
 
 /// A key's tooltip: its name and shortcut on the first line, then what its side

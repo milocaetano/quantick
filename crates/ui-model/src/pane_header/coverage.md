@@ -15,11 +15,11 @@ folded, moved or deleted.
 
 | App test | Now |
 | --- | --- |
-| `the_flow_chart_starts_below_its_header` | Still an app test. |
+| `the_flow_chart_starts_below_its_header` | Folded into `the_headers_sit_on_the_band_grid_and_follow_the_divider`. |
 | `the_bars_control_changes_only_its_own_pane_and_leaves_focus_alone` | Folded into `each_pane_header_drives_its_own_pane_and_leaves_focus_alone` (the flow and a lower time pane's menu, focus elsewhere). |
 | `stacked_panes_each_own_their_menu_and_focus_never_moves` | Folded into `each_pane_header_drives_its_own_pane_and_leaves_focus_alone`. |
-| `each_pane_paints_only_the_controls_it_accepts` | Still an app test. |
-| `the_side_switches_wear_their_words_and_lose_them_on_a_narrow_line` | Still an app test. |
+| `each_pane_paints_only_the_controls_it_accepts` | Folded into `the_headers_sit_on_the_band_grid_and_follow_the_divider` (the time pane's capsule in its header, clear of the `⋯`). Which controls each side holds: `chart::pane_header::each_side_holds_its_own_controls`. |
+| `the_side_switches_wear_their_words_and_lose_them_on_a_narrow_line` | Folded into `a_narrow_flow_header_neither_overlaps_nor_clips_and_keeps_its_fx`. |
 | `each_side_wears_its_label` | Still an app test. |
 | `a_capsule_at_rest_answers_and_the_scene_does_not_see_its_tier` | Still an app test. |
 | `the_view_keys_toggle_their_side_alone_and_never_open_a_tab_or_replay` | Folded into `the_view_keys_reach_the_focused_flow_pane_alone`. The moves: `orderflow::config::lane_view_tests::the_tape_key_goes_to_tape_only_and_from_there_beside` and `the_trail_key_mirrors_the_tape_key`. |
@@ -28,7 +28,7 @@ folded, moved or deleted.
 | `candles_hidden_take_their_capsule_and_keep_their_state` | Folded into `the_view_keys_reach_the_focused_flow_pane_alone` (glyphs gone, `Ctrl+B` and `Ctrl+F` refused, state kept, both back beside). |
 | `a_glyph_the_data_blocks_is_not_painted_and_returns_with_the_data` | Still an app test. |
 | `a_press_on_a_capsule_never_reaches_the_chart` | Folded into `a_press_on_the_header_stays_in_the_header`. |
-| `a_narrow_tape_keeps_its_capsule` | Still an app test. |
+| `a_narrow_tape_keeps_its_capsule` | Kept as `a_narrow_tapes_header_spans_the_price_axis`. |
 | `a_sample_hides_with_its_target_and_its_slot_stays` | Deleted: `chart::pane_header::a_sample_follows_its_bubbles`. |
 | `the_header_is_painted_in_all_three_views` | Folded into `the_side_switches_carry_the_header_through_every_view`. Which side each view keeps: `chart::flow_band::the_view_decides_the_sides`. |
 | `dragging_a_sample_moves_its_own_target_and_never_the_chart` | Folded into `a_press_on_the_header_stays_in_the_header`. The scale: `chart::pane_header::dragging_a_sample_up_grows_it_within_the_range`. |
@@ -36,7 +36,7 @@ folded, moved or deleted.
 | `a_wheel_over_the_header_is_private_and_the_chart_below_it_still_zooms` | Folded into `a_press_on_the_header_stays_in_the_header`. |
 | `the_header_hovers_and_resizes_without_id_diagnostics_at_each_density` | Still an app test. |
 | `the_scene_names_each_header_control_and_its_call` | Still an app test. |
-| `a_narrow_header_never_overlaps_or_lists_a_clipped_control` | Still an app test. |
+| `a_narrow_header_never_overlaps_or_lists_a_clipped_control` | Folded into `a_narrow_flow_header_neither_overlaps_nor_clips_and_keeps_its_fx`. The order things give way: `chart::pane_header::a_narrowing_strip_gives_things_up_in_order`. |
 | `a_right_click_on_the_flow_footprint_glyph_focuses_the_flow_pane` | Folded into `each_pane_header_drives_its_own_pane_and_leaves_focus_alone`. |
 | `a_panned_view_survives_tape_only_and_the_way_back` | Folded into `the_candles_keep_their_place_while_the_tape_shows_alone`. |
 | `a_tape_closed_unlights_its_switch_and_the_switch_brings_it_back` | Folded into `the_side_switches_carry_the_header_through_every_view` (the switch brings the tape back at the default width). The last lit side: `orderflow::config::lane_fold_tests::the_last_lit_rule_sees_a_drag_closed_side` and `chart::pane_header::the_last_lit_segment_stays_lit_and_refuses_the_click`. |
@@ -47,7 +47,7 @@ folded, moved or deleted.
 | `a_held_tape_key_acts_once_and_never_opens_a_tab` | Folded into `the_view_keys_reach_the_focused_flow_pane_alone`. |
 | `the_indicators_glyph_opens_the_library_on_its_own_pane` | Folded into `the_fx_opens_the_library_on_its_pane_and_a_click_off_hands_the_app_back`. |
 | `the_toolbar_leaves_bars_and_indicators_to_the_panes` | Folded into `each_pane_header_drives_its_own_pane_and_leaves_focus_alone` (no "bars", one `ƒx` per pane). |
-| `a_narrow_pane_keeps_its_indicators_glyph_in_reach` | Still an app test. |
+| `a_narrow_pane_keeps_its_indicators_glyph_in_reach` | Folded into `a_narrow_flow_header_neither_overlaps_nor_clips_and_keeps_its_fx` (the `ƒx` clicked at 240 px). |
 | `a_click_outside_the_library_hands_the_app_back` | Folded into `the_fx_opens_the_library_on_its_pane_and_a_click_off_hands_the_app_back`. |
 | `the_gear_opens_a_panel_the_chart_shrinks_for_and_closes_it` | Still an app test. |
 | `the_panel_key_opens_and_closes_it` | Still an app test. |
@@ -68,15 +68,15 @@ folded, moved or deleted.
 | `a_section_asked_for_lands_at_the_top_of_the_scroll` | Still an app test. |
 | `each_gear_menu_entry_opens_its_section` | Still an app test. |
 | `a_market_hold_refuses_both_segments_and_both_keys` | Folded into `a_market_hold_refuses_the_header_until_the_rail_is_clicked`. The refusal: `chart::pane_header::a_market_hold_turns_the_tape_segment_and_refuses_both`. |
-| `the_flow_pane_wears_its_band_frame_and_side_headers` | Still an app test. |
-| `the_side_headers_follow_a_dragged_divider` | Still an app test. |
+| `the_flow_pane_wears_its_band_frame_and_side_headers` | Kept as `the_headers_sit_on_the_band_grid_and_follow_the_divider`. The frame: `chart::flow_band::the_pane_carves_band_row_and_chart_inside_the_frame`. |
+| `the_side_headers_follow_a_dragged_divider` | Folded into `the_headers_sit_on_the_band_grid_and_follow_the_divider`. |
 | `a_closed_side_leaves_one_header_at_full_width` | Deleted: `chart::flow_band::the_headers_split_where_the_chart_does` and `the_view_decides_the_sides`. |
 | `a_tape_alone_shows_no_bars_and_no_indicators_button` | Still an app test. |
-| `the_flow_time_axis_stands_on_the_frame_tone` | Still an app test. |
-| `the_headers_paint_no_wrapper_behind_their_icons` | Still an app test. |
-| `the_band_keys_wear_a_dot_and_no_body` | Still an app test. |
-| `a_bodiless_key_answers_hover_and_press` | Still an app test. |
-| `the_band_reads_mark_rule_keys_and_gear_in_both_themes` | Still an app test. |
+| `the_flow_time_axis_stands_on_the_frame_tone` | Folded into `the_header_band_paints_bare_glyphs_in_both_themes`. |
+| `the_headers_paint_no_wrapper_behind_their_icons` | Folded into `the_header_band_paints_bare_glyphs_in_both_themes`. |
+| `the_band_keys_wear_a_dot_and_no_body` | Kept as `a_band_key_wears_a_dot_that_answers_the_hand`. |
+| `a_bodiless_key_answers_hover_and_press` | Folded into `a_band_key_wears_a_dot_that_answers_the_hand`. |
+| `the_band_reads_mark_rule_keys_and_gear_in_both_themes` | Kept as `the_header_band_paints_bare_glyphs_in_both_themes`. |
 | `a_key_tooltip_names_the_key_and_says_what_its_side_shows` | Still an app test. |
 | `the_scene_lists_the_bars_and_indicators_only_with_the_trail` | Still an app test. |
 | `the_live_strip_stands_on_the_trail` | Deleted: `chart::flow_band::the_strip_is_the_trails` (the strip's span beside the tape, its gutter width alone and none tape alone) and `a_narrow_trail_keeps_its_candles_before_the_strip`. |
