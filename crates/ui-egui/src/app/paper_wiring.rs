@@ -123,7 +123,7 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     fn journal_scope(&self) -> JournalScope {
         journal_scope(&self.runtime.tabs)
     }
-    fn journal_timezone(&self) -> crate::timezone::TzOffset {
+    fn journal_timezone(&self) -> quantick_engine::civil::TzOffset {
         self.runtime.tz
     }
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {

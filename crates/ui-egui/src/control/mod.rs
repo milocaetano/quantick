@@ -47,9 +47,7 @@ pub(crate) use quantick_control::annotation::{
 };
 pub(crate) use quantick_control_handlers::wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
 #[cfg(test)]
-pub(crate) use quantick_control_host::authority::{
-    DESCRIBE_CAPABILITY_ID, SNAPSHOT_CAPABILITY_ID, TRADER_PROFILE_ID,
-};
+pub(crate) use quantick_control_host::authority::SNAPSHOT_CAPABILITY_ID;
 #[cfg(test)]
 pub(crate) use scene::scene_snapshot;
 

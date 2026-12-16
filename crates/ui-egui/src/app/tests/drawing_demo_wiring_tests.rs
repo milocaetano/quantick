@@ -179,7 +179,7 @@ fn demo_case(case: &str, env: Env) {
             };
             assert!(!app.surfaces.drawing_chrome.demos().gallery_requested());
             let pane = &app.active_tab().flow_pane;
-            assert!(pane.drawings.items().len() >= drawings::DRAWING_TOOLS.len());
+            assert!(pane.drawings.items().len() >= quantick_drawings::DRAWING_TOOLS.len());
             if case != "recut" {
                 let first = &pane.drawings.items()[0];
                 assert_eq!(
@@ -240,7 +240,7 @@ fn demo_case(case: &str, env: Env) {
                     .drawings
                     .items()
                     .iter()
-                    .filter(|d| matches!(d.band, drawings::DrawingBand::Indicator(_)))
+                    .filter(|d| matches!(d.band, quantick_drawings::DrawingBand::Indicator(_)))
                     .collect();
                 assert_eq!(band_drawings.len(), 2);
                 let level = band_drawings
@@ -289,7 +289,7 @@ fn demo_case(case: &str, env: Env) {
                 "parallel-channel"
             };
             app.surfaces.toolrail.arm(Tool::Drawing(
-                drawings::DRAWING_TOOLS
+                quantick_drawings::DRAWING_TOOLS
                     .into_iter()
                     .find(|tool| tool.id() == id)
                     .unwrap(),
@@ -319,7 +319,7 @@ fn demo_case(case: &str, env: Env) {
                     egui::pos2(500.0, 300.0)
                 }
             );
-            assert_eq!(hand.constrain, drawings::Constrain::Level);
+            assert_eq!(hand.constrain, quantick_drawings::Constrain::Level);
             if case == "draft" {
                 let points = &pane.drawings.draft().unwrap().points;
                 assert_eq!(points[0], ChartPoint::at_time(141.5, 99.4, Some(15_200)));

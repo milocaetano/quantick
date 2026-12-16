@@ -190,7 +190,7 @@ fn a_stray_store_hook_in_a_default_build_turns_saving_off_and_says_so() {
     ));
     quantick_stores::layouts::save(
         &dir.join("layouts.toml"),
-        &crate::layouts::LayoutBook::default(),
+        &quantick_workspace::layout_document::LayoutBook::default(),
     );
     quantick_stores::chart_layers::save(&dir.join("chart-layers.toml"), &Default::default());
     assert_eq!(

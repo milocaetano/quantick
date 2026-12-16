@@ -8,7 +8,7 @@ use quantick_ui_model::settings_window::{AgentNote, Control, Effects, Intent, Mo
 
 use super::{HostEffect, SurfaceEnv, SurfaceResponse, ViewContext};
 use crate::theme::{self, choice::record};
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 
 const SETTINGS_SIZE_PX: [f32; 2] = [640.0, 340.0];
 const SECTION_LIST_WIDTH_PX: f32 = 120.0;

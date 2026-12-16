@@ -5,7 +5,8 @@
 use eframe::egui;
 use quantick_chart::style::PremultipliedRgba;
 
-use super::{Drawing, DrawingStyle, ToolShortcut};
+use super::Drawing;
+use quantick_drawings::{DrawingStyle, ToolShortcut};
 
 /// The colour of a [`DrawingStyle`] as the painter takes it; the only
 /// crossing into egui.

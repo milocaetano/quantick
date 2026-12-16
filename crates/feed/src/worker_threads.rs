@@ -1,10 +1,11 @@
-//! The worker progress port, `quantick_backpressure::progress`, and the
-//! threads and clock this window runs its workers on.
+//! The threads and clock the window runs its workers on, behind
+//! `quantick_backpressure::worker`'s port. This is the level of the graph
+//! that owns threads and the clock, so the port's one real implementation
+//! lives here.
 
 use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-pub(crate) use quantick_backpressure::progress::*;
 use quantick_backpressure::worker::{WorkerLife, WorkerThreads};
 
 /// How long a worker holding unfinished output waits for more input before

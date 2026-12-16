@@ -1,4 +1,5 @@
 use super::*;
+use quantick_chart::indicator_views::PaneSizing;
 #[test]
 fn enlarged_indicator_header_and_collapsed_strip_share_the_layout_budget() {
     for scale in [1.0, 2.0] {

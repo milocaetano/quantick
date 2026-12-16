@@ -1,6 +1,6 @@
 use super::*;
-use crate::indicators::IndicatorViews;
 use crate::indicators::library::EMBEDDED_SCRIPTS;
+use quantick_chart::indicator_views::IndicatorViews;
 use quantick_engine::{Side, TickBarBuilder, Trade, golden as engine_golden};
 use rust_decimal::Decimal;
 

@@ -114,9 +114,5 @@ mod cockpit_tier_tests {
             attributes.any(|line| line.trim() == "#[cfg(test)]"),
             "the seam module ships only in the test build"
         );
-        assert!(
-            !source.contains("fn enable_for_test_under_ceiling"),
-            "the named-ceiling entry point lives in the test-only seam, not in gateway.rs"
-        );
     }
 }

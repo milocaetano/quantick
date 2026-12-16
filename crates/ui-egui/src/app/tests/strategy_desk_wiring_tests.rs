@@ -81,15 +81,15 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
     let app = h.state_mut();
     let calls = Arc::new(Mutex::new(Vec::new()));
     app.audio.alerts = Box::new(RefusingSpeaker(calls.clone()));
-    let rectangle = drawings::DRAWING_TOOLS
+    let rectangle = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
         .unwrap();
     let pane = &mut app.active_tab_mut().flow_pane;
     pane.drawings
-        .place(rectangle, drawings::ChartPoint::at(0.0, 100.0));
+        .place(rectangle, quantick_drawings::ChartPoint::at(0.0, 100.0));
     pane.drawings
-        .place(rectangle, drawings::ChartPoint::at(60.0, 110.0));
+        .place(rectangle, quantick_drawings::ChartPoint::at(60.0, 110.0));
     let drawing = pane.drawings.items()[0].id;
     pane.drawings.select(None);
     let mut form =

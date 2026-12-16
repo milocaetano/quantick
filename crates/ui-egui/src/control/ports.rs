@@ -16,7 +16,7 @@ impl DeskReport for PaperTrading {
     fn report_change(
         &mut self,
         change: Option<quantick_paper::report::snapshot::ReportChange>,
-        tz: crate::timezone::TzOffset,
+        tz: quantick_engine::civil::TzOffset,
     ) -> quantick_paper::report::snapshot::ReportReadout {
         let (report, env) = (**self).account_mut().report_parts();
         report.change(change, tz, &env)

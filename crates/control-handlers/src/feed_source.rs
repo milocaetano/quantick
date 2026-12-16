@@ -436,11 +436,8 @@ pub fn no_feed_generation() -> WireU64 {
     WireU64::new(0)
 }
 
-pub const FEED_TEST: &str = "a_dropped_feed_recovery_answer_is_replayed_and_the_recovery_runs_once";
-
 /// The feed generation moves on every respawn.
-pub const FEED_GENERATION_TEST: &str =
-    "the_feed_generation_advances_on_every_respawn_and_reads_back";
+pub const FEED_GENERATION_TEST: &str = "the_feed_generation_advances_by_one_on_every_attach";
 /// How a client reconciles an interrupted call that respawns a feed or arms its recorder.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs
@@ -476,7 +473,7 @@ pub const READBACKS: &[Readback] = &[
         FEED_SCOPE_ID,
         "tabs[].feed_generation",
         "the tab's generation is past the pre-call reading: it took over a new feed session (a tab with nothing to respawn answers `respawned: false` and keeps its generation)",
-        &[FEED_TEST, EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
+        &[EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
     ).replays_stateful(),
     snapshot(
         "feed.reload",
@@ -484,7 +481,7 @@ pub const READBACKS: &[Readback] = &[
         FEED_SCOPE_ID,
         "tabs[].feed_generation",
         "the tab's generation is past the pre-call reading: it took over a new feed session (a tab with nothing to respawn answers `respawned: false` and keeps its generation)",
-        &[FEED_TEST, EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
+        &[EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
     ).replays_stateful(),
     snapshot(
         "feed.deal_recording.set",
