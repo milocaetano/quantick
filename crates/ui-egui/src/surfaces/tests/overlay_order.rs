@@ -111,7 +111,9 @@ fn leading_overlay_preserves_hooks_capture_and_actual_toast_interleaving() {
         vec![
             HostEffect::First((3, 10)),
             HostEffect::Second((8, 17)),
-            HostEffect::Toast(quantick_ui_model::toast::Effects { undo_drawing: true })
+            HostEffect::Toast(quantick_ui_model::toast::Effects {
+                undo_drawing: vec![(0, Default::default())]
+            })
         ]
     );
     registry.phase_trace.as_mut().unwrap().clear();
@@ -302,7 +304,9 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
         fixtures,
         vec![
             HostEffect::First((5, 10)),
-            HostEffect::Toast(quantick_ui_model::toast::Effects { undo_drawing: true }),
+            HostEffect::Toast(quantick_ui_model::toast::Effects {
+                undo_drawing: vec![(0, Default::default())]
+            }),
             HostEffect::Second((8, 17))
         ]
     );

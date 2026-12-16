@@ -1,11 +1,14 @@
 //! Deterministic acknowledgement arbitration; time is supplied in nanoseconds.
 use std::borrow::Cow;
+/// The panes an Undo restores, each as (stable tab id, side).
+pub type Panes = Vec<(u64, quantick_chart_interaction::pane::PaneSide)>;
 const WINDOW: i128 = 8_000_000_000;
 #[derive(Debug, PartialEq)]
 struct Pending {
     message: Cow<'static, str>,
     shown_at: i128,
-    offers_undo: bool,
+    /// The panes (tab id, side) the Undo this note offers restores; empty when it offers none.
+    undo: Panes,
 }
 #[derive(Default, Debug, PartialEq)]
 pub struct State {
@@ -17,7 +20,7 @@ impl State {
         self.pending.as_ref().map(|p| p.message.as_ref())
     }
     pub fn offers_undo(&self) -> bool {
-        self.pending.as_ref().is_some_and(|p| p.offers_undo)
+        self.pending.as_ref().is_some_and(|p| !p.undo.is_empty())
     }
 }
 #[derive(Debug, PartialEq)]
@@ -29,13 +32,15 @@ pub enum Intent {
     NoteWithUndo {
         message: Cow<'static, str>,
         now: i128,
+        panes: Panes,
     },
     Tick(i128),
     Undo,
 }
 #[derive(Default, Debug, PartialEq)]
 pub struct Effects {
-    pub undo_drawing: bool,
+    /// The panes to undo on; empty when nothing was asked.
+    pub undo_drawing: Panes,
 }
 pub struct Model;
 impl crate::Model for Model {
@@ -46,23 +51,23 @@ impl crate::Model for Model {
         match intent {
             Intent::Note { message, now } => {
                 if state.pending.as_ref().is_some_and(|p| {
-                    p.offers_undo && now.saturating_sub(p.shown_at).max(0) < WINDOW
+                    !p.undo.is_empty() && now.saturating_sub(p.shown_at).max(0) < WINDOW
                 }) {
                     state.deferred = Some(message);
                 } else {
                     state.pending = Some(Pending {
                         message,
                         shown_at: now,
-                        offers_undo: false,
+                        undo: Vec::new(),
                     });
                 }
             }
-            Intent::NoteWithUndo { message, now } => {
+            Intent::NoteWithUndo { message, now, panes } => {
                 state.deferred = None;
                 state.pending = Some(Pending {
                     message,
                     shown_at: now,
-                    offers_undo: true,
+                    undo: panes,
                 });
             }
             Intent::Tick(now) => {
@@ -79,13 +84,13 @@ impl crate::Model for Model {
                     state.pending = Some(Pending {
                         message,
                         shown_at: now,
-                        offers_undo: false,
+                        undo: Vec::new(),
                     });
                 }
             }
             Intent::Undo => {
-                state.pending = None;
-                return Effects { undo_drawing: true };
+                let undo_drawing = state.pending.take().map(|p| p.undo).unwrap_or_default();
+                return Effects { undo_drawing };
             }
         }
         Effects::default()

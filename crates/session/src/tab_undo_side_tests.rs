@@ -43,7 +43,7 @@ fn undo_on_the_deleted_side_restores_that_marks_not_the_selection_holders() {
     );
     let flow_undo_depth = tab.pane(PaneSide::Flow).drawings.undo_depth();
 
-    tab.undo_drawing(Some(PaneSide::Time(0)));
+    tab.undo_drawing(PaneSide::Time(0));
 
     assert_eq!(
         marks(&tab, PaneSide::Time(0)),

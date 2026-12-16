@@ -9,7 +9,6 @@
 use super::execute::{self, DrawingDesk, DrawingOutcome};
 use super::{DrawingChromeAsk, State, quick_range};
 use quantick_alerts::delivery::AlertSink;
-use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::quick_range::conversion_plan::PlacementOutcome;
 use quantick_control::error::ControlError;
 use quantick_control_wire::alerts::DrawingSelector;
@@ -25,7 +24,7 @@ pub const QUICK_RANGE_REFUSED: &str =
 /// covers that without a heap queue; a ninth notice spills rather than panics.
 #[derive(Default)]
 pub struct DrawingEffects {
-    pub notices: smallvec::SmallVec<[(String, Instant, Option<PaneSide>); 8]>,
+    pub notices: smallvec::SmallVec<[(String, Instant, crate::toast::Panes); 8]>,
     pub inspector_moved: bool,
     /// Pick this tool as the rail does: a conversion left a draft to finish,
     /// or the bar's pencil was clicked.
@@ -36,7 +35,7 @@ pub struct DrawingEffects {
 
 impl DrawingEffects {
     pub fn note(&mut self, text: impl Into<String>, now: Instant) {
-        self.notices.push((text.into(), now, None));
+        self.notices.push((text.into(), now, Vec::new()));
     }
     /// Stamp the executor's notices with `now`, keeping their order.
     pub fn absorb(&mut self, outcome: DrawingOutcome, now: Instant) {

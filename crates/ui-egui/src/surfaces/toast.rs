@@ -10,7 +10,6 @@ pub(crate) type ToastSurface = super::Adapter<Model, View>;
 #[derive(Default)]
 pub(crate) struct View {
     anchor: Option<Instant>,
-    pub(crate) undo_on: Option<quantick_chart_interaction::pane::PaneSide>,
     #[cfg(test)]
     undo_rect: Option<egui::Rect>,
 }
@@ -45,14 +44,13 @@ pub(crate) fn note_with_undo(
     surface: &mut ToastSurface,
     message: impl Into<Cow<'static, str>>,
     now: Instant,
-    side: quantick_chart_interaction::pane::PaneSide,
+    panes: quantick_ui_model::toast::Panes,
 ) {
     let now = surface.view.time(now);
-    surface.view.undo_on = Some(side);
-    surface.update(Intent::NoteWithUndo { message: message.into(), now });
+    surface.update(Intent::NoteWithUndo { message: message.into(), now, panes });
 }
 pub(crate) fn effects(effect: quantick_ui_model::toast::Effects) -> SurfaceResponse {
-    SurfaceResponse::effect_if(effect.undo_drawing, super::HostEffect::Toast(effect))
+    SurfaceResponse::effect_if(!effect.undo_drawing.is_empty(), super::HostEffect::Toast(effect))
 }
 impl super::View<Model> for View {
     fn id(&self) -> &'static str {
@@ -69,6 +67,7 @@ impl super::View<Model> for View {
             Some("undo") => Some(Intent::NoteWithUndo {
                 message: "Trend line deleted.".into(),
                 now,
+                panes: vec![(0, Default::default())],
             }),
             _ => None,
         }
