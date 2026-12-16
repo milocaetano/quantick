@@ -238,7 +238,7 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
         &mut registry.toast,
         "removed fixture",
         now,
-        Default::default(),
+        vec![(0, Default::default())],
     );
     let ctx = egui::Context::default();
     let env = SurfaceEnv::quiet(now);
