@@ -52,7 +52,6 @@ fn a_release_frame_has_no_harness_stage() {
         harness,
         [
             "HistoryNoteHook",
-            "EnableControlAccess",
             "TakeMark",
             "AnnotateHooks",
             "EvidenceHook",
@@ -60,7 +59,7 @@ fn a_release_frame_has_no_harness_stage() {
             "WindowStartupHook",
         ]
     );
-    assert_eq!(release::FrameStage::COUNT, 34);
+    assert_eq!(release::FrameStage::COUNT, 35);
     assert_eq!(harness::FrameStage::COUNT, 41);
 }
 

@@ -99,6 +99,7 @@ pub(crate) fn run() -> eframe::Result {
         }),
         #[cfg(feature = "control-harness")]
         control: crate::app::control_host::ControlLaunch::capture(|name| std::env::var_os(name)),
+        control_access: startup.env.control_access,
         #[cfg(feature = "quick-range-harness")]
         quick_range: crate::surfaces::drawing_chrome::QuickRangeLaunch::capture(|name| {
             std::env::var_os(name)

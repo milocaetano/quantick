@@ -270,9 +270,16 @@ fn a_saves_off_session_neither_opens_a_workspace_nor_forgets_one() {
 }
 
 /// The same scan over configuration alone refuses nothing, and saving works.
+/// Agent access at launch is configuration: a default build launched with it
+/// still saves.
 #[test]
 fn configuration_alone_keeps_saving_on() {
-    let environment = ["QUANTICK_CONFIG", "QUANTICK_BUBBLES", "QUANTICK_GIT_COMMIT"];
+    let environment = [
+        "QUANTICK_CONFIG",
+        "QUANTICK_BUBBLES",
+        "QUANTICK_GIT_COMMIT",
+        "QUANTICK_CONTROL_ACCESS",
+    ];
     let reason = crate::launch::persistence_refusal(
         environment.into_iter(),
         &crate::hooks::configuration_names(),
