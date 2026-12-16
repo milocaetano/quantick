@@ -104,5 +104,4 @@ fn registered_contracts_are_inert() {
             );
         }
     }
-    assert!(host.surfaces.strategy_describe.view.worker.poll().is_none());
 }

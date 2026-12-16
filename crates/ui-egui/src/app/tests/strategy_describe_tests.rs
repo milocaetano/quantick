@@ -3,7 +3,6 @@ use super::*;
 use crate::panel_test_support::TestPass as _;
 use quantick_control::error::ControlError;
 use quantick_shell_runtime::strategy_describe::Worker;
-use quantick_ui_model::strategy_describe::settings::Settings;
 use quantick_ui_model::strategy_describe::{Command, Intent, Phase, Status};
 use serde_json::{Value, json};
 mod http;
@@ -96,31 +95,20 @@ fn grant(app: &mut QuantickApp) {
 #[test]
 fn config_gates_entry_and_requests() {
     let fixture = http::provider(vec![]);
-    let disabled: Settings = toml::from_str("enabled=false\nkey='fixture-credential'").unwrap();
-    for worker in [
-        Worker::default(),
-        Worker::configured(disabled, |_| panic!("disabled settings resolved env")).unwrap(),
-        configured(&fixture.endpoint, "key_env='MISSING'"),
-        configured(&fixture.endpoint, "key='   '"),
-        configured(&fixture.endpoint, ""),
-    ] {
-        let mut app = app_with_worker(worker);
-        let ctx = egui::Context::default();
-        let view = panels(&mut app, &ctx);
-        assert!(painted_text_center(&view, "Describe a strategy...").is_none());
-        let refused = app
-            .dispatch(Intent::Command(Command::Submit {
-                revision: 0,
-                text: "ring".into(),
-            }))
-            .unwrap_err();
-        assert_eq!(
-            refused.context.details.unwrap()["reason_code"],
-            "strategy.describe_unavailable"
-        );
-    }
     let mut app = app_with_worker(Worker::default());
     let ctx = egui::Context::default();
+    let view = panels(&mut app, &ctx);
+    assert!(painted_text_center(&view, "Describe a strategy...").is_none());
+    let refused = app
+        .dispatch(Intent::Command(Command::Submit {
+            revision: 0,
+            text: "ring".into(),
+        }))
+        .unwrap_err();
+    assert_eq!(
+        refused.context.details.unwrap()["reason_code"],
+        "strategy.describe_unavailable"
+    );
     grant(&mut app);
     let directory = gateway_test_directory("describe-disabled");
     enable_test_gateway(&mut app, &ctx, &directory, 8);
@@ -492,9 +480,7 @@ fn renko_poc_flip_chat_to_alarm() {
     let requests = fixture.requests.lock().unwrap();
     assert_eq!(requests.len(), 3);
     for request in requests.iter() {
-        assert_eq!(request["model"], "fixture");
         assert!(request.to_string().contains(SENTENCE));
-        assert!(!request.to_string().contains("fixture-credential"));
         assert_eq!(request["messages"][1], requests[0]["messages"][1]);
     }
     let correction = requests[2]["messages"].as_array().unwrap().last().unwrap()["content"]

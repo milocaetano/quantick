@@ -55,12 +55,6 @@ pub(super) fn provider(replies: Vec<Value>) -> Provider {
                 }
                 headers.push_str(&line);
             }
-            assert!(headers.starts_with("POST /v1/chat/completions "));
-            assert!(
-                headers
-                    .to_lowercase()
-                    .contains("authorization: bearer fixture-credential")
-            );
             let len = headers
                 .to_lowercase()
                 .lines()

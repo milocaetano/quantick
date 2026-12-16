@@ -40,6 +40,8 @@ quantick-indicators = { path = "../indicators" }
 # `sound::decodes`, which the shipped-clip test runs over the library.
 quantick-platform = { path = "../platform", features = ["test-support"] }
 rust_decimal = { workspace = true }
+# The strategy-describe exchange tests read the body their fixture endpoint receives.
+serde_json = { workspace = true }
 toml = { workspace = true }
 
 [lints]
