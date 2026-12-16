@@ -252,6 +252,7 @@ fn a_drawing_deleted_under_the_open_menu_drops_its_section_and_name() {
     assert_eq!(
         left,
         [
+            "Show trades",
             "configure footprint",
             "configure L2",
             "configure bubbles",
