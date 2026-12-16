@@ -1,4 +1,5 @@
 //! Source validation orchestration; stores remains the document/revision authority.
+use crate::invariant::Invariant;
 use crate::error::ModelError;
 use quantick_indicators::InputSpec;
 use quantick_stores::{
@@ -28,7 +29,7 @@ impl State {
     pub fn editor(&self) -> &ScriptEditor {
         self.editor
             .as_deref()
-            .expect("script action must settle before observation")
+            .invariant("script action must settle before observation")
     }
 }
 #[derive(Debug)]
@@ -92,7 +93,7 @@ impl crate::Model for Model {
             Intent::ActionSettled { editor, result } => {
                 assert!(state.editor.is_none(), "no action awaiting settlement");
                 state.editor = Some(editor);
-                let saved = state.dirty_save.take().expect("action context");
+                let saved = state.dirty_save.take().invariant("action context");
                 let mut effects = Vec::new();
                 if saved && let Ok(Some(document)) = &result {
                     effects.push(Effect::ObserveSaved(document.clone()));
@@ -104,7 +105,7 @@ impl crate::Model for Model {
                 let editor = state
                     .editor
                     .as_mut()
-                    .expect("settle action before next intent");
+                    .invariant("settle action before next intent");
                 match intent {
                     Intent::Requests {
                         actions,
@@ -121,7 +122,7 @@ impl crate::Model for Model {
                         state.dirty_save =
                             Some(matches!(action, ScriptEditorAction::Save) && editor.dirty);
                         vec![Effect::Dispatch {
-                            editor: state.editor.take().expect("settled editor"),
+                            editor: state.editor.take().invariant("settled editor"),
                             action,
                         }]
                     }
@@ -174,7 +175,7 @@ impl crate::Model for Model {
                         editor.complete(revision, Some(error.to_string()), vec![]);
                         vec![]
                     }
-                    Intent::ActionSettled { .. } => unreachable!("ActionSettled is matched in the outer arm before this inner match"),
+                    Intent::ActionSettled { .. } => crate::invariant::broken("ActionSettled is matched in the outer arm before this inner match"),
                 }
             }
         }

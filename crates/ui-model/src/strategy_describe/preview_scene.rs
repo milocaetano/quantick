@@ -1,6 +1,7 @@
 //! Paint list for the strategy-describe historical close preview plot and its
 //! buy/sell signal markers.
 
+use crate::invariant::Invariant;
 use quantick_appearance::Token;
 use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
 use quantick_engine::Side;
@@ -31,7 +32,7 @@ pub fn plot_scene(
 
     let prices: Vec<f64> = history
         .iter()
-        .map(|s| s.close.bar.close.to_f64().expect("a Decimal always converts to f64 (rust_decimal returns Some)"))
+        .map(|s| s.close.bar.close.to_f64().invariant("a Decimal always converts to f64 (rust_decimal returns Some)"))
         .collect();
     let (low, high) = prices
         .iter()

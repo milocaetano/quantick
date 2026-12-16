@@ -10,6 +10,7 @@ pub mod preview_scene;
 pub mod protocol;
 #[path = "strategy_describe/settings.rs"]
 pub mod settings;
+use crate::invariant::Invariant;
 use quantick_chart_interaction::drawing_model::DrawingId;
 use quantick_drawings::{Drawings, DrawingTool, alert_geometry::check_arm};
 use quantick_session::script_strategies::ScriptPlacement;
@@ -287,7 +288,7 @@ pub fn update(state: &mut State, intent: Intent) -> Effects {
                     let history = &state
                         .context
                         .as_ref()
-                        .expect("validation has a pinned chart")
+                        .invariant("validation has a pinned chart")
                         .history;
                     let range = history.first().zip(history.last()).map_or_else(
                         || "No loaded closed bars".into(),

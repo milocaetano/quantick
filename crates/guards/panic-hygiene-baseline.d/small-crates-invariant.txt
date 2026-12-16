@@ -1,0 +1,7 @@
+# One audited home per crate for the unwrap and panic sites that name an internal invariant.
+crates/alerts/src/invariant.rs +3
+crates/appearance/src/invariant.rs +2
+crates/chart-interaction/src/invariant.rs +2
+crates/drawings/src/invariant.rs +2
+crates/ui-model/src/invariant.rs +3
+!budget +12

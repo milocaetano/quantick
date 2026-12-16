@@ -1,5 +1,6 @@
 //! Named text roles. Font families select bundled fonts and retain glyph fallback.
 
+use crate::invariant::Invariant;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -151,7 +152,7 @@ impl Typography {
                     .ok_or_else(|| required("size"))?,
             });
         }
-        let mut result = Self(fonts.try_into().expect("one font per role"));
+        let mut result = Self(fonts.try_into().invariant("one font per role"));
         for (key, value) in values {
             let field = format!("typography.{key}");
             let role = FontRole::ALL

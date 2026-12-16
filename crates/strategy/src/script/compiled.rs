@@ -37,6 +37,10 @@ pub struct ScriptFault {
 
 impl ScriptFault {
     /// The first of a compile's errors, located in `source`.
+    #[expect(
+        clippy::expect_used,
+        reason = "only called on a failed compile, which always reports an error"
+    )]
     fn compiled(errors: &[PineError], source: &str) -> Self {
         let first = errors.first().expect("a failed compile reports an error");
         Self {

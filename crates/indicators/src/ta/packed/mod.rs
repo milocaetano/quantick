@@ -49,6 +49,10 @@ impl KernelLayout {
     /// arithmetic overflow in storage sizing.
     #[must_use]
     #[inline]
+    #[expect(
+        clippy::expect_used,
+        reason = "documented panic: storage sizing overflows only on absurd lookbacks"
+    )]
     pub fn new(kind: KernelKind, length: usize, auxiliary: usize) -> Self {
         use KernelKind::*;
         let window = |n: usize| n.checked_add(4).expect("kernel window size overflow");
