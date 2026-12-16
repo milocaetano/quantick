@@ -1,0 +1,68 @@
+{
+  "$defs": {
+    "JournaledTradeSelectionSnapshot": {
+      "description": "A journaled trade picked in the trades list, named as `journal.sessions`\nnames one: its session file and which of that file's trades it is.",
+      "properties": {
+        "closed_unix_ms": {
+          "format": "int64",
+          "type": "integer",
+          "x-unit": "unix_milliseconds"
+        },
+        "nth": {
+          "description": "How many earlier trades of the session share both times.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "opened_unix_ms": {
+          "format": "int64",
+          "type": "integer",
+          "x-unit": "unix_milliseconds"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "opened_unix_ms",
+        "closed_unix_ms",
+        "nth"
+      ],
+      "type": "object"
+    },
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`session.journal.pick`'s input: the row to pick, named as\n`interaction.selection` reports a pick. Neither field clears the pick.",
+  "properties": {
+    "journaled_trade": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JournaledTradeSelectionSnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "A journaled row, exactly as `interaction.selection` reports\n`journaled_trade`."
+    },
+    "paper_trade_row": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WireU64"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "A row of this session, as `interaction.selection` reports\n`paper_trade_row.row_index`."
+    }
+  },
+  "title": "JournalPickInput",
+  "type": "object"
+}

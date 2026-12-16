@@ -142,6 +142,7 @@ The three exclusion classes are closed:
 | `trade.journal.session.delete` | Delete a saved trading session behind an inline confirm | a session row's menu in the Trades tab, Del over the ledger | `session.journal.delete` | — |
 | `trade.journal.session.fold` | Fold a trading session shut inside its day, or open it | a session row's caret in the Trades tab | `session.journal.set` | — |
 | `trade.journal.session.rename` | Name a trading session | a session row's menu in the Trades tab, F2 over the ledger | `session.journal.set` | — |
+| `trade.journal.trade.pick` | Pick a trade in the ledger: the chart marks it and centres on it | a trade row's click in the Trades tab | `session.journal.pick` | — |
 | `trade.journal.trade.tag` | Tag a closed trade | the Trades tab's tag strip for the selected trade, # over the ledger | `session.journal.set` | — |
 | `layer.bubbles.toggle` | Switch the aggression bubbles on or off | trail capsule glyph, pane right-click layer menu, Ctrl+B | `layers.visibility.set` | — |
 | `layer.candle_aggression.toggle` | Show discreet aggression dots over tick candles | pane right-click layer menu, off until switched on | `layers.visibility.set` | — |
@@ -350,6 +351,7 @@ declares nothing here is a guard failure.
 | `trade.journal.session.delete` | the Trades tab session menu and Del over the ledger |
 | `trade.journal.session.fold` | the Trades tab session row caret |
 | `trade.journal.session.rename` | the Trades tab session menu and F2 over the ledger |
+| `trade.journal.trade.pick` | the Trades tab trade row click |
 | `trade.journal.trade.tag` | the Trades tab tag strip and # over the ledger |
 | `layer.candle_aggression.toggle` | the per-pane candle aggression layer is opt-in and has no glyph on a capsule or header |
 | `layer.tape_only.toggle` | the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries |

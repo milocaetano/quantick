@@ -4,20 +4,18 @@
 
 use quantick_control_handlers::{JournalAccess, analysis::AnalysisPane, trade::DeskReport};
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
+use quantick_paper::report::snapshot::{ReportChange, ReportReadout};
 
 use crate::control::ControlAccess;
 use crate::pane::ChartPane;
 use crate::paper_trading::PaperTrading;
+use crate::timezone::TzOffset;
 
 // The report and the ledger are this host's window state (`paper_report`'s
 // egui adapter), so only they are answered here; every trade call is
 // `TradeDesk`'s own impl over the tab's paper this dereferences to.
 impl DeskReport for PaperTrading {
-    fn report_change(
-        &mut self,
-        change: Option<quantick_paper::report::snapshot::ReportChange>,
-        tz: crate::timezone::TzOffset,
-    ) -> quantick_paper::report::snapshot::ReportReadout {
+    fn report_change(&mut self, change: Option<ReportChange>, tz: TzOffset) -> ReportReadout {
         let (report, env) = (**self).account_mut().report_parts();
         report.change(change, tz, &env)
     }
@@ -26,12 +24,8 @@ impl DeskReport for PaperTrading {
         report.reset(&env);
     }
     fn show_report(&mut self, report: quantick_paper::report::scope::PreparedReport) {
-        (**self)
-            .account_mut()
-            .report
-            .update(quantick_ui_model::paper_report::Intent::Scoped(Box::new(
-                report,
-            )));
+        let intent = quantick_ui_model::paper_report::Intent::Scoped(Box::new(report));
+        (**self).account_mut().report.update(intent);
     }
     fn selected_trade_index(&self) -> Option<usize> {
         (**self).account().report.selected_trade()

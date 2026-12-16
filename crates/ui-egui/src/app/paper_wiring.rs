@@ -7,7 +7,7 @@ pub(super) mod panel_effects;
 use std::path::PathBuf;
 
 use quantick_control_handlers::session_journal_export::ExportRefusal;
-use quantick_control_handlers::trade::PaperOwner;
+use quantick_control_handlers::trade::{ChartPick, PaperOwner, PickRefusal};
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError, apply_journal_edit, edit_toast,
 };
@@ -128,6 +128,9 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     }
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
         apply_journal_edit_across(&mut self.runtime.tabs, edit)
+    }
+    fn pick_ledger_trade(&mut self, pick: Option<ChartPick<'_>>) -> Result<bool, PickRefusal> {
+        super::frame::panels::pick_ledger_trade(self.runtime.active_tab_mut(), pick)
     }
 }
 

@@ -15,6 +15,7 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceResponse};
 use crate::surfaces::{HostEffect, Surfaces, ViewContext};
+use quantick_ui_model::paper_report::{Intent::Ledger, LedgerAction};
 use quantick_ui_model::tool_rail::{Effect, Facts, Intent};
 
 /// The browser window and, while the *active* tab plays a session, its
@@ -190,6 +191,21 @@ pub(in crate::app) fn center_flow_on_trade(tab: &mut Tab, opened: i64, closed: i
             }
         }
     }
+}
+
+/// A named pick in `tab`'s ledger: the transition a row click takes, then its centring.
+pub(in crate::app) fn pick_ledger_trade(
+    tab: &mut Tab,
+    pick: Option<quantick_control_handlers::trade::ChartPick<'_>>,
+) -> Result<bool, quantick_control_handlers::trade::PickRefusal> {
+    let (report, env) = tab.paper.account_mut().report_parts();
+    report.saved_rows(&env);
+    let intent = Ledger(report.pick(pick, env.live_closes(), env.symbol)?);
+    let ledger = report.update(intent).ledger;
+    if let Some(LedgerAction::Centre(opened, closed)) = ledger {
+        center_flow_on_trade(tab, opened, closed, false);
+    }
+    Ok(ledger.is_some())
 }
 
 /// Tell the connection states what this frame found: the active tab's on the

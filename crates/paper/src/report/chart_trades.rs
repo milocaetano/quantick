@@ -29,6 +29,16 @@ pub enum ChartPick<'a> {
     Journaled(&'a SessionKey, TradeRef),
 }
 
+/// Why a named ledger pick picked nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickRefusal {
+    /// No tab holds a Trades ledger.
+    NoLedger,
+    /// The ledger holds no such row: no close of this session at that
+    /// index, or no loaded journaled trade with that session and place.
+    UnknownTrade,
+}
+
 /// One market's journaled round trips, oldest close first.
 #[derive(Default)]
 pub struct JournaledTrades {

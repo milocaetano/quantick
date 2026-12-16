@@ -11,6 +11,7 @@ use super::*;
 use crate::test_support::{FakeAccess, FakeWindow, PaperDesk};
 use crate::trade::{PaperOwner, TradeDesk};
 use quantick_engine::civil::TzOffset;
+use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::session_edit::JournalScope;
 use quantick_session::paper::SharedChange;
 
@@ -22,6 +23,16 @@ struct FakeJournal {
     answer: Result<JournalEditOutcome, SessionEditError>,
     /// The active tab's desk and its ledger; `None` when no tab holds one.
     desk: Option<PaperDesk>,
+    /// Every ledger pick asked for, and what each answers.
+    picks: Vec<Option<Picked>>,
+    pick_answer: Result<bool, PickRefusal>,
+}
+
+/// A pick as the port saw it, owned.
+#[derive(Debug, PartialEq)]
+enum Picked {
+    Session(usize),
+    Journaled(SessionKey, TradeRef),
 }
 
 impl FakeJournal {
@@ -35,6 +46,8 @@ impl FakeJournal {
                     "no-such-trades-folder",
                 )),
             )),
+            picks: Vec::new(),
+            pick_answer: Ok(true),
         }
     }
 }
@@ -66,6 +79,13 @@ impl PaperOwner for FakeJournal {
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
         self.edits.push(edit.clone());
         self.answer.clone()
+    }
+    fn pick_ledger_trade(&mut self, pick: Option<ChartPick<'_>>) -> Result<bool, PickRefusal> {
+        self.picks.push(pick.map(|pick| match pick {
+            ChartPick::Session(index) => Picked::Session(index),
+            ChartPick::Journaled(session, at) => Picked::Journaled(session.clone(), at),
+        }));
+        self.pick_answer
     }
 }
 
@@ -411,4 +431,119 @@ fn journal_edits_are_never_recorded_into_or_replayed_from_a_control_trace() {
             "{capability}"
         );
     }
+}
+
+fn pick(window: &mut FakeJournal, input: Value) -> Result<Value, ControlError> {
+    let mut events = events();
+    let answer = journal_pick(window, &mut events, &FakeWindow::assistant(), &input);
+    let journaled = events.events.iter().map(|event| event.kind.as_str());
+    let expected = answer.is_ok().then_some(JOURNAL_PICK_EVENT_KIND);
+    assert_eq!(
+        journaled.collect::<Vec<_>>(),
+        Vec::from_iter(expected),
+        "one event per pick"
+    );
+    answer
+}
+
+#[test]
+fn a_pick_names_its_row_as_the_selection_reports_it_and_neither_clears() {
+    let mut window = FakeJournal::answering(Err(SessionEditError::Io("unused".to_owned())));
+    let trade = json!({
+        "session": session().to_string(), "opened_unix_ms": 1, "closed_unix_ms": 2, "nth": 1,
+    });
+    let result = pick(&mut window, json!({ "journaled_trade": trade })).expect("picked");
+    assert_eq!(
+        result["journaled_trade"], trade,
+        "the pick reads back as asked"
+    );
+    assert_eq!(result["centred"], true);
+    window.pick_answer = Ok(false);
+    let result = pick(&mut window, json!({ "paper_trade_row": "3" })).expect("picked");
+    assert_eq!(result["centred"], false, "the port's answer, not a guess");
+    pick(&mut window, json!({})).expect("cleared");
+    let at = TradeRef {
+        opened_ms: 1,
+        closed_ms: 2,
+        nth: 1,
+    };
+    assert_eq!(
+        window.picks,
+        vec![
+            Some(Picked::Journaled(session(), at)),
+            Some(Picked::Session(3)),
+            None
+        ]
+    );
+}
+
+#[test]
+fn a_pick_the_ledger_cannot_take_is_refused_with_a_code_to_branch_on() {
+    let both = json!({
+        "paper_trade_row": "0",
+        "journaled_trade": {
+            "session": session().to_string(), "opened_unix_ms": 1, "closed_unix_ms": 2, "nth": 0,
+        },
+    });
+    let bad_session = json!({
+        "journaled_trade": { "session": "../x.csv", "opened_unix_ms": 1, "closed_unix_ms": 2, "nth": 0 },
+    });
+    let cases = [
+        (
+            "both rows named",
+            both,
+            Ok(true),
+            codes::INVALID_REQUEST,
+            None,
+            0,
+        ),
+        (
+            "a malformed session",
+            bad_session,
+            Ok(true),
+            codes::INVALID_REQUEST,
+            Some("invalid_session"),
+            0,
+        ),
+        (
+            "an unknown field",
+            json!({ "row": 1 }),
+            Ok(true),
+            codes::INVALID_REQUEST,
+            None,
+            0,
+        ),
+        (
+            "a row the ledger lacks",
+            json!({ "paper_trade_row": "9" }),
+            Err(PickRefusal::UnknownTrade),
+            codes::INVALID_REQUEST,
+            Some("trade_not_found"),
+            1,
+        ),
+    ];
+    for (name, input, answer, code, detail, reached) in cases {
+        let mut window = FakeJournal::answering(Err(SessionEditError::Io("unused".to_owned())));
+        window.pick_answer = answer;
+        let error = pick(&mut window, input).expect_err(name);
+        assert_eq!(error.code.as_str(), code, "{name}");
+        if let Some(detail) = detail {
+            let details = error.context.details.as_ref().expect("details");
+            assert_eq!(details["code"], detail, "{name}");
+        }
+        assert_eq!(window.picks.len(), reached, "{name}: reached the port");
+    }
+}
+
+#[test]
+fn a_pick_on_a_host_that_keeps_no_ledger_is_refused_as_unavailable() {
+    let error = journal_pick(
+        &mut FakeWindow::new(Vec::new()),
+        &mut events(),
+        &FakeWindow::assistant(),
+        &json!({ "paper_trade_row": "0" }),
+    )
+    .expect_err("no ledger to pick in");
+    assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
+    assert_eq!(error.context.details.expect("details")["code"], "no_ledger");
 }

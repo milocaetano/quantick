@@ -7,11 +7,14 @@
 //! a refusal on screen are one refusal. Listing reads the folder directly:
 //! it changes nothing the window holds. A view call sets the active tab's
 //! ledger through the same state its filter row and fold carets change.
+//! `session.journal.pick` picks a ledger row through the transition a row
+//! click takes, so the chart marks and centres on it as it does for a click.
 
 use crate::call::parse;
 use crate::wire::journal_sessions::{
-    JOURNAL_DELETE, JOURNAL_SESSIONS, JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput,
-    JournalLedgerView, JournalSessionSnapshot, JournalSessionsInput, JournalSessionsResult,
+    JOURNAL_DELETE, JOURNAL_PICK, JOURNAL_PICK_EVENT_KIND, JOURNAL_SESSIONS,
+    JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput, JournalLedgerView, JournalPickInput,
+    JournalPickResult, JournalSessionSnapshot, JournalSessionsInput, JournalSessionsResult,
     JournalSourceFilter, JournalTaggedTrade, MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
 };
 use crate::wire::session::MODULE_ID;
@@ -25,6 +28,7 @@ use quantick_control_host::{admission::known_error, journal::NewEvent, wire::can
 use quantick_engine::civil::{DateRange, parse_iso_date};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::report::SourceFilter;
+use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::journals::load as load_history;
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
 use quantick_paper::report::session_edit::{JournalEdit, JournalEditOutcome, SessionEditError};
@@ -54,7 +58,78 @@ where
     registry.register_outside_replay(
         spec_descriptor::<JournalDeleteInput, JournalSessionsResult>(&JOURNAL_DELETE),
         journal_delete,
+    )?;
+    // A pick is the trader's view of the ledger: no tape owns it either.
+    registry.register_outside_replay(
+        spec_descriptor::<JournalPickInput, JournalPickResult>(&JOURNAL_PICK),
+        journal_pick,
     )
+}
+
+fn journal_pick<H: PaperHost + ?Sized, A: NotifyAccess>(
+    host: &mut H,
+    access: &mut A,
+    actor: &ActorContext,
+    value: &Value,
+) -> Result<Value, ControlError> {
+    let input: JournalPickInput = parse(value)?;
+    if input.journaled_trade.is_some() && input.paper_trade_row.is_some() {
+        return Err(ControlError::invalid_request(
+            "name either journaled_trade or paper_trade_row, not both",
+        ));
+    }
+    let trade = input.journaled_trade.as_ref();
+    let session = trade.map(|trade| key(&trade.session)).transpose()?;
+    let pick = match (trade.zip(session.as_ref()), input.paper_trade_row) {
+        (Some((trade, session)), _) => Some(ChartPick::Journaled(
+            session,
+            TradeRef {
+                opened_ms: trade.opened_unix_ms,
+                closed_ms: trade.closed_unix_ms,
+                nth: trade.nth,
+            },
+        )),
+        (None, Some(row)) => Some(ChartPick::Session(
+            usize::try_from(row.get()).map_err(|_| pick_refusal(PickRefusal::UnknownTrade))?,
+        )),
+        (None, None) => None,
+    };
+    let centred = host.paper().pick_ledger_trade(pick).map_err(pick_refusal)?;
+    let result = JournalPickResult {
+        journaled_trade: input.journaled_trade,
+        paper_trade_row: input.paper_trade_row,
+        centred,
+    };
+    let payload = json!({ "journal_pick": crate::call::answer(&result)? });
+    access.record_event(NewEvent::by(
+        MODULE_ID,
+        JOURNAL_PICK_EVENT_KIND,
+        actor,
+        payload,
+    ));
+    crate::call::answer(&result)
+}
+
+/// A pick's refusal, its stable `details.code` beside the control code.
+fn pick_refusal(refusal: PickRefusal) -> ControlError {
+    let (code, message, detail, next_step) = match refusal {
+        PickRefusal::NoLedger => (
+            codes::CAPABILITY_UNAVAILABLE,
+            "no tab holds a Trades ledger",
+            "no_ledger",
+            "open a chart tab and call again",
+        ),
+        PickRefusal::UnknownTrade => (
+            codes::INVALID_REQUEST,
+            "the Trades ledger holds no such trade",
+            "trade_not_found",
+            "send a row exactly as interaction.selection or session.journal.set's listing reports it",
+        ),
+    };
+    let mut error = known_error(code, message, false);
+    error.context.details = Some(json!({ "code": detail }));
+    error.context.next_steps = vec![next_step.to_owned()];
+    error
 }
 
 fn journal_sessions<H: PaperHost + ?Sized, A: NotifyAccess>(
@@ -442,6 +517,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             "the Trades tab session menu and F2 over the ledger",
         )],
         mapping: Mapping::Capabilities(&["session.journal.set"]),
+    },
+    UiBehaviour {
+        id: "trade.journal.trade.pick",
+        title: "Pick a trade in the ledger: the chart marks it and centres on it",
+        reach: "a trade row's click in the Trades tab",
+        keys: &[(Source::Authored, "the Trades tab trade row click")],
+        mapping: Mapping::Capabilities(&["session.journal.pick"]),
     },
     UiBehaviour {
         id: "trade.journal.trade.tag",

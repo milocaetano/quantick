@@ -8,7 +8,7 @@ use quantick_paper::rates::{Currency, RateStore, StoredRates, USD};
 use quantick_paper::report::calendar::{
     CalendarState, DayIndex, DayPick, DaySelection, DaySet, MonthPicker,
 };
-use quantick_paper::report::chart_trades::ChartPick;
+use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::ledger_rows::LedgerScope;
 use quantick_paper::report::ledger_state::{
     LedgerCut, LedgerEdit, LedgerState, LedgerViewChange, LiveCloses, SessionPress,
@@ -589,6 +589,40 @@ impl State {
         let saved = self.sessions.selected_saved.as_ref();
         (self.selected_trade.map(ChartPick::Session))
             .or_else(|| saved.map(|(session, trade)| ChartPick::Journaled(session, *trade)))
+    }
+    /// What a named pick does, as the ledger's own gestures do it: `None`
+    /// clears the pick; a row picks it and centres the chart on its trade
+    /// quietly, unless it is another market's — that never moves this
+    /// chart. A journaled row is found among the loaded ledger rows.
+    ///
+    /// # Errors
+    ///
+    /// [`PickRefusal::UnknownTrade`] when the ledger holds no such row.
+    pub fn pick(
+        &self,
+        pick: Option<ChartPick<'_>>,
+        live: LiveCloses<'_>,
+        chart: &str,
+    ) -> Result<LedgerIntent, PickRefusal> {
+        let mut input = RowInput::default();
+        let (symbol, trade) = match pick {
+            None => return Ok(LedgerIntent::ClearSelection),
+            Some(ChartPick::Session(index)) => {
+                input.select = Some(Some(index));
+                (chart, live.trades.get(index))
+            }
+            Some(ChartPick::Journaled(session, at)) => {
+                input.select_saved = Some(Some((session.clone(), at)));
+                let rows = self.history_cache.iter().flat_map(|cache| &cache.rows);
+                let mut rows = rows.filter(|row| row.trade_ref == at);
+                let row = rows.find(|row| row.session.as_ref() == Some(session));
+                row.map_or((chart, None), |row| (&row.symbol, Some(&row.trade)))
+            }
+        };
+        let trade = trade.ok_or(PickRefusal::UnknownTrade)?;
+        input.navigate =
+            (symbol == chart).then(|| LedgerAction::Centre(trade.opened_ms, trade.closed_ms));
+        Ok(LedgerIntent::Rows(Box::new(input)))
     }
     pub fn sessions(&self) -> &LedgerState {
         &self.sessions

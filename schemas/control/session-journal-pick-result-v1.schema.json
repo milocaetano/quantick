@@ -1,0 +1,72 @@
+{
+  "$defs": {
+    "JournaledTradeSelectionSnapshot": {
+      "description": "A journaled trade picked in the trades list, named as `journal.sessions`\nnames one: its session file and which of that file's trades it is.",
+      "properties": {
+        "closed_unix_ms": {
+          "format": "int64",
+          "type": "integer",
+          "x-unit": "unix_milliseconds"
+        },
+        "nth": {
+          "description": "How many earlier trades of the session share both times.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "opened_unix_ms": {
+          "format": "int64",
+          "type": "integer",
+          "x-unit": "unix_milliseconds"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "opened_unix_ms",
+        "closed_unix_ms",
+        "nth"
+      ],
+      "type": "object"
+    },
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The pick after a `session.journal.pick` call.",
+  "properties": {
+    "centred": {
+      "description": "Whether the flow chart was asked to centre on the trade: false for a\nclear and for another market's row.",
+      "type": "boolean"
+    },
+    "journaled_trade": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JournaledTradeSelectionSnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "paper_trade_row": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WireU64"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "centred"
+  ],
+  "title": "JournalPickResult",
+  "type": "object"
+}

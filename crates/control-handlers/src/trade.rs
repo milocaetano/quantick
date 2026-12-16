@@ -52,6 +52,8 @@ use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Posture, Spec, TRADE_EFFECT_ID, TRANSIENT};
 use quantick_engine::civil::TzOffset;
 use quantick_operability::{Mapping, Source, UiBehaviour};
+/// The ledger pick a [`PaperOwner`] takes, named where its hosts import it.
+pub use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
@@ -344,6 +346,17 @@ pub trait PaperOwner {
     /// Apply one edit exactly as the ledger's gesture does, and have every
     /// open ledger and report re-read the folder.
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError>;
+    /// Pick a row of the active tab's Trades ledger, or with `None` clear
+    /// the pick, through the transition a row click takes
+    /// (`quantick_ui_model::paper_report::State::pick`), and centre the flow
+    /// chart as the click does. Answers whether it centred.
+    ///
+    /// # Errors
+    ///
+    /// The ledger holds no such row, or this host keeps no ledger.
+    fn pick_ledger_trade(&mut self, _pick: Option<ChartPick<'_>>) -> Result<bool, PickRefusal> {
+        Err(PickRefusal::NoLedger)
+    }
     /// Where orders go: the route session joined with the tabs it routes
     /// for, `None` where the host keeps no route. The three calls below are
     /// answered through it.
