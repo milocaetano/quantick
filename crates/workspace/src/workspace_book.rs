@@ -1001,10 +1001,13 @@ impl WorkspaceBook {
         })
     }
 
-    /// [`WorkspaceRecipe::drop_default_switches`] on every saved recipe.
-    pub fn drop_default_switches(&mut self, is_default: impl Fn(&str, usize, bool) -> bool) {
+    /// [`WorkspaceRecipe::drop_default_settings`] on every saved recipe.
+    pub fn drop_default_settings(
+        &mut self,
+        is_default: impl Fn(&str, usize, &toml::Value) -> bool,
+    ) {
         for recipe in self.recipes.values_mut() {
-            recipe.drop_default_switches(&is_default);
+            recipe.drop_default_settings(&is_default);
         }
     }
 
@@ -1425,14 +1428,13 @@ fn indicators_of(layouts: &LayoutBook, id: Option<u64>) -> Vec<SavedIndicator> {
 /// The recipe a saved tab amounts to: the canvas it carries, and copies of the
 /// indicators its panes' layout ids point at. The caller adds what the window
 /// keeps elsewhere: each pane's layer switches, in [`WorkspaceRecipe::panes`]
-/// order, and the footprint style; each pane's switches it puts on the
-/// result ([`WorkspaceRecipe::set_switch`]).
+/// order; each pane's settings it puts on the result
+/// ([`WorkspaceRecipe::set_setting`]).
 #[must_use]
 pub fn capture_recipe(
     tab: &SavedTab,
     layouts: &LayoutBook,
     layers: &[BTreeMap<String, bool>],
-    footprint_style: Option<String>,
 ) -> WorkspaceRecipe {
     let context_bars = if tab.context_bars.is_empty() {
         tab.time_bars.iter().cloned().collect()
@@ -1467,7 +1469,6 @@ pub fn capture_recipe(
                 ..PaneRecipe::default()
             })
             .collect(),
-        footprint_style,
         reset_presentation: false,
         candle_styles: (!tab.candle_styles.is_empty()).then(|| tab.candle_styles.clone()),
         legacy_context_bars: Vec::new(),

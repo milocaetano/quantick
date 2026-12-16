@@ -10,13 +10,13 @@
 
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_series::PaneSeriesRead;
-use quantick_chart::pane_switch::{self, PANE_SWITCHES};
 use quantick_chart::price_view::PriceView;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{DrawingFact, Model};
 use quantick_chart_interaction::pane_menu::{
     ChipFact, DrawingMenuFact, Entry, Facts, IndicatorFact, Kind, ObjectFact, PlaceFact,
     StrategyFact, TapeFact, Trace, bar_progress_entry, inverted_entry, layer_entry,
+    pane_switch_entry,
 };
 use quantick_drawings::alert_geometry::{region_can_fire, region_pause};
 use quantick_drawings::gesture::{BandLabel, label_for};
@@ -26,6 +26,7 @@ use quantick_drawings::{
 use quantick_layers::ChartLayer;
 use quantick_session::strategies::PaneStrategies;
 use quantick_sources::config::FeedCapabilities;
+use quantick_stores::pane_setting::{PANE_SETTINGS, PaneRead, menu_rows};
 
 use quantick_session::pane_layers::{FlowLayers, PaneLayerRead};
 
@@ -170,7 +171,7 @@ pub fn drawing_fact(drawing: &Drawing<DrawingTool>) -> DrawingFact {
 }
 
 /// The price axis menu, top to bottom: the forming bar's progress on the
-/// price tag, the flip, the pane switches (whether the drag may flip), the
+/// price tag, the flip, the on/off pane settings' rows (whether the drag may flip), the
 /// day lock's section while one stands, then the switch of the pointer's
 /// price mark below a rule.
 pub fn price_axis_entries<F: FlowLayers>(
@@ -185,7 +186,14 @@ pub fn price_axis_entries<F: FlowLayers>(
         bar_progress_entry(bar_progress),
         inverted_entry(price_view.is_inverted()),
     ];
-    entries.extend(pane_switch::entries(price_view, PANE_SWITCHES));
+    let pane = PaneRead {
+        view: price_view,
+        footprint: None,
+    };
+    entries.extend(
+        menu_rows(pane, PANE_SETTINGS)
+            .map(|(id, row, on)| pane_switch_entry(id, row.label, row.hint, on)),
+    );
     entries.extend(lock_mark);
     entries.push(Entry {
         label: String::new(),

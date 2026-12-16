@@ -378,7 +378,7 @@ fn a_seed_from_an_old_desk_tab_copies_the_indicators_and_holds_no_layout_id() {
     let mut layouts = LayoutBook::starter(vec![ema()]);
     let second = layouts.create(Some("Empty")).unwrap();
     assert_eq!(second.0, 2);
-    let live = capture_recipe(&tab, &layouts, &[], None);
+    let live = capture_recipe(&tab, &layouts, &[]);
     assert_eq!(live.layout, DeclaredLayout::TimeAndFlow);
     assert_eq!(
         live.context_panes().len(),
@@ -504,6 +504,7 @@ fn a_full_recipe_round_trips_through_the_file_exactly() {
             PaneRecipe {
                 indicators: vec![ema()],
                 layers: BTreeMap::from([("grid".to_owned(), true)]),
+                settings: BTreeMap::from([("footprint_style".to_owned(), "ladder".into())]),
                 ..PaneRecipe::default()
             },
             PaneRecipe {
@@ -512,7 +513,6 @@ fn a_full_recipe_round_trips_through_the_file_exactly() {
                 ..PaneRecipe::default()
             },
         ],
-        footprint_style: Some("ladder".to_owned()),
         ..WorkspaceRecipe::default()
     };
     book.observe(1, &live).unwrap();
@@ -556,7 +556,6 @@ context_bars = [\"time:1m\", \"time:1h\"]
         &tab,
         &LayoutBook::starter(vec![ema()]),
         &[flow.clone(), top.clone()],
-        None,
     );
     assert_eq!(recipe.panes[0].layers, flow);
     assert_eq!(recipe.context_panes()[0].layers, top);
@@ -813,7 +812,7 @@ fn on_bars(flow: &str, time: &str) -> WorkspaceRecipe {
          flow_bars = \"{flow}\"\ncontext_bars = [\"{time}\"]\n"
     ))
     .unwrap();
-    capture_recipe(&tab, &LayoutBook::starter(Vec::new()), &[], None)
+    capture_recipe(&tab, &LayoutBook::starter(Vec::new()), &[])
 }
 
 /// Golden: a workspace remembers its timeframes. A saved on 5m and Tick 2000,
@@ -1070,7 +1069,7 @@ fn asking_whether_a_switch_drops_edits_moves_nothing() {
 #[test]
 fn a_switch_drops_a_tabs_own_edit_beside_another_tabs() {
     let dropped = switch_away(|tab, copy| {
-        copy.footprint_style = Some(format!("style-{tab}"));
+        copy.set_setting(0, "footprint_style", None, format!("style-{tab}").into());
     });
     assert!(dropped.dropped_edits);
 }
@@ -1082,7 +1081,7 @@ fn a_switch_drops_its_own_edit_beside_a_shared_indicator_edit() {
     let dropped = switch_away(|tab, copy| {
         copy.panes[0].indicators = vec![ema()];
         if tab == 1 {
-            copy.footprint_style = Some("mine".to_owned());
+            copy.set_setting(0, "footprint_style", None, "mine".into());
         }
     });
     assert!(dropped.dropped_edits);
@@ -1154,7 +1153,7 @@ fn a_saved_workspace_reloads_each_pane_s_indicators_timeframe_and_style() {
     let mut shown = on_bars("tick:2000", "time:120000");
     shown.panes[0].indicators = vec![ema()];
     shown.panes[1].indicators = vec![ema(), ema()];
-    shown.footprint_style = Some("candle".to_owned());
+    shown.set_setting(0, "footprint_style", None, "candle".into());
     shown.split_fraction = Some(0.35);
     book.observe(1, &shown).unwrap();
     book.save_as(1, "Full").unwrap();

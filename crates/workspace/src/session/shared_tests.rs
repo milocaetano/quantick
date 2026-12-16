@@ -694,7 +694,7 @@ fn a_heal_beside_an_edit_of_another_kind_marks_no_landing_tab() {
     let signal = desk.recipe_signal(10);
     desk.sync.reread(10, live, signal);
     let mut copy = desk.book.tab_copy(10).cloned().unwrap();
-    copy.footprint_style = Some("mine".to_owned());
+    copy.set_setting(0, "footprint_style", None, "mine".into());
     desk.book.observe(10, &copy).unwrap();
     let stored = desk.book.recipe("Scalp").cloned().unwrap();
     desk.book.set(20, "Scalp").unwrap();

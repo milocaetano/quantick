@@ -419,7 +419,12 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
     assert_eq!(saved.tabs_changed, [other]);
     frames(&mut app, 3);
     let followed = live_recipe(&app.runtime, other).expect("an open tab");
-    assert_eq!(followed.footprint_style.as_deref(), Some(style.id()));
+    assert_eq!(
+        followed
+            .setting(0, "footprint_style")
+            .and_then(|style| style.as_str()),
+        Some(style.id())
+    );
     assert_eq!(followed.panes[0].indicators, [ema()]);
     assert_eq!(followed.panes[0].layers.get(layer.id()), Some(&!on));
     assert!(!app.runtime.book().tab_row(other).1);
@@ -671,7 +676,10 @@ fn a_new_workspace_reads_clean_after_real_frames() {
     frames(&mut app, 3);
     save_tab_to(&mut app.workspace_calls(), first).unwrap();
     let styled = live_recipe(&app.runtime, first).unwrap();
-    assert_ne!(styled.footprint_style, before.footprint_style);
+    assert_ne!(
+        styled.setting(0, "footprint_style"),
+        before.setting(0, "footprint_style")
+    );
     assert_ne!(
         styled.panes[0].layers.get(layer.id()),
         before.panes[0].layers.get(layer.id())
@@ -680,7 +688,10 @@ fn a_new_workspace_reads_clean_after_real_frames() {
     frames(&mut app, 3);
     let returned = live_recipe(&app.runtime, first).unwrap();
     assert_eq!(returned.panes[0].layers, before.panes[0].layers);
-    assert_eq!(returned.footprint_style, before.footprint_style);
+    assert_eq!(
+        returned.setting(0, "footprint_style"),
+        before.setting(0, "footprint_style")
+    );
 }
 
 #[test]

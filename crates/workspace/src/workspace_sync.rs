@@ -240,7 +240,7 @@ impl TabRecipeSync {
     }
 
     /// What the tab shows now, against its held `copy`: the copy to record if
-    /// that is an edit. A layer or a footprint style the copy leaves open stays
+    /// that is an edit. A layer or a pane setting the copy leaves open stays
     /// open while it reads as it did when the recipe settled.
     pub fn observe(
         &mut self,
@@ -271,9 +271,10 @@ impl TabRecipeSync {
             if kept.is_none_or(|pane| pane.bars.is_none()) && unmoved {
                 pane.bars = None;
             }
-        }
-        if copy.footprint_style.is_none() && edit.footprint_style == baseline.footprint_style {
-            edit.footprint_style = None;
+            pane.settings.retain(|id, value| {
+                kept.is_some_and(|pane| pane.settings.contains_key(id))
+                    || base.and_then(|pane| pane.settings.get(id)) != Some(value)
+            });
         }
         (edit != *copy).then_some(edit)
     }

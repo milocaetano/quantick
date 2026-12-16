@@ -1,0 +1,179 @@
+//! Pane settings: the registry of per-pane settings a workspace keeps.
+//!
+//! Contract: each setting is one static [`PaneSetting`] row of
+//! [`PANE_SETTINGS`]: its stable id (the recipe key, and for an on/off
+//! setting the wire's `set_pane_switch` id), its price-axis menu row if it
+//! has one, its default by pane place, and its read and write on the owners
+//! the pane lends ([`PaneRead`], [`PaneWrite`]); a row whose owner the caller
+//! does not lend reads nothing and refuses writes. Values are recipe values:
+//! a boolean for an on/off setting, a word for a choice. Everything else is
+//! generic over the registry: the recipe's capture and apply, the recipe
+//! signal, the close-prompt diff, the menu rows and the menu choice. A new
+//! setting is a new row plus the behaviour it sets. Owner: this crate, which
+//! sees every pane owner a row reads and writes.
+use std::hash::{Hash, Hasher};
+
+use quantick_chart::price_view::PriceView;
+use quantick_workspace::workspace_recipe::{FLOW_PANE, WorkspaceRecipe};
+use toml::Value;
+
+use crate::chart_footprint::ChartFootprint;
+use crate::footprint_config::{FootprintConfig, FootprintStyle};
+
+/// The pane's owners a setting reads.
+#[derive(Clone, Copy)]
+pub struct PaneRead<'a> {
+    pub view: &'a PriceView,
+    /// The footprint setup the pane draws with; `None` where the caller
+    /// holds no window setup to resolve it over.
+    pub footprint: Option<&'a FootprintConfig>,
+}
+
+/// The pane's owners a setting writes.
+pub struct PaneWrite<'a> {
+    pub view: &'a mut PriceView,
+    /// The pane's footprint and the window's setup it pins against; `None`
+    /// where the caller holds no window setup.
+    pub footprint: Option<(&'a mut ChartFootprint, &'a FootprintConfig)>,
+}
+
+/// An on/off setting's check row on the price-axis menu.
+#[derive(Debug)]
+pub struct MenuRow {
+    pub label: &'static str,
+    pub hint: &'static str,
+}
+
+/// One per-pane setting.
+#[derive(Debug)]
+pub struct PaneSetting {
+    /// Stable id: the recipe key and the menu choice's id.
+    pub id: &'static str,
+    pub menu: Option<MenuRow>,
+    /// The value a pane at this place opens with and a recipe leaves out;
+    /// `None` keeps what the pane holds, and a recipe always keeps it.
+    pub default: fn(usize) -> Option<Value>,
+    /// `None` where the caller did not lend the owner it reads.
+    pub read: fn(PaneRead<'_>) -> Option<Value>,
+    /// Answers whether the value moved; `None`, and nothing changed, for a
+    /// value this setting does not take or an owner the pane did not lend.
+    pub write: fn(&mut PaneWrite<'_>, &Value) -> Option<bool>,
+}
+
+/// Whether an expanding price-gutter drag flips the chart: off on the flow
+/// pane, so it zooms far out to read resting liquidity; on on every context
+/// pane.
+pub const FLIP_ON_DRAG: PaneSetting = PaneSetting {
+    id: "flip_on_drag",
+    menu: Some(MenuRow {
+        label: "Flip on drag",
+        hint: "Dragging this axis until the bars flatten turns the chart upside down. Off: the drag only squeezes the scale, so you can zoom far out (e.g. to see resting liquidity) without flipping.",
+    }),
+    default: |index| {
+        Some(
+            PriceView::for_pane(index == FLOW_PANE)
+                .flips_on_drag()
+                .into(),
+        )
+    },
+    read: |pane| Some(pane.view.flips_on_drag().into()),
+    write: |pane, value| Some(pane.view.set_flip_on_drag(value.as_bool()?)),
+};
+
+/// The footprint style the pane draws, by [`FootprintStyle::id`]. A workspace
+/// pins only the style: every other knob keeps following the window.
+pub const FOOTPRINT_STYLE: PaneSetting = PaneSetting {
+    id: "footprint_style",
+    menu: None,
+    default: |_| None,
+    read: |pane| Some(pane.footprint?.style.id().into()),
+    write: |pane, value| {
+        let style = FootprintStyle::from_id(value.as_str()?)?;
+        let (chart, window) = pane.footprint.as_mut()?;
+        let moved = chart.resolve(window).style != style;
+        chart.pin_style(style, window);
+        Some(moved)
+    },
+};
+
+/// Every pane setting, in menu order.
+pub static PANE_SETTINGS: &[PaneSetting] = &[FLIP_ON_DRAG, FOOTPRINT_STYLE];
+
+/// Keep `pane`'s settings on the recipe's pane at `index`.
+pub fn capture(
+    recipe: &mut WorkspaceRecipe,
+    index: usize,
+    pane: PaneRead<'_>,
+    settings: &[PaneSetting],
+) {
+    for setting in settings {
+        if let Some(value) = (setting.read)(pane) {
+            let default = (setting.default)(index);
+            recipe.set_setting(index, setting.id, default.as_ref(), value);
+        }
+    }
+}
+
+/// Whether `value` is setting `id`'s default for the pane at `index`; a
+/// recipe read drops those entries so its sparse map holds non-defaults only.
+#[must_use]
+pub fn holds_default(id: &str, index: usize, value: &Value, settings: &[PaneSetting]) -> bool {
+    settings
+        .iter()
+        .any(|setting| setting.id == id && (setting.default)(index).as_ref() == Some(value))
+}
+
+/// Put the recipe's settings for the pane at `index` on `pane`; a setting
+/// the recipe leaves out goes to its default, or stays where it has none.
+pub fn apply(
+    recipe: &WorkspaceRecipe,
+    index: usize,
+    pane: &mut PaneWrite<'_>,
+    settings: &[PaneSetting],
+) {
+    for setting in settings {
+        let kept = recipe.setting(index, setting.id).cloned();
+        if let Some(value) = kept.or_else(|| (setting.default)(index)) {
+            (setting.write)(pane, &value);
+        }
+    }
+}
+
+/// Feed `pane`'s settings, in registry order, to a cheap signal.
+pub fn hash_into(pane: PaneRead<'_>, settings: &[PaneSetting], state: &mut impl Hasher) {
+    for setting in settings {
+        match (setting.read)(pane) {
+            Some(Value::Boolean(on)) => on.hash(state),
+            Some(Value::String(word)) => word.hash(state),
+            other => other.map(|value| value.to_string()).hash(state),
+        }
+    }
+}
+
+/// The price-axis menu's check rows: each on/off setting with a row, as
+/// `(id, row, on)`, in registry order.
+pub fn menu_rows<'a>(
+    pane: PaneRead<'a>,
+    settings: &'a [PaneSetting],
+) -> impl Iterator<Item = (&'static str, &'a MenuRow, bool)> + 'a {
+    settings.iter().filter_map(move |setting| {
+        let on = (setting.read)(pane)?.as_bool()?;
+        Some((setting.id, setting.menu.as_ref()?, on))
+    })
+}
+
+/// Set setting `id` on `pane`: whether it moved, or `None` when no setting
+/// registers `id` or it refuses `value`, and nothing changed.
+pub fn set(
+    pane: &mut PaneWrite<'_>,
+    id: &str,
+    value: &Value,
+    settings: &[PaneSetting],
+) -> Option<bool> {
+    let setting = settings.iter().find(|setting| setting.id == id)?;
+    (setting.write)(pane, value)
+}
+
+#[cfg(test)]
+#[path = "pane_setting_tests.rs"]
+mod tests;
