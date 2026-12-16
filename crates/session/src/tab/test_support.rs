@@ -53,6 +53,8 @@ pub(crate) struct FakePort {
     pub(crate) capabilities: Option<FeedCapabilities>,
     pub(crate) latency: Option<FeedLatency>,
     pub(crate) playback: Option<Playback>,
+    /// Every request the tab sent, oldest first.
+    pub(crate) requests: Vec<LinkRequest>,
 }
 
 impl LinkPort for FakePort {
@@ -70,7 +72,8 @@ impl LinkPort for FakePort {
     fn next_notice(&mut self) -> Option<FeedNotice> {
         self.notices.pop_front()
     }
-    fn request(&mut self, _request: LinkRequest) -> Delivery {
+    fn request(&mut self, request: LinkRequest) -> Delivery {
+        self.requests.push(request);
         Delivery::Sent
     }
 }
@@ -170,7 +173,9 @@ impl TabPane for TestPane {
         self.1
     }
     fn forget_lane_divider(&mut self) {}
-    fn apply_layer_states(&mut self, _states: &BTreeMap<ChartLayer, bool>) {}
+    fn apply_layer_states(&mut self, states: &BTreeMap<ChartLayer, bool>) {
+        quantick_layers::apply_states(&mut self.0.layer_write(), states);
+    }
     fn inherit_layer_states(&mut self, _from: &Self, _style: &ChartStyle) {}
 }
 

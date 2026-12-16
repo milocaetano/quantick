@@ -591,10 +591,7 @@ fn draw_panes(
     let focused = tab.focused_side().index();
     let clock_ms = tab.tape().market_now_ms();
     // Read the worker's current grid even when the flow pane is collapsed.
-    if let Some(tape) = tab.flow_pane.orderflow.as_mut() {
-        let base = tape.capture_grouping_now();
-        tab.stack_mut().follow_footprint_group(base);
-    }
+    tab.follow_market_footprint_group();
     let Tab {
         flow_pane,
         time_panes,

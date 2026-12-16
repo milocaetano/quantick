@@ -507,13 +507,6 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
     }
 }
 
-impl OrderflowView {
-    /// Open on `loaded`, as a launch does, without a process-global presets file.
-    pub(crate) fn open_look_for_test(&mut self, loaded: LoadedPresets) {
-        self.look = BubbleLook::open(loaded, &mut self.config);
-    }
-}
-
 /// Wiring: the strip `strip_scene` lays out paints into its own rect, and a
 /// published book reaches it (no "no book" caption). The look is pinned by
 /// `quantick_chart::live_strip`'s own tests.

@@ -1,19 +1,16 @@
 //! Keeping the chart layers and what the panes do with them in step.
 //!
-//! The layer actions a pane's menu could not apply itself, the footprint
-//! change, and the maintain/restore pair that keeps the saved layer states
-//! honest. Named `chart_layers_wiring` rather than `chart_layers` because
-//! [`crate::chart_layers`] is the layer model itself: this is the window's
-//! side of the wire, an adapter over exactly the ports the layer session's
-//! effects land on, and one name for both would make the import at the top
-//! of `app.rs` ambiguous to a reader.
+//! The window's side of the wire: the ports [`TabLayers`] works over, the
+//! pointer and the market settings it cannot reach, and the settings window
+//! the chart style edits come from. What a switch, a restore or a maintain
+//! does is `quantick_session::tab_layers`'.
 
-use crate::chart_layers;
-use crate::shell::Tab;
+use crate::shell::EguiShell;
 use crate::style::ChartStyle;
 use crate::surfaces::{ChartSettingsSurface, FootprintChange};
 use eframe::egui;
 use quantick_layers::ChartLayer;
+use quantick_session::tab_layers::TabLayers;
 use quantick_shell_runtime::workspace_store::WorkspaceStore;
 use quantick_stores::footprint_config::FootprintConfig;
 
@@ -49,6 +46,17 @@ impl<'a> LayerWiring<'a> {
         }
     }
 
+    /// The layer owner over these ports ([`TabLayers`]).
+    fn owner(&mut self) -> TabLayers<'_, EguiShell> {
+        TabLayers {
+            tabs: self.tabs,
+            files: &mut self.workspace.files,
+            style: self.style,
+            style_revision: self.style_revision,
+            footprint_config: self.footprint_config,
+        }
+    }
+
     /// Switch one pane's layer the way its menu does, then apply what the
     /// switch left for the window — the control plane's `layers.*` door.
     pub(crate) fn set_visible(
@@ -58,128 +66,47 @@ impl<'a> LayerWiring<'a> {
         layer: ChartLayer,
         visible: bool,
     ) {
-        if matches!(layer, ChartLayer::Grid | ChartLayer::TimeGrid) {
-            let candles = &mut self
-                .tabs
-                .runtime_mut(tab)
-                .pane_mut(side)
-                .presentation
-                .candles;
-            if layer == ChartLayer::Grid {
-                candles.set_grid(self.style, visible);
-            } else {
-                candles.set_time_grid(self.style, visible);
-            }
-            *self.style_revision = self.style_revision.saturating_add(1);
-            return;
-        }
-        self.tabs.runtime_mut(tab).pane_mut(side).set_layer_visible(
-            layer,
-            visible,
-            &mut self.workspace.files.layers_mut().actions,
-        );
-        self.apply_actions(Some(tab));
+        let progress = self.owner().set_visible(tab, side, layer, visible);
+        self.settle_bar_progress(tab, progress);
     }
 
     /// What a pane's layer menu on tab `tab` (an index; the active tab when
-    /// `None`) could not switch itself.
+    /// `None`) could not switch itself ([`TabLayers::apply_actions`]).
     ///
     /// Drained right after the canvas or the named call, so the frame that
-    /// clicked the entry is the frame that applies it. Each wish reaches the real owner — the shared
-    /// style, the indicator state file, the market settings — instead of a
-    /// second copy on the pane.
+    /// clicked the entry is the frame that applies it.
     pub(crate) fn apply_actions(&mut self, tab: Option<usize>) {
         let tab = tab.unwrap_or(self.tabs.active_index());
-        let actions = std::mem::take(&mut self.workspace.files.layers_mut().actions);
-        if let Some(on) = actions.bar_progress {
+        let progress = self.owner().apply_actions(tab);
+        self.settle_bar_progress(tab, progress);
+    }
+
+    /// The forming bar's progress wish, onto the market settings.
+    fn settle_bar_progress(&mut self, tab: usize, progress: Option<bool>) {
+        if let Some(on) = progress {
             self.set_bar_progress(self.tabs.id_at(tab), on);
         }
-        if actions.grid.is_some() || actions.time_grid.is_some() {
-            let tab = self.tabs.runtime_mut(tab);
-            let side = match actions.grid_pane {
-                Some(id) => tab
-                    .panes()
-                    .find(|(pane, _)| pane.id == id)
-                    .map(|(_, side)| side),
-                None => Some(tab.focused_side()),
-            };
-            if let Some(side) = side {
-                let candles = &mut tab.pane_mut(side).presentation.candles;
-                if let Some(visible) = actions.grid {
-                    candles.set_grid(self.style, visible);
-                }
-                if let Some(visible) = actions.time_grid {
-                    candles.set_time_grid(self.style, visible);
-                }
-                // The renderer and style log read this revision.
-                *self.style_revision = self.style_revision.saturating_add(1);
-            }
-        }
-        if actions.footprint_changed {
-            quantick_stores::footprint_config::save(
-                self.workspace.files.footprint_settings_path(),
-                self.footprint_config,
-            );
-        }
     }
 
-    /// Apply what the footprint settings window settled on.
-    ///
-    /// Whatever is edited also becomes the window default, which is what a
-    /// trader configuring their first chart means; a second chart diverges
-    /// only when they configure it too. A tab keeps its own style: see
-    /// `quantick_stores::chart_footprint`.
+    /// Apply what the footprint settings window settled on
+    /// ([`TabLayers::apply_footprint`]).
     pub(crate) fn apply_footprint_change(&mut self, change: FootprintChange) {
-        let tab = self.tabs.runtime_mut(self.tabs.active_index());
-        let side = tab.focused_side();
-        match change {
-            FootprintChange::Applied(edited) => {
-                tab.pane_mut(side)
-                    .presentation
-                    .footprint
-                    .config
-                    .set_own(Some((*edited).clone()));
-                *self.footprint_config = *edited;
-                for pane in self.tabs.iter_mut().flat_map(|tab| tab.panes_mut()) {
-                    pane.presentation
-                        .footprint
-                        .config
-                        .follow(self.footprint_config);
-                }
-                quantick_stores::footprint_config::save(
-                    self.workspace.files.footprint_settings_path(),
-                    self.footprint_config,
-                );
-            }
-            FootprintChange::ResetToDefault => tab
-                .pane_mut(side)
-                .presentation
-                .footprint
-                .config
-                .set_own(None),
-        }
+        let edited = match change {
+            FootprintChange::Applied(edited) => Some(*edited),
+            FootprintChange::ResetToDefault => None,
+        };
+        self.owner().apply_footprint(edited);
     }
 
-    /// File the active tab's flow-pane layer mask when it moved, and each
-    /// tab's asset bubble settings once the pointer lets go of any drag —
-    /// then write them, once per change.
+    /// File the layer mask and the asset bubble settings
+    /// ([`TabLayers::maintain`]); a held pointer defers the bubbles.
     pub(crate) fn maintain(&mut self, ctx: &egui::Context) {
-        let tab_id = self.tabs.id_at(self.tabs.active_index());
-        let tab = self.tabs.runtime_mut(self.tabs.active_index());
-        (tab.flow_pane.layer_read()).maintain(&mut self.workspace.files, tab_id, self.style);
-        if tab.tape_mut().settle_old_tape_fold() {
-            let states = tab.flow_pane.layer_read().states(self.style);
-            quantick_stores::chart_layers::save(self.workspace.files.chart_layers_path(), &states);
-        }
-        if !ctx.input(|input| input.pointer.any_down()) {
-            self.tabs.iter_mut().for_each(Tab::sync_asset_bubbles);
-        }
-        self.workspace.files.bubble_assets().borrow_mut().flush();
+        let pointer_down = ctx.input(|input| input.pointer.any_down());
+        self.owner().maintain(pointer_down);
     }
 
     /// Put the saved layer states back on every pane.
     pub(crate) fn restore(&mut self) {
-        let active_index = self.tabs.active_index();
-        chart_layers::restore(self.workspace, self.tabs, active_index, self.style);
+        self.owner().restore(&crate::pane::registered_layers());
     }
 }
