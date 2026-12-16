@@ -30,6 +30,8 @@ pub struct PendingTape {
     retained: VecDeque<(u64, i64, i64)>,
     newest_ms: Option<i64>,
     evicted_through_ms: Option<i64>,
+    /// The worker's count-cap protection, from its last receipt.
+    protected_from_ms: Option<i64>,
     opening_bursts: RecordedOpenings,
     overlay_cells: RefCell<Option<OverlayCells>>,
 }
@@ -76,12 +78,15 @@ impl PendingTape {
         self.retained
             .push_back((ordinal, trade.timestamp_ms, newest));
         let cutoff = newest.saturating_sub(config.retention_ms);
-        while self.retained.len() > config.max_aggressions
-            || self
-                .retained
-                .front()
-                .is_some_and(|record| record.2 < cutoff)
-        {
+        // The worker's count cap stops at its protected prints
+        // (`LiquidityHistory::protect_prints_from`); so does this one.
+        while self.retained.front().is_some_and(|&(_, time, newest)| {
+            newest < cutoff
+                || (self.retained.len() > config.max_aggressions
+                    && self
+                        .protected_from_ms
+                        .is_none_or(|protected| time < protected))
+        }) {
             let Some((id, time, _)) = self.retained.pop_front() else {
                 break;
             };
@@ -109,6 +114,12 @@ impl PendingTape {
             openings.merge(&facts.opening_bursts);
         }
         openings.windows().to_vec()
+    }
+
+    /// Mirror the worker's count-cap protection from a receipt of this epoch:
+    /// prints at or after `from_ms` stay past [`HeatmapConfig::max_aggressions`].
+    pub fn protect_from(&mut self, from_ms: Option<i64>) {
+        self.protected_from_ms = from_ms;
     }
 
     /// Called only with a receipt belonging to the exact adopted frame/epoch.

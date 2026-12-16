@@ -419,6 +419,7 @@ fn receipt(epoch: u64, through_ordinal: u64) -> Option<crate::book_worker::TapeF
     Some(crate::book_worker::TapeFrameReceipt {
         epoch,
         through_ordinal,
+        protected_from_ms: None,
     })
 }
 

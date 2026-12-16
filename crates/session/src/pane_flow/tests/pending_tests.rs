@@ -340,7 +340,7 @@ fn worker_publication_before_the_next_layout_keeps_an_extreme_print() {
 }
 
 #[test]
-fn a_cap_cut_inside_a_published_window_matches_the_workers_whole_window_eviction() {
+fn a_cap_over_the_protected_live_half_keeps_its_prints_on_both_frames() {
     let (mut view, gate, initial) = held_view(true);
     let before = view.config.clone();
     view.config.max_aggressions = 2;
@@ -365,19 +365,20 @@ fn a_cap_cut_inside_a_published_window_matches_the_workers_whole_window_eviction
     held.release();
     view.flush_for_test();
     let settled = tape(&frame(&mut view, &prints).unwrap());
-    assert_eq!(immediate, settled);
-    assert_eq!(immediate_range, Some((105.0, 105.0)));
     assert_eq!(
-        view.tape_price_range(),
-        immediate_range,
-        "a partly evicted native window must not keep stretching the price axis"
+        immediate, settled,
+        "the pending mirror evicts what the worker evicts"
     );
+    assert_eq!(immediate_range, Some((100.0, 105.0)));
+    assert_eq!(view.tape_price_range(), immediate_range);
     assert_eq!(
-        settled.len(),
-        1,
-        "the canonical projector excludes a partly evicted native window"
+        settled
+            .iter()
+            .map(|c| c.agg_ids.clone())
+            .collect::<Vec<_>>(),
+        vec![vec![1], vec![2], vec![3]],
+        "the count cap leaves the live half's prints"
     );
-    assert_eq!(settled[0].agg_ids, vec![3]);
 }
 
 #[test]

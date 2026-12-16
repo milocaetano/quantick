@@ -257,6 +257,13 @@ impl BookEngine {
     pub fn pan_held(&self) -> bool {
         self.view.pan_held
     }
+
+    /// The oldest print the history keeps past its count cap
+    /// ([`LiquidityHistory::protected_from_ms`]).
+    #[must_use]
+    pub fn protected_from_ms(&self) -> Option<i64> {
+        self.history.protected_from_ms()
+    }
 }
 
 /// Milliseconds from `started` to `ended`, two readings of the caller's clock.

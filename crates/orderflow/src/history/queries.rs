@@ -107,6 +107,13 @@ impl LiquidityHistory {
         self.evicted_through_ms
     }
 
+    /// The oldest print time the count cap leaves
+    /// ([`Self::protect_prints_from`]); `None` while it leaves none.
+    #[must_use]
+    pub fn protected_from_ms(&self) -> Option<i64> {
+        self.protected_from_ms
+    }
+
     /// The latest end among the closed runs retention or a cap evicted:
     /// the history after it is whole. `None` until the first eviction.
     #[must_use]

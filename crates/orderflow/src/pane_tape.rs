@@ -152,6 +152,7 @@ impl PaneTape {
             && receipt.epoch == self.pending.epoch()
         {
             self.pending.acknowledge(receipt.through_ordinal);
+            self.pending.protect_from(receipt.protected_from_ms);
         } else {
             book.frame = None;
             book.past_tape = None;

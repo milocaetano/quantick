@@ -87,6 +87,9 @@ pub(crate) fn recovered<T>(mailbox: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct TapeFrameReceipt {
     pub epoch: u64,
     pub through_ordinal: u64,
+    /// The oldest print the worker keeps past the count cap, so the pane's
+    /// pending mirror evicts what the worker evicts.
+    pub protected_from_ms: Option<i64>,
 }
 
 #[derive(Clone)]
@@ -361,6 +364,7 @@ fn run(
             tape_receipt = Some(TapeFrameReceipt {
                 epoch: tape_epoch,
                 through_ordinal,
+                protected_from_ms: engine.protected_from_ms(),
             });
         }
 
