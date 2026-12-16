@@ -1,0 +1,27 @@
+{
+  "$defs": {
+    "PanelName": {
+      "description": "The panel `dock.tab.open` brings up.",
+      "enum": [
+        "session",
+        "trading",
+        "trades",
+        "strategies"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Which panel to open; the dock is revealed if it was hidden.",
+  "properties": {
+    "panel": {
+      "$ref": "#/$defs/PanelName"
+    }
+  },
+  "required": [
+    "panel"
+  ],
+  "title": "DockTabInput",
+  "type": "object"
+}

@@ -17,6 +17,8 @@ use std::str::FromStr as _;
 
 mod candle_dots_tests;
 mod dots_tests;
+mod heat_colour_tests;
+mod mark_order_tests;
 mod pending_tests;
 mod tier_geometry_tests;
 

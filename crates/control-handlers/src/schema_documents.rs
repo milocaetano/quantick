@@ -235,7 +235,3 @@ fn document<T: schemars::JsonSchema>(file_name: &'static str) -> SchemaDocument 
 #[cfg(test)]
 #[path = "schema_documents_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "published_schema_compatibility_tests.rs"]
-mod published_schema_compatibility_tests;

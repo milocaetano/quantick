@@ -107,6 +107,29 @@ impl LiquidityHistory {
         self.evicted_through_ms
     }
 
+    /// The oldest print time the count cap leaves
+    /// ([`Self::protect_prints_from`]); `None` while it leaves none.
+    #[must_use]
+    pub fn protected_from_ms(&self) -> Option<i64> {
+        self.protected_from_ms
+    }
+
+    /// The latest end among the closed runs retention or a cap evicted:
+    /// the history after it is whole. `None` until the first eviction.
+    #[must_use]
+    pub fn runs_evicted_through_ms(&self) -> Option<i64> {
+        self.runs_evicted_through_ms
+    }
+
+    /// Where the recorded book began and where what is kept of it begins,
+    /// once retention or a cap has evicted part of it: the book between the
+    /// two was recorded and is gone, never an empty book. `None` until the
+    /// first eviction.
+    #[must_use]
+    pub fn book_eviction(&self) -> Option<BookEviction> {
+        self.book_eviction
+    }
+
     /// The first instant any stream reached this history: nothing before it
     /// was recorded, so a window that starts earlier is incomplete.
     #[must_use]
@@ -209,6 +232,19 @@ impl LiquidityHistory {
                 let run_end = run.end_ms.unwrap_or(latest_ms);
                 valid_window && run.start_ms < end_ms && run_end > effective_start
             })
+    }
+
+    /// The scale a heat band that began at `time_ms` is coloured against:
+    /// the one measured then, never a later one, so the book that came after
+    /// cannot recolour it. The trader's pinned maximum
+    /// ([`IntensityMode::Fixed`]) replaces every measured scale. `None`
+    /// before any book held a size.
+    #[must_use]
+    pub fn heat_scale_at(&self, time_ms: i64) -> Option<HeatScale> {
+        match self.config.intensity_mode {
+            IntensityMode::Fixed(maximum) => HeatScale::pinned(maximum, self.config.gamma),
+            IntensityMode::VisibleP99 => self.heat_scales.at(time_ms),
+        }
     }
 
     /// Retained aggressive executions.

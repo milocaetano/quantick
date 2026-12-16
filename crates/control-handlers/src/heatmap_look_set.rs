@@ -1,0 +1,72 @@
+//! The depth heatmap's look through the pane's order-flow config door: the
+//! values go through `HeatmapConfig`'s own sanitising clamps, so the call adds
+//! no range of its own, and the answer reports what was kept.
+use crate::addressed_pane::AddressedPanePort;
+use crate::call::parse;
+use crate::flow_door::{self, FlowConfigPane};
+use crate::wire::heatmap_look_set::{HEATMAP_LOOK_SET, HeatmapLookSetInput, HeatmapLookSetResult};
+use crate::wire::tape_view::SETTING_DECIMAL_PLACES;
+use quantick_control::wire::CanonicalDecimal;
+use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
+use quantick_control_host::wire::canonical_f32;
+use serde_json::Value;
+
+pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
+    registry: &mut ActionRegistry<H, A>,
+) -> Result<(), RegistryError> {
+    registry.register(
+        spec_descriptor::<HeatmapLookSetInput, HeatmapLookSetResult>(&HEATMAP_LOOK_SET),
+        set,
+    )
+}
+
+fn set<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
+    host: &mut H,
+    _access: &mut A,
+    _actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    let input: HeatmapLookSetInput = parse(input)?;
+    answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
+}
+
+fn answer<P: FlowConfigPane + ?Sized>(
+    pane: &mut P,
+    input: HeatmapLookSetInput,
+) -> Result<Value, ControlError> {
+    let opacity = input.opacity.as_ref().map(number).transpose()?;
+    let gamma = input.gamma.as_ref().map(number).transpose()?;
+    let mut kept = (0.0, 0.0);
+    let changed = flow_door::edit(pane, |config| {
+        if let Some(opacity) = opacity {
+            config.opacity = opacity;
+        }
+        if let Some(gamma) = gamma {
+            config.gamma = gamma;
+        }
+        config.sanitize();
+        kept = (config.opacity, config.gamma);
+    })?;
+    crate::call::answer(&HeatmapLookSetResult {
+        tab_id: input.tab_id,
+        pane_id: input.pane_id,
+        opacity: decimal(kept.0)?,
+        gamma: decimal(kept.1)?,
+        changed,
+    })
+}
+
+fn number(value: &CanonicalDecimal) -> Result<f32, ControlError> {
+    value.as_str().parse::<f32>().map_err(crate::invalid)
+}
+
+fn decimal(value: f32) -> Result<CanonicalDecimal, ControlError> {
+    canonical_f32(value, SETTING_DECIMAL_PLACES)
+        .ok_or_else(|| crate::invalid("a heatmap look value is not finite"))
+}
+
+#[cfg(test)]
+#[path = "heatmap_look_set_tests.rs"]
+mod heatmap_look_set_tests;

@@ -103,9 +103,11 @@ pub fn sane_volume_dot_full_quantity(quantity: f64) -> f64 {
 
 pub const MIN_RETENTION_MS: i64 = 1_000;
 pub const MAX_RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
-/// Default history window: thirty minutes, so the visible past keeps its
-/// story — where a wall lived, when it was eaten and when it was pulled.
-pub const DEFAULT_RETENTION_MS: i64 = 30 * 60 * 1_000;
+/// Default history window: ten hours, so a whole futures day (B3 trades from
+/// 09:00 to 18:25) keeps its story — every bubble since the open, and where a
+/// wall lived, when it was eaten and when it was pulled. The run, aggression
+/// and byte caps below still bound it.
+pub const DEFAULT_RETENTION_MS: i64 = 10 * 60 * 60 * 1_000;
 /// Default number of price rows requested by adaptive visual grouping.
 /// Thin rows are the Bookmap look: aggregating too much sums liquidity until
 /// every band saturates into one yellow wall.
@@ -195,7 +197,9 @@ pub enum HeatmapTheme {
 /// How displayed liquidity is normalized before applying the colour ramp.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IntensityMode {
-    /// Use the 99th percentile of positive quantities visible in this frame.
+    /// Rank each level in the book's own distribution of resting sizes
+    /// ([`HeatScale`](super::projection::HeatScale)); without a measured
+    /// book, the 99th percentile of the drawn quantities reads full.
     VisibleP99,
     /// Use an explicit quantity as full intensity.
     Fixed(Decimal),
@@ -373,8 +377,9 @@ impl Default for HeatmapConfig {
             show_status_badge: true,
             palette: theme::PaletteChoice::Inherited,
             max_history_runs: 500_000,
-            max_history_bytes: 64 * 1024 * 1024,
-            max_aggressions: 100_000,
+            // A WIN day is several hundred thousand aggressions after deal coalescing.
+            max_history_bytes: 160 * 1024 * 1024,
+            max_aggressions: 1_000_000,
             max_visible_cells: 12_000,
             max_aggression_primitives: 700,
             intensity_mode: IntensityMode::VisibleP99,

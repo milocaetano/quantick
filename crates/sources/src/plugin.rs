@@ -256,6 +256,8 @@ pub struct PluginTradeWire {
     pub side: PluginTradeSide,
     #[serde(default)]
     pub trade_id: Option<String>,
+    /// Exchange deals folded into this print; the host counts deals from it, so a plugin sends
+    /// either this or `deal_counter` messages for a symbol, never both.
     #[serde(default)]
     pub deal_count: Option<u64>,
 }
@@ -381,6 +383,13 @@ pub enum PluginToHostMsg {
         trades: Vec<PluginTradeWire>,
         #[serde(default)]
         complete: bool,
+    },
+    /// Market time inside the backfill no recording covers (the plugin was not running and
+    /// the venue's snapshot did not reach back that far). Sent after the backfill it qualifies.
+    TapeGap {
+        symbol: String,
+        from_ms: i64,
+        to_ms: i64,
     },
     Trade {
         symbol: String,
