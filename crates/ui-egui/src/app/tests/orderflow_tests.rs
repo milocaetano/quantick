@@ -112,7 +112,7 @@ fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
     }
 
     let (mut app, _events, _commands, _book) = test_app();
-    let rectangle = drawings::DRAWING_TOOLS
+    let rectangle = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
         .expect("the rectangle tool is registered");
@@ -121,9 +121,9 @@ fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
     {
         let pane = &mut app.active_tab_mut().flow_pane;
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 105.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(0.0, 105.0));
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(4.0, 115.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(4.0, 115.0));
     }
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
     let mut form =

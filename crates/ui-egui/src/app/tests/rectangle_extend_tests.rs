@@ -86,7 +86,7 @@ fn extent(app: &QuantickApp) -> (bool, bool) {
     let payload = app.active_tab().flow_pane.drawings.items()[0]
         .payload
         .as_any()
-        .downcast_ref::<drawings::RectanglePayload>()
+        .downcast_ref::<quantick_drawings::RectanglePayload>()
         .expect("a rectangle carries a rectangle payload");
     (payload.extend_left, payload.extend_right)
 }
@@ -194,7 +194,7 @@ fn an_extended_outline_band_leaves_the_charts_double_click_to_the_chart() {
     let (mut h, _commands) = drawn_rectangle_with_fill(0);
     let payload = ((h.state_mut().active_tab_mut().flow_pane.drawings).items_mut()[0].payload)
         .as_any_mut()
-        .downcast_mut::<drawings::RectanglePayload>()
+        .downcast_mut::<quantick_drawings::RectanglePayload>()
         .expect("a rectangle carries a rectangle payload");
     (payload.extend_left, payload.extend_right) = (true, true);
     {

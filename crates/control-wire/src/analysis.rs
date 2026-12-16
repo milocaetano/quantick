@@ -416,7 +416,14 @@ pub fn colour(value: Rgba8) -> String {
     )
 }
 
-pub const ANNOTATION_TEST: &str = "an_interrupted_annotation_is_resolved_by_its_readback";
+/// The owner test that places a drawing attributed to its caller and removes it.
+/// The owner tests that place a create row's drawing attributed to its
+/// caller: the shape tables, and the label, levels and position tests.
+pub const ANNOTATION_TEST: &str = "each_later_shape_places_attributed_refuses_and_removes";
+const SHAPE_TEST: &str = "each_shape_capability_places_its_own_tool";
+const LABEL_TEST: &str = "a_label_call_and_its_drawing_intent_give_the_same_mark_and_effect";
+const LEVELS_TEST: &str = "horizontal_levels_and_their_intent_place_the_same_lines";
+const POSITION_TEST: &str = "a_position_plan_answers_the_legs_it_placed";
 
 pub const CREATED_BY_CALLER: &str = "a drawing authored by the caller, of the call's `tool_id`, that the pre-call reading lacked; the author name is not authenticated, so keep one create per tool in flight. A pane lists at most 512 drawings: when its `drawings_truncated` is set, read `events.read` `annotate.object.created` from the pre-call cursor instead";
 pub const CREATED_LEVELS_BY_CALLER: &str = "one `horizontal-line` per distinct price of the two anchors, authored by the caller, that the pre-call reading lacked: two when the prices differ, one when they are equal. A pane lists at most 512 drawings: when its `drawings_truncated` is set, read `events.read` `annotate.object.created` from the pre-call cursor instead";
@@ -430,48 +437,58 @@ const CHART: &str = r#"{"anchors": {chart_anchors}}"#;
 const CORNERS: &str = r#"{"anchors": {chart_corners}}"#;
 const LABEL: &str = r#"{"anchors": [{anchor}], "text": "lost label"}"#;
 
-/// A create's row: the caller's new drawing, read back by its author, and the
-/// sample both transport tests send it.
-const fn created(capability: &'static str, sample: &'static str) -> Readback {
+/// A create's row: the caller's new drawing, read back by its author, proven
+/// by the owner test that places it, and the sample the drift guard checks
+/// against its input schema.
+const fn created(capability: &'static str, sample: &'static str, proof: Proof) -> Readback {
     snapshot(
         capability,
         Forbidden,
         DRAWINGS_SCOPE_ID,
         AUTHOR_PATH,
         CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
+        proof,
     )
     .replays(1, Expect::Stays, sample)
 }
+
+type Proof = &'static [&'static str];
+const LATER: Proof = &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST];
+const SHAPE: Proof = &[SHAPE_TEST, EVERY_FORBIDDEN_TEST];
+const POSITION: Proof = &[POSITION_TEST, EVERY_FORBIDDEN_TEST];
 
 /// How a client reconciles an interrupted call that puts a drawing on the chart, or takes one off.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs
 /// here, beside the capability it reconciles.
 pub const READBACKS: &[Readback] = &[
-    created("annotate.anchored_vwap.create", ONE),
-    created("annotate.arrow.create", TWO),
-    created("annotate.arrow_mark_down.create", ONE),
-    created("annotate.arrow_mark_up.create", ONE),
-    created("annotate.date_range.create", CHART),
-    created("annotate.ellipse.create", CHART),
-    created("annotate.extended_line.create", CHART),
-    created("annotate.fixed_range_profile.create", TWO),
-    created("annotate.fib_projection.create", CHART),
-    created("annotate.fib_retracement.create", CHART),
+    created("annotate.anchored_vwap.create", ONE, LATER),
+    created("annotate.arrow.create", TWO, LATER),
+    created("annotate.arrow_mark_down.create", ONE, LATER),
+    created("annotate.arrow_mark_up.create", ONE, LATER),
+    created("annotate.date_range.create", CHART, LATER),
+    created("annotate.ellipse.create", CHART, LATER),
+    created("annotate.extended_line.create", CHART, LATER),
+    created("annotate.fixed_range_profile.create", TWO, SHAPE),
+    created("annotate.fib_projection.create", CHART, SHAPE),
+    created("annotate.fib_retracement.create", CHART, SHAPE),
     // Two anchors at one price: one line, so one more authored drawing.
     Readback {
         applied_when: CREATED_LEVELS_BY_CALLER,
-        ..created("annotate.horizontal_levels.create", r#"{"anchors": {level_anchors}}"#)
+        ..created(
+            "annotate.horizontal_levels.create",
+            r#"{"anchors": {level_anchors}}"#,
+            &[LEVELS_TEST, EVERY_FORBIDDEN_TEST],
+        )
     },
-    created("annotate.horizontal_ray.create", ONE),
-    created("annotate.label.create", LABEL),
-    created("annotate.long_position.create", CHART),
-    created("annotate.measure.create", CHART),
-    created("annotate.parallel_channel.create", CORNERS),
-    created("annotate.price_range.create", CHART),
-    created("annotate.ray.create", CHART),
-    created("annotate.rectangle.create", CHART),
+    created("annotate.horizontal_ray.create", ONE, LATER),
+    created("annotate.label.create", LABEL, &[LABEL_TEST, EVERY_FORBIDDEN_TEST]),
+    created("annotate.long_position.create", CHART, POSITION),
+    created("annotate.measure.create", CHART, LATER),
+    created("annotate.parallel_channel.create", CORNERS, SHAPE),
+    created("annotate.price_range.create", CHART, LATER),
+    created("annotate.ray.create", CHART, LATER),
+    created("annotate.rectangle.create", CHART, SHAPE),
     snapshot(
         "annotate.remove",
         Forbidden,
@@ -480,9 +497,9 @@ pub const READBACKS: &[Readback] = &[
         "the named `annotation_id` is no longer listed; when the pane's `drawings_truncated` is set an unlisted id proves nothing, so read `events.read` `annotate.object.removed` from the pre-call cursor, which is journaled only for a removal that happened",
         &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
     ).replays(1, Expect::Stays, r#"{"annotation_id": "1"}"#),
-    created("annotate.short_position.create", CHART),
-    created("annotate.trend_line.create", CHART),
-    created("annotate.triangle.create", CORNERS),
-    created("annotate.vertical_line.create", ONE),
-    created("annotate.zone.create", TWO),
+    created("annotate.short_position.create", CHART, POSITION),
+    created("annotate.trend_line.create", CHART, SHAPE),
+    created("annotate.triangle.create", CORNERS, LATER),
+    created("annotate.vertical_line.create", ONE, LATER),
+    created("annotate.zone.create", TWO, LATER),
 ];

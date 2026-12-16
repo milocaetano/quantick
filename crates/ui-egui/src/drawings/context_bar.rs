@@ -36,11 +36,11 @@ use quantick_drawings::position_edit::{
 use quantick_ui_model::drawing_chrome::bar_state::{BarState, Popover};
 
 use super::geometry::{pos, px, px_rect};
-use super::{GlyphSize, MAX_DRAWING_FILL_ALPHA};
 use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use quantick_drawings::bar_placement as placement;
+use quantick_drawings::{GlyphSize, MAX_DRAWING_FILL_ALPHA};
 use quantick_ui_model::drawing_chrome::scene;
 
 /// Corner radius — one step rounder than the rail's flyout, because this

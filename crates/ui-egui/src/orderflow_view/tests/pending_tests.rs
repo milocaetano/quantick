@@ -1,7 +1,7 @@
 //! The first visible tape frame must not depend on worker scheduling.
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use crate::worker_progress::{
+use quantick_backpressure::progress::{
     Phase, WorkerProgress,
     test_support::{Gate, Hold},
 };
