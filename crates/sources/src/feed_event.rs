@@ -4,10 +4,9 @@
 //! [`FeedNotice`]).
 //!
 //! Contract: pure, clock-free data. The feed host in `quantick-feed` owns the
-//! channel, the threads and the runtime that send these, and re-exports every
-//! name here at its old path; living below that host lets a headless consumer
-//! such as `quantick-session` match on a feed's events without linking its
-//! network stack.
+//! channel, the threads and the runtime that send these; living below that
+//! host lets a headless consumer such as `quantick-session` match on a feed's
+//! events without linking its network stack.
 
 use quantick_engine::{Bar, Trade};
 

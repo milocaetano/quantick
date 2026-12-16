@@ -104,14 +104,14 @@ fn tree_app(preset: &str, source: &str) -> AppHarness {
     let preset = (LAYOUT_PRESETS.iter())
         .find(|listed| listed.id == preset)
         .expect("a registered preset");
-    _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
+    _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset);
     dress(&mut h, source);
     h.step();
     h
 }
 
 fn whole(app: &QuantickApp) -> CanvasRect {
-    model_rect(app.active_tab().canvas.last_canvas)
+    app.active_tab().canvas.last_canvas
 }
 
 fn scene_words(app: &QuantickApp, id: &str) -> Option<String> {
@@ -137,7 +137,7 @@ fn the_column_painters_rails_share_the_chrome_line_and_point_the_way_they_open()
             h.run_steps(2);
             let output = h.output();
             let app = h.state();
-            let rail = app.active_tab().canvas.collapsed_rail.expect("a rail");
+            let rail = app.active_tab().ui.collapsed_rail.expect("a rail");
             let look = RailLook {
                 flat: false,
                 opens_forward: !flow,
@@ -257,7 +257,7 @@ fn the_column_painters_flat_context_rail_paints_and_lights_on_its_hit_area() {
         };
         assert_rail(output, rail, look, (source, false));
         let app = h.state();
-        let divider = app.active_tab().canvas.context_dividers.first().copied();
+        let divider = app.active_tab().ui.context_dividers.first().copied();
         let divider = divider.expect("its divider");
         let border = ink(source, Token::Border);
         let lined = painted_in(output, divider)
@@ -291,12 +291,8 @@ fn a_rail_lights_only_while_the_pointer_is_on_its_hit_area() {
         dress(&mut h, source);
         assert!(h.state_mut().active_tab_mut().canvas.fold(true, true));
         h.step();
-        let rail = h
-            .state()
-            .active_tab()
-            .canvas
-            .flow_rail()
-            .expect("the flow's rail");
+        let tab = h.state().active_tab();
+        let rail = tab.ui.flow_rail(&tab.canvas).expect("the flow's rail");
         let look = RailLook {
             flat: false,
             opens_forward: false,
@@ -334,12 +330,8 @@ fn a_rail_stays_at_rest_while_another_drag_passes_over_it() {
         dress(&mut h, source);
         assert!(h.state_mut().active_tab_mut().canvas.fold(true, true));
         h.step();
-        let rail = h
-            .state()
-            .active_tab()
-            .canvas
-            .flow_rail()
-            .expect("the flow's rail");
+        let tab = h.state().active_tab();
+        let rail = tab.ui.flow_rail(&tab.canvas).expect("the flow's rail");
         let look = RailLook {
             flat: false,
             opens_forward: false,
@@ -367,7 +359,7 @@ fn a_divider_between_open_panes_paints_as_before() {
     for source in [DARK, LIGHT] {
         let (mut h, _commands) = split();
         dress(&mut h, source);
-        let divider = h.state().active_tab().canvas.canvas_divider;
+        let divider = h.state().active_tab().ui.canvas_divider;
         let divider = divider.expect("a divider");
         let border = ink(source, Token::Border);
         let painted = painted_in(h.output(), divider);
@@ -397,7 +389,7 @@ fn the_pane_beside_a_rail_comes_up_to_it_and_the_rail_stays_put() {
     h.run_steps(2);
     let tab = h.state().active_tab();
     let rail = egui::Rect::from_min_max(egui::pos2(1356.0, 80.0), egui::pos2(1364.0, 872.0));
-    assert_eq!(tab.canvas.flow_rail(), Some(rail), "column rail");
+    assert_eq!(tab.ui.flow_rail(&tab.canvas), Some(rail), "column rail");
     let beside = egui::Rect::from_min_max(egui::pos2(44.0, 114.0), egui::pos2(1356.0, 844.0));
     assert_eq!(
         tab.time_panes[0].frame.area,
@@ -443,12 +435,8 @@ fn a_rail_stays_lit_while_its_own_drag_wanders_off() {
     let (mut h, _commands) = split();
     assert!(h.state_mut().active_tab_mut().canvas.fold(true, true));
     h.step();
-    let rail = h
-        .state()
-        .active_tab()
-        .canvas
-        .flow_rail()
-        .expect("the flow's rail");
+    let tab = h.state().active_tab();
+    let rail = tab.ui.flow_rail(&tab.canvas).expect("the flow's rail");
     let look = RailLook {
         flat: false,
         opens_forward: false,
@@ -463,7 +451,8 @@ fn a_rail_stays_lit_while_its_own_drag_wanders_off() {
     // Down, along the rail and past the canvas: no travel across it.
     let off = egui::pos2(
         from.x,
-        h.state().active_tab().canvas.last_canvas.bottom() + 15.0,
+        crate::floating_panes::screen_rect(h.state().active_tab().canvas.last_canvas).bottom()
+            + 15.0,
     );
     let drag =
         (1..=8).map(|step| vec![egui::Event::PointerMoved(from.lerp(off, step as f32 / 8.0))]);

@@ -1,5 +1,0 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/workspace/src/arrangement/host.rs -1
-crates/workspace/src/arrangement/host/windows.rs -4
-crates/workspace/src/arrangement/windows.rs -4
-!budget -9

@@ -1,12 +1,12 @@
 # ADR 0002: control-handlers' ports stay; the owner-first lane stops
 
-- Status: proposed, 2026-12-12. It recommends stopping the lane, for the
-  orchestrator of #1682 to accept or reject at the re-grade.
+- Status: proposed, 2026-12-12. It recommends stopping the lane; the
+  maintainer decides.
 - Measured at: `origin/main` `eadfb8563`.
 
 ## Context
 
-The owner-first lane of #1682 moves decisions out of `quantick-control-handlers`
+The owner-first lane moves decisions out of `quantick-control-handlers`
 (rank 6, about 33.3k production lines) into the headless crates that own the
 state, leaving a thin dock: Spec, `Call`, wire parsing, refusal to
 `ControlError`. A family ships only if it is net ≤ 0 production lines across the

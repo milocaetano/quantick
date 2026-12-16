@@ -259,3 +259,32 @@ fn catalogue_is_eight_with_flow_then_eight_timeframes() {
     }
     assert_eq!(preset("no such layout"), None);
 }
+
+#[test]
+fn rects_unite_overlap_and_measure_like_the_screen_rects_they_replace() {
+    let left = CanvasRect::new(0.0, 0.0, 100.0, 50.0);
+    let rows = [
+        ("touching", CanvasRect::new(100.0, 0.0, 50.0, 50.0), true),
+        ("apart", CanvasRect::new(101.0, 60.0, 10.0, 10.0), false),
+        ("inside", CanvasRect::new(10.0, 10.0, 5.0, 5.0), true),
+    ];
+    for (row, other, overlaps) in rows {
+        assert_eq!(left.intersects(other), overlaps, "{row}: overlap");
+        assert_eq!(
+            other.intersects(left),
+            overlaps,
+            "{row}: overlap is symmetric"
+        );
+    }
+    let joined = left.union(CanvasRect::new(150.0, 20.0, 50.0, 100.0));
+    assert_eq!(joined, CanvasRect::new(0.0, 0.0, 200.0, 120.0), "union");
+    assert!(close(joined.area(), 24_000.0), "area");
+    let nominal = CanvasRect::new(0.0, 0.0, 1280.0, 720.0);
+    let unpainted = [(0.0, 600.0), (600.0, -1.0)];
+    for (w, h) in unpainted {
+        let rect = CanvasRect::new(4.0, 5.0, w, h);
+        assert_eq!(rect.or_nominal(), nominal, "{w}x{h}: nominal");
+    }
+    let painted = CanvasRect::new(4.0, 5.0, 600.0, 700.0);
+    assert_eq!(painted.or_nominal(), painted, "painted");
+}

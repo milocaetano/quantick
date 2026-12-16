@@ -1243,3 +1243,56 @@ fn a_whole_day_of_history_reaches_the_bubbles_and_stays() {
     view.flush_for_test();
     assert_eq!(view.health().aggression_count, day.len());
 }
+
+/// The heatmap lamp reads the switch, not the capture. While capture is off
+/// (the first seconds of every launch, or a source with no book) the map is
+/// rightly undrawn, but a lamp that read that would show dark, and a trader
+/// pressing a dark button switches off the layer they were reaching for.
+#[test]
+fn the_depth_switch_reads_on_while_capture_is_off() {
+    let quantick_layers::LayerSource::Orderflow(lamp) =
+        quantick_layers::ChartLayer::Heatmap.0.source
+    else {
+        panic!("the heatmap lamp reads an order-flow switch");
+    };
+    assert_eq!(lamp, OrderflowSwitch::Depth);
+    let mut view = pane_on("BTCUSDT");
+    view.config.enabled = true;
+    view.switch_layer(OrderflowSwitch::Depth, true);
+    view.set_enabled(false, 0);
+    assert!(
+        !view.depth_visible(),
+        "the renderer is right to draw nothing; this test is about the lamp"
+    );
+    assert!(view.depth_switched_on(), "the switch itself is on");
+    assert!(
+        quantick_chart::orderflow_layers::switch_on(&view.config, lamp),
+        "the lamp reads the switch, so it stays lit while capture catches up"
+    );
+    view.switch_layer(OrderflowSwitch::Depth, false);
+    assert!(
+        !quantick_chart::orderflow_layers::switch_on(&view.config, lamp),
+        "switched off is the only way it darkens"
+    );
+}
+
+/// Bubbles are a display choice: switching them leaves a running capture
+/// alone, and hiding the book leaves the bubbles on.
+#[test]
+fn the_bubble_and_book_switches_leave_capture_and_each_other_alone() {
+    let mut view = pane_on("BTCUSDT");
+    view.config.enabled = true;
+    view.switch_layer(OrderflowSwitch::Depth, true);
+    view.switch_layer(OrderflowSwitch::Bubbles, true);
+    for on in [false, true] {
+        view.switch_layer(OrderflowSwitch::Bubbles, on);
+        assert_eq!(view.bubbles_enabled(), on);
+        assert!(view.enabled(), "bubbles {on}: capture keeps running");
+    }
+    view.switch_layer(OrderflowSwitch::Depth, false);
+    assert!(
+        view.bubbles_enabled(),
+        "hiding the book must not stop the bubbles"
+    );
+    assert!(view.enabled(), "and hiding it never stops its recorder");
+}

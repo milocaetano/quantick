@@ -169,17 +169,6 @@ impl PaperTrading {
         self
     }
 
-    /// Follow the app's active symbol: the tab's paper retargets the journal
-    /// and the ruler, and an open report starts over on the new instrument.
-    pub fn set_symbol(&mut self, symbol: &str) {
-        // The revealed ledger page is left alone: `LedgerPage::of` clamps a
-        // page the new history cannot back, and resetting it retired the
-        // `QUANTICK_LEDGER_PAGES` hook before its first row was painted.
-        if self.paper.set_symbol(symbol) {
-            self.paper.account.report.symbol_changed();
-        }
-    }
-
     /// Feed one live print through the simulator and act on what it did.
     pub fn on_trade(&mut self, trade: &Trade) {
         self.paper.on_trade(trade);
@@ -194,6 +183,19 @@ impl quantick_session::pane_live_trade::PrintPaper for PaperTrading {
     }
     fn tab_paper(&mut self) -> &mut TabPaper<Self::Account> {
         &mut self.paper
+    }
+}
+
+impl quantick_session::tab_shell::TabDesk for PaperTrading {
+    /// Follow the app's active symbol: the tab's paper retargets the journal
+    /// and the ruler, and an open report starts over on the new instrument.
+    fn set_symbol(&mut self, symbol: &str) {
+        // The revealed ledger page is left alone: `LedgerPage::of` clamps a
+        // page the new history cannot back, and resetting it retired the
+        // `QUANTICK_LEDGER_PAGES` hook before its first row was painted.
+        if self.paper.set_symbol(symbol) {
+            self.paper.account.report.symbol_changed();
+        }
     }
 }
 

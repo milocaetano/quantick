@@ -264,15 +264,13 @@ fn keep_newer<T>(path: &Path, store: &str, version: u32) -> Opened<T> {
     );
     record(
         path,
-        Kept {
-            notice: format!(
-                "{store} not restored: {}; {} was kept as it is, not deleted, \
-                 and is not saved this session",
-                Unusable::Newer(version).why(),
-                name_of(path)
-            ),
-            refused: true,
-        },
+        SetAsideKind::NewerKept { version },
+        format!(
+            "{store} not restored: {}; {} was kept as it is, not deleted, \
+             and is not saved this session",
+            Unusable::Newer(version).why(),
+            name_of(path)
+        ),
     );
     Opened::Refused
 }
@@ -284,21 +282,47 @@ fn name_of(path: &Path) -> String {
         .into_owned()
 }
 
-/// What happened to one path this session: the trader's notice, and whether
-/// writes to the path are refused because its file is still in place.
-struct Kept {
-    notice: String,
-    refused: bool,
+/// What became of one store file this session.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SetAsideKind {
+    /// Unusable, renamed to this `.unreadable-N` path; the store opened on defaults.
+    SetAside { renamed_to: PathBuf },
+    /// A newer quantick wrote it (this `version`); kept in place, writes refused.
+    NewerKept { version: u32 },
+    /// Unusable and could not be renamed; kept in place, writes refused.
+    NotMoved,
+}
+
+/// One store file this session set aside or refused, with the one-line
+/// `notice` the trader's toast shows for it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SetAside {
+    pub path: PathBuf,
+    pub kind: SetAsideKind,
+    pub notice: String,
 }
 
 /// Every store path this session set aside or failed to, by path.
-static SET_ASIDE: Mutex<BTreeMap<PathBuf, Kept>> = Mutex::new(BTreeMap::new());
+static SET_ASIDE: Mutex<BTreeMap<PathBuf, SetAside>> = Mutex::new(BTreeMap::new());
 
-fn record(path: &Path, kept: Kept) {
+fn record(path: &Path, kind: SetAsideKind, notice: String) {
+    let path = path.to_path_buf();
     SET_ASIDE
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(path.to_path_buf(), kept);
+        .insert(path.clone(), SetAside { path, kind, notice });
+}
+
+/// Every store file this session set aside or refused, ordered by path: the
+/// one source of the notices and of the control-plane read.
+#[must_use]
+pub fn records() -> Vec<SetAside> {
+    SET_ASIDE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .values()
+        .cloned()
+        .collect()
 }
 
 /// The one-line notice for the trader when `path`'s file was set aside (or
@@ -315,12 +339,7 @@ pub fn notice(path: &Path) -> Option<String> {
 /// Every notice this session recorded, ordered by store path.
 #[must_use]
 pub fn notices() -> Vec<(PathBuf, String)> {
-    SET_ASIDE
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .map(|(path, kept)| (path.clone(), kept.notice.clone()))
-        .collect()
+    records().into_iter().map(|r| (r.path, r.notice)).collect()
 }
 
 /// Every notice this session recorded as one line, in path order, for the one
@@ -328,7 +347,7 @@ pub fn notices() -> Vec<(PathBuf, String)> {
 /// store file was set aside.
 #[must_use]
 pub fn notices_line() -> Option<String> {
-    let all: Vec<String> = notices().into_iter().map(|(_, notice)| notice).collect();
+    let all: Vec<String> = records().into_iter().map(|r| r.notice).collect();
     (!all.is_empty()).then(|| all.join(" \u{b7} "))
 }
 
@@ -339,7 +358,7 @@ fn refused(path: &Path) -> bool {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(path)
-        .is_some_and(|kept| kept.refused)
+        .is_some_and(|kept| !matches!(kept.kind, SetAsideKind::SetAside { .. }))
 }
 
 /// The gate before any write to a store path, a delete included: the
@@ -415,16 +434,16 @@ fn set_aside<T>(
             );
             record(
                 path,
-                Kept {
-                    // File names, not paths: a toast is one line, and the `-N`
-                    // suffix is what the trader needs; the log names the path.
-                    notice: format!(
-                        "{store} not restored: {why}; {} was renamed to {}, not deleted",
-                        name_of(path),
-                        name_of(&kept)
-                    ),
-                    refused: false,
+                SetAsideKind::SetAside {
+                    renamed_to: kept.clone(),
                 },
+                // File names, not paths: a toast is one line, and the `-N`
+                // suffix is what the trader needs; the log names the path.
+                format!(
+                    "{store} not restored: {why}; {} was renamed to {}, not deleted",
+                    name_of(path),
+                    name_of(&kept)
+                ),
             );
             Opened::SetAside(kept)
         }
@@ -443,14 +462,12 @@ fn set_aside<T>(
             );
             record(
                 path,
-                Kept {
-                    notice: format!(
-                        "{store} not restored: {why}; {} was kept where it is, not deleted, \
-                         and saving it is off this session",
-                        name_of(path)
-                    ),
-                    refused: true,
-                },
+                SetAsideKind::NotMoved,
+                format!(
+                    "{store} not restored: {why}; {} was kept where it is, not deleted, \
+                     and saving it is off this session",
+                    name_of(path)
+                ),
             );
             Opened::Refused
         }

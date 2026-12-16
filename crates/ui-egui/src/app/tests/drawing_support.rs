@@ -73,28 +73,6 @@ pub(super) fn drawing_strokes(output: &egui::FullOutput) -> usize {
         .count()
 }
 
-/// Twice the area of the triangle the three anchors make, in chart space.
-/// Zero exactly when they are collinear — which for a channel means a
-/// corridor of no width, and for a triangle no triangle.
-pub(super) fn anchor_cross(points: &[drawings::ChartPoint]) -> f64 {
-    let [a, b, c] = points else {
-        panic!("a three-anchor object, got {}", points.len());
-    };
-    (f64::from(b.bar) - f64::from(a.bar)) * (c.price - a.price)
-        - (f64::from(c.bar) - f64::from(a.bar)) * (b.price - a.price)
-}
-
-/// The price the trend line holds at `bar` — the height the width anchor
-/// is measured above or below.
-pub(super) fn trend_price_at(points: &[drawings::ChartPoint], bar: f32) -> f64 {
-    let (a, b) = (&points[0], &points[1]);
-    let span = f64::from(b.bar - a.bar);
-    if span.abs() < 1e-9 {
-        return a.price;
-    }
-    a.price + (b.price - a.price) * f64::from(bar - a.bar) / span
-}
-
 /// A tab split in two, with one shared horizontal line drawn on the flow
 /// pane, and the screen position that line occupies on the *time* pane.
 ///
@@ -353,23 +331,4 @@ pub(super) fn anchor_at_slot(app: &QuantickApp, slot: usize) -> serde_json::Valu
         "time_unix_ms": time,
         "price": format!("{price}"),
     })
-}
-
-/// Say that these objects were placed by an assistant, as the gateway's
-/// own actor does when an agent calls the same action. Named by id, so a
-/// test can never accidentally relabel the trader's own drawing.
-pub(super) fn stamp_agent_author(app: &mut QuantickApp, ids: &[u64]) {
-    let pane = app.active_tab_mut().drawing_pane_mut();
-    let count = pane.drawings.items().len();
-    for index in 0..count {
-        if ids.contains(&pane.drawings.items()[index].id.0) {
-            pane.drawings.set_author_at(
-                index,
-                Some(quantick_drawings::DrawingAuthor {
-                    actor_kind: "agent".to_owned(),
-                    client_name: "quantick integration test".to_owned(),
-                }),
-            );
-        }
-    }
 }

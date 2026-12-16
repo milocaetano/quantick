@@ -7,7 +7,6 @@ use crate::{
     surfaces::{
         BorrowedSurfaceEnv, PaperPanelEnv, SurfaceResponse, Surfaces, ToastSurface, ViewContext,
     },
-    tab_link::LiveFeedSpawn,
     timezone::TzOffset,
 };
 use eframe::egui;
@@ -36,7 +35,7 @@ impl FrameTailOwners<'_> {
     fn execute_settling(
         &mut self,
         input: &FrameTailInput<'_>,
-        spawn: &mut LiveFeedSpawn<'_>,
+        spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
         stage: FrameTailStage,
         settle: fn(&mut ArrangementHost, &mut ToastSurface, Instant),
         reload: &mut Option<RecoveryResult>,
@@ -104,7 +103,7 @@ impl FrameTailOwners<'_> {
     pub fn execute(
         mut self,
         input: FrameTailInput<'_>,
-        spawn: &mut LiveFeedSpawn<'_>,
+        spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
         stages: impl IntoIterator<Item = FrameTailStage>,
     ) -> Vec<SurfaceResponse> {
         let mut responses = Vec::new();
@@ -197,7 +196,7 @@ pub(super) fn run(
     mut owners: FrameTailOwners<'_>,
     input: &FrameTailInput<'_>,
     workspace: &mut crate::workspace_store::WorkspaceStore,
-    spawn: &mut crate::tab_link::LiveFeedSpawn<'_>,
+    spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
     stages: impl IntoIterator<Item = FrameTailStage>,
 ) -> TailOutcome {
     let (mut unsupported, mut reload) = (Vec::new(), None);

@@ -47,6 +47,7 @@ pub mod lend;
 pub mod local_invoke;
 pub mod owner_fault;
 mod spec_text;
+pub mod tab_doors;
 pub mod ui_behaviour_matrix;
 pub mod window_act;
 pub use quantick_control_wire as wire;

@@ -115,22 +115,3 @@ fn a_hop_inside_the_win_family_keeps_edits_and_btc_its_own_look() {
     select_market(&mut app, "binance", "BTCUSDT");
     assert_eq!(appearance(&app), before, "BTC's own look");
 }
-
-#[test]
-fn an_undeclared_custom_feed_still_keeps_the_users_manual_tape_look() {
-    let mut app = app_on(test_config(), "binance", "TESTUSDT");
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .apply_preset("mini index regions", false)
-    );
-    let before = appearance(&app);
-    with_config(&mut app, |tab, config| {
-        tab.apply_asset_bubbles_after_switch(config)
-    });
-    assert_eq!(
-        appearance(&app),
-        before,
-        "a manual choice is the asset's own"
-    );
-}

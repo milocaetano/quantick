@@ -26,7 +26,7 @@ use quantick_chart::flow_scene::cell_hit::{CellProbe, flow_cell_at};
 use {
     quantick_chart::state::ChartState,
     quantick_engine::{Bar, Trade},
-    quantick_feed::DepthEvent,
+    quantick_orderbook::DepthEvent,
     quantick_orderflow::LaneWindow,
     quantick_stores::bubble_look::{BubbleLook, LoadedPresets},
 };

@@ -11,7 +11,7 @@ use quantick_workspace::canvas_layout::lay_recipe_canvas;
 use super::workspace_calls::WorkspaceCalls;
 use super::workspace_runtime::WorkspaceRuntime as Runtime;
 use crate::pane::PaneSide;
-use crate::tab::{CanvasCollapseRestore, LegendFold};
+use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 
 impl TabRecipeHost for WorkspaceCalls<'_> {
     fn recipe_book(&self) -> (&WorkspaceBook, &TabRecipeSync) {
@@ -105,7 +105,7 @@ fn apply_recipe_canvas(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecipe)
         time: tab.time_pane().is_some_and(|pane| pane.legend_collapsed),
     };
     tab.restore_canvas(
-        crate::tab::CanvasLayout::of_recipe(recipe),
+        quantick_workspace::canvas_layout::CanvasLayout::of_recipe(recipe),
         recipe.split_fraction,
         CanvasCollapseRestore {
             context: recipe.context_collapsed,

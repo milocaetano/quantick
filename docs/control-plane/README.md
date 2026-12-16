@@ -52,15 +52,15 @@ the code and regenerate. `crates/control/examples/export_schemas.rs` and
 reason the read contracts have never drifted.
 
 The [UI behaviour matrix](ui-behaviour-matrix.md) is generated the same way and
-guarded by `cargo test -p quantick-ui-egui operability` rather than by the guards
-crate, because its check needs the interface's own registries — the toolbar
-actions, the drawing tools, the menu labels — which live behind this crate. It
+guarded by `cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::`
+rather than by the guards crate, because the join needs the handler modules
+whose `BEHAVIOURS` hold the rows, and only that crate can name them. It
 fails when a behaviour is registered with no row, when a row claims something
 the interface no longer has, and when a row names a capability the inventory
 does not carry.
 
 The [retry matrix](retry-matrix.md) is generated from the same registry by
-`quantick-app --dump-retry-matrix`. `cargo test -p quantick-ui-egui retry_matrix`
+`quantick-app --dump-retry-matrix`. `cargo test -p quantick-control-handlers --lib -- retry_matrix`
 refuses a row whose policy, read, scope or field disagrees with the registry,
 and `cargo test -p quantick-guards` fails in a second when the inventory lists
 a mutable capability the matrix has no row for.

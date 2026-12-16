@@ -82,6 +82,7 @@ mod scene_painter;
 #[cfg(test)]
 #[path = "main_tests.rs"]
 mod scratch;
+mod shell;
 mod statusbar;
 mod store_home;
 mod strategy_anchors;
@@ -89,8 +90,6 @@ mod strategy_desk;
 #[cfg(any(feature = "scenario-harness", test))]
 mod stress_input;
 mod surfaces;
-mod tab;
-mod tab_link;
 mod tabstrip;
 mod theme;
 mod time_header;

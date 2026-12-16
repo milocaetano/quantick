@@ -11,7 +11,7 @@ use quantick_workspace::canvas::{
 /// Where the toolbar or the tab published the control `id`.
 fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
     let toolbar = app.chrome.toolbar_controls.iter();
-    (toolbar.chain(&app.active_tab().canvas.menus.drawn))
+    (toolbar.chain(&app.active_tab().ui.menus.drawn))
         .find(|control| control.id == id)
         .map(|control| control.rect)
 }
@@ -34,7 +34,7 @@ fn saved_tab(id: &str) -> AppHarness {
         .book_mut()
         .book_mut()
         .set_autosave(false);
-    _ = crate::tab::layout::pick(h.state_mut().active_tab_mut(), preset(id).unwrap());
+    _ = quantick_session::tab::layout::pick(h.state_mut().active_tab_mut(), preset(id).unwrap());
     h.run_steps(6);
     save(&mut h);
     h
@@ -105,7 +105,7 @@ fn a_manually_sized_indicator_stays_visible_after_adding_a_horizontal_chart() {
     ));
 
     let added = add_chart(&mut h);
-    let canvas = h.state().active_tab().canvas.last_canvas;
+    let canvas = crate::floating_panes::screen_rect(h.state().active_tab().canvas.last_canvas);
     let from = grip(h.state(), added);
     let bottom = egui::pos2(canvas.center().x, canvas.bottom() - 8.0);
     drag_on(&mut h, from, bottom);
@@ -170,7 +170,7 @@ fn add_widget_opens_a_centred_floating_chart() {
     let FloatHost::Canvas { rect } = floating[0].host else {
         panic!("over the canvas");
     };
-    let canvas = tab.canvas.last_canvas;
+    let canvas = crate::floating_panes::screen_rect(tab.canvas.last_canvas);
     assert!(
         (rect.x + rect.w / 2.0 - canvas.center().x).abs() < 1.0,
         "centred across"
@@ -179,7 +179,7 @@ fn add_widget_opens_a_centred_floating_chart() {
         (rect.y + rect.h / 2.0 - canvas.center().y).abs() < 1.0,
         "centred down"
     );
-    let bands = &tab.canvas.drawn_bands;
+    let bands = &tab.ui.drawn_bands;
     let band = bands
         .iter()
         .find(|(_, band)| band.min.x > rect.x - 1.0 && band.max.x < rect.x + rect.w + 1.0);
@@ -199,7 +199,7 @@ fn add_widget_opens_a_centred_floating_chart() {
 fn left_edge_docks_corner_parks_reload_restores() {
     let mut h = saved_tab("time+flow");
     let docked = add_chart(&mut h);
-    let canvas = h.state().active_tab().canvas.last_canvas;
+    let canvas = crate::floating_panes::screen_rect(h.state().active_tab().canvas.last_canvas);
     let left = egui::pos2(canvas.left() + 8.0, canvas.center().y);
     let from = grip(h.state(), docked);
     drag_on(&mut h, from, left);
@@ -266,7 +266,7 @@ fn pop_out_and_return_round_trip() {
     assert_eq!(state.mode(slot), Some(PaneMode::OsWindow));
     h.run_steps(4);
     press(&mut h, &format!("pane_menu.{slot}"));
-    let rows: Vec<_> = (h.state().active_tab().canvas.menus.drawn.iter())
+    let rows: Vec<_> = (h.state().active_tab().ui.menus.drawn.iter())
         .filter(|control| control.id.starts_with(&format!("pane_menu.{slot}.")))
         .map(|control| control.label.clone())
         .collect();
@@ -319,7 +319,7 @@ fn canvas_hooks_add_hold_and_open_the_menu() {
     ];
     quantick_feed::hooks::captured::set_on_this_thread(Some(&hooks));
     let (mut app, _evt, _cmd, _book) = test_app();
-    _ = crate::tab::layout::pick(app.active_tab_mut(), preset("time+flow").unwrap());
+    _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset("time+flow").unwrap());
     let mut h = app_harness(app, TEST_WINDOW);
     h.run_steps(4);
     quantick_feed::hooks::captured::set_on_this_thread(None);
@@ -336,7 +336,7 @@ fn canvas_hooks_add_hold_and_open_the_menu() {
             .add_open,
         "the + menu is up"
     );
-    assert!(tab.canvas.floats.held.is_some(), "the chart is held");
+    assert!(tab.ui.floats.held.is_some(), "the chart is held");
     assert!(
         drawn(h.state(), "canvas.dock.left").is_some(),
         "the drop targets"
@@ -346,7 +346,7 @@ fn canvas_hooks_add_hold_and_open_the_menu() {
 /// Where the canvas model lays every docked pane of the active tab now.
 fn model_rects(app: &QuantickApp) -> Vec<(u32, CanvasRect)> {
     let tab = &app.active_tab().canvas;
-    let area = crate::floating_panes::model_rect(tab.last_canvas);
+    let area = tab.last_canvas;
     tab.state.rects(area)
 }
 
@@ -406,7 +406,7 @@ fn canvas_dock_minimize_restore_resize_round_trip() {
     );
     assert_eq!(seats(h.state_mut()), seated, "every pane keeps its seat");
 
-    let area = crate::floating_panes::model_rect(h.state().active_tab().canvas.last_canvas);
+    let area = h.state().active_tab().canvas.last_canvas;
     let state = &h.state().active_tab().canvas.state;
     let seams = quantick_workspace::canvas::tree_seams(state, area, CANVAS_DIVIDER_PX);
     let seam = (seams.iter())
@@ -465,7 +465,7 @@ fn a_dragged_menu_button_lifts_and_swaps_a_docked_chart() {
     let held = h
         .state()
         .active_tab()
-        .canvas
+        .ui
         .floats
         .held
         .map(|held| held.slot());
@@ -558,7 +558,7 @@ fn docked_title_space_lifts_the_addressed_pane_and_publishes_the_hovered_guides(
         assert_eq!(
             h.state()
                 .active_tab()
-                .canvas
+                .ui
                 .floats
                 .held
                 .map(|held| held.slot()),
@@ -566,7 +566,7 @@ fn docked_title_space_lifts_the_addressed_pane_and_publishes_the_hovered_guides(
         );
         let center = egui::pos2(target.x + target.w / 2.0, target.y + target.h / 2.0);
         step_with(&mut h, [vec![egui::Event::PointerMoved(center)]]);
-        let controls = &h.state().active_tab().canvas.menus.drawn;
+        let controls = &h.state().active_tab().ui.menus.drawn;
         let swap = controls
             .iter()
             .find(|control| control.id == format!("canvas.dock.swap.{destination}"))
@@ -579,7 +579,7 @@ fn docked_title_space_lifts_the_addressed_pane_and_publishes_the_hovered_guides(
         );
         step_with(&mut h, [vec![pointer_button(center, false)]]);
         assert!(
-            h.state().active_tab().canvas.floats.held.is_none(),
+            h.state().active_tab().ui.floats.held.is_none(),
             "release settles the gesture"
         );
     }

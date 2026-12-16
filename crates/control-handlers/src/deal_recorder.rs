@@ -56,10 +56,15 @@ pub trait DealRecorder {
     /// The recorder's view, as every chrome surface draws it; `None` on a
     /// feed with no counter and nothing loaded.
     fn recorder_view(&self) -> Option<RecordingView>;
-    /// Carry out `action`, the recorder's own command, as the button does;
-    /// a refusal changes nothing and is returned rather than drawn.
+    /// Carry out `action`, the recorder's own command, as the button does,
+    /// at `now_ms`; a refusal changes nothing and is returned rather than
+    /// drawn.
     ///
     /// # Errors
     /// What the recorder or the focused pane's selector refuses.
-    fn act_on_recorder(&mut self, action: DealRecordingAction) -> Result<(), DealRefusal>;
+    fn act_on_recorder(
+        &mut self,
+        action: DealRecordingAction,
+        now_ms: i64,
+    ) -> Result<(), DealRefusal>;
 }

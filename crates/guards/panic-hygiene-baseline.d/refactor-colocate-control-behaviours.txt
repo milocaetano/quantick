@@ -1,4 +1,0 @@
-# A move, not a raise: the native indicator wire module moved from
-# control-wire into control-handlers beside its handlers, sites unchanged.
-crates/control-wire/src/native_indicator.rs -8
-crates/control-handlers/src/native_indicator_wire.rs +8

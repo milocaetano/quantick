@@ -15,20 +15,16 @@ adapters that run one:
 - `stall` — deciding when a quiet socket has stopped being quiet and started
   being wedged.
 - `ohlcv_plan` — how a candle-history request is cut into venue-sized pages.
-- `config` — the feed-shaped half of the TOML config: `ProviderKind`,
-  `FeedCapabilities`, `MetaTraderSettings`, `Mt5SideSource` and `Mt5Endpoint`.
-  They describe these adapters, so they are declared beside them;
-  `quantick-ui-egui`'s `config` re-exports them for its own callers.
 - `replay::test_support` and `port::test_support` — published on purpose
   rather than test-only, the way `engine::fixture` is: a detached
   `ReplayLink`, the published-state setters a worker drives, and the port's
   command channel and capabilities. The tests that need them live in
   `quantick-ui-egui`, where `#[cfg(test)]` cannot reach.
-- `hooks` — `HookSpec` and `declare_hooks!`, the one-line declaration a module
-  makes beside the `QUANTICK_*` it reads. Declared here rather than in the
-  application because four of these adapters read a hook and the application's
-  registry has to hold one `HookSpec` type for all of them; `quantick-ui-egui`'s
-  `hooks` module re-exports both and keeps the `OWNERS` table.
+- `hooks` — the captured hook values, the registry's rendering and the check
+  for a `QUANTICK_*` nothing declares. It is also the window's surface for
+  declaring hooks (`HookSpec`, `declare_hooks!`, defined in
+  `quantick-operability`); `quantick-ui-egui`'s `hooks` module keeps the
+  `OWNERS` table.
 
 ## This is the level that owns runtimes
 

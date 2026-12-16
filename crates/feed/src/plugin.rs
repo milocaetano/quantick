@@ -18,9 +18,10 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 
 use crate::{
-    FeedCommand, FeedHandle, FeedNotice, config::ProviderKind, fixed_capabilities,
-    initial_backfill_target, unsplit_latency,
+    FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target, unsplit_latency,
 };
+use quantick_sources::config::ProviderKind;
+use quantick_sources::feed_event::FeedNotice;
 
 type HubSlot = Arc<AsyncMutex<Option<PluginSessionHub>>>;
 
@@ -267,9 +268,9 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
 async fn bridge_subscription(
     mut sub: PluginSubscription,
     events_tx: mpsc::Sender<FeedEvent>,
-    book_tx: mpsc::Sender<crate::DepthEvent>,
+    book_tx: mpsc::Sender<quantick_orderbook::DepthEvent>,
     notices_tx: mpsc::Sender<FeedNotice>,
-    caps_tx: watch::Sender<crate::config::FeedCapabilities>,
+    caps_tx: watch::Sender<quantick_sources::config::FeedCapabilities>,
     mut commands_rx: mpsc::Receiver<FeedCommand>,
 ) {
     caps_tx.send_replace(*sub.capabilities.borrow());

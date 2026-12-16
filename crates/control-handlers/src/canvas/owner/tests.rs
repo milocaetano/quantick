@@ -183,12 +183,7 @@ fn pop_out_uses_the_drawn_place_and_desktop_origin() {
 }
 
 #[test]
-fn nominal_area_and_once_after_paint_hooks_keep_their_boundaries() {
-    let nominal = CanvasRect::new(0.0, 0.0, 1280.0, 720.0);
-    assert_eq!(canvas_area(CanvasRect::new(4.0, 5.0, 0.0, 600.0)), nominal);
-    assert_eq!(canvas_area(CanvasRect::new(4.0, 5.0, 600.0, -1.0)), nominal);
-    let area = CanvasRect::new(4.0, 5.0, 600.0, 700.0);
-    assert_eq!(canvas_area(area), area);
+fn once_after_paint_hooks_keep_their_boundaries() {
     let mut hooked = false;
     assert_eq!(
         canvas_hooks(false, &mut hooked, || panic!("before paint")),

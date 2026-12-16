@@ -93,7 +93,7 @@ fn take_home_press(input: &mut egui::InputState) -> bool {
 /// The canvas stage while Home is up, through the registered page adapter.
 pub(super) fn draw_stage(
     ui: &mut egui::Ui,
-    tab: &mut crate::tab::Tab,
+    tab: &mut crate::shell::Tab,
     background: egui::Color32,
     surfaces: &mut crate::surfaces::Surfaces,
 ) -> bool {

@@ -1,10 +1,11 @@
 //! Synchronous imperative restore effects driven by the headless arrangement owner.
 use super::arrangement_adapter::ArrangementAdapter;
 use super::saved_context_intervals;
-use crate::tab::{CanvasLayout, LegendFold};
 use crate::ui_state;
+use quantick_session::tab::LegendFold;
 use quantick_ui_model::tab_record::SavedFocusExt;
 use quantick_workspace::arrangement::{RestoreEffect, RestoreMode};
+use quantick_workspace::canvas_layout::CanvasLayout;
 
 use crate::toolrail::ToolRailExt as _;
 impl ArrangementAdapter<'_> {
@@ -85,7 +86,7 @@ impl ArrangementAdapter<'_> {
                     tab.restore_canvas(
                         CanvasLayout::from(saved.layout),
                         saved.split_fraction,
-                        crate::tab::CanvasCollapseRestore {
+                        quantick_session::tab::CanvasCollapseRestore {
                             context: saved.context_collapsed,
                             flow: saved.flow_collapsed,
                             heights: &saved.context_heights,

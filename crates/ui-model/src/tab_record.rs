@@ -1,9 +1,9 @@
 //! A tab as the desk records it, and what a new tab inherits, decided over a
 //! read-only port.
 //!
-//! Contract: [`TabRecordRead`] and [`PaneRecordRead`] only read. The window's
-//! tab and chart pane implement them in `app` and keep their state and every
-//! write; this module answers the saved row ([`saved_tab_of`]), the recipe a
+//! Contract: [`TabRecordRead`] and [`PaneRecordRead`] only read. The session
+//! tab implements the first here, the window's chart pane the second in
+//! `app`, and each keeps its state and every write; this module answers the saved row ([`saved_tab_of`]), the recipe a
 //! tab shows ([`shown_recipe`]), the cheap signal that moves with it
 //! ([`recipe_signal`]), the bar rules a recipe puts on the panes
 //! ([`put_bar_rules`]) and the rest it puts on each pane through the pane's
@@ -23,6 +23,8 @@ use quantick_engine::civil::TzOffset;
 use quantick_layers::{ChartLayer, apply_states, recipe_layers, recipe_states};
 use quantick_session::HistorySettings;
 use quantick_session::series::PaneSeries;
+use quantick_session::tab::Tab;
+use quantick_session::tab_shell::TabShell;
 use quantick_stores::config::AppConfig;
 use quantick_stores::footprint_config::{FootprintConfig, FootprintStyle};
 use quantick_stores::symbols_file::AddedSymbols;
@@ -40,8 +42,8 @@ use quantick_workspace::session::LayoutSession;
 use quantick_workspace::workspace_book::{WorkspaceBook, capture_recipe};
 use quantick_workspace::workspace_recipe::WorkspaceRecipe;
 
-use crate::pane_layers::{FlowLayers, PaneLayerRead};
 use crate::pane_menu_apply::PaneMenuWrite;
+use quantick_session::pane_layers::{FlowLayers, PaneLayerRead};
 
 /// One chart pane, as the record reads it.
 pub trait PaneRecordRead {
@@ -80,6 +82,50 @@ pub trait TabRecordRead: TabRuntime {
     fn orderflow_panel(&self) -> &OrderFlowPanel;
     /// Whether the tab replays a recording, and whether a trade has arrived.
     fn feed_link(&self) -> (bool, bool);
+}
+
+/// The session tab, as the record reads it.
+impl<S: TabShell> TabRecordRead for Tab<S>
+where
+    S::Pane: PaneRecordRead,
+{
+    type Pane = S::Pane;
+    fn flow_pane(&self) -> &S::Pane {
+        &self.flow_pane
+    }
+    fn context_panes(&self) -> &[S::Pane] {
+        &self.time_panes
+    }
+    fn declared_layout(&self) -> DeclaredLayout {
+        self.canvas.layout.into()
+    }
+    fn canvas_state(&self) -> &CanvasState {
+        &self.canvas.state
+    }
+    fn split_fraction(&self) -> f32 {
+        self.canvas.split_fraction
+    }
+    fn context_height_shares(&self) -> Vec<f32> {
+        self.canvas.context_height_shares()
+    }
+    fn context_collapsed_slots(&self) -> Vec<bool> {
+        self.canvas.context_collapsed_slots()
+    }
+    fn focused_side(&self) -> PaneSide {
+        Tab::focused_side(self)
+    }
+    fn candle_styles(&self) -> Vec<SavedPaneStyle> {
+        Tab::candle_styles(self)
+    }
+    fn orderflow_panel(&self) -> &OrderFlowPanel {
+        &self.tape().settings_panel
+    }
+    fn feed_link(&self) -> (bool, bool) {
+        (
+            self.link.replay.is_some(),
+            self.link.latest_trade_ms.is_some(),
+        )
+    }
 }
 
 /// The file's focus word and slot, both ways, beside the side a tab holds.

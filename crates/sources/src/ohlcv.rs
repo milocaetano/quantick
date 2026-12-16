@@ -3,8 +3,7 @@
 //!
 //! Below the feed host because two sides speak it: the host that phrases a
 //! `FeedCommand::FetchOhlcv` to a venue and tags each reply, and the tab
-//! session that decides what to ask and folds what comes back. The host
-//! re-exports every name here at its old path.
+//! session that decides what to ask and folds what comes back.
 
 /// How far back a time pane asks for candle history in **one** request: seven
 /// days.

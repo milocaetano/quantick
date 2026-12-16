@@ -1,0 +1,77 @@
+{
+  "$defs": {
+    "SetAsideFile": {
+      "description": "One store file set aside or refused this session.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SetAsideFileKind"
+        },
+        "notice": {
+          "description": "The one-line text the launch toast shows for it.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The store file's path.",
+          "type": "string"
+        },
+        "renamed_to": {
+          "description": "Where the file was moved; only for `set_aside`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "The format version found; only for `newer_kept`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "notice"
+      ],
+      "type": "object"
+    },
+    "SetAsideFileKind": {
+      "description": "What became of one store file.",
+      "oneOf": [
+        {
+          "const": "set_aside",
+          "description": "Unusable: renamed to an `.unreadable-N` name, the store opened on defaults.",
+          "type": "string"
+        },
+        {
+          "const": "newer_kept",
+          "description": "A newer quantick wrote it: kept in place, writes to it refused.",
+          "type": "string"
+        },
+        {
+          "const": "not_moved",
+          "description": "Unusable and could not be renamed: kept in place, writes refused.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The files, ordered by path; empty when nothing was set aside.",
+  "properties": {
+    "files": {
+      "items": {
+        "$ref": "#/$defs/SetAsideFile"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "files"
+  ],
+  "title": "SetAsideFilesResult",
+  "type": "object"
+}

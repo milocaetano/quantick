@@ -6586,6 +6586,43 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Writes every trade the Trades ledger lists - the saved history and this session's closed trades - to one new CSV under the journal home, and answers with its `path` and the trade `count`. The file is named for the second it is written in, so a repeat within the same second rewrites it. Refused with `details.code` nothing_to_export before any trade closed, or write_failed.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "session.journal.export",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "session-journal-export-input-v1.schema.json"
+      },
+      "module": "session",
+      "output_schema": {
+        "$ref": "session-journal-export-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "The file is stamped with the second it is written in, so a repeat later adds another copy and a repeat in the same second rewrites it; nothing else is removed.",
+      "title": "Export the trade journal to a CSV",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "The Trades ledger's session acts that remove nothing. A session is one journal file under the trades folder, named `<symbol folder>/<file>.csv` for simulator history or `broker/<symbol folder>/<file>.csv` for the sibling real-trades folder; three replays of one tape are three sessions. `list` returns the sessions holding a trade the ledger's filter keeps (source pills, a civil date span, and a search where `#tag` tokens must all be on the trade and other words must appear in the session's name or default label), newest first and bounded, and changes nothing. `rename` and `tag` append a line to the session's own file (the last line wins, the trade columns never change), the live session included. `view` sets the active tab's ledger filter and folds sessions shut or open, and answers what the ledger then shows; with no field it only reads. Deleting a session is `session.journal.delete`. Open an exact session or origin-specific civil-day report with `session.report.open`. Source filters broker and simulator separate execution origins; real retains its legacy meaning of simulator-on-live-feed, replay selects simulator replays, and both includes all origins. Refusals carry `details.code`: invalid_session, session_not_found, trade_not_found, invalid_tag, session_unreadable, writes_refused, write_failed, no_ledger. Every edit and view change journals `session.journal.changed`, and every open ledger and report re-reads the folder after an edit.",
       "destructive": false,
       "dry_run_supported": false,
@@ -6727,6 +6764,42 @@
       "risk_reducing": false,
       "stale_input_safety": "Repeating a request opens the same scope from current history; deleted sessions are refused before changing the report.",
       "title": "Open or filter a performance report",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Lists the store files this session set aside or refused, ordered by path, as the launch toast says: kind set_aside (unusable, renamed to an .unreadable-N name, renamed_to names it, the store opened on defaults), newer_kept (a newer quantick wrote it, version is the format found; kept in place, never written) or not_moved (unusable and could not be renamed; kept in place, never written). Each entry carries the toast's one-line notice. Empty when nothing was set aside. Changes nothing.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "observe",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "session.set_aside_files.read",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "session-set-aside-files-read-input-v1.schema.json"
+      },
+      "module": "session",
+      "output_schema": {
+        "$ref": "session-set-aside-files-read-result-v1.schema.json"
+      },
+      "persistence": "none",
+      "preconditions": [],
+      "read_only": true,
+      "required_permissions": [
+        "observe"
+      ],
+      "reversible": false,
+      "revision_policy": "forbidden",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "title": "Read the store files set aside this session",
       "version": 1
     },
     {

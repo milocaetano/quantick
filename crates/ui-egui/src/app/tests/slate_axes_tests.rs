@@ -284,7 +284,7 @@ fn empty_loading_words_stand_bare_on_the_chart() {
                 assert_eq!(words.reconnect, reconnect);
                 let symbol = tab.core.symbol.as_str();
                 // The overlay's words, not the header naming the same symbol.
-                let empty = tab.empty_panes_rect().unwrap();
+                let empty = crate::floating_panes::screen_rect(tab.empty_panes_rect().unwrap());
                 let mut text: Vec<_> = output
                     .shapes
                     .iter()

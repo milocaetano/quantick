@@ -54,15 +54,6 @@ pub fn answer(
     ))
 }
 
-/// Before the first paint the model uses the same nominal area for every host.
-pub fn canvas_area(drawn: CanvasRect) -> CanvasRect {
-    if drawn.w > 0.0 && drawn.h > 0.0 {
-        drawn
-    } else {
-        CanvasRect::new(0.0, 0.0, 1280.0, 720.0)
-    }
-}
-
 /// Consume scripted commands once, only after the canvas has drawn.
 pub fn canvas_hooks(
     drawn: bool,

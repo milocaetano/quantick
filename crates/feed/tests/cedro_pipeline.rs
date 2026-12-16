@@ -4,14 +4,17 @@
 use std::time::Duration;
 
 use quantick_engine::Side;
+use quantick_feed::FeedCommand;
 use quantick_feed::plugin::spawn_with_hub;
-use quantick_feed::{DepthEvent, FeedCommand, FeedEvent, FeedNotice, OhlcvSlice};
 use quantick_feed_plugin::{
     HostToPluginMsg, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire, PluginCandleWire,
     PluginCapabilitiesWire, PluginDataMode, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg,
     PluginTradeSide, PluginTradeWire, connect_accepted_stream, generate_secret_hex,
 };
+use quantick_orderbook::DepthEvent;
 use quantick_orderbook::DepthStatus;
+use quantick_sources::feed_event::{FeedEvent, FeedNotice};
+use quantick_sources::ohlcv::OhlcvSlice;
 use rust_decimal::Decimal;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{TcpListener, TcpStream};

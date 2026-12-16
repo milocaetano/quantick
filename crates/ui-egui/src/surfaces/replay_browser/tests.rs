@@ -1,13 +1,14 @@
 #[cfg(test)]
 mod lifecycle {
+    use super::super::*;
     use crate::panel_test_support::ShowInRoot as _;
     use crate::panel_test_support::TestPass as _;
-    use super::super::*;
     use crate::surfaces::View as _;
+    use quantick_feed::FeedCommand;
     use quantick_feed::replay_download::{
         DownloadError, DownloadEvent, DownloadJob, DownloadRequest, SessionSource,
     };
-    use quantick_feed::{FeedCommand, ReplayControl};
+    use quantick_replay::clock::ReplayControl;
     use quantick_replay::{ParseOptions, Session};
     use quantick_ui_model::launch_scenario::Replay as _;
     use quantick_ui_model::{Slot, replay_browser::BrowserTab};

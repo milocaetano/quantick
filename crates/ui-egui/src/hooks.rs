@@ -36,7 +36,7 @@ use std::collections::BTreeSet;
 
 // The declaration half — the `HookSpec` type and the `declare_hooks!` macro
 // that writes a module's slice — is defined in `quantick-operability` and
-// re-exported through `quantick-feed` here, so every module in the workspace
+// reached through `quantick_feed::hooks`, so every module in the workspace
 // declares its hooks the same way and [`owners`] below can join them all.
 //
 // It sits there because the feed adapters and the headless launch scenario
@@ -145,7 +145,7 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         "crates/ui-egui/src/app/canvas_wiring.rs",
         crate::app::canvas_wiring::HOOKS,
     ),
-    ("crates/ui-egui/src/tab/layout.rs", crate::tab::layout::HOOKS),
+    ("crates/ui-egui/src/shell.rs", crate::shell::HOOKS),
     (
         "crates/ui-egui/src/footprint_config.rs",
         crate::footprint_config::HOOKS,

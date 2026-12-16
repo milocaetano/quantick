@@ -21,6 +21,7 @@ harness = ["quick-range-harness", "drawing-harness", "control-harness", "scenari
 quick-range-harness = []
 drawing-harness = [
     "quantick-drawings/drawing-harness",
+    "quantick-session/drawing-harness",
     "quantick-ui-model/drawing-harness",
 ]
 control-harness = []
@@ -46,6 +47,7 @@ quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-drawings = { path = "../drawings" }
 # Reaching back: venue candles and trade-history paging behind one command bus.
 quantick-session = { path = "../session" }
+quantick-sources = { path = "../sources" }
 quantick-layers = { path = "../layers" }
 quantick-control = { path = "../control" }
 # The loopback control gateway: the listener and threads the access panel opens.
@@ -54,8 +56,7 @@ quantick-gateway = { path = "../gateway" }
 quantick-control-host = { path = "../control-host" }
 quantick-control-handlers = { path = "../control-handlers" }
 quantick-engine = { path = "../engine" }
-# The feed host: the FeedEvent/FeedCommand port, the venue adapters that run
-# it, and the feed-shaped config types this crate re-exports.
+# The feed host: the FeedCommand port and the venue adapters that run it.
 quantick-feed = { path = "../feed" }
 quantick-indicators = { path = "../indicators" }
 quantick-orderflow = { path = "../orderflow" }

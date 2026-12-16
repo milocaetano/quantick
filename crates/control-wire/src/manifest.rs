@@ -95,6 +95,7 @@ macro_rules! control_families {
             semantic { wire: none, handlers: [pub semantic], actions: [] }
             session { wire: [catalog], handlers: [pub session], actions: [] }
             session_reports { wire: [catalog, readbacks], handlers: [pub session_reports], actions: [register] }
+            set_aside { wire: none, handlers: [pub set_aside], actions: [register] }
             settings { wire: none, handlers: [pub settings], actions: [], ui: BEHAVIOURS }
             settings_sections { wire: [], handlers: [], actions: [] }
             standard { wire: none, handlers: [pub standard], actions: [] }
@@ -111,6 +112,7 @@ macro_rules! control_families {
             trace_replay { wire: [], handlers: [], actions: [] }
             trade { wire: [handler_readbacks: trade], handlers: [pub trade], actions: [register], ui: BEHAVIOURS }
             trade_account { wire: [handler_readbacks: trade_account], handlers: [pub trade_account], actions: [], ui: BEHAVIOURS }
+            session_journal_export { wire: [handler_readbacks: session_journal_export], handlers: [pub session_journal_export], actions: [], ui: BEHAVIOURS }
             trade_lock { wire: [handler_readbacks: trade_lock], handlers: [pub trade_lock], actions: [], ui: BEHAVIOURS }
             trade_position { wire: [handler_readbacks: trade_position], handlers: [pub trade_position], actions: [register], ui: BEHAVIOURS }
             widget { wire: [catalog, readbacks], handlers: [], actions: [] }

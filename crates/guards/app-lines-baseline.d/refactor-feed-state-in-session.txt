@@ -1,7 +1,0 @@
-# #1783 splits the feed link into session state and a feed port. The shell
-# now reads each tab's feed port once a tick, tells the tab's state what it
-# read, and stamps the end of each drain for the drain-time metric. This is
-# an architecture move, not new behaviour; moving the tab into session pays
-# it back.
-crates/ui-egui +28
-!budget +28

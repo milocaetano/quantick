@@ -513,3 +513,223 @@ fn a_levelled_ruler_copies_its_near_price_under_the_magnet() {
         assert!(points[1].bar > points[0].bar, "{points:?}");
     });
 }
+
+/// A parked pointer stands in for a hand: with nothing over the surface the
+/// half-placed channel still previews at that position, exactly where a real
+/// pointer there would.
+#[test]
+fn a_parked_pointer_previews_the_draft_with_no_hand_on_the_mouse() {
+    with_projection(|projection, bands| {
+        let (mut gestures, mut store) = (PaneGestures::default(), Marks::default());
+        let (start, release) = (pos2(100.0, 150.0), pos2(300.0, 90.0));
+        update(
+            &mut gestures,
+            &mut store,
+            projection,
+            frame(bands, start, true, false),
+            "parallel-channel",
+        );
+        update(
+            &mut gestures,
+            &mut store,
+            projection,
+            frame(bands, release, false, true),
+            "parallel-channel",
+        );
+        assert_eq!(store.draft_len(), 2, "the drag placed the corridor's line");
+        update(
+            &mut gestures,
+            &mut store,
+            projection,
+            frame(bands, release, false, false),
+            "parallel-channel",
+        );
+        let by_hand = gestures.hover.expect("a hand previews the corridor");
+        let mut park = |gestures: &mut PaneGestures, parked_position| {
+            let mut gone = frame(bands, release, false, false);
+            gone.latest = None;
+            gone.hover = None;
+            gestures.update_placement(
+                &mut store,
+                projection,
+                gone,
+                PlacementOptions {
+                    tool: DrawingTool::by_id("parallel-channel"),
+                    magnet: false,
+                    constrain: Constrain::Free,
+                    parked_position,
+                },
+                PlacementDefaults {
+                    presets: &NullPresetHost,
+                    repeat: false,
+                },
+            );
+        };
+        park(&mut gestures, None);
+        assert_eq!(gestures.hover, None, "no hand and no park: nothing to show");
+        park(&mut gestures, Some(release));
+        let parked = gestures.hover.expect("the parked pointer is previewed");
+        assert_eq!(parked, by_hand, "the same point a hand at that spot gives");
+    });
+}
+
+/// The parked pointer is read only where the real one is absent.
+#[test]
+fn a_real_pointer_takes_precedence_over_the_scenario_hand() {
+    with_projection(|projection, bands| {
+        let (mut gestures, mut store) = (PaneGestures::default(), Marks::default());
+        let (parked_at, real_at) = (pos2(300.0, 90.0), pos2(340.0, 130.0));
+        let mut hover_with = |latest: Option<Px>| {
+            let mut frame = frame(bands, parked_at, false, false);
+            frame.latest = latest;
+            gestures.update_placement(
+                &mut store,
+                projection,
+                frame,
+                PlacementOptions {
+                    tool: DrawingTool::by_id("trend-line"),
+                    magnet: false,
+                    constrain: Constrain::Free,
+                    parked_position: Some(parked_at),
+                },
+                PlacementDefaults {
+                    presets: &NullPresetHost,
+                    repeat: false,
+                },
+            );
+            gestures.hover
+        };
+        let parked = hover_with(None).expect("the parked hand previews");
+        let real = hover_with(Some(real_at)).expect("the real hand previews");
+        assert_ne!(
+            real, parked,
+            "the real hand wins while it is on the surface"
+        );
+        assert_eq!(hover_with(None), Some(parked), "and the park returns");
+    });
+}
+
+/// A drag lays the channel's trend line and the object waits for its width;
+/// confirming without moving, the worst case, still commits a corridor.
+#[test]
+fn a_dragged_channel_is_born_a_corridor_and_not_a_line() {
+    with_projection(|projection, bands| {
+        let (mut gestures, mut store) = (PaneGestures::default(), Marks::default());
+        let (start, release) = (pos2(100.0, 150.0), pos2(300.0, 90.0));
+        for (at, pressed, released) in [(start, true, false), (release, false, true)] {
+            update(
+                &mut gestures,
+                &mut store,
+                projection,
+                frame(bands, at, pressed, released),
+                "parallel-channel",
+            );
+        }
+        assert_eq!(store.draft_len(), 2, "the drag laid the trend line only");
+        for (pressed, released) in [(true, false), (false, true)] {
+            update(
+                &mut gestures,
+                &mut store,
+                projection,
+                frame(bands, release, pressed, released),
+                "parallel-channel",
+            );
+        }
+        let channel = store
+            .items()
+            .last()
+            .expect("the click committed the channel");
+        assert_eq!(channel.tool.id(), "parallel-channel");
+        let [a, b, c] = channel.points[..] else {
+            panic!("three anchors: {:?}", channel.points);
+        };
+        let across = f64::from(b.bar - a.bar) * (c.price - a.price)
+            - (b.price - a.price) * f64::from(c.bar - a.bar);
+        assert!(across.abs() > 0.0, "the width anchor is off the trend line");
+    });
+}
+
+/// The channel, walked the way a trader describes it: the first click
+/// anchors the trend line and moving shows only that line; the second click
+/// fixes it and moving from there opens both rails; the third click places
+/// the corridor on the side the pointer went, above or below.
+#[test]
+fn the_channel_walks_the_gesture_a_trader_describes() {
+    with_projection(|projection, bands| {
+        let (first, second) = (pos2(100.0, 100.0), pos2(300.0, 70.0));
+        for (width, opens_below) in [(pos2(300.0, 150.0), true), (pos2(300.0, 20.0), false)] {
+            let (mut gestures, mut store) = (PaneGestures::default(), Marks::default());
+            let step = |gestures: &mut PaneGestures, store: &mut Marks, at: Px, click: bool| {
+                for (pressed, released) in [(click, false), (false, click)] {
+                    let frame = frame(bands, at, pressed, released);
+                    update(gestures, store, projection, frame, "parallel-channel");
+                }
+            };
+            step(&mut gestures, &mut store, first, true);
+            assert_eq!(
+                store.draft_len(),
+                1,
+                "the first click anchors the trend line"
+            );
+            step(&mut gestures, &mut store, second, false);
+            assert_eq!(
+                preview_lines(projection, bands, &store, gestures.hover),
+                1,
+                "only the line between the anchor and the pointer"
+            );
+
+            step(&mut gestures, &mut store, second, true);
+            assert_eq!(
+                store.draft_len(),
+                2,
+                "the second click fixes the trend line"
+            );
+            step(&mut gestures, &mut store, width, false);
+            assert!(
+                preview_lines(projection, bands, &store, gestures.hover) >= 2,
+                "both rails follow the pointer now"
+            );
+
+            step(&mut gestures, &mut store, width, true);
+            let [channel] = store.items() else {
+                panic!("the third click placed the channel");
+            };
+            let [a, b, c] = channel.points[..] else {
+                panic!("three anchors: {:?}", channel.points);
+            };
+            let trend =
+                a.price + (b.price - a.price) * f64::from((c.bar - a.bar) / (b.bar - a.bar));
+            assert_eq!(
+                c.price < trend,
+                opens_below,
+                "the corridor opened the way the pointer moved: {:?}",
+                channel.points
+            );
+        }
+    });
+}
+
+/// How many straight strokes the draft's preview paints at `hover`.
+fn preview_lines(
+    projection: &DrawingProjection<'_>,
+    bands: &Bands,
+    store: &Marks,
+    hover: Option<ChartPoint>,
+) -> usize {
+    let scene = projection
+        .draft_scene(
+            store,
+            hover,
+            (&bands[0], 0),
+            (400.0, projection.series.slots()),
+            (
+                &crate::UNMEASURED,
+                quantick_appearance::ResolvedTheme::bundled_dark(),
+            ),
+        )
+        .expect("a draft on the price band previews");
+    let lines = scene.scene.shapes.iter();
+    lines
+        .filter(|shape| matches!(shape, crate::MarkShape::Line { .. }))
+        .count()
+}

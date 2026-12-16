@@ -2,59 +2,12 @@ use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 
-/// The unit chips write one field and nothing else: a unit-only change
-/// is a whole spec change, and the same two settle frames every selector
-/// gets must re-cut the series.
-#[test]
-fn switching_only_the_imbalance_unit_recuts_the_series() {
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .update(
-            quantick_engine::bar_selection::SelectionCommand::Select(
-                crate::state::BarKind::Imbalance.label(),
-            ),
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
-        )
-        .unwrap();
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Imbalance(crate::state::ImbalanceUnit::Trades, 100),
-        "the kind switch lands on the default trades unit first"
-    );
-
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .update(
-            quantick_engine::bar_selection::SelectionCommand::Choice {
-                name: "imbalance_unit",
-                value: "volume",
-            },
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
-        )
-        .unwrap();
-    app.active_tab_mut().apply_spec_changes();
-    assert!(
-        app.active_tab().loading.is_active(LoadingTask::BarRebuild),
-        "the arming frame shows the rebuild overlay"
-    );
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Imbalance(crate::state::ImbalanceUnit::Volume, 100),
-        "a unit-only change rebuilds the series"
-    );
-}
-
 /// The gap the removed `Stalled` state used to cover: a transport that
-/// stays open and stops delivering. No error, no disconnect, and the
-/// stored arrival figure never ages — only the tape's own age does.
+/// stays open and stops delivering. The status bar words the tape's own age,
+/// which the frozen arrival figure cannot (the tab's half is in
+/// `quantick_session`).
 #[test]
-fn a_quiet_tape_reads_as_stale_while_arrival_stays_frozen() {
+fn a_quiet_tape_reads_as_stale_on_the_status_bar() {
     let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
     app.active_tab_mut().link.feed_connection = FeedConnectionState::Connected;
     let trade = trade(1);
@@ -83,11 +36,6 @@ fn a_quiet_tape_reads_as_stale_while_arrival_stays_frozen() {
         .tape_age_at(trade.timestamp_ms + 60_000)
         .expect("still a tape, just an old one");
     assert!(age > quantick_feed::timing::STALE_TAPE_MS, "{age} ms");
-    assert_eq!(
-        app.active_tab().link.trade_arrival_ms(),
-        Some(42),
-        "the arrival observation is frozen, which is why it cannot report this"
-    );
     assert_eq!(
         statusbar::tape_text(
             None,
@@ -211,6 +159,7 @@ fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
         let tab = app.active_tab();
         let instance = tab
             .anchors_on(crate::pane::PaneSide::Flow)
+            .expect("the pane has held a strategy")
             .for_drawing(drawing)
             .expect("instance");
         assert!(
@@ -231,7 +180,8 @@ fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
             "the reason is readable as a value, not only as a sentence",
         );
         let (anchors, drawings) = (
-            tab.anchors_on(crate::pane::PaneSide::Flow),
+            tab.anchors_on(crate::pane::PaneSide::Flow)
+                .expect("the pane has held a strategy"),
             &tab.flow_pane.drawings,
         );
         let instance = anchors.for_drawing(drawing).expect("armed on the drawing");
@@ -338,32 +288,6 @@ fn a_right_click_on_the_tape_configures_the_tape_without_losing_the_chart() {
             .is_empty()
     );
     std::fs::remove_file(&path).ok();
-}
-
-/// The gesture itself: a right-click on the canvas opens the menu, and the
-/// primary button — which pans, zooms and places drawings — never does.
-///
-/// The tape's view: candles only takes the band away, beside brings it back.
-#[test]
-fn the_tape_view_takes_the_band_away_and_gives_it_back() {
-    use quantick_orderflow::LaneView;
-    let (mut app, _events, _commands, _book) = test_app();
-    const WIDTH: f32 = 1_000.0;
-    assert!(layer_on(&app, ChartLayer::TapeChart), "the tape opens on");
-
-    let tape = app.active_tab_mut().tape_mut();
-    assert!(tape.set_lane_view(LaneView::CandlesOnly));
-    assert_eq!(
-        tape.lane_width_px(WIDTH),
-        0.0,
-        "no band is reserved: the candles have the whole canvas"
-    );
-    assert!(!layer_on(&app, ChartLayer::TapeChart), "the switch agrees");
-
-    let tape = app.active_tab_mut().tape_mut();
-    assert!(tape.set_lane_view(LaneView::Beside));
-    assert!(tape.lane_width_px(WIDTH) > 0.0);
-    assert!(layer_on(&app, ChartLayer::TapeChart));
 }
 
 /// Every point carries its own (bar, price), which is what lets a
@@ -574,13 +498,13 @@ fn a_closed_trade_channel_reaches_the_tab_notice_through_the_drain() {
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(
         app.active_tab().link.notice,
-        quantick_feed::FeedNotice::Clear
+        quantick_sources::feed_event::FeedNotice::Clear
     );
     drop(evt_tx);
     app.active_tab_mut().drain_feed(tab_id);
     assert!(matches!(
         &app.active_tab().link.notice,
-        quantick_feed::FeedNotice::Attention { headline, .. }
+        quantick_sources::feed_event::FeedNotice::Attention { headline, .. }
             if headline == quantick_session::feed_state::FEED_ENDED_HEADLINE
     ));
 }

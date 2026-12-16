@@ -51,7 +51,7 @@ fn an_unrecognised_hook_is_reported_rather_than_ignored() {
 /// harness's hooks, each declared once, not the operator configuration.
 #[test]
 fn scenario_inputs_cover_the_scenario_owners_alone() {
-    let names = quantick_feed::hooks::names(SCENARIO_OWNERS);
+    let names = quantick_operability::hooks::names(SCENARIO_OWNERS);
     assert!(names.contains("QUANTICK_INVERTED"));
     assert!(names.contains("QUANTICK_POINTER"));
     assert!(!names.contains("QUANTICK_CONFIG"));

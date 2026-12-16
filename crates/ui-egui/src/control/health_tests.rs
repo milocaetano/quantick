@@ -1,5 +1,5 @@
-use super::*;
 use crate::app::{TabsPort, control_host::tests::fake::FakeWindow};
+use quantick_control_handlers::health::HealthTab;
 
 #[test]
 fn a_fresh_tab_lends_its_panes_and_no_tape_or_anomaly() {

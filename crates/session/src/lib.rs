@@ -43,6 +43,7 @@ mod paging;
 pub mod pane_alerts;
 pub mod pane_core;
 pub mod pane_flow;
+pub mod pane_layers;
 pub mod pane_live_trade;
 pub mod pane_stack;
 pub mod paper;
@@ -55,9 +56,11 @@ pub mod strategy_desk;
 mod strategy_desk_book;
 pub mod strategy_reading;
 pub mod switch_prompt;
+pub mod tab;
 pub mod tab_chip;
 pub mod tab_core;
 pub mod tab_quote;
+pub mod tab_shell;
 pub mod trade_scene;
 mod venue;
 mod view;
@@ -79,24 +82,6 @@ use quantick_sources::ohlcv::OhlcvSlice;
 pub use button::{HistoryPagingOff, fmt_history_span};
 pub use paging::REBUILD_FAILED_NOTE;
 pub use view::{PaneView, TabView};
-
-/// The feed vocabulary a tab speaks, defined below the feed host: the port it
-/// pulls through ([`link::LinkPort`]), the typed requests it sends
-/// ([`link::LinkRequest`]) and the values its feed reports, for the shell that
-/// holds the tab.
-pub mod link {
-    pub use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedNotice};
-    pub use quantick_sources::history_reach::HistoryReach;
-    pub use quantick_sources::history_run::{Cancelled, Press};
-    pub use quantick_sources::link_port::{LinkPort, Pull};
-    pub use quantick_sources::link_request::{BookCommand, Delivery, FeedRequest, LinkRequest};
-    pub use quantick_sources::notice_report::{self, popup_primary};
-    pub use quantick_sources::ohlcv::OhlcvSlice;
-    pub use quantick_sources::recovery::{Recovery, Stall, roll_label};
-    pub use quantick_sources::seams::ResumeSeam;
-    pub use quantick_sources::stall::ForcedStall;
-    pub use quantick_sources::sync::{Desync, SyncLimits, SyncReading};
-}
 
 use native::NativeCandles;
 use paging::TradePaging;
