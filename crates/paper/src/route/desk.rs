@@ -368,6 +368,12 @@ impl BrokerDesk {
         self.standby = standby;
     }
 
+    /// The tab whose account holds the venue, if one does.
+    #[must_use]
+    pub(super) fn home_tab(&self) -> Option<u64> {
+        self.home
+    }
+
     /// The account the venue sits in, if it sits in one.
     #[must_use]
     pub fn home_account<'a>(&self, port: &'a dyn AccountsPort) -> Option<&'a PaperAccount> {

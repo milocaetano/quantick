@@ -221,11 +221,16 @@ impl BrokerSession {
     }
 
     /// The host's facts, with a staged scene's stand-in: the chart's tape
-    /// playing a live MetaTrader one.
+    /// playing a live MetaTrader one. Once armed, only the armed chart stands
+    /// in, so another tab keeps its own source and can be seen standing by.
     fn source(&self, host: &dyn RouteHost) -> SourceFacts {
         let mut source = host.source();
         if let Some(Some(scene)) = self.staged
             && scene.stands_in_live()
+            && self
+                .desk
+                .home_tab()
+                .is_none_or(|home| home == host.active_tab())
         {
             (source.source_routes, source.replay) = (true, false);
         }
