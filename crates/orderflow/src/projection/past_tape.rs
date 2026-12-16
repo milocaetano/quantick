@@ -8,6 +8,7 @@ use quantick_engine::Bar;
 
 use super::model::price_span;
 use super::past_heat::{PastHeat, project_past_heat};
+use super::tiers::SizeScale;
 use super::{
     DotHorizon, HeatmapProjection, PriceWindow, SettledProjection, TapeFacts, TierCut,
     TierGrouping, VolumeDots, cluster_tier, lane_grouping, refine_tier, tier_primitives,
@@ -271,8 +272,7 @@ fn past_marks(
         marks,
         &timeline,
         prices,
-        settled.aggression_reference,
-        settled.summary_reference,
+        SizeScale::of(history, true),
         Some(dots),
     )
     .into_iter()

@@ -305,7 +305,13 @@ fn budget_folding_preserves_the_exact_execution_time_moment() {
     use crate::projection::fold::{FoldOrder, fold_to_budget};
 
     let (_, _, _, mut marks) = collision_fixture();
-    fold_to_budget(&mut marks, 2, FoldOrder::OldestFirst, Decimal::ONE, None);
+    fold_to_budget(
+        &mut marks,
+        2,
+        FoldOrder::OldestFirst,
+        SizeScale::Fixed(Decimal::ONE),
+        None,
+    );
     assert!(marks.len() <= 2);
     let moment: Decimal = marks.iter().map(|mark| mark.timestamp_quantity).sum();
     assert_eq!(moment, dec("16.5"));

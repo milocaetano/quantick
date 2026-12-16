@@ -6,12 +6,17 @@
 //! forget (retention trims what is drawn, not what a quantity means) and are deterministic
 //! (integer time math, `Decimal` quantities, `BTreeMap`). A mark the viewport merges past
 //! its scale simply saturates at the maximum radius.
+//!
+//! Each scale also keeps the reference in force over time ([`ReferenceLog`]): a
+//! mark reads the reference in force when it began, so later prints never resize
+//! a bubble already drawn (#1869).
 
 use std::collections::BTreeMap;
 use std::mem::size_of;
 
 use quantick_engine::Side;
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive as _;
 
 /// Tape time behind one summary-scale total, per price bucket.
 ///
@@ -19,6 +24,68 @@ use rust_decimal::Decimal;
 /// whatever bars the chart is cut into. One minute is the order of magnitude of the
 /// bars a summary is read on, so a typical pie lands mid-scale.
 pub const SUMMARY_WINDOW_MS: i64 = 60_000;
+
+/// How far a measured reference must leave the one in force, as a ratio
+/// (three sixteenths of an octave, about 14%), to replace it: under it the
+/// tape is only breathing, and a reference that moved with every print made
+/// every bubble on screen shimmer.
+const REFERENCE_HYSTERESIS: f64 = 1.138_788_634_756_691_6; // 2^(3/16)
+
+/// Entries a scale holds before its references are logged: under it the
+/// session has barely begun, a P99 is only the largest few, and pinning a
+/// bubble to it would peg the session's first marks at full size. Until then a
+/// mark reads the live value.
+const REFERENCE_WARM_UP: u64 = 100;
+
+/// Updates between two reference measurements. The P99 walk costs about a
+/// microsecond on a long session; measuring every 32nd update keeps ingest
+/// cheap, and a reference 32 prints late is well inside the hysteresis.
+const REFERENCE_EVERY: u64 = 32;
+
+/// The reference in force over time: a step function of print time, extended
+/// only at its newest end, so the reference of a past instant never changes.
+#[derive(Debug, Clone, Default)]
+struct ReferenceLog {
+    /// Each reference and the instant it came into force, oldest first.
+    steps: Vec<(i64, Decimal)>,
+}
+
+impl ReferenceLog {
+    /// Put `measured` in force from `now_ms` when it left the reference in
+    /// force by [`REFERENCE_HYSTERESIS`]. A print older than the newest step
+    /// changes the reference from that step on, never before it.
+    fn observe(&mut self, now_ms: i64, measured: Decimal) {
+        if measured <= Decimal::ZERO {
+            return;
+        }
+        let Some(&(from_ms, held)) = self.steps.last() else {
+            self.steps.push((now_ms, measured));
+            return;
+        };
+        let ratio = measured.to_f64().unwrap_or(0.0) / held.to_f64().unwrap_or(1.0);
+        if ratio < REFERENCE_HYSTERESIS && ratio > REFERENCE_HYSTERESIS.recip() {
+            return;
+        }
+        let from_ms = from_ms.max(now_ms);
+        match self.steps.last_mut() {
+            Some(last) if last.0 == from_ms => last.1 = measured,
+            _ => self.steps.push((from_ms, measured)),
+        }
+    }
+
+    /// The reference in force at `time_ms`; before the first step, the first;
+    /// `None` while nothing was logged.
+    fn at(&self, time_ms: i64) -> Option<Decimal> {
+        let after = self
+            .steps
+            .partition_point(|(from_ms, _)| *from_ms <= time_ms);
+        self.steps.get(after.saturating_sub(1)).map(|step| step.1)
+    }
+
+    fn approximate_bytes(&self) -> usize {
+        self.steps.len() * size_of::<(i64, Decimal)>()
+    }
+}
 
 /// One open cluster: anchored at its first print, still accepting joins.
 #[derive(Debug, Clone, Copy)]
@@ -43,6 +110,11 @@ struct OpenWindow {
 struct Distribution {
     counts: BTreeMap<Decimal, u64>,
     total: u64,
+    /// The P99 and the max in force over time.
+    p99_log: ReferenceLog,
+    max_log: ReferenceLog,
+    /// Updates since the session began, for [`REFERENCE_EVERY`].
+    updates: u64,
 }
 
 impl Distribution {
@@ -60,6 +132,29 @@ impl Distribution {
             }
         }
         *self.counts.entry(grown).or_insert(0) += 1;
+    }
+
+    /// Log the P99 and the max as they stand after the print at `now_ms`,
+    /// once the scale is warm ([`REFERENCE_WARM_UP`]), every
+    /// [`REFERENCE_EVERY`] updates.
+    fn observe(&mut self, now_ms: i64) {
+        self.updates += 1;
+        if self.total < REFERENCE_WARM_UP || self.updates % REFERENCE_EVERY != 0 {
+            return;
+        }
+        let (p99, max) = (self.p99(), self.max());
+        self.p99_log.observe(now_ms, p99);
+        self.max_log.observe(now_ms, max);
+    }
+
+    /// The P99 in force at `time_ms`; the live one while the scale is cold.
+    fn p99_at(&self, time_ms: i64) -> Decimal {
+        self.p99_log.at(time_ms).unwrap_or_else(|| self.p99())
+    }
+
+    /// The max in force at `time_ms`; the live one while the scale is cold.
+    fn max_at(&self, time_ms: i64) -> Decimal {
+        self.max_log.at(time_ms).unwrap_or_else(|| self.max())
     }
 
     fn max(&self) -> Decimal {
@@ -91,6 +186,8 @@ impl Distribution {
     /// part of a scale a long session grows without bound.
     fn approximate_bytes(&self) -> usize {
         self.counts.len() * size_of::<(Decimal, u64)>()
+            + self.p99_log.approximate_bytes()
+            + self.max_log.approximate_bytes()
     }
 }
 
@@ -137,6 +234,7 @@ impl SessionScale {
             open.quantity += quantity;
             let grown = open.quantity;
             self.distribution.replace(previous, grown);
+            self.distribution.observe(timestamp_ms);
             return;
         }
         // The previous cluster on this key (if any) is closed by displacement:
@@ -149,6 +247,7 @@ impl SessionScale {
             },
         );
         self.distribution.insert(quantity);
+        self.distribution.observe(timestamp_ms);
     }
 
     /// Largest cluster quantity the session produced.
@@ -161,6 +260,18 @@ impl SessionScale {
     #[must_use]
     pub fn p99(&self) -> Decimal {
         self.distribution.p99()
+    }
+
+    /// The P99 in force at `time_ms` ([`ReferenceLog`]).
+    #[must_use]
+    pub fn p99_at(&self, time_ms: i64) -> Decimal {
+        self.distribution.p99_at(time_ms)
+    }
+
+    /// The max in force at `time_ms` ([`ReferenceLog`]).
+    #[must_use]
+    pub fn max_at(&self, time_ms: i64) -> Decimal {
+        self.distribution.max_at(time_ms)
     }
 
     /// Approximate bytes held by the accumulated distribution, counted so the
@@ -213,6 +324,7 @@ impl SummaryScale {
             open.quantity += quantity;
             let grown = open.quantity;
             self.distribution.replace(previous, grown);
+            self.distribution.observe(timestamp_ms);
             return;
         }
         // The minute turned (or the level is new): the finished total stays
@@ -225,6 +337,7 @@ impl SummaryScale {
             },
         );
         self.distribution.insert(quantity);
+        self.distribution.observe(timestamp_ms);
     }
 
     /// Largest per-minute level total the session produced.
@@ -237,6 +350,18 @@ impl SummaryScale {
     #[must_use]
     pub fn p99(&self) -> Decimal {
         self.distribution.p99()
+    }
+
+    /// The P99 in force at `time_ms` ([`ReferenceLog`]).
+    #[must_use]
+    pub fn p99_at(&self, time_ms: i64) -> Decimal {
+        self.distribution.p99_at(time_ms)
+    }
+
+    /// The max in force at `time_ms` ([`ReferenceLog`]).
+    #[must_use]
+    pub fn max_at(&self, time_ms: i64) -> Decimal {
+        self.distribution.max_at(time_ms)
     }
 
     /// Approximate bytes held by the accumulated distribution.
