@@ -13,11 +13,12 @@
 use eframe::egui;
 
 use crate::bands::{self, Bands};
-use crate::drawings::{self, ChartPoint, Drawings};
+use crate::drawings::{self, Drawings};
 use crate::plot_area::PlotAreas;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::scene_painter::EguiRect;
 use quantick_chart::geometry::PixelRect;
+use quantick_drawings::ChartPoint;
 #[cfg(test)]
 use quantick_layers::ChartLayer;
 
@@ -140,7 +141,7 @@ pub(super) struct ContextPress {
     on_tape: bool,
     /// Index of the drawing under the click, on the band it landed in.
     drawing: Option<usize>,
-    places: Vec<(drawings::DrawingTool, ChartPoint)>,
+    places: Vec<(quantick_drawings::DrawingTool, ChartPoint)>,
 }
 
 impl ContextPress {
@@ -174,7 +175,7 @@ impl ContextPress {
         // The same click, resolved once per placing tool through the
         // projection `drawing_point_at` owns, each with the tool's own snap —
         // the anchored VWAP's candle magnet included.
-        let places = drawings::DRAWING_TOOLS
+        let places = quantick_drawings::DRAWING_TOOLS
             .into_iter()
             .filter(|tool| tool.context_menu_label().is_some())
             .filter_map(|tool| {

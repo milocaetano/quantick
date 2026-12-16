@@ -11,7 +11,7 @@ use quantick_drawings::text::{TextAppearance, TextFormat};
 use quantick_drawings::{Align, Align2, FontSpec, MarkShape, Px, TextMetrics};
 
 use super::{TextFonts, paint_scene};
-use crate::drawings::MarkScene;
+use quantick_drawings::MarkScene;
 
 #[test]
 fn drawing_text_is_painted_at_the_size_text_fonts_measured() {

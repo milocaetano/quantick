@@ -8,6 +8,6 @@ pub(crate) use quantick_orderflow::book_worker::BookWorker;
 /// Spawn the book thread for `symbol`.
 #[must_use]
 pub(crate) fn spawn(symbol: &str) -> BookWorker {
-    use crate::worker_progress::{OsThreads, WorkerProgress};
+    use quantick_feed::worker_threads::{OsThreads, WorkerProgress};
     BookWorker::start::<OsThreads>(symbol, WorkerProgress::on::<OsThreads>())
 }

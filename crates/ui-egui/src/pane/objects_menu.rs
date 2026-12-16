@@ -12,9 +12,9 @@ use eframe::egui;
 
 #[cfg(test)]
 use crate::drawings::Drawings;
-#[cfg(test)]
-use crate::indicators::IndicatorViews;
 use crate::surfaces::drawing_chrome::object_row::delete_all_question;
+#[cfg(test)]
+use quantick_chart::indicator_views::IndicatorViews;
 
 use super::PaneContextMenu;
 use super::menus::PaneMenuIntent;

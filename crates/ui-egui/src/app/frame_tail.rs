@@ -7,11 +7,11 @@ use crate::{
     surfaces::{
         BorrowedSurfaceEnv, PaperPanelEnv, SurfaceResponse, Surfaces, ToastSurface, ViewContext,
     },
-    timezone::TzOffset,
 };
 use eframe::egui;
 use quantick_chart_interaction::frame_tail_plan::FrameTailStage;
 use quantick_control_handlers::{recovery::reloaded, wire::recovery::RecoveryResult};
+use quantick_engine::civil::TzOffset;
 use std::time::Instant;
 
 pub(super) struct FrameTailOwners<'a> {

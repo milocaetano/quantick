@@ -1,5 +1,5 @@
 //! The live envelope, observed: worker queues and retained tape, read at the
-//! health-summary cadence and set against [`crate::live_envelope`].
+//! health-summary cadence and set against [`quantick_feed::live_envelope`].
 //!
 //! Window-wide on purpose. The rest of the summary speaks for the active
 //! tab, but an overflow in a background tab's pane is an overflow all the
@@ -8,9 +8,7 @@
 //! reads, which is the active tab's — see [`rate_class`].
 
 use super::worker_diagnostics::pane_workers;
-pub(in crate::app) use quantick_backpressure::envelope::watch::{
-    EnvelopeReading, EnvelopeWatch, rate_class,
-};
+use quantick_feed::live_envelope::{EnvelopeReading, rate_class};
 
 /// Read every pane's workers and tape, and classify the measured rates. Two
 /// locks per worker, at summary cadence only.

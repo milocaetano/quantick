@@ -47,14 +47,14 @@ fn light_controls_use_resolved_ink_and_keep_explicit_accents() {
 
 #[test]
 fn a_vector_icon_paints_the_letter_it_was_given() {
-    let strokes: crate::drawings::IconStrokes = &[&[(0.4, 0.9), (0.9, 0.2)]];
-    let letter = crate::drawings::IconLetter {
+    let strokes: quantick_drawings::IconStrokes = &[&[(0.4, 0.9), (0.9, 0.2)]];
+    let letter = quantick_drawings::IconLetter {
         text: "R",
         at: (0.15, 0.26),
         height: 0.46,
     };
     let ctx = egui::Context::default();
-    let draw = |with_letter: Option<crate::drawings::IconLetter>| {
+    let draw = |with_letter: Option<quantick_drawings::IconLetter>| {
         ctx.test_pass(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show_in_root(ctx, |ui| {
                 IconButton::new("", TOOLRAIL_ICON)

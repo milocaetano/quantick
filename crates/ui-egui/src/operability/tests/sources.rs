@@ -386,7 +386,7 @@ pub(crate) fn registered() -> Vec<Registered> {
     for toggle in quantick_chart::pane_header::LayerToggle::ALL {
         entries.push(Registered::new(Source::LayerToggle, format!("{toggle:?}")));
     }
-    for tool in crate::drawings::DRAWING_TOOLS {
+    for tool in quantick_drawings::DRAWING_TOOLS {
         entries.push(Registered::new(Source::DrawingTool, tool.id()));
     }
     // By variant name, out of the `Tool` enum itself. A literal

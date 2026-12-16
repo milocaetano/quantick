@@ -32,7 +32,8 @@ use eframe::egui;
 use quantick_ui_model::drawing_chrome::Intent;
 
 use crate::app::drawing_controller::ChromeFacts;
-use crate::drawings::{Drawing, Drawings, PresetContext, PresetHost};
+use crate::drawings::{Drawing, Drawings};
+use quantick_drawings::{PresetContext, PresetHost};
 use crate::pane::PaneSide;
 use crate::toolrail::{Tool, ToolboxDock};
 

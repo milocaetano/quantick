@@ -37,7 +37,7 @@ pub(super) struct HealthCounters {
     pub(super) trades_since_summary: u64,
     /// What the last summary said about the live envelope, so its warnings
     /// speak once per event.
-    pub(super) envelope: envelope::EnvelopeWatch,
+    pub(super) envelope: quantick_feed::live_envelope::EnvelopeWatch,
     pub(super) last_summary: Instant,
     // Whether the status bar shows the perf readings (View → perf readings).
     pub(super) show_perf: bool,
@@ -51,7 +51,7 @@ impl HealthCounters {
             frames: FrameStats::new(120),
             cpu_frames: FrameStats::new(120),
             trades_since_summary: 0,
-            envelope: envelope::EnvelopeWatch::default(),
+            envelope: quantick_feed::live_envelope::EnvelopeWatch::default(),
             last_summary: Instant::now(),
         }
     }

@@ -75,7 +75,7 @@ fn profile_fixture_unadopted(ctx: &egui::Context, collapsed: bool) -> QuantickAp
 }
 
 fn place_profile(pane: &mut ChartPane, start: f32, end: f32) {
-    let tool = crate::drawings::DRAWING_TOOLS
+    let tool = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == crate::frvp::TOOL_ID)
         .unwrap();
@@ -88,7 +88,7 @@ fn place_profile(pane: &mut ChartPane, start: f32, end: f32) {
         .unwrap()
         .payload
         .as_any_mut()
-        .downcast_mut::<crate::drawings::FrvpPayload>()
+        .downcast_mut::<quantick_drawings::FrvpPayload>()
         .unwrap();
     payload.value_area_pct = 70;
     payload.approximate_history = false;
@@ -99,7 +99,7 @@ fn output(pane: &ChartPane) -> ProfileOutput<'_> {
     pane.drawings.items()[0]
         .payload
         .as_any()
-        .downcast_ref::<crate::drawings::FrvpPayload>()
+        .downcast_ref::<quantick_drawings::FrvpPayload>()
         .unwrap()
         .cache
         .as_ref()

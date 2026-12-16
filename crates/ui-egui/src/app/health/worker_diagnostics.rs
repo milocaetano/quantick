@@ -1,6 +1,6 @@
 //! Internal owner attribution at the existing health-summary cadence.
 use crate::pane::ChartPane;
-use crate::worker_progress::ProgressSnapshot;
+use quantick_feed::worker_threads::ProgressSnapshot;
 
 // Preserve the existing health-summary sampling cadence for every worker owner.
 const SUMMARY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
