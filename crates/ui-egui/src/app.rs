@@ -225,7 +225,6 @@ pub(crate) struct AppLaunch {
     pub scenario: crate::hooks::ScenarioInputs,
     #[cfg(any(feature = "control-harness", test))]
     pub control: control_host::ControlLaunch,
-    /// `QUANTICK_CONTROL_ACCESS=1`: operator configuration, read in every build.
     pub control_access: bool,
     #[cfg(any(feature = "scenario-harness", test))]
     pub window: crate::launch::window::WindowStartupState,

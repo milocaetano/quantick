@@ -684,8 +684,6 @@ pub(super) use quantick_control_host::launch::{
 /// The ordinary local gateway and its opt-in launch scenarios.
 pub(super) struct ControlState {
     pub(super) control_access: Option<crate::control::ControlAccess>,
-    /// `QUANTICK_CONTROL_ACCESS=1` asked for access at launch; taken on the
-    /// first frame.
     pub(super) enable_at_launch: bool,
     #[cfg(any(feature = "control-harness", test))]
     pub(super) scenarios: LaunchScenarios,

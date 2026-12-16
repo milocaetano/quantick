@@ -44,11 +44,9 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     fn enable_launch_control(&mut self, ctx: &egui::Context) {
         let control = self.workspace_calls().control;
-        if std::mem::take(&mut control.enable_at_launch)
-            && let Some(access) = control.control_access.as_mut()
-        {
-            access.enable(ctx);
-        }
+        let wanted = std::mem::take(&mut control.enable_at_launch);
+        (control.control_access.iter_mut().filter(|_| wanted))
+            .for_each(|access| access.enable(ctx));
     }
     /// The gateway's frame work, lent the window, when it has any.
     fn service_gateway(&mut self, ctx: &egui::Context) {
