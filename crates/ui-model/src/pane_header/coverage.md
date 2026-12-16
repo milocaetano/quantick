@@ -56,12 +56,12 @@ folded, moved or deleted.
 | `a_fold_follows_the_asset_and_open_follows_the_tab` | Deleted: `workspace` `orderflow_panel_tests::both_sections_open_by_default_and_a_fold_belongs_to_its_asset`; open is a field of each tab's own panel. |
 | `a_tab_without_its_flow_pane_has_no_gear_and_refuses_the_call` | Still an app test. |
 | `an_old_l2_or_bubbles_dock_tab_restores_to_the_panel` | Moved to `workspace` `arrangement_document_tests::an_old_l2_or_bubbles_dock_tab_opens_the_panel_on_its_section`; no dock tab: `dock_tests::an_old_l2_or_bubbles_tab_opens_no_dock_tab`. |
-| `a_restored_section_lands_on_top_at_any_frame_rate` | Deleted: `workspace` `orderflow_panel_tests::opening_on_a_section_expands_it_once_and_lands_it_over_a_bounded_run_of_frames` and `a_header_has_landed_on_the_viewports_top_or_just_under_it`. |
+| `a_restored_section_lands_on_top_at_any_frame_rate` | Deleted: `workspace` `orderflow_panel_tests::opening_on_a_section_expands_it_once_and_lands_it_over_a_bounded_run_of_frames` and `a_header_has_landed_on_the_viewports_top_or_just_under_it`; egui's scroll animation ending within that run at a fast frame rate is no longer pinned. |
 | `a_restored_section_stays_on_top_when_the_book_arrives_above_it` | Deleted: the same two `workspace` landing tests; the landing re-aims every frame of its run. |
 | `a_wheel_over_the_panel_ends_a_landing` | Still an app test. |
 | `the_settings_scope_reads_the_panel_without_a_paint` | Deleted: `control-handlers` `orderflow_settings_tests::the_result_reads_the_panel_and_the_assets_folds`, read back through the real gateway by the `orderflow.settings.*` rows of `retry_readback_tests`. |
-| `a_folded_flow_pane_restores_no_panel_from_an_old_dock_tab` | Deleted: `workspace` `arrangement_document_tests::an_old_dock_tab_that_was_not_showing_opens_no_panel`. |
-| `the_panel_survives_a_save_and_a_restore` | Deleted: `workspace` `orderflow_panel_tests::a_file_keeps_what_it_should_and_nothing_else`. |
+| `a_folded_flow_pane_restores_no_panel_from_an_old_dock_tab` | Still an app test. |
+| `the_panel_survives_a_save_and_a_restore` | Still an app test. |
 | `a_sections_state_stands_right_and_never_over_its_title` | Still an app test. |
 | `the_tape_alone_prints_nothing_over_its_top` | Still an app test. |
 | `the_scene_lists_both_sections_while_the_panel_is_open` | Still an app test. |

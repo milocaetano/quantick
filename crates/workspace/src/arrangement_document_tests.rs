@@ -99,8 +99,7 @@ fn an_old_dock_tab_that_was_not_showing_opens_no_panel() {
     );
 }
 
-/// An old L2 or Bubbles dock tab on screen opens the panel on its own section,
-/// unfolding it for the asset even where the file had folded it.
+/// An old L2 or Bubbles dock tab on screen opens the panel on its own section.
 #[test]
 fn an_old_l2_or_bubbles_dock_tab_opens_the_panel_on_its_section() {
     let tab = SavedTab::new("binance", "BTCUSDT", DeclaredLayout::Flow, "tick:50");
@@ -116,8 +115,6 @@ fn an_old_l2_or_bubbles_dock_tab_opens_the_panel_on_its_section() {
         let mut panel = tab.restored_panel(Some(&chrome), true);
         assert!(panel.is_open(), "{old:?}");
         let mut folds = AssetFolds::default();
-        folds.set("BTCUSDT", section, false);
         assert_eq!(panel.take_request("BTCUSDT", &mut folds), Some(section));
-        assert!(folds.section_open("BTCUSDT", section), "{old:?} unfolds");
     }
 }

@@ -784,6 +784,7 @@ fn the_fx_opens_the_library_on_its_pane_and_a_click_off_hands_the_app_back() {
             "keys reach the chrome"
         );
         chord(&mut h, egui::Key::B, VIEW_KEYS);
+        assert_eq!(h.state().surfaces.dock.visible(), dock, "and back");
         let fx = fx_of(&h, PaneSide::Flow).center();
         click(&mut h, fx);
         assert!(picker(h.state()).is_some(), "the header answers again");
@@ -1568,6 +1569,63 @@ fn a_wheel_over_the_panel_ends_a_landing() {
     }
     let y = bubbles_header_y(&app);
     assert!(y > LANDED_Y + 50.0, "the hand's scroll stands: {y}");
+}
+
+/// A tab whose flow pane is folded has nothing to attach an old file's L2 dock tab
+/// to, and the restore asks the tab whether it shows flow. The hidden-dock rule is
+/// `quantick_workspace`'s `an_old_dock_tab_that_was_not_showing_opens_no_panel`.
+#[test]
+fn a_folded_flow_pane_restores_no_panel_from_an_old_dock_tab() {
+    let ctx = egui::Context::default();
+    let (mut app, _ends) = flow_fixture(&ctx);
+    let (mut tabs, mut chrome) = app.workspace_state().capture_arrangement();
+    chrome.dock_tab = Some(ui_state::SavedDockTab::L2);
+    chrome.dock_visible = true;
+    tabs[0].orderflow_panel = Default::default();
+    let restore =
+        |app: &mut QuantickApp, tabs: &[ui_state::SavedTab], chrome: &ui_state::SavedChrome| {
+            let file = ui_state::Workspace::new(true, None, 0, tabs.to_vec(), Some(chrome.clone()));
+            app.arrangement_adapter().restore_workspace(file);
+        };
+    chrome.dock_visible = false;
+    restore(&mut app, &tabs, &chrome);
+    assert!(!panel_open(&app), "a hidden dock showed no tab");
+    chrome.dock_visible = true;
+    tabs[0].flow_collapsed = true;
+    restore(&mut app, &tabs, &chrome);
+    assert!(!panel_open(&app), "a folded flow pane has no panel");
+
+    tabs[0].flow_collapsed = false;
+    restore(&mut app, &tabs, &chrome);
+    assert!(
+        panel_open(&app),
+        "on screen, on a tab showing flow, it opens"
+    );
+}
+
+/// Open and folded survive a save and a restore.
+#[test]
+fn the_panel_survives_a_save_and_a_restore() {
+    let ctx = egui::Context::default();
+    let (mut app, _ends) = flow_fixture(&ctx);
+    settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).unwrap();
+    let fold = |open| json!({ "section": "l2", "open": open });
+    settings_call(&mut app, SECTION_CAPABILITY_ID, fold(false)).unwrap();
+    let (tabs, chrome) = app.workspace_state().capture_arrangement();
+    let symbol = tabs[0].symbol.clone();
+    assert!(
+        !chrome
+            .orderflow_folds
+            .section_open(&symbol, PanelSection::L2)
+    );
+
+    settings_call(&mut app, CLOSE_CAPABILITY_ID, json!({})).unwrap();
+    settings_call(&mut app, SECTION_CAPABILITY_ID, fold(true)).unwrap();
+    app.arrangement_adapter()
+        .restore_workspace(ui_state::Workspace::new(true, None, 0, tabs, Some(chrome)));
+    assert!(panel_open(&app));
+    let folds = app.runtime.tabs.panel_folds();
+    assert!(!folds.section_open(&symbol, PanelSection::L2));
 }
 
 /// A section's state stands at the panel's right, level with the title line's ×,
