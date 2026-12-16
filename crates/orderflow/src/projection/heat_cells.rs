@@ -114,24 +114,28 @@ pub(super) fn percentile_99(values: impl Iterator<Item = Decimal>) -> Decimal {
 pub(super) struct HeatKey<'a> {
     pub(super) reference: Decimal,
     pub(super) scales: Option<&'a LiquidityHistory>,
-    /// Capture levels in one band ([`band_levels`]).
-    pub(super) levels: u32,
+    /// How many capture levels a row is ranked among
+    /// ([`HeatScale::row_band`](super::HeatScale::row_band)):
+    /// [`row_levels`].
+    pub(super) row_levels: u32,
 }
 
-/// The capture levels a band of `grouping` reads its largest level among.
-/// Under the trader's pinned maximum a level of that size reads full at
-/// every grouping, so a band reads as one level.
-pub(super) fn band_levels(config: &HeatmapConfig, grouping: EffectiveGrouping) -> u32 {
-    match config.intensity_mode {
-        IntensityMode::Fixed(_) => 1,
-        IntensityMode::VisibleP99 => grouping.multiple,
+/// The capture levels one display row of `grouping` is ranked among: all
+/// it groups when the asset's heat profile ranks rows
+/// ([`crate::HeatProfile::rank_rows`]), else one, so a row reads as its
+/// largest level alone.
+pub(super) fn row_levels(config: &HeatmapConfig, grouping: EffectiveGrouping) -> u32 {
+    if config.heat_profile.rank_rows {
+        grouping.multiple.max(1)
+    } else {
+        1
     }
 }
 
 impl HeatKey<'_> {
     /// The ramp position of a band that last changed at `at_ms`, holding
     /// `quantity`, whose largest base level holds `peak`: the peak ranked
-    /// on the scale in force then, as a band that wide ranks
+    /// on the scale in force then as that level alone ranks
     /// ([`HeatScale::band`](super::HeatScale::band)), since a wall averaged
     /// over a wide band of dust would never read full; never below the
     /// presence band while anything rests there. `gamma` bends only the
@@ -147,7 +151,7 @@ impl HeatKey<'_> {
             return 0.0;
         }
         match self.scales.and_then(|history| history.heat_scale_at(at_ms)) {
-            Some(scale) => scale.intensity(peak.to_f64().unwrap_or(0.0), self.levels),
+            Some(scale) => scale.row_intensity(peak.to_f64().unwrap_or(0.0), self.row_levels),
             None => super::normalized_log_intensity(quantity, self.reference, gamma)
                 .max(PRESENCE_INTENSITY),
         }

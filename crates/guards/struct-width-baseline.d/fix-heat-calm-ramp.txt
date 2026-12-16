@@ -1,0 +1,6 @@
+# The heat profile an asset's book reads in (band cuts, sampling, ramp) is
+# one owner type, `orderflow::HeatProfile`, held as one field: the book worker
+# measures the scale from it and the render style paints its ramp, so it
+# travels with the config both already receive.
+orderflow::HeatmapConfig +1
+!budget +1

@@ -137,7 +137,7 @@ fn sums_base_runs_and_emits_one_visual_transition() {
                 peak: dec("6"),
                 start_ms: 500,
                 end_ms: 1_000,
-                since_ms: 500,
+                since_ms: 100,
             }
         ]
     );
@@ -268,9 +268,9 @@ fn a_range_reports_only_the_reduction_it_observed() {
     assert_eq!(quantities, [dec("18"), dec("4")]);
 }
 
-/// A range the window's start clips is dated by its own last change, not by
-/// the window: the latest start among the base runs standing there. One that
-/// changes at or after the window's start is dated by that change.
+/// A range the window's start clips is dated by its own runs, not by the
+/// window: one base bucket by its run's start, and a range of several by
+/// the run of its largest bucket, also after a smaller one changes.
 #[test]
 fn a_clipped_range_is_dated_by_its_last_change() {
     let runs = [
@@ -295,7 +295,7 @@ fn a_clipped_range_is_dated_by_its_last_change() {
         ),
         (
             2,
-            vec![("100", 400, 250), ("100", 700, 700), ("102", 400, 400)],
+            vec![("100", 400, 250), ("100", 700, 100), ("102", 400, 400)],
         ),
     ] {
         let grouping =

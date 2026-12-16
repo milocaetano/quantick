@@ -28,6 +28,7 @@ fn a_recorded_symbol_is_in_the_catalog_on_the_next_load() {
         paper: Default::default(),
         deals: Default::default(),
         history: Default::default(),
+        heat_profiles: Default::default(),
     };
     config.merge_added_symbols(&reloaded);
 
