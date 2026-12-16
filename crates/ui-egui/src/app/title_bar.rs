@@ -3,9 +3,9 @@ use crate::theme;
 use eframe::egui;
 
 use super::workspace_runtime::WorkspaceRuntime;
-use crate::config::AppConfig;
 use quantick_control_handlers::wire::native_window::WindowState;
 use quantick_sources::feed_event::{FeedConnectionState, FeedNotice};
+use quantick_stores::config::AppConfig;
 use quantick_ui_model::chrome_tab_strip::{MarketFace, market_face};
 mod resize;
 

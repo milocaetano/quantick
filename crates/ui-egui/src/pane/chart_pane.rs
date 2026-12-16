@@ -18,7 +18,6 @@ use std::collections::BTreeMap;
 
 use crate::bands;
 use crate::chart::PriceScale;
-use crate::config::FeedCapabilities;
 use crate::drawings::{self, Drawings};
 use crate::indicators::PaneSizing;
 use crate::orderflow_view::OrderflowView;
@@ -30,6 +29,7 @@ use crate::style::ChartStyle;
 use crate::toolrail::Tool;
 use crate::worker_progress::OsThreads;
 use quantick_chart::geometry::PixelRect;
+use quantick_stores::config::FeedCapabilities;
 
 use super::context_menu::ContextPress;
 use super::menus::{PaneMenuHosts, PaneMenuIntent};
@@ -278,15 +278,15 @@ impl ChartPane {
             .iter()
             .map(|drawing| drawing.tool)
             .chain(self.drawings.draft().map(|draft| draft.tool))
-            .any(|tool| tool.id() == crate::frvp::TOOL_ID)
+            .any(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
     }
 
     /// The footprint setup this chart draws with: its own once configured
     /// here, else the window's last one. See [`PaneFootprint::config`].
     pub fn footprint_config<'a>(
         &'a self,
-        window: &'a crate::footprint_config::FootprintConfig,
-    ) -> &'a crate::footprint_config::FootprintConfig {
+        window: &'a quantick_stores::footprint_config::FootprintConfig,
+    ) -> &'a quantick_stores::footprint_config::FootprintConfig {
         self.presentation.footprint.config.resolve(window)
     }
 
@@ -295,7 +295,7 @@ impl ChartPane {
     /// does when a knob moves on it.
     pub fn set_footprint_override(
         &mut self,
-        config: Option<crate::footprint_config::FootprintConfig>,
+        config: Option<quantick_stores::footprint_config::FootprintConfig>,
     ) {
         self.presentation.footprint.config.set_own(config);
     }

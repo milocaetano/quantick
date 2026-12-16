@@ -23,11 +23,11 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 
-#[cfg(test)]
-use crate::config::FeedCapabilities;
 use quantick_chart::toolbar_collapse::{
     CollapsePlan, SEPARATOR_AIR_PX, SEPARATOR_WIDTH_PX, W_PICKER, collapse_plan,
 };
+#[cfg(test)]
+use quantick_stores::config::FeedCapabilities;
 pub(crate) use quantick_ui_model::chrome_toolbar::available_bar_inputs;
 pub(crate) mod bar_parameters;
 pub mod capsule;

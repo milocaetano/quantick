@@ -90,21 +90,23 @@ fn opening_a_workspace_replaces_the_tab_strip_instead_of_growing_it() {
 
     // A saved workspace naming one market, and not the one on screen.
     let config = app.config.clone();
-    app.arrangement_adapter().restore_workspace(
-        ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![ui_state::SavedTab::new(
-                "binance",
-                "TESTUSDT",
-                crate::config::DeclaredLayout::Flow,
-                "tick:50",
-            )],
-            None,
-        )
-        .restore(&config),
-    );
+    app.arrangement_adapter()
+        .restore_workspace(ui_state::restore(
+            ui_state::Workspace::new(
+                true,
+                None,
+                0,
+                vec![ui_state::SavedTab::new(
+                    "binance",
+                    "TESTUSDT",
+                    quantick_stores::config::DeclaredLayout::Flow,
+                    "tick:50",
+                )],
+                None,
+            ),
+            &config,
+            crate::pane::clamp_pane_fraction,
+        ));
 
     assert_eq!(
         app.runtime.tabs.len(),
@@ -125,13 +127,16 @@ fn parked_tabs_are_announced_and_carried_into_the_next_capture() {
     let waiting = ui_state::SavedTab::new(
         "absent-venue",
         "WINZ26",
-        crate::config::DeclaredLayout::Flow,
+        quantick_stores::config::DeclaredLayout::Flow,
         "tick:50",
     );
     let config = app.config.clone();
-    app.arrangement_adapter().restore_workspace(
-        ui_state::Workspace::new(true, None, 0, vec![waiting.clone()], None).restore(&config),
-    );
+    app.arrangement_adapter()
+        .restore_workspace(ui_state::restore(
+            ui_state::Workspace::new(true, None, 0, vec![waiting.clone()], None),
+            &config,
+            crate::pane::clamp_pane_fraction,
+        ));
     assert_eq!(
         app.surfaces.toast.model_state.message(),
         Some("1 tab waiting for absent-venue")
@@ -170,7 +175,11 @@ fn saved_workspace_restores_both_right_and_vertical_rails() {
     assert_eq!(saved.tabs[0].context_panes_collapsed, vec![true, false]);
     let config = app.config.clone();
     app.arrangement_adapter()
-        .restore_workspace(saved.restore(&config));
+        .restore_workspace(ui_state::restore(
+            saved,
+            &config,
+            crate::pane::clamp_pane_fraction,
+        ));
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert!(app.active_tab().canvas.folds().1);
@@ -414,7 +423,7 @@ fn a_restored_workspace_puts_the_window_back() {
                 ..ui_state::SavedTab::new(
                     "binance",
                     "TESTUSDT",
-                    crate::config::DeclaredLayout::TimeAndFlow,
+                    quantick_stores::config::DeclaredLayout::TimeAndFlow,
                     "dollar:250000",
                 )
             }],
@@ -513,7 +522,9 @@ fn resetting_the_startup_layout_keeps_the_bookmarks() {
         "the startup arrangement is what Reset clears"
     );
     assert!(
-        file.named("before the mess").is_some(),
+        file.saved
+            .iter()
+            .any(|entry| entry.name == "before the mess"),
         "the way back survives the reset it exists for"
     );
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
@@ -543,7 +554,7 @@ fn closing_the_window_keeps_the_arrangement_when_autosave_is_on() {
     let saved = ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(
         saved.tabs.first().map(|tab| tab.layout),
-        Some(crate::config::DeclaredLayout::TimeAndFlow),
+        Some(quantick_stores::config::DeclaredLayout::TimeAndFlow),
         "the window that closed is the window that reopens"
     );
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());

@@ -22,7 +22,7 @@ pub(in crate::app) fn begin_paper_panel_effects(
 
 pub(in crate::app) fn finish_paper_panel_effects(
     tabs: &mut ArrangementHost,
-    config: &crate::config::AppConfig,
+    config: &quantick_stores::config::AppConfig,
     workspace: &mut crate::workspace_store::WorkspaceStore,
     response: crate::surfaces::PaperPanelEffects,
 ) {
@@ -45,7 +45,10 @@ impl PaperPanelOpen for Open<'_> {
     }
 }
 
-struct Settle<'a>(PaperSettingsAdapter<'a>, &'a crate::config::AppConfig);
+struct Settle<'a>(
+    PaperSettingsAdapter<'a>,
+    &'a quantick_stores::config::AppConfig,
+);
 
 impl Settle<'_> {
     fn active(&mut self) -> &mut crate::shell::Tab {

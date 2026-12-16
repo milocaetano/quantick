@@ -17,11 +17,11 @@
 use eframe::egui;
 use rust_decimal::prelude::{FromPrimitive as _, ToPrimitive as _};
 
-use crate::footprint_config::{
+use crate::theme;
+use quantick_stores::footprint_config::{
     DETAIL_SCALE_RANGE, DETAILED_FROM_PX_RANGE, FootprintConfig, FootprintStyle,
     NUMBER_ROW_PX_RANGE, PROFILE_ROW_PX_RANGE,
 };
-use crate::theme;
 
 /// The number a pinned imbalance floor starts from when the trader unticks
 /// "auto" — the Profitchart reference's own default, a sane opening bid the

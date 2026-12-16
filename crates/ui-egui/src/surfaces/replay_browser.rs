@@ -195,7 +195,7 @@ pub(crate) trait ReplayBrowserExt {
     fn open_browser(&mut self);
     fn day_before(&self) -> bool;
     fn is_loading(&self) -> bool;
-    fn download_provider(&self) -> crate::config::ProviderKind;
+    fn download_provider(&self) -> quantick_stores::config::ProviderKind;
     fn take_folder_change(&mut self) -> Option<Option<String>>;
     fn take_day_before_change(&mut self) -> Option<bool>;
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>);
@@ -250,7 +250,7 @@ impl ReplayBrowserExt for ReplayBrowser {
     fn is_loading(&self) -> bool {
         self.model_state.loading.is_some()
     }
-    fn download_provider(&self) -> crate::config::ProviderKind {
+    fn download_provider(&self) -> quantick_stores::config::ProviderKind {
         self.view.io.get_data.provider()
     }
     fn take_folder_change(&mut self) -> Option<Option<String>> {

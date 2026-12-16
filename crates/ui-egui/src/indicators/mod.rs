@@ -6,8 +6,6 @@
 //! the app's address for it, plus the height arithmetic in `panes` that
 //! carves the pane band out of a window rect.
 
-pub(crate) mod library;
-
 // The facade re-addresses `quantick_chart::indicator_views` for app callers and
 // keeps the egui `panes` split local.
 mod pane_rects;

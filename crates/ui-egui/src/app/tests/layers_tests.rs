@@ -87,8 +87,12 @@ fn restoring_the_layers_keeps_the_share_the_hold_and_an_old_closed_tape() {
     // An old preset's closed tape closes after the restore, on the next sync.
     let dress = "active = \"old\"\n[[presets]]\nname = \"old\"\n\
                  [presets.live_lane]\nwidth_share = 0.42\nfold = \"tape\"\n";
-    let presets = crate::bubble_presets::parse(dress).unwrap();
-    let loaded = (presets, crate::bubble_presets::PresetSource::Embedded, None);
+    let presets = quantick_stores::bubble_presets::parse(dress).unwrap();
+    let loaded = (
+        presets,
+        quantick_stores::bubble_presets::PresetSource::Embedded,
+        None,
+    );
     let (mut app, _events, _commands, _book) = test_app();
     let dir = crate::scratch::ScratchDir::new("restore-old-preset");
     let path = dir.join("chart-layers.toml");
@@ -1079,7 +1083,7 @@ fn both_panes_group_the_ladders_at_the_market_bucket_even_with_the_layer_hidden(
     }
     let frvp = crate::drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
         .expect("frvp is registered");
     {
         let time = app.active_tab_mut().pane_mut(PaneSide::Time(0));

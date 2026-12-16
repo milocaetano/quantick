@@ -39,7 +39,7 @@ fn a_rejected_script_surfaces_its_error_with_line_and_code() {
 /// in, plot columns out — the whole scripted pipe.
 #[test]
 fn an_embedded_script_plots_through_the_worker() {
-    let (name, text) = crate::indicators::library::EMBEDDED_SCRIPTS[0];
+    let (name, text) = quantick_stores::script_library::EMBEDDED_SCRIPTS[0];
     let worker = spawn();
     let mut views = IndicatorViews::new();
     let slot = views.allocate_slot("test.indicator");

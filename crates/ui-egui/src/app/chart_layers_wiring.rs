@@ -9,13 +9,13 @@
 //! of `app.rs` ambiguous to a reader.
 
 use crate::chart_layers;
-use crate::footprint_config::FootprintConfig;
 use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::surfaces::{ChartSettingsSurface, FootprintChange};
 use crate::workspace_store::WorkspaceStore;
 use eframe::egui;
 use quantick_layers::ChartLayer;
+use quantick_stores::footprint_config::FootprintConfig;
 
 use super::arrangement_host::ArrangementHost;
 
@@ -116,7 +116,7 @@ impl<'a> LayerWiring<'a> {
             }
         }
         if actions.footprint_changed {
-            crate::footprint_config::save(
+            quantick_stores::footprint_config::save(
                 self.workspace.files.footprint_settings_path(),
                 self.footprint_config,
             );
@@ -146,7 +146,7 @@ impl<'a> LayerWiring<'a> {
                         .config
                         .follow(self.footprint_config);
                 }
-                crate::footprint_config::save(
+                quantick_stores::footprint_config::save(
                     self.workspace.files.footprint_settings_path(),
                     self.footprint_config,
                 );

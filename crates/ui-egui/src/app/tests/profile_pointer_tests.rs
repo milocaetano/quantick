@@ -28,7 +28,7 @@ fn profile_app() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     let mut h = pinned_harness(app, TEST_WINDOW);
     let tool = crate::drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
         .unwrap();
     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     pane.drawings.place(tool, ChartPoint::at(80.0, 110.0));

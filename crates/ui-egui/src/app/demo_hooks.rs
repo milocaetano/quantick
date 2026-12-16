@@ -498,7 +498,7 @@ pub(super) fn apply_frvp_demo(
     let slots = runtime.active_tab().pane_at(index).map(|pane| pane.slots());
     let tool = crate::drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID);
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID);
     match chrome.scenario(ScenarioIntent::PrepareProfile {
         slots,
         tool_available: tool.is_some(),

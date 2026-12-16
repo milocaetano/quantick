@@ -22,6 +22,18 @@ pub const TOOL_ID: &str = "fixed-range-profile";
 /// folds nothing, forever. The per-pass read of the fold is not counted.
 pub const DEFAULT_FOLD_BUDGET: usize = 1_500;
 
+/// The budget a process runs with: [`DEFAULT_FOLD_BUDGET`], or the operator's
+/// override (`QUANTICK_FRVP_FOLD_BUDGET`, read by the window). A non-positive
+/// or unparseable override is refused rather than guessed, and the default
+/// stands.
+#[must_use]
+pub fn fold_budget(explicit: Option<&str>) -> usize {
+    explicit
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|budget| *budget > 0)
+        .unwrap_or(DEFAULT_FOLD_BUDGET)
+}
+
 /// Everything one refresh reads. The partial ladder is the pane's throttled
 /// snapshot, so the forming bar re-merges at that cadence, never per paint.
 pub struct RefreshInputs<'a> {

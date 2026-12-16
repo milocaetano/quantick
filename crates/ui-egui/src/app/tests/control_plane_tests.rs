@@ -408,7 +408,10 @@ fn the_saved_workspace_describes_the_window_that_saved_it() {
 
     assert_eq!(workspace.tabs.len(), 1);
     let tab = &workspace.tabs[0];
-    assert_eq!(tab.layout, crate::config::DeclaredLayout::TimeAndFlow);
+    assert_eq!(
+        tab.layout,
+        quantick_stores::config::DeclaredLayout::TimeAndFlow
+    );
     assert_eq!(tab.split_fraction, Some(0.35));
     assert_eq!(tab.focus, Some(ui_state::SavedFocus::Flow));
     assert_eq!(

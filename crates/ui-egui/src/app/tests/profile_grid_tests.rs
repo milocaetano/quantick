@@ -77,7 +77,7 @@ fn profile_fixture_unadopted(ctx: &egui::Context, collapsed: bool) -> QuantickAp
 fn place_profile(pane: &mut ChartPane, start: f32, end: f32) {
     let tool = crate::drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
         .unwrap();
     assert!(!pane.drawings.place(tool, ChartPoint::at(start, 100_000.0)));
     assert!(pane.drawings.place(tool, ChartPoint::at(end, 100_020.0)));

@@ -1,7 +1,7 @@
 use super::*;
 use crate::indicators::IndicatorViews;
-use crate::indicators::library::EMBEDDED_SCRIPTS;
 use quantick_engine::{Side, TickBarBuilder, Trade, golden as engine_golden};
+use quantick_stores::script_library::EMBEDDED_SCRIPTS;
 use rust_decimal::Decimal;
 
 fn print(id: u64, price: i64) -> Trade {

@@ -1,14 +1,14 @@
 //! Arrangement shell: named runtime, document and chrome ports, never the app root.
 use super::ArrangementHost;
-use crate::config::AppConfig;
 use crate::shell::Tab;
 use crate::state::BarConfiguration;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::timezone::TzOffset;
-use crate::ui_state;
 use quantick_control_handlers::market_palette::TabOpening;
 use quantick_control_handlers::owner_fault::OwnerFault;
 use quantick_feed::{self as feed, FeedHandle};
+use quantick_stores::config::AppConfig;
+use quantick_stores::ui_state;
 use quantick_ui_model::chrome_tab_strip::{self as tab_strip, Step};
 use quantick_ui_model::tab_record::{self, TabInheritance};
 use quantick_workspace::market_list::OpenChoice;
@@ -278,7 +278,7 @@ impl ArrangementAdapter<'_> {
         self.dock.restore(chrome.dock_visible, dock_tab);
         self.tabs.set_panel_folds(chrome.orderflow_folds.clone());
         self.toolrail
-            .set_dock(crate::ui_state::rail_dock(chrome.rail_dock));
+            .set_dock(quantick_ui_model::tool_rail::rail_dock(chrome.rail_dock));
         self.toolrail.set_visible(chrome.rail_visible);
         *self.show_perf = chrome.perf_readings;
         *self.record_deals = chrome.record_deals;
@@ -305,7 +305,7 @@ impl ArrangementAdapter<'_> {
     /// in, and only the menu is filtered.
     pub(super) fn refresh_recent_workspaces(&mut self) {
         let existing =
-            crate::workspace_bundle::existing_recent(self.workspace.files.session().recent());
+            quantick_stores::bundle::existing_recent(self.workspace.files.session().recent());
         self.workspace.files.set_recent_on_disk(existing);
     }
 }

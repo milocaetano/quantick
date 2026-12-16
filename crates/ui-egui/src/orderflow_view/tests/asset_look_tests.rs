@@ -1,10 +1,10 @@
 //! The sphere picker's wording, painted from a view bound to its asset. The
 //! look's rules are the pane core's tests.
 use super::*;
-use crate::bubble_presets::{BubblePresetFile, PresetSource, embedded};
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
+use quantick_stores::bubble_presets::{BubblePresetFile, PresetSource, embedded};
 
 fn from_document(document: BubblePresetFile) -> OrderflowView {
     let mut view = OrderflowView::new("TEST");
@@ -21,7 +21,7 @@ fn from_document(document: BubblePresetFile) -> OrderflowView {
 /// A view on `market`, bound to its asset in `store` as a tab binds it.
 fn bound_to(store: &SharedAssetBubbles, market: (&str, &str)) -> OrderflowView {
     let mut view = from_document(embedded());
-    let config: crate::config::AppConfig =
+    let config: quantick_stores::config::AppConfig =
         toml::from_str(include_str!("../../../config/feeds.toml")).expect("shipped feeds");
     let (binding, settings) =
         AssetBinding::bind(store.clone(), &config, market, view.look.presets(), false);

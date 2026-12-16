@@ -101,7 +101,7 @@ impl LaunchConfig {
 pub(crate) fn persistence_refusal<'a>(
     environment: impl Iterator<Item = &'a str>,
     registered: &std::collections::BTreeSet<&'static str>,
-) -> Option<crate::store_home::WritesRefused> {
+) -> Option<quantick_workspace::write_refusal::WritesRefused> {
     let unknown = crate::hooks::unknown_hooks(environment, registered);
     if unknown.is_empty() {
         return None;
@@ -116,7 +116,7 @@ pub(crate) fn persistence_refusal<'a>(
          Check the spelling against .claude/skills/ui-harness/references/hook-registry.md; \
          harness hooks need a `--features harness` build"
     );
-    Some(crate::store_home::WritesRefused { hooks: unknown })
+    Some(quantick_workspace::write_refusal::WritesRefused { hooks: unknown })
 }
 
 static OPERATOR_PATHS: std::sync::OnceLock<OperatorPaths> = std::sync::OnceLock::new();

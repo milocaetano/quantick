@@ -1,13 +1,13 @@
 //! A tab's panes as the order-flow scopes read them: each pane with its tab
 //! and the window's footprint setup, and its view's last published frame.
 use super::ChartPane;
-use crate::footprint_config::FootprintConfig;
 use crate::shell::Tab;
 use quantick_control_handlers::orderflow::{
     OpeningScaleSnapshot, OrderflowEngine, OrderflowPane, OrderflowPaneEntry,
 };
 use quantick_control_handlers::tab_doors::pane_side_dto;
 use quantick_control_host::wire::PaneSideDto;
+use quantick_stores::footprint_config::FootprintConfig;
 
 /// One pane read with its tab and the window's footprint setup.
 struct OrderflowPaneRead<'a> {

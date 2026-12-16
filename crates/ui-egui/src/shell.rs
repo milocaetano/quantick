@@ -10,12 +10,12 @@ use crate::pane::{PaneIndex, PaneSide};
 use eframe::egui;
 use smallvec::SmallVec;
 
-use crate::config::{MetaTraderSettings, ProviderKind};
 use crate::paper_trading::PaperTrading;
 use quantick_feed::{FeedHandle, FeedPort, ReplayRequest};
 use quantick_session::feed_state::{FeedHooks, FeedReading};
 use quantick_session::tab_core::source::RecordingNote;
 use quantick_session::tab_shell::{OpenedFeed, TabShell};
+use quantick_stores::config::{MetaTraderSettings, ProviderKind};
 
 /// The window's shell: what every tab in it holds.
 pub(crate) enum EguiShell {}

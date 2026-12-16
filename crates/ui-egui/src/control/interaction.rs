@@ -44,7 +44,7 @@ fn active_cursor<P: TabsPort + ?Sized>(app: &P) -> CursorSnapshot {
 pub(crate) fn cursor_snapshot(
     tab: &Tab,
     tab_id: u64,
-    config: &crate::config::AppConfig,
+    config: &quantick_stores::config::AppConfig,
 ) -> CursorSnapshot {
     let focused_side = tab.focused_side();
     let focused_pane = tab.pane(focused_side);
@@ -69,7 +69,7 @@ pub(crate) fn cursor_snapshot(
 }
 
 fn pointer_snapshot(
-    config: &crate::config::AppConfig,
+    config: &quantick_stores::config::AppConfig,
     tab_id: u64,
     tab: &Tab,
     pane: &ChartPane,

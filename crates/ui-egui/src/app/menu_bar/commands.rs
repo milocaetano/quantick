@@ -17,9 +17,10 @@ use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
 
 use crate::app::{ChromePort, GatewayPort, TabsPort};
 use crate::canvas_layout::LayoutPreset;
+use crate::layout_strip::StripAction;
 use crate::layouts::LayoutError;
-use crate::{layout_strip::StripAction, ui_state::PanelSection};
 use quantick_layers::ChartLayer;
+use quantick_stores::ui_state::PanelSection;
 
 use super::{
     COLLAPSE_CONTEXT_SHORTCUT, DOCK_SHORTCUT, LAYOUT_PRESET_KEYS, LEGEND_SHORTCUT,

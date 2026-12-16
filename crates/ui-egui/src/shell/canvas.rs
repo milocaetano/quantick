@@ -21,7 +21,6 @@ use quantick_workspace::canvas::{Hand, PANE_MENU_BUTTON_PX, RailHolds, RailLook,
 use smallvec::SmallVec;
 
 use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES, PaneKind};
-use crate::config::FeedCapabilities;
 use crate::floating_panes::model_rect;
 use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{
@@ -33,6 +32,7 @@ use crate::style::ChartStyle;
 use crate::theme;
 use crate::timezone::TzOffset;
 use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
+use quantick_stores::config::FeedCapabilities;
 use quantick_ui_model::canvas_chrome_scene;
 use quantick_workspace::canvas_layout::STRIP_HEIGHT;
 
@@ -76,14 +76,14 @@ pub struct CanvasChrome<'a> {
     /// last-price tag. Resolved once, like `capabilities`.
     pub bar_progress: bool,
     /// The footprint layer's signal tunables (see [`PaneChrome::footprint`]).
-    pub footprint: &'a mut crate::footprint_config::FootprintConfig,
+    pub footprint: &'a mut quantick_stores::footprint_config::FootprintConfig,
     /// Where a pane's layer menu leaves the switches it does not own.
     pub settings: (
         &'a mut quantick_stores::market_settings::MarketSettingsStore,
         &'a mut quantick_layers::LayerActions,
     ),
     /// Which order-flow panel sections are open, per asset.
-    pub panel_folds: &'a mut crate::ui_state::AssetFolds,
+    pub panel_folds: &'a mut quantick_stores::ui_state::AssetFolds,
 }
 
 /// How one frame of the canvas is carved up: which columns show, where the

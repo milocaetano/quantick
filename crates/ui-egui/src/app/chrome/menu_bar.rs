@@ -138,7 +138,7 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
             .files
             .recent_on_disk()
             .iter()
-            .map(|path| (path.clone(), crate::workspace_bundle::recent_label(path)))
+            .map(|path| (path.clone(), quantick_stores::bundle::recent_label(path)))
             .collect(),
     }
 }

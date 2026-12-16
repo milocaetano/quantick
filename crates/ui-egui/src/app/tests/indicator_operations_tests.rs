@@ -189,7 +189,7 @@ fn invalid_library_script_retains_mirrored_error_slots_for_repair() {
     )
     .unwrap();
     app.runtime.indicators.script_library =
-        crate::indicators::library::ScriptLibrary::scan_dir(directory.path());
+        quantick_stores::script_library::ScriptLibrary::scan_dir(directory.path());
     let index = app
         .runtime
         .indicators

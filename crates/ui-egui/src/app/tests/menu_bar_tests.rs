@@ -640,7 +640,7 @@ fn a_recent_desk_click_imports_its_file() {
         .set_recent_on_disk(vec![input.to_path_buf()]);
     let output = open_bundle_menu(&mut app, &ctx, TEST_WINDOW);
     let submenu = click_bundle_label(&mut app, &ctx, TEST_WINDOW, &output, "Open recent");
-    let label = crate::workspace_bundle::recent_label(&input);
+    let label = quantick_stores::bundle::recent_label(&input);
     assert_eq!(label, "chosen");
     click_bundle_label(&mut app, &ctx, TEST_WINDOW, &submenu, &label);
     assert!(app.added_symbols.contains("binance", "REOPENUSDT"));

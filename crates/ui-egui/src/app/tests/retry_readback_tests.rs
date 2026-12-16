@@ -1158,7 +1158,7 @@ fn btc_bubbles_as_worn(app: &mut QuantickApp, _: &egui::Context) -> Value {
 /// BTC's bubbles bound to their asset store, for the bubble rows to act on;
 /// answers the flow pane's ids.
 fn btc_bubbles(app: &mut QuantickApp) -> Value {
-    let config: crate::config::AppConfig =
+    let config: quantick_stores::config::AppConfig =
         toml::from_str(quantick_stores::config::EMBEDDED_DEFAULT).unwrap();
     let presets = quantick_stores::bubble_presets::embedded();
     let (binding, settings) = quantick_stores::bubble_asset_store::AssetBinding::bind(

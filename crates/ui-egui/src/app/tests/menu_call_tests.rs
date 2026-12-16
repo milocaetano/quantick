@@ -59,7 +59,7 @@ type Case = (fn() -> MenuCall, &'static str, Value, Reading);
 #[test]
 fn a_menu_call_and_its_named_call_leave_the_same_window() {
     let preset = &crate::canvas_layout::LAYOUT_PRESETS[2];
-    let section = crate::ui_state::PanelSection::L2;
+    let section = quantick_stores::ui_state::PanelSection::L2;
     let cases: [Case; 8] = [
         (|| MenuCall::OpenAlerts, "alerts.open", json!({}), alerts),
         (
@@ -88,7 +88,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
             settings,
         ),
         (
-            || MenuCall::OpenOrderFlowPanel(crate::ui_state::PanelSection::L2),
+            || MenuCall::OpenOrderFlowPanel(quantick_stores::ui_state::PanelSection::L2),
             "orderflow.settings.open",
             json!({ "tab_id": null, "section": section }),
             flow_panel,

@@ -270,7 +270,7 @@ pub(super) fn drawings_on(app: &QuantickApp, side: PaneSide) -> Vec<f64> {
 pub(super) fn place_range_profile_with_the_layer_off(app: &mut QuantickApp) {
     let frvp = crate::drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
         .expect("frvp is registered");
     let pane = app.active_tab_mut().pane_mut(PaneSide::Flow);
     pane.set_layer_visible(

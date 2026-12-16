@@ -1,7 +1,7 @@
 //! The WIN tape look is WIN's: every other market keeps, and gets back, its own.
 use super::*;
-use crate::bubble_presets::BubblePreset;
 use quantick_orderflow::LaneWindow;
+use quantick_stores::bubble_presets::BubblePreset;
 
 fn shipped_config() -> AppConfig {
     toml::from_str(include_str!("../../../config/feeds.toml")).expect("shipped feeds parse")

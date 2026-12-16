@@ -37,7 +37,7 @@ pub(crate) struct WorkspaceCalls<'a> {
     pub(super) presentation: &'a WindowPresentation,
     pub(super) chrome: &'a mut super::chrome::ChromeState,
     pub(super) pane_ids: &'a mut crate::canvas_layout::PaneIdAllocator,
-    pub(super) config: &'a mut crate::config::AppConfig,
+    pub(super) config: &'a mut quantick_stores::config::AppConfig,
     pub(super) added_symbols: &'a mut quantick_stores::symbols_file::AddedSymbols,
     pub(super) control: &'a mut super::control_host::ControlState,
     pub(super) surfaces: &'a mut crate::surfaces::Surfaces,
