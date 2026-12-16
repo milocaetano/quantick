@@ -65,9 +65,11 @@ fn tree(big: usize, ceiling: usize, exception: usize) -> ScratchDir {
     root
 }
 
-/// The 100 small test lines of [`tree`] plus its big file.
+/// The counted test lines of [`tree`]: its big file, and the 100 small test
+/// lines less the four structural ones in `lib.rs` (two `#[cfg(test)]`, a
+/// `#[path]`, a `mod lib_tests;`).
 fn total(big: usize) -> usize {
-    100 + big
+    96 + big
 }
 
 fn text(findings: &[Finding]) -> String {
@@ -75,9 +77,13 @@ fn text(findings: &[Finding]) -> String {
 }
 
 #[test]
-fn test_lines_and_app_lines_partition_the_crate() {
+fn the_test_line_set_is_what_size_treats_as_test_code() {
     let root = tree(1200, total(1200), 1200);
     assert_eq!(measured(root.path()), Ok(total(1200)));
+    // Physically, the lines drawn from partition the crate with app-lines: the
+    // same split, not a second definition of it.
+    let physical_tests: usize = measure(root.path()).unwrap().iter().map(|(_, n)| n).sum();
+    assert_eq!(physical_tests, 1200 + 100);
     let production = app_lines::measured(root.path()).expect("production is measurable");
     assert_eq!(production, 20);
     let physical: usize = [
@@ -90,7 +96,20 @@ fn test_lines_and_app_lines_partition_the_crate() {
     .iter()
     .map(|path| fs::read_to_string(root.join(path)).unwrap().lines().count())
     .sum();
-    assert_eq!(production + total(1200), physical);
+    assert_eq!(production + physical_tests, physical);
+    // Per file: a tracked file's test lines are exactly its non-production
+    // lines, an untracked file is test code whole, and counting only ever
+    // removes lines from that set.
+    for (path, lines) in measure_lines(root.path()).unwrap() {
+        let source = fs::read_to_string(root.join(&path)).unwrap();
+        let expected = if size::tracked(&path) {
+            source.lines().count() - size::production_lines(&source)
+        } else {
+            source.lines().count()
+        };
+        assert_eq!(lines.physical, expected, "{path}");
+        assert!(lines.counted <= lines.physical, "{path}");
+    }
     assert!(
         check(root.path()).is_empty(),
         "{}",
@@ -106,7 +125,7 @@ fn the_total_growing_fails_and_names_the_owner_crates() {
     put(&root, "crates/ui-egui/src/extra_tests.rs", &lines(3));
     let findings = check(root.path());
     assert!(
-        text(&findings).contains("603 test lines, ceiling 600 (+3)"),
+        text(&findings).contains("599 test lines, ceiling 596 (+3)"),
         "{}",
         text(&findings)
     );
@@ -180,7 +199,7 @@ fn tighten_never_raises_the_total() {
 #[test]
 fn a_missing_entry_or_crate_is_a_finding_not_a_free_pass() {
     let root = tree(500, total(500), 0);
-    put(&root, LINES_BASELINE, "!budget 600\n");
+    put(&root, LINES_BASELINE, "!budget 596\n");
     let findings = check(root.path());
     assert!(
         findings.iter().any(|f| f.remedy == BASELINE_REMEDY),
@@ -196,6 +215,76 @@ fn a_missing_entry_or_crate_is_a_finding_not_a_free_pass() {
     );
     assert!(tighten_lines(root.path()).is_err());
     assert!(tighten_files(root.path()).is_err());
+}
+
+#[test]
+fn structural_lines_are_not_counted_and_comments_are() {
+    let source = "\
+use super::*;
+pub(crate) use std::{
+    fs,
+    path::Path,
+};
+
+#[cfg(test)]
+#[path = \"x_tests.rs\"]
+mod x_tests;
+pub mod y; // a trailing comment
+// A comment counts.
+#[test]
+fn works() {}
+";
+    let lines = test_lines("crates/ui-egui/src/a_tests.rs", source);
+    assert_eq!(lines.physical, 13);
+    assert_eq!(lines.counted, 3);
+}
+
+#[test]
+fn a_moves_only_split_keeps_the_total_without_a_fragment() {
+    let root = tree(500, total(500), 0);
+    let tests: String = (0..300)
+        .map(|index| format!("#[test]\nfn t{index}() {{}}\n"))
+        .collect();
+    put(
+        &root,
+        "crates/ui-egui/src/app/tests/whole_tests.rs",
+        &format!("use super::*;\nuse crate::x::{{a, b}};\n\n{tests}"),
+    );
+    // The new file is test code the baseline never saw; record it first.
+    let before = measured(root.path()).unwrap();
+    put(
+        &root,
+        LINES_BASELINE,
+        &format!("!budget {before}\n{ENTRY} {before}\n"),
+    );
+    assert!(
+        check(root.path()).is_empty(),
+        "{}",
+        text(&check(root.path()))
+    );
+    fs::remove_file(root.join("crates/ui-egui/src/app/tests/whole_tests.rs")).unwrap();
+    let mut parent = String::from("use super::*;\n\n");
+    for (piece, range) in [("open", 0..100), ("close", 100..200), ("drag", 200..300)] {
+        parent.push_str(&format!(
+            "#[path = \"whole/{piece}_tests.rs\"]\nmod {piece}_tests;\n"
+        ));
+        let body: String = range
+            .map(|index| format!("#[test]\nfn t{index}() {{}}\n"))
+            .collect();
+        put(
+            &root,
+            &format!("crates/ui-egui/src/app/tests/whole/{piece}_tests.rs"),
+            &format!("use super::*;\nuse crate::x::{{\n    a,\n    b,\n}};\n\n{body}"),
+        );
+    }
+    put(&root, "crates/ui-egui/src/app/tests/whole/mod.rs", &parent);
+    assert!(measured(root.path()).unwrap() <= before);
+    assert!(
+        check(root.path()).is_empty(),
+        "{}",
+        text(&check(root.path()))
+    );
+    assert!(!root.join(LINES_POLICY.raises_dir()).exists());
 }
 
 // --- ui-test-files ----------------------------------------------------------

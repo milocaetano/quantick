@@ -52,8 +52,9 @@ generated list is
 - Some `ui-egui` tests still duplicate owner-crate tests. They are being moved
   down to the owner crates, and until that finishes the shell test figure
   overstates what only the shell can test. The `ui-test-lines` ratchet
-  (`crates/guards/src/ui_tests.rs`) caps that figure, by the same "Test"
-  definition as the table, so it only falls; `ui-test-files` caps each test file
+  (`crates/guards/src/ui_tests.rs`) caps that figure, drawn from the same
+  "Test" lines as the table less blank, `use` and `mod x;` lines, so a split
+  by behaviour leaves it flat and it only falls; `ui-test-files` caps each test file
   at 1,000 lines, and the files over it are signed exceptions that `--tighten`
   lowers or drops as they are split.
 - The 12,189 non-egui `ui-egui` lines are not all misplaced. Part of them is wiring

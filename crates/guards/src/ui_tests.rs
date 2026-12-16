@@ -21,19 +21,25 @@
 //!   `#[cfg(test)] #[path = ..] mod x;` declarations, test-only `fn`, `use`
 //!   and `impl` blocks.
 //!
-//! A line is a line of [`str::lines`], as [`app_lines`] counts it: comment and
-//! blank lines count, in both halves.
+//! A line is a line of [`str::lines`], as [`app_lines`] counts it. The
+//! per-file cap counts every test line, comments and blanks included. The
+//! total leaves out the lines a split by behaviour has to add, so that moving
+//! tests into more files never grows it: blank lines, `use` statements (every
+//! line of a multi-line use tree), `mod x;` declarations, and the
+//! `#[path = ..]` and `#[cfg(test)]` attribute lines that sit on them.
+//! Comments still count. So the total is not literally the physical
+//! complement of [`app_lines`]; the *set* of test lines it draws from is.
 //!
 //! # Two ratchets
 //!
-//! **`ui-test-lines`** caps the sum, as the `crates/ui-egui` entry of
+//! **`ui-test-lines`** caps the counted sum, as the `crates/ui-egui` entry of
 //! [`LINES_BASELINE`], the way [`app_lines`] caps the production half: over the
 //! ceiling fails, more than [`SLACK`] below it asks for `--tighten`, which
-//! writes a cut fragment for the branch and never raises anything. A split
-//! moves lines without removing any, so it does not lower this number; and the
-//! few header lines a split adds to each new file (`use super::*;`, a `mod`
-//! line) are growth like any other, paid by deleting a ui-egui test the owner
-//! crate already covers. The delta check in [`crate::delta`] holds a branch to
+//! writes a cut fragment for the branch and never raises anything. A pure
+//! split leaves it unchanged or lower, because the header lines it adds to
+//! each new file (`use super::*;`, a `mod` line) are not counted; new tests
+//! are growth, paid by moving or deleting a ui-egui test the owner crate
+//! already covers. The delta check in [`crate::delta`] holds a branch to
 //! the same number against its merge base, so a signed fragment that lifts it
 //! is flagged in CI like every other raise.
 //!
@@ -156,20 +162,68 @@ pub const FILES_POLICY: Policy = Policy {
     baseline_remedy: BASELINE_REMEDY,
 };
 
-/// The test lines of one file at a workspace-relative path.
-pub fn test_lines(relative: &str, source: &str) -> usize {
-    let lines = source.lines().count();
-    if size::tracked(relative) {
-        lines - size::production_lines(source)
+/// One file's test lines, both ways.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TestLines {
+    /// Every line [`size`] treats as test code: what the per-file cap counts.
+    pub physical: usize,
+    /// Those lines minus the structural ones (see the module docs): what the
+    /// total counts.
+    pub counted: usize,
+}
+
+/// The test lines of one file at a workspace-relative path: the lines
+/// [`size::production_flags`] marks as not production, or every line of a
+/// file [`size::tracked`] rejects.
+pub fn test_lines(relative: &str, source: &str) -> TestLines {
+    let flags = if size::tracked(relative) {
+        size::production_flags(source)
     } else {
-        lines
+        vec![false; source.lines().count()]
+    };
+    let mut lines = TestLines {
+        physical: 0,
+        counted: 0,
+    };
+    let mut in_use = false;
+    for (line, production) in source.lines().zip(flags) {
+        let code = line.split("//").next().unwrap_or("").trim();
+        let structural = if in_use || is_use(code) {
+            in_use = !code.ends_with(';');
+            true
+        } else {
+            line.trim().is_empty()
+                || code == "#[cfg(test)]"
+                || code.starts_with("#[path")
+                || (unscoped(code).starts_with("mod ") && code.ends_with(';'))
+        };
+        if !production {
+            lines.physical += 1;
+            lines.counted += usize::from(!structural);
+        }
     }
+    lines
+}
+
+/// Whether a trimmed line opens a `use` statement, at any visibility.
+fn is_use(code: &str) -> bool {
+    unscoped(code).starts_with("use ")
+}
+
+/// A trimmed line without its leading `pub` or `pub(..)`.
+fn unscoped(code: &str) -> &str {
+    if let Some(rest) = code.strip_prefix("pub(") {
+        return rest
+            .split_once(')')
+            .map_or(rest, |(_, item)| item.trim_start());
+    }
+    code.strip_prefix("pub ").map_or(code, str::trim_start)
 }
 
 /// Test lines of every `.rs` file under [`SOURCE`], sorted by path, files
 /// with none included. An error naming everything the walk could not
 /// measure, never a shorter list.
-pub fn measure(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
+pub fn measure_lines(root: &Path) -> Result<Vec<(String, TestLines)>, Unmeasured> {
     let mut counts = Vec::new();
     let mut missed = Vec::new();
     let dir = root.join(SOURCE);
@@ -181,11 +235,11 @@ pub fn measure(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     if !missed.is_empty() {
         return Err(Unmeasured { missed });
     }
-    counts.sort();
+    counts.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(counts)
 }
 
-fn walk(dir: &Path, root: &Path, counts: &mut Vec<(String, usize)>, missed: &mut Vec<String>) {
+fn walk(dir: &Path, root: &Path, counts: &mut Vec<(String, TestLines)>, missed: &mut Vec<String>) {
     let relative = |path: &Path| {
         path.strip_prefix(root)
             .unwrap_or(path)
@@ -225,8 +279,8 @@ fn walk(dir: &Path, root: &Path, counts: &mut Vec<(String, usize)>, missed: &mut
         }
         match fs::read(&path).map(String::from_utf8) {
             Ok(Ok(source)) => {
-                let count = test_lines(&name, &source);
-                counts.push((name, count));
+                let lines = test_lines(&name, &source);
+                counts.push((name, lines));
             }
             Ok(Err(_)) => missed.push(format!("  {name}: does not decode as UTF-8")),
             Err(e) => missed.push(format!("  {name}: could not be read: {e}")),
@@ -234,9 +288,20 @@ fn walk(dir: &Path, root: &Path, counts: &mut Vec<(String, usize)>, missed: &mut
     }
 }
 
-/// The rationed total: every test line under [`SOURCE`].
+/// Physical test lines of every `.rs` file under [`SOURCE`], sorted by path:
+/// what the per-file cap judges.
+pub fn measure(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
+    measure_lines(root).map(|files| {
+        files
+            .into_iter()
+            .map(|(path, lines)| (path, lines.physical))
+            .collect()
+    })
+}
+
+/// The rationed total: the counted test lines under [`SOURCE`].
 pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
-    measure(root).map(|counts| ratchet::total(&counts))
+    measure_lines(root).map(|files| files.iter().map(|(_, lines)| lines.counted).sum())
 }
 
 /// What the per-file ratchet tracks today: the files over [`FILE_CAP`].
@@ -257,12 +322,17 @@ pub fn measured_over_cap(root: &Path) -> Result<usize, Unmeasured> {
 
 /// Both ratchets against the tree.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let counts = match measure(root) {
-        Ok(counts) => counts,
+    let files = match measure_lines(root) {
+        Ok(files) => files,
         Err(unmeasured) => return vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)],
     };
+    let total = files.iter().map(|(_, lines)| lines.counted).sum();
+    let counts: Vec<(String, usize)> = files
+        .into_iter()
+        .map(|(path, lines)| (path, lines.physical))
+        .collect();
     let mut findings = match LINES_POLICY.baseline(root) {
-        Ok(recorded) => lines_findings(&recorded, ratchet::total(&counts)),
+        Ok(recorded) => lines_findings(&recorded, total),
         Err(problem) => vec![LINES_POLICY.unparsed(&problem)],
     };
     match FILES_POLICY.baseline(root) {
