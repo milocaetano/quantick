@@ -23,7 +23,7 @@ use super::{
 use crate::paper_calendar::{CivilDate, DayFace, draw_month, today};
 use crate::paper_chrome::{pill_toggle, pnl_mode_switch};
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 
 impl Paint<'_, '_> {
     /// The performance report, computed from what is actually on disk.

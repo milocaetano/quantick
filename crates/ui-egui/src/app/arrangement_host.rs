@@ -1,6 +1,5 @@
 //! The window's tabs in the workspace arrangement, and the chart pane read by
 //! the record policy (`quantick_ui_model::tab_record`).
-use crate::layouts::LayoutId;
 use crate::orderflow_view::OrderflowView;
 use crate::pane::ChartPane;
 use crate::shell::Tab;
@@ -8,6 +7,7 @@ use quantick_session::pane_layers::PaneLayerRead;
 use quantick_session::series::PaneSeries;
 use quantick_ui_model::tab_record::PaneRecordRead;
 use quantick_workspace::arrangement::Arrangement;
+use quantick_workspace::layout_document::LayoutId;
 
 /// Sole physical tab order and runtime effects for the window's tabs.
 pub(crate) type ArrangementHost = Arrangement<Tab>;

@@ -748,7 +748,7 @@ impl ChartPane {
     fn paint_lane_time_axis(
         &self,
         frame: &DrawFrame<'_>,
-        clock: Option<(i64, crate::timezone::TzOffset)>,
+        clock: Option<(i64, quantick_engine::civil::TzOffset)>,
     ) -> Option<i64> {
         let orderflow = self.orderflow.as_ref()?;
         // A closed tape leaves its strip to the rail: no labels.

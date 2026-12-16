@@ -1,7 +1,8 @@
 //! Test construction of [`DrawingEnv`]: one place spells its fields, so a
 //! new field edits this file and the production builder, not every test.
 use crate::app::drawing_controller::ChromeFacts;
-use crate::drawings::{Drawings, PresetContext, PresetHost};
+use crate::drawings::Drawings;
+use quantick_drawings::{PresetContext, PresetHost};
 use crate::surfaces::DrawingEnv;
 
 impl<'a> DrawingEnv<'a> {

@@ -23,11 +23,11 @@ use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::reserved_span_ms;
 
 use crate::drawings::Drawings;
-use crate::indicators::IndicatorViews;
 use crate::orderflow_view::{LiveLane, OrderflowView, VisibleBarTimeline};
 use crate::style::CandleStyle;
 use crate::viewport::Viewport;
 use quantick_chart::footprint_scene::{LayerFrame, Sink};
+use quantick_chart::indicator_views::IndicatorViews;
 use quantick_stores::footprint_presentation::{CandleStyles, LadderSlots};
 
 use super::PaneChrome;

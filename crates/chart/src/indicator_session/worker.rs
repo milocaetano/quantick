@@ -4,7 +4,7 @@
 use super::{
     IndicatorCommand, IndicatorEvent, IndicatorSession, InputsRebound, SessionEffects, fold_parked,
 };
-use quantick_backpressure::envelope::INDICATOR_COMMAND_QUEUE;
+use quantick_backpressure::envelope::{INDICATOR_COMMAND_QUEUE, INDICATOR_EVENT_QUEUE};
 use quantick_backpressure::progress::{
     Coalescing, ObservedOutput, ObservedSender, ProgressSnapshot, SharedProgress, WorkerProgress,
 };
@@ -75,6 +75,17 @@ pub struct IndicatorWorker {
 }
 
 impl IndicatorWorker {
+    /// Start the indicator thread on `T` as a live window runs it: fresh
+    /// progress on `T`'s clock and the envelope's `INDICATOR_EVENT_QUEUE`.
+    #[must_use]
+    pub fn start_live<T: WorkerThreads + 'static>(script_title: ScriptTitle) -> Self {
+        Self::start::<T>(
+            WorkerProgress::on::<T>(),
+            INDICATOR_EVENT_QUEUE,
+            script_title,
+        )
+    }
+
     /// Start the indicator thread on `T`, with an event channel of
     /// `event_capacity`: production uses the envelope's
     /// `INDICATOR_EVENT_QUEUE`; a test shrinks it to reach the full path.

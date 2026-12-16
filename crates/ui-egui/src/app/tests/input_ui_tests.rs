@@ -155,7 +155,7 @@ fn a_click_that_wanders_a_few_pixels_is_still_a_click() {
         "it anchored one end and is waiting for the other"
     );
     assert_eq!(
-        (h.state().surfaces.toolrail.tool().drawing_tool()).map(drawings::DrawingTool::id),
+        (h.state().surfaces.toolrail.tool().drawing_tool()).map(quantick_drawings::DrawingTool::id),
         Some("fixed-range-profile"),
         "and the tool is still armed, so the range can still follow the hand"
     );

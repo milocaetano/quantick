@@ -7,10 +7,7 @@ use quantick_control_handlers::annotate::AnnotatedPane;
 #[cfg(test)]
 pub(crate) use quantick_control_handlers::annotate::annotated_side;
 
-use crate::{
-    drawings::{self, Drawings},
-    pane::ChartPane,
-};
+use crate::{drawings::Drawings, pane::ChartPane};
 
 impl AnnotatedPane for ChartPane {
     fn drawing_scope_ready(&self) -> bool {
@@ -37,7 +34,7 @@ impl AnnotatedPane for ChartPane {
     fn anchor_time(&self, bar: f32) -> Option<i64> {
         self.series_read().anchor_time(bar)
     }
-    fn stamp(&self, point: &mut drawings::ChartPoint) {
+    fn stamp(&self, point: &mut quantick_drawings::ChartPoint) {
         self.series_read().stamp(point);
     }
     fn drawings(&self) -> &Drawings {
@@ -52,7 +49,7 @@ impl AnnotatedPane for ChartPane {
     /// The tab sweeps what rode a removed drawing on this same frame
     /// ([`crate::shell::Tab::apply_strategy_cleanup`]); a pane holds none.
     fn sweep_orphans(&mut self) {}
-    fn band_refusal(&self, band: &drawings::DrawingBand) -> Option<&'static str> {
+    fn band_refusal(&self, band: &quantick_drawings::DrawingBand) -> Option<&'static str> {
         ChartPane::band_refusal(self, band)
     }
 }
