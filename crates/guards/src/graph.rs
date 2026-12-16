@@ -787,20 +787,29 @@ fn versions_live_in_the_root_manifest(manifests: &[Manifest]) -> Vec<Finding> {
         for dependency in &manifest.dependencies {
             // The `quantick-*` crates depend on each other by path and state
             // no version, which is the point: the checks above read exactly
-            // those lines to enforce the one-way direction. The crate, not
-            // the key, decides, so a rename cannot pass a third-party pin off
-            // as a sibling.
-            if dependency.package.starts_with("quantick-") {
+            // those lines to enforce the one-way direction. Key and crate
+            // both decide, so a key cannot pass a third-party pin off as a
+            // sibling. A sibling renamed to another key may state its path,
+            // into `crates/`, and nothing else.
+            let internal = dependency.package.starts_with("quantick-");
+            if internal && dependency.key.starts_with("quantick-") {
                 continue;
             }
+            let into_crates = dependency
+                .sibling
+                .as_deref()
+                .is_some_and(|sibling| !sibling.starts_with("../"));
             let (name, value) = (&dependency.key, &dependency.value);
             // A bare `foo = "1"`, or an inline table carrying any key by which
             // a dependency pins its own source, states outside the root what
             // only the root may state.
             let pins_its_own_source = value.starts_with('"')
-                || SOURCE_PINNING_KEYS.iter().any(|key| {
-                    value.contains(&format!("{key} =")) || value.contains(&format!("{key}="))
-                });
+                || SOURCE_PINNING_KEYS
+                    .iter()
+                    .filter(|key| !(internal && into_crates && **key == "path"))
+                    .any(|key| {
+                        value.contains(&format!("{key} =")) || value.contains(&format!("{key}="))
+                    });
             if !pins_its_own_source {
                 continue;
             }

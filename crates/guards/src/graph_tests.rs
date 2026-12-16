@@ -986,7 +986,9 @@ fn a_consumer_counts_in_every_manifest_shape() {
 }
 
 /// A source pinned in a sub-table is the pin it is inline; a renamed sibling
-/// is a sibling, not a third-party crate pinning a path.
+/// is a sibling, not a third-party crate pinning a path. Neither the key nor
+/// the crate alone exempts a pin: a `quantick-*` key renaming a third-party
+/// crate, and a sibling renamed and pinned to a version, are findings.
 #[test]
 fn a_pin_is_read_in_a_sub_table_and_a_renamed_sibling_is_no_pin() {
     for (shape, engine, pinned) in [
@@ -1002,6 +1004,26 @@ fn a_pin_is_read_in_a_sub_table_and_a_renamed_sibling_is_no_pin() {
             "renamed sibling",
             "book = { package = \"quantick-orderbook\", path = \"../orderbook\" }\n",
             false,
+        ),
+        (
+            "plain sibling",
+            "quantick-orderbook = { path = \"../orderbook\" }\n",
+            false,
+        ),
+        (
+            "internal key, third-party crate",
+            "quantick-x = { package = \"serde\", version = \"1\" }\n",
+            true,
+        ),
+        (
+            "renamed sibling pinned to a version",
+            "book = { package = \"quantick-orderbook\", version = \"1\" }\n",
+            true,
+        ),
+        (
+            "renamed sibling by a path out of crates/",
+            "book = { package = \"quantick-orderbook\", path = \"../../vendor/x\" }\n",
+            true,
         ),
     ] {
         let root = workspace(
