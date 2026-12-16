@@ -658,22 +658,11 @@ fn an_unchanged_book_is_read_once() {
 /// the colour of the scale in force when it began, however far its window's
 /// start has moved past a change of the scale, and a lane folded once and
 /// kept colours as one folded afresh from the window's start. Rows are the
-/// grouping: native, and two levels a row, where a wall that left dates the
-/// row by the level still standing.
+/// lane, averaged or exact, and the grouping: native, and two levels a row,
+/// where a wall that left dates the row by the level still standing.
 #[test]
 fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
     use crate::history::heat_scale_tests::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
-    let mut config = crate::HeatmapConfig {
-        enabled: true,
-        price_grouping: 5.into(),
-        ..crate::HeatmapConfig::default()
-    };
-    config.live_lane.depth_time_averaging = true;
-    let mut history = LiquidityHistory::new(config);
-    history
-        .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
-        .unwrap();
-    let before = history.heat_scale_at(0).unwrap();
     // Forty seconds on, twenty bid levels hold sixteen times their size and
     // leave twenty seconds later; the first is odd, so two rows of two
     // levels hold a wall and a level that stays. The book ticks every second.
@@ -687,16 +676,31 @@ fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
             })
             .collect()
     };
-    for (id, at_ms) in (2_u64..).zip((40_000..=100_000).step_by(1_000)) {
-        let bids = match at_ms {
-            40_000 => walls(16),
-            60_000 => walls(0),
-            _ => vec![],
+    let book = |averaging: bool| {
+        let mut config = crate::HeatmapConfig {
+            enabled: true,
+            price_grouping: 5.into(),
+            ..crate::HeatmapConfig::default()
         };
+        config.live_lane.depth_time_averaging = averaging;
+        let mut history = LiquidityHistory::new(config);
         history
-            .apply_delta(at_ms, &BookDelta::new(id, id, bids, vec![]))
+            .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
             .unwrap();
-    }
+        for (id, at_ms) in (2_u64..).zip((40_000..=100_000).step_by(1_000)) {
+            let bids = match at_ms {
+                40_000 => walls(16),
+                60_000 => walls(0),
+                _ => vec![],
+            };
+            history
+                .apply_delta(at_ms, &BookDelta::new(id, id, bids, vec![]))
+                .unwrap();
+        }
+        history
+    };
+    let history = book(true);
+    let before = history.heat_scale_at(0).unwrap();
     assert_ne!(
         history.heat_scale_at(100_000),
         Some(before),
@@ -704,7 +708,13 @@ fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
     );
     let walled =
         |price: Decimal| (21..41).any(|index| price == Decimal::from(WIN_TOUCH - 5 * index));
-    for (rows, multiple) in [("native", 1), ("two levels", 2)] {
+    for (rows, averaging, multiple) in [
+        ("averaged native", true, 1),
+        ("averaged two levels", true, 2),
+        ("exact native", false, 1),
+        ("exact two levels", false, 2),
+    ] {
+        let history = book(averaging);
         let grouping =
             EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), 5.into(), 800.into());
         let mut kept = LaneFold::default();

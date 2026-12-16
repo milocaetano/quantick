@@ -88,7 +88,9 @@ pub(super) fn select(
             .map(|position| position.normalized)
     };
     let mut kept = Vec::with_capacity(cut.cap);
-    for &(Reverse(quantity), generation, price_bucket, from_ms, to_ms, ask, peak) in runs.ranked() {
+    for &(Reverse(quantity), generation, price_bucket, from_ms, to_ms, ask, peak, since_ms) in
+        runs.ranked()
+    {
         if kept.len() == cut.cap {
             break;
         }
@@ -128,7 +130,7 @@ pub(super) fn select(
             x1,
             y0,
             y1,
-            at_ms: runs.since((generation, ask, price_bucket), from_ms),
+            at_ms: since_ms,
             carried: false,
             time_averaged: false,
             current_book: false,
