@@ -1,7 +1,7 @@
 //! C3-C7: the UI and gateway share source persistence and the reload adapter.
 use super::*;
-use crate::indicator_worker::IndicatorCommand;
 use crate::panel_test_support::TestPass as _;
+use quantick_chart::indicator_session::IndicatorCommand;
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
 use quantick_control_handlers::wire::script::validate_script;
 use quantick_stores::script_library::{

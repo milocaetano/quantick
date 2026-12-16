@@ -55,7 +55,7 @@ generated list is
 - The 12,189 non-egui `ui-egui` lines are not all misplaced. Part of them is wiring
   that must stay in the shell layer: only it may link the `feed` runtime, so
   the adapters that hand a tab's feed link to the headless owners live there,
-  in `ui-egui` until `shell-runtime` exists. The rest is logic
+  in `ui-egui` or, without egui, in `shell-runtime`. The rest is logic
   that belongs in a headless crate, and it moves when a change touches it.
 - The rule files and CI are heavy for a newcomer. [START_HERE.md](../START_HERE.md)
   says what you can ignore.

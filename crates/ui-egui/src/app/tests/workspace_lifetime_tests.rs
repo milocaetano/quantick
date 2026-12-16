@@ -350,7 +350,7 @@ fn workspace_lifetime_refuses_foreign_missing_and_replaced_targets_before_detach
             fn pane_id(&self) -> u64 {
                 self.0.pane
             }
-            fn add(&mut self, _: crate::indicator_worker::IndicatorSource) -> SlotId {
+            fn add(&mut self, _: quantick_chart::indicator_session::IndicatorSource) -> SlotId {
                 self.0.slot
             }
             fn remove(&mut self, _: SlotId) {

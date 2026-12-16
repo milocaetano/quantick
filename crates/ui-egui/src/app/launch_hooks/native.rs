@@ -1,6 +1,6 @@
 //! Native targets for transient scenario commands.
 use super::GatewayPort;
-use crate::indicator_worker::IndicatorSource;
+use quantick_chart::indicator_session::IndicatorSource;
 use quantick_stores::indicator_state::SavedKind;
 use quantick_ui_model::launch_scenario::{self, Op};
 use quantick_workspace::canvas_layout::CanvasLayout;

@@ -168,7 +168,7 @@ pub(super) fn settle_strip(
     (open, closed): StripAsk,
 ) {
     if let Some(tab) = closed.filter(|tab| tab.link.replay.is_none()) {
-        let now = crate::metrics::wall_clock_ms();
+        let now = quantick_shell_runtime::metrics::wall_clock_ms();
         let stamp = quantick_engine::civil::fmt_offset_minute(now, tz);
         let closed = quantick_workspace::market_list::ClosedMarket {
             feed_id: tab.core.feed_id.clone(),

@@ -841,10 +841,10 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
         app.runtime.workspace.trades_dir_picker().hold((), dialog);
         let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
         sender.send(None).unwrap();
-        app.runtime
-            .workspace
-            .picker_mut()
-            .hold(crate::workspace_picker::WorkspacePick::Import, dialog);
+        app.runtime.workspace.picker_mut().hold(
+            quantick_shell_runtime::workspace_picker::WorkspacePick::Import,
+            dialog,
+        );
     }
 
     let ctx = egui::Context::default();

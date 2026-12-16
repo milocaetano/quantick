@@ -10,15 +10,16 @@ use std::time::Instant;
 
 use eframe::egui;
 
-use crate::metrics::{self, FrameStats};
 use crate::statusbar;
 pub(super) use quantick_chart::health_summary::emit_style_changed;
 use quantick_chart::health_summary::{
     EnvelopePane, HealthReading, LiveEnvelope, ReplayFigures, WindowGeometry,
 };
+use quantick_chart_interaction::frame_stats::FrameStats;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::engine::OrderflowHealth;
 use quantick_platform::ClientProbe;
+use quantick_shell_runtime::metrics;
 
 use super::workspace_runtime::WorkspaceRuntime;
 
@@ -216,7 +217,7 @@ fn reading<'a>(
         replay,
         symbol: tab.core.symbol.as_str(),
         slow_frame_ms: metrics::SLOW_FRAME_MS,
-        high_lag_ms: metrics::HIGH_LAG_MS,
+        high_lag_ms: quantick_feed::timing::HIGH_LAG_MS,
     }
 }
 

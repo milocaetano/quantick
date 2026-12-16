@@ -56,7 +56,7 @@ fn the_catalogue_matches_the_assets_folder() {
 #[test]
 fn every_shipped_clip_decodes() {
     for id in ClipId::all() {
-        let clip = crate::audio::clip(id, crate::audio::PlayLength::Whole);
+        let clip = crate::audio::clip(id, quantick_strategy::sound::PlayLength::Whole);
         assert_eq!(
             quantick_platform::sound::decodes(&clip),
             Ok(()),

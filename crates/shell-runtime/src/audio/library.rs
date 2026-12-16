@@ -3,12 +3,12 @@
 //! The catalogue — which clips exist, their tokens, labels and folders — is
 //! `quantick_strategy::sound::CLIPS`, so a preset can name a sound without
 //! the window. What only the window needs is the recording itself:
-//! twenty-seven files under `crates/ui-egui/assets/alarms/`, embedded here so
+//! twenty-seven files under `crates/shell-runtime/assets/alarms/`, embedded here so
 //! the sound a preset names exists on every machine the preset is opened
 //! on, in the catalogue's order. The tests hold the two tables to one
 //! another and both to the folders.
 
-use super::ClipId;
+use quantick_strategy::sound::ClipId;
 
 /// One shipped recording: the token the catalogue lists it under, and the
 /// bytes (AAC in an MP4 container — the format the library came in, decoded

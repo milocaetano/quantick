@@ -4,11 +4,10 @@ use quantick_ui_model::strategy_describe::{
     Command, Effects, Intent, MAX_TEXT_BYTES, Model, Phase, State, Turn,
 };
 mod preview;
-pub(crate) mod provider;
 
 #[derive(Default)]
 pub(crate) struct View {
-    pub(crate) worker: provider::Worker,
+    pub(crate) worker: quantick_shell_runtime::strategy_describe::Worker,
     pub(crate) command: Option<Command>,
     pub(crate) library: Option<std::path::PathBuf>,
     pub(crate) viewport: egui::ViewportId,

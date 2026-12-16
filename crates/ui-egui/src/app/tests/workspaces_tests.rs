@@ -1,8 +1,8 @@
 use super::bare_canvas::app_with_history;
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use crate::workspace_store::WorkspacePick;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_shell_runtime::workspace_picker::WorkspacePick;
 /// The whole point of the feature, end to end inside a running app:
 /// export a cockpit, change it, open the file back, and the cockpit the
 /// trader saved is the cockpit on screen.
@@ -684,11 +684,19 @@ fn an_idle_or_pending_picker_allocates_nothing() {
         for _ in 0..1000 {
             app.workspace_bundle_adapter().poll_picker();
             if pending {
-                crate::workspace_picker::open_import(app.runtime.workspace.picker_mut());
+                quantick_shell_runtime::workspace_picker::open_import(
+                    app.runtime.workspace.picker_mut(),
+                    crate::store_home::home,
+                );
                 let tab = &app.runtime.tabs[app.runtime.tabs.active_index()];
                 let spec = tab.flow_pane.series.state.spec();
                 let picker = app.runtime.workspace.picker_mut();
-                crate::workspace_picker::open_export(picker, &tab.core.symbol, spec);
+                quantick_shell_runtime::workspace_picker::open_export(
+                    picker,
+                    crate::store_home::home,
+                    &tab.core.symbol,
+                    spec,
+                );
             }
         }
         let work = crate::work_meter::tally().since(before);

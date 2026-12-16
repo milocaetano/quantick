@@ -208,7 +208,7 @@ impl ChartPane {
 
 /// Execute the navigation effects on the established feature owners.
 pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction::pane::Intent) {
-    use crate::indicator_worker::SlotId;
+    use quantick_chart::indicator_session::SlotId;
     use quantick_chart_interaction::pane::{Effect, update};
     use quantick_chart_interaction::pane_axis::ScaleTarget;
     for effect in update(&mut pane.model, intent) {

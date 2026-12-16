@@ -1,7 +1,8 @@
 # ADR 0003: no `shell-runtime` crate yet
 
-- Status: proposed, 2026-12-13. It recommends not creating the crate; the
-  maintainer decides.
+- Status: decided, 2026-12-16. Proposed on 2026-12-13 as "do not create the
+  crate"; the maintainer decided on 2026-12-16 to create `shell-runtime` with
+  cold tiers first. See "Maintainer decision" below.
 - Measured at: `origin/main` `1f17107c1`.
 
 ## Context
@@ -133,6 +134,35 @@ None of these steps drops a production dependency from `ui-egui`. `feed`,
 `platform`, `gateway` and `control-host` are still named by files that name the
 toolkit (`tab.rs`, `toolbar.rs`, `app/chrome.rs`, `control/gateway/panel.rs` and
 others), and the `ui-egui` → `shell-runtime` edge adds one.
+
+## Maintainer decision
+
+On 2026-12-16 the maintainer decided to create `shell-runtime` now, with cold
+tiers first, as ADR 0001's order describes. The measurements above still hold:
+the crate is not a fix for the dependency count, and `APP_DEPENDENCY_CEILING`
+stays at 24 because it counts the whole shell layer as one.
+
+The first step moved the coldest non-egui pieces out of `ui-egui`, each with
+its owner tests: `audio` and the alarm clips, `metrics` (the wall clock and its
+test pin), the indicator and book worker spawns, `workspace_picker` and
+`workspace_store`, the paper and replay homes, and the strategy-describe
+provider. `store_home`, `paper_state` and the trading-lock handle stay in
+`ui-egui`: they own the test scratch and the frame's drain, which the runtime
+is injected with and never owns.
+
+ADR 0001's safety fences landed with the crate:
+
+- a test pins the trading-lock, day, paper-state and journal paths, and the
+  scratch is injected by `ui-egui` (`store_home::SCRATCH`), never a `cfg(test)`
+  inside the runtime;
+- `graph` keeps the runtime's `test-support` feature out of every non-dev table
+  (`DEV_ONLY_FEATURES`);
+- `headless` bans the UI toolkit in the runtime's source and manifest
+  (`TOOLKIT_FREE_CRATES`);
+- `durable-write` scans every shell-layer crate.
+
+The later tiers (`paper_account`, `control/` and `app/control_host` without the
+toolkit) follow in their own changes.
 
 ## Consequences
 

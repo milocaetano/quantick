@@ -26,7 +26,7 @@ fn editor(slot: u64, title: &str, values: Vec<InputValue>) -> Editor {
             pane: 1,
             tab: 1,
             side: crate::pane::PaneSide::Flow,
-            slot: crate::indicator_worker::SlotId(slot),
+            slot: quantick_chart::indicator_session::SlotId(slot),
         },
         title: title.to_owned(),
         values,

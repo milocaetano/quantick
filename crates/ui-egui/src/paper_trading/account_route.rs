@@ -46,7 +46,7 @@ impl RouteHost for RouteTabs<'_> {
         }
     }
     fn now_ms(&self) -> i64 {
-        crate::metrics::wall_clock_ms()
+        quantick_shell_runtime::metrics::wall_clock_ms()
     }
     fn ticket_quantity(&self) -> Option<rust_decimal::Decimal> {
         let tab = &self.0[self.0.active_index()];

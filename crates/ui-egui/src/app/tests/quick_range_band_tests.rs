@@ -176,7 +176,7 @@ fn a_right_drag_from_the_pane_divider_raises_no_range() {
     );
 }
 
-fn cvd_slot(app: &QuantickApp) -> crate::indicator_worker::SlotId {
+fn cvd_slot(app: &QuantickApp) -> quantick_chart::indicator_session::SlotId {
     app.active_tab().flow_pane.indicators.all()[0].slot
 }
 

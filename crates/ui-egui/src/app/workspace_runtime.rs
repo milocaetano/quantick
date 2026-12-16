@@ -20,7 +20,7 @@ pub(crate) struct WorkspaceRuntime {
     pub(super) style_revision: u64,
     pub(super) history: quantick_session::HistorySettings,
     pub(super) tz: quantick_engine::civil::TzOffset,
-    pub(super) workspace: crate::workspace_store::WorkspaceStore,
+    pub(super) workspace: quantick_shell_runtime::workspace_store::WorkspaceStore,
     /// Where orders go: the simulator or the one broker account.
     pub(super) broker: quantick_paper::route::BrokerSession,
     /// The trading lock every tab's account answers to, and its files.
@@ -44,7 +44,7 @@ impl WorkspaceRuntime {
         Self {
             alerts: super::alerts_runtime::Runtime::new(
                 crate::store_home::path(quantick_stores::alerts::ALERTS_FILE),
-                crate::metrics::wall_clock_ms(),
+                quantick_shell_runtime::metrics::wall_clock_ms(),
             ),
             chart_theme: Default::default(),
             appearance: quantick_stores::appearance::AppearanceStore::open(
@@ -79,8 +79,8 @@ impl WorkspaceRuntime {
                 venue_lead_in: false,
             },
             tz: quantick_engine::civil::TzOffset::default(),
-            workspace: crate::workspace_store::WorkspaceStore::new(
-                crate::workspace_store::ResolvedStorePaths {
+            workspace: quantick_shell_runtime::workspace_store::WorkspaceStore::new(
+                quantick_stores::paths::ResolvedStorePaths {
                     symbols: symbols_path,
                     chart_layers: crate::store_home::path(quantick_layers::LAYERS_FILE),
                     footprint_settings: footprint_settings_path,
@@ -92,6 +92,7 @@ impl WorkspaceRuntime {
                 },
                 layouts,
                 trades_dir,
+                crate::store_home::open_book,
             ),
             broker: crate::paper_trading::account_route::session(config),
             lock: crate::paper_state::open_trading_lock(),
@@ -103,7 +104,7 @@ impl WorkspaceRuntime {
         self.alerts.begin_frame();
         let active = self.tabs.active_id();
         let mut trades = 0_u64;
-        let now = crate::metrics::wall_clock_ms();
+        let now = quantick_shell_runtime::metrics::wall_clock_ms();
         let (lock, date) = (
             &self.lock.handle,
             quantick_engine::civil::CivilDate::from_ms(now, self.tz),
@@ -115,12 +116,13 @@ impl WorkspaceRuntime {
             let policy = self.history.policy(self.tz, tab_id == active);
             // Told when its own drain begins, not at the tick's start: the
             // stamp its prints and depth take, and what its ages are judged at.
-            tab.core.now.wall_ms = crate::metrics::wall_clock_ms();
+            tab.core.now.wall_ms = quantick_shell_runtime::metrics::wall_clock_ms();
             tab.tell_feed();
             tab.drain_frame_observed(tab_id, config, policy, &mut self.alerts);
             // The drain's end, read once: each live print it carried records
             // its drain time.
-            tab.link.end_drain(crate::metrics::wall_clock_ms());
+            tab.link
+                .end_drain(quantick_shell_runtime::metrics::wall_clock_ms());
             trades += tab.link.live_trades - before;
         }
         self.alerts.end_frame();
@@ -172,7 +174,12 @@ impl WorkspaceRuntime {
     pub(super) fn open_export(&mut self) {
         let tab = &self.tabs[self.tabs.active_index()];
         let (symbol, spec) = (&tab.core.symbol, tab.flow_pane.series.state.spec());
-        crate::workspace_picker::open_export(self.workspace.picker_mut(), symbol, spec);
+        quantick_shell_runtime::workspace_picker::open_export(
+            self.workspace.picker_mut(),
+            crate::store_home::home,
+            symbol,
+            spec,
+        );
     }
 
     pub(super) fn id(&self) -> WorkspaceId {
@@ -207,7 +214,10 @@ impl WorkspaceRuntime {
     }
     /// The slot a command from the chrome addresses: the active tab, its
     /// focused pane, that slot.
-    pub(super) fn target_slot(&self, slot: crate::indicator_worker::SlotId) -> super::TabSlot {
+    pub(super) fn target_slot(
+        &self,
+        slot: quantick_chart::indicator_session::SlotId,
+    ) -> super::TabSlot {
         let tab = self.active_tab();
         let (pane, side) = (tab.focused_pane().id, tab.focused_side());
         let (workspace, tab) = (self.id(), self.tabs.active_id());

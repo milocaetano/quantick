@@ -70,7 +70,7 @@ impl UiReadPort for UiReadContext<'_> {
             &input.query,
             canonical_query,
             input.cursor.as_ref(),
-            crate::metrics::wall_clock_ms(),
+            quantick_shell_runtime::metrics::wall_clock_ms(),
         )
     }
     fn events(&self, input: &EventsReadInput, timed_out: bool) -> Result<EventPage, ControlError> {

@@ -1,7 +1,7 @@
 //! Worker and view effects for the headless indicator registry.
-use crate::indicator_worker::{IndicatorCommand, IndicatorSource, SlotId};
 use crate::pane::ChartPane;
 use quantick_chart::indicator_registry::IndicatorHost;
+use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotId};
 
 impl IndicatorHost for ChartPane {
     fn pane_id(&self) -> u64 {

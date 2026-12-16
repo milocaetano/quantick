@@ -1066,8 +1066,8 @@ fn control_idle_dense_replay_benchmark() {
 #[test]
 fn the_window_attention_adapter_routes_lanes_and_leaves_the_alarm_state() {
     struct Refusing;
-    impl crate::audio::AlertSink for Refusing {
-        fn play(&mut self, _cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
+    impl quantick_alerts::delivery::AlertSink for Refusing {
+        fn play(&mut self, _cues: &[quantick_strategy::sound::Cue]) -> Result<(), &'static str> {
             Err("no audio output device could be opened")
         }
     }

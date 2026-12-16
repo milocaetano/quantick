@@ -66,7 +66,7 @@ impl DrawingControllerAccess<'_> {
         &mut self,
         host: &mut DrawingAccess<'_>,
         tools: &mut ToolRail,
-        alerts: &mut dyn crate::audio::AlertSink,
+        alerts: &mut dyn quantick_alerts::delivery::AlertSink,
         ctx: &egui::Context,
         now: Instant,
         pointer_on_dock: bool,
@@ -199,7 +199,7 @@ impl DrawingControllerAccess<'_> {
         &mut self,
         host: &mut DrawingAccess<'_>,
         effects: &mut DrawingEffects,
-        alerts: &mut dyn crate::audio::AlertSink,
+        alerts: &mut dyn quantick_alerts::delivery::AlertSink,
     ) {
         effects.absorb(execute::duplicate(host, alerts), Instant::now());
     }

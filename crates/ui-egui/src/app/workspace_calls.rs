@@ -212,7 +212,10 @@ impl DeskOwner for WorkspaceCalls<'_> {
             DeskAct::PickImport => {
                 let picker = self.runtime.workspace.picker_mut();
                 let free = !picker.is_open();
-                crate::workspace_picker::open_import(picker);
+                quantick_shell_runtime::workspace_picker::open_import(
+                    picker,
+                    crate::store_home::home,
+                );
                 free
             }
             DeskAct::ReadReopen => self.runtime.workspace.files.session().save_on_exit(),

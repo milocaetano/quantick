@@ -274,7 +274,7 @@ fn one_ui_drain_uses_one_observation_for_single_and_batched_trades() {
 #[test]
 fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     let (mut app, _events, _commands, _book) = test_app();
-    let recorder = crate::audio::RecordingAlerts::default();
+    let recorder = quantick_shell_runtime::audio::RecordingAlerts::default();
     app.audio.alerts = Box::new(recorder.clone());
 
     let mut form =
@@ -290,16 +290,18 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     // A library clip with a cut, so the recorder can show the length
     // travelled with the sound all the way from the form to the sink
     // (a platform beep would arrive whole, cut or no cut).
-    let clip = crate::audio::AlertSound::in_category(crate::audio::SoundCategory::Standard)
-        .next()
-        .expect("a standard clip is shipped");
+    let clip = quantick_strategy::sound::AlertSound::in_category(
+        quantick_strategy::sound::SoundCategory::Standard,
+    )
+    .next()
+    .expect("a standard clip is shipped");
     form.alarm_sound = clip.token().to_owned();
     form.alarm_play_secs = Some(3);
     form.alarm_only = true;
     let drawing = armed_region(&mut app, pane::PaneSide::Flow, 100.0, 110.0, &form);
     assert_eq!(
         recorder.warmed_up(),
-        vec![crate::audio::Cue::cut_after(clip, 3)],
+        vec![quantick_strategy::sound::Cue::cut_after(clip, 3)],
         "arming warms the sink up for the cue it will be asked for"
     );
 
@@ -351,7 +353,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     );
     assert_eq!(
         recorder.cues(),
-        vec![crate::audio::Cue::cut_after(clip, 3)],
+        vec![quantick_strategy::sound::Cue::cut_after(clip, 3)],
         "past the share the forming bar alarms, in the preset's own sound, cut \
              where the preset said"
     );

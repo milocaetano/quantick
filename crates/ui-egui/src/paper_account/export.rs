@@ -48,8 +48,8 @@ impl PaperAccount {
         let Some(((), DialogAnswer::Chosen(source))) = self.import_rx.poll() else {
             return;
         };
-        let summary = crate::paper_home::consolidate_into(self.trades_dir(), &[source]);
-        self.set_toast(crate::paper_home::import_toast(&summary));
+        let summary = quantick_paper::home::consolidate_into(self.trades_dir(), &[source]);
+        self.set_toast(quantick_paper::home::import_toast(&summary));
         let (report, env) = self.report_parts();
         report.history_imported(&env);
     }

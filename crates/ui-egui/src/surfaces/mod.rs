@@ -399,7 +399,9 @@ macro_rules! register_surfaces {
 quantick_ui_model::surface_catalog!(register_surfaces);
 
 impl Surfaces {
-    pub(crate) fn with_describe_provider(worker: strategy_describe::provider::Worker) -> Self {
+    pub(crate) fn with_describe_provider(
+        worker: quantick_shell_runtime::strategy_describe::Worker,
+    ) -> Self {
         let mut surfaces = Self::default();
         surfaces.strategy_describe.view.worker = worker;
         surfaces

@@ -1,7 +1,8 @@
 //! Restoring the saved layer states onto every pane; filing a moved switch
 //! is [`quantick_session::pane_layers::PaneLayerRead::maintain`].
-use crate::{shell::Tab, style::ChartStyle, workspace_store::WorkspaceStore};
+use crate::{shell::Tab, style::ChartStyle};
 use quantick_layers::LayerSource;
+use quantick_shell_runtime::workspace_store::WorkspaceStore;
 use quantick_stores::chart_layers::load;
 
 pub(crate) fn restore(

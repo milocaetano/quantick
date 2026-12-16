@@ -1,0 +1,46 @@
+[package]
+name = "quantick-shell-runtime"
+description = "The shell's non-egui runtime: worker spawns, sound, the wall clock it reads, OS file dialogs and the homes the trader's files live under"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# The recording alert sink, the per-thread wall-clock pin and the layouts
+# redirect the shell's tests use. Named only from a `[dev-dependencies]` table; the graph guard
+# refuses it anywhere else, so a shipped build never carries it.
+test-support = ["quantick-workspace/test-support"]
+
+[dependencies]
+quantick-alerts = { path = "../alerts" }
+quantick-chart = { path = "../chart" }
+# The feed host: the wall clock, the OS worker threads and the lag threshold.
+quantick-feed = { path = "../feed" }
+quantick-orderflow = { path = "../orderflow" }
+quantick-paper = { path = "../paper" }
+# The OS exception: the documents and home folders, file dialogs and sound.
+quantick-platform = { path = "../platform" }
+quantick-replay = { path = "../replay" }
+quantick-session = { path = "../session" }
+quantick-stores = { path = "../stores" }
+quantick-strategy = { path = "../strategy" }
+quantick-ui-model = { path = "../ui-model" }
+quantick-workspace = { path = "../workspace" }
+# The strategy-describe provider's HTTP client, on its own worker thread.
+reqwest = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+# The indicator worker's flush the worker tests wait on.
+quantick-chart = { path = "../chart", features = ["test-support"] }
+quantick-engine = { path = "../engine" }
+quantick-indicators = { path = "../indicators" }
+# `sound::decodes`, which the shipped-clip test runs over the library.
+quantick-platform = { path = "../platform", features = ["test-support"] }
+rust_decimal = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true

@@ -14,7 +14,7 @@ fn command(
 ) -> Result<quantick_alerts::CommandResult, quantick_alerts::AlertError> {
     app.workspace_calls()
         .alert_runtime()
-        .command(command, crate::metrics::wall_clock_ms())
+        .command(command, quantick_shell_runtime::metrics::wall_clock_ms())
 }
 
 fn spec(app: &QuantickApp) -> AlertSpec {

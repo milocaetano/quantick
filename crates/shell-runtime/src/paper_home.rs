@@ -20,22 +20,36 @@
 //! standing choice again and survives every restart. The copy skips
 //! byte-identical files, so the ongoing sweep of the cwd-relative legacy
 //! folder stays safe to repeat.
+//!
+//! The policy is `quantick_paper::home`; this is its environment's half. The
+//! per-run override and a test build's scratch are the caller's to inject:
+//! nothing here reads a `cfg(test)`, so a release build can never journal
+//! under scratch.
 
-pub(crate) use quantick_paper::home::*;
-
+use quantick_paper::home::{
+    DOCUMENTS_SHELF, ImportSummary, LEGACY_TRADES_DIR, chosen, resolve_startup_home,
+};
 use quantick_platform::folders::documents_dir;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// The name the journal home asks the injected scratch for.
-pub(crate) const JOURNAL_SCRATCH: &str = "paper-home";
+pub const JOURNAL_SCRATCH: &str = "paper-home";
 
 /// That shelf as a path, when the platform reports a documents folder.
 ///
 /// The one place the shelf is named. Everything quantick keeps for a trader —
-/// the journal, the replay folder, the broker clock — hangs off this, so
-/// renaming it is one edit rather than a hunt through three modules.
-pub(crate) fn shelf_dir() -> Option<PathBuf> {
-    documents_dir().map(|documents| documents.join(DOCUMENTS_SHELF))
+/// the journal, the replay folder, the broker clock, the cockpit stores and
+/// the trading lock — hangs off this, so renaming it is one edit rather than
+/// a hunt through three modules.
+#[must_use]
+pub fn shelf_dir() -> Option<PathBuf> {
+    shelf_in(documents_dir())
+}
+
+/// The shelf inside `documents`: `<documents>/Quantick`.
+fn shelf_in(documents: Option<PathBuf>) -> Option<PathBuf> {
+    documents.map(|documents| documents.join(DOCUMENTS_SHELF))
 }
 
 /// Resolve the journal home for this run and, exactly once, consolidate
@@ -43,17 +57,25 @@ pub(crate) fn shelf_dir() -> Option<PathBuf> {
 /// marker file in the home itself (cwd-independent, unlike this sidecar);
 /// after the rescue has run, a stored in-app pick is a live choice again
 /// and wins, exactly as the picker's tooltip promises.
-pub(crate) fn startup_home(
+///
+/// `scratch` is the caller's test scratch, asked for [`JOURNAL_SCRATCH`]; a
+/// shipped build passes `None`. `trades_dir` is `QUANTICK_TRADES_DIR`, read
+/// by the launch root: it overrides the history folder for one run, and
+/// nothing is consolidated or cleared under it.
+#[must_use]
+pub fn startup_home(
     configured: Option<&str>,
     stored: Option<&str>,
     state_path: &Path,
+    scratch: Option<fn(&str) -> PathBuf>,
+    trades_dir: Option<&OsStr>,
 ) -> (PathBuf, Option<ImportSummary>) {
-    if let Some(scratch) = crate::store_home::SCRATCH {
+    if let Some(scratch) = scratch {
         // A scratch run never scans, consolidates into, or journals under a
         // real documents folder.
         return (scratch(JOURNAL_SCRATCH), None);
     }
-    if let Some(env) = trades_dir_override() {
+    if let Some(env) = trades_dir {
         // An explicit per-run ask — a QA or autostart run must never
         // touch, or even scan, the real home.
         return (PathBuf::from(env), None);
@@ -71,8 +93,6 @@ pub(crate) fn startup_home(
     )
 }
 
-/// `QUANTICK_TRADES_DIR`, read by the launch root: overrides the history
-/// folder for one run; nothing is consolidated or cleared under it.
-fn trades_dir_override() -> Option<std::ffi::OsString> {
-    crate::launch::operator_paths().trades_dir.clone()
-}
+#[cfg(test)]
+#[path = "paper_home_tests.rs"]
+mod paper_home_tests;

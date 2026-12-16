@@ -69,9 +69,9 @@ fn rail_pause_sends_the_desk_command() {
 #[test]
 fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
     use quantick_ui_model::strategy_popup::{Field, Intent};
-    struct RefusingSpeaker(Arc<Mutex<Vec<crate::audio::Cue>>>);
-    impl crate::audio::AlertSink for RefusingSpeaker {
-        fn play(&mut self, cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
+    struct RefusingSpeaker(Arc<Mutex<Vec<quantick_strategy::sound::Cue>>>);
+    impl quantick_alerts::delivery::AlertSink for RefusingSpeaker {
+        fn play(&mut self, cues: &[quantick_strategy::sound::Cue]) -> Result<(), &'static str> {
             self.0.lock().unwrap().extend_from_slice(cues);
             Err("fixture speaker refused")
         }
@@ -96,8 +96,10 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
         quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.quantity = "invalid quantity".into();
     form.alarm = true;
-    let expected_cue =
-        crate::audio::Cue::new(crate::audio::AlertSound::default(), form.alarm_play_secs);
+    let expected_cue = quantick_strategy::sound::Cue::new(
+        quantick_strategy::sound::AlertSound::default(),
+        form.alarm_play_secs,
+    );
     app.surfaces.strategy_popup.update(Intent::Open {
         tab: app.runtime.tabs.active_id(),
         side: pane::PaneSide::Flow,

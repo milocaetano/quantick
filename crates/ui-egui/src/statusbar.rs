@@ -8,7 +8,6 @@ use eframe::egui;
 use egui_phosphor::regular as icons;
 
 use crate::feed_notice::NoticeAction;
-use crate::metrics;
 use crate::scene_painter::{self, FontMeasure};
 use crate::theme;
 use quantick_appearance::Token;
@@ -19,6 +18,7 @@ use quantick_chart_interaction::frame_stats::perf_readout;
 use quantick_engine::civil::TzOffset;
 use quantick_orderflow as orderflow;
 use quantick_replay::recorder::RecState;
+use quantick_shell_runtime::metrics;
 use quantick_sources::timing::FeedLatency;
 
 /// Height of the status line, in pixels (§5 zone 7).

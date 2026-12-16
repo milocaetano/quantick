@@ -58,7 +58,9 @@ Crates are in `crates/`, named `quantick-<folder>`. Dependencies point one way,
 down this list; a lower layer never uses a higher one.
 
 - **App shell**: `ui-egui` draws the window and reads input. It is the only
-  crate that links egui. `platform` wraps OS windows, dialogs and sound.
+  crate that links egui. `shell-runtime` holds its non-egui runtime: worker
+  spawns, sound, the wall clock and the journal and replay homes. `platform`
+  wraps OS windows, dialogs and sound.
 - **Scripting and indicators**: `pine` runs Pine-style scripts; `indicators`
   holds the built-in ones.
 - **Data feeds**: `feed` runs threads and the clock; `feed-binance`,

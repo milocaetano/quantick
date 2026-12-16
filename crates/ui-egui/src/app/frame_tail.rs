@@ -195,7 +195,7 @@ pub(super) type TailOutcome = (Vec<SurfaceResponse>, Option<RecoveryResult>);
 pub(super) fn run(
     mut owners: FrameTailOwners<'_>,
     input: &FrameTailInput<'_>,
-    workspace: &mut crate::workspace_store::WorkspaceStore,
+    workspace: &mut quantick_shell_runtime::workspace_store::WorkspaceStore,
     spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
     stages: impl IntoIterator<Item = FrameTailStage>,
 ) -> TailOutcome {

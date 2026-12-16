@@ -2,10 +2,10 @@
 //!
 //! The state and every door are [`OrderflowPane`]'s, the headless core this
 //! view derefs to; the book itself lives on the worker
-//! [`crate::orderflow_worker::spawn`] starts on this window's threads. This
-//! layer keeps the egui passes: it paints the latest already-built frame, so a
-//! dense book never blocks the UI, draws the settings tabs and resolves the
-//! cursor's heat cell.
+//! [`quantick_shell_runtime::orderflow_worker::spawn`] starts on this window's
+//! threads. This layer keeps the egui passes: it paints the latest
+//! already-built frame, so a dense book never blocks the UI, draws the
+//! settings tabs and resolves the cursor's heat cell.
 
 use quantick_chart::geometry::PixelRect;
 pub(crate) use quantick_orderflow::FlowCellHit;
@@ -70,7 +70,10 @@ impl OrderflowView {
     #[must_use]
     pub fn new(symbol: impl Into<String>) -> Self {
         let symbol = symbol.into();
-        Self::on_worker(&symbol, crate::orderflow_worker::spawn(&symbol))
+        Self::on_worker(
+            &symbol,
+            quantick_shell_runtime::orderflow_worker::spawn(&symbol),
+        )
     }
 
     fn on_worker(symbol: &str, worker: BookWorker) -> Self {

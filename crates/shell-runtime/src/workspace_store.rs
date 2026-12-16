@@ -6,19 +6,19 @@
 
 use std::path::{Path, PathBuf};
 
-pub(crate) use quantick_workspace::layout_store::LayoutStore;
-
-pub(crate) use quantick_stores::paths::ResolvedStorePaths;
+use quantick_stores::paths::ResolvedStorePaths;
 use quantick_stores::workspace_files::WorkspaceFiles;
+use quantick_stores::workspaces::WorkspaceBookStore;
+use quantick_workspace::layout_store::LayoutStore;
 
 /// The app's one handle on where the workspace lives and whether it is saved.
 ///
 /// Two fields sit beside the stores rather than inside them, because they
 /// belong to no store in particular: the in-flight OS file dialogs are answers
 /// on their way back from outside the process.
-pub(crate) struct WorkspaceStore {
+pub struct WorkspaceStore {
     /// The store handles, named at each call so the owner of a member shows.
-    pub(crate) files: WorkspaceFiles,
+    pub files: WorkspaceFiles,
     /// The native file dialog, while one is open, and what it is for. One at a
     /// time, and off the UI thread — the OS dialog never blocks a frame.
     picker: crate::workspace_picker::WorkspacePicker,
@@ -26,38 +26,20 @@ pub(crate) struct WorkspaceStore {
     trades_dir_picker: quantick_platform::dialog::DialogSlot,
 }
 
-#[cfg(test)]
-pub(crate) use crate::workspace_picker::WorkspacePick;
-
-/// The book beside the layouts file. Under test every app holds a file of its
-/// own: the tests of one process share a scratch home, and one test's seeded
-/// workspaces must not decide how another test's tabs open.
-#[cfg(not(test))]
-fn open_book(layouts: &Path) -> quantick_stores::workspaces::WorkspaceBookStore {
-    quantick_stores::workspaces::WorkspaceBookStore::open_beside(layouts)
-}
-
-#[cfg(test)]
-fn open_book(layouts: &Path) -> quantick_stores::workspaces::WorkspaceBookStore {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let index = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = layouts.with_file_name(format!("workspaces-{index}.toml"));
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).expect("a scratch folder");
-    }
-    quantick_stores::workspaces::WorkspaceBookStore::open_at(path)
-}
-
 impl WorkspaceStore {
     /// Build the handle from paths each store has already resolved for itself.
     ///
     /// Every argument arrives resolved. Nothing in this module reads an
-    /// environment variable or calls [`crate::store_home::resolve`], so a
-    /// store pointed at a scratch file by `QUANTICK_*` still writes there.
-    pub(crate) fn new(
+    /// environment variable or resolves a home, so a store pointed at a
+    /// scratch file by `QUANTICK_*` still writes there. `open_book` opens the
+    /// workspace book beside the layouts file: the shipped shell passes
+    /// [`WorkspaceBookStore::open_beside`], and a test build injects a book of
+    /// its own per app.
+    pub fn new(
         paths: ResolvedStorePaths,
         mut layouts: LayoutStore,
         trades_dir: PathBuf,
+        open_book: impl FnOnce(&Path) -> WorkspaceBookStore,
     ) -> Self {
         let book = open_book(layouts.path());
         book.bind_drawings(&mut layouts, std::time::Instant::now());
@@ -68,24 +50,26 @@ impl WorkspaceStore {
         }
     }
 
-    #[cfg(test)]
     /// Whether a workspace file dialog is already open. One at a time.
-    pub(crate) fn picker_open(&self) -> bool {
+    #[must_use]
+    pub fn picker_open(&self) -> bool {
         self.picker.is_open()
     }
-    pub(crate) fn picker_mut(&mut self) -> &mut crate::workspace_picker::WorkspacePicker {
+
+    /// The workspace dialog's slot. One at a time.
+    pub fn picker_mut(&mut self) -> &mut crate::workspace_picker::WorkspacePicker {
         &mut self.picker
     }
 
     /// The trades-folder dialog's slot. One at a time.
-    pub(crate) fn trades_dir_picker(&mut self) -> &mut quantick_platform::dialog::DialogSlot {
+    pub fn trades_dir_picker(&mut self) -> &mut quantick_platform::dialog::DialogSlot {
         &mut self.trades_dir_picker
     }
 
     /// Point the layouts and the book beside them at a scratch file; see
     /// [`WorkspaceFiles::set_ui_state_path`].
-    #[cfg(test)]
-    pub(crate) fn set_layouts_path(&mut self, path: PathBuf) {
+    #[cfg(feature = "test-support")]
+    pub fn set_layouts_path(&mut self, path: PathBuf) {
         self.files.book_mut().move_beside(&path);
         self.files.layouts_mut().set_path(path);
     }

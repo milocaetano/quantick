@@ -130,7 +130,7 @@ impl TabShell for EguiShell {
     }
     fn spawn_recording(recording: ReplayRequest, mt: &MetaTraderSettings) -> FeedHandle {
         let source = quantick_feed::FeedSource::Replay(Box::new(recording));
-        quantick_feed::spawn(source, mt, crate::paper_home::shelf_dir())
+        quantick_feed::spawn(source, mt, quantick_shell_runtime::paper_home::shelf_dir())
     }
     fn spawn_plugin(plugin_id: &str, symbol: &str) -> FeedHandle {
         quantick_feed::plugin::spawn_registered(plugin_id, symbol)
@@ -139,7 +139,7 @@ impl TabShell for EguiShell {
         quantick_platform::folders::reveal(dir);
     }
     fn shelf() -> Option<PathBuf> {
-        crate::paper_home::shelf_dir()
+        quantick_shell_runtime::paper_home::shelf_dir()
     }
     fn spawn_live(
         provider: ProviderKind,

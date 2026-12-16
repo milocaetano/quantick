@@ -53,7 +53,7 @@ pub(super) struct SurfaceOwners<'a> {
     pub display_offset_minutes: i32,
     pub alerts: &'a super::super::alerts_runtime::Runtime,
     pub indicators: &'a mut IndicatorState,
-    pub store: &'a crate::workspace_store::LayoutStore,
+    pub store: &'a quantick_workspace::layout_store::LayoutStore,
     pub alert_failure: Option<&'a str>,
     pub style: &'a ChartStyle,
     pub footprint_config: &'a FootprintConfig,

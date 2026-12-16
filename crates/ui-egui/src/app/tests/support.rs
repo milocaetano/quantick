@@ -519,7 +519,7 @@ pub(super) fn symbols_scratch(name: &str) -> std::path::PathBuf {
 /// back the dialog's side of the channel.
 pub(super) fn pending_picker(
     app: &mut QuantickApp,
-    pick: crate::workspace_store::WorkspacePick,
+    pick: quantick_shell_runtime::workspace_picker::WorkspacePick,
 ) -> std::sync::mpsc::Sender<Option<std::path::PathBuf>> {
     let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
     app.runtime.workspace.picker_mut().hold(pick, dialog);

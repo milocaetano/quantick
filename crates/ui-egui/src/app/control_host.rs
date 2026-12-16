@@ -428,7 +428,7 @@ impl<'a> ChromeReads<'a> {
         let tab = &self.tabs[self.tabs.active_index()];
         tab.core
             .connection
-            .status_word(crate::metrics::wall_clock_ms())
+            .status_word(quantick_shell_runtime::metrics::wall_clock_ms())
             .map(|word| word.word)
     }
 
@@ -564,7 +564,7 @@ impl quantick_control_handlers::notify::Attention for Alerts<'_> {
     fn sound_alert(&mut self) -> Option<String> {
         self.audio
             .alerts
-            .play(&[crate::audio::Cue::default()])
+            .play(&[quantick_strategy::sound::Cue::default()])
             .err()
             .map(ToOwned::to_owned)
     }

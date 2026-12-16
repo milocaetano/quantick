@@ -79,7 +79,7 @@ fn manage(
 ) -> Option<Command> {
     let keyed = menu.dialog.is_none();
     let dialog = menu.manage.as_mut().filter(|dialog| dialog.tab == tab)?;
-    let now_ms = crate::metrics::wall_clock_ms();
+    let now_ms = quantick_shell_runtime::metrics::wall_clock_ms();
     if dialog.tick(now_ms) {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }

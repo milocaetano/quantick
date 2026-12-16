@@ -1,6 +1,7 @@
 use super::*;
+use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource};
 use quantick_chart::indicator_views::IndicatorViews;
-use quantick_engine::{Side, TickBarBuilder, Trade, golden as engine_golden};
+use quantick_engine::{Bar, Side, TickBarBuilder, Trade, golden as engine_golden};
 use quantick_stores::script_library::EMBEDDED_SCRIPTS;
 use rust_decimal::Decimal;
 

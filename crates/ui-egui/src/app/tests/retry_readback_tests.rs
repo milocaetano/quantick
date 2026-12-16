@@ -953,10 +953,10 @@ fn btc_bubbles(app: &mut QuantickApp) -> Value {
 fn desk_dialog_up(app: &mut QuantickApp, _: &egui::Context) -> Value {
     let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
     let _ = std::mem::ManuallyDrop::new(sender);
-    app.runtime
-        .workspace
-        .picker_mut()
-        .hold(crate::workspace_picker::WorkspacePick::Export, dialog);
+    app.runtime.workspace.picker_mut().hold(
+        quantick_shell_runtime::workspace_picker::WorkspacePick::Export,
+        dialog,
+    );
     json!({})
 }
 

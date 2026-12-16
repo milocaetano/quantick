@@ -398,3 +398,86 @@ fn the_scanned_crates_are_the_ones_the_rule_names() {
 fn this_workspace_is_headless() {
     assert_eq!(check(&crate::workspace_root()), Vec::new());
 }
+
+/// The shell's runtime may own threads, a runtime and the wall clock, and
+/// may not reach the UI toolkit: only the toolkit is a finding there, it
+/// cites the fence rather than the headless rule, and no allowlist line can
+/// sign it.
+#[test]
+fn the_shell_runtime_may_own_threads_but_never_the_ui_toolkit() {
+    let root = workspace(
+        "headless-toolkit-free",
+        "crates/shell-runtime/src/lib.rs",
+        "fn t() { std::thread::spawn(|| {}); }\n\
+         fn u() { let a = std::time::Instant::now(); }\n\
+         fn v() { let b = std::collections::HashMap::<u8, u8>::new(); }\n\
+         fn w(c: egui::Color32) {}\n",
+    );
+    fs::create_dir_all(root.join("crates/guards")).expect("scratch dirs are creatable");
+    fs::write(
+        root.join(ALLOWLIST_FILE),
+        "crates/shell-runtime/src/lib.rs egui the window wanted it\n",
+    )
+    .expect("the allowlist is writable");
+    let findings = check(root.path());
+    let toolkit: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.remedy == REMEDY_TOOLKIT_FREE)
+        .collect();
+    assert_eq!(toolkit.len(), 1, "{:#?}", lines(&findings));
+    assert_eq!(
+        toolkit[0].line,
+        format!(
+            "crates/shell-runtime/src/lib.rs:4: reaches `egui` — {UI_TOOLKIT} in the shell's \
+             runtime — {RULE_TOOLKIT_FREE}"
+        )
+    );
+    assert!(
+        findings
+            .iter()
+            .all(|f| f.remedy == REMEDY_TOOLKIT_FREE || f.remedy == REMEDY_STALE),
+        "threads, clocks and maps are the runtime's to own: {:#?}",
+        lines(&findings)
+    );
+    assert_eq!(
+        check_file(root.path(), "crates/shell-runtime/src/lib.rs").len(),
+        1,
+        "the hook agrees, and the allowlist signs nothing here"
+    );
+}
+
+/// A toolkit crate in the runtime's manifest is a finding in any table and
+/// under any spelling that starts from the toolkit's name.
+#[test]
+fn the_shell_runtime_manifest_may_not_name_the_ui_toolkit() {
+    let root = workspace(
+        "headless-toolkit-manifest",
+        "crates/shell-runtime/Cargo.toml",
+        "[package]\nname = \"quantick-shell-runtime\"\ndescription = \"non-egui\"\n\n\
+         [dependencies]\ntokio = { workspace = true }\negui = { workspace = true }\n\n\
+         [dev-dependencies]\negui_kittest = { workspace = true }\n\
+         egui-phosphor = { workspace = true }\n",
+    );
+    let names: Vec<String> = check(root.path()).into_iter().map(|f| f.line).collect();
+    assert_eq!(names.len(), 3, "{names:#?}");
+    for name in ["egui", "egui-phosphor", "egui_kittest"] {
+        assert!(
+            names
+                .iter()
+                .any(|line| line.contains(&format!("depends on `{name}`"))),
+            "{name}: {names:#?}"
+        );
+    }
+    assert_eq!(
+        check_file(root.path(), "crates/shell-runtime/Cargo.toml").len(),
+        3
+    );
+}
+
+#[test]
+fn the_hook_reads_the_shell_runtime_too() {
+    assert!(in_scope("crates/shell-runtime/src/audio/mod.rs"));
+    assert!(!in_scope("crates/shell-runtime/src/metrics_tests.rs"));
+    assert!(toolkit_free_manifest("crates/shell-runtime/Cargo.toml"));
+    assert!(!toolkit_free_manifest("crates/ui-egui/Cargo.toml"));
+}

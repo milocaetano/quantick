@@ -140,7 +140,7 @@ fn arm_strategy(pane: &mut ChartPane, drawing: DrawingId) {
             )),
         ),
         alarm: None,
-        cue: crate::audio::Cue::default(),
+        cue: quantick_strategy::sound::Cue::default(),
         mark: crate::strategy_anchors::AlarmMark::Quiet,
     };
     with_strategies(|strategies| strategies.pane_mut(pane.id).anchors.arm(instance));

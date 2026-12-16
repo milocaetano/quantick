@@ -1,7 +1,7 @@
 # Alarm clips
 
 The sound library the signal alarm picks from, shipped inside the binary
-(`include_bytes!` in `crates/ui-egui/src/audio/library.rs`) so a preset that
+(`include_bytes!` in `crates/shell-runtime/src/audio/library.rs`) so a preset that
 names a clip plays the same clip on every machine.
 
 - `standard/` — clips that behave like an alarm: beeps, phones, a cuckoo.
@@ -13,7 +13,7 @@ supplied in; the app decodes them on play. A file's stem is the token a
 preset stores, so stems are lower-case ASCII with hyphens and nothing else.
 
 Adding a clip: drop the file in the right folder, add its row to `CLIPS`
-in `library.rs`, and run `cargo test -p quantick-ui-egui audio` — the catalogue
+in `library.rs`, and run `cargo test -p quantick-shell-runtime audio` — the catalogue
 test refuses a folder and a table that disagree, and the decode test
 refuses a file the shipped decoder cannot read.
 

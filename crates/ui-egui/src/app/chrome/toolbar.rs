@@ -13,8 +13,8 @@ use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
 
 use crate::app::indicator_manager::IndicatorEdit;
-use crate::indicator_worker::SlotId;
 use crate::toolbar::{self, ToolbarAction};
+use quantick_chart::indicator_session::SlotId;
 use quantick_session::tab::layout;
 
 use crate::app::{GatewayPort, QuantickApp};

@@ -12,7 +12,8 @@ use quantick_gateway::{
     AccessSeat, Door, DrainObservation, GatewayOptions, UiRequest, drain_bounded_since,
 };
 
-use crate::{app::ControlWindow, metrics};
+use crate::app::ControlWindow;
+use quantick_shell_runtime::metrics;
 
 use super::{
     actions::ActionRegistry,
