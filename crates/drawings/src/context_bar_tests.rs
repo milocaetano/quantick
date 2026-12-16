@@ -222,8 +222,11 @@ fn each_icon_button_says_what_it_does() {
 /// and saying why, so the gear beside it never shifts.
 #[test]
 fn an_undated_object_greys_sharing_and_says_why() {
-    let mut undated = facts(&placed("trend-line"));
-    undated.shareable = false;
+    let mut drawing = placed("trend-line");
+    drawing.points[0].time_ms = None;
+    let undated = facts(&drawing);
+    assert!(!undated.shareable, "an anchor with no market time");
+    assert!(button(Slot::Settings, &undated).is_some(), "the gear stays");
     let sharing = button(Slot::Sharing, &undated).expect("the slot stays");
     assert!(!sharing.enabled);
     assert_eq!(sharing.disabled_reason, UNSHAREABLE_REASON);

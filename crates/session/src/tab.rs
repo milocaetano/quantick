@@ -311,3 +311,7 @@ mod armed_region_tests;
 #[cfg(test)]
 #[path = "tab_asset_look_tests.rs"]
 mod asset_look_tests;
+
+#[cfg(test)]
+#[path = "tab_layer_reads_tests.rs"]
+mod layer_reads_tests;
