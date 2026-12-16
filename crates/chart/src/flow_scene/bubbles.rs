@@ -29,6 +29,7 @@ use quantick_orderflow::projection::{
 use quantick_orderflow::{AggressionPrimitive, BubbleStyle, DotSizing};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
+use std::sync::Arc;
 
 /// How far a laid-out label may spill past the radius before it is dropped.
 /// Wider than tall: a bubble is a circle, and text is a horizontal band across
@@ -44,7 +45,28 @@ struct Resolved {
     style: OrderflowRenderStyle,
     factual_tape: bool,
     tape_geometry: TapeHorizontalGeometry,
-    merged: Option<TapeDotFrame>,
+    merged: Option<Arc<TapeDotFrame>>,
+}
+
+/// Where a bubble that ate liquidity is painted: the depth pass carves the
+/// re-stacked wall around it there, so the gap follows the dot on screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BubbleCut {
+    pub center: [f32; 2],
+    /// The painted radius, display gain included.
+    pub radius: f32,
+    /// The pane the bubble is clipped to.
+    pub pane: FlowRect,
+}
+
+/// The bubbles a frame paints, placed once ([`super::pane::painted_bubbles`])
+/// for the two passes that read them: the depth pass carves around them
+/// under the candles, the bubble pass draws them over.
+#[derive(Default)]
+pub struct PaintedBubbles {
+    tape: Option<Arc<TapeDotFrame>>,
+    /// Each painted bubble that ate liquidity, in paint order.
+    pub cuts: Vec<BubbleCut>,
 }
 
 fn contains(rect: FlowRect, [x, y]: [f32; 2]) -> bool {
@@ -69,13 +91,16 @@ fn resolve_pass(context: &RenderContext<'_>) -> Resolved {
     }
     let merged = factual_tape
         .then(|| {
+            if let Some(painted) = context.painted {
+                return painted.tape.clone();
+            }
             let geometry = TapeDotGeometry {
                 left_x: 1.0 - 1.0 / context.layout.slot_count.max(1) as f64,
                 right_x: 1.0,
                 width_px: tape_geometry.span_px,
                 height_px: context.layout.chart_rect.height(),
             };
-            project_tape(context, &style, geometry)
+            project_tape(context, &style, geometry).map(Arc::new)
         })
         .flatten();
     if let Some(frame) = &merged {
@@ -317,6 +342,36 @@ impl<'a> Placement<'a> {
             x = inside_right_edge(x, self.base_drawn(trade).1, pane.right);
         }
         Some([x, y + self.lean_sign * lean * self.side_offset])
+    }
+}
+
+/// The bubbles `context` paints, placed: the tape's dot frame, and a cut
+/// centred on each painted bubble that ate liquidity, at its painted radius.
+/// A reduction whose bubble is not painted cuts nothing. A tape whose book
+/// is averaged over time keeps no instant's wall to cut.
+pub(super) fn painted_bubbles(context: &RenderContext<'_>) -> PaintedBubbles {
+    if !context.style.aggression_layer && !context.style.lane_aggression_layer {
+        return PaintedBubbles::default();
+    }
+    let placement = Placement::new(context);
+    let averaged = placement.resolved.style.live_lane.depth_time_averaging;
+    let on_tape =
+        |trade: &AggressionPrimitive| placement.live_tape(trade) || context.layout.in_lane(trade.x);
+    let cuts = placement
+        .marks()
+        .filter(|trade| trade.matched_fraction > 0.0 || !trade.liquidity_event_ids.is_empty())
+        .filter(|trade| !(averaged && on_tape(trade)))
+        .filter_map(|trade| {
+            Some(BubbleCut {
+                center: placement.center_of(trade)?,
+                radius: placement.drawn(trade).1,
+                pane: placement.pane_at(trade),
+            })
+        })
+        .collect();
+    PaintedBubbles {
+        tape: placement.resolved.merged.clone(),
+        cuts,
     }
 }
 

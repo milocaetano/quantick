@@ -54,6 +54,9 @@ impl Rolled {
 pub struct BookLink {
     pub capture_epoch: u64,
     pub channel_closed_reported: bool,
+    /// The attached feed session was asked for the book. A new session (a
+    /// reconnect) starts without one, whatever the tape is still recording.
+    pub session_asked: bool,
 }
 
 /// What the feed host reads off its running feed and tells the tab.
@@ -276,6 +279,7 @@ impl FeedState {
         self.connection_since_ms = self.feed_attached_ms;
         self.feed_connection = FeedConnectionState::Connecting;
         self.book.channel_closed_reported = false;
+        self.book.session_asked = false;
         self.ended_reported = false;
         self.drain_time.clear();
         self.drain_prints.clear();

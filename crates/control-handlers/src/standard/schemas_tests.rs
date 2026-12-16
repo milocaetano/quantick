@@ -46,7 +46,7 @@ fn observer_schemas_are_versioned_valid_and_ui_framework_free() {
 
 /// The capability catalog as committed, and every file it references: the
 /// registered documents, then one per call schema none of them carries.
-fn folded_catalog() -> (serde_json::Value, Vec<(String, serde_json::Value)>) {
+pub(super) fn folded_catalog() -> (serde_json::Value, Vec<(String, serde_json::Value)>) {
     let mut catalog = capability_catalog();
     let mut documents: Vec<_> = crate::schema_documents::documents()
         .into_iter()

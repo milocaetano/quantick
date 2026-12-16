@@ -1,6 +1,6 @@
 //! Honest, run-length encoded history derived from a synchronized order book.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem::size_of;
 
 use quantick_engine::{Side, Trade};
@@ -9,19 +9,26 @@ use quantick_orderbook::{
 };
 use rust_decimal::Decimal;
 
-use super::config::{BubbleSizeReference, HeatmapConfig};
+use super::config::theme::PRESENCE_INTENSITY;
+use super::config::{BubbleSizeReference, HeatmapConfig, IntensityMode};
 use super::scale::{SessionScale, SummaryScale};
 
 mod bbo;
+mod heat_scale;
 mod ingest;
 mod openings;
 mod queries;
+#[cfg(test)]
+mod reconcile_tests;
 mod runs;
 mod settings;
 mod tape_range;
 #[cfg(test)]
 pub(crate) use bbo::tests::fixture as bbo_fixture;
 pub use bbo::{BboStep, BboTrail};
+pub use heat_scale::HeatScale;
+#[cfg(test)]
+pub(crate) use heat_scale::tests as heat_scale_tests;
 pub use openings::{RecordedOpeningAnchors, RecordedOpenings};
 
 /// Resting side represented by a liquidity run.
@@ -85,6 +92,16 @@ pub struct CoverageSegment {
     pub start_ms: i64,
     /// End of this generation, or `None` while it remains current.
     pub end_ms: Option<i64>,
+}
+
+/// The book retention or a cap has evicted: recorded from
+/// `captured_from_ms`, kept only from `retained_from_ms`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BookEviction {
+    /// Where the first recorded book began.
+    pub captured_from_ms: i64,
+    /// The first instant whose book is still kept.
+    pub retained_from_ms: i64,
 }
 
 /// An interval across which the renderer must not connect liquidity runs.
@@ -245,6 +262,14 @@ pub struct LiquidityHistory {
     /// The newest timestamp among the prints retention or a cap has evicted:
     /// every print at or before it may be gone, none after it is.
     evicted_through_ms: Option<i64>,
+    /// The latest end among the runs retention or a cap has evicted.
+    runs_evicted_through_ms: Option<i64>,
+    /// [`Self::book_eviction`]: where the recorded book began, and the first
+    /// instant whose book retention or a cap has kept.
+    book_eviction: Option<BookEviction>,
+    /// The print count cap leaves every print at or after this instant: the
+    /// drawn tape's live half (`protect_prints_from`).
+    protected_from_ms: Option<i64>,
     archived: VecDeque<LiquidityRun>,
     active: BTreeMap<LevelKey, LiquidityRun>,
     /// Levels the book held on each side (bids, asks) when it was last
@@ -267,6 +292,9 @@ pub struct LiquidityHistory {
     /// `approximate_history_bytes`, like `aggression_max_ms`; retention and the cap
     /// prune it beside the runs.
     bbo: BboTrail,
+    /// The heat scale in force over book time ([`Self::heat_scale_at`]); pruned
+    /// beside the runs and left out of `approximate_history_bytes`.
+    heat_scales: heat_scale::HeatScaleLog,
 }
 
 impl LiquidityHistory {
@@ -286,6 +314,9 @@ impl LiquidityHistory {
             first_stream_ms: None,
             opening_bursts: RecordedOpenings::default(),
             evicted_through_ms: None,
+            runs_evicted_through_ms: None,
+            book_eviction: None,
+            protected_from_ms: None,
             archived: VecDeque::new(),
             active: BTreeMap::new(),
             side_levels: (0, 0),
@@ -296,6 +327,7 @@ impl LiquidityHistory {
             pending_gap: None,
             counters: HistoryCounters::default(),
             bbo: BboTrail::default(),
+            heat_scales: heat_scale::HeatScaleLog::default(),
         }
     }
 }

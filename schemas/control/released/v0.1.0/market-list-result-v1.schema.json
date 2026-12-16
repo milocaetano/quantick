@@ -1,0 +1,267 @@
+{
+  "$defs": {
+    "MarketKind": {
+      "description": "Where a row's market comes from.",
+      "oneOf": [
+        {
+          "enum": [
+            "live"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "replay",
+          "description": "A recording playing in a tab.",
+          "type": "string"
+        },
+        {
+          "const": "coming_soon",
+          "description": "Listed so a trader knows it is coming; it cannot be opened.",
+          "type": "string"
+        }
+      ]
+    },
+    "MarketListGroup": {
+      "properties": {
+        "heading": {
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/MarketListRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "heading",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "MarketListRow": {
+      "description": "One market, as its palette row shows it.",
+      "properties": {
+        "asset": {
+          "type": "string"
+        },
+        "bar": {
+          "description": "The bar `market.open` opens it on when none is named; absent when a\nnew tab takes `inherited_bar`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "context_bars": {
+          "description": "The context charts it reopens with.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "feed": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/MarketKind"
+        },
+        "status": {
+          "$ref": "#/$defs/MarketListStatus"
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "user_added": {
+          "description": "The trader added it; `catalog.remove` can take it back out.",
+          "type": "boolean"
+        },
+        "venue": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "feed",
+        "venue",
+        "symbol",
+        "asset",
+        "kind",
+        "user_added",
+        "status",
+        "context_bars"
+      ],
+      "type": "object"
+    },
+    "MarketListStatus": {
+      "description": "What a row says about its market, by its `state` name.",
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "live",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Shown in the tab at this one-based place; `market.open` focuses it.",
+          "properties": {
+            "state": {
+              "const": "open_tab",
+              "type": "string"
+            },
+            "tab": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "state",
+            "tab"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its tab waits for the MetaTrader bridge to stream.",
+          "properties": {
+            "state": {
+              "const": "waiting_for_bridge",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its tab closed at this `HH:MM`.",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "state": {
+              "const": "closed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "replay",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "coming_soon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "No market matched: `catalog.add` puts the query in this venue.",
+          "properties": {
+            "state": {
+              "const": "add",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Switch mode only: the market the switched tab shows now.",
+          "properties": {
+            "state": {
+              "const": "this_tab",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Switch mode only: the contract the tab would roll to from `from`.",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "refused": {
+              "type": "boolean"
+            },
+            "state": {
+              "const": "roll",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "from",
+            "refused"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The palette's list for the query, groups in its order.",
+  "properties": {
+    "groups": {
+      "items": {
+        "$ref": "#/$defs/MarketListGroup"
+      },
+      "type": "array"
+    },
+    "inherited_bar": {
+      "description": "The bar a market with none of its own opens on: the active tab's.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "row_count": {
+      "$ref": "#/$defs/WireU64",
+      "description": "How many rows the list holds; more than sent when truncated."
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "groups",
+    "row_count",
+    "truncated"
+  ],
+  "title": "MarketListResult",
+  "type": "object"
+}

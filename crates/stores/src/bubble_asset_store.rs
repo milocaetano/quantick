@@ -449,14 +449,15 @@ impl AssetBinding {
                 action = "use_default_look",
                 "feed declares a bubble preset that is not in the presets file; ignoring");
         }
-        let (declared_source, declared) = declared(&asset, presets, candle_default);
-        let (settings, seen, presets_seen) = {
+        let (settings, seen, presets_seen, (declared_source, declared)) = {
             let shared = store.borrow();
-            let settings = shared.get(&asset.key).unwrap_or(&declared).clone();
+            let declared = baseline(&asset, &shared, presets, candle_default);
+            let settings = shared.get(&asset.key).unwrap_or(&declared.1).clone();
             (
                 settings,
                 shared.revision(&asset.key),
                 shared.presets_revision,
+                declared,
             )
         };
         let binding = Self {
@@ -711,7 +712,12 @@ impl AssetBinding {
         let untuned = !self.edited
             && self.held.is_none()
             && self.store.borrow().get(&self.asset.key).is_none();
-        (self.declared_source, self.declared) = declared(&self.asset, presets, self.candle_default);
+        (self.declared_source, self.declared) = baseline(
+            &self.asset,
+            &self.store.borrow(),
+            presets,
+            self.candle_default,
+        );
         untuned.then(|| {
             let moved = lane_moved(&self.filed, &self.declared);
             self.filed = self.declared.clone();
@@ -736,6 +742,28 @@ impl AssetBinding {
 fn lane_moved(from: &AssetBubbles, to: &AssetBubbles) -> bool {
     let (was, is) = (&from.look.live_lane, &to.look.live_lane);
     was.window != is.window || was.width_share != is.width_share
+}
+
+/// What `asset` opens on with no entry of its own: a stored family entry
+/// naming its key (`WIN*` for `WINZ26`, the longest first), else its declared
+/// look. A contract the config resolves to itself still wears the family the
+/// trader tuned, and an edit there starts from it.
+fn baseline(
+    asset: &BubbleAsset,
+    store: &AssetBubblesStore,
+    presets: &BubblePresetFile,
+    candle_default: bool,
+) -> (AssetSource, AssetBubbles) {
+    let family = crate::config::declared(&store.file.assets, &asset.key)
+        .filter(|(key, _)| **key != asset.key)
+        .map(|(_, family)| family.clone());
+    let Some(mut settings) = family else {
+        return declared(asset, presets, candle_default);
+    };
+    if asset.mode.is_none() {
+        settings.look.tick_bubbles = None;
+    }
+    (AssetSource::Stored, settings)
 }
 
 /// The look `asset` opens on, and where it comes from.

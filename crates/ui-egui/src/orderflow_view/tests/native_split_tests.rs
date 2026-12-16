@@ -158,8 +158,7 @@ fn drawn_on(
             egui::Color32::BLACK,
             lane_px,
             false,
-            PRICES,
-            tick_chart,
+            (PRICES, tick_chart),
         );
     });
     let lane_left = chart_px - lane_px;

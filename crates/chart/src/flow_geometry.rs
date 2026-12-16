@@ -9,6 +9,7 @@ use std::ops::Range;
 
 use quantick_engine::Bar;
 pub use quantick_orderflow::projection::EventBand;
+use quantick_orderflow::projection::LaneShift;
 use quantick_orderflow::projection::TapeHorizontalGeometry as TapeGeometry;
 use quantick_orderflow::projection::finite_unit_f64;
 use quantick_orderflow::{HeatmapCell, PaneGeometry, lane_bars};
@@ -212,6 +213,8 @@ pub struct ProjectedLayout<'a> {
     /// Regions the normalized x axis is divided into: one per bar, plus the
     /// live lane when the frame has one.
     pub slot_count: usize,
+    /// Venue bars before the first state bar: no book was recorded under them.
+    pub prefix_len: usize,
     /// Width in pixels of the live lane's pane, taken off the right edge of
     /// the chart; `0.0` means the frame has no lane.
     pub lane_width_px: f32,
@@ -225,6 +228,9 @@ pub struct ProjectedLayout<'a> {
     /// Native tape time inset the lane's depth, reductions and picking share
     /// with the dots; `None` keeps them linear (see `from_style`).
     pub tape_geometry: Option<TapeGeometry>,
+    /// The lane's book moved onto the tape's clock its dots are placed on;
+    /// `None` paints it where it was projected.
+    pub lane_shift: Option<LaneShift>,
 }
 
 impl<'a> ProjectedLayout<'a> {
@@ -243,6 +249,7 @@ impl<'a> ProjectedLayout<'a> {
             total_bars,
             first_bar_index,
             slot_count,
+            prefix_len: 0,
             lane_width_px: if lane_width_px.is_finite() {
                 lane_width_px.max(0.0)
             } else {
@@ -252,7 +259,15 @@ impl<'a> ProjectedLayout<'a> {
             inverted: false,
             lane_only: false,
             tape_geometry: None,
+            lane_shift: None,
         }
+    }
+
+    /// The same layout painting the lane's book `shift`ed onto the tape's clock.
+    #[must_use]
+    pub fn with_lane_shift(mut self, shift: Option<LaneShift>) -> Self {
+        self.lane_shift = shift;
+        self
     }
 
     /// The same layout upside down when `inverted` — see the field's note.
@@ -296,6 +311,44 @@ impl<'a> ProjectedLayout<'a> {
         let position = self.first_bar_index as f32 - 0.5 + ext_pos;
         self.viewport
             .x_at_bar_position(position, self.history_right(), self.total_bars)
+    }
+
+    /// Screen x of the left edge of global bar slot `slot`, on the frame's
+    /// own mapping: a slot past the newest bar lands in the forward space.
+    #[must_use]
+    pub fn slot_edge_x(self, slot: usize) -> f32 {
+        self.x_at_ext(slot as f32 - self.first_bar_index as f32)
+    }
+
+    /// `band`'s width over one heat cell's rows, grown to `min` height like
+    /// any band: a carried book row.
+    #[must_use]
+    pub fn carried_rect(self, band: FlowRect, cell: &HeatmapCell, min: f32) -> FlowRect {
+        let corners = ((band.left, self.y(cell.y0)), (band.right, self.y(cell.y1)));
+        readable_band(FlowRect::from_corners(corners.0, corners.1), min, band)
+    }
+
+    /// The candles' pane over the bars newer than this frame's first
+    /// `bar_slots` slots, up to the newest bar, and how many such bars there
+    /// are: bars on screen the frame was not built over. `None` when the frame
+    /// reaches the newest bar or none of the newer bars is in the pane.
+    #[must_use]
+    pub fn uncovered_newest(self, bar_slots: usize) -> Option<(FlowRect, usize)> {
+        let newest = self.total_bars.saturating_sub(self.first_bar_index);
+        let missing = newest
+            .checked_sub(bar_slots)
+            .filter(|missing| *missing > 0)?;
+        let history = self.history_rect();
+        let left = self.x_at_ext(bar_slots as f32).max(history.left);
+        let right = self.x_at_ext(newest as f32).min(history.right);
+        (right > left).then_some((
+            FlowRect {
+                left,
+                right,
+                ..history
+            },
+            missing,
+        ))
     }
 
     /// Screen x where the live lane opens. `None` when this frame has no lane.
@@ -434,6 +487,15 @@ impl<'a> ProjectedLayout<'a> {
     /// The native tape's book spans its whole lane (`book_span_px`).
     #[must_use]
     pub fn heat_cell_rect(self, cell: &HeatmapCell, min: f32, live: bool) -> FlowRect {
+        let shifted;
+        let cell = match self.lane_shift.map(|shift| shift.cell(cell)) {
+            Some(Some(moved)) => {
+                shifted = moved;
+                &shifted
+            }
+            Some(None) => return FlowRect::NOTHING,
+            None => cell,
+        };
         let (top, bottom) = (self.y(cell.y0), self.y(cell.y1));
         match self.tape_x(|tape| tape.book_span_px(cell, self.slot_count, live)) {
             // A lead cut away at the pane edge paints and hits nothing.

@@ -30,6 +30,8 @@ pub struct PendingTape {
     retained: VecDeque<(u64, i64, i64)>,
     newest_ms: Option<i64>,
     evicted_through_ms: Option<i64>,
+    /// The worker's count-cap protection, from its last receipt.
+    protected_from_ms: Option<i64>,
     opening_bursts: RecordedOpenings,
     overlay_cells: RefCell<Option<OverlayCells>>,
 }
@@ -76,12 +78,15 @@ impl PendingTape {
         self.retained
             .push_back((ordinal, trade.timestamp_ms, newest));
         let cutoff = newest.saturating_sub(config.retention_ms);
-        while self.retained.len() > config.max_aggressions
-            || self
-                .retained
-                .front()
-                .is_some_and(|record| record.2 < cutoff)
-        {
+        // The worker's count cap stops at its protected prints
+        // (`LiquidityHistory::protect_prints_from`); so does this one.
+        while self.retained.front().is_some_and(|&(_, time, newest)| {
+            newest < cutoff
+                || (self.retained.len() > config.max_aggressions
+                    && self
+                        .protected_from_ms
+                        .is_none_or(|protected| time < protected))
+        }) {
             let Some((id, time, _)) = self.retained.pop_front() else {
                 break;
             };
@@ -109,6 +114,12 @@ impl PendingTape {
             openings.merge(&facts.opening_bursts);
         }
         openings.windows().to_vec()
+    }
+
+    /// Mirror the worker's count-cap protection from a receipt of this epoch:
+    /// prints at or after `from_ms` stay past [`HeatmapConfig::max_aggressions`].
+    pub fn protect_from(&mut self, from_ms: Option<i64>) {
+        self.protected_from_ms = from_ms;
     }
 
     /// Called only with a receipt belonging to the exact adopted frame/epoch.
@@ -205,7 +216,13 @@ impl PendingTape {
         lanes: Option<(usize, usize)>,
     ) -> Option<TapeOverlay> {
         let facts = published.tape_facts.as_deref()?;
-        if facts.seal.as_ref().is_none_or(|seal| seal.evidence) {
+        // The painter draws the overlay over the sealed cells only on their
+        // own dot window; a published tape keeps no marks to draw it from.
+        if facts
+            .seal
+            .as_ref()
+            .is_none_or(|seal| seal.evidence || seal.window_ms != dots.tape_window_ms)
+        {
             return None;
         }
         let native = native_grouping(config);
@@ -369,6 +386,7 @@ pub(super) fn project_suffix<'t>(
         opening_bursts,
         floor,
         seal: None,
+        carry: None,
     });
     let reference = dot_full_quantity(config);
     let mut projection = published
@@ -434,6 +452,7 @@ fn without_live_aggressions(frame: &HeatmapProjection) -> HeatmapProjection {
         gaps: Arc::clone(&frame.gaps),
         bbo_lines: Arc::clone(&frame.bbo_lines),
         live_now_x: frame.live_now_x,
+        lane_ms: frame.lane_ms,
         effective_grouping: frame.effective_grouping,
         liquidity_reference: frame.liquidity_reference,
         aggression_reference: frame.aggression_reference,
@@ -441,6 +460,7 @@ fn without_live_aggressions(frame: &HeatmapProjection) -> HeatmapProjection {
         dropped_cells: frame.dropped_cells,
         folded_aggressions: frame.folded_aggressions,
         dropped_liquidity_events: frame.dropped_liquidity_events,
+        unbuilt_live_marks: None,
     }
 }
 

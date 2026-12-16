@@ -10,13 +10,20 @@ use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::projection::{
     PastTapeMemory, TapeDotFrame, TapeDotMemory, TapeFrameInputs,
 };
-use quantick_orderflow::{DotRungMemory, HeatmapCell, HeatmapProjection, RestingSide};
+use quantick_orderflow::{
+    BubbleRenderMode, DotRungMemory, HeatmapCell, HeatmapProjection, LiveEdge, RestingSide,
+};
 use rust_decimal::Decimal;
 
-use super::bubble_support::{cheap_dots, empty_projection, mark, rect};
+use super::bubble_support::{
+    cheap_dots, circles, empty_projection, mark, native_config, rect, shapes, style_for,
+};
+use super::context::RenderContext;
 use super::context::TapeProjector;
+use super::heatmap::PENDING_DEPTH_LABEL;
 use super::pane::{
     BubblePass, DepthPass, KeyPass, TapeMemory, bubble_layers, depth_layers, flow_key,
+    painted_bubbles,
 };
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -114,6 +121,7 @@ fn frame() -> VisibleOrderflow {
         first_bar_index: 0,
         slot_count: 4,
         live_edge: None,
+        on_newest_bar: true,
         volume_dots: None,
         tape_overlay: None,
         current_book_live: true,
@@ -138,12 +146,14 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
             tape_live,
             pointer: None,
             bbo_lines: true,
+            bubbles: None,
         }))
     };
     assert_eq!(
         pass(None, true),
         [
             "clip 0,0 400,200 [quads x1]",
+            "clip 0,0 300,200 [rect x1, segment x23, text x2]",
             "clip 300,0 400,200 []",
             "clip 0,0 400,200 [segment x24]",
             "clip 0,0 400,200 []",
@@ -153,6 +163,7 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
         pass(Some(&held), false),
         [
             "clip 0,0 300,200 [quads x1]",
+            "clip 0,0 300,200 [rect x1, segment x23, text x2]",
             "clip 300,0 400,200 [quads x1]",
             "clip 300,0 400,200 []",
             "clip 300,0 300,200 []",
@@ -160,6 +171,38 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
             "clip 0,0 300,200 []",
         ]
     );
+}
+
+/// Bars newer than the drawn frame's last slot — the worker still building
+/// the depth behind them — are marked as pending, never left as bare canvas a
+/// trader reads as an empty book. One bar past the frame is the ordinary lag
+/// of a bar that just opened and stays unmarked.
+#[test]
+fn bars_newer_than_the_drawn_frame_read_as_pending_depth() {
+    let viewport = Viewport::new();
+    let style = OrderflowRenderStyle::default();
+    let frame = frame();
+    let pending = |total_bars: usize| {
+        let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, total_bars, 0, 4, 0.0);
+        let layers = depth_layers(&DepthPass {
+            frame: &frame,
+            layout,
+            style: &style,
+            held: None,
+            tape_live: true,
+            pointer: None,
+            bbo_lines: false,
+            bubbles: None,
+        });
+        layers
+            .iter()
+            .flat_map(|layer| texts(&layer.prims))
+            .filter(|text| *text == PENDING_DEPTH_LABEL)
+            .count()
+    };
+    assert_eq!(pending(4), 0, "the frame reaches the newest bar");
+    assert_eq!(pending(5), 0, "one bar behind is a bar that just opened");
+    assert!(pending(8) > 0, "four bars the frame never covered");
 }
 
 /// The bubbles of a live frame, of a held tape before its past arrives, and
@@ -200,7 +243,7 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
             past_tape: None,
             tape_edge: None,
         };
-        let layers = bubble_layers(pass, &FixedMeasure, "+");
+        let layers = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
         layers.iter().map(|layer| layer.prims.len()).sum::<usize>()
     };
     assert!(pass(true, false) > 0, "the live frame's print draws");
@@ -264,4 +307,75 @@ fn the_key_stands_without_the_bubbles_and_silences_on_its_switch() {
         key(&silenced, None, false).is_none(),
         "a silenced key draws nothing"
     );
+}
+
+/// The tape's clock moved since the book was projected (a pan, a zoom, NOW
+/// running on): the book still paints under the dot of its own instant, in the
+/// same frame, with no projection in between.
+#[test]
+fn a_book_projected_on_an_older_window_paints_under_the_dots_of_its_instant() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0);
+    let mut style = style_for(&native_config(true));
+    style.bubbles.render_mode = BubbleRenderMode::Flat;
+    style.lane_depth_layer = true;
+    // Projected on 0..10_000: the lane cell's left edge, x 0.85, is 4_000.
+    let mut book = (*frame().projection).clone();
+    book.lane_ms = Some((0, 10_000));
+    let mut print = mark(1, true, 10, 0.85, 0.75);
+    print.first_timestamp_ms = 4_000;
+    print.last_timestamp_ms = 4_000;
+    print.timestamp_quantity = Decimal::from(4_000) * print.quantity;
+    book.aggressions = vec![print];
+    book.volume_dots = true;
+    let book = Arc::new(book);
+    for (row, now_ms, window_ms) in [
+        ("as projected", 10_000, 10_000),
+        ("panned on", 12_000, 10_000),
+        ("zoomed in", 10_000, 8_000),
+        ("zoomed out", 10_000, 15_000),
+    ] {
+        let edge = LiveEdge {
+            now_ms,
+            window_ms,
+            reference_ms: window_ms,
+            on_newest_bar: true,
+        };
+        let frame = VisibleOrderflow {
+            projection: Arc::clone(&book),
+            live_edge: Some(edge),
+            ..frame()
+        };
+        let depth = depth_layers(&DepthPass {
+            frame: &frame,
+            layout,
+            style: &style,
+            held: None,
+            tape_live: true,
+            pointer: None,
+            bbo_lines: false,
+            bubbles: None,
+        });
+        let cell_left = depth
+            .iter()
+            .flat_map(|layer| &layer.prims)
+            .filter_map(|prim| match prim {
+                ScenePrim::Quads(quads) => Some(quads.0.iter().map(|quad| quad.rect[0])),
+                _ => None,
+            })
+            .flatten()
+            .filter(|left| *left >= 300.0)
+            .fold(f32::INFINITY, f32::min);
+        let memory = RefCell::default();
+        let context = RenderContext::new(&book, layout, &style)
+            .with_tape_time(edge, 100)
+            .with_tape_memory(&memory, None);
+        let dots = circles(&shapes(&context));
+        assert_eq!(dots.len(), 1, "{row}: the print draws");
+        assert!(
+            (dots[0].0[0] - cell_left).abs() < 0.01,
+            "{row}: the cell starts at {cell_left}, its instant's dot at {}",
+            dots[0].0[0]
+        );
+    }
 }

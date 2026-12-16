@@ -96,3 +96,23 @@ fn enum_growth_is_conservatively_breaking_for_typed_readers() {
     let expanded = serde_json::json!({"enum": ["ready", "paused"]});
     assert!(compare_schemas(&previous, &expanded).is_breaking());
 }
+
+#[test]
+fn the_retired_field_marker_is_additive_and_never_excuses_a_removal() {
+    let field = serde_json::json!({"type": ["integer", "null"]});
+    let mut retired = field.clone();
+    retired["deprecated"] = true.into();
+    retired["x-retired"] = true.into();
+    let published = serde_json::json!({"type": "object", "properties": {"lag": field}});
+    let marked = serde_json::json!({"type": "object", "properties": {"lag": retired}});
+    assert_eq!(
+        require_compatible_version(1, &published, 1, &marked).unwrap(),
+        Compatibility::Additive
+    );
+    let removed = serde_json::json!({"type": "object", "properties": {}});
+    assert_eq!(
+        compare_schemas(&marked, &removed),
+        Compatibility::Breaking(vec!["$/properties/lag: property was removed".to_owned()])
+    );
+    assert!(require_compatible_version(1, &marked, 1, &removed).is_err());
+}

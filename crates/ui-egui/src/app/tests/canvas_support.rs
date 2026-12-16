@@ -502,6 +502,22 @@ pub(super) fn key_press_with(key: egui::Key, modifiers: egui::Modifiers) -> egui
     }
 }
 
+/// Shift, then Ctrl, each held for a few frames as egui-winit sends them: the
+/// modifier state plus the modifier key's own press, repeated, then released.
+pub(super) fn hold_shift_then_ctrl(app: &mut QuantickApp, ctx: &egui::Context) {
+    let held = [
+        (egui::Key::ShiftLeft, egui::Modifiers::SHIFT),
+        (egui::Key::ControlLeft, egui::Modifiers::CTRL),
+    ];
+    for (key, modifiers) in held {
+        for _ in 0..4 {
+            run_frame_with_modifiers(app, ctx, vec![key_press_with(key, modifiers)], modifiers);
+        }
+        let none = egui::Modifiers::NONE;
+        run_frame_with_modifiers(app, ctx, vec![key_release_with(key, none)], none);
+    }
+}
+
 /// The release half of a chord — the only half the platform is guaranteed
 /// to deliver for a paste shortcut.
 pub(super) fn key_release_with(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {

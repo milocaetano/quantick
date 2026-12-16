@@ -35,7 +35,8 @@ fn the_lit_palette_outranks_a_picked_one_and_reads_its_own_stops() {
 
 /// On the lit pane weak liquidity reads further up the ramp and every cell
 /// from the fade point up paints its grey opaque, so the book does not
-/// wash out to the white ground. Paper, the island and Dark read as before.
+/// wash out to the white ground. Paper, the island and Dark read the
+/// intensity unchanged, resting size still painting the presence band.
 #[test]
 fn the_lit_palette_lifts_weak_liquidity_and_paints_it_opaque() {
     use super::super::theme::heat_fill_parts;
@@ -76,6 +77,13 @@ fn the_lit_palette_lifts_weak_liquidity_and_paints_it_opaque() {
             assert_eq!(style.heat_position(v).to_bits(), v.to_bits());
             assert_eq!(style.heat_coverage(v), None);
         }
-        assert_eq!(heat_fill_parts(&style, BookSide::Bid, 0.05, 0.05), None);
+        // Resting size is never quantized away: it paints the presence
+        // band at the presence floor of the look's opacity.
+        let (rgb, alpha) = heat_fill_parts(&style, BookSide::Bid, 0.05, 0.05).unwrap();
+        assert_eq!(
+            rgb,
+            style.resting_rgb(BookSide::Bid, super::super::theme::PRESENCE_INTENSITY)
+        );
+        assert_eq!(alpha, super::super::theme::PRESENCE_ALPHA);
     }
 }

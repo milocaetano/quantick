@@ -208,7 +208,13 @@ fn a_held_window_stops_the_heat_at_its_cap_while_the_book_goes_on() {
     let visible = engine
         .project_at(&capped, Instant::now())
         .expect("the tape projects");
-    assert_eq!(visible.live_edge.expect("a lane").now_ms, cap_ms);
+    let edge = visible.live_edge.expect("a lane");
+    assert_eq!(edge.now_ms, cap_ms);
+    assert_eq!(
+        visible.projection.lane_ms,
+        Some((cap_ms - edge.window_ms, cap_ms)),
+        "the projection records the lane window its book was placed on"
+    );
     let edge_x = visible.projection.live_now_x.expect("a lane has an edge");
     let heat_end_x = visible
         .projection

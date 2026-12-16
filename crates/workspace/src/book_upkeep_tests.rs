@@ -194,6 +194,34 @@ fn a_tab_whose_workspace_is_gone_keeps_what_it_shows_as_default_marked() {
     assert_eq!(host.book.tab_copy(7), Some(&host.shows));
 }
 
+/// A desk brought back joins the book through the frame alone, on the
+/// workspace it named, and that workspace's recipe lands on it over the
+/// desk's own.
+#[test]
+fn a_restored_tab_joins_its_saved_workspace_and_takes_its_recipe() {
+    let mut host = OneTab::default();
+    host.book.set_autosave(false);
+    host.shows.split_fraction = Some(0.6);
+    host.book.open_tab(99);
+    let saved = WorkspaceRecipe {
+        split_fraction: Some(0.31),
+        ..WorkspaceRecipe::default()
+    };
+    host.book.observe(99, &saved).unwrap();
+    host.book.save_as(99, "Scalp").unwrap();
+    host.book.close_tab(99);
+    host.sync.arrive(7, Some("Scalp".to_owned()), None);
+    assert!(
+        host.book.tab_state(7).is_none(),
+        "nothing has adopted it yet"
+    );
+    let _ = frame(&mut host);
+    let state = host.book.tab_state(7).expect("the tab was adopted");
+    assert_eq!(state.workspace, "Scalp");
+    assert!(!state.modified, "the workspace's recipe is no edit");
+    assert_eq!(host.shows.split_fraction, Some(0.31), "not the desk's");
+}
+
 /// A first run seeds the tab, applies nothing to it, and asks for the book to
 /// be saved once: the next frame has nothing to write.
 #[test]

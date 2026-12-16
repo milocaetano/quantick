@@ -1,0 +1,43 @@
+{
+  "$defs": {
+    "CanonicalDecimal": {
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+      "type": "string"
+    },
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "changed": {
+      "type": "boolean"
+    },
+    "gamma": {
+      "$ref": "#/$defs/CanonicalDecimal",
+      "description": "The gamma kept, after the range clamp.",
+      "x-unit": "ratio"
+    },
+    "opacity": {
+      "$ref": "#/$defs/CanonicalDecimal",
+      "description": "The opacity kept, after the range clamp.",
+      "x-unit": "ratio"
+    },
+    "pane_id": {
+      "$ref": "#/$defs/WireU64"
+    },
+    "tab_id": {
+      "$ref": "#/$defs/WireU64"
+    }
+  },
+  "required": [
+    "tab_id",
+    "pane_id",
+    "opacity",
+    "gamma",
+    "changed"
+  ],
+  "title": "HeatmapLookSetResult",
+  "type": "object"
+}

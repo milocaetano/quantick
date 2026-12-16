@@ -13,16 +13,20 @@ fn remove(symbol: &str) -> PaletteIntent {
 fn the_first_palette_ask_wins_and_undo_folds_to_one() {
     let late = LateEffects::fold([
         HostEffect::MarketPalette(None),
-        HostEffect::Toast(Effects { undo_drawing: true }),
+        HostEffect::Toast(Effects {
+            undo_drawing: vec![(0, Default::default())],
+        }),
         HostEffect::MarketPalette(Some(remove("FIRST"))),
-        HostEffect::Toast(Effects { undo_drawing: true }),
+        HostEffect::Toast(Effects {
+            undo_drawing: vec![(0, Default::default())],
+        }),
         HostEffect::MarketPalette(Some(remove("SECOND"))),
     ]);
     assert_eq!(
         late,
         LateEffects {
             market: Some(remove("FIRST")),
-            undo_drawing: true,
+            undo_drawing: vec![(0, Default::default())],
             ..LateEffects::default()
         }
     );
@@ -32,7 +36,7 @@ fn the_first_palette_ask_wins_and_undo_folds_to_one() {
 fn a_quiet_toast_or_another_surface_asks_nothing() {
     let late = LateEffects::fold([
         HostEffect::Toast(Effects {
-            undo_drawing: false,
+            undo_drawing: vec![],
         }),
         HostEffect::BarSwitch(None),
     ]);

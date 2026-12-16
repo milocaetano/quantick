@@ -737,7 +737,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
                 ..Default::default()
             }),
             crate::surfaces::HostEffect::Toast(quantick_ui_model::toast::Effects {
-                undo_drawing: true,
+                undo_drawing: vec![(0, Default::default())],
             }),
         ],
     };
@@ -760,7 +760,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
                 ..Default::default()
             }),
             crate::surfaces::HostEffect::Toast(quantick_ui_model::toast::Effects {
-                undo_drawing: true,
+                undo_drawing: vec![(0, Default::default())],
             }),
         ],
     };

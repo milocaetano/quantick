@@ -90,7 +90,10 @@ fn key_matches(key: &str, symbol: &str) -> bool {
 }
 
 /// The entry of a per-symbol table naming `symbol`: exact key, else longest family.
-fn declared<'a, V>(table: &'a BTreeMap<String, V>, symbol: &str) -> Option<(&'a String, &'a V)> {
+pub(crate) fn declared<'a, V>(
+    table: &'a BTreeMap<String, V>,
+    symbol: &str,
+) -> Option<(&'a String, &'a V)> {
     table.get_key_value(symbol).or_else(|| {
         table
             .iter()
@@ -229,10 +232,12 @@ impl AppConfig {
 
     /// The asset `symbol` belongs to in a tab on `feed_id`. The tab's feed decides
     /// first (exact key, else longest pattern); a symbol it offers stops there, on the
-    /// feed-wide preset. Otherwise the key another feed declares (exact over pattern,
+    /// feed-wide preset, except an unstyled plugin reuses another feed's declaration.
+    /// Otherwise the key another feed declares (exact over pattern,
     /// longer over shorter), else the first offering feed's preset, else the tab
     /// feed's. A key declared on several feeds opens on the first one's preset. A
-    /// symbol with an [asset mode](AssetMode) is decided by its offering feed alone.
+    /// symbol with an [asset mode](AssetMode) is decided by its offering feed,
+    /// with the same plugin fallback.
     #[must_use]
     pub fn bubble_asset(&self, feed_id: &str, symbol: &str) -> BubbleAsset {
         self.mode_asset(feed_id, symbol)
@@ -244,7 +249,14 @@ impl AppConfig {
         let tab_feed = self.feed(feed_id);
         let offers = |feed: &FeedConfig| feed.symbols.iter().any(|offered| offered == symbol);
         let asset = match tab_feed {
-            Some(feed) if offers(feed) => feed.plain_asset(symbol),
+            Some(feed)
+                if offers(feed)
+                    && (feed.provider != ProviderKind::Plugin
+                        || feed.declared_asset(symbol).is_some()
+                        || feed.bubble_preset.is_some()) =>
+            {
+                feed.plain_asset(symbol)
+            }
             _ => tab_feed
                 .and_then(|feed| feed.declared_asset(symbol))
                 .or_else(|| {

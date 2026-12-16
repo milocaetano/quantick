@@ -46,6 +46,9 @@ pub type Drawings = quantick_drawings::Drawings<DrawingTool>;
 /// none; a flow pane's view hears every print and every grid change.
 pub trait PaneFlow {
     fn record_trade(&mut self, trade: &Trade);
+    /// Prints the feed delivered as history, oldest first: real prints, recorded beside the
+    /// live ones, handed over in one batch.
+    fn record_history(&mut self, trades: &[Trade]);
     fn observe_tape_price_grid(&mut self, step: Decimal, reference_price: Option<Decimal>);
     fn reset_flow_executions(&mut self);
 }
@@ -53,8 +56,29 @@ pub trait PaneFlow {
 /// A view that hears nothing: what a test pane carries.
 impl PaneFlow for () {
     fn record_trade(&mut self, _: &Trade) {}
+    fn record_history(&mut self, _: &[Trade]) {}
     fn observe_tape_price_grid(&mut self, _: Decimal, _: Option<Decimal>) {}
     fn reset_flow_executions(&mut self) {}
+}
+
+/// A shell's wrapper around the flow it derefs to. Marking a wrapper is its
+/// whole [`PaneFlow`]: every door passes through to the flow beneath, so a
+/// new door is one method here, not one in every shell.
+pub trait FlowWrapper: std::ops::DerefMut<Target: PaneFlow> {}
+
+impl<W: FlowWrapper> PaneFlow for W {
+    fn record_trade(&mut self, trade: &Trade) {
+        (**self).record_trade(trade);
+    }
+    fn record_history(&mut self, trades: &[Trade]) {
+        (**self).record_history(trades);
+    }
+    fn observe_tape_price_grid(&mut self, step: Decimal, reference_price: Option<Decimal>) {
+        (**self).observe_tape_price_grid(step, reference_price);
+    }
+    fn reset_flow_executions(&mut self) {
+        (**self).reset_flow_executions();
+    }
 }
 
 /// Pixels of lane the ladder spends one rung on.
@@ -450,6 +474,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// Take a backfill batch into the series and hand the indicators the bars
     /// it produced.
     pub fn ingest_backfill(&mut self, trades: &[Trade]) {
+        if let Some(orderflow) = self.orderflow.as_mut() {
+            orderflow.record_history(trades);
+        }
         let effects = self.series.ingest_backfill(&mut self.model.history, trades);
         self.apply_series_effects(effects);
     }

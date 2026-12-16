@@ -125,11 +125,17 @@ macro_rules! orderflow_pane {
             pub(crate) tape_end: quantick_orderflow::tape_view::TapeEnd,
             $vis past_dots: RefCell<quantick_orderflow::projection::PastTapeMemory>,
             pub(crate) past_heat: RefCell<quantick_orderflow::projection::PlacedPastHeat>,
+            /// This frame's bubbles as the depth pass placed them, kept for its
+            /// bubble pass, under the address of the frame they were placed for.
+            pub(crate) placed: RefCell<Option<(usize, quantick_chart::flow_scene::bubbles::PaintedBubbles)>>,
             /// The lane divider's drag in progress, from press to release.
             pub(crate) lane_drag: Option<quantick_orderflow::LaneDividerDrag>,
             /// The live strip's width left of the divider, as the pane's last
             /// frame carved it.
             pub trail_strip_px: f32,
+            /// The venue bars before the first state bar, as the pane's last
+            /// frame counted them: no book was recorded under them.
+            pub prefix_len: usize,
         }
     };
 }
@@ -167,8 +173,10 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tape_end: Default::default(),
             past_dots: Default::default(),
             past_heat: Default::default(),
+            placed: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
+            prefix_len: 0,
         }
     }
 
@@ -357,6 +365,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     #[must_use]
     pub fn lane_width_px(&self, chart_width: f32) -> f32 {
         self.config.live_lane.resolved_width_px(chart_width)
+    }
+
+    /// What the pane's last frame carved and counted: the live strip's
+    /// width left of the divider, and the venue bars before the first state bar.
+    pub fn set_slice_marks(&mut self, trail_strip_px: f32, prefix_len: usize) {
+        (self.trail_strip_px, self.prefix_len) = (trail_strip_px, prefix_len);
     }
 
     /// State that a surface other than the bubbles (the live strip beside the price axis) reads the
@@ -628,6 +642,21 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             action = "keep_existing_capture_and_history",
             "base grouping change was rolled back because capture restart was not queued"
         );
+    }
+
+    /// Record a backfill's prints for the aggression overlay, in one worker command: the
+    /// worker publishes them on its next rebuild, so a day of history never sits in the
+    /// same-frame overlay the live prints use.
+    pub fn record_history(&mut self, trades: &[Trade]) {
+        if !self.config.any_layer_enabled() || trades.is_empty() {
+            return;
+        }
+        let pending = self.pane_tape.pending_mut();
+        for trade in trades {
+            pending.observe_opening_burst(trade.timestamp_ms);
+        }
+        self.worker
+            .send(BookCommand::HistoryTrades(trades.to_vec()));
     }
 
     /// Record a factual aggregate trade for the aggression overlay.
