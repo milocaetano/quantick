@@ -546,6 +546,7 @@ impl<S: TabShell> Tab<S> {
     /// Time + Flow) keeps the focus where it was.
     pub fn set_layout(&mut self, layout: CanvasLayout) {
         let built = self.time_panes.len();
+        let was_pending = self.canvas.pending_context_panes > 0;
         let Some(focus) = self.canvas.switch_layout(layout, built, self.focus) else {
             return;
         };
@@ -557,6 +558,10 @@ impl<S: TabShell> Tab<S> {
             // so the wait reads as the chart working rather than the app
             // hanging.
             self.loading.begin(LoadingTask::BarRebuild);
+        } else if was_pending {
+            // Single, picked before the wider layout was built: no frame will
+            // build a pane and end it.
+            self.loading.end(LoadingTask::BarRebuild);
         }
         self.focus = focus;
         tracing::info!(
