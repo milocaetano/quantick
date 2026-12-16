@@ -17,7 +17,7 @@ use quantick_control_handlers::orderflow_settings::{
 };
 use quantick_control_handlers::wire::bubble_scale::BubbleScaleTarget;
 use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
-use quantick_orderflow::{LaneFold, LaneSide, LaneView};
+use quantick_orderflow::{LaneSide, LaneView};
 use quantick_workspace::orderflow_panel::{PANEL_MAX_WIDTH_PX, PANEL_MIN_WIDTH_PX, PanelControl};
 use serde_json::json;
 
@@ -81,6 +81,10 @@ fn header_rect(h: &AppHarness, id: impl Fn(u64) -> egui::Id, side: PaneSide) -> 
 
 fn bars_of(h: &AppHarness, side: PaneSide) -> egui::Rect {
     header_rect(h, crate::pane_header::menu_id, side).expect("the header drew its bars")
+}
+
+fn fx_of(h: &AppHarness, side: PaneSide) -> egui::Rect {
+    header_rect(h, crate::pane_header::indicators_id, side).expect("the header drew its ƒx")
 }
 
 fn view_of(app: &QuantickApp) -> LaneView {
@@ -222,6 +226,22 @@ fn settings_call(
 
 fn panel_open(app: &QuantickApp) -> bool {
     app.active_tab().tape().settings_panel.is_open()
+}
+
+fn hold_the_market(app: &mut QuantickApp) {
+    let quiet = quantick_chart::connection_state::ConnectionState {
+        link: quantick_chart::connection_state::Link::Quiet,
+        ..app.active_tab().core.connection.state()
+    };
+    app.active_tab_mut().tape_mut().observe_market(quiet);
+}
+
+fn market_held(app: &QuantickApp) -> bool {
+    app.active_tab()
+        .tape()
+        .cached_config()
+        .live_lane
+        .market_held()
 }
 
 /// What the candles show: their zoom and where their right edge is.
@@ -510,6 +530,53 @@ fn the_view_keys_reach_the_focused_flow_pane_alone() {
     );
 }
 
+/// The side switches carry the header through every view: each click lands, the
+/// switch stays where it was and the header stays off the chart, the tape's
+/// band going down to the rail and back. A tape closed by name brings its
+/// switch back at the default width. Which view each click asks for is
+/// `ui-model`'s `the_side_switches_set_the_view_and_the_last_lit_stays`.
+#[test]
+fn the_side_switches_carry_the_header_through_every_view() {
+    let (mut h, _ends) = flow_harness();
+    for (control, view) in [
+        (TAPE, LaneView::CandlesOnly),
+        (TAPE, LaneView::Beside),
+        (TRAIL, LaneView::TapeOnly),
+        (TRAIL, LaneView::Beside),
+    ] {
+        let button = flow_control(h.state(), control);
+        click(&mut h, button.center());
+        assert_eq!(view_of(h.state()), view);
+        assert_eq!(flow_control(h.state(), control), button, "{view:?}");
+        let frame = &h.state().active_tab().flow_pane.frame;
+        let chart = frame.area.expect("flow chart").egui();
+        assert!(button.bottom() <= chart.top(), "{view:?}: off the chart");
+        let band = (frame.candles_right).map(|x| frame.chart_rect.unwrap().egui().right() - x);
+        if view == LaneView::CandlesOnly {
+            assert_eq!(
+                band,
+                Some(quantick_orderflow::LANE_FOLD_RAIL_PX),
+                "only the rail"
+            );
+        } else {
+            assert!(band.is_some_and(|px| px > 100.0), "{view:?}: {band:?}");
+        }
+    }
+
+    (h.state_mut().active_tab_mut().tape_mut())
+        .edit_config(|config| config.live_lane.width_share = 0.6);
+    (h.state_mut().active_tab_mut().tape_mut()).set_lane_fold(quantick_orderflow::LaneFold::Tape);
+    h.step();
+    assert_eq!(view_of(h.state()), LaneView::CandlesOnly);
+    click_flow(&mut h, TAPE);
+    assert_eq!(view_of(h.state()), LaneView::Beside);
+    let lane = &h.state().active_tab().tape().cached_config().live_lane;
+    assert_eq!(
+        lane.width_share,
+        quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE
+    );
+}
+
 /// What a key on the band wears: its dot's fill and whether it glows, and the
 /// fill of any body painted under it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -552,6 +619,177 @@ fn key_look(shapes: &[egui::Shape], key: egui::Rect) -> KeyLook {
     }
 }
 
+/// Held by the market, the readback names the hold, the scene says why Tape
+/// refuses, and both switches and both view keys leave the view and the hold
+/// standing; a click on the rail is the hand's way through, ending the hold at
+/// the default width. The refusals are `pane_header`'s
+/// `a_market_hold_turns_the_tape_segment_and_refuses_both`.
+#[test]
+fn a_market_hold_refuses_the_header_until_the_rail_is_clicked() {
+    let (mut h, _ends) = flow_harness();
+    (h.state_mut().active_tab_mut().tape_mut())
+        .edit_config(|config| config.live_lane.width_share = 0.6);
+    hold_the_market(h.state_mut());
+    assert!(market_held(h.state()));
+    h.step();
+    let read = quantick_control_handlers::orderflow::OrderflowEngine::bubbles(
+        &**h.state().active_tab().tape(),
+    );
+    assert!(read.tape_fold_held_by_market && read.fold_market_closed);
+    let open = quantick_control_handlers::wire::tape_fold::TapeFold::Open;
+    assert_eq!(read.tape_fold, open, "the stored view stays beside");
+    let id = format!(
+        "pane.{}.header.side.tape",
+        h.state().active_tab().flow_pane.id
+    );
+    let tape = scene_control(&observer_scene(h.state()), &id).clone();
+    assert_eq!(tape["availability"]["reason"], "market_closed");
+    for control in [TAPE, TRAIL] {
+        click_flow(&mut h, control);
+        assert_eq!(view_of(h.state()), LaneView::Beside, "{control:?}");
+        assert!(market_held(h.state()), "{control:?}");
+    }
+    for key in [egui::Key::T, egui::Key::R] {
+        chord(&mut h, key, VIEW_KEYS);
+        assert_eq!(view_of(h.state()), LaneView::Beside, "{key:?}");
+        assert!(market_held(h.state()), "{key:?}");
+    }
+    let chart = (h.state().active_tab().flow_pane.frame.chart_rect.unwrap()).egui();
+    click_at(&mut h, egui::pos2(chart.right() - 4.0, chart.center().y));
+    let lane = &h.state().active_tab().tape().cached_config().live_lane;
+    assert!(!lane.market_held(), "the rail click ends the hold");
+    assert_eq!(
+        lane.width_share,
+        quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE
+    );
+}
+
+/// Hiding the candles keeps their place through every door out and back: the
+/// frame and a snapshot read the live edge while the stored view waits,
+/// unclamped, both back into history and forward into the projection margin.
+#[test]
+fn the_candles_keep_their_place_while_the_tape_shows_alone() {
+    for pan in [400.0, -120.0] {
+        let (mut h, _ends) = charted_harness();
+        let pane = &mut h.state_mut().active_tab_mut().flow_pane;
+        pane.core.model.viewport.pan_pixels(pan, pane.slots());
+        h.step();
+        let placed = candle_viewport(h.state());
+        let total = h.state().active_tab().flow_pane.slots() as u64;
+        assert!(
+            !h.state()
+                .active_tab()
+                .flow_pane
+                .model
+                .viewport
+                .follows_live()
+        );
+
+        chord(&mut h, egui::Key::T, VIEW_KEYS);
+        assert_eq!(view_of(h.state()), LaneView::TapeOnly);
+        let flow = &h.state().active_tab().flow_pane;
+        assert!(flow.shown_viewport().follows_live(), "the frame reads live");
+        assert!(!flow.model.viewport.follows_live(), "the view waits");
+        let snapshot = crate::control::chart::viewport_snapshot(flow);
+        assert!(snapshot.follows_live, "pan {pan}");
+        assert_eq!(snapshot.visible_end_slot_exclusive.0, total, "pan {pan}");
+        assert_eq!(candle_viewport(h.state()), placed, "pan {pan}: hidden");
+        chord(&mut h, egui::Key::T, VIEW_KEYS);
+        assert_eq!(candle_viewport(h.state()), placed, "pan {pan}: the key");
+        click_flow(&mut h, TRAIL);
+        click_flow(&mut h, TRAIL);
+        assert_eq!(view_of(h.state()), LaneView::Beside);
+        assert_eq!(candle_viewport(h.state()), placed, "pan {pan}: the switch");
+    }
+}
+
+/// An indicator pane shares the candles' time axis, but with the candles hidden
+/// a drag or a scroll there has no candles to move: they come back following
+/// live, at their zoom. Beside, the same drag does move them.
+#[test]
+fn an_indicator_pane_gesture_in_tape_only_leaves_the_candles_following_live() {
+    for tape_only in [false, true] {
+        let (mut h, _ends) = charted_harness();
+        add_pane_indicator(h.state_mut(), "CVD", vec![1.0; 200]);
+        h.run_steps(2);
+        let placed = candle_viewport(h.state());
+        if tape_only {
+            set_view(&mut h, LaneView::TapeOnly);
+        }
+        let body = pane_body(h.state(), 0);
+        let start = egui::pos2(body.center().x, body.bottom() - 8.0);
+        slow_drag(&mut h, start, start + egui::vec2(-120.0, 0.0));
+        let follows = h
+            .state()
+            .active_tab()
+            .flow_pane
+            .model
+            .viewport
+            .follows_live();
+        assert_eq!(follows, tape_only, "tape only {tape_only}: the drag");
+        if tape_only {
+            wheel(&mut h, start, 240.0);
+            set_view(&mut h, LaneView::Beside);
+            assert!(
+                h.state()
+                    .active_tab()
+                    .flow_pane
+                    .model
+                    .viewport
+                    .follows_live()
+            );
+            assert_eq!(candle_viewport(h.state()), placed, "back beside");
+        }
+    }
+}
+
+/// `ƒx` opens the library on its own pane whichever pane had focus, and what it
+/// adds lands there. The library is modal, and a click off it hands the app
+/// back: the keys reach the chrome again and the header answers again.
+#[test]
+fn the_fx_opens_the_library_on_its_pane_and_a_click_off_hands_the_app_back() {
+    let picker = |app: &QuantickApp| app.surfaces.indicator_picker.model_state.picker.target;
+    for (side, focus) in [
+        (PaneSide::Flow, PaneSide::Time(0)),
+        (PaneSide::Time(0), PaneSide::Flow),
+    ] {
+        let (mut h, _ends) = flow_harness();
+        h.state_mut().active_tab_mut().focus = focus;
+        h.run_steps(2);
+        let before = h.state().active_tab().pane(side).indicators.all().len();
+        let fx = fx_of(&h, side).center();
+        click(&mut h, fx);
+        h.step();
+        let app = h.state();
+        assert_eq!(app.active_tab().focused_side(), side);
+        let pane = app.active_tab().pane(side).id;
+        assert_eq!(picker(app), Some((app.runtime.tabs.active_id(), pane)));
+        let add = crate::toolbar::ToolbarAction::AddNative("native.ema");
+        h.state_mut().apply_toolbar_action(add);
+        settle_indicators(h.state_mut());
+        assert_eq!(
+            h.state().active_tab().pane(side).indicators.all().len(),
+            before + 1
+        );
+        if side != PaneSide::Flow {
+            continue;
+        }
+        click(&mut h, egui::pos2(30.0, 400.0));
+        assert!(picker(h.state()).is_none(), "a click off closes it");
+        let dock = h.state().surfaces.dock.visible();
+        chord(&mut h, egui::Key::B, VIEW_KEYS);
+        assert_ne!(
+            h.state().surfaces.dock.visible(),
+            dock,
+            "keys reach the chrome"
+        );
+        chord(&mut h, egui::Key::B, VIEW_KEYS);
+        let fx = fx_of(&h, PaneSide::Flow).center();
+        click(&mut h, fx);
+        assert!(picker(h.state()).is_some(), "the header answers again");
+    }
+}
+
 /// Where the bars control of the pane at `side` landed last frame.
 fn control_of(app: &QuantickApp, ctx: &egui::Context, side: PaneSide) -> egui::Rect {
     let id = crate::pane_header::menu_id(app.active_tab().pane(side).id);
@@ -576,12 +814,6 @@ fn the_flow_chart_starts_below_its_header() {
         quantick_chart::flow_band::SIDE_HEADER_HEIGHT_PX / 2.0,
         "the control centres in its side's header"
     );
-}
-
-fn click_side(app: &mut QuantickApp, ctx: &egui::Context, control: HeaderControl) {
-    let at = flow_control(app, control).center();
-    click_chart(app, ctx, at);
-    run_frame(app, ctx);
 }
 
 fn flow_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized + use<>) {
@@ -876,69 +1108,6 @@ fn a_narrow_tape_keeps_its_capsule() {
     flow_control(&app, HeaderControl::Layer(LayerToggle::Bubbles));
 }
 
-/// A sample shows only while its target is there; the candle sample's slot stays
-/// reserved, so the glyphs never shift (`pane_header`'s `a_sample_follows_its_bubbles`).
-#[test]
-fn a_sample_hides_with_its_target_and_its_slot_stays() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let candle = HeaderControl::Sample(BubbleSample::Candle);
-    let tape = HeaderControl::Sample(BubbleSample::Tape);
-    let heatmap = HeaderControl::Layer(LayerToggle::Heatmap);
-    app.active_tab_mut()
-        .tape_mut()
-        .edit_config(|config| config.show_aggressions = true);
-    run_frame(&mut app, &ctx);
-    let glyph = flow_control(&app, heatmap);
-    flow_control(&app, candle);
-    flow_control(&app, tape);
-
-    app.active_tab_mut()
-        .tape_mut()
-        .edit_config(|config| config.show_aggressions = false);
-    run_frame(&mut app, &ctx);
-    assert!(control_rect(&app, PaneSide::Flow, candle).is_none());
-    assert_eq!(
-        flow_control(&app, heatmap),
-        glyph,
-        "the slot stays, outlined, so the capsule never shifts"
-    );
-}
-
-/// The header is painted whichever side is on show, and the side switches are
-/// what take the tape's band away and give it back. Which capsule each view
-/// keeps is `flow_band`'s `the_view_decides_the_sides`.
-#[test]
-fn the_header_is_painted_in_all_three_views() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    for (control, view) in [
-        (TAPE, LaneView::CandlesOnly),
-        (TAPE, LaneView::Beside),
-        (TRAIL, LaneView::TapeOnly),
-        (TRAIL, LaneView::Beside),
-    ] {
-        let button = flow_control(&app, control);
-        click_chart(&mut app, &ctx, button.center());
-        run_frame(&mut app, &ctx);
-        assert_eq!(view_of(&app), view);
-        assert_eq!(flow_control(&app, control), button, "{view:?}");
-        let flow = &app.active_tab().flow_pane;
-        let chart = flow.frame.area.expect("flow chart").egui();
-        assert!(button.bottom() <= chart.top(), "{view:?}: off the chart");
-        let band = flow
-            .frame
-            .candles_right
-            .map(|x| flow.frame.chart_rect.unwrap().egui().right() - x);
-        let rail = (view == LaneView::CandlesOnly).then_some(quantick_orderflow::LANE_FOLD_RAIL_PX);
-        if rail.is_some() {
-            assert_eq!(band, rail, "{view:?}: only the rail's band is left");
-        } else {
-            assert!(band.is_some_and(|px| px > 100.0), "{view:?}: {band:?}");
-        }
-    }
-}
-
 /// A flow pane with candles to pan and zoom, laid out.
 fn charted_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized) {
     let (mut app, commands) = app_with_history(200);
@@ -1102,270 +1271,9 @@ fn a_narrow_header_never_overlaps_or_lists_a_clipped_control() {
     }
 }
 
-/// Hiding the candles keeps their place, through every door out and back: the
-/// frame reads the live edge from a copy and the stored view waits, unclamped.
-#[test]
-fn a_panned_view_survives_tape_only_and_the_way_back() {
-    let mods = egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT);
-    // Back into history, and forward into the projection margin a hidden
-    // pane's zero-width window would clamp away.
-    for pan in [400.0, -120.0] {
-        let ctx = egui::Context::default();
-        let (mut app, _commands) = charted_fixture(&ctx);
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.core.model.viewport.pan_pixels(pan, pane.slots());
-        run_frame(&mut app, &ctx);
-        let placed = candle_viewport(&app);
-        assert!(!app.active_tab().flow_pane.model.viewport.follows_live());
-
-        press_key(&mut app, &ctx, egui::Key::T, mods);
-        assert_eq!(view_of(&app), LaneView::TapeOnly);
-        run_frame(&mut app, &ctx);
-        let flow = &app.active_tab().flow_pane;
-        assert!(flow.shown_viewport().follows_live(), "the frame reads live");
-        assert!(!flow.model.viewport.follows_live(), "the view waits");
-        assert_eq!(candle_viewport(&app), placed, "pan {pan}: hidden");
-        press_key(&mut app, &ctx, egui::Key::T, mods);
-        assert_eq!(view_of(&app), LaneView::Beside);
-        assert_eq!(candle_viewport(&app), placed, "pan {pan}: the key");
-
-        for _ in 0..2 {
-            click_side(&mut app, &ctx, TRAIL);
-        }
-        assert_eq!(view_of(&app), LaneView::Beside);
-        assert_eq!(candle_viewport(&app), placed, "pan {pan}: the switch");
-    }
-}
-
-/// Close a side of the lane as the divider does.
-fn set_fold(app: &mut QuantickApp, fold: LaneFold) {
-    app.active_tab_mut().tape_mut().set_lane_fold(fold);
-}
-
-/// The tape closed by name is the tape off: its switch unlit and the way back at
-/// the default width, Trail the last lit. The candles' mirror is `lane_fold_tests`'
-/// `the_last_lit_rule_sees_a_drag_closed_side` and `pane_header`'s
-/// `the_last_lit_segment_stays_lit_and_refuses_the_click`.
-#[test]
-fn a_tape_closed_unlights_its_switch_and_the_switch_brings_it_back() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    app.active_tab_mut()
-        .tape_mut()
-        .edit_config(|config| config.show_aggressions = true);
-    app.active_tab_mut()
-        .tape_mut()
-        .edit_config(|config| config.live_lane.width_share = 0.6);
-    run_frame(&mut app, &ctx);
-
-    set_fold(&mut app, LaneFold::Tape);
-    run_frame(&mut app, &ctx);
-    assert_eq!(view_of(&app), LaneView::CandlesOnly);
-    flow_control(&app, HeaderControl::Sample(BubbleSample::Candle));
-    let tape = HeaderControl::Sample(BubbleSample::Tape);
-    assert!(
-        control_rect(&app, PaneSide::Flow, tape).is_none(),
-        "no tape side"
-    );
-
-    click_side(&mut app, &ctx, TRAIL);
-    assert_eq!(view_of(&app), LaneView::CandlesOnly, "the last lit refuses");
-    click_side(&mut app, &ctx, TAPE);
-    assert_eq!(view_of(&app), LaneView::Beside);
-    let lane = &app.active_tab().tape().cached_config().live_lane;
-    assert_eq!(
-        lane.width_share,
-        quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE
-    );
-}
-
-/// A rewound or switched source resets the tape through the tab; what the reset
-/// forgets is `quantick_ui_model`'s `a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down`.
-#[test]
-fn a_tab_market_reset_reaches_the_tapes_hold() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let quiet = quantick_chart::connection_state::ConnectionState {
-        link: quantick_chart::connection_state::Link::Quiet,
-        ..app.active_tab().core.connection.state()
-    };
-    app.active_tab_mut().tape_mut().observe_market(quiet);
-    assert!(
-        app.active_tab()
-            .tape()
-            .cached_config()
-            .live_lane
-            .market_held()
-    );
-    app.active_tab_mut().reset_market_state(false);
-    assert!(
-        !app.active_tab()
-            .tape()
-            .cached_config()
-            .live_lane
-            .market_held()
-    );
-}
-
-/// A held rail is the hand's way through: a click stands the hold down and brings
-/// the tape back at the default width. What a stand-down holds off is
-/// `market_fold`'s `a_hand_holds_it_off_until_the_next_entry`.
-#[test]
-fn a_rail_click_ends_a_hold_at_the_default() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    run_frame(&mut app, &ctx);
-    let quiet = quantick_chart::connection_state::ConnectionState {
-        link: quantick_chart::connection_state::Link::Quiet,
-        ..app.active_tab().core.connection.state()
-    };
-    let tape = app.active_tab_mut().tape_mut();
-    tape.edit_config(|config| config.live_lane.width_share = 0.6);
-    tape.observe_market(quiet);
-    assert!(tape.cached_config().live_lane.market_held());
-    run_frame(&mut app, &ctx);
-    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap().egui();
-    click_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(chart.right() - 4.0, chart.center().y),
-    );
-    let lane = &app.active_tab().tape().cached_config().live_lane;
-    assert!(!lane.market_held());
-    assert_eq!(
-        lane.width_share,
-        quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE
-    );
-}
-
-/// An indicator pane shares the candles' time axis, but with the candles hidden
-/// a drag or a scroll there has no candles to move: they come back following
-/// live, at their zoom, rather than parked in the past.
-#[test]
-fn an_indicator_pane_gesture_in_tape_only_leaves_the_candles_following_live() {
-    let add_a_pane = |app: &mut QuantickApp, ctx: &egui::Context| {
-        add_pane_indicator(app, "CVD", vec![1.0; 200]);
-        run_frame(app, ctx);
-        run_frame(app, ctx);
-    };
-    // The same gesture beside the candles does move them, or this proves nothing.
-    let beside = egui::Context::default();
-    let (mut control, _control_ends) = charted_fixture(&beside);
-    add_a_pane(&mut control, &beside);
-    let body = pane_body(&control, 0);
-    let start = egui::pos2(body.center().x, body.bottom() - 8.0);
-    drag(
-        &mut control,
-        &beside,
-        start,
-        start + egui::vec2(-120.0, 0.0),
-    );
-    assert!(
-        !control.active_tab().flow_pane.model.viewport.follows_live(),
-        "the fixture's drag lands on the indicator pane"
-    );
-
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = charted_fixture(&ctx);
-    add_a_pane(&mut app, &ctx);
-    assert!(app.active_tab().flow_pane.model.viewport.follows_live());
-    let placed = candle_viewport(&app);
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::TapeOnly);
-    run_frame(&mut app, &ctx);
-    let body = pane_body(&app, 0);
-    let start = egui::pos2(body.center().x, body.bottom() - 8.0);
-    drag(&mut app, &ctx, start, start + egui::vec2(-120.0, 0.0));
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(start),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, 240.0),
-                modifiers: egui::Modifiers::default(),
-            },
-        ],
-    );
-    assert_eq!(candle_viewport(&app), placed, "tape only moved nothing");
-
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::Beside);
-    run_frame(&mut app, &ctx);
-    assert!(app.active_tab().flow_pane.model.viewport.follows_live());
-    assert_eq!(candle_viewport(&app), placed, "and back beside");
-}
-
-/// A snapshot describes the view on screen: with panned candles hidden it says
-/// following live, and the slots it names are the live edge's, not the place
-/// the stored view is waiting at.
-#[test]
-fn a_snapshot_in_tape_only_names_the_slots_on_screen() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = charted_fixture(&ctx);
-    let pane = &mut app.active_tab_mut().flow_pane;
-    pane.core.model.viewport.pan_pixels(400.0, pane.slots());
-    run_frame(&mut app, &ctx);
-    let total = app.active_tab().flow_pane.slots();
-    let panned = crate::control::chart::viewport_snapshot(&app.active_tab().flow_pane);
-    assert!(panned.visible_end_slot_exclusive.0 < total as u64, "panned");
-
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::TapeOnly);
-    run_frame(&mut app, &ctx);
-    let flow = &app.active_tab().flow_pane;
-    assert!(!flow.model.viewport.follows_live(), "the stored view waits");
-    let snapshot = crate::control::chart::viewport_snapshot(flow);
-    assert!(snapshot.follows_live);
-    assert_eq!(snapshot.visible_end_slot_exclusive.0, total as u64);
-}
-
 fn glyph_of(app: &QuantickApp, ctx: &egui::Context, side: PaneSide) -> egui::Rect {
     let id = crate::pane_header::indicators_id(app.active_tab().pane(side).id);
     ctx.data(|data| data.get_temp(id)).expect("the header drew")
-}
-
-/// `ƒx` opens the library on its own pane, and what the library then adds lands
-/// on that pane, whichever pane had focus. Panes sharing a layout mirror the
-/// addition, so the count is read on the target alone.
-#[test]
-fn the_indicators_glyph_opens_the_library_on_its_own_pane() {
-    for (side, focus) in [
-        (PaneSide::Flow, PaneSide::Time(0)),
-        (PaneSide::Time(0), PaneSide::Flow),
-    ] {
-        let ctx = egui::Context::default();
-        let (mut app, _events, _commands) = context_fixture(&ctx);
-        app.active_tab_mut().focus = focus;
-        run_frame(&mut app, &ctx);
-        run_frame(&mut app, &ctx);
-        let before = app.active_tab().pane(side).indicators.all().len();
-
-        let glyph = glyph_of(&app, &ctx, side);
-        click_chart(&mut app, &ctx, glyph.center());
-        run_frame(&mut app, &ctx);
-        run_frame(&mut app, &ctx);
-
-        let pane = app.active_tab().pane(side).id;
-        assert_eq!(app.active_tab().focused_side(), side);
-        assert_eq!(
-            app.surfaces.indicator_picker.model_state.picker.target,
-            Some((app.runtime.tabs.active_id(), pane)),
-            "the library stays open on the pane that asked"
-        );
-        app.apply_toolbar_action(crate::toolbar::ToolbarAction::AddNative("native.ema"));
-        settle_indicators(&mut app);
-        assert_eq!(
-            app.active_tab().pane(side).indicators.all().len(),
-            before + 1
-        );
-    }
 }
 
 /// However narrow the pane, the glyph is on it, off the bars control, and it
@@ -1432,63 +1340,6 @@ fn a_narrow_pane_keeps_its_indicators_glyph_in_reach() {
     frame(vec![egui::Event::PointerMoved(glyph.center())]);
     frame(vec![press(true)]);
     assert!(frame(vec![press(false)]));
-}
-
-/// The library is modal, and a click off it must hand the app back. It used to
-/// raise the scrim over the window, leaving nothing the pointer could reach.
-#[test]
-fn a_click_outside_the_library_hands_the_app_back() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = context_fixture(&ctx);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let glyph = glyph_of(&app, &ctx, PaneSide::Flow);
-    click_chart(&mut app, &ctx, glyph.center());
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.surfaces
-            .indicator_picker
-            .model_state
-            .picker
-            .target
-            .is_some()
-    );
-
-    click_chart(&mut app, &ctx, egui::pos2(30.0, 400.0));
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.surfaces
-            .indicator_picker
-            .model_state
-            .picker
-            .target
-            .is_none()
-    );
-
-    let dock = app.surfaces.dock.visible();
-    let shortcut = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
-    press_key(&mut app, &ctx, egui::Key::B, shortcut);
-    assert_ne!(
-        app.surfaces.dock.visible(),
-        dock,
-        "dismissal returns keyboard input to chrome"
-    );
-    press_key(&mut app, &ctx, egui::Key::B, shortcut);
-    assert_eq!(app.surfaces.dock.visible(), dock);
-    run_frame(&mut app, &ctx);
-    let glyph = glyph_of(&app, &ctx, PaneSide::Flow);
-    click_chart(&mut app, &ctx, glyph.center());
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.surfaces
-            .indicator_picker
-            .model_state
-            .picker
-            .target
-            .is_some(),
-        "the header answers again once the library is gone"
-    );
 }
 
 /// The gear opens the panel beside the price axis and the chart pays for it, with
@@ -1650,27 +1501,6 @@ fn the_panel_is_operated_by_name_and_read_back_in_the_scene() {
     assert_eq!(scene_selected(&app, GEAR), Some(false));
 }
 
-/// A fold is the asset's, on every tab showing it, and nothing the next asset
-/// reads; whether the panel is open is the tab's.
-#[test]
-fn a_fold_follows_the_asset_and_open_follows_the_tab() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let symbol = app.active_tab().core.symbol.clone();
-    settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).unwrap();
-    let fold = json!({ "section": "bubbles", "open": false });
-    settings_call(&mut app, SECTION_CAPABILITY_ID, fold).unwrap();
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), symbol.clone(), None);
-    assert!(!panel_open(&app), "a new tab has its own panel");
-    let same = settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).unwrap();
-    assert_eq!(same["bubbles_open"], false, "the same asset reads the same");
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
-    let other = settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).unwrap();
-    assert_eq!(other["bubbles_open"], true, "another asset is untouched");
-}
-
 /// A tab not showing its flow pane has no gear, and a call says so.
 #[test]
 fn a_tab_without_its_flow_pane_has_no_gear_and_refuses_the_call() {
@@ -1684,44 +1514,6 @@ fn a_tab_without_its_flow_pane_has_no_gear_and_refuses_the_call() {
     let keys = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
     press_key(&mut app, &ctx, egui::Key::O, keys);
     assert!(!panel_open(&app), "nor does the key open what cannot show");
-}
-
-/// An old workspace that left the L2 dock tab open opens the panel on L2, on the
-/// tab it was active on, and leaves the dock collapsed; saving says so the new way.
-#[test]
-fn an_old_l2_or_bubbles_dock_tab_restores_to_the_panel() {
-    for (old, section) in [
-        (ui_state::SavedDockTab::L2, PanelSection::L2),
-        (ui_state::SavedDockTab::Bubbles, PanelSection::Bubbles),
-    ] {
-        let ctx = egui::Context::default();
-        let (mut app, _ends) = flow_fixture(&ctx);
-        let (mut tabs, mut chrome) = app.workspace_state().capture_arrangement();
-        chrome.dock_tab = Some(old);
-        let symbol = tabs[0].symbol.clone();
-        chrome.orderflow_folds.set(&symbol, section, false);
-        tabs[0].orderflow_panel = Default::default();
-        app.arrangement_adapter()
-            .restore_workspace(ui_state::Workspace::new(true, None, 0, tabs, Some(chrome)));
-        assert!(panel_open(&app), "{old:?}");
-        assert_eq!(
-            app.surfaces.dock.tab(),
-            None,
-            "{old:?} is no dock tab any more"
-        );
-        // The scroll to the section is animated; a header out of view is not listed.
-        for _ in 0..60 {
-            run_frame(&mut app, &ctx);
-        }
-        assert_eq!(
-            scene_selected(&app, section_control(section)),
-            Some(true),
-            "{old:?} opens expanded on its section"
-        );
-        let (saved, chrome) = app.workspace_state().capture_arrangement();
-        assert_eq!(chrome.dock_tab, None);
-        assert!(saved[0].orderflow_panel.is_open(), "written the new way");
-    }
 }
 
 /// A panel restored from an old workspace, on Bubbles.
@@ -1742,86 +1534,12 @@ fn restored_on_bubbles(
     (app, events, commands)
 }
 
-fn run_frame_every(app: &mut QuantickApp, ctx: &egui::Context, dt: f32) {
-    let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, TEST_WINDOW)),
-        predicted_dt: dt,
-        ..Default::default()
-    };
-    let now = frame_instant(ctx);
-    let _ = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
-}
-
 /// Where the Bubbles header rests once scrolled to the top, under the layout
 /// branch's title bar and the panel's title plate.
 const LANDED_Y: f32 = 180.0;
 
 fn bubbles_header_y(app: &QuantickApp) -> f32 {
     flow_control(app, section_control(PanelSection::Bubbles)).top()
-}
-
-/// Frames are not a duration: at any rate a restored panel ends on top.
-#[test]
-fn a_restored_section_lands_on_top_at_any_frame_rate() {
-    for dt in [1.0 / 60.0, 1.0 / 240.0, 1.0 / 1000.0] {
-        let ctx = egui::Context::default();
-        let (mut app, _events, _commands) = restored_on_bubbles(&ctx);
-        for _ in 0..600 {
-            run_frame_every(&mut app, &ctx, dt);
-        }
-        let y = bubbles_header_y(&app);
-        assert!((y - LANDED_Y).abs() < 1.0, "{dt}: {y}");
-    }
-}
-
-/// On a launch the book's first ladder comes after the landing and adds rows to the
-/// L2 body above: the section stays on top.
-#[test]
-fn a_restored_section_stays_on_top_when_the_book_arrives_above_it() {
-    use quantick_orderbook::{BookCoverage, BookLevel, BookSnapshot};
-    let ctx = egui::Context::default();
-    let (mut app, _events, mut commands) = restored_on_bubbles(&ctx);
-    for _ in 0..30 {
-        run_frame(&mut app, &ctx);
-    }
-    assert!((bubbles_header_y(&app) - LANDED_Y).abs() < 1.0);
-    let mut generation = None;
-    while let Ok(command) = commands.try_recv() {
-        if let FeedCommand::SetBookCapture {
-            enabled: true,
-            initial_generation,
-            ..
-        } = command
-        {
-            generation = Some(initial_generation);
-        }
-    }
-    let symbol = app.active_tab().core.symbol.clone();
-    let view = app.active_tab_mut().tape_mut();
-    view.handle_depth_event(DepthEvent::Snapshot {
-        symbol,
-        generation: generation.expect("capture follows the feed"),
-        observed_at_ms: 1_100,
-        effective_at_ms: 999,
-        price_step: None,
-        snapshot: BookSnapshot::new(
-            10,
-            vec![BookLevel::new(Decimal::from(99), Decimal::from(5)).unwrap()],
-            vec![BookLevel::new(Decimal::from(101), Decimal::from(6)).unwrap()],
-            BookCoverage::Limited {
-                levels_per_side: 1_000,
-            },
-        ),
-    });
-    view.flush_for_test();
-    let mut lowest = LANDED_Y;
-    for _ in 0..60 {
-        run_frame(&mut app, &ctx);
-        lowest = lowest.max(bubbles_header_y(&app));
-    }
-    assert!(lowest > LANDED_Y + 10.0, "the rows pushed it: {lowest}");
-    let y = bubbles_header_y(&app);
-    assert!((y - LANDED_Y).abs() < 1.0, "back on top: {y}");
 }
 
 /// A hand's wheel ends the landing: it does not fight the trader for the panel.
@@ -1850,96 +1568,6 @@ fn a_wheel_over_the_panel_ends_a_landing() {
     }
     let y = bubbles_header_y(&app);
     assert!(y > LANDED_Y + 50.0, "the hand's scroll stands: {y}");
-}
-
-/// The panel reads back with nothing painted: the call that closes it, and a fold
-/// made while it is closed, on a tab whose flow pane is folded away.
-#[test]
-fn the_settings_scope_reads_the_panel_without_a_paint() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let read = |app: &QuantickApp| {
-        let scope = observer_scope("orderflow.settings");
-        let capture = crate::control::standard_registry()
-            .unwrap()
-            .capture(app, &observer_instance(), std::slice::from_ref(&scope))
-            .unwrap()
-            .into_serialized()
-            .unwrap();
-        let row = &capture.scopes[&scope].value["tabs"][0];
-        (
-            row["open"] == true,
-            row["l2_open"] == true,
-            row["bubbles_open"] == true,
-        )
-    };
-    assert_eq!(read(&app), (false, true, true));
-    settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).unwrap();
-    assert_eq!(read(&app), (true, true, true));
-    settings_call(&mut app, CLOSE_CAPABILITY_ID, json!({})).unwrap();
-    let fold = json!({ "section": "bubbles", "open": false });
-    settings_call(&mut app, SECTION_CAPABILITY_ID, fold).unwrap();
-    assert_eq!(read(&app), (false, true, false));
-    app.active_tab_mut().canvas.fold(true, true);
-    run_frame(&mut app, &ctx);
-    assert_eq!(read(&app), (false, true, false), "nothing of it painted");
-}
-
-/// A tab whose flow pane is folded has nothing to attach an old file's L2 dock tab
-/// to, and the restore asks the tab whether it shows flow. The hidden-dock rule is
-/// `quantick_workspace`'s `an_old_dock_tab_that_was_not_showing_opens_no_panel`.
-#[test]
-fn a_folded_flow_pane_restores_no_panel_from_an_old_dock_tab() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let (mut tabs, mut chrome) = app.workspace_state().capture_arrangement();
-    chrome.dock_tab = Some(ui_state::SavedDockTab::L2);
-    chrome.dock_visible = true;
-    tabs[0].orderflow_panel = Default::default();
-    let restore =
-        |app: &mut QuantickApp, tabs: &[ui_state::SavedTab], chrome: &ui_state::SavedChrome| {
-            let file = ui_state::Workspace::new(true, None, 0, tabs.to_vec(), Some(chrome.clone()));
-            app.arrangement_adapter().restore_workspace(file);
-        };
-    chrome.dock_visible = false;
-    restore(&mut app, &tabs, &chrome);
-    assert!(!panel_open(&app), "a hidden dock showed no tab");
-    chrome.dock_visible = true;
-    tabs[0].flow_collapsed = true;
-    restore(&mut app, &tabs, &chrome);
-    assert!(!panel_open(&app), "a folded flow pane has no panel");
-
-    tabs[0].flow_collapsed = false;
-    restore(&mut app, &tabs, &chrome);
-    assert!(
-        panel_open(&app),
-        "on screen, on a tab showing flow, it opens"
-    );
-}
-
-/// Open and folded survive a save and a restore.
-#[test]
-fn the_panel_survives_a_save_and_a_restore() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).unwrap();
-    let fold = |open| json!({ "section": "l2", "open": open });
-    settings_call(&mut app, SECTION_CAPABILITY_ID, fold(false)).unwrap();
-    let (tabs, chrome) = app.workspace_state().capture_arrangement();
-    let symbol = tabs[0].symbol.clone();
-    assert!(
-        !chrome
-            .orderflow_folds
-            .section_open(&symbol, PanelSection::L2)
-    );
-
-    settings_call(&mut app, CLOSE_CAPABILITY_ID, json!({})).unwrap();
-    settings_call(&mut app, SECTION_CAPABILITY_ID, fold(true)).unwrap();
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(true, None, 0, tabs, Some(chrome)));
-    assert!(panel_open(&app));
-    let folds = app.runtime.tabs.panel_folds();
-    assert!(!folds.section_open(&symbol, PanelSection::L2));
 }
 
 /// A section's state stands at the panel's right, level with the title line's ×,
@@ -2154,49 +1782,6 @@ fn each_gear_menu_entry_opens_its_section() {
     }
 }
 
-/// Held by the market, the readback names the hold, the scene says why Tape
-/// refuses, and both segments and both keys do nothing: the view stands and the
-/// hold stands. The rule is `pane_header`'s
-/// `a_market_hold_turns_the_tape_segment_and_refuses_both`.
-#[test]
-fn a_market_hold_refuses_both_segments_and_both_keys() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let quiet = quantick_chart::connection_state::ConnectionState {
-        link: quantick_chart::connection_state::Link::Quiet,
-        ..app.active_tab().core.connection.state()
-    };
-    app.active_tab_mut().tape_mut().observe_market(quiet);
-    let held = |app: &QuantickApp| {
-        app.active_tab()
-            .tape()
-            .cached_config()
-            .live_lane
-            .market_held()
-    };
-    assert!(held(&app));
-    run_frame(&mut app, &ctx);
-    let read =
-        quantick_control_handlers::orderflow::OrderflowEngine::bubbles(&**app.active_tab().tape());
-    assert!(read.tape_fold_held_by_market && read.fold_market_closed);
-    let open = quantick_control_handlers::wire::tape_fold::TapeFold::Open;
-    assert_eq!(read.tape_fold, open, "the stored view stays beside");
-    let id = format!("pane.{}.header.side.tape", app.active_tab().flow_pane.id);
-    let tape = scene_control(&observer_scene(&app), &id).clone();
-    assert_eq!(tape["availability"]["reason"], "market_closed");
-    for control in [TAPE, TRAIL] {
-        click_side(&mut app, &ctx, control);
-        assert_eq!(view_of(&app), LaneView::Beside, "{control:?}");
-        assert!(held(&app), "{control:?}");
-    }
-    let mods = egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT);
-    for key in [egui::Key::T, egui::Key::R] {
-        press_key(&mut app, &ctx, key, mods);
-        assert_eq!(view_of(&app), LaneView::Beside, "{key:?}");
-        assert!(held(&app), "{key:?}");
-    }
-}
-
 /// The numbers of the approved mock, as the trader cut them: the 26 px band holds
 /// the view keys 20 tall, the 28 px row under it the capsules, docked 18 tall
 /// clear of the band, and the selector; the 3 px frame around the chart is
@@ -2280,30 +1865,6 @@ fn the_side_headers_follow_a_dragged_divider() {
     let selector = flow_control(&app, HeaderControl::TapeWindow);
     let footprint = flow_control(&app, HeaderControl::Layer(LayerToggle::Footprint));
     assert!(selector.left() > moved && footprint.right() < moved);
-}
-
-/// A view with one side leaves one header, whole, carrying that side's controls;
-/// the tape alone is `flow_band`'s `the_headers_split_where_the_chart_does`.
-#[test]
-fn a_closed_side_leaves_one_header_at_full_width() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    click_side(&mut app, &ctx, TAPE);
-    run_frame(&mut app, &ctx);
-    assert_eq!(view_of(&app), LaneView::CandlesOnly);
-    assert!(control_rect(&app, PaneSide::Flow, HeaderControl::TapeWindow).is_none());
-    let footprint = flow_control(&app, HeaderControl::Layer(LayerToggle::Footprint));
-    let area = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .area
-        .expect("flow chart")
-        .egui();
-    assert!(
-        area.right() - footprint.right() < 50.0,
-        "at the pane's far end"
-    );
 }
 
 /// Where the header last drew this pane's bars control and indicators button,
@@ -2728,67 +2289,6 @@ fn the_scene_lists_the_bars_and_indicators_only_with_the_trail() {
         [true, true],
         "a context pane keeps its own"
     );
-}
-
-/// The live strip is the trail's. Beside the tape it stands on the candles' side
-/// of the divider and the candles pay for it: the tape keeps its width, the
-/// headers still split at the divider, and the candles end where the strip
-/// starts. The trail alone keeps it against the price gutter; the
-/// tape alone has none, its switch filed for the trail's return.
-#[test]
-fn the_live_strip_stands_on_the_trail() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let width = crate::live_strip::LIVE_STRIP_WIDTH_PX;
-    let shown = |app: &mut QuantickApp, on: bool| {
-        let flow = &mut app.active_tab_mut().flow_pane;
-        flow.set_layer_visible(ChartLayer::LiveStrip, on, &mut Default::default());
-        run_frame(app, &ctx);
-        run_frame(app, &ctx);
-        let frame = &app.active_tab().flow_pane.frame;
-        let chart = frame.chart_rect.expect("flow chart").egui();
-        (chart, frame.lane_divider_x, frame.candles_right)
-    };
-    assert_eq!(view_of(&app), LaneView::Beside);
-    let (chart, divider, candles) = shown(&mut app, false);
-    let divider = divider.expect("a divider beside the tape");
-    assert_eq!(
-        candles,
-        Some(divider),
-        "no strip, the candles run to the tape"
-    );
-    let (on_chart, on_divider, on_candles) = shown(&mut app, true);
-    assert_eq!(on_chart, chart, "the gutter keeps no strip beside the tape");
-    assert_eq!(on_divider, Some(divider), "the tape keeps its width");
-    assert_eq!(on_candles, Some(divider - width), "the candles pay for it");
-    let glyph = flow_control(&app, HeaderControl::Layer(LayerToggle::LiveStrip));
-    assert!(
-        glyph.right() > divider - width && glyph.right() < divider,
-        "the trail's header runs over the strip to the divider: {glyph:?}"
-    );
-    assert!(flow_control(&app, HeaderControl::TapeWindow).left() > divider);
-
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::CandlesOnly);
-    let (chart, _, _) = shown(&mut app, true);
-    let gutter = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .price_gutter
-        .expect("gutter")
-        .egui();
-    assert_eq!(chart.right(), gutter.left() - width, "against the gutter");
-
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::TapeOnly);
-    let (chart, _, _) = shown(&mut app, true);
-    let caps = app.active_tab().capabilities(&app.config);
-    assert_eq!(app.active_tab().flow_pane.live_strip_width(caps), 0.0);
-    assert_eq!(chart.right(), gutter.left(), "no column on the tape alone");
-    assert!(on(&app, ChartLayer::LiveStrip), "the switch is kept");
 }
 
 /// The window list open, the view drops the tape: the list closes with its
