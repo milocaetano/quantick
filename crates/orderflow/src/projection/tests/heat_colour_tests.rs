@@ -332,6 +332,26 @@ fn painted(cells: &[HeatmapCell]) -> BTreeMap<(bool, Decimal, u64), Colour> {
         .collect()
 }
 
+/// Forty seconds on, twenty bid levels (20 to 39 from the touch) hold
+/// sixteen times their size, and the book stands to 79 s.
+fn raise_walls(history: &mut LiquidityHistory) {
+    let walls: Vec<BookLevel> = (20..40)
+        .map(|index| {
+            BookLevel::new(
+                Decimal::from(WIN_TOUCH - 5 * index as i64),
+                Decimal::from(WIN_BIDS[index] * 16),
+            )
+            .unwrap()
+        })
+        .collect();
+    history
+        .apply_delta(40_000, &BookDelta::new(3, 3, walls, vec![]))
+        .unwrap();
+    history
+        .apply_delta(79_000, &BookDelta::new(4, 4, vec![], vec![]))
+        .unwrap();
+}
+
 /// Heat already painted keeps its colour when a later book moves the scale:
 /// a band reads the scale in force when it began, on the whole chart and on
 /// a window that begins after the scale moved.
@@ -348,22 +368,7 @@ fn a_later_wall_does_not_recolour_the_past() {
     let was = painted(&before.cells);
     assert_eq!(was.len(), WIN_BIDS.len() + WIN_ASKS.len());
 
-    // Forty seconds on, twenty bid levels hold sixteen times their size.
-    let walls: Vec<BookLevel> = (20..40)
-        .map(|index| {
-            BookLevel::new(
-                Decimal::from(WIN_TOUCH - 5 * index as i64),
-                Decimal::from(WIN_BIDS[index] * 16),
-            )
-            .unwrap()
-        })
-        .collect();
-    history
-        .apply_delta(40_000, &BookDelta::new(3, 3, walls, vec![]))
-        .unwrap();
-    history
-        .apply_delta(79_000, &BookDelta::new(4, 4, vec![], vec![]))
-        .unwrap();
+    raise_walls(&mut history);
     let after = project_settled(&history, &timeline, prices, None);
     let after_scale = after.heat_scale.unwrap();
     assert!(
@@ -401,39 +406,69 @@ fn a_later_wall_does_not_recolour_the_past() {
     assert_eq!(rested, WIN_BIDS.len() + WIN_ASKS.len() - 20);
 }
 
-/// Zoom never recolours a level: wherever adaptive grouping merges rows a
-/// band is the warmest of the levels it holds, each coloured as at native
-/// rows, so a price and time read the same at every zoom.
+/// Zoom never recolours a level: wherever adaptive grouping merges rows, a
+/// band reads its largest level as that level reads at native rows, dated
+/// by that level's own run, so a price and time read the same at every
+/// zoom. Rows are a book: one standing since the start, and one whose walls
+/// rose after the scale was first measured (levels of two dates).
 #[test]
 fn zoom_never_recolours_a_level_under_adaptive_grouping() {
-    let mut history = standing(heat_config(DisplayGrouping::Native), &WIN_BIDS, &WIN_ASKS);
-    let timeline = BarTimeline::from_bars(0, &bars(), None, None);
-    let native =
-        colours(&project_settled(&history, &timeline, window(99_600, 100_400), None).cells);
-    grouped(&mut history, DisplayGrouping::Adaptive { target_rows: 24 });
-    let mut multiples = BTreeSet::new();
-    for prices in [
-        window(99_600, 100_400),
-        window(99_850, 100_150),
-        window(99_700, 99_990),
-        window(99_955, 100_045),
+    let closed: Vec<Bar> = (0..8)
+        .map(|i| bar(i * 10_000, i * 10_000 + 9_999))
+        .collect();
+    let mut walled = standing(heat_config(DisplayGrouping::Native), &WIN_BIDS, &WIN_ASKS);
+    raise_walls(&mut walled);
+    for (book, mut history, late) in [
+        (
+            "standing",
+            standing(heat_config(DisplayGrouping::Native), &WIN_BIDS, &WIN_ASKS),
+            BarTimeline::from_bars(0, &bars(), None, None),
+        ),
+        (
+            "walled",
+            walled,
+            BarTimeline::from_bars(5, &closed[5..], None, None),
+        ),
     ] {
-        let settled = project_settled(&history, &timeline, prices, None);
-        let width = settled.effective_grouping.bucket_width;
-        multiples.insert(settled.effective_grouping.multiple);
-        for cell in settled.cells.iter() {
-            let bid = cell.side == BookSide::Bid;
-            let warmest = native
-                .range((bid, cell.price_bucket)..(bid, cell.price_bucket + width))
-                .map(|(_, colour)| colour.0)
-                .max_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
-                .unwrap_or_else(|| panic!("no level under {cell:?}"));
-            assert_eq!(
-                cell.intensity.to_bits(),
-                warmest,
-                "{prices:?}: {cell:?} is not the warmest of its levels"
-            );
+        let native = project_settled(&history, &late, window(99_600, 100_400), None);
+        let native: BTreeMap<(bool, Decimal), (Decimal, u32)> = native
+            .cells
+            .iter()
+            .map(|cell| {
+                let level = (cell.side == BookSide::Bid, cell.price_bucket);
+                (level, (cell.quantity, cell.intensity.to_bits()))
+            })
+            .collect();
+        assert_eq!(native.len(), WIN_BIDS.len() + WIN_ASKS.len(), "{book}");
+        grouped(&mut history, DisplayGrouping::Adaptive { target_rows: 24 });
+        let mut multiples = BTreeSet::new();
+        for prices in [
+            window(99_600, 100_400),
+            window(99_850, 100_150),
+            window(99_700, 99_990),
+            window(99_955, 100_045),
+        ] {
+            let settled = project_settled(&history, &late, prices, None);
+            let width = settled.effective_grouping.bucket_width;
+            multiples.insert(settled.effective_grouping.multiple);
+            assert!(!settled.cells.is_empty(), "{book} {prices:?}");
+            for cell in settled.cells.iter() {
+                let bid = cell.side == BookSide::Bid;
+                let (_, largest) = native
+                    .range((bid, cell.price_bucket)..(bid, cell.price_bucket + width))
+                    .map(|(_, level)| *level)
+                    .max()
+                    .unwrap_or_else(|| panic!("{book}: no level under {cell:?}"));
+                assert_eq!(
+                    cell.intensity.to_bits(),
+                    largest,
+                    "{book} {prices:?}: {cell:?} does not read its largest level"
+                );
+            }
         }
+        assert!(
+            multiples.len() >= 3,
+            "{book}: the zooms regroup: {multiples:?}"
+        );
     }
-    assert!(multiples.len() >= 3, "the zooms regroup: {multiples:?}");
 }

@@ -61,15 +61,16 @@ struct Row {
     quantity: Decimal,
     /// Its largest base level since `since_ms`.
     peak: Decimal,
-    /// Each base level's depth now, and those depths as a multiset; kept
-    /// only when a row groups more than one level.
-    levels: BTreeMap<Decimal, Decimal>,
+    /// Each base level's depth now and when its run began, and those as a
+    /// multiset; kept only when a row groups more than one level.
+    levels: BTreeMap<Decimal, (Decimal, i64)>,
     sizes: Sizes,
     since_ms: i64,
     /// When the depth since `since_ms` truly began
     /// ([`VisualLiquidityRun::since_ms`]): `since_ms`, or earlier where the
-    /// fold's floor clipped the runs that set it. What its colour is dated
-    /// by, so a fold rebuilt from a later floor cannot recolour it.
+    /// fold's floor clipped the runs that set it; a row of several levels,
+    /// when its largest level's run began. What its colour is dated by, so
+    /// a fold rebuilt from a later floor cannot recolour it.
     dated_ms: i64,
     /// The first nonzero observation: the row's means never start earlier.
     first_ms: Option<i64>,
@@ -82,16 +83,20 @@ struct Row {
 }
 
 impl Row {
-    /// Move one base level's depth by `delta`.
-    fn level(&mut self, base: Decimal, delta: Decimal) {
-        let depth = self.levels.entry(base).or_default();
+    /// Move one base level's depth by `delta`; a run beginning there
+    /// (`delta` positive) began at `began_ms`.
+    fn level(&mut self, base: Decimal, delta: Decimal, began_ms: i64) {
+        let (depth, began) = self.levels.entry(base).or_default();
         if *depth > Decimal::ZERO {
-            self.sizes.remove(*depth);
+            self.sizes.remove(*depth, *began);
         }
         *depth += delta;
+        if delta > Decimal::ZERO {
+            *began = began_ms;
+        }
         // A level may dip below zero between two changes at one instant.
         if *depth > Decimal::ZERO {
-            self.sizes.add(*depth);
+            self.sizes.add(*depth, *began);
         } else if depth.is_zero() {
             self.levels.remove(&base);
         }
@@ -328,7 +333,7 @@ impl Fold {
             // changes the row then dates the change then.
             let mut dated_ms = event.began_ms;
             if levels {
-                row.level(event.base, event.delta);
+                row.level(event.base, event.delta, event.began_ms);
             }
             while let Some(next) =
                 events.next_if(|next| next.at_ms == event.at_ms && next.row == event.row)
@@ -336,8 +341,11 @@ impl Fold {
                 delta += next.delta;
                 dated_ms = dated_ms.max(next.began_ms);
                 if levels {
-                    row.level(next.base, next.delta);
+                    row.level(next.base, next.delta, next.began_ms);
                 }
+            }
+            if let Some(began_ms) = row.sizes.peak_began_ms().filter(|_| levels) {
+                dated_ms = began_ms;
             }
             if !delta.is_zero() || (levels && row.sizes.peak() != peak) {
                 row.change((event.at_ms, dated_ms), delta, self.key.width_ms, levels);
