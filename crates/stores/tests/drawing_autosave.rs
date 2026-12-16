@@ -1,10 +1,6 @@
 //! Disk-level independence of drawing persistence and workspace configuration.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use quantick_stores::{layouts, market_settings, ui_state, workspaces::WorkspaceBookStore};
 use quantick_workspace::indicator_document::{SavedIndicator, SavedKind};
 use quantick_workspace::layout_commit::LAYOUTS_SAVE_DEBOUNCE;

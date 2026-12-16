@@ -1,10 +1,6 @@
 //! Observe the actual pane-to-worker producer, including reset and seed traffic.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;

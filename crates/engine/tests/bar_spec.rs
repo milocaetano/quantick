@@ -1,12 +1,7 @@
 //! The bar vocabulary (`tick:50`, `time:1m`, `imbalance:volume:500`) as the one definition every
 //! consumer reads: what parses, what is refused, what a spec writes back, what a zero becomes,
 //! and that the builder a spec names cuts each golden into its committed bars.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::str::FromStr as _;
 

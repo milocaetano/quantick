@@ -1,10 +1,5 @@
 //! C90-C93: retained-child acceptance, runnable offline without Node.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #[path = "parity_support/inventory.rs"]
 mod inventory;
 #[path = "parity_support/native.rs"]

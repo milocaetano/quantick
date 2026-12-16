@@ -10,12 +10,7 @@
 //! A log-capture test, alone in its binary on purpose: tracing caches
 //! callsite interest process-wide, so a second test reaching these callsites
 //! on another thread can blank this capture. Do not add one here.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
 

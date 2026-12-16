@@ -8,12 +8,7 @@
 //! runs many threads that move keys, so the line is pinned here instead: this
 //! file holds this one test, and its process reaches the line from one thread
 //! only. A second test that moves a key belongs in the unit tests, never here.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
 

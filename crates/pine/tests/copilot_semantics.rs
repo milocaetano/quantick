@@ -4,12 +4,7 @@
 //! divergence is absent. A flipped comparison anywhere in the setup chain
 //! turns one of these tapes green where it must be red, so compile
 //! conformance alone cannot stand in for this test.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_indicators::{Ctx, Indicator, IndicatorBar, InputValue, PlotId};
 use quantick_pine::{ScriptIndicator, compile};

@@ -1,10 +1,5 @@
 //! C71: independently authored candle and bar output goldens.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use quantick_indicators::{CandleSample, Ctx, Indicator, IndicatorBar, Rgba8};
 use quantick_pine::{ScriptIndicator, compile};
 

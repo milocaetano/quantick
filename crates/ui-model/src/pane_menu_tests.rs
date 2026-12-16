@@ -1,11 +1,7 @@
 //! The pane menus' facts over a fake pane: the drawing under the press, the
 //! places, the layer rows and the axis menus' order.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use super::*;
 use quantick_chart::state::ChartState;

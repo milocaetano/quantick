@@ -1,9 +1,4 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::{FakePane, loading};
 use crate::analysis::{AnalysisPaneEntry, AnalysisTab};
 use crate::attention::MarkTab;

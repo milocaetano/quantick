@@ -1,12 +1,8 @@
 //! An order's life on the broker venue, through a scripted bridge: entry,
 //! acknowledgement, fill, stop moves, partial close, reversal, flatten and
 //! the broker's own refusals.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 mod support;
 

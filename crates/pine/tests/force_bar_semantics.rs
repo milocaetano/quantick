@@ -8,12 +8,7 @@
 //! each assertion also proves that *that particular* `input.color` reached the
 //! paint channel — a script that wired bullish to the bearish slot would still
 //! paint, and would still be wrong.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_indicators::{Ctx, Indicator, IndicatorBar, InputValue, Rgba8};
 use quantick_pine::{ScriptIndicator, compile};

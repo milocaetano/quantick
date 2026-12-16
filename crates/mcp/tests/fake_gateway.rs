@@ -4,12 +4,7 @@
 //! and answers framed requests with canned observer documents. The real
 //! discovery, the real `LocalClient`, the real `LocalLink` and the real
 //! `McpServer` run over it — only the application is replaced.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod scratch {
     quantick_test_support::scratch!();

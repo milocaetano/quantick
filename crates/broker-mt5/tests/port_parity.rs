@@ -6,12 +6,7 @@
 //! it was sent ([`support::AutoBroker`]). Where the broker differs on
 //! purpose (a reset closes nothing), the parity stops and
 //! `tests/safety.rs` says why.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 

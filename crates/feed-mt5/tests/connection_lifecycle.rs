@@ -2,12 +2,7 @@
 //!
 //! Written against `serve_connection` before it was split into phases, so a
 //! failure here means the split changed an event, an order or an end reason.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::Side;
 use quantick_feed_mt5::{

@@ -1,10 +1,5 @@
 //! Golden test for dollar bars, including exact-notional and boundary checks.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::{DollarBarBuilder, fixture, golden};
 use rust_decimal::Decimal;

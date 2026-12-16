@@ -5,12 +5,7 @@
 //! The capability under test is docked through [`register_capability`], the
 //! same call a host makes, so the fixture exercises the registration it relies
 //! on instead of re-implementing it.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};
 

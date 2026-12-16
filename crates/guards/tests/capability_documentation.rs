@@ -1,11 +1,6 @@
 //! Literal specimens cover the cheap guard's supported declaration grammar.
 //! The app's existing registry comparisons remain the generation authority.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[path = "../src/scratch_dir.rs"]
 mod scratch_dir;

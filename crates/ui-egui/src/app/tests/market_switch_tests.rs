@@ -1,11 +1,7 @@
 //! The toolbar's market button and the palette's switch mode: one tab-market
 //! state, one switch path, drawings kept with each market.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use quantick_workspace::market_list::{PaletteIntent, SwitchChoice};
 

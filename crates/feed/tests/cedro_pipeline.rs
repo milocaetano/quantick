@@ -1,11 +1,6 @@
 //! End-to-end integration test verifying [`quantick_feed::plugin::spawn_with_hub`]
 //! delivers the full B3 mini-index (`WINFUT`) pipeline through [`quantick_feed::FeedHandle`].
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::time::Duration;
 

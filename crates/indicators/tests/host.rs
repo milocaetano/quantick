@@ -1,12 +1,7 @@
 //! Host behavior: rollback discipline, error isolation, catch-up, replace
 //! and rebuild — the §6 property tests of the plan, written against the
 //! public host API only.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::{Bar, BarBuilder as _, TickBarBuilder, fixture, golden as engine_golden};
 use quantick_indicators::{

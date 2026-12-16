@@ -41,12 +41,8 @@
 //! ```
 //!
 //! Its output is committed as `docs/quality/session-length/long.txt`.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use super::*;
 use crate::indicator_worker::{IndicatorCommand, IndicatorSource, LaneTransport};

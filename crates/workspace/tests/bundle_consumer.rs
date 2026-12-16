@@ -1,10 +1,5 @@
 //! A headless consumer of the same linear protocol as the filesystem executor.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use quantick_workspace::bundle::*;
 use std::cell::RefCell;
 use std::collections::BTreeMap;

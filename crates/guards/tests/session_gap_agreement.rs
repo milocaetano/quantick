@@ -31,12 +31,7 @@
 //! and `quantick_bridge.py` sent 720, and the two drifted apart quietly enough
 //! that four separate branches worked on the symptom. A comment saying "keep
 //! these in step" is what those two constants already had.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unreachable
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
 
