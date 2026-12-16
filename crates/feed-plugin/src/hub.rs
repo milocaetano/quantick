@@ -16,6 +16,7 @@
 //! - Clean plugin shutdown when the last active subscriber drops.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -756,12 +757,16 @@ impl HubActor {
                 let update_id = self.next_book_sequence(&symbol, sequence);
                 let bid_levels = convert_book_levels(&bids);
                 let ask_levels = convert_book_levels(&asks);
-                self.cached_books.insert(
-                    symbol.clone(),
-                    CachedBook::from_snapshot(update_id, timestamp_ms, &bid_levels, &ask_levels),
-                );
+                let book =
+                    CachedBook::from_snapshot(update_id, timestamp_ms, &bid_levels, &ask_levels);
                 let price_step = self.symbol_tick_sizes.get(&symbol).copied();
-                let cached = self.cached_books.get(&symbol).expect("just inserted");
+                let cached: &CachedBook = match self.cached_books.entry(symbol.clone()) {
+                    Entry::Occupied(mut slot) => {
+                        slot.insert(book);
+                        slot.into_mut()
+                    }
+                    Entry::Vacant(slot) => slot.insert(book),
+                };
                 for sub in self.subscribers.values_mut() {
                     if sub.symbol == symbol && sub.book_enabled {
                         sub.try_publish_book_image(cached, price_step);
