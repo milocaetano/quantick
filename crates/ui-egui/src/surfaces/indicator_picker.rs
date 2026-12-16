@@ -16,17 +16,6 @@ pub(crate) type IndicatorPickerSurface = super::Adapter<Model, View>;
 pub(crate) struct View {
     keyboard: Option<(Vec<egui::Event>, std::collections::HashSet<egui::Key>)>,
 }
-fn keyboard_event(event: &egui::Event) -> bool {
-    matches!(
-        event,
-        egui::Event::Key { .. }
-            | egui::Event::Text(_)
-            | egui::Event::Paste(_)
-            | egui::Event::Copy
-            | egui::Event::Cut
-            | egui::Event::Ime(_)
-    )
-}
 
 impl super::View<Model> for View {
     /// Hold keyboard input away from the chrome until the modal paints it.
@@ -35,7 +24,7 @@ impl super::View<Model> for View {
             self.keyboard = Some(ctx.input_mut(|input| {
                 let mut keyboard = Vec::new();
                 input.events.retain(|event| {
-                    if keyboard_event(event) {
+                    if crate::widgets::keyboard_event(event) {
                         keyboard.push(event.clone());
                         false
                     } else {
@@ -206,7 +195,7 @@ impl super::View<Model> for View {
         }
         // The chart paints after surfaces; it must never see this modal's keys.
         ctx.input_mut(|input| {
-            input.events.retain(|event| !keyboard_event(event));
+            input.events.retain(|event| !crate::widgets::keyboard_event(event));
             input.keys_down.clear();
         });
         for intent in intents {
