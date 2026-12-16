@@ -106,7 +106,7 @@ A Cargo workspace in `crates/`, each named `quantick-<folder>`. Dependencies poi
 3. [docs/handover.md](docs/handover.md): build, release, and the usual ways CI breaks.
 4. [CONTRIBUTING.md](CONTRIBUTING.md): branches, commits and checks.
 
-[docs/README.md](docs/README.md) indexes the rest. Most changes here are written by AI agents for one maintainer; [AGENTS.md](AGENTS.md) and [docs/agentic-development.md](docs/agentic-development.md) describe that process, and you do not need it to send a pull request.
+[docs/README.md](docs/README.md) indexes the rest. Most changes here are written by AI agents for one maintainer; [AGENTS.md](AGENTS.md) and [docs/agentic-development.md](docs/agentic-development.md) describe that process, [docs/why-this-much-process.md](docs/why-this-much-process.md) says why it exists, and you do not need it to send a pull request.
 
 ## Paper by default, local only
 
