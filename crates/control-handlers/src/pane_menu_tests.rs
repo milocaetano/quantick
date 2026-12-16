@@ -167,3 +167,27 @@ fn the_flip_call_switches_the_addressed_pane_alone_and_answers_what_stands() {
     }
     assert_eq!(flips(&window), [false, true], "moved nothing");
 }
+
+/// Version 1 keeps the choices `v0.1.0` published: a later choice is refused
+/// there before anything changes, and version 2 applies it.
+#[test]
+fn a_choice_added_after_version_1_is_refused_there_and_applied_at_version_2() {
+    let input = json!({"tab_id": "4", "pane_id": "11", "choice": {"set_trade_scope": "session"}});
+    let mut window = window();
+    let refused = call(invoke_v1, &mut window, input.clone()).unwrap_err();
+    assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST, "{refused:?}");
+    assert!(window.menu_choices.is_empty());
+    call(invoke, &mut window, input).expect("applies at version 2");
+    assert_eq!(
+        window.menu_choices,
+        [(11, MenuIntent::SetTradeScope(TradeScope::Session))]
+    );
+    let v1 = v1_descriptor().input_schema.to_string();
+    assert!(!v1.contains("set_trade_scope") && !v1.contains("TradeScope"));
+    assert!(
+        v2_descriptor()
+            .input_schema
+            .to_string()
+            .contains("set_trade_scope")
+    );
+}

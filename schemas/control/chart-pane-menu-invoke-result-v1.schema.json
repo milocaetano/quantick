@@ -151,39 +151,6 @@
             "lock_mark"
           ],
           "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "How far back the pane paints closed trades; the sources are pane\nswitches (`trades_live`, `trades_replay`, `trades_broker`).",
-          "properties": {
-            "set_trade_scope": {
-              "$ref": "#/$defs/TradeScope"
-            }
-          },
-          "required": [
-            "set_trade_scope"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "TradeScope": {
-      "description": "How far back a pane paints closed trades.",
-      "oneOf": [
-        {
-          "const": "all",
-          "description": "This session's trades and every journaled one of the pane's market.",
-          "type": "string"
-        },
-        {
-          "const": "session",
-          "description": "Only the trades this session closed.",
-          "type": "string"
-        },
-        {
-          "const": "none",
-          "description": "No trade marks at all.",
-          "type": "string"
         }
       ]
     },
