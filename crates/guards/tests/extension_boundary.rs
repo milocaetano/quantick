@@ -10,7 +10,7 @@ use std::process::Command;
 use quantick_guards::type_size::{fields, spread};
 use quantick_guards::{
     GUARDS, app_lines, direct_paint, extension_boundary as boundary, graph, panic_hygiene,
-    test_modules, ui_free, window_reach,
+    test_modules, ui_free, ui_tests, window_reach,
 };
 use scratch_dir::ScratchDir;
 
@@ -120,6 +120,15 @@ crates/ui-egui {ceiling}
     // The fixture source neither panics nor returns a string error.
     fs::write(root.join(panic_hygiene::BASELINE_FILE), "!budget 0\n").unwrap();
     fs::write(root.join(test_modules::BASELINE_FILE), "!budget 0\n").unwrap();
+    // The UI test total: the same ceiling-equals-slack trick. No fixture
+    // file reaches the per-file cap, so none needs an exception.
+    let ceiling = ui_tests::SLACK;
+    fs::write(
+        root.join(ui_tests::LINES_BASELINE),
+        format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
+    )
+    .unwrap();
+    fs::write(root.join(ui_tests::FILES_BASELINE), "!budget 0\n").unwrap();
     // No crate in the fixture reaches the impl-spread size, so no ceiling.
     fs::write(
         root.join(spread::BASELINE_FILE),

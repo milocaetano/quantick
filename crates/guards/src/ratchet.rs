@@ -685,20 +685,28 @@ impl Policy {
             ));
         }
 
+        self.write_cuts(root, &cuts)?;
+        Ok(applied)
+    }
+
+    /// Append `cuts`, each a `<label> -N` line, to the checked-out branch's
+    /// cut file in [`Policy::raises_dir`]; nothing at all when there are none.
+    /// The one writer of a cut file, shared by [`Policy::tighten_where`] and
+    /// any guard whose tightening also drops entries outright.
+    pub fn write_cuts(&self, root: &Path, cuts: &[String]) -> Result<(), GuardError> {
         if cuts.is_empty() {
-            return Ok(applied);
+            return Ok(());
         }
         let dir = root.join(self.raises_dir());
         fs::create_dir_all(&dir).map_err(|e| GuardError::unwritable(dir.display(), e))?;
         let file = dir.join(format!("{}.txt", branch_slug(root)));
         let mut text = fs::read_to_string(&file).unwrap_or_default();
         text.push_str("# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.\n");
-        for cut in &cuts {
+        for cut in cuts {
             text.push_str(cut);
             text.push('\n');
         }
-        fs::write(&file, text).map_err(|e| GuardError::unwritable(file.display(), e))?;
-        Ok(applied)
+        fs::write(&file, text).map_err(|e| GuardError::unwritable(file.display(), e))
     }
 
     /// Where a budget finding's number comes from: the baseline's line, and
