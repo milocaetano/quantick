@@ -51,6 +51,19 @@ fn published_app_required_field_narrowing_fails_even_after_snapshot_regeneration
     );
 }
 
+fn generated_intake_lag(generated: &mut [(String, Value)]) -> &mut Value {
+    let name = "observer-health-summary-v1.schema.json";
+    &mut generated_schema(generated, name)["$defs"]["TapeHealthSnapshot"]["properties"]["intake_lag"]
+}
+
+#[test]
+fn the_generated_intake_lag_field_carries_the_retired_marker() {
+    let mut generated = generated();
+    let intake_lag = generated_intake_lag(&mut generated);
+    assert_eq!(intake_lag["deprecated"], json!(true), "{intake_lag}");
+    assert_eq!(intake_lag["x-retired"], json!(true), "{intake_lag}");
+}
+
 #[test]
 fn removing_the_published_intake_lag_field_fails() {
     let released = ReleasedSchemas::load(&V0_1_0);
@@ -58,6 +71,11 @@ fn removing_the_published_intake_lag_field_fails() {
     let published = &released.schema(name)["$defs"]["TapeHealthSnapshot"]["properties"];
     assert!(published.get("intake_lag").is_some());
     let mut generated = generated();
+    // The retired marker does not excuse the removal.
+    assert_eq!(
+        generated_intake_lag(&mut generated)["x-retired"],
+        json!(true)
+    );
     let tape = &mut generated_schema(&mut generated, name)["$defs"]["TapeHealthSnapshot"];
     let properties = tape["properties"].as_object_mut().unwrap();
     assert!(properties.remove("intake_lag").is_some());

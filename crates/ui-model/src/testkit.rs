@@ -158,8 +158,8 @@ impl DrawingDesk for Marks<'_> {
     fn record(&mut self, _tab: u64, _side: PaneSide, index: usize, before: Drawing) {
         self.0.drawings.record_edit_of(index, before);
     }
-    fn remove_authored(&mut self) -> usize {
-        self.0.drawings.remove_authored()
+    fn remove_authored(&mut self) -> (usize, crate::toast::Panes) {
+        (self.0.drawings.remove_authored(), vec![self.target()])
     }
     fn delete_all_drawings(&mut self) -> usize {
         self.0.drawings.delete_all()

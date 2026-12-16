@@ -16,13 +16,13 @@ use quantick_workspace::market_list::PaletteIntent;
 /// Every ask the frame's surfaces made, however many surfaces asked.
 ///
 /// A value two surfaces cannot both be right about goes to the first asker in
-/// draw order. Undo is a flag: each Undo pops a drawing, so several asks in
+/// draw order. Undo goes to the first asker's panes: each Undo pops a drawing, so several asks in
 /// one frame still undo once. Action lists, calls and persistence keep draw order.
 #[derive(Debug, Default, PartialEq)]
 pub struct LateEffects {
     pub strategy_describe: Option<crate::strategy_describe::Effects>,
     pub market: Option<PaletteIntent>,
-    pub undo_drawing: bool,
+    pub undo_drawing: crate::toast::Panes,
     pub bar_switch: Option<BarSwitchRequest>,
     pub alerts: Option<Box<AlertRequest>>,
     pub indicator_actions: Vec<ToolbarAction>,
@@ -65,7 +65,10 @@ impl LateEffects {
         match effect {
             HostEffect::StrategyDescribe(asked) => self.strategy_describe = Some(asked),
             HostEffect::MarketPalette(asked) => self.market = self.market.take().or(asked),
-            HostEffect::Toast(toast) => self.undo_drawing |= toast.undo_drawing,
+            HostEffect::Toast(toast) if self.undo_drawing.is_empty() => {
+                self.undo_drawing = toast.undo_drawing
+            }
+            HostEffect::Toast(_) => {}
             HostEffect::BarSwitch(asked) => self.bar_switch = self.bar_switch.take().or(asked),
             HostEffect::Alerts(alerts) => {
                 self.alerts = self.alerts.take().or(alerts.request);

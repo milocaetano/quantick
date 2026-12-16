@@ -55,6 +55,10 @@ fn a_row_switch_that_would_drop_edits_asks_first() {
             text::save_to_short_label("Scalp"),
         ]
     );
+    let at = |wanted| SwitchAnswer::BUTTONS.iter().position(|a| *a == wanted);
+    let keys = (Some(prompt.enter), Some(prompt.escape));
+    let (save, cancel) = (at(SwitchAnswer::Save), at(SwitchAnswer::Cancel));
+    assert_eq!(keys, (save, cancel), "Enter saves and Esc cancels");
     for (at, answer) in SwitchAnswer::BUTTONS.into_iter().enumerate() {
         let command = Some(WorkspaceCommand::AnswerSwitch(answer));
         assert_eq!(prompt_answer(&menu, at), command, "button {at}");
