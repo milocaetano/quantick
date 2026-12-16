@@ -19,6 +19,18 @@
 //! application, never binds a listener, and knows nothing about MCP, egui or
 //! the domain crates.
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
+
+mod invariant;
+
 pub mod client;
 pub mod discovery;
 mod retry;

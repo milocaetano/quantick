@@ -137,7 +137,7 @@ pub async fn run_depth_session(
                                             DepthStatus::Synchronized { bid_levels, ask_levels, .. } => {
                                                 (bid_levels, ask_levels)
                                             }
-                                            _ => unreachable!(),
+                                            _ => crate::invariant::broken("branch ruled out by an earlier match"),
                                         };
                                         send_status(
                                             events,

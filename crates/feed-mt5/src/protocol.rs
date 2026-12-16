@@ -17,6 +17,7 @@
 //! the symbol's `digits`), mirroring how Binance ships prices — no float
 //! round-trips between the terminal and the engine.
 
+use crate::invariant::Invariant;
 use serde::{Deserialize, Serialize};
 
 /// The protocol schema version this decoder understands. A bridge announcing a
@@ -267,7 +268,7 @@ pub enum FeedMsg {
 /// pushing a `Result` no caller could act on.
 #[must_use]
 pub fn encode_line(msg: &FeedMsg) -> String {
-    let mut line = serde_json::to_string(msg).expect("a FeedMsg is plain integers and a tag");
+    let mut line = serde_json::to_string(msg).invariant("a FeedMsg is plain integers and a tag");
     line.push('\n');
     line
 }

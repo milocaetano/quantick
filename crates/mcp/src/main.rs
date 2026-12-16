@@ -3,6 +3,16 @@
 //! Standard output carries MCP frames and nothing else; every diagnostic goes
 //! to standard error. The binary never starts Quantick.
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
+
 use std::{
     collections::BTreeSet,
     io::{self, BufReader, Write as _},
@@ -314,6 +324,10 @@ fn main() -> ExitCode {
     }
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the scope IDs are static strings that a unit test validates"
+)]
 fn connect_options(
     profile: &str,
     allow_recovery: bool,

@@ -6,6 +6,7 @@
 //! same plugin (e.g. `"cedro-crystal"`) multiplex onto **one** supervised
 //! plugin process, and automatically shuts it down when the last tab closes.
 
+use crate::invariant::Invariant;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -35,7 +36,7 @@ fn plugin_runtime() -> &'static Runtime {
             .thread_name("quantick-plugin-host")
             .enable_all()
             .build()
-            .expect("build plugin host tokio runtime")
+            .invariant("build plugin host tokio runtime")
     })
 }
 

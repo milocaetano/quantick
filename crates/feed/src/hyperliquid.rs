@@ -6,6 +6,7 @@
 //! `l2Book` connection publishes the visible 20-level book through the same
 //! neutral [`DepthEvent`] channel Binance and MetaTrader use.
 
+use crate::invariant::Invariant;
 use std::ops::ControlFlow;
 
 use tokio::{
@@ -55,10 +56,10 @@ pub fn spawn(symbol: &str) -> FeedHandle {
                 .worker_threads(FEED_RUNTIME_WORKERS)
                 .enable_all()
                 .build()
-                .expect("build Hyperliquid feed runtime");
+                .invariant("build Hyperliquid feed runtime");
             runtime.block_on(feed_task(symbol, tx, book_tx, notice_tx, cmd_rx));
         })
-        .expect("spawn Hyperliquid feed thread");
+        .invariant("spawn Hyperliquid feed thread");
 
     FeedHandle {
         events: rx,

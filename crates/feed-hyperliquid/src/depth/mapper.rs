@@ -1,5 +1,6 @@
 //! Complete Hyperliquid book images to snapshot-plus-delta events.
 
+use crate::invariant::Invariant;
 use std::str::FromStr as _;
 
 use quantick_orderbook::{
@@ -252,7 +253,7 @@ fn read_levels(
                 value: level.size.clone(),
             });
         }
-        target.push(BookLevel::new(price, size).expect("positive exact level was prevalidated"));
+        target.push(BookLevel::new(price, size).invariant("positive exact level was prevalidated"));
     }
     Ok(())
 }
