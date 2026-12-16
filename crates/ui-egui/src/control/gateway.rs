@@ -1,5 +1,6 @@
 //! The UI-thread host of `quantick-gateway`: the access seat, the evidence and the frame drain.
 
+use quantick_shell_runtime::metrics::instant_now;
 use std::{sync::Arc, time::Instant};
 
 use quantick_control::{
@@ -189,7 +190,8 @@ impl ControlAccess {
         app: &mut ControlWindow,
         request: &UiRequest,
     ) -> Result<UiReadExecution, ControlError> {
-        if request.deadline <= Instant::now() {
+        // Fresh: a deadline is checked at the moment the request runs.
+        if request.deadline <= instant_now() {
             return Err(request.started.interrupted(codes::TIMEOUT, false));
         }
         let instance_id = self.seat.admit(request)?;
@@ -263,7 +265,9 @@ impl ControlAccess {
     }
 
     pub fn begin_frame(&mut self, app: &mut ControlWindow, ctx: &eframe::egui::Context) {
-        self.begin_frame_since(app, ctx, Instant::now());
+        // A fresh reading, not the frame's `now`: the request budget is timed
+        // from the gateway's own start, after the stages before it.
+        self.begin_frame_since(app, ctx, instant_now());
     }
 
     /// [`Self::begin_frame`], timed from `frame_started` rather than from the

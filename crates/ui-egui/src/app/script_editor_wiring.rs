@@ -115,12 +115,10 @@ impl EditorHost for EditorWiring<'_> {
     }
     fn validate(&mut self, revision: u64, document: ScriptDocument) -> Result<(), ModelError> {
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        std::thread::Builder::new()
-            .name("quantick-script-validator".into())
-            .spawn(move || {
-                let _ = sender.send(host::validation(revision, document));
-            })
-            .map_err(|error| ModelError::host(format!("cannot validate source: {error}")))?;
+        quantick_shell_runtime::threads::spawn_detached("quantick-script-validator", move || {
+            let _ = sender.send(host::validation(revision, document));
+        })
+        .map_err(|error| ModelError::host(format!("cannot validate source: {error}")))?;
         self.surfaces.script_editor.view.compilation = Some((revision, receiver));
         Ok(())
     }

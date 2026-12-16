@@ -2,8 +2,8 @@
 //! owners over the window fields they span, built by `workspace_calls!` and
 //! lent to the control plane through `WorkspaceLender` and each family's blanket host.
 
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
-use std::time::Instant;
 
 use eframe::egui;
 use quantick_chart_interaction::pane::MenuIntent;
@@ -123,7 +123,7 @@ impl<'a> WorkspaceCalls<'a> {
     /// autosave on, the quiet edits are written through.
     pub(super) fn maintain(&mut self) {
         self.layout().ops().own_copies();
-        let upkeep = book_upkeep::maintain(self, Instant::now());
+        let upkeep = book_upkeep::maintain(self, instant_now());
         self.runtime.workspace.files.book().save_upkeep(upkeep.save);
         let due = upkeep.write_through;
         if !due.is_empty() {
@@ -141,7 +141,7 @@ impl<'a> WorkspaceCalls<'a> {
         let notes = act(self, access.as_mut().zip(hand.as_ref()));
         self.control.control_access = access;
         for message in notes {
-            crate::surfaces::toast::note(&mut self.surfaces.toast, message, Instant::now());
+            crate::surfaces::toast::note(&mut self.surfaces.toast, message, instant_now());
         }
     }
 
@@ -149,7 +149,7 @@ impl<'a> WorkspaceCalls<'a> {
     /// active tab shows now, journaled as the trader's hand.
     pub(super) fn apply_workspace_command(&mut self, command: WorkspaceCommand) {
         let tab = self.runtime.tabs.active_id();
-        book_upkeep::watch_tab(self, tab, Instant::now());
+        book_upkeep::watch_tab(self, tab, instant_now());
         let symbol = self.runtime.active_tab().core.symbol.clone();
         let mut menu = std::mem::take(&mut self.chrome.window_menu.tab_workspace);
         self.as_hand(|calls, to| {
@@ -281,10 +281,10 @@ impl WorkspaceOwner for WorkspaceCalls<'_> {
     }
     fn show_tab_recipe(&mut self, tab: u64, recipe: &quantick_stores::workspaces::WorkspaceRecipe) {
         book_upkeep::show_recipe(self, tab, recipe);
-        self.layout().follow_market_changes(Instant::now());
+        self.layout().follow_market_changes(instant_now());
     }
     fn follow_workspace_owner(&mut self, _tab: u64) {
-        self.layout().follow_market_changes(Instant::now());
+        self.layout().follow_market_changes(instant_now());
     }
     fn persist_workspace_autosave(&mut self, on: bool) -> Result<(), PersistError> {
         (self.commit_desk(DeskWrite::AutoSave(on)))
@@ -333,7 +333,7 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
             .apply_spec_changes();
     }
     fn follow_market(&mut self) {
-        self.layout().follow_market_changes(Instant::now());
+        self.layout().follow_market_changes(instant_now());
     }
     fn open_tabs(&self) -> usize {
         self.runtime.tabs.len()
@@ -468,7 +468,7 @@ impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCal
             .ok_or_else(|| refuse(UNKNOWN_PANE))?;
         let settings = runtime.workspace.files.canvas_settings();
         let seat = (&mut tab.core.market.strategies, &mut *tab.paper);
-        let window = MenuWindow::new(settings, seat, presets, false, Instant::now());
+        let window = MenuWindow::new(settings, seat, presets, false, instant_now());
         let missed = apply_menu(pane.menu_write(), window, choice).missed;
         self.layer_wiring().apply_actions(Some(index));
         (!missed).then_some(()).ok_or_else(|| refuse(NO_OWNER))

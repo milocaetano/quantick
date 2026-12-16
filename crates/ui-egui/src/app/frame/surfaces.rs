@@ -157,7 +157,7 @@ pub(super) fn draw_surfaces(
         now,
     );
     if let Some(request) = late.bar_switch.take() {
-        apply_bar_switch(tabs, &mut registry.toast, request);
+        apply_bar_switch(tabs, &mut registry.toast, request, now);
     }
     late
 }
@@ -169,11 +169,12 @@ fn apply_bar_switch(
     tabs: &mut ArrangementHost,
     toast: &mut crate::surfaces::ToastSurface,
     request: crate::surfaces::BarSwitchRequest,
+    now: Instant,
 ) {
     if let Some(tab) = tabs.by_id_mut(request.tab)
         && let Err(error) = tab.set_pane_bar_spec(request.side.index(), request.config)
     {
-        crate::surfaces::toast::note(toast, format!("Bars not changed: {error}"), Instant::now());
+        crate::surfaces::toast::note(toast, format!("Bars not changed: {error}"), now);
     }
 }
 

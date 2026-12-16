@@ -14,6 +14,7 @@ use eframe::egui;
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
 use quantick_control_handlers::recovery::journal_reload;
 use quantick_control_handlers::{notify::AttentionHost as _, script_alarms::journal};
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
 use quantick_workspace::market_list::PaletteIntent;
@@ -292,7 +293,7 @@ pub(super) trait FrameCalls: GatewayPort {
             |intent| {
                 palette.update(intent);
             },
-            |note| crate::surfaces::toast::note(toast, note, std::time::Instant::now()),
+            |note| crate::surfaces::toast::note(toast, note, instant_now()),
         );
     }
     fn apply_feed_switch(&mut self) {
@@ -334,12 +335,7 @@ impl quantick_ui_model::frame_settlement::IndicatorUpkeep for WorkspaceCalls<'_>
             runtime.workspace.files.layouts(),
         );
         let reload = quantick_ui_model::script_reload::reload_changed;
-        reload(
-            &mut runtime.indicators,
-            panes,
-            store,
-            std::time::Instant::now(),
-        );
+        reload(&mut runtime.indicators, panes, store, instant_now());
     }
     fn apply_pending_indicator_state(&mut self) {
         self.layout().apply_pending_indicator_state();

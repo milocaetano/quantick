@@ -59,7 +59,7 @@ impl WorkspaceCalls<'_> {
     /// The REC popover's act on the active tab; a refusal reaches the toast.
     pub(super) fn apply_deal_recording(&mut self, action: recorder::DealRecordingAction) {
         if let Err(refusal) = self.runtime.active_tab_mut().apply_deal_recording(action) {
-            let now = std::time::Instant::now();
+            let now = quantick_shell_runtime::metrics::instant_now();
             crate::surfaces::toast::note(&mut self.surfaces.toast, refusal.to_string(), now);
         }
     }
