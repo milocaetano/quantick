@@ -8,6 +8,7 @@ use super::{
     CreateOutcome, DEFAULT_WORKSPACE, DeleteOutcome, MAX_WORKSPACE_NAME, SaveOutcome, TabWorkspace,
     Unsynced, WorkspaceBook, WorkspaceRefusal, clean,
 };
+use crate::invariant::Invariant;
 use crate::workspace_colour::{ColourTaken, WorkspaceColour};
 use crate::workspace_recipe::WorkspaceRecipe;
 
@@ -139,7 +140,10 @@ impl WorkspaceBook {
         if let Some(refusal) = self.delete_refusal(name) {
             return Err(refusal);
         }
-        let recipe = self.recipes.remove(name).expect("delete_refusal found it");
+        let recipe = self
+            .recipes
+            .remove(name)
+            .invariant("delete_refusal found it");
         self.workspace_ids.remove(name);
         for copies in self.parked.values_mut() {
             copies.remove(name);

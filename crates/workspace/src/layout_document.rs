@@ -34,6 +34,7 @@
 //! indicators they had.
 //!
 use crate::indicator_document::SavedIndicator;
+use crate::invariant::Invariant;
 #[path = "layout_persistence.rs"]
 mod persistence;
 use serde::{Deserialize, Serialize};
@@ -612,7 +613,7 @@ impl LayoutBook {
         (1..)
             .map(|n| format!("{DEFAULT_NAME_PREFIX}{n}"))
             .find(|candidate| self.layouts.iter().all(|layout| layout.name != *candidate))
-            .expect("the naturals are not exhausted")
+            .invariant("the naturals are not exhausted")
     }
 }
 
