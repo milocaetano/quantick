@@ -1,6 +1,7 @@
 //! Presentation lifecycle and semantic input over the authoritative workspace palette.
 #[path = "market_palette/scene.rs"]
 pub mod scene;
+use crate::invariant::Invariant;
 use crate::error::ModelError;
 use std::sync::Arc;
 
@@ -25,7 +26,7 @@ impl State {
     }
     /// Projection used only while the palette is open.
     pub fn palette(&self) -> &MarketPalette {
-        self.open.as_ref().expect("open palette during paint")
+        self.open.as_ref().invariant("open palette during paint")
     }
     pub fn bar_parts(&self) -> ((String, String), bool) {
         (

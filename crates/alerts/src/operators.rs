@@ -1,4 +1,5 @@
 //! Discoverable editor choices; target compatibility has one domain owner.
+use crate::invariant::Invariant;
 use crate::spec::{Operator, OperatorDescriptor, TargetKind};
 
 const LINE: &[TargetKind] = &[TargetKind::Value, TargetKind::Line];
@@ -17,7 +18,7 @@ pub fn for_target(current: Operator, target: TargetKind) -> Operator {
         OPERATORS
             .iter()
             .find(|item| item.targets.contains(&target))
-            .expect("every target kind has an operator")
+            .invariant("every target kind has an operator")
             .operator
     }
 }
@@ -32,7 +33,7 @@ pub fn label(kind: Option<TargetKind>, operator: Operator) -> &'static str {
             OPERATORS
                 .iter()
                 .find(|item| item.operator == operator)
-                .expect("every operator has a catalog entry")
+                .invariant("every operator has a catalog entry")
                 .label
         }
     }

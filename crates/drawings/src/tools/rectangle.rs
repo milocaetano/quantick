@@ -1,3 +1,4 @@
+use crate::invariant::Invariant;
 use crate::{MarkScene, Px, PxRect, pos2};
 use std::any::Any;
 
@@ -189,7 +190,7 @@ fn payload_of<'a>(ctxt: &'a DrawContext<'_>) -> &'a RectanglePayload {
     ctxt.payload
         .as_any()
         .downcast_ref::<RectanglePayload>()
-        .expect("a rectangle always carries a rectangle payload")
+        .invariant("a rectangle always carries a rectangle payload")
 }
 
 /// Four stable grab points built from the two diagonal anchors. Handle identity follows

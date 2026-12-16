@@ -2,6 +2,7 @@
 //! object already on the chart is re-anchored, translated or shifted. The
 //! collection and its undo history live in [`super::collection`].
 
+use crate::invariant::Invariant;
 use crate::{
     ChartPoint, Drawing, DrawingBand, DrawingPayload, DrawingScope, Drawings, Duplicated,
     NewDrawing, ToolCatalog,
@@ -46,7 +47,7 @@ impl<T: ToolCatalog> Drawings<T> {
         let mut opening = Some(opening);
         for point in points {
             self.place_with(tool, band, *point, |_| {
-                opening.take().expect("one opening look per draft")
+                opening.take().invariant("one opening look per draft")
             });
         }
         self.draft_len() == points.len()
@@ -90,13 +91,13 @@ impl<T: ToolCatalog> Drawings<T> {
                 payload: fresh.payload,
             });
         }
-        let draft = self.draft.as_mut().expect("draft was installed above");
+        let draft = self.draft.as_mut().invariant("draft was installed above");
         draft.bind_text_zoom(self.text_spacing);
         draft.points.push(point);
         // A freehand draft (no anchor count) is finished by `finish_draft`.
         if tool.required_points() > 0 && draft.points.len() == tool.required_points() {
             let before = self.snapshot();
-            let placed = self.draft.take().expect("draft has points");
+            let placed = self.draft.take().invariant("draft has points");
             let placed = self.named(placed);
             self.items.push(truthful_scope(placed));
             self.select(Some(self.items.len() - 1));

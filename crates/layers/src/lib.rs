@@ -2,6 +2,16 @@
 //! External feature switches stay with their owners; transitions return typed
 //! writes instead of mirroring those owners' state.
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
+
 mod builtins;
 mod candle_aggression;
 mod constants;
