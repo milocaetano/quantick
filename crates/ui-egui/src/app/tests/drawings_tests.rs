@@ -162,7 +162,7 @@ fn a_secondary_drag_is_temporary_until_it_is_dismissed_or_converted() {
     );
     let drawings = app.active_tab().flow_pane.drawings.items();
     assert_eq!(drawings.len(), 1);
-    assert_eq!(drawings[0].tool.id(), crate::frvp::TOOL_ID);
+    assert_eq!(drawings[0].tool.id(), quantick_drawings::frvp::TOOL_ID);
 }
 
 #[test]

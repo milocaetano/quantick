@@ -1754,7 +1754,8 @@ fn the_wheel_over_the_ordinary_lane_zooms_its_window_not_the_candles() {
 
 /// Open the order-flow panel on Bubbles as the window menu's row does.
 fn open_bubbles(app: &mut QuantickApp) {
-    let open =
-        crate::app::menu_bar::MenuCall::OpenOrderFlowPanel(crate::ui_state::PanelSection::Bubbles);
+    let open = crate::app::menu_bar::MenuCall::OpenOrderFlowPanel(
+        quantick_stores::ui_state::PanelSection::Bubbles,
+    );
     _ = open.run(app as &mut crate::app::ControlWindow);
 }

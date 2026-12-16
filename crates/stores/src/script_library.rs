@@ -14,6 +14,16 @@ mod persistence;
 pub use catalog::{EMBEDDED_SCRIPTS, POPULAR_INDICATORS, ScriptMetadata, script_title};
 pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
 
+/// Default scripts folder, relative to the working directory.
+pub const DEFAULT_DIR: &str = "indicators";
+
+/// The scripts folder for this launch: the operator's explicit folder
+/// (`QUANTICK_INDICATORS_DIR`, read by the window), else [`DEFAULT_DIR`].
+#[must_use]
+pub fn operator_dir(explicit: Option<&str>) -> PathBuf {
+    explicit.map_or_else(|| PathBuf::from(DEFAULT_DIR), PathBuf::from)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptEntry {
     /// Menu label (the file name).

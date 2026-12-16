@@ -33,7 +33,7 @@ pub use loading::{
     ConfigError, ConfigSource, StartupSelectionError, apply_startup_selection, load_from,
     parse_config_source, read_config_source,
 };
-pub use sections::parse_with_private_section;
+pub use sections::{load_with_private_section, parse_with_private_section};
 pub use widgets::{DEFAULT_BIG_TRADE_PRESETS, NotionalKind, WidgetSetup};
 
 use crate::symbols_file::AddedSymbols;

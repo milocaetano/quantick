@@ -6,7 +6,7 @@ use quantick_chart::indicator_views::IndicatorViews;
 /// Objects event and surviving a rebuild.
 #[test]
 fn zigzag_objects_flow_to_the_views_and_survive_rebuild() {
-    let (_, text) = crate::indicators::library::EMBEDDED_SCRIPTS
+    let (_, text) = quantick_stores::script_library::EMBEDDED_SCRIPTS
         .iter()
         .find(|(name, _)| *name == "zigzag.pine")
         .expect("zigzag is embedded");

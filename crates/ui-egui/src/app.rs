@@ -176,12 +176,12 @@ fn saved_context_intervals(bars: &[String], time_bars: Option<&str>) -> Vec<i64>
     quantick_stores::ui_state::saved_context_intervals(bars, time_bars, default)
 }
 
-use crate::config::AppConfig;
 use crate::shell::Tab;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
-use crate::ui_state::{self, set_aside_notices};
 use quantick_feed::FeedHandle;
+use quantick_stores::config::AppConfig;
 use quantick_stores::symbols_file::{self, AddedSymbols};
+use quantick_stores::ui_state::{self, set_aside_notices};
 #[cfg(any(feature = "scenario-harness", test))]
 use replay_and_history::context_menu_point;
 

@@ -23,8 +23,8 @@ use crate::app::{GatewayPort, QuantickApp};
 // The history button retries those retained pages through its ordinary action.
 fn toolbar_caps(
     tab: &crate::shell::Tab,
-    config: &crate::config::AppConfig,
-) -> crate::config::FeedCapabilities {
+    config: &quantick_stores::config::AppConfig,
+) -> quantick_stores::config::FeedCapabilities {
     let mut caps = tab.capabilities(config);
     caps.history_paging |= tab.panes().any(|(pane, _)| pane.history_failed());
     caps

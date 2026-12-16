@@ -1,7 +1,7 @@
 use super::*;
-use crate::indicators::library::EMBEDDED_SCRIPTS;
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_engine::{Side, TickBarBuilder, Trade, golden as engine_golden};
+use quantick_stores::script_library::EMBEDDED_SCRIPTS;
 use rust_decimal::Decimal;
 
 /// `color.silver` in the dialect's palette — what a bullish biggest bar

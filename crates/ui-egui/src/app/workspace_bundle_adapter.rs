@@ -2,16 +2,15 @@
 //! [`bundle_desk`]. The headless sequence owns the order of every save,
 //! flush, reload and note; this adapter executes each step over the app's
 //! stores and ports.
-use crate::ui_state;
-use crate::ui_state::WorkspaceExt;
 use quantick_stores::bundle_desk::{self, CockpitDesk, ReloadStep};
 use quantick_stores::symbols_file;
+use quantick_stores::ui_state;
 
 pub(super) fn report_picker_lost(toast: &mut crate::surfaces::ToastSurface) {
     tracing::warn!(target: "quantick::app", schema_version = 1_u8,
         event_code = "WORKSPACE_PICKER_LOST", action = "picker_reset",
         "the file dialog closed without an answer");
-    let note = crate::workspace_bundle::PICKER_LOST_NOTE;
+    let note = quantick_stores::bundle::PICKER_LOST_NOTE;
     crate::surfaces::toast::note(toast, note, std::time::Instant::now());
 }
 
@@ -25,7 +24,7 @@ pub(crate) struct WorkspaceBundleAdapter<'a> {
     pub(super) dialogs: &'a mut crate::surfaces::layout_dialogs::LayoutDialogsSurface,
     pub(super) added_symbols: &'a mut quantick_stores::symbols_file::AddedSymbols,
     pub(super) drawing_presets: &'a mut quantick_drawings::presets::PresetStore,
-    pub(super) footprint_config: &'a mut crate::footprint_config::FootprintConfig,
+    pub(super) footprint_config: &'a mut quantick_stores::footprint_config::FootprintConfig,
     pub(super) chart_settings: &'a mut crate::surfaces::ChartSettingsSurface,
 }
 
@@ -59,14 +58,14 @@ impl WorkspaceBundleAdapter<'_> {
     /// the order.
     pub(super) fn export_workspace_to(&mut self, path: &std::path::Path) {
         let stores = crate::store_home::COCKPIT_STORES;
-        bundle_desk::export(self, path, stores, &crate::workspace_bundle::live_paths);
+        bundle_desk::export(self, path, stores, &quantick_stores::bundle::live_paths);
     }
 
     /// Open a workspace file over the live cockpit; [`bundle_desk::import`]
     /// owns the order.
     pub(super) fn import_workspace_from(&mut self, path: &std::path::Path) {
         let stores = crate::store_home::COCKPIT_STORES;
-        bundle_desk::import(self, path, stores, &crate::workspace_bundle::live_paths);
+        bundle_desk::import(self, path, stores, &quantick_stores::bundle::live_paths);
     }
 
     /// Show the trader where the cockpit is kept, and open it.
@@ -75,7 +74,7 @@ impl WorkspaceBundleAdapter<'_> {
     /// the durable home, had no single answer at all.
     pub(super) fn reveal_cockpit_home(&mut self) {
         let home = crate::store_home::home();
-        let note = crate::workspace_bundle::cockpit_home_note(home.as_deref());
+        let note = quantick_stores::bundle::cockpit_home_note(home.as_deref());
         self.note(note);
         let Some(home) = home else { return };
         // The journal panel's opener, not a second copy of the platform
@@ -124,7 +123,10 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
             }
             ReloadStep::Footprint => {
                 let file = files.footprint_settings_path();
-                *self.footprint_config = crate::footprint_config::load(file);
+                *self.footprint_config = quantick_stores::footprint_config::load(
+                    file,
+                    &crate::store_home::footprint_preset(),
+                );
             }
             ReloadStep::ChartSettings => super::chart_settings_wiring::reload(self.chart_settings),
             ReloadStep::IndicatorPresets => {
@@ -134,8 +136,11 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
             }
             ReloadStep::Book => files.book_mut().reload(),
             ReloadStep::Tabs => {
-                let workspace = ui_state::load(files.ui_state_path())
-                    .restore(&(*self.arrangement.config).clone());
+                let workspace = ui_state::restore(
+                    ui_state::load(files.ui_state_path()),
+                    self.arrangement.config,
+                    crate::pane::clamp_pane_fraction,
+                );
                 self.arrangement.restore_workspace(workspace);
             }
             ReloadStep::ChartLayers => {

@@ -80,7 +80,7 @@ fn a_right_click_is_the_tapes_only_on_the_tapes_side_of_the_divider() {
 /// charts one reading.
 #[test]
 fn a_chart_follows_the_window_until_it_is_configured_itself() {
-    use crate::footprint_config::{FootprintConfig, FootprintStyle};
+    use quantick_stores::footprint_config::{FootprintConfig, FootprintStyle};
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
     let window = FootprintConfig::default();
     assert_eq!(pane.footprint_config(&window), &window, "virgin follows");
@@ -114,7 +114,7 @@ fn a_range_profile_drawing_wants_the_footprint_ladders() {
 
     let frvp = quantick_drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
         .expect("frvp is registered");
     // The first anchor alone is an in-flight draft — accumulation must
     // already be on, or the preview would show an empty profile.
@@ -152,7 +152,7 @@ fn a_range_profile_wants_the_ladders_without_asking_for_the_layer() {
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
     let frvp = quantick_drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
         .expect("frvp is registered");
     assert!(
         !pane
@@ -389,7 +389,7 @@ fn add_indicator_view(pane: &mut ChartPane, kind: &str, columns: Vec<Vec<f64>>) 
 }
 
 fn test_areas(pane: &ChartPane, rect: egui::Rect) -> PlotAreas {
-    pane.plot_areas(rect, crate::config::FeedCapabilities::none())
+    pane.plot_areas(rect, quantick_stores::config::FeedCapabilities::none())
 }
 
 const TEST_PLOT: egui::Rect = egui::Rect {
@@ -560,7 +560,7 @@ fn drive_navigation_asking(
     let mut begin_text_edit = false;
     let style = crate::style::ChartStyle::default();
     let mut paper = crate::paper_trading::PaperTrading::new();
-    let footprint = crate::footprint_config::FootprintConfig::default();
+    let footprint = quantick_stores::footprint_config::FootprintConfig::default();
     let mut layers = quantick_layers::LayerActions::default();
     let mut drawing_chrome = crate::surfaces::drawing_chrome::new_owner();
     let mut strategies = crate::strategy_anchors::TabStrategies::default();
@@ -593,7 +593,7 @@ fn drive_navigation_asking(
                 paper_hud_here: false,
                 shared_pick: None,
                 shared: SharedInteraction::default(),
-                capabilities: crate::config::FeedCapabilities::none(),
+                capabilities: quantick_stores::config::FeedCapabilities::none(),
                 side_inferred: false,
                 price_tag: quantick_chart::bar_progress::TagProgress {
                     on: true,
@@ -639,7 +639,7 @@ fn with_chrome_over<R>(
     let mut begin_text_edit = false;
     let style = crate::style::ChartStyle::default();
     let mut paper = crate::paper_trading::PaperTrading::new();
-    let footprint = crate::footprint_config::FootprintConfig::default();
+    let footprint = quantick_stores::footprint_config::FootprintConfig::default();
     let mut layers = quantick_layers::LayerActions::default();
     let mut drawing_chrome = crate::surfaces::drawing_chrome::new_owner();
     body(&mut PaneChrome {
@@ -661,7 +661,7 @@ fn with_chrome_over<R>(
         paper_hud_here: false,
         shared_pick: None,
         shared: SharedInteraction::default(),
-        capabilities: crate::config::FeedCapabilities::none(),
+        capabilities: quantick_stores::config::FeedCapabilities::none(),
         side_inferred: false,
         price_tag: Default::default(),
         footprint: &footprint,

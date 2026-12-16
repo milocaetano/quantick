@@ -121,7 +121,7 @@ pub(crate) struct LayoutAdapter<'a> {
 
 /// The layouts and the market store this cockpit opens with, the drawings an
 /// older file left in its layouts already moved to their markets.
-pub(super) fn open_layout_store(config: &crate::config::AppConfig) -> LayoutStore {
+pub(super) fn open_layout_store(config: &quantick_stores::config::AppConfig) -> LayoutStore {
     market_settings::open_cockpit(
         config.clone(),
         crate::store_home::path(quantick_stores::layouts::LAYOUTS_FILE),

@@ -246,8 +246,8 @@ fn candle_aggression_paints_after_co_enabled_footprint_plates() {
     let (mut h, _events, _commands) = context_harness();
     let left = &mut h.state_mut().active_tab_mut().time_panes[0];
     left.model.viewport.zoom(5.0);
-    left.set_footprint_override(Some(crate::footprint_config::FootprintConfig {
-        style: crate::footprint_config::FootprintStyle::Split,
+    left.set_footprint_override(Some(quantick_stores::footprint_config::FootprintConfig {
+        style: quantick_stores::footprint_config::FootprintStyle::Split,
         show_numbers: false,
         show_delta_totals: false,
         ..Default::default()

@@ -1,8 +1,8 @@
 //! Synchronous imperative restore effects driven by the headless arrangement owner.
 use super::arrangement_adapter::ArrangementAdapter;
 use super::saved_context_intervals;
-use crate::ui_state;
 use quantick_session::tab::LegendFold;
+use quantick_stores::ui_state;
 use quantick_ui_model::tab_record::SavedFocusExt;
 use quantick_workspace::arrangement::{RestoreEffect, RestoreMode};
 use quantick_workspace::canvas_layout::CanvasLayout;

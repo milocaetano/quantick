@@ -27,6 +27,7 @@ Owner keys (other paths appear in full):
 | launch | `launch.rs` |
 | window | `launch/window.rs` |
 | loading | `loading.rs` |
+| stages | `pane/frame_stages.rs` |
 | account | `paper_account.rs` |
 | trading | `paper_trading.rs` |
 | route | `paper_trading/account_route.rs` |
@@ -73,8 +74,8 @@ Owner keys (other paths appear in full):
 | `QUANTICK_TOAST=paper` | toast | a **simulator acknowledgement** in that same lane, posted through `PaperTrading::show_toast` — the panel's own door. The `plain` and `undo` values raise a message *in* the lane; this one proves the route to it: the panel's outbox, the drain every tab goes through, and the eight-second clock the surface owns. It is the only way to photograph a paper acknowledgement at all — the paper demo trades inside the first second of a launch and the message is gone eight seconds later, so a run without this hook shows an empty lane and cannot tell that from a defect |
 | `QUANTICK_THEME=<toml>` | launch | appearance file override (all builds); read once, never automatically rewritten. Use a scratch copy for captures. See `docs/appearance.md`. |
 | `QUANTICK_FOOTPRINT_SETTINGS=<toml>` / `QUANTICK_FOOTPRINT_PRESETS=<toml>` / `QUANTICK_CANDLE_PRESETS=<toml>` | home | footprint settings/presets and candle looks. **Always use scratch files:** otherwise captures read and overwrite real setups when editing a knob. |
-| `QUANTICK_FOOTPRINT=<toml>` | `footprint_config.rs` | the **hand-written footprint preset** the app reads and must never rewrite, default `config/footprint.toml`. Distinct from `QUANTICK_FOOTPRINT_SETTINGS`, which is where in-app edits persist: point that one at a scratchpad, and point this one at a fixture when a capture needs a known ladder configuration rather than whatever the working directory happens to hold. A malformed file is logged and ignored, never fatal. |
-| `QUANTICK_FOOTPRINT_DEBUG=1` | `pane/frame_stages.rs` | appends the layer's own inputs to its legend (`[w<candle px> row<base row px> g<capture group> lvl<level> n<ladders>]`). The zoom-boundary bugs were all invisible from outside — this is the chart telling you which number it decided on |
+| `QUANTICK_FOOTPRINT=<toml>` | home | the **hand-written footprint preset** the app reads and must never rewrite, default `config/footprint.toml`. Distinct from `QUANTICK_FOOTPRINT_SETTINGS`, which is where in-app edits persist: point that one at a scratchpad, and point this one at a fixture when a capture needs a known ladder configuration rather than whatever the working directory happens to hold. A malformed file is logged and ignored, never fatal. |
+| `QUANTICK_FOOTPRINT_DEBUG=1` | stages | appends the layer's own inputs to its legend (`[w<candle px> row<base row px> g<capture group> lvl<level> n<ladders>]`). The zoom-boundary bugs were all invisible from outside — this is the chart telling you which number it decided on |
 | `QUANTICK_INDICATORS_AUTOSTART` / `QUANTICK_INDICATOR_SCRIPTS_AUTOSTART` | scenario | indicator panes / pine scripts |
 | `QUANTICK_INDICATOR_MOUSE_LINE=<index>` | harness | enables the guide for non-price indicator `index`. |
 | `QUANTICK_INDICATORS_DIR=<dir>` | launch | where the `.pine` script library is scanned from, default `./indicators` beside the working directory. Scanned once at startup, so it decides the session's indicator menu: point it at a fixture folder to photograph the menu, the attach dialog or a compile diagnostic against known scripts. A loaded file-backed script still follows its file, reloading on save. |
@@ -139,7 +140,7 @@ Owner keys (other paths appear in full):
 | `QUANTICK_FRVP_DEMO=stress` | env | `drawing-harness` opt-in. stages 25 000 venue candles and a whole-time-pane profile in its bounded `loading N of M bars` state; pair with `QUANTICK_FRVP_FOLD_BUDGET=1` to hold it for capture |
 | `QUANTICK_FRVP_DEMO_SELECT=1` | env | `drawing-harness` opt-in. leaves the demo profile selected with its editing context bar visible |
 | `QUANTICK_QUICK_RANGE_DEMO=<active\|ready\|future>[@<kind>[:<n>]]` | `surfaces/drawing_chrome/quick_range.rs` | needs the `quick-range-harness` feature; stages a range, no drawing: `active` holds it, `ready` shows its bar, `future` ends past the tape, `=1` is `ready`; `@kind` stages it on that indicator pane (ordinal `n`, default 0), none if absent or collapsed; unknown values do nothing |
-| `QUANTICK_FRVP_FOLD_BUDGET=<bars>` | `frvp.rs` | how much a profile's fold spends per frame (default 1500 bars-worth of map touches). `=1` advances one bar per frame, holding the filling state on screen for as long as a capture needs; a non-positive or unparseable value is refused and the default stands |
+| `QUANTICK_FRVP_FOLD_BUDGET=<bars>` | stages | how much a profile's fold spends per frame (default 1500 bars-worth of map touches). `=1` advances one bar per frame, holding the filling state on screen for as long as a capture needs; a non-positive or unparseable value is refused and the default stands |
 
 | `QUANTICK_PAPER_CALENDAR=1` | scenario | opens the report's Dates popover without picking days; the month grid shows each day's net, tinted by its sign. Uses the report open path and composes with report autostart. |
 | `QUANTICK_PAPER_CALENDAR=<YYYY-MM-DD>` | scenario | the same, with that day picked, the report cut to it and the grid paged to its month. A date that is not a real calendar day (`2026-02-30`, `2026-13-01`) is refused and no calendar opens, instead of silently landing on a normalised neighbour |

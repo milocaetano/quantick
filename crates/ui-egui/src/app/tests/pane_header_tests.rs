@@ -8,7 +8,6 @@ use super::candle_aggression::context_fixture;
 use super::candle_aggression::context_harness;
 use super::*;
 use crate::state::BarSpec;
-use crate::ui_state::PanelSection;
 use quantick_chart::pane_header::{BubbleSample, HeaderControl, LayerToggle};
 use quantick_control_handlers::orderflow_settings::{
     CLOSE_CAPABILITY_ID, OPEN_CAPABILITY_ID, SECTION_CAPABILITY_ID,
@@ -16,6 +15,7 @@ use quantick_control_handlers::orderflow_settings::{
 use quantick_control_handlers::wire::bubble_scale::BubbleScaleTarget;
 use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
 use quantick_orderflow::{LaneSide, LaneView};
+use quantick_stores::ui_state::PanelSection;
 use quantick_workspace::orderflow_panel::{PANEL_MAX_WIDTH_PX, PANEL_MIN_WIDTH_PX, PanelControl};
 use serde_json::json;
 

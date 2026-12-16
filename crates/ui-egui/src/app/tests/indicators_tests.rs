@@ -320,7 +320,7 @@ fn both_panes_reopen_with_the_legend_the_trader_folded() {
                 ..ui_state::SavedTab::new(
                     "binance",
                     "TESTUSDT",
-                    crate::config::DeclaredLayout::TimeAndFlow,
+                    quantick_stores::config::DeclaredLayout::TimeAndFlow,
                     "tick:50",
                 )
             }],

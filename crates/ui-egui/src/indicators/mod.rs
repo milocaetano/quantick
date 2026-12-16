@@ -6,8 +6,6 @@
 //! there. This module keeps the height arithmetic in `panes` that carves the
 //! pane band out of a window rect.
 
-pub(crate) mod library;
-
 // The egui `panes` split stays local.
 mod pane_rects;
 mod panes;

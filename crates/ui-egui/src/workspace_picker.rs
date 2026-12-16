@@ -30,7 +30,8 @@ fn open(picker: &mut WorkspacePicker, intent: WorkspacePick, suggested: Option<&
     if picker.is_open() {
         return;
     }
-    let start_dir = crate::workspace_bundle::default_dir();
+    let start_dir =
+        crate::store_home::home().map(|home| home.join(quantick_stores::bundle::BUNDLE_DIR));
     let (thread, title, kind) = match intent {
         WorkspacePick::Export => {
             // A save dialog starts in the bundle folder even before the first export.
@@ -55,7 +56,7 @@ fn open(picker: &mut WorkspacePicker, intent: WorkspacePick, suggested: Option<&
         kind,
         filter: Some(("quantick workspace", &["toml"])),
         start_dir,
-        file_name: suggested.map(crate::workspace_bundle::file_name_for),
+        file_name: suggested.map(quantick_stores::bundle::file_name_for),
     };
     picker.open(intent, request);
 }

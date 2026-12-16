@@ -15,11 +15,11 @@ use quantick_session::pane_flow::OrderflowPane;
 pub(crate) use quantick_session::pane_flow::{LiveLane, VisibleBarTimeline};
 use rust_decimal::Decimal;
 
-use crate::bubble_presets;
 use crate::scene_painter::EguiRect;
 use crate::viewport::Viewport;
 use quantick_chart::flow_scene::cell_hit::{CellProbe, flow_cell_at};
 use quantick_feed::worker_threads::OsThreads;
+use quantick_stores::bubble_presets;
 
 // What the controller tests below name through `use super::*`.
 #[cfg(test)]
@@ -74,7 +74,11 @@ impl OrderflowView {
     }
 
     fn on_worker(symbol: &str, worker: BookWorker) -> Self {
-        Self(OrderflowPane::new(symbol, worker, bubble_presets::load()))
+        Self(OrderflowPane::new(
+            symbol,
+            worker,
+            bubble_presets::load_operator(crate::launch::operator_paths().bubbles.as_deref()),
+        ))
     }
 
     /// Resolve the topmost displayed L2 heat cell under `position` from the frame the chart

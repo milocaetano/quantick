@@ -126,15 +126,16 @@ pub(crate) fn run() -> eframe::Result {
         environment.iter().map(String::as_str),
         &crate::hooks::declared_names(),
     ) {
-        crate::store_home::refuse_writes(reason);
+        quantick_workspace::write_refusal::refuse_writes(reason);
     }
 
     // Feed and asset are configuration, not constants. A malformed external
     // config is fatal and surfaced, never silently ignored.
     let (mut config, source, describe) =
-        crate::config::load(startup.env.config_path.as_deref(), |name| {
-            std::env::var(name).ok()
-        })
+        crate::surfaces::strategy_describe::provider::Worker::load_config(
+            startup.env.config_path.as_deref(),
+            |name| std::env::var(name).ok(),
+        )
         .unwrap_or_else(|e| {
             fatal(
                 "CONFIG_ERROR",
@@ -160,11 +161,11 @@ pub(crate) fn run() -> eframe::Result {
     // The saved workspace decides the market this window spawns, because a
     // feed is started here and handed to the app already streaming; an env
     // var naming the market wins for this one run.
-    let saved = crate::ui_state::load(&crate::store_home::path(
+    let saved = quantick_stores::ui_state::load(&crate::store_home::path(
         quantick_stores::ui_state::UI_STATE_FILE,
     ));
     let names_market = startup.env.names_market();
-    let opening = crate::ui_state::plan_opening(
+    let opening = quantick_stores::ui_state::plan_opening(
         saved,
         &mut config,
         names_market,

@@ -4,10 +4,10 @@ use crate::panel_test_support::TestPass as _;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use quantick_orderflow::{BubbleSizeReference, BubbleStyle, ConsumptionMark};
 
-use crate::bubble_presets::{BubblePreset, PresetSource, embedded};
 use crate::chart::PriceScale;
 use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_stores::bubble_presets::{BubblePreset, PresetSource, embedded};
 
 impl OrderflowView {
     pub(crate) fn published_capture_grouping_for_test(&self) -> Decimal {

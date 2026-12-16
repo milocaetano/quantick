@@ -1,9 +1,9 @@
 //! Platform and captured environment inputs for the headless cockpit home.
-pub(crate) use quantick_stores::home::*;
+//! The policy is `quantick_stores::home` and `quantick_ui_model::store_home`;
+//! this injects the documents shelf, the captured hooks, the operator's theme
+//! and a test build's scratch.
+use quantick_stores::home::CockpitStore;
 use quantick_ui_model::store_home::{StoreHome, cockpit_stores, store_path};
-#[cfg(test)]
-pub(crate) use quantick_workspace::write_refusal::refuse_writes_on_this_thread;
-pub(crate) use quantick_workspace::write_refusal::{WritesRefused, refuse_writes, writes_refused};
 use std::path::PathBuf;
 
 static HOME: StoreHome = StoreHome::new();
@@ -58,7 +58,7 @@ fn scratch(file: &str) -> PathBuf {
             crate::paper_state::scratch_path()
         }
         crate::paper_home::JOURNAL_SCRATCH => crate::scratch::thread_dir(file),
-        _ => test_path(file, crate::scratch::thread_dir),
+        _ => quantick_stores::home::test_path(file, crate::scratch::thread_dir),
     }
 }
 pub(crate) fn consolidate_once() {
@@ -73,6 +73,11 @@ pub(crate) fn consolidate_once() {
 pub(crate) fn rescue_notice() -> Option<String> {
     HOME.rescue_notice()
 }
+/// The launch-time footprint preset: `QUANTICK_FOOTPRINT` (a capture pointing
+/// at another preset; scenario harness only), else the tracked file.
+pub(crate) fn footprint_preset() -> PathBuf {
+    quantick_stores::footprint_config::preset_path(captured("QUANTICK_FOOTPRINT"))
+}
 
 #[cfg(test)]
 mod tests;
@@ -83,6 +88,7 @@ crate::hooks::declare_hooks![
     "QUANTICK_CANDLE_PRESETS",
     "QUANTICK_CHART_LAYERS",
     "QUANTICK_DRAWING_PRESETS",
+    "QUANTICK_FOOTPRINT",
     "QUANTICK_FOOTPRINT_SETTINGS",
     "QUANTICK_FOOTPRINT_PRESETS",
     "QUANTICK_INDICATOR_PRESETS",

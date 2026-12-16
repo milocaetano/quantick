@@ -1,7 +1,6 @@
 //! Adapters between stable pane appearance owners and the existing settings surface.
 use super::arrangement_host::ArrangementHost;
 use super::chart_layers_wiring::LayerWiring;
-use crate::footprint_config::FootprintConfig;
 use crate::pane::{ChartPane, PaneSide};
 use crate::style::ChartStyle;
 use crate::surfaces::{ChartSettingsTab, HostIntent, Surfaces};
@@ -10,6 +9,7 @@ use quantick_chart::pane_style::{ChartSurface, StyleSurface, StyleTarget};
 use quantick_control_handlers::chart_settings as settings;
 use quantick_control_handlers::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_stores::candle_presets::PresetError;
+use quantick_stores::footprint_config::FootprintConfig;
 use quantick_stores::{candle_settings::CandleSettings, footprint_presets::PresetStore};
 use quantick_ui_model::Model as _;
 use quantick_ui_model::chart_settings::{Intent, Model, Persistence, State};

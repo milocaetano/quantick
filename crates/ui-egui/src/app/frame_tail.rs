@@ -2,7 +2,6 @@
 use super::arrangement_host::ArrangementHost;
 use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
 use crate::{
-    config::AppConfig,
     feed_notice,
     surfaces::{
         BorrowedSurfaceEnv, PaperPanelEnv, SurfaceResponse, Surfaces, ToastSurface, ViewContext,
@@ -12,6 +11,7 @@ use eframe::egui;
 use quantick_chart_interaction::frame_tail_plan::FrameTailStage;
 use quantick_control_handlers::{recovery::reloaded, wire::recovery::RecoveryResult};
 use quantick_engine::civil::TzOffset;
+use quantick_stores::config::AppConfig;
 use std::time::Instant;
 
 pub(super) struct FrameTailOwners<'a> {

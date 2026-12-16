@@ -18,7 +18,8 @@ use quantick_session::pane_stack::TabPane;
 use quantick_engine::Bar;
 
 use crate::shell::{EguiShell, Tab};
-use crate::{app::control_host::WorkspaceRuntime, config::AppConfig, pane::ChartPane};
+use crate::{app::control_host::WorkspaceRuntime, pane::ChartPane};
+use quantick_stores::config::AppConfig;
 
 use super::types::{DecimalRange, canonical_f32, canonical_f64, finite_f32, wire_usize};
 

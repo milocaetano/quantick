@@ -25,6 +25,28 @@ struct Mailbox {
     current: tokio::sync::watch::Sender<Option<u64>>,
 }
 impl Worker {
+    /// The launch config, with this worker built from its private
+    /// `strategy_describe` section; `explicit` is the operator's
+    /// `QUANTICK_CONFIG`, read once by the launch composition.
+    pub(crate) fn load_config(
+        explicit: Option<&std::path::Path>,
+        lookup: impl FnOnce(&str) -> Option<String>,
+    ) -> Result<
+        (
+            quantick_stores::config::AppConfig,
+            quantick_stores::config::ConfigSource,
+            Self,
+        ),
+        quantick_stores::config::ConfigError,
+    > {
+        quantick_stores::config::load_with_private_section(
+            explicit,
+            &crate::store_home::path(quantick_stores::symbols_file::SYMBOLS_FILE),
+            "strategy_describe",
+            |settings: Settings| Self::configured(settings, lookup),
+        )
+    }
+
     pub(crate) fn configured(
         settings: Settings,
         lookup: impl FnOnce(&str) -> Option<String>,

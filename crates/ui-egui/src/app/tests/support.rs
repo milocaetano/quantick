@@ -183,7 +183,7 @@ pub(super) fn test_app_with_workspace_and_launch(
     // scratch home this bumps to, so two apps built on one thread never
     // restore each other's arrangement — the isolation the per-call
     // counters used to give, kept even under `--test-threads=1`.
-    crate::store_home::next_test_home();
+    quantick_stores::home::next_test_home();
     let (evt_tx, evt_rx) = mpsc::channel(64);
     let (book_tx, book_rx) = mpsc::channel(64);
     let (cmd_tx, cmd_rx) = mpsc::channel(16);

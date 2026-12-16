@@ -94,7 +94,7 @@ impl HealthCounters {
     pub(super) fn status_model(
         &self,
         runtime: &WorkspaceRuntime,
-        config: &crate::config::AppConfig,
+        config: &quantick_stores::config::AppConfig,
     ) -> statusbar::StatusModel {
         let tab = runtime.active_tab();
         let pane = tab.focused_pane();
@@ -124,7 +124,8 @@ impl HealthCounters {
             frame_avg_ms: self.frames.avg_ms(),
             frame_cpu_ms: self.cpu_frames.avg_ms(),
             show_perf: self.show_perf,
-            saves_off: crate::store_home::writes_refused().map(|refused| refused.to_string()),
+            saves_off: quantick_workspace::write_refusal::writes_refused()
+                .map(|refused| refused.to_string()),
         }
     }
 }

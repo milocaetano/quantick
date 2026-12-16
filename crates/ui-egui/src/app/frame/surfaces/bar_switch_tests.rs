@@ -16,7 +16,9 @@ fn tab(id: u64, dir: &std::path::Path) -> crate::shell::Tab {
             book_events,
             commands,
             notices: quantick_feed::silent_notices(),
-            capabilities: quantick_feed::fixed_capabilities(crate::config::FeedCapabilities::none()),
+            capabilities: quantick_feed::fixed_capabilities(
+                quantick_stores::config::FeedCapabilities::none(),
+            ),
             latency: quantick_feed::unsplit_latency(),
             replay: None,
         },

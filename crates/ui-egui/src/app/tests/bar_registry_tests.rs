@@ -485,7 +485,7 @@ fn show_as_trades_refused_toasts_the_selectors_reason() {
     use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
     let (mut app, _feed, _commands, _book) = test_app();
     app.apply_toolbar_action(crate::toolbar::ToolbarAction::DealRecording(
-        crate::deal_recording::DealRecordingAction::ShowAsTrades,
+        quantick_replay::recorder::DealRecordingAction::ShowAsTrades,
     ));
     let refusal = SelectionError::Unavailable(BarUnavailable::DealCounter).to_string();
     assert_eq!(
