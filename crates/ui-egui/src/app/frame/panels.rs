@@ -15,7 +15,6 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceResponse};
 use crate::surfaces::{HostEffect, Surfaces, ViewContext};
-use quantick_ui_model::paper_report::{Intent::Ledger, LedgerAction};
 use quantick_ui_model::tool_rail::{Effect, Facts, Intent};
 
 /// The browser window and, while the *active* tab plays a session, its
@@ -157,8 +156,7 @@ pub(super) fn draw_dock(
 ///
 /// The message names the flow chart rather than "the chart": in a split tab
 /// the time pane keeps its own, longer window, so the same round trip can be
-/// off this one and painted on that one. Only a `loud` ask toasts it: a
-/// picked ledger row leaves it to the chart's corner count.
+/// off this one and painted on that one. A quiet ask (a picked row) leaves it to the corner.
 pub(in crate::app) fn center_flow_on_trade(tab: &mut Tab, opened: i64, closed: i64, loud: bool) {
     let covered = tab
         .flow_pane
@@ -184,28 +182,14 @@ pub(in crate::app) fn center_flow_on_trade(tab: &mut Tab, opened: i64, closed: i
                 closed_ms = closed,
                 "jump-to-trade refused: the flow chart has no bar for the fills"
             );
-            // A picked row says it only in the chart's corner, never once per click.
-            let say = "This trade is outside the bars on the flow chart - nothing to centre on.";
             if loud {
-                tab.paper.show_toast(say.to_owned());
+                tab.paper.show_toast(
+                    "This trade is outside the bars on the flow chart - nothing to centre on."
+                        .to_owned(),
+                );
             }
         }
     }
-}
-
-/// A named pick in `tab`'s ledger: the transition a row click takes, then its centring.
-pub(in crate::app) fn pick_ledger_trade(
-    tab: &mut Tab,
-    pick: Option<quantick_control_handlers::trade::ChartPick<'_>>,
-) -> Result<bool, quantick_control_handlers::trade::PickRefusal> {
-    let (report, env) = tab.paper.account_mut().report_parts();
-    report.saved_rows(&env);
-    let intent = Ledger(report.pick(pick, env.live_closes(), env.symbol)?);
-    let ledger = report.update(intent).ledger;
-    if let Some(LedgerAction::Centre(opened, closed)) = ledger {
-        center_flow_on_trade(tab, opened, closed, false);
-    }
-    Ok(ledger.is_some())
 }
 
 /// Tell the connection states what this frame found: the active tab's on the

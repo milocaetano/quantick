@@ -1226,7 +1226,7 @@ fn a_named_pick_takes_the_click_path_and_refuses_a_row_the_ledger_lacks() {
         trades: &session,
         ..LiveCloses::default()
     };
-    let centre = |trade: &ClosedTrade| Some(LedgerAction::Centre(trade.opened_ms, trade.closed_ms));
+    let centre = |trade: &ClosedTrade| Some(LedgerAction::centre(trade));
     // `None`: refused as unknown; `Some(navigate)`: picked, asking `navigate`.
     let cases = [
         (
@@ -1256,8 +1256,10 @@ fn a_named_pick_takes_the_click_path_and_refuses_a_row_the_ledger_lacks() {
         ),
     ];
     for (name, pick, expected) in cases {
-        let mut state = State::default();
-        state.history_cache = Some(history_rows(rows.clone()));
+        let mut state = State {
+            history_cache: Some(history_rows(rows.clone())),
+            ..State::default()
+        };
         let answer = state.pick(Some(pick), live, "X");
         let Some(navigate) = expected else {
             assert_eq!(answer.err(), Some(PickRefusal::UnknownTrade), "{name}");
@@ -1265,13 +1267,31 @@ fn a_named_pick_takes_the_click_path_and_refuses_a_row_the_ledger_lacks() {
             continue;
         };
         let intent = answer.unwrap_or_else(|_| panic!("{name}: refused"));
-        let effects = Model::update(&mut state, Intent::Ledger(intent));
+        let effects = Model::update(&mut state, intent);
         assert_eq!(effects.ledger, navigate, "{name}");
         assert_eq!(state.chart_pick(), Some(pick), "{name}: picked");
         let cleared = state
             .pick(None, live, "X")
             .expect("a clear is never refused");
-        Model::update(&mut state, Intent::Ledger(cleared));
+        Model::update(&mut state, cleared);
         assert_eq!(state.chart_pick(), None, "{name}: cleared");
+    }
+}
+
+/// Every journal change the report hears moves its journal generation; a
+/// market change does not.
+#[test]
+fn journal_changes_move_the_journal_generation() {
+    let mut state = State::default();
+    for (row, intent, moved) in [
+        ("write", Intent::JournalChanged, true),
+        ("import", Intent::HistoryImported, true),
+        ("edit", Intent::JournalEdited, true),
+        ("folder", Intent::DirectoryChanged, true),
+        ("market", Intent::SymbolChanged, false),
+    ] {
+        let before = state.journal_generation();
+        Model::update(&mut state, intent);
+        assert_eq!(state.journal_generation() != before, moved, "{row}");
     }
 }

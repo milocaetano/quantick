@@ -3,11 +3,10 @@
 use crate::app::TabsPort;
 use eframe::egui::{Pos2, pos2};
 use quantick_control::wire::WireU64;
-use quantick_control_handlers::interaction::{InteractionLens, journaled_trade_selection};
+use quantick_control_handlers::interaction::{self, InteractionLens};
 
 pub(crate) use quantick_control_handlers::wire::interaction::{
-    CursorSnapshot, DrawingHitSnapshot, PaperTradeSelectionSnapshot, PointerSnapshot,
-    SelectionSnapshot,
+    CursorSnapshot, DrawingHitSnapshot, PointerSnapshot, SelectionSnapshot,
 };
 
 use crate::{
@@ -138,7 +137,9 @@ pub(crate) fn selection_identity<P: TabsPort + ?Sized>(app: &P) -> SelectionIden
             .and_then(|index| drawing_pane.drawings.items().get(index))
             .map(|drawing| (drawing_pane.id, drawing.id.0)),
         paper_trade_row: tab.paper.account().report.selected_trade(),
-        journaled_trade: journaled_trade_selection(tab.paper.account().report.chart_pick()),
+        journaled_trade: interaction::journaled_trade_selection(
+            tab.paper.account().report.chart_pick(),
+        ),
     }
 }
 
@@ -148,32 +149,19 @@ pub(crate) fn selection_snapshot<P: TabsPort + ?Sized>(app: &P) -> SelectionSnap
     let focused_pane = tab.pane(focused_side);
     let drawing_side = tab.drawing_side();
     let drawing_pane = tab.pane(drawing_side);
-    let drawing = drawing_pane
-        .drawings
-        .selected()
-        .and_then(|index| {
-            drawing_pane
-                .drawings
-                .items()
-                .get(index)
-                .map(|drawing| (index, drawing))
-        })
-        .map(|(index, drawing)| {
-            let side = quantick_control_handlers::tab_doors::pane_side_dto(drawing_side);
-            drawing_selection(drawing_pane.id, side, index, drawing)
-        });
+    let drawing = (drawing_pane.drawings.selected()).and_then(|index| {
+        let drawing = drawing_pane.drawings.items().get(index)?;
+        let side = quantick_control_handlers::tab_doors::pane_side_dto(drawing_side);
+        Some(drawing_selection(drawing_pane.id, side, index, drawing))
+    });
+    let pick = tab.paper.account().report.chart_pick();
     SelectionSnapshot {
         active_tab_id: WireU64::new(app.tab_reads().tabs().active_id()),
         focused_pane_id: WireU64::new(focused_pane.id),
         focused_pane_side: quantick_control_handlers::tab_doors::pane_side_dto(focused_side),
         drawing,
-        paper_trade_row: (tab.paper.account().report.selected_trade()).map(|row_index| {
-            PaperTradeSelectionSnapshot {
-                row_index: wire_usize(row_index),
-                provenance: "paper_trading_session_ledger".to_owned(),
-            }
-        }),
-        journaled_trade: journaled_trade_selection(tab.paper.account().report.chart_pick()),
+        paper_trade_row: interaction::session_trade_selection(pick),
+        journaled_trade: interaction::journaled_trade_selection(pick),
         event_row: unavailable("event_stream_selection_is_not_available"),
     }
 }

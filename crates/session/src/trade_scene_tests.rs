@@ -463,3 +463,19 @@ fn journaled_marks_are_hollow_and_session_marks_filled() {
     assert!(fills(true).iter().all(|fill| *fill == canvas), "hollow");
     assert!(fills(false).iter().all(|fill| *fill != canvas), "filled");
 }
+
+/// A click within the tooltip's reach of either picked mark keeps the pick;
+/// farther off, or with no marks standing, it lands off it.
+#[test]
+fn a_click_lands_off_the_pick_beyond_the_tooltip_reach() {
+    let marks = Some([[10.0, 10.0], [50.0, 10.0]]);
+    let cases = [
+        ("on the entry", marks, [12.0, 12.0], false),
+        ("on the exit, at the reach", marks, [58.0, 10.0], false),
+        ("between them", marks, [30.0, 10.0], true),
+        ("no marks", None, [10.0, 10.0], true),
+    ];
+    for (row, marks, pointer, off) in cases {
+        assert_eq!(crate::trade_scene::off_pick(marks, pointer), off, "{row}");
+    }
+}

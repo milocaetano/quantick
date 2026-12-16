@@ -44,6 +44,7 @@ use quantick_chart::price_tag::TimeChip;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::{LaneView, reserved_span_ms};
+use quantick_session::trade_scene;
 
 use super::draw_frame::{AxisChips, DrawFrame};
 use super::frame_layout::{
@@ -875,10 +876,8 @@ impl ChartPane {
         }
     }
 
-    /// The closed-trade marks the pane's "Show trades" choice and the ledger's
-    /// pick ask for, between the drawings and the live paper lines: history
-    /// under the orders still working. Answers where the picked trade's marks
-    /// stand.
+    /// The closed trades the pane's "Show trades" and the ledger's pick ask for, between the
+    /// drawings and the live paper lines; answers where the picked trade's marks stand.
     pub(super) fn paint_trade_marks(
         &self,
         frame: &DrawFrame<'_>,
@@ -893,18 +892,12 @@ impl ChartPane {
             canvas_background,
             ..
         } = frame;
-        let account = chrome.paper.account();
-        let (trades, selected) = quantick_session::trade_scene::shown_trades(
-            self.price_view.trades(),
-            (account.simulator_trades(), account.session_trade_sources()),
-            (
-                account.journaled.rows(),
-                account.journaled.session_broker_rows(),
-            ),
-            account.report.chart_pick(),
-        );
+        let (account, display) = (chrome.paper.account(), self.price_view.trades());
+        let pick = account.report.chart_pick();
+        let (trades, selected) =
+            trade_scene::account_trades(display, account, &account.journaled, pick);
         let palette = crate::theme::get(painter.ctx());
-        let frame = quantick_session::trade_scene::TradeFrame {
+        let frame = trade_scene::TradeFrame {
             chart: crate::scene_painter::flow_rect(chart_rect),
             scale: &scale,
             background: crate::scene_painter::premultiplied(canvas_background),
@@ -923,21 +916,20 @@ impl ChartPane {
                 .and_then(|_| self.slot_at_time(ms))
         };
         let x = |slot| self.model.viewport.x_center(slot, right, total);
-        let axes = quantick_session::trade_scene::TradeAxes {
+        let axes = trade_scene::TradeAxes {
             slot_at_time: &slot,
             x_at_slot: &x,
         };
-        let picked = quantick_session::trade_scene::picked_marks(&frame, &trades, selected, &axes);
-        self.layer_renderers
-            .trades(&mut super::render_registry::TradesPass {
-                painter,
-                frame: &frame,
-                trades: &trades,
-                selected,
-                slot: &slot,
-                x: &x,
-            });
-        picked
+        let (frame, trades) = (&frame, &trades);
+        let pass = &mut super::render_registry::TradesPass {
+            painter,
+            frame,
+            trades,
+            selected,
+            axes: &axes,
+        };
+        self.layer_renderers.trades(pass);
+        trade_scene::picked_marks(frame, trades, selected, &axes)
     }
 
     /// This frame's time labels, laid out once for the strip and the

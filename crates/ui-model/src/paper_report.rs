@@ -150,6 +150,13 @@ pub enum LedgerAction {
     OpenTicket,
     Edit(JournalEdit),
 }
+impl LedgerAction {
+    /// The quiet centring a picked row of `trade` asks for.
+    #[must_use]
+    pub const fn centre(trade: &quantick_trading::ClosedTrade) -> Self {
+        Self::Centre(trade.opened_ms, trade.closed_ms)
+    }
+}
 #[derive(Debug, PartialEq, Eq)]
 pub enum Load {
     Scoped(ReportRequest, TzOffset),
@@ -583,6 +590,11 @@ impl State {
     pub fn selected_trade(&self) -> Option<usize> {
         self.selected_trade
     }
+    /// Moves on every journal write, edit, import or folder change this
+    /// report hears of, for what reads the journals beside it.
+    pub fn journal_generation(&self) -> u64 {
+        self.sessions.journal_generation
+    }
     /// The selected ledger row, journaled or of this session, as the chart
     /// highlights it.
     pub fn chart_pick(&self) -> Option<ChartPick<'_>> {
@@ -603,10 +615,10 @@ impl State {
         pick: Option<ChartPick<'_>>,
         live: LiveCloses<'_>,
         chart: &str,
-    ) -> Result<LedgerIntent, PickRefusal> {
+    ) -> Result<Intent, PickRefusal> {
         let mut input = RowInput::default();
         let (symbol, trade) = match pick {
-            None => return Ok(LedgerIntent::ClearSelection),
+            None => return Ok(Intent::Ledger(LedgerIntent::ClearSelection)),
             Some(ChartPick::Session(index)) => {
                 input.select = Some(Some(index));
                 (chart, live.trades.get(index))
@@ -620,9 +632,8 @@ impl State {
             }
         };
         let trade = trade.ok_or(PickRefusal::UnknownTrade)?;
-        input.navigate =
-            (symbol == chart).then(|| LedgerAction::Centre(trade.opened_ms, trade.closed_ms));
-        Ok(LedgerIntent::Rows(Box::new(input)))
+        input.navigate = (symbol == chart).then_some(LedgerAction::centre(trade));
+        Ok(Intent::Ledger(LedgerIntent::Rows(Box::new(input))))
     }
     pub fn sessions(&self) -> &LedgerState {
         &self.sessions
@@ -841,8 +852,9 @@ impl crate::Model for Model {
                 state.calendar.open = false;
             }
             Intent::ReloadReport => return state.report_load(),
-            Intent::JournalChanged => {
+            Intent::JournalChanged | Intent::JournalEdited => {
                 state.history_cache = None;
+                state.sessions.journal_generation += 1;
                 if state.report_open {
                     return state.report_load();
                 }
@@ -850,6 +862,7 @@ impl crate::Model for Model {
             Intent::DirectoryChanged | Intent::HistoryImported => {
                 let directory = matches!(intent, Intent::DirectoryChanged);
                 state.history_cache = None;
+                state.sessions.journal_generation += 1;
                 state.ledger_pages = 1;
                 if directory {
                     state.report = None;
@@ -862,12 +875,6 @@ impl crate::Model for Model {
             Intent::SymbolChanged => {
                 state.history_cache = None;
                 state.selected_trade = None;
-            }
-            Intent::JournalEdited => {
-                state.history_cache = None;
-                if state.report_open {
-                    return state.report_load();
-                }
             }
             Intent::LoadedReport(loaded) => {
                 state.report = Some(loaded.history);

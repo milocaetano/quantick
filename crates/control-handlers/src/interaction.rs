@@ -11,9 +11,23 @@ use quantick_control_host::projection::{
 };
 
 use crate::wire::interaction::{
-    CursorSnapshot, JournaledTradeSelectionSnapshot, SelectionSnapshot,
+    CursorSnapshot, JournaledTradeSelectionSnapshot, PaperTradeSelectionSnapshot, SelectionSnapshot,
 };
+use quantick_control_host::wire::wire_usize;
 use quantick_paper::report::chart_trades::ChartPick;
+
+/// The ledger's chart pick when it is a row of this session, as the
+/// selection publishes it; a journaled row is `journaled_trade`.
+#[must_use]
+pub fn session_trade_selection(pick: Option<ChartPick<'_>>) -> Option<PaperTradeSelectionSnapshot> {
+    let ChartPick::Session(row_index) = pick? else {
+        return None;
+    };
+    Some(PaperTradeSelectionSnapshot {
+        row_index: wire_usize(row_index),
+        provenance: "paper_trading_session_ledger".to_owned(),
+    })
+}
 
 /// The ledger's chart pick when it is a journaled row, as the selection
 /// publishes it; a row of this session is `paper_trade_row`.
@@ -99,3 +113,7 @@ pub fn register<H: ?Sized + 'static, L: InteractionLens<H>>(
         |host: &H, _context: CaptureContext| L::selection(host),
     )
 }
+
+#[cfg(test)]
+#[path = "interaction_tests.rs"]
+mod interaction_tests;

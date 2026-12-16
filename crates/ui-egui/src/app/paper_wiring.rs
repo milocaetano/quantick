@@ -102,8 +102,7 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     }
     fn active_desk_mut(&mut self) -> Option<&mut dyn quantick_control_handlers::trade::TradeDesk> {
         let tabs = &mut self.runtime.tabs;
-        let active = tabs.active_index();
-        Some(&mut tabs.get_mut(active)?.paper)
+        Some(&mut tabs.get_mut(tabs.active_index())?.paper)
     }
     fn persist(&mut self, change: PaperSettingsChange) {
         self.runtime.paper_settings().persist(change);
@@ -113,12 +112,8 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     }
     fn export_journal(&mut self) -> Result<(std::path::PathBuf, usize), ExportRefusal> {
         let tabs = &mut self.runtime.tabs;
-        let active = tabs.active_index();
-        tabs.get_mut(active)
-            .ok_or(ExportRefusal::NoChart)?
-            .paper
-            .account
-            .export_now()
+        let tab = (tabs.get_mut(tabs.active_index())).ok_or(ExportRefusal::NoChart)?;
+        tab.paper.account.export_now()
     }
     fn journal_scope(&self) -> JournalScope {
         journal_scope(&self.runtime.tabs)
@@ -130,7 +125,15 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
         apply_journal_edit_across(&mut self.runtime.tabs, edit)
     }
     fn pick_ledger_trade(&mut self, pick: Option<ChartPick<'_>>) -> Result<bool, PickRefusal> {
-        super::frame::panels::pick_ledger_trade(self.runtime.active_tab_mut(), pick)
+        let tab = self.runtime.active_tab_mut();
+        let (report, env) = tab.paper.account_mut().report_parts();
+        report.saved_rows(&env);
+        let intent = report.pick(pick, env.live_closes(), env.symbol)?;
+        let ledger = report.update(intent).ledger;
+        if let Some(quantick_ui_model::paper_report::LedgerAction::Centre(from, to)) = ledger {
+            super::frame::panels::center_flow_on_trade(tab, from, to, false);
+        }
+        Ok(ledger.is_some())
     }
 }
 
@@ -164,7 +167,6 @@ pub(super) fn apply_journal_edit_across(
     let outcome = apply_journal_edit(&journal_scope(tabs), edit);
     if outcome.is_ok() {
         for tab in tabs.iter_mut() {
-            tab.paper.account_mut().journaled.forget();
             let (report, env) = tab.paper.account_mut().report_parts();
             report.journal_edited(&env);
         }

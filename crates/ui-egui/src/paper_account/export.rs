@@ -50,7 +50,6 @@ impl PaperAccount {
         };
         let summary = crate::paper_home::consolidate_into(self.trades_dir(), &[source]);
         self.set_toast(crate::paper_home::import_toast(&summary));
-        self.journaled.forget();
         let (report, env) = self.report_parts();
         report.history_imported(&env);
     }

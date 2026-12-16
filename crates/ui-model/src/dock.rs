@@ -41,6 +41,19 @@ pub struct PaperPanelEffects {
     pub route: Option<quantick_paper::route::RoutePress>,
 }
 impl PaperPanelEffects {
+    /// Take what a Trades-ledger gesture asked for; answers whether it opens
+    /// the ticket, which is the dock's own move.
+    pub fn ledger(&mut self, action: Option<crate::paper_report::LedgerAction>) -> bool {
+        use crate::paper_report::LedgerAction::{Centre, Edit, Navigate, OpenTicket};
+        match action {
+            Some(Navigate(opened, closed)) => self.navigate_to_trade = Some((opened, closed)),
+            Some(Centre(opened, closed)) => self.centre_on_trade = Some((opened, closed)),
+            Some(Edit(edit)) => self.journal_edit = Some(edit),
+            Some(OpenTicket) => return true,
+            None => {}
+        }
+        false
+    }
     /// Fold a later pass in: a set flag stays set, the first value wins.
     pub fn merge(&mut self, other: Self) {
         self.open_alerts |= other.open_alerts;

@@ -94,3 +94,20 @@ fn this_sessions_broker_files_are_held_apart() {
             .is_some_and(|key| key.is_broker())
     );
 }
+
+/// Through the account, a moved journal generation reads again; the same one
+/// holds what was read.
+#[test]
+fn follow_account_reads_again_once_the_generation_moved() {
+    let scratch = ScratchDir::new("chart-trades-generation");
+    let dir = scratch.path();
+    session(dir, "WIN", "a", SessionSource::Live, 10_000);
+    let mut account = PaperAccount::with_trades_dir(dir.to_path_buf());
+    account.set_symbol("WIN");
+    let mut journaled = JournaledTrades::default();
+    assert!(journaled.follow_account(&account, 0));
+    session(dir, "WIN", "b", SessionSource::Live, 20_000);
+    assert!(!journaled.follow_account(&account, 0), "held");
+    assert!(journaled.follow_account(&account, 1), "moved");
+    assert_eq!(journaled.rows().len(), 2, "the new file is read");
+}

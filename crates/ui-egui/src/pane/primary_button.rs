@@ -149,16 +149,10 @@ impl PaperArbitration<'_> {
             }
             false
         };
-        // A plain chart click outside the picked trade's marks, that no paper
-        // line took, drops the ledger's pick, as Escape does.
-        let on_pick = |at: egui::Pos2| {
-            (self.picked_trade).is_some_and(|marks| trade_scene::on_marks(marks, [at.x, at.y]))
-        };
-        let clicked = ui.input(|input| input.pointer.primary_clicked())
-            && pointer_position
-                .is_some_and(|position| aim_area.contains(position) && !on_pick(position));
-        let picked = chrome.paper.account().report.chart_pick().is_some();
-        if clicked && picked && !paper_gesture && !on_chrome && !tool_armed {
+        // A plain click off the pick that no paper line took drops it, as Escape does.
+        let aim = pointer_position.filter(|at| aim_area.contains(*at) && !paper_gesture);
+        let off = aim.is_some_and(|at| trade_scene::off_pick(self.picked_trade, [at.x, at.y]));
+        if off && !on_chrome && !tool_armed && ui.input(|input| input.pointer.primary_clicked()) {
             chrome.paper.account_mut().report.clear_selected_trade();
         }
         // The paper lines announce their grabbability (audit paper M3/M4):

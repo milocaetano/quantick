@@ -43,9 +43,10 @@ use quantick_chart::time_marks::fmt_time;
 use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
+use quantick_paper::PaperAccount;
 use quantick_paper::format::{exit_reason_word, fmt_decimal, fmt_duration_ms, position_word};
 use quantick_paper::pnl::SymbolPnl;
-use quantick_paper::report::chart_trades::ChartPick;
+use quantick_paper::report::chart_trades::{ChartPick, JournaledTrades};
 use quantick_paper::report::{HistoryRow, SessionSource};
 use quantick_trading::ClosedTrade;
 use rust_decimal::prelude::ToPrimitive;
@@ -161,6 +162,19 @@ pub fn shown_trades<'a>(
     (shown, selected)
 }
 
+/// [`shown_trades`] over `account`'s session closes and `journaled`'s rows.
+#[must_use]
+pub fn account_trades<'a>(
+    display: TradeDisplay,
+    account: &'a PaperAccount,
+    journaled: &'a JournaledTrades,
+    pick: Option<ChartPick<'_>>,
+) -> (Vec<ShownTrade<'a>>, Option<usize>) {
+    let session = (account.simulator_trades(), account.session_trade_sources());
+    let journal = (journaled.rows(), journaled.session_broker_rows());
+    shown_trades(display, session, journal, pick)
+}
+
 /// Where the picked trade's two marks stand, so the host can tell a click on
 /// the pick from one outside it; `None` with no pick or where these bars do
 /// not reach its fills.
@@ -175,12 +189,12 @@ pub fn picked_marks(
     endpoints(frame, trade, axes).map(|(entry, exit)| [entry, exit])
 }
 
-/// Whether `pointer` is on one of `marks`, as near as the tooltip asks.
+/// Whether a chart click at `pointer` lands off the [`picked_marks`]: farther
+/// from both than the tooltip reaches, or anywhere when none stand.
 #[must_use]
-pub fn on_marks(marks: [Point; 2], pointer: Point) -> bool {
-    marks
-        .iter()
-        .any(|mark| distance(*mark, pointer) <= HOVER_RADIUS_PX)
+pub fn off_pick(marks: Option<[Point; 2]>, pointer: Point) -> bool {
+    !marks
+        .is_some_and(|marks| (marks.iter()).any(|mark| distance(*mark, pointer) <= HOVER_RADIUS_PX))
 }
 
 /// One drawable mark, kept for the hover pass.

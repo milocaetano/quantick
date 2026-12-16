@@ -3,8 +3,9 @@
 //!
 //! Contract: [`JournaledTrades::follow`] reads the journals of the account's
 //! market at most once per change: when nothing is held, or when the folder or
-//! the market moved. The host calls [`JournaledTrades::forget`] on every
-//! journal write, edit or import it hears of. The rows are the ledger's own
+//! the market moved. [`JournaledTrades::follow_account`] also reads again once
+//! the host's journal generation moved, which the host moves on every journal
+//! write, edit or import it hears of. The rows are the ledger's own
 //! ([`super::journals::load`]), so a ledger pick ([`ChartPick`]) names one of
 //! them by its session and trade. The broker files this session still writes
 //! are held apart ([`JournaledTrades::session_broker_rows`]): those trades
@@ -43,6 +44,7 @@ pub enum PickRefusal {
 #[derive(Default)]
 pub struct JournaledTrades {
     read: Option<Read>,
+    generation: u64,
 }
 
 struct Read {
@@ -70,8 +72,12 @@ impl JournaledTrades {
         self.read = None;
     }
 
-    /// [`Self::follow`] for `account`'s market and the broker files it writes.
-    pub fn follow_account(&mut self, account: &crate::PaperAccount) -> bool {
+    /// [`Self::follow`] for `account`'s market and the broker files it writes,
+    /// forgetting what it held first when the journal `generation` moved.
+    pub fn follow_account(&mut self, account: &crate::PaperAccount, generation: u64) -> bool {
+        if std::mem::replace(&mut self.generation, generation) != generation {
+            self.forget();
+        }
         self.follow(
             &account.report_env(),
             account.session_broker_journal_paths(),

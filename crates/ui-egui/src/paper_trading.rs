@@ -34,12 +34,6 @@ pub(crate) use quantick_paper::desk::{
     ArmedPlacement, CmdEntryKind, CmdModifier, CmdTradingSettings,
 };
 
-// The report and the ledger moved to `paper_report`; these names did not.
-// The control plane, the dock and the harness hooks all reach them through
-// this module, and a type that changed address because its code did would
-// make every one of those callers pay for a move they did not ask for.
-pub(crate) use crate::paper_report::LedgerAction;
-
 pub(crate) mod account_route;
 mod cmd;
 mod input;
