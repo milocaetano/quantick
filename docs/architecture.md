@@ -13,7 +13,8 @@ Higher crates use lower ones, never the reverse. This diagram is copied from
 `RANK` in `crates/guards/src/graph.rs`, which is the authority.
 
 ```text
-rank 8  ui-egui                         the desktop window (egui painting, input)
+rank 9  ui-egui                         the desktop window (egui painting, input)
+rank 8  shell-runtime                   the window's non-egui runtime (workers, sound, homes)
 rank 7  gateway  ui-model  cli          control listener, UI logic, headless shell
 rank 6  control-handlers                what each control call does
 rank 5  control-wire  session  backtest

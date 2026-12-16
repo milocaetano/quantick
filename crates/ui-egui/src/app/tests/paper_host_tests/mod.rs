@@ -19,7 +19,7 @@ use crate::paper_trading::paint_ctx::cmd_preview_layout;
 use crate::paper_trading::*;
 // The desk's vocabulary and geometry, which the tests below arrange and
 // measure against; the rules themselves are tested in `quantick_paper`.
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::desk::PaperDrag;
 use quantick_paper::desk::geometry::{TAG_BUTTON_PX, TAG_GAP_PX};
 
@@ -730,7 +730,7 @@ fn a_band_too_short_for_a_tag_survives_the_paint_and_the_press() {
 }
 
 // The stored-pick-vs-configured-base precedence now lives in
-// `paper_home::chosen`, tested there beside the documents default.
+// `quantick_paper::home::chosen`, tested there beside the documents default.
 
 /// The host's duty when the panel's folder picker retargets the journal:
 /// the ledger forgets what it read from the old home. The account's side

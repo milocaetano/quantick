@@ -1,6 +1,7 @@
 //! One chart conversation driven against its provider and its chart: which
 //! intents are admitted, when the pinned chart has gone stale, and the order
 //! a preview and a save take. The host supplies the two ports and paints.
+use crate::invariant::Invariant;
 use crate::error::ModelError;
 use super::{
     Command, Context, Draft, Effects, HistoricalClose, Intent, Phase, Reply, Request, State,
@@ -146,12 +147,12 @@ pub fn dispatch(
 /// Warm and admit the previewed source before the library is touched; arm it
 /// only once its file exists.
 fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, ModelError> {
-    let context = state.context().expect("save requires pinned context");
+    let context = state.context().invariant("save requires pinned context");
     let source = &state
         .status
         .draft
         .as_ref()
-        .expect("save requires preview")
+        .invariant("save requires preview")
         .source;
     if let Some(drawing) = context.placement.drawing() {
         chart.check_region(context, drawing)?;

@@ -1,5 +1,16 @@
 //! Intent-driven UI state. Domain decisions remain in their owning crates.
 //! Time, snapshots and completion results arrive as intents; no clock is read.
+
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
+
 pub mod canvas_chrome_scene;
 pub mod canvas_guides;
 mod catalog;
@@ -8,9 +19,14 @@ pub mod discipline;
 pub mod error;
 pub mod frame_settlement;
 #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
+#[allow(
+    clippy::expect_used,
+    reason = "dev-only scenario harness: a missing fixture fails the scenario"
+)]
 pub mod harness;
 pub mod indicator_layout;
 pub mod indicator_manager;
+mod invariant;
 pub mod late_effects;
 #[cfg(any(feature = "scenario-harness", test))]
 pub mod launch_scenario;

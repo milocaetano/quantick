@@ -147,14 +147,9 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
     ),
     ("crates/ui-egui/src/shell.rs", crate::shell::HOOKS),
     (
-        "crates/ui-egui/src/footprint_config.rs",
-        crate::footprint_config::HOOKS,
-    ),
-    (
         "crates/ui-egui/src/pane/frame_stages.rs",
         crate::pane::frame_stages::HOOKS,
     ),
-    ("crates/ui-egui/src/frvp.rs", crate::frvp::HOOKS),
     (
         "crates/ui-egui/src/strategy_desk/window.rs",
         crate::strategy_desk::window::HOOKS,

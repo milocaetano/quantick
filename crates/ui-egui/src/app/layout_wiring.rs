@@ -1,4 +1,4 @@
-//! How the app keeps every pane equal to *its* layout ([`crate::layouts`]):
+//! How the app keeps every pane equal to *its* layout ([`quantick_workspace::layout_document`]):
 //! the layout operations the strip, the menu, the keyboard and the control
 //! plane all call. Which pane shows which layout is
 //! `quantick_ui_model::layout_ops`'s; how an indicator edit reaches every
@@ -15,14 +15,15 @@ use quantick_workspace::drawing_identity::DurableDrawingRef as DurableIdentity;
 use quantick_workspace::pane_layout::PaneLayout;
 use std::time::Instant;
 
-use crate::layouts::{DrawingKey, LayoutBook, LayoutError, LayoutId};
 use crate::pane::{ChartPane, PaneSide};
 use quantick_stores::indicator_state::SavedIndicator;
+use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};
+use quantick_workspace::market_settings::DrawingKey;
 
 use super::workspace_calls::WorkspaceCalls;
 use crate::control::layout::{LayoutOwner, LayoutTab};
-use crate::workspace_store::LayoutStore;
 use quantick_stores::market_settings;
+use quantick_workspace::layout_store::LayoutStore;
 
 mod bar_progress;
 mod desk;
@@ -109,7 +110,7 @@ pub(crate) struct LayoutAdapter<'a> {
     pub(super) tabs: &'a mut crate::app::arrangement_host::ArrangementHost,
     pub(super) active: usize,
     pub(super) indicators: &'a mut super::indicator_manager::IndicatorState,
-    pub(super) store: &'a mut crate::workspace_store::LayoutStore,
+    pub(super) store: &'a mut quantick_workspace::layout_store::LayoutStore,
     pub(super) book: &'a quantick_stores::workspaces::WorkspaceBookStore,
     pub(super) drawing_chrome: &'a mut crate::surfaces::DrawingChromeSurface,
     pub(super) toast: &'a mut crate::surfaces::ToastSurface,
@@ -120,7 +121,7 @@ pub(crate) struct LayoutAdapter<'a> {
 
 /// The layouts and the market store this cockpit opens with, the drawings an
 /// older file left in its layouts already moved to their markets.
-pub(super) fn open_layout_store(config: &crate::config::AppConfig) -> LayoutStore {
+pub(super) fn open_layout_store(config: &quantick_stores::config::AppConfig) -> LayoutStore {
     market_settings::open_cockpit(
         config.clone(),
         crate::store_home::path(quantick_stores::layouts::LAYOUTS_FILE),

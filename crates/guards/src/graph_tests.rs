@@ -465,12 +465,83 @@ fn the_ceiling_counts_the_shell_layer_once() {
     assert_eq!(
         alone,
         ["engine", "shell-runtime"],
-        "today's layer is `ui-egui`"
+        "a layer of `ui-egui` alone would count the runtime"
     );
-    let both: Vec<String> = links_outside_the_layer(&manifests, &["ui-egui", "shell-runtime"])
+    assert_eq!(SHELL_LAYER, ["ui-egui", "shell-runtime"]);
+    let both: Vec<String> = links_outside_the_layer(&manifests, SHELL_LAYER)
         .into_iter()
         .collect();
     assert_eq!(both, ["engine", "feed"], "the layer counts as one crate");
+}
+
+/// The shell's runtime sits in the shell layer, below the window and above
+/// everything it links, and may link `feed` and `platform` as the window does.
+#[test]
+fn the_shell_runtime_is_ranked_below_the_window_and_may_link_the_exceptions() {
+    assert!(rank_of("shell-runtime") < rank_of("ui-egui"));
+    assert!(rank_of("shell-runtime") > rank_of("ui-model"));
+    assert!(rank_of("shell-runtime") > rank_of("gateway"));
+    for exception in ["feed", "gateway", "platform"] {
+        assert!(
+            allowed_consumers(exception).is_some_and(|by| by.contains(&"shell-runtime")),
+            "`{exception}`"
+        );
+    }
+}
+
+/// A test-only feature of the shell's runtime turned on outside a dev table
+/// is a finding wherever it is spelled: a plain or build dependency entry,
+/// another crate's `[features]` table, or the runtime's own `default`. The
+/// dev table may name it.
+#[test]
+fn a_test_only_feature_outside_a_dev_table_is_a_finding() {
+    let runtime =
+        "quantick-shell-runtime = { path = \"../shell-runtime\", features = [\"test-support\"] }\n";
+    let root = workspace(
+        "graph-dev-only-features",
+        &[
+            ("engine", ""),
+            (
+                "shell-runtime",
+                &format!(
+                    "{}\n[features]\ndefault = [\"test-support\"]\ntest-support = []\n",
+                    edge("engine")
+                ),
+            ),
+            ("ui-model", runtime),
+            (
+                "ui-egui",
+                &format!(
+                    "{}\n[features]\nharness = [\"quantick-shell-runtime/test-support\"]\n\
+                     \n[build-dependencies]\n{runtime}\n[dev-dependencies]\n{runtime}",
+                    edge("shell-runtime")
+                ),
+            ),
+        ],
+    );
+    let findings: Vec<Finding> =
+        dev_only_features_stay_in_dev_tables(&crate_manifests(root.path()));
+    let lines: Vec<&str> = findings.iter().map(|f| f.line.as_str()).collect();
+    assert_eq!(lines.len(), 4, "{lines:#?}");
+    assert!(
+        lines[0].starts_with("crates/shell-runtime/Cargo.toml: turns on `shell-runtime`'s test-only feature `test-support` from a `[features]` table")
+            && lines[1].starts_with("crates/ui-egui/Cargo.toml: turns on `shell-runtime`'s test-only feature `test-support` from a dependency table")
+            && lines[2].starts_with("crates/ui-egui/Cargo.toml: turns on `shell-runtime`'s test-only feature `test-support` from a `[features]` table")
+            && lines[3].starts_with("crates/ui-model/Cargo.toml: turns on `shell-runtime`'s test-only feature `test-support` from a dependency table")
+            && findings.iter().all(|f| f.line.ends_with(RULE_DEV_ONLY_FEATURES)
+                && f.remedy == REMEDY_DEV_ONLY_FEATURES),
+        "{lines:#?}"
+    );
+}
+
+/// The feature list is read wherever the value spells it.
+#[test]
+fn a_feature_list_is_read_however_it_is_spaced() {
+    assert_eq!(
+        features_listed("{ path = \"../x\", features=[\"a\",\"b\"] }"),
+        ["a", "b"]
+    );
+    assert_eq!(features_listed("{ path = \"../x\" }"), Vec::<&str>::new());
 }
 
 #[test]

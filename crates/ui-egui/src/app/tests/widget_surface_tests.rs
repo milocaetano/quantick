@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 /// The shipped Binance BTCUSDT tab, holding a book and a tape.
 fn live_btc_tab() -> QuantickApp {
-    crate::store_home::next_test_home();
+    quantick_stores::home::next_test_home();
     let (evt_tx, evt_rx) = mpsc::channel(64);
     let (_book_tx, book_rx) = mpsc::channel(64);
     let (cmd_tx, mut cmd_rx) = mpsc::channel(16);

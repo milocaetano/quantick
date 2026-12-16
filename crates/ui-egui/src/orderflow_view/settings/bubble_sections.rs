@@ -19,7 +19,9 @@ use quantick_orderflow::{
     format_window_ms, lane_window_label, lane_window_options, lane_window_pick, same_lane_window,
 };
 
-use crate::orderflow_view::constants::{
+use crate::panel_chrome;
+use quantick_layers::ChartLayer;
+use quantick_orderflow::config::controls::{
     CLUSTER_WINDOW_CHOICES_MS, DETAIL_MIN_RADIUS_RANGE, DOT_FULL_QUANTITY_DRAG_SPEED,
     DOT_FULL_QUANTITY_RANGE, DUST_FOLD_CHOICES_MS, FRONT_LENGTH_SCALE_RANGE, FRONT_WIDTH_RANGE,
     HALO_STRENGTH_RANGE, IMPACT_RING_WIDTH_RANGE, LABEL_MIN_RADIUS_RANGE, LANE_CLUSTER_CHOICES_MS,
@@ -28,8 +30,6 @@ use crate::orderflow_view::constants::{
     SIDE_OFFSET_RANGE, SIZE_REFERENCE_QUANTITY_DRAG_SPEED, SIZE_REFERENCE_QUANTITY_RANGE,
     SPHERE_HIGHLIGHT_RANGE, SPHERE_SHADING_RANGE, TRAIL_LENGTH_RANGE, TRAIL_OPACITY_RANGE,
 };
-use crate::panel_chrome;
-use quantick_layers::ChartLayer;
 use quantick_orderflow::config::theme::ThemeBubbleRgb;
 
 fn select<T: Copy + PartialEq, L: Into<egui::WidgetText>>(

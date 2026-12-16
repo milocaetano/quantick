@@ -1,5 +1,6 @@
 //! Retry advice from authenticated registry metadata and outstanding requests.
 
+use crate::invariant::Invariant;
 use std::collections::BTreeMap;
 
 use quantick_control::{
@@ -35,7 +36,7 @@ impl RetryState {
         if self.pending.len() >= MAX_PENDING {
             return Err(ControlError::new(
                 quantick_control::id::ErrorCode::new(codes::BACKPRESSURE)
-                    .expect("known error code"),
+                    .invariant("known error code"),
                 "read outstanding responses before sending more requests",
                 true,
             ));

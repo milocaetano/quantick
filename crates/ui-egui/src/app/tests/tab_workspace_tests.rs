@@ -391,11 +391,11 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
     let before = live_recipe(&app.runtime, other).expect("an open tab");
 
     let window = app.runtime.footprint_config.clone();
-    let style = crate::footprint_config::FootprintStyle::ALL
+    let style = quantick_stores::footprint_config::FootprintStyle::ALL
         .into_iter()
         .find(|style| *style != window.style)
         .expect("more than one style");
-    let change = crate::footprint_config::FootprintConfig { style, ..window };
+    let change = quantick_stores::footprint_config::FootprintConfig { style, ..window };
     app.layers()
         .apply_footprint_change(crate::surfaces::FootprintChange::Applied(Box::new(change)));
     app.layout_adapter()
@@ -653,7 +653,7 @@ fn a_new_workspace_reads_clean_after_real_frames() {
     let (layer, enabled) = some_layer(&app, first, 0);
     app.book_mut().save_as(first, "Styled").unwrap();
     let window = app.runtime.footprint_config.clone();
-    let different = crate::footprint_config::FootprintStyle::ALL
+    let different = quantick_stores::footprint_config::FootprintStyle::ALL
         .into_iter()
         .find(|style| *style != window.style)
         .unwrap();
@@ -1147,9 +1147,9 @@ fn a_flow_bar_size_change_never_counts_as_a_drawing_edit() {
     let slot = app.active_tab().pane(PaneSide::Flow).slots() / 2;
     let flow = app.active_tab().pane(PaneSide::Flow);
     let time = flow.slot_open_time(slot).expect("bars to anchor on");
-    let tool = crate::drawings::DrawingTool::by_id("horizontal-line").expect("the tool");
+    let tool = quantick_drawings::DrawingTool::by_id("horizontal-line").expect("the tool");
     #[allow(clippy::cast_precision_loss)]
-    let point = crate::drawings::ChartPoint::at_time(slot as f32, 100.0, Some(time));
+    let point = quantick_drawings::ChartPoint::at_time(slot as f32, 100.0, Some(time));
     let flow = app.active_tab_mut().pane_mut(PaneSide::Flow);
     assert!(flow.drawings.place(tool, point), "a level places");
     frames(&mut app, 2);
@@ -2418,7 +2418,11 @@ fn restore_desk(
     let config = app.config.clone();
     let desk = ui_state::Workspace::new(true, None, 0, vec![saved], None);
     app.arrangement_adapter()
-        .restore_workspace(desk.restore(&config));
+        .restore_workspace(ui_state::restore(
+            desk,
+            &config,
+            crate::pane::clamp_pane_fraction,
+        ));
     frames(app, 4);
 }
 
@@ -2595,7 +2599,11 @@ fn the_real_frame_adopts_a_restored_tab_on_its_saved_workspace() {
     let config = app.config.clone();
     let desk = ui_state::Workspace::new(true, None, 0, vec![saved], None);
     app.arrangement_adapter()
-        .restore_workspace(desk.restore(&config));
+        .restore_workspace(ui_state::restore(
+            desk,
+            &config,
+            crate::pane::clamp_pane_fraction,
+        ));
     let restored = app.runtime.tabs.active_id();
     assert_eq!(app.active_tab().core.symbol, "ETHUSDT");
     assert!(

@@ -408,7 +408,10 @@ fn the_saved_workspace_describes_the_window_that_saved_it() {
 
     assert_eq!(workspace.tabs.len(), 1);
     let tab = &workspace.tabs[0];
-    assert_eq!(tab.layout, crate::config::DeclaredLayout::TimeAndFlow);
+    assert_eq!(
+        tab.layout,
+        quantick_stores::config::DeclaredLayout::TimeAndFlow
+    );
     assert_eq!(tab.split_fraction, Some(0.35));
     assert_eq!(tab.focus, Some(ui_state::SavedFocus::Flow));
     assert_eq!(
@@ -701,10 +704,10 @@ fn the_cursor_resolves_the_bar_canvas_and_mark_under_the_pointer() {
     let flow = &mut h.state_mut().active_tab_mut().flow_pane;
     assert!(flow.drawings.place_with(
         drawing_tool("horizontal-line"),
-        &drawings::DrawingBand::Price,
+        &quantick_drawings::DrawingBand::Price,
         ChartPoint::at_time(slot as f32 + 0.5, price, Some(time)),
-        |tool| drawings::NewDrawing::explicit(
-            drawings::DrawingStyle::default(),
+        |tool| quantick_drawings::NewDrawing::explicit(
+            quantick_drawings::DrawingStyle::default(),
             tool.default_payload()
         ),
     ));
@@ -1063,8 +1066,8 @@ fn control_idle_dense_replay_benchmark() {
 #[test]
 fn the_window_attention_adapter_routes_lanes_and_leaves_the_alarm_state() {
     struct Refusing;
-    impl crate::audio::AlertSink for Refusing {
-        fn play(&mut self, _cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
+    impl quantick_alerts::delivery::AlertSink for Refusing {
+        fn play(&mut self, _cues: &[quantick_strategy::sound::Cue]) -> Result<(), &'static str> {
             Err("no audio output device could be opened")
         }
     }

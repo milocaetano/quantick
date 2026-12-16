@@ -332,7 +332,7 @@ fn the_report_names_every_single_consumer_crate() {
         .expect("the count row is printed");
     assert_eq!(listed.len().to_string(), counted, "{listed:?}");
     assert!(
-        listed.contains(&"single_consumer.feed	ui-egui"),
+        listed.contains(&"single_consumer.shell-runtime	ui-egui"),
         "{listed:?}"
     );
 }

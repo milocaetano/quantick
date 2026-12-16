@@ -1,8 +1,9 @@
 //! Native chart and stdio MCP both use the window's conversation.
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use crate::surfaces::strategy_describe::provider::{Settings, Worker};
 use quantick_control::error::ControlError;
+use quantick_shell_runtime::strategy_describe::Worker;
+use quantick_ui_model::strategy_describe::settings::Settings;
 use quantick_ui_model::strategy_describe::{Command, Intent, Phase, Status};
 use serde_json::{Value, json};
 mod http;
@@ -27,7 +28,7 @@ const ORACLE: &str = include_str!("../../../scripts/renko_poc_flip.pine");
 fn configured(endpoint: &str, key: &str) -> Worker {
     let dir = crate::scratch::ScratchDir::new("strategy-config");
     let path = dir.join("feeds.toml");
-    let mut table: toml::Table = toml::from_str(crate::config::EMBEDDED_DEFAULT).unwrap();
+    let mut table: toml::Table = toml::from_str(quantick_stores::config::EMBEDDED_DEFAULT).unwrap();
     let section = format!(
         "enabled=true\nprovider='openai-compatible'\nmodel='fixture'\nendpoint='{endpoint}'\n{key}"
     );
@@ -36,7 +37,8 @@ fn configured(endpoint: &str, key: &str) -> Worker {
         toml::Value::Table(toml::from_str(&section).unwrap()),
     );
     std::fs::write(&path, toml::to_string(&table).unwrap()).unwrap();
-    crate::config::load(Some(&path), |name| {
+    let symbols = crate::store_home::path(quantick_stores::symbols_file::SYMBOLS_FILE);
+    Worker::load_config(Some(&path), &symbols, |name| {
         (name == "TEST_KEY").then(|| "fixture-credential".into())
     })
     .unwrap()

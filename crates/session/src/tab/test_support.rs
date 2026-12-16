@@ -104,6 +104,9 @@ impl PaneFlow for TestFlow {
     fn reset_flow_executions(&mut self) {
         self.0.reset_flow_executions();
     }
+    fn worker_progress(&self) -> Option<quantick_backpressure::progress::ProgressSnapshot> {
+        Some(self.0.worker_progress())
+    }
 }
 
 impl ConfigDoor for TestFlow {

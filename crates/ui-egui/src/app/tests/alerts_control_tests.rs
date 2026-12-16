@@ -253,7 +253,7 @@ fn alert_socket_crud_retry_and_readback() {
     app.runtime
         .alerts
         .core
-        .reload(crate::metrics::wall_clock_ms())
+        .reload(quantick_shell_runtime::metrics::wall_clock_ms())
         .unwrap();
     let read = remote_call(
         &mut app,
@@ -430,7 +430,7 @@ fn alert_socket_target_binding_and_reopen() {
     app.runtime
         .alerts
         .core
-        .reload(crate::metrics::wall_clock_ms())
+        .reload(quantick_shell_runtime::metrics::wall_clock_ms())
         .unwrap();
     run_frame(&mut app, &ctx);
     let matches = app

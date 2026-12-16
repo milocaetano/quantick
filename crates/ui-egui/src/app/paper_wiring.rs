@@ -15,7 +15,7 @@ use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
 
 use super::arrangement_host::ArrangementHost;
 use crate::paper_trading::PaperTrading;
-use crate::workspace_store::WorkspaceStore;
+use quantick_shell_runtime::workspace_store::WorkspaceStore;
 
 pub(crate) use quantick_session::paper::SharedChange as PaperSettingsChange;
 
@@ -123,7 +123,7 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     fn journal_scope(&self) -> JournalScope {
         journal_scope(&self.runtime.tabs)
     }
-    fn journal_timezone(&self) -> crate::timezone::TzOffset {
+    fn journal_timezone(&self) -> quantick_engine::civil::TzOffset {
         self.runtime.tz
     }
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {

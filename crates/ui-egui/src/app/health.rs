@@ -10,13 +10,16 @@ use std::time::Instant;
 
 use eframe::egui;
 
-use crate::metrics::{self, FrameStats};
 use crate::statusbar;
 pub(super) use quantick_chart::health_summary::emit_style_changed;
-use quantick_chart::health_summary::{HealthReading, ReplayFigures, WindowGeometry};
+use quantick_chart::health_summary::{
+    EnvelopePane, HealthReading, LiveEnvelope, ReplayFigures, WindowGeometry,
+};
+use quantick_chart_interaction::frame_stats::FrameStats;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::engine::OrderflowHealth;
 use quantick_platform::ClientProbe;
+use quantick_shell_runtime::metrics;
 
 use super::workspace_runtime::WorkspaceRuntime;
 
@@ -37,7 +40,7 @@ pub(super) struct HealthCounters {
     pub(super) trades_since_summary: u64,
     /// What the last summary said about the live envelope, so its warnings
     /// speak once per event.
-    pub(super) envelope: envelope::EnvelopeWatch,
+    pub(super) envelope: LiveEnvelope,
     pub(super) last_summary: Instant,
     // Whether the status bar shows the perf readings (View → perf readings).
     pub(super) show_perf: bool,
@@ -51,7 +54,7 @@ impl HealthCounters {
             frames: FrameStats::new(120),
             cpu_frames: FrameStats::new(120),
             trades_since_summary: 0,
-            envelope: envelope::EnvelopeWatch::default(),
+            envelope: LiveEnvelope::default(),
             last_summary: Instant::now(),
         }
     }
@@ -92,7 +95,7 @@ impl HealthCounters {
     pub(super) fn status_model(
         &self,
         runtime: &WorkspaceRuntime,
-        config: &crate::config::AppConfig,
+        config: &quantick_stores::config::AppConfig,
     ) -> statusbar::StatusModel {
         let tab = runtime.active_tab();
         let pane = tab.focused_pane();
@@ -122,7 +125,8 @@ impl HealthCounters {
             frame_avg_ms: self.frames.avg_ms(),
             frame_cpu_ms: self.cpu_frames.avg_ms(),
             show_perf: self.show_perf,
-            saves_off: crate::store_home::writes_refused().map(|refused| refused.to_string()),
+            saves_off: quantick_workspace::write_refusal::writes_refused()
+                .map(|refused| refused.to_string()),
         }
     }
 }
@@ -176,7 +180,19 @@ fn reading<'a>(
         feed_arrival_ms: tab.link.trade_arrival_ms(),
         trades_per_s,
         live_trades: tab.link.live_trades,
-        envelope: envelope::observe(&runtime.tabs, trades_per_s, book_updates_per_s),
+        envelope: LiveEnvelope::observe(
+            trades_per_s,
+            book_updates_per_s,
+            runtime.tabs.iter_with_ids().flat_map(|(tab_id, tab)| {
+                tab.panes().map(move |(pane, _side)| EnvelopePane {
+                    tab: tab_id,
+                    pane: pane.id,
+                    workers: pane.workers(),
+                    retained_trades: pane.series.state.trades().len(),
+                    retained_bars: pane.series.state.bars().len(),
+                })
+            }),
+        ),
         flow: &tab.flow_pane.series.state,
         canvas_layout: tab.canvas.layout,
         geometry,
@@ -201,9 +217,8 @@ fn reading<'a>(
         replay,
         symbol: tab.core.symbol.as_str(),
         slow_frame_ms: metrics::SLOW_FRAME_MS,
-        high_lag_ms: metrics::HIGH_LAG_MS,
+        high_lag_ms: quantick_feed::timing::HIGH_LAG_MS,
     }
 }
 
-mod envelope;
 mod worker_diagnostics;

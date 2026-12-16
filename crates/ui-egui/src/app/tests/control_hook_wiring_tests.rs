@@ -94,6 +94,8 @@ type Env = &'static [(&'static str, &'static str)];
 fn captured_control_launch(env: Env) -> super::super::AppLaunch {
     super::super::AppLaunch {
         control: super::super::control_host::ControlLaunch::capture(fixed_env(env)),
+        control_access: quantick_stores::launch_env::LaunchEnv::capture(fixed_env(env))
+            .control_access,
         ..Default::default()
     }
 }
@@ -194,7 +196,7 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
     let (mut app, _commands) = app_with_history_and_launch(8, captured_control_launch(env));
     match case {
         "F15-refusal" => {
-            assert!(!app.control.scenarios.pending().enable);
+            assert!(!app.control.enable_at_launch);
             run_frame(&mut app, &ctx);
             assert_combined_actions(&app);
             assert_eq!(recorded.named("CONTROL_EVIDENCE_HOOK_REFUSED").len(), 1);
@@ -257,10 +259,10 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
             assert!(app.control.scenarios.pending().annotation.is_none());
         }
         "F01" => {
-            assert!(app.control.scenarios.pending().enable);
+            assert!(app.control.enable_at_launch);
             let access = app.control.control_access.take().unwrap();
             run_frame(&mut app, &ctx);
-            assert!(!app.control.scenarios.pending().enable);
+            assert!(!app.control.enable_at_launch);
             app.control.control_access = Some(access);
             run_frame(&mut app, &ctx);
             assert!(

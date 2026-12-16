@@ -56,8 +56,8 @@ fn cvd_leg(app: &QuantickApp) -> (egui::Pos2, egui::Pos2) {
     )
 }
 
-fn on_cvd(band: Option<&drawings::DrawingBand>) -> bool {
-    matches!(band, Some(drawings::DrawingBand::Indicator(_)))
+fn on_cvd(band: Option<&quantick_drawings::DrawingBand>) -> bool {
+    matches!(band, Some(quantick_drawings::DrawingBand::Indicator(_)))
 }
 
 fn cvd_value(price: f64) -> bool {
@@ -176,7 +176,7 @@ fn a_right_drag_from_the_pane_divider_raises_no_range() {
     );
 }
 
-fn cvd_slot(app: &QuantickApp) -> crate::indicator_worker::SlotId {
+fn cvd_slot(app: &QuantickApp) -> quantick_chart::indicator_session::SlotId {
     app.active_tab().flow_pane.indicators.all()[0].slot
 }
 
@@ -212,7 +212,7 @@ fn a_call_takes_the_shown_cvd_band_and_refuses_an_absent_or_collapsed_one() {
             _commands,
         } = cvd_pane();
         if collapsed {
-            cvd_view(&mut app).sizing = crate::indicators::PaneSizing::Collapsed;
+            cvd_view(&mut app).sizing = quantick_chart::indicator_views::PaneSizing::Collapsed;
             run_frame(&mut app, &ctx);
         }
         let mut first = anchor_at_slot(&app, 10);
@@ -296,7 +296,7 @@ fn a_range_goes_when_its_pane_collapses() {
     } = cvd_pane();
     let (start, end) = cvd_leg(&app);
     drag_quick_range(&mut app, &ctx, start, end);
-    cvd_view(&mut app).sizing = crate::indicators::PaneSizing::Collapsed;
+    cvd_view(&mut app).sizing = quantick_chart::indicator_views::PaneSizing::Collapsed;
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert!(
@@ -329,7 +329,7 @@ fn a_right_drag_at_the_bottom_of_the_candles_measures_price_as_on_main() {
     drag_quick_range(&mut app, &ctx, start, end);
     assert_eq!(
         app.surfaces.drawing_chrome.quick_range_read().band(),
-        Some(&drawings::DrawingBand::Price)
+        Some(&quantick_drawings::DrawingBand::Price)
     );
     assert!(
         app.surfaces
@@ -408,7 +408,7 @@ fn the_demo_hook_stages_nothing_on_a_pane_the_chart_lacks_or_collapses() {
             _commands,
         } = cvd_pane();
         if collapse {
-            cvd_view(&mut app).sizing = crate::indicators::PaneSizing::Collapsed;
+            cvd_view(&mut app).sizing = quantick_chart::indicator_views::PaneSizing::Collapsed;
             run_frame(&mut app, &ctx);
         }
         stage(&mut app, &ctx, value);
@@ -422,7 +422,7 @@ fn the_demo_hook_stages_nothing_on_a_pane_the_chart_lacks_or_collapses() {
         );
         if collapse {
             // The ask was dropped, not parked until the pane opens again.
-            cvd_view(&mut app).sizing = crate::indicators::PaneSizing::Auto;
+            cvd_view(&mut app).sizing = quantick_chart::indicator_views::PaneSizing::Auto;
             run_frame(&mut app, &ctx);
             run_frame(&mut app, &ctx);
             assert!(

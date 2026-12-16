@@ -12,11 +12,11 @@ use crate::app::arrangement_host::ArrangementHost;
 use crate::app::chart_settings_wiring as settings;
 use crate::app::indicator_manager::IndicatorState;
 use crate::canvas_layout::MAX_CANVAS_PANES;
-use crate::footprint_config::FootprintConfig;
 use crate::pane::PaneSide;
 use crate::style::ChartStyle;
 use crate::surfaces::{StrategyPopupSurface, SurfaceEnv, Surfaces, indicator_picker};
 use quantick_chart::bar_progress::BarProgressReading;
+use quantick_stores::footprint_config::FootprintConfig;
 use quantick_strategy::presets::StoredPreset;
 use quantick_ui_model::indicator_settings::State as SettingsState;
 use quantick_ui_model::late_effects::LateEffects;
@@ -53,7 +53,7 @@ pub(super) struct SurfaceOwners<'a> {
     pub display_offset_minutes: i32,
     pub alerts: &'a super::super::alerts_runtime::Runtime,
     pub indicators: &'a mut IndicatorState,
-    pub store: &'a crate::workspace_store::LayoutStore,
+    pub store: &'a quantick_workspace::layout_store::LayoutStore,
     pub alert_failure: Option<&'a str>,
     pub style: &'a ChartStyle,
     pub footprint_config: &'a FootprintConfig,

@@ -25,8 +25,8 @@ use quantick_ui_model::pane_menu_apply::{MenuWindow, apply_menu};
 use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
 
-use crate::drawings::{DrawingTool, NewDrawing};
 use crate::toolrail::ToolRailExt as _;
+use quantick_drawings::{DrawingTool, NewDrawing};
 
 use super::layout_wiring::LayoutAdapter;
 use super::workspace_runtime::{WindowPresentation, WorkspaceRuntime};
@@ -37,7 +37,7 @@ pub(crate) struct WorkspaceCalls<'a> {
     pub(super) presentation: &'a WindowPresentation,
     pub(super) chrome: &'a mut super::chrome::ChromeState,
     pub(super) pane_ids: &'a mut crate::canvas_layout::PaneIdAllocator,
-    pub(super) config: &'a mut crate::config::AppConfig,
+    pub(super) config: &'a mut quantick_stores::config::AppConfig,
     pub(super) added_symbols: &'a mut quantick_stores::symbols_file::AddedSymbols,
     pub(super) control: &'a mut super::control_host::ControlState,
     pub(super) surfaces: &'a mut crate::surfaces::Surfaces,
@@ -212,7 +212,10 @@ impl DeskOwner for WorkspaceCalls<'_> {
             DeskAct::PickImport => {
                 let picker = self.runtime.workspace.picker_mut();
                 let free = !picker.is_open();
-                crate::workspace_picker::open_import(picker);
+                quantick_shell_runtime::workspace_picker::open_import(
+                    picker,
+                    crate::store_home::home,
+                );
                 free
             }
             DeskAct::ReadReopen => self.runtime.workspace.files.session().save_on_exit(),

@@ -155,7 +155,7 @@ fn a_click_that_wanders_a_few_pixels_is_still_a_click() {
         "it anchored one end and is waiting for the other"
     );
     assert_eq!(
-        (h.state().surfaces.toolrail.tool().drawing_tool()).map(drawings::DrawingTool::id),
+        (h.state().surfaces.toolrail.tool().drawing_tool()).map(quantick_drawings::DrawingTool::id),
         Some("fixed-range-profile"),
         "and the tool is still armed, so the range can still follow the hand"
     );
@@ -266,9 +266,12 @@ fn a_parked_popup_comes_back_after_a_restart() {
     // before the app adopts it.
     let (mut next, _commands) = app_with_history(200);
     let config = next.config.clone();
-    next.arrangement_adapter().restore_workspace(
-        ui_state::load(h.state().runtime.workspace.files.ui_state_path()).restore(&config),
-    );
+    next.arrangement_adapter()
+        .restore_workspace(ui_state::restore(
+            ui_state::load(h.state().runtime.workspace.files.ui_state_path()),
+            &config,
+            crate::pane::clamp_pane_fraction,
+        ));
 
     assert_eq!(
         next.surfaces.drawing_chrome.inspector_pos(),

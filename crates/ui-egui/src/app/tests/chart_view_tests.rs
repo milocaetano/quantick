@@ -811,7 +811,7 @@ fn a_restored_bar_rule_moves_the_selector_that_edits_it() {
             vec![ui_state::SavedTab::new(
                 "binance",
                 "TESTUSDT",
-                crate::config::DeclaredLayout::Flow,
+                quantick_stores::config::DeclaredLayout::Flow,
                 "tick:377",
             )],
             None,

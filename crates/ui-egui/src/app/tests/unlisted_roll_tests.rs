@@ -236,7 +236,7 @@ fn restore_testusdt(app: &mut QuantickApp) {
                 ..ui_state::SavedTab::new(
                     "binance",
                     "TESTUSDT",
-                    crate::config::DeclaredLayout::TimeAndFlow,
+                    quantick_stores::config::DeclaredLayout::TimeAndFlow,
                     "dollar:250000",
                 )
             }],

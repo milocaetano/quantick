@@ -22,7 +22,7 @@ use super::{
 use crate::paper_chrome::{caption, financial_text, pill_toggle, pnl_mode_switch, points_color};
 use crate::paper_report::LedgerAction;
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 
 mod entry_pair;
 mod position_card;

@@ -6,6 +6,7 @@
 //! testable without a window. `quantick-ui-egui`'s `hooks` module owns the table,
 //! the file reads and the refusal to render from a partial build.
 
+use crate::invariant::Invariant;
 use quantick_operability::hooks::HookSpec;
 
 /// The marker the generated registry opens with.
@@ -125,7 +126,7 @@ fn owner_keys(
                     .iter()
                     .all(|(other, value)| *other == path || value != key)
             })
-            .expect("the exact owner path is unique");
+            .invariant("the exact owner path is unique");
         assigned.insert(path, key);
     }
     assigned.retain(|path, _| counts.get(path).is_some_and(|count| *count > 1));
@@ -140,7 +141,7 @@ fn owner_key_candidates(path: &str) -> Vec<String> {
     let parts: Vec<_> = stem.split('/').collect();
     let words: Vec<_> = parts
         .last()
-        .expect("a path has a segment")
+        .invariant("a path has a segment")
         .split('_')
         .collect();
     let mut candidates: Vec<_> = (1..=words.len())

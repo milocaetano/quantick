@@ -243,7 +243,7 @@ impl PaperAccount {
     /// Hand one [`Command`] to the attached venue, for callers that already speak
     /// it (strategy kernel, demo, tests); gestures build [`OrderIntent`]s instead.
     pub fn dispatch(&mut self, command: Command) -> Vec<VenueEvent> {
-        command.dispatch(self.venue.active_mut())
+        self.venue.dispatch(command)
     }
 
     /// A bracket owner as every gesture sees it: side, reference (the position's

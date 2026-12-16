@@ -22,18 +22,19 @@ use quantick_layers::{ChartLayer, LayerActions};
 
 use crate::bands;
 use crate::chart::PriceScale;
-use crate::indicator_worker::SlotId;
-use crate::indicators::PaneSizing;
 use crate::orderflow_view::OrderflowView;
 use crate::plot_area::PlotAreas;
 use crate::state::BarSpec;
 use crate::toolrail::Tool;
+use quantick_chart::indicator_session::SlotId;
+use quantick_chart::indicator_views::PaneSizing;
 
 use super::*;
-use crate::drawings::{self, ChartPoint, DrawingBand};
+use crate::drawings;
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::split_time_strip;
 use crate::scene_painter::EguiRect as _;
+use quantick_drawings::{ChartPoint, DrawingBand};
 
 mod menu_intent_tests;
 mod native_split_tests;
@@ -79,7 +80,7 @@ fn a_right_click_is_the_tapes_only_on_the_tapes_side_of_the_divider() {
 /// charts one reading.
 #[test]
 fn a_chart_follows_the_window_until_it_is_configured_itself() {
-    use crate::footprint_config::{FootprintConfig, FootprintStyle};
+    use quantick_stores::footprint_config::{FootprintConfig, FootprintStyle};
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
     let window = FootprintConfig::default();
     assert_eq!(pane.footprint_config(&window), &window, "virgin follows");
@@ -111,21 +112,21 @@ fn a_range_profile_drawing_wants_the_footprint_ladders() {
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
     assert!(!pane.wants_range_profile(), "empty store wants nothing");
 
-    let frvp = crate::drawings::DRAWING_TOOLS
+    let frvp = quantick_drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
         .expect("frvp is registered");
     // The first anchor alone is an in-flight draft — accumulation must
     // already be on, or the preview would show an empty profile.
     assert!(
         !pane
             .drawings
-            .place(frvp, crate::drawings::ChartPoint::at(1.0, 100.0))
+            .place(frvp, quantick_drawings::ChartPoint::at(1.0, 100.0))
     );
     assert!(pane.wants_range_profile(), "a draft already wants ladders");
     assert!(
         pane.drawings
-            .place(frvp, crate::drawings::ChartPoint::at(5.0, 105.0))
+            .place(frvp, quantick_drawings::ChartPoint::at(5.0, 105.0))
     );
     assert!(pane.wants_range_profile());
 
@@ -149,18 +150,18 @@ fn a_range_profile_drawing_wants_the_footprint_ladders() {
 fn a_range_profile_wants_the_ladders_without_asking_for_the_layer() {
     let style = crate::style::ChartStyle::default();
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
-    let frvp = crate::drawings::DRAWING_TOOLS
+    let frvp = quantick_drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
         .expect("frvp is registered");
     assert!(
         !pane
             .drawings
-            .place(frvp, crate::drawings::ChartPoint::at(1.0, 100.0))
+            .place(frvp, quantick_drawings::ChartPoint::at(1.0, 100.0))
     );
     assert!(
         pane.drawings
-            .place(frvp, crate::drawings::ChartPoint::at(5.0, 105.0))
+            .place(frvp, quantick_drawings::ChartPoint::at(5.0, 105.0))
     );
 
     assert!(
@@ -381,14 +382,14 @@ fn add_indicator_view(pane: &mut ChartPane, kind: &str, columns: Vec<Vec<f64>>) 
         inputs: Vec::new(),
     };
     pane.indicators
-        .apply(crate::indicator_worker::event_fixture::rebuilt(
+        .apply(crate::indicator_event_fixture::rebuilt(
             slot, descriptor, columns,
         ));
     slot
 }
 
 fn test_areas(pane: &ChartPane, rect: egui::Rect) -> PlotAreas {
-    pane.plot_areas(rect, crate::config::FeedCapabilities::none())
+    pane.plot_areas(rect, quantick_stores::config::FeedCapabilities::none())
 }
 
 const TEST_PLOT: egui::Rect = egui::Rect {
@@ -484,7 +485,7 @@ fn pane_with_overlay(values: Vec<f64>) -> ChartPane {
         inputs: Vec::new(),
     };
     pane.indicators
-        .apply(crate::indicator_worker::event_fixture::rebuilt(
+        .apply(crate::indicator_event_fixture::rebuilt(
             slot,
             descriptor,
             vec![values],
@@ -559,7 +560,7 @@ fn drive_navigation_asking(
     let mut begin_text_edit = false;
     let style = crate::style::ChartStyle::default();
     let mut paper = crate::paper_trading::PaperTrading::new();
-    let footprint = crate::footprint_config::FootprintConfig::default();
+    let footprint = quantick_stores::footprint_config::FootprintConfig::default();
     let mut layers = quantick_layers::LayerActions::default();
     let mut drawing_chrome = crate::surfaces::drawing_chrome::new_owner();
     let mut strategies = crate::strategy_anchors::TabStrategies::default();
@@ -584,7 +585,7 @@ fn drive_navigation_asking(
                 drawing_chrome: &mut drawing_chrome,
                 begin_text_edit: &mut begin_text_edit,
                 style: &style,
-                tz: crate::timezone::TzOffset::default(),
+                tz: quantick_engine::civil::TzOffset::default(),
                 feed_gaps: &[],
                 paper: &mut paper,
                 strategies: &mut strategies,
@@ -592,7 +593,7 @@ fn drive_navigation_asking(
                 paper_hud_here: false,
                 shared_pick: None,
                 shared: SharedInteraction::default(),
-                capabilities: crate::config::FeedCapabilities::none(),
+                capabilities: quantick_stores::config::FeedCapabilities::none(),
                 side_inferred: false,
                 price_tag: quantick_chart::bar_progress::TagProgress {
                     on: true,
@@ -638,7 +639,7 @@ fn with_chrome_over<R>(
     let mut begin_text_edit = false;
     let style = crate::style::ChartStyle::default();
     let mut paper = crate::paper_trading::PaperTrading::new();
-    let footprint = crate::footprint_config::FootprintConfig::default();
+    let footprint = quantick_stores::footprint_config::FootprintConfig::default();
     let mut layers = quantick_layers::LayerActions::default();
     let mut drawing_chrome = crate::surfaces::drawing_chrome::new_owner();
     body(&mut PaneChrome {
@@ -652,7 +653,7 @@ fn with_chrome_over<R>(
         drawing_chrome: &mut drawing_chrome,
         begin_text_edit: &mut begin_text_edit,
         style: &style,
-        tz: crate::timezone::TzOffset::default(),
+        tz: quantick_engine::civil::TzOffset::default(),
         feed_gaps: &[],
         paper: &mut paper,
         strategies,
@@ -660,7 +661,7 @@ fn with_chrome_over<R>(
         paper_hud_here: false,
         shared_pick: None,
         shared: SharedInteraction::default(),
-        capabilities: crate::config::FeedCapabilities::none(),
+        capabilities: quantick_stores::config::FeedCapabilities::none(),
         side_inferred: false,
         price_tag: Default::default(),
         footprint: &footprint,
@@ -791,7 +792,7 @@ fn a_horizontal_level_marks_itself_on_the_price_axis() {
     let scale = test_scale();
     let red = egui::Color32::from_rgb(200, 40, 40);
     for (id, price) in [("horizontal-line", 150.0_f64), ("horizontal-ray", 120.0)] {
-        let tool = drawings::DrawingTool::by_id(id).expect("a registered tool");
+        let tool = quantick_drawings::DrawingTool::by_id(id).expect("a registered tool");
         assert!(pane.drawings.place(tool, ChartPoint::at(100.0, price)));
     }
     for item in pane.drawings.items_mut() {
@@ -827,7 +828,7 @@ fn the_live_price_is_painted_over_a_level_and_not_under_it() {
     // gutter the test paints rather than off the top of it.
     let close = 150.0_f64;
     bar.close = rust_decimal::Decimal::from(150);
-    let tool = drawings::DrawingTool::by_id("horizontal-line").expect("a registered tool");
+    let tool = quantick_drawings::DrawingTool::by_id("horizontal-line").expect("a registered tool");
     assert!(pane.drawings.place(tool, ChartPoint::at(30.0, close)));
     // Dark, so `theme::ink_on` gives it the light ink and the two chips
     // are told apart by their text as well as by their fill.
@@ -872,7 +873,7 @@ fn the_live_price_is_painted_over_a_level_and_not_under_it() {
 fn a_tag_wears_the_same_honesty_fade_its_stroke_does() {
     let mut pane = pane_with_timed_bars(200);
     let scale = test_scale();
-    let tool = drawings::DrawingTool::by_id("horizontal-line").expect("a registered tool");
+    let tool = quantick_drawings::DrawingTool::by_id("horizontal-line").expect("a registered tool");
     assert!(pane.drawings.place(tool, ChartPoint::at(100.0, 150.0)));
     let full = axis_levels_of(&pane, &scale)[0].color;
 
@@ -1470,9 +1471,9 @@ fn dragging_the_time_strip_zooms_the_pane_it_belongs_to() {
 
 fn g6_badge_pane() -> (ChartPane, crate::strategy_anchors::StrategyAnchors) {
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
-    let rectangle = drawings::DRAWING_TOOLS
+    let rectangle = quantick_drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == drawings::RECTANGLE_TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::RECTANGLE_TOOL_ID)
         .unwrap();
     pane.drawings.place(rectangle, ChartPoint::at(90.0, 100.0));
     pane.drawings.place(rectangle, ChartPoint::at(95.0, 110.0));
@@ -1501,7 +1502,7 @@ fn g6_badge_pane() -> (ChartPane, crate::strategy_anchors::StrategyAnchors) {
             )),
         ),
         alarm: None,
-        cue: crate::audio::Cue::default(),
+        cue: quantick_strategy::sound::Cue::default(),
         mark: crate::strategy_anchors::AlarmMark::Quiet,
     };
     let mut anchors = crate::strategy_anchors::StrategyAnchors::default();
@@ -1551,9 +1552,9 @@ fn g6_characterization_hidden_badges_and_actual_stage_order() {
     for (hidden, all_hidden) in [(false, false), (true, false), (false, true)] {
         let (mut pane, anchors) = g6_badge_pane();
         pane.drawings.items_mut()[0].hidden = hidden;
-        let rectangle = drawings::DRAWING_TOOLS
+        let rectangle = quantick_drawings::DRAWING_TOOLS
             .into_iter()
-            .find(|tool| tool.id() == drawings::RECTANGLE_TOOL_ID)
+            .find(|tool| tool.id() == quantick_drawings::RECTANGLE_TOOL_ID)
             .unwrap();
         pane.drawings.place(rectangle, ChartPoint::at(92.0, 102.0));
         pane.drawings

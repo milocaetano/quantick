@@ -2,8 +2,8 @@
 
 use quantick_control_handlers::deal_recorder::DealRecordingPort;
 
-use crate::config::AppConfig;
-use crate::deal_recording::{self, DealRecorder};
+use quantick_replay::recorder::{self, DealRecorder};
+use quantick_stores::config::AppConfig;
 
 use super::ArrangementHost;
 use super::chrome::ChromeState;
@@ -14,14 +14,21 @@ fn recorder_for(
     chrome: &ChromeState,
     config: &AppConfig,
     (feed_id, symbol): (&str, &str),
-    day_cache: deal_recording::DayCache,
+    day_cache: recorder::DayCache,
 ) -> DealRecorder {
     #[cfg(any(feature = "scenario-harness", test))]
     let scripted = chrome.harness.deal_recording_default();
     #[cfg(not(any(feature = "scenario-harness", test)))]
     let scripted = None;
     let default_on = config.records_by_default(scripted.or(chrome.record_deals), feed_id);
-    let dir = deal_recording::resolve_dir(config.deals_dir());
+    let dir = match crate::store_home::SCRATCH {
+        Some(scratch) => scratch(recorder::DEALS_DIR),
+        None => recorder::resolve_dir(
+            crate::launch::operator_paths().deals_dir.as_deref(),
+            config.deals_dir(),
+            crate::store_home::home,
+        ),
+    };
     DealRecorder::with_cache(symbol, dir, default_on, day_cache).for_feed(feed_id)
 }
 
@@ -50,7 +57,7 @@ pub(crate) fn set_default(saved: &mut Option<bool>, tabs: &mut ArrangementHost, 
 
 impl WorkspaceCalls<'_> {
     /// The REC popover's act on the active tab; a refusal reaches the toast.
-    pub(super) fn apply_deal_recording(&mut self, action: deal_recording::DealRecordingAction) {
+    pub(super) fn apply_deal_recording(&mut self, action: recorder::DealRecordingAction) {
         if let Err(refusal) = self.runtime.active_tab_mut().apply_deal_recording(action) {
             let now = std::time::Instant::now();
             crate::surfaces::toast::note(&mut self.surfaces.toast, refusal.to_string(), now);

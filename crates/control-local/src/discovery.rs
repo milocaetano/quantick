@@ -6,6 +6,7 @@
 //! directory is private to the current user on every platform; a descriptor
 //! that fails that check is an issue, never a candidate.
 
+use crate::invariant::Invariant;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -31,14 +32,14 @@ impl PublishedDescriptor {
     pub fn path(&self) -> &Path {
         self.path
             .as_deref()
-            .expect("a live published descriptor retains its path")
+            .invariant("a live published descriptor retains its path")
     }
 
     pub fn remove(mut self) -> Result<(), DiscoveryError> {
         let path = self
             .path
             .take()
-            .expect("a live published descriptor retains its path");
+            .invariant("a live published descriptor retains its path");
         remove_owned_descriptor(&path)
     }
 }
@@ -849,7 +850,7 @@ fn set_private_windows_acl(path: &Path, is_directory: bool) -> Result<(), Discov
     // the output ACL pointer is valid and is released with `LocalFree` below.
     let acl_status = unsafe {
         SetEntriesInAclW(
-            u32::try_from(entries.len()).expect("the private ACL entry count fits u32"),
+            u32::try_from(entries.len()).invariant("the private ACL entry count fits u32"),
             entries.as_ptr(),
             ptr::null(),
             &mut acl,

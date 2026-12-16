@@ -24,6 +24,7 @@
 //! which is what lets a second, fake source drive the whole interface in tests
 //! without MetaTrader, Python, or a network.
 
+use crate::invariant::Invariant;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -524,7 +525,7 @@ pub fn run(
     std::thread::Builder::new()
         .name("quantick-replay-download".into())
         .spawn(move || pump(commands, &label, &tx, &flag))
-        .expect("spawn replay download thread");
+        .invariant("spawn replay download thread");
 
     Ok(DownloadJob {
         events: rx,

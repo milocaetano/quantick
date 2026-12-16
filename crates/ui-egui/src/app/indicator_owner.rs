@@ -6,7 +6,7 @@
 use super::indicator_manager::IndicatorEdit;
 use super::indicator_wiring::IndicatorWiring;
 use super::script_editor_wiring;
-use crate::indicator_worker::SlotId;
+use quantick_chart::indicator_session::SlotId;
 use quantick_control_handlers::indicator_host::{
     AttachedScript, IndicatorGuidePort, IndicatorPickerPort, IndicatorRefusal, NativePort,
     ScriptEditorPort, ScriptsPort,

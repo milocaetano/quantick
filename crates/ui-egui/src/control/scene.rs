@@ -244,7 +244,10 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
     fn feed_status(&self) -> FeedLend<'_> {
         let (reads, chrome, tab) = (self.0.tab_reads(), self.0.chrome_reads(), self.active());
         // The wall clock is the window's to read; the stall it dates is lent.
-        let stall = tab.stall_at(reads.config(), crate::metrics::wall_clock_ms());
+        let stall = tab.stall_at(
+            reads.config(),
+            quantick_shell_runtime::metrics::wall_clock_ms(),
+        );
         FeedLend {
             word: chrome
                 .feed_word()

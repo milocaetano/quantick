@@ -1,11 +1,11 @@
 //! Bubble settings belong to an asset: what one market's tab changes never
 //! dresses another market, and a market shown again comes back as it was left.
 use super::*;
-use crate::bubble_presets::BubblePreset;
 use quantick_layers::OrderflowSwitch;
 use quantick_orderflow::LaneWindow;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
 use quantick_stores::bubble_assets::{AssetBubbles, AssetSource};
+use quantick_stores::bubble_presets::BubblePreset;
 
 pub(super) fn shipped_config() -> AppConfig {
     toml::from_str(include_str!("../../../config/feeds.toml")).expect("shipped feeds parse")

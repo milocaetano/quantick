@@ -289,8 +289,8 @@ fn leaving_with_a_position_asks_then_keeps_its_plates() {
     assert!(!account.broker_routed());
 }
 #[test]
-fn switching_to_a_chart_that_cannot_route_disarms() {
-    let (mut desk, mut tabs, _script) = armed(TradeMode::Demo);
+fn a_chart_that_cannot_route_keeps_the_route_armed_and_sends_nothing() {
+    let (mut desk, mut tabs, _script) = armed(TradeMode::Real);
     tabs.active = 2;
     let binance = SourceFacts {
         broker_enabled: true,
@@ -298,12 +298,60 @@ fn switching_to_a_chart_that_cannot_route_disarms() {
         replay: false,
     };
     desk.frame(&mut tabs, binance, 3);
-    assert_eq!(desk.route().route(), Route::Sim);
     assert_eq!(
-        desk.route().last_disarm(),
-        Some((Disarm::SourceCannotRoute, 3))
+        desk.route().route(),
+        Route::Real,
+        "switching charts never disarms"
     );
+    assert_eq!(desk.route().last_disarm(), None);
+    assert_eq!(desk.take_toast(), None);
+    assert!(tabs.accounts[&1].broker_routed(), "the venue waits at home");
     assert!(tabs.accounts[&2].broker().is_none());
+    let sheet = desk.sheet(&tabs, binance, None, 3);
+    assert_eq!(
+        sheet.notice.text,
+        "XP 51234567 · REAL · armed on another chart - orders refused here"
+    );
+    let away = tabs.active();
+    assert_eq!(
+        away.entry_block(),
+        Some(crate::account::STANDBY_ENTRY_BLOCK)
+    );
+    away.seed(&print(0, 100));
+    let sent = away.place_intent(OrderIntent::market(Side::Buy, Decimal::ONE));
+    assert_eq!(
+        sent,
+        [VenueEvent::Rejected(RejectReason::Blocked(
+            crate::account::STANDBY_ENTRY_BLOCK
+        ))],
+        "the simulator never fills an entry meant for the broker"
+    );
+    assert!(away.venue().position().is_none());
+    let rested = away.dispatch(quantick_trading::Command::PlaceLimit {
+        side: Side::Buy,
+        quantity: Decimal::ONE,
+        price: Decimal::from(99),
+        bracket: Bracket::default(),
+        cancel_at: None,
+        flat_only: false,
+    });
+    assert_eq!(
+        rested,
+        [VenueEvent::Rejected(RejectReason::Blocked(
+            crate::account::STANDBY_ENTRY_BLOCK
+        ))],
+        "a resting entry stands by too"
+    );
+    assert!(away.venue().working_orders().is_empty());
+
+    tabs.active = 1;
+    desk.frame(&mut tabs, LIVE, 4);
+    assert!(tabs.accounts[&1].broker_routed());
+    assert_eq!(
+        tabs.accounts[&2].entry_block(),
+        None,
+        "the stand-by is lifted"
+    );
 }
 #[test]
 fn broker_closes_go_to_their_own_journal() {
@@ -733,12 +781,14 @@ fn a_disarm_toast_names_the_route_that_was_disarmed() {
         source_routes: false,
         replay: true,
     };
+    // The armed chart itself turns to a recording: it no longer routes.
     desk.frame(&mut tabs, replay, 5_000);
     assert_eq!(desk.route().route(), Route::Sim);
     assert_eq!(
         desk.take_toast().as_deref(),
         Some("DEMO: this source does not route orders - disarmed, orders now go to Simulated")
     );
+    assert_eq!(tabs.active().entry_block(), None, "nothing stands by");
 }
 
 /// Reverse opens the other side, so a parked broker venue holds it as it

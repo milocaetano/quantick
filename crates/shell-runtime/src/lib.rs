@@ -1,0 +1,23 @@
+//! The shell's runtime: what the window needs that is not painting.
+//!
+//! `ui-egui` keeps egui painting, widgets and input. What it calls into here
+//! is the rest of the shell layer's work: spawning the indicator and book
+//! workers on the feed host's threads, playing sounds, reading the wall
+//! clock, opening the OS file dialogs, resolving where the trader's journal
+//! and replay folder live, and the strategy-describe provider's HTTP worker.
+//!
+//! It is a library the shell calls. It may start workers behind channels,
+//! but it never owns the drain or order-routing loop; the window drains,
+//! once per frame. A test build's scratch location is injected by the
+//! caller, never compiled in here, so no release build can point the
+//! trader's files at scratch.
+
+pub mod audio;
+pub mod indicator_worker;
+pub mod metrics;
+pub mod orderflow_worker;
+pub mod paper_home;
+pub mod replay_home;
+pub mod strategy_describe;
+pub mod workspace_picker;
+pub mod workspace_store;

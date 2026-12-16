@@ -14,7 +14,8 @@ use std::{
 
 use quantick_control_host::{clock::HostClock, projection};
 
-use crate::{app::ControlWindow, metrics};
+use crate::app::ControlWindow;
+use quantick_shell_runtime::metrics;
 
 pub(crate) use quantick_control_host::projection::ProjectionRegistryError;
 

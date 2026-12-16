@@ -25,7 +25,7 @@ use super::{LEDGER_PAGE_TRADES, LEDGER_ROW_HEIGHT_PX, OpenRow};
 use crate::paper_calendar::CivilDate;
 use crate::scene_painter::{self, FontMeasure};
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 
 pub(super) use quantick_paper::report::ledger_rows::{
     GroupView, Item, LedgerRow, TradeMeta, TradeWords,

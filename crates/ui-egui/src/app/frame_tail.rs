@@ -2,16 +2,16 @@
 use super::arrangement_host::ArrangementHost;
 use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
 use crate::{
-    config::AppConfig,
     feed_notice,
     surfaces::{
         BorrowedSurfaceEnv, PaperPanelEnv, SurfaceResponse, Surfaces, ToastSurface, ViewContext,
     },
-    timezone::TzOffset,
 };
 use eframe::egui;
 use quantick_chart_interaction::frame_tail_plan::FrameTailStage;
 use quantick_control_handlers::{recovery::reloaded, wire::recovery::RecoveryResult};
+use quantick_engine::civil::TzOffset;
+use quantick_stores::config::AppConfig;
 use std::time::Instant;
 
 pub(super) struct FrameTailOwners<'a> {
@@ -195,7 +195,7 @@ pub(super) type TailOutcome = (Vec<SurfaceResponse>, Option<RecoveryResult>);
 pub(super) fn run(
     mut owners: FrameTailOwners<'_>,
     input: &FrameTailInput<'_>,
-    workspace: &mut crate::workspace_store::WorkspaceStore,
+    workspace: &mut quantick_shell_runtime::workspace_store::WorkspaceStore,
     spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
     stages: impl IntoIterator<Item = FrameTailStage>,
 ) -> TailOutcome {

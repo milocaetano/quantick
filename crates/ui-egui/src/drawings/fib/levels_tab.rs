@@ -15,16 +15,17 @@ use quantick_drawings::{
 
 use quantick_ui_model::drawing_chrome::{RowKind, SavedDefault, defaults_row};
 
+use super::super::Drawing;
 use super::super::tool_tabs::preset_picker;
-use super::super::{Drawing, PresetHost};
-use crate::drawings::DrawingPayload;
+use quantick_drawings::DrawingPayload;
+use quantick_drawings::PresetHost;
 
 /// The Levels tab both Fib tools mount in the inspector. Returns whether the
 /// payload or the geometry changed (folded into the shared undo coalescing).
 pub(in crate::drawings) fn draw_levels_tab(
     ui: &mut egui::Ui,
     drawing: &mut Drawing,
-    presets: &mut crate::drawings::PresetContext<&mut dyn PresetHost>,
+    presets: &mut quantick_drawings::PresetContext<&mut dyn PresetHost>,
 ) -> bool {
     let tool_id = drawing.tool.id();
     let anchor_prices: Vec<f64> = drawing.points.iter().map(|point| point.price).collect();
@@ -480,7 +481,7 @@ pub(crate) fn paint_defaults_row(
     ui: &mut egui::Ui,
     kind: RowKind,
     drawing: &Drawing,
-    presets: &mut crate::drawings::PresetContext<&mut dyn PresetHost>,
+    presets: &mut quantick_drawings::PresetContext<&mut dyn PresetHost>,
 ) -> Option<SavedDefault> {
     let has_saved = presets.has_saved_default(drawing.tool);
     let row = defaults_row(drawing.tool, presets.ground(), has_saved, kind);
@@ -516,7 +517,7 @@ pub(crate) fn paint_defaults_row(
 fn drawing_color_of(ui: &egui::Ui) -> egui::Color32 {
     ui.data(|data| data.get_temp(egui::Id::unique("fib-editor-drawing-color")))
         .unwrap_or(crate::drawings::to_color32(
-            crate::drawings::DEFAULT_DRAWING_COLOR,
+            quantick_drawings::DEFAULT_DRAWING_COLOR,
         ))
 }
 

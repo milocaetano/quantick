@@ -519,7 +519,7 @@ fn a_window_that_opens_on_the_timeframe_alone_focuses_it() {
     let (book_tx, book_rx) = mpsc::channel(64);
     let (cmd_tx, _cmd_rx) = mpsc::channel(16);
     let mut config = test_config();
-    config.feeds[0].default_layout = Some(crate::config::DeclaredLayout::Time);
+    config.feeds[0].default_layout = Some(quantick_stores::config::DeclaredLayout::Time);
     let mut app = QuantickApp::new(
         config,
         "binance",
@@ -825,7 +825,7 @@ fn a_run_stops_the_moment_the_venue_says_its_record_ends() {
     assert!(boundary(&app).is_null(), "paging is still on");
     caps_tx.send_modify(|caps| {
         caps.history_paging = false;
-        caps.history_boundary = Some(crate::config::HistoryBoundary::VenueRetention);
+        caps.history_boundary = Some(quantick_stores::config::HistoryBoundary::VenueRetention);
     });
     // The next tick tells the tab what its feed says now.
     app.active_tab_mut().tell_feed();

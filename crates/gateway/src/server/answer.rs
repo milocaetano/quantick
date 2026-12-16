@@ -152,3 +152,7 @@ mod test_gate {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "answer_tests.rs"]
+mod answer_tests;

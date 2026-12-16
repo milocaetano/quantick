@@ -11,7 +11,6 @@
 #[cfg(any(feature = "scenario-harness", test))]
 use eframe::egui;
 
-use crate::config::AppConfig;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::harness::Harness;
 #[cfg(any(feature = "scenario-harness", test))]
@@ -22,6 +21,7 @@ use crate::replay_view::ReplayAction;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::scene_painter::EguiRect;
 use crate::shell::Tab;
+use quantick_stores::config::AppConfig;
 
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 #[cfg(any(feature = "scenario-harness", test))]

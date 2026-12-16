@@ -11,10 +11,11 @@ use super::arrangement_adapter::StripAsk;
 use crate::orderflow_panel as panel;
 use crate::surfaces::toast;
 use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, ViewContext};
-use crate::{chart_layers::shortcuts, tabstrip::TabAction, timezone::TzOffset};
+use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
 use quantick_control_handlers::wire::windows::REPLAY_BROWSER;
+use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
@@ -167,7 +168,7 @@ pub(super) fn settle_strip(
     (open, closed): StripAsk,
 ) {
     if let Some(tab) = closed.filter(|tab| tab.link.replay.is_none()) {
-        let now = crate::metrics::wall_clock_ms();
+        let now = quantick_shell_runtime::metrics::wall_clock_ms();
         let stamp = quantick_engine::civil::fmt_offset_minute(now, tz);
         let closed = quantick_workspace::market_list::ClosedMarket {
             feed_id: tab.core.feed_id.clone(),

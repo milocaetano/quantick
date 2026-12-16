@@ -2,6 +2,12 @@
 //! panic like `assert!` to fail the test that called them, so only tests and the
 //! `test-support` feature compile them.
 
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "dev-only golden helper: it fails the test that called it, like `assert!`"
+)]
+
 use quantick_engine::{BarBuilder, fixture, golden};
 
 use super::{diff_plot_csv, plot_csv, run_indicator};

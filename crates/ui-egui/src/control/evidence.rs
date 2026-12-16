@@ -104,6 +104,6 @@ pub(crate) fn capture_prevalidated(
         source_scopes,
         store: context.evidence.clone(),
         store_epoch: context.evidence.epoch(),
-        captured_at_unix_ms: crate::metrics::wall_clock_ms(),
+        captured_at_unix_ms: quantick_shell_runtime::metrics::wall_clock_ms(),
     })
 }

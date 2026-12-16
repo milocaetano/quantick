@@ -977,8 +977,8 @@ fn a_source_change_behind_home_still_relabels_the_chip_and_leaves_home() {
 #[test]
 fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     use super::super::menu_bar::{MenuCall, MenuCommand, apply_menu_command_on};
-    use crate::ui_state::PanelSection;
     use quantick_control_handlers::window_act::WindowAct;
+    use quantick_stores::ui_state::PanelSection;
     let (mut app, _, _, _) = test_app();
     let ctx = egui::Context::default();
     let _second = two_tabs(&mut app, &ctx);

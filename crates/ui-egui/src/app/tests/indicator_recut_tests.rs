@@ -6,7 +6,7 @@ use super::*;
 fn finish_indicator_commands(pane: &mut pane::ChartPane) {
     let (tx, rx) = std::sync::mpsc::channel();
     pane.indicator_worker
-        .send(crate::indicator_worker::WorkerCommand::Flush(tx));
+        .send(quantick_chart::indicator_session::WorkerCommand::Flush(tx));
     assert_eq!(pane.indicator_worker.await_reply(&rx), Some(()));
     pane.apply_indicator_events();
 }
@@ -35,7 +35,7 @@ fn a_spec_change_rebuilds_its_pane_when_only_the_neighbour_prefix_moves() {
     );
 
     let flow = &mut app.active_tab_mut().flow_pane;
-    flow.add_indicator(crate::indicator_worker::IndicatorSource::Script {
+    flow.add_indicator(quantick_chart::indicator_session::IndicatorSource::Script {
         name: "Rows".to_owned(),
         text: "indicator(\"Rows\")\nplot(close)".to_owned(),
     });
@@ -79,7 +79,7 @@ fn indicator_rows_cut_under_another_rule_heal_once_the_worker_settles() {
         .unwrap();
     app.active_tab_mut().drain_feed(tab_id);
     let flow = &mut app.active_tab_mut().flow_pane;
-    flow.add_indicator(crate::indicator_worker::IndicatorSource::Script {
+    flow.add_indicator(quantick_chart::indicator_session::IndicatorSource::Script {
         name: "Rows".to_owned(),
         text: "indicator(\"Rows\")
 plot(close)"
@@ -123,7 +123,7 @@ fn a_context_pane_spec_change_rebuilds_it_when_only_the_flow_prefix_moves() {
     // The chart's selector moves off time, so the pane leaves its prefix too; the
     // rows are read against what it holds once the worker has answered.
     let time = &mut app.active_tab_mut().time_panes[0];
-    time.add_indicator(crate::indicator_worker::IndicatorSource::Script {
+    time.add_indicator(quantick_chart::indicator_session::IndicatorSource::Script {
         name: "Rows".to_owned(),
         text: "indicator(\"Rows\")
 plot(close)"

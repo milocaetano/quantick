@@ -29,10 +29,10 @@ use egui_phosphor::regular as icons;
 use quantick_indicators::Rgba8;
 
 use crate::chart;
-use crate::indicator_worker::SlotId;
-use crate::indicators::IndicatorView;
 use crate::indicators::{COLLAPSED_CHEVRON, EXPANDED_CHEVRON, PANE_DISCLOSURE_PX};
 use crate::theme;
+use quantick_chart::indicator_session::SlotId;
+use quantick_chart::indicator_views::IndicatorView;
 use quantick_chart::indicator_views::legend::{
     COLLAPSE_HINT, EXPAND_HINT, FRAME_PADDING_Y_PX, LEGEND_MARGIN_PX, MAX_PUCK_DOTS,
     ROW_SPACING_PX, folded_summary, folded_views, survives_collapse,

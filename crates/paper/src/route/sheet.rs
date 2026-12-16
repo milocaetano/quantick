@@ -188,6 +188,9 @@ pub(super) fn disarm_toast(disarmed: Route, reason: Disarm) -> String {
 /// waits for its link.
 pub(super) const RECONNECTING: &str = "RECONNECTING";
 
+/// The face's word while the route is armed on another chart than the active one.
+const ARMED_ELSEWHERE: &str = "armed on another chart - orders refused here";
+
 /// The toast as an armed route loses its link or gets it back:
 /// `REAL: no link with the broker - reconnecting, orders refused for up to
 /// 30 s` and `REAL: reconnected to the broker, orders go there again`.
@@ -261,6 +264,16 @@ impl BrokerDesk {
                             route.route().word()
                         )
                     },
+                ),
+                Dot::Hollow,
+            ),
+            // Armed on another chart; this one cannot route, so its entries stand by.
+            (Route::Demo | Route::Real, Some(account)) if route.away() => (
+                tone_of(route.route()),
+                format!(
+                    "{} · {} · {ARMED_ELSEWHERE}",
+                    account.short_name(),
+                    route.route().word()
                 ),
                 Dot::Hollow,
             ),

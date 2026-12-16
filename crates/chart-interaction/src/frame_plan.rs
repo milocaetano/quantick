@@ -110,8 +110,9 @@ macro_rules! frame_stages {
                 /// Settle pending layouts and workspace ownership before input
                 /// or annotation hooks can create a drawing in that scope.
                 LayoutSwitches after [IndicatorMaintenance],
-                /// The harness asks for local agent access.
-                EnableControlAccess when ($control) after [],
+                /// The launch asks for local agent access
+                /// (`QUANTICK_CONTROL_ACCESS=1`).
+                EnableControlAccess after [],
                 /// A control trace beside a replayed session re-injects its actions
                 /// at their logical time, connected or not.
                 ReplayTrace after [LayoutSwitches],
@@ -265,6 +266,7 @@ macro_rules! frame_stages {
                     Self::RecordFrameTime
                     | Self::DrainSources
                     | Self::ExpireHistoryNotes
+                    | Self::EnableControlAccess
                     | Self::ReplayTrace
                     | Self::GatewayService
                     | Self::WindowHousekeeping
@@ -277,10 +279,7 @@ macro_rules! frame_stages {
                     #[cfg($scenario)]
                     Self::HistoryNoteHook => Tick,
                     #[cfg($control)]
-                    Self::EnableControlAccess
-                    | Self::TakeMark
-                    | Self::AnnotateHooks
-                    | Self::EvidenceHook => Tick,
+                    Self::TakeMark | Self::AnnotateHooks | Self::EvidenceHook => Tick,
                     #[cfg($scripted)]
                     Self::ScenarioHooks => Tick,
                     #[cfg($scenario)]
@@ -325,6 +324,7 @@ macro_rules! frame_stages {
                     Self::RecordFrameTime
                     | Self::DrainSources
                     | Self::ExpireHistoryNotes
+                    | Self::EnableControlAccess
                     | Self::ReplayTrace
                     | Self::GatewayService
                     | Self::WindowHousekeeping
@@ -350,10 +350,7 @@ macro_rules! frame_stages {
                     #[cfg($scenario)]
                     Self::HistoryNoteHook | Self::WindowStartupHook => Always,
                     #[cfg($control)]
-                    Self::EnableControlAccess
-                    | Self::TakeMark
-                    | Self::AnnotateHooks
-                    | Self::EvidenceHook => Always,
+                    Self::TakeMark | Self::AnnotateHooks | Self::EvidenceHook => Always,
                     #[cfg($scripted)]
                     Self::ScenarioHooks => Always,
                 }

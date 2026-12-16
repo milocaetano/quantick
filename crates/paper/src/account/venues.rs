@@ -11,8 +11,9 @@ use std::path::PathBuf;
 use quantick_engine::Trade;
 use quantick_sim::history;
 use quantick_trading::{
-    Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, FillCosts, Order, OrderId,
-    OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
+    Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Command, FillCosts, Order,
+    OrderId, OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue, VenueEvent,
+    VenueNotice,
 };
 use rust_decimal::Decimal;
 
@@ -27,6 +28,9 @@ pub use crate::report::journals::BROKER_TRADES_FOLDER;
 pub(crate) struct Venues {
     sim: Box<dyn TradingVenue>,
     broker: Option<Guarded>,
+    /// A broker route is armed on another chart and this one cannot route:
+    /// a new entry here is refused rather than filled by the simulator.
+    standby: bool,
 }
 
 /// An attached broker venue and whether orders are routed to it. Parked, it
@@ -77,6 +81,16 @@ impl Guarded {
 /// Why every write is refused while the route reconnects.
 pub const RECONNECTING_BLOCK: &str = crate::route::Refusal::Reconnecting.sentence();
 
+/// Why an entry is refused on a chart that cannot route while a broker route
+/// is armed on another.
+pub const STANDBY_ENTRY_BLOCK: &str = "a broker account is armed on another chart - this chart cannot route orders, so nothing was sent; switch back to that chart or choose the simulator";
+
+fn standby_refusal() -> Vec<VenueEvent> {
+    vec![VenueEvent::Rejected(RejectReason::Blocked(
+        STANDBY_ENTRY_BLOCK,
+    ))]
+}
+
 /// Why an entry is refused while the broker venue is parked with exposure.
 pub const PARKED_ENTRY_BLOCK: &str = "orders are still open at the broker - close them, or arm the account again, before trading here";
 
@@ -85,7 +99,37 @@ impl Venues {
     /// otherwise ([`PaperAccount::set_origin`]).
     pub(crate) fn new(mut sim: Box<dyn TradingVenue>) -> Self {
         sim.set_origin(TradeOrigin::Trader);
-        Self { sim, broker: None }
+        Self {
+            sim,
+            broker: None,
+            standby: false,
+        }
+    }
+
+    /// The chart stands by for a broker route armed elsewhere.
+    fn standing_by(&self) -> bool {
+        self.standby && !self.broker_shown()
+    }
+
+    /// Send a new entry to the venue on the chart, unless the chart stands
+    /// by for a broker route armed elsewhere: then nothing reaches any venue.
+    pub(crate) fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+        if self.standing_by() {
+            return standby_refusal();
+        }
+        (**self).submit(intent)
+    }
+
+    /// Carry out `command`; an entry is held as [`Self::submit`] holds it.
+    pub(crate) fn dispatch(&mut self, command: Command) -> Vec<VenueEvent> {
+        let entry = matches!(
+            command,
+            Command::PlaceMarket { .. } | Command::PlaceLimit { .. } | Command::PlaceStop { .. }
+        );
+        if entry && self.standing_by() {
+            return standby_refusal();
+        }
+        command.dispatch(self.active_mut())
     }
 
     /// The venue orders go to, read-only.
@@ -259,6 +303,12 @@ impl PaperAccount {
         let _ = self.told_lock();
     }
 
+    /// Refuse every new entry while `standby`: a broker route is armed on
+    /// another chart and this one cannot route.
+    pub fn stand_by(&mut self, standby: bool) {
+        self.venue.standby = standby;
+    }
+
     /// Refuse every write to the attached broker venue while `held` (reconnecting).
     pub fn hold_broker(&mut self, held: bool) {
         if let Some(broker) = self.venue.broker.as_mut() {
@@ -371,6 +421,9 @@ impl PaperAccount {
     /// or the routed venue's block); the toolbar and the ticket read this one answer.
     #[must_use]
     pub fn entry_block(&self) -> Option<&'static str> {
+        if self.venue.standing_by() {
+            return Some(STANDBY_ENTRY_BLOCK);
+        }
         let broker = self.broker()?;
         if self.venue.broker.as_ref().is_some_and(|broker| broker.held) {
             return Some(RECONNECTING_BLOCK);

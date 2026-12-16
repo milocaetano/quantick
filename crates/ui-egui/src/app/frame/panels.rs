@@ -7,7 +7,6 @@
 use eframe::egui;
 
 use crate::app::arrangement_host::ArrangementHost;
-use crate::config::AppConfig;
 use crate::loading::LoadingTask;
 use crate::replay_view::ReplayAction;
 use crate::shell::Tab;
@@ -15,6 +14,7 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceResponse};
 use crate::surfaces::{HostEffect, Surfaces, ViewContext};
+use quantick_stores::config::AppConfig;
 use quantick_ui_model::tool_rail::{Effect, Facts, Intent};
 
 /// The browser window and, while the *active* tab plays a session, its
@@ -196,7 +196,7 @@ pub(in crate::app) fn center_flow_pane_on_trade(tab: &mut Tab, opened: i64, clos
 pub(super) fn observe_connections(
     ctx: &egui::Context,
     tabs: &mut ArrangementHost,
-    config: &crate::config::AppConfig,
+    config: &quantick_stores::config::AppConfig,
     now_ms: i64,
     active_stall: Option<&quantick_sources::recovery::Stall>,
 ) {

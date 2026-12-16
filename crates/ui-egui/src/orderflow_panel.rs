@@ -11,7 +11,7 @@ use quantick_workspace::orderflow_panel::{PANEL_MAX_WIDTH_PX, PANEL_MIN_WIDTH_PX
 use crate::pane_header::{PaintedControls, record};
 use crate::panel_chrome;
 use crate::shell::Tab;
-use crate::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
+use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
 
 /// The title line's words.
 const TITLE_SIZE: f32 = 15.0;

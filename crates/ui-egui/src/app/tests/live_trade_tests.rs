@@ -3,9 +3,13 @@ use quantick_chart_interaction::live_trade_plan::LiveTradeStage;
 use quantick_session::pane_live_trade::drawing_region;
 
 // The unchanged force-bar integration fixture's region, parameters and prints.
-fn armed_app() -> (QuantickApp, mpsc::Sender<FeedEvent>, drawings::DrawingId) {
+fn armed_app() -> (
+    QuantickApp,
+    mpsc::Sender<FeedEvent>,
+    quantick_drawings::DrawingId,
+) {
     let (mut app, events, _commands, _book) = test_app();
-    let rectangle = drawings::DRAWING_TOOLS
+    let rectangle = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
         .unwrap();
@@ -163,7 +167,7 @@ fn armed_strategy_on_a_stacked_pane_reaches_paper() {
     let spec = *app.active_tab().flow_pane.series.state.spec();
     app.active_tab_mut().pane_mut(side).set_spec(spec);
     app.active_tab_mut().apply_spec_changes();
-    let rectangle = drawings::DRAWING_TOOLS
+    let rectangle = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
         .unwrap();
@@ -356,9 +360,9 @@ fn a_drain_stamps_its_prints_with_the_time_told_at_its_start_not_the_tick() {
     events
         .blocking_send(FeedEvent::LiveBatch(vec![print]))
         .unwrap();
-    crate::metrics::pin_wall_clock(Some(tick_ms + 50));
+    quantick_shell_runtime::metrics::pin_wall_clock(Some(tick_ms + 50));
     app.drain_tabs();
-    crate::metrics::pin_wall_clock(None);
+    quantick_shell_runtime::metrics::pin_wall_clock(None);
 
     let tab = app.active_tab();
     assert_eq!(tab.core.now.wall_ms, tick_ms + 50, "told at drain begin");

@@ -862,3 +862,18 @@ fn a_range_over_a_whole_venue_history_never_folds_in_one_pass() {
         "a fold still running is not an empty range"
     );
 }
+
+/// An override must be a positive whole number; anything else keeps the
+/// default rather than guessing.
+#[test]
+fn fold_budget_takes_only_a_positive_override() {
+    for (value, expected) in [
+        (None, DEFAULT_FOLD_BUDGET),
+        (Some("0"), DEFAULT_FOLD_BUDGET),
+        (Some("-1"), DEFAULT_FOLD_BUDGET),
+        (Some("abc"), DEFAULT_FOLD_BUDGET),
+        (Some(" 12 "), 12),
+    ] {
+        assert_eq!(fold_budget(value), expected, "{value:?}");
+    }
+}

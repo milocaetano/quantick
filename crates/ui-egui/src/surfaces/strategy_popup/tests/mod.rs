@@ -249,7 +249,7 @@ fn painted_sound_test_routes_the_current_cue_without_closing() {
     }
     assert_eq!(
         response.late().test_alert,
-        Some(crate::audio::Cue::new(
+        Some(quantick_strategy::sound::Cue::new(
             AlertSound::default(),
             Some(presets::DEFAULT_ALARM_PLAY_SECS)
         ))

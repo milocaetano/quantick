@@ -16,8 +16,8 @@ use quantick_control_handlers::wire::widget::WidgetRead;
 use quantick_engine::civil::TzOffset;
 
 use crate::app::arrangement_host::ArrangementHost;
-use crate::config::AppConfig;
 use crate::pane::PaneSide;
+use quantick_stores::config::AppConfig;
 
 #[rustfmt::skip]
 pub(crate) const WIDGET_SURFACES: [WidgetSpec; 2] = [
@@ -26,7 +26,7 @@ pub(crate) const WIDGET_SURFACES: [WidgetSpec; 2] = [
 ];
 
 /// Whether a feed with `capabilities` serves the surface `id`.
-pub(crate) fn serves(id: &str, capabilities: &crate::config::FeedCapabilities) -> bool {
+pub(crate) fn serves(id: &str, capabilities: &quantick_stores::config::FeedCapabilities) -> bool {
     (WIDGET_SURFACES.iter()).any(|spec| spec.id == id && (spec.gate)(capabilities))
 }
 

@@ -30,7 +30,6 @@ mod lane_boundary_tests;
 
 use crate::bands::{Band, Bands};
 use crate::chart::PriceScale;
-use crate::config::FeedCapabilities;
 use crate::drawings::pos;
 use crate::orderflow_view::{LiveLane, OrderflowView};
 use crate::plot_area::{PlotAreas, split_time_strip};
@@ -44,6 +43,7 @@ use quantick_chart::price_tag::TimeChip;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::{LaneView, reserved_span_ms};
+use quantick_stores::config::FeedCapabilities;
 
 use super::draw_frame::{AxisChips, DrawFrame};
 use super::frame_layout::{
@@ -157,9 +157,9 @@ impl ChartPane {
         let partial_bucket_slot = self.partial_bucket_slot();
         refresh_drawing_folds(
             &mut self.core.drawings,
-            &crate::frvp::RefreshInputs {
+            &quantick_drawings::frvp::RefreshInputs {
                 state: &self.core.series.state,
-                budget: crate::frvp::fold_budget(),
+                budget: super::frame_stages::fold_budget(),
                 prefix: frame.prefix,
                 partial_ladder: live_ladder(&self.core.presentation.footprint),
                 partial_version: self.core.presentation.footprint.live_version,
@@ -748,7 +748,7 @@ impl ChartPane {
     fn paint_lane_time_axis(
         &self,
         frame: &DrawFrame<'_>,
-        clock: Option<(i64, crate::timezone::TzOffset)>,
+        clock: Option<(i64, quantick_engine::civil::TzOffset)>,
     ) -> Option<i64> {
         let orderflow = self.orderflow.as_ref()?;
         // A closed tape leaves its strip to the rail: no labels.

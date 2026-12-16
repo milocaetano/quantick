@@ -39,9 +39,12 @@ fn a_restored_workspace_with_no_stars_leaves_the_rail_alone() {
     app.surfaces.toolrail.set_favorites(&["measure".to_owned()]);
 
     let config = app.config.clone();
-    app.arrangement_adapter().restore_workspace(
-        ui_state::Workspace::new(true, None, 0, Vec::new(), None).restore(&config),
-    );
+    app.arrangement_adapter()
+        .restore_workspace(ui_state::restore(
+            ui_state::Workspace::new(true, None, 0, Vec::new(), None),
+            &config,
+            crate::pane::clamp_pane_fraction,
+        ));
 
     assert_eq!(
         app.workspace_state().starred_tool_ids(),
@@ -70,8 +73,11 @@ fn the_next_session_opens_on_the_stars_the_last_one_left() {
         .workspace
         .files
         .set_ui_state_path(app.runtime.workspace.files.ui_state_path().to_path_buf());
-    let saved =
-        ui_state::load(next.runtime.workspace.files.ui_state_path()).restore(&next.config.clone());
+    let saved = ui_state::restore(
+        ui_state::load(next.runtime.workspace.files.ui_state_path()),
+        &next.config,
+        crate::pane::clamp_pane_fraction,
+    );
     next.arrangement_adapter().restore_workspace(saved);
 
     assert_eq!(

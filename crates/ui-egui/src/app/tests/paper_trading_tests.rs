@@ -27,11 +27,16 @@ pub(super) fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) 
 }
 
 /// A rectangle from `lo` to `hi` on `side`'s pane, across bars 0 to 30.
-fn region(app: &mut QuantickApp, side: pane::PaneSide, lo: f64, hi: f64) -> drawings::DrawingId {
-    let rectangle = drawing_tool(drawings::RECTANGLE_TOOL_ID);
+fn region(
+    app: &mut QuantickApp,
+    side: pane::PaneSide,
+    lo: f64,
+    hi: f64,
+) -> quantick_drawings::DrawingId {
+    let rectangle = drawing_tool(quantick_drawings::RECTANGLE_TOOL_ID);
     let set = &mut app.active_tab_mut().pane_mut(side).drawings;
-    set.place(rectangle, drawings::ChartPoint::at(0.0, lo));
-    set.place(rectangle, drawings::ChartPoint::at(30.0, hi));
+    set.place(rectangle, quantick_drawings::ChartPoint::at(0.0, lo));
+    set.place(rectangle, quantick_drawings::ChartPoint::at(30.0, hi));
     set.items().last().expect("the rectangle was placed").id
 }
 
@@ -39,7 +44,7 @@ fn region(app: &mut QuantickApp, side: pane::PaneSide, lo: f64, hi: f64) -> draw
 fn arm(
     app: &mut QuantickApp,
     side: pane::PaneSide,
-    drawing: drawings::DrawingId,
+    drawing: quantick_drawings::DrawingId,
     form: &quantick_strategy::presets::StoredPreset,
 ) {
     app.runtime
@@ -62,7 +67,7 @@ fn armed_region(
     lo: f64,
     hi: f64,
     form: &quantick_strategy::presets::StoredPreset,
-) -> drawings::DrawingId {
+) -> quantick_drawings::DrawingId {
     let drawing = region(app, side, lo, hi);
     arm(app, side, drawing, form);
     drawing
@@ -269,7 +274,7 @@ fn one_ui_drain_uses_one_observation_for_single_and_batched_trades() {
 #[test]
 fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     let (mut app, _events, _commands, _book) = test_app();
-    let recorder = crate::audio::RecordingAlerts::default();
+    let recorder = quantick_shell_runtime::audio::RecordingAlerts::default();
     app.audio.alerts = Box::new(recorder.clone());
 
     let mut form =
@@ -285,16 +290,18 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     // A library clip with a cut, so the recorder can show the length
     // travelled with the sound all the way from the form to the sink
     // (a platform beep would arrive whole, cut or no cut).
-    let clip = crate::audio::AlertSound::in_category(crate::audio::SoundCategory::Standard)
-        .next()
-        .expect("a standard clip is shipped");
+    let clip = quantick_strategy::sound::AlertSound::in_category(
+        quantick_strategy::sound::SoundCategory::Standard,
+    )
+    .next()
+    .expect("a standard clip is shipped");
     form.alarm_sound = clip.token().to_owned();
     form.alarm_play_secs = Some(3);
     form.alarm_only = true;
     let drawing = armed_region(&mut app, pane::PaneSide::Flow, 100.0, 110.0, &form);
     assert_eq!(
         recorder.warmed_up(),
-        vec![crate::audio::Cue::cut_after(clip, 3)],
+        vec![quantick_strategy::sound::Cue::cut_after(clip, 3)],
         "arming warms the sink up for the cue it will be asked for"
     );
 
@@ -346,7 +353,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     );
     assert_eq!(
         recorder.cues(),
-        vec![crate::audio::Cue::cut_after(clip, 3)],
+        vec![quantick_strategy::sound::Cue::cut_after(clip, 3)],
         "past the share the forming bar alarms, in the preset's own sound, cut \
              where the preset said"
     );
@@ -676,7 +683,7 @@ fn duplicating_a_band_carries_its_armed_strategy_but_not_its_state() {
         pane.drawings.items_mut()[index]
             .payload
             .as_any_mut()
-            .downcast_mut::<drawings::RectanglePayload>()
+            .downcast_mut::<quantick_drawings::RectanglePayload>()
             .expect("a rectangle carries a rectangle payload")
             .extend_right = true;
     }

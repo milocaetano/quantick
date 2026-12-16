@@ -16,7 +16,7 @@ impl<P: TabsPort + ?Sized> FeedLens<P> for super::registry::Lens {
 /// disagree about the same tab.
 pub(crate) fn market_data_provenance(
     tab: &crate::shell::Tab,
-    config: &crate::config::AppConfig,
+    config: &quantick_stores::config::AppConfig,
 ) -> MarketDataProvenance {
     let side = SideOrigin::of(config, &tab.core.active.0, tab.link.recording_header());
     quantick_control_handlers::feed_source::market_data_provenance(

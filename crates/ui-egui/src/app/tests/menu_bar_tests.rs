@@ -640,7 +640,7 @@ fn a_recent_desk_click_imports_its_file() {
         .set_recent_on_disk(vec![input.to_path_buf()]);
     let output = open_bundle_menu(&mut app, &ctx, TEST_WINDOW);
     let submenu = click_bundle_label(&mut app, &ctx, TEST_WINDOW, &output, "Open recent");
-    let label = crate::workspace_bundle::recent_label(&input);
+    let label = quantick_stores::bundle::recent_label(&input);
     assert_eq!(label, "chosen");
     click_bundle_label(&mut app, &ctx, TEST_WINDOW, &submenu, &label);
     assert!(app.added_symbols.contains("binance", "REOPENUSDT"));
@@ -662,7 +662,10 @@ fn a_recent_desk_click_imports_its_file() {
 fn a_second_desk_open_keeps_the_pending_picker() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
-    let sender = pending_picker(&mut app, crate::workspace_store::WorkspacePick::Export);
+    let sender = pending_picker(
+        &mut app,
+        quantick_shell_runtime::workspace_picker::WorkspacePick::Export,
+    );
     for label in ["Export desk to file…", "Import desk from file…"] {
         let output = open_bundle_menu(&mut app, &ctx, TEST_WINDOW);
         click_bundle_label(&mut app, &ctx, TEST_WINDOW, &output, label);

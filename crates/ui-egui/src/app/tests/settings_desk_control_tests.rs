@@ -216,7 +216,7 @@ fn the_reopen_choice_leaves_the_saved_desk_alone() {
     let input = json!({ "reopen": !before });
     let (moved, _) = unkeyed_call(&mut app, &mut client, "desk.reopen_on_launch.set", input);
     assert_eq!(success_result(&moved)["written"], true);
-    let file = crate::ui_state::load(app.runtime.workspace.files.ui_state_path());
+    let file = quantick_stores::ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(file.save_on_exit, !before);
     assert!(
         file.tabs.is_empty(),
@@ -229,7 +229,7 @@ fn the_reopen_choice_leaves_the_saved_desk_alone() {
     let mut desk = connect(&directory, &options("cockpit", DESK_SCOPES));
     let (forget, _) = unkeyed_call(&mut app, &mut desk, "desk.forget", json!({}));
     assert_eq!(success_result(&forget)["written"], false);
-    let file = crate::ui_state::load(app.runtime.workspace.files.ui_state_path());
+    let file = quantick_stores::ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(file.save_on_exit, !before, "the choice survives");
     disable_test_gateway(&mut app, &ctx);
 }
@@ -277,7 +277,7 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
         "progressive_history": progressive, "venue_lead_in": lead_in });
     let (set, _) = unkeyed_call(&mut app, &mut client, "settings.set", input);
     let answer = success_result(&set);
-    assert_eq!(app.runtime.tz, crate::timezone::TzOffset::new(60));
+    assert_eq!(app.runtime.tz, quantick_engine::civil::TzOffset::new(60));
     assert_eq!(app.health.show_perf, perf);
     assert_eq!(app.runtime.history.progressive_history, progressive);
     assert_eq!(app.runtime.history.venue_lead_in, lead_in);

@@ -11,7 +11,7 @@ mod chrome_probe_view;
 pub(crate) struct PaperPanelEnv<'a> {
     pub paper: &'a mut crate::paper_trading::PaperTrading,
     pub replay: Option<&'a quantick_session::feed_state::ReplayView>,
-    pub timezone: crate::timezone::TzOffset,
+    pub timezone: quantick_engine::civil::TzOffset,
     pub facts: DockFacts<'a>,
 }
 /// The dock's optional readings: a new one is a field here and one fill site.
@@ -28,7 +28,7 @@ pub(crate) struct DockFacts<'a> {
 /// Validated indicator address and authoritative descriptor/preset services.
 pub(crate) struct IndicatorPanelEnv<'a> {
     pub target: Option<quantick_chart::indicator_registry::TabSlot>,
-    pub view: Option<&'a mut crate::indicators::IndicatorView>,
+    pub view: Option<&'a mut quantick_chart::indicator_views::IndicatorView>,
     pub kind: Option<&'a quantick_workspace::indicator_document::SavedKind>,
     pub presets: &'a mut quantick_stores::indicator_presets::PresetStore,
     pub presets_path: &'a std::path::Path,
@@ -399,7 +399,9 @@ macro_rules! register_surfaces {
 quantick_ui_model::surface_catalog!(register_surfaces);
 
 impl Surfaces {
-    pub(crate) fn with_describe_provider(worker: strategy_describe::provider::Worker) -> Self {
+    pub(crate) fn with_describe_provider(
+        worker: quantick_shell_runtime::strategy_describe::Worker,
+    ) -> Self {
         let mut surfaces = Self::default();
         surfaces.strategy_describe.view.worker = worker;
         surfaces

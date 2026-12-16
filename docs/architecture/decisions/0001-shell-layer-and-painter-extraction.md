@@ -87,6 +87,7 @@ membership is one entry there (a new crate still needs its `RANK` and map row).
 3. **R1–R2, `shell-runtime` with cold tiers only:** workers, audio, stores, paper
    account and control hosting, about 3.1k lines, with a line ceiling that only
    tightens.
+   Started 2026-12-16: the crate exists with its fences (ADR 0003).
 4. **No stop line.** After P1–P5 the busy surfaces (`draw_chart`, `pane_header`,
    `tab/canvas` and the rest of the roughly 6–7k movable painting lines) get
    dedicated painter PRs, sequenced so they do not collide. The trader chose

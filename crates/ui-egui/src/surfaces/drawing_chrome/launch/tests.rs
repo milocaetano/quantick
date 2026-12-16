@@ -95,6 +95,6 @@ fn note_timestamp_binding_preserves_the_selected_slot() {
             },
             Some(123)
         ),
-        crate::drawings::ChartPoint::at_time(55.5, 1.0, Some(123))
+        quantick_drawings::ChartPoint::at_time(55.5, 1.0, Some(123))
     );
 }

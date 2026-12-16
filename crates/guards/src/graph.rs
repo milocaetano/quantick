@@ -70,7 +70,8 @@ use crate::exemption;
 /// and what they own and points here for ranks; this is the copy a review
 /// cites, because it is the copy that can fail.
 pub const RANK: &[(&str, u8)] = &[
-    ("ui-egui", 8),
+    ("ui-egui", 9),
+    ("shell-runtime", 8),
     ("gateway", 7),
     ("ui-model", 7),
     ("control-handlers", 6),
@@ -119,6 +120,16 @@ pub const RANK: &[(&str, u8)] = &[
 /// in a plain, target or build one: test code no shipped binary may carry.
 const DEV_ONLY: &[&str] = &["test-support"];
 
+/// The features of a crate that only a test build may turn on, by crate.
+///
+/// A workspace build unifies features, so a test-only feature named from a
+/// plain, target or build table — or from any crate's `[features]` table —
+/// would compile test seams into the shipped binary. A manifest names these
+/// from a `[dev-dependencies]` table alone. ADR 0001's safety fences ask it of
+/// `shell-runtime`, whose `test-support` carries the recording alert sink and
+/// the wall-clock pin.
+const DEV_ONLY_FEATURES: &[(&str, &[&str])] = &[("shell-runtime", &["test-support"])];
+
 /// The crate whose shipped sibling dependencies are capped.
 const TOP_OF_THE_GRAPH: &str = "ui-egui";
 
@@ -138,17 +149,19 @@ const TOP_OF_THE_GRAPH: &str = "ui-egui";
 ///
 /// Raised once, 24 to 25, when the tab moved into session (#1783): the shell
 /// names the feed values it paints (`quantick-sources`) directly instead of
-/// through a session re-export.
-pub const APP_DEPENDENCY_CEILING: usize = 25;
+/// through a session re-export. Lowered back to 24 when the worker threads
+/// and the live envelope moved into `feed`, taking `quantick-backpressure`
+/// off the shell's own list.
+pub const APP_DEPENDENCY_CEILING: usize = 24;
 
 /// The shell layer: the crates that may link what owns threads, sockets and OS
 /// windows (`feed`, `gateway`, `platform`), and that [`APP_DEPENDENCY_CEILING`]
 /// counts as one. `ui-egui` keeps egui painting, widgets and input; the shell's
 /// non-egui wiring (threads, feed links, the control listener, OS calls) is
-/// the layer's too, so it lives in `ui-egui` today and in a `shell-runtime` crate
-/// once one exists: its membership is one entry here. Everything below the
-/// layer stays headless, and the one-way direction holds inside it as well.
-pub const SHELL_LAYER: &[&str] = &["ui-egui"];
+/// the layer's too, and moves into `shell-runtime`, which never links the UI
+/// toolkit: its membership is one entry here. Everything below the layer
+/// stays headless, and the one-way direction holds inside it as well.
+pub const SHELL_LAYER: &[&str] = &["ui-egui", "shell-runtime"];
 
 /// What a `feed-*` venue crate may reach, and nothing else. A feed produces
 /// trades; it links the vocabulary of a trade and of a book, and the source
@@ -203,6 +216,10 @@ const RULE_CRATE_LIST: &str = "CLAUDE.md: Architecture, the crate list";
 const RULE_DEV_ONLY: &str =
     "CLAUDE.md: Architecture, leaves stay leaves and `test-support` is dev-only";
 
+/// The rule a dev-only-feature finding cites.
+const RULE_DEV_ONLY_FEATURES: &str =
+    "docs/architecture/decisions/0001-shell-layer-and-painter-extraction.md: Safety fences for R1";
+
 /// The rule a restricted-consumer finding cites.
 const RULE_CONSUMERS: &str = "CLAUDE.md: Architecture, leaves stay leaves and the `feed`, `gateway` and `platform` exceptions";
 
@@ -241,6 +258,13 @@ pub const REMEDY_DEV_ONLY: &str = "A dev-only crate holds test code a shipped bi
      name it only under `[dev-dependencies]` (or a target's dev table). Move the entry there; \
      if production code needs what it holds, that code belongs in a crate that ships. \
      `DEV_ONLY` in `crates/guards/src/graph.rs` is the list.";
+
+/// What the guard asks for when a test-only feature could ship.
+pub const REMEDY_DEV_ONLY_FEATURES: &str = "A crate's test-only feature is turned on outside a \
+     `[dev-dependencies]` table, and a workspace build unifies features, so the shipped binary \
+     would carry its test seams. Name the feature from `[dev-dependencies]` alone; if production \
+     code needs what it holds, that code is not test-only. `DEV_ONLY_FEATURES` in \
+     `crates/guards/src/graph.rs` is the list.";
 
 /// What the guard asks for when a crate has no rank at all.
 pub const REMEDY_COVERAGE: &str = "A crate is not covered by the dependency table, so the one-way direction is unenforced for \
@@ -306,6 +330,7 @@ fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
     findings.extend(feeds_reach_the_domain_only(&manifests));
     findings.extend(restricted_crates_keep_their_consumers(&manifests));
     findings.extend(dev_only_crates_stay_in_dev_tables(&manifests));
+    findings.extend(dev_only_features_stay_in_dev_tables(&manifests));
     findings.extend(nothing_depends_upwards(&manifests));
     findings.extend(every_crate_is_ranked(&manifests));
     findings.extend(the_top_stays_under_its_ceiling(&manifests, app_ceiling));
@@ -527,6 +552,76 @@ fn dev_only_crates_stay_in_dev_tables(manifests: &[Manifest]) -> Vec<Finding> {
                 ),
                 REMEDY_DEV_ONLY,
             ));
+        }
+    }
+    findings
+}
+
+/// The test-only features [`DEV_ONLY_FEATURES`] names for `krate`.
+fn dev_only_features(krate: &str) -> &'static [&'static str] {
+    DEV_ONLY_FEATURES
+        .iter()
+        .find(|(name, _)| *name == krate)
+        .map_or(&[], |(_, features)| *features)
+}
+
+/// The quoted names in a dependency value's `features = [...]` list.
+fn features_listed(value: &str) -> Vec<&str> {
+    let Some(after_key) = value.split_once("features").map(|(_, rest)| rest) else {
+        return Vec::new();
+    };
+    let Some(list) = after_key
+        .trim_start()
+        .strip_prefix('=')
+        .and_then(|rest| rest.trim_start().strip_prefix('['))
+        .and_then(|rest| rest.split(']').next())
+    else {
+        return Vec::new();
+    };
+    list.split('"').skip(1).step_by(2).collect()
+}
+
+/// Every [`DEV_ONLY_FEATURES`] feature is turned on from a dev table alone:
+/// never by a plain, target or build dependency entry, never from another
+/// crate's `[features]` table, and never by the crate's own `default`.
+fn dev_only_features_stay_in_dev_tables(manifests: &[Manifest]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let mut found = |manifest: &str, krate: &str, feature: &str, place: &str| {
+        findings.push(Finding::new(
+            format!(
+                "crates/{manifest}/Cargo.toml: turns on `{krate}`'s test-only feature \
+                 `{feature}` {place}, outside `[dev-dependencies]`, so a workspace build would \
+                 ship it — {RULE_DEV_ONLY_FEATURES}"
+            ),
+            REMEDY_DEV_ONLY_FEATURES,
+        ));
+    };
+    for manifest in manifests {
+        for (_, value) in dependency_entries_in(&manifest.text, is_non_dev_section) {
+            let Some(krate) = path_target(&value) else {
+                continue;
+            };
+            for feature in features_listed(&value) {
+                if dev_only_features(&krate).contains(&feature) {
+                    found(&manifest.name, &krate, feature, "from a dependency table");
+                }
+            }
+        }
+        for (name, value) in dependency_entries_in(&manifest.text, |header| header == "[features]")
+        {
+            for listed in value.split('"').skip(1).step_by(2) {
+                for (krate, features) in DEV_ONLY_FEATURES {
+                    let own = manifest.name == *krate && name == "default";
+                    let named = listed
+                        .strip_prefix(&format!("quantick-{krate}"))
+                        .map(|rest| rest.trim_start_matches('?'))
+                        .and_then(|rest| rest.strip_prefix('/'));
+                    let feature = if own { Some(listed) } else { named };
+                    if let Some(feature) = feature.filter(|f| features.contains(f)) {
+                        found(&manifest.name, krate, feature, "from a `[features]` table");
+                    }
+                }
+            }
         }
     }
     findings
@@ -769,6 +864,18 @@ fn brackets_balance(value: &str) -> bool {
 /// close.
 fn dependency_entries(text: &str) -> Vec<(String, String)> {
     dependency_entries_in(text, is_dependency_section)
+}
+
+/// The name of every dependency a manifest declares, in any table, each once.
+/// [`crate::headless`] reads a toolkit-free crate's dependencies through it.
+pub(crate) fn dependency_names(text: &str) -> Vec<String> {
+    let mut names: Vec<String> = dependency_entries(text)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 /// [`dependency_entries`], over only the sections `section` accepts.

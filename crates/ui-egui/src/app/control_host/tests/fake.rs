@@ -12,11 +12,11 @@ use quantick_control::wire::{ActorContext, ActorKind};
 use quantick_feed as feed;
 use tokio::sync::mpsc;
 
-use crate::config::{AppConfig, FeedConfig, ProviderKind};
 use crate::shell::Tab;
 use crate::style::ChartStyle;
-use crate::timezone::TzOffset;
 use crate::toolrail::{ToolRail, ToolRailExt as _};
+use quantick_engine::civil::TzOffset;
+use quantick_stores::config::{AppConfig, FeedConfig, ProviderKind};
 
 use super::super::super::arrangement_host::ArrangementHost;
 use super::super::{
@@ -63,7 +63,7 @@ impl FakeWindow {
                 replay: None,
             },
             crate::scratch::thread_dir("fake-window"),
-            crate::metrics::test_now(),
+            quantick_shell_runtime::metrics::test_now(),
         );
         Self {
             tabs: ArrangementHost::new(
@@ -184,8 +184,8 @@ impl quantick_control_handlers::notify::AttentionHost for FakeWindow {
 /// A speaker that always plays.
 struct FakeSpeaker;
 
-impl crate::audio::AlertSink for FakeSpeaker {
-    fn play(&mut self, _cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
+impl quantick_alerts::delivery::AlertSink for FakeSpeaker {
+    fn play(&mut self, _cues: &[quantick_strategy::sound::Cue]) -> Result<(), &'static str> {
         Ok(())
     }
 }

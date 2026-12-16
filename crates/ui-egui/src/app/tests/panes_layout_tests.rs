@@ -1256,8 +1256,8 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
 /// layouts a desk names, before the reload that reads the book.
 fn reopen_on(
     path: std::path::PathBuf,
-    flow: Option<crate::layouts::LayoutId>,
-    context: Option<crate::layouts::LayoutId>,
+    flow: Option<quantick_workspace::layout_document::LayoutId>,
+    context: Option<quantick_workspace::layout_document::LayoutId>,
 ) -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     let (mut h, commands) = split_harness(200);
     let again = h.state_mut();
@@ -1297,8 +1297,8 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
     assert_eq!(answer["written"], true);
     let tabs = ui_state::load(h.state().runtime.workspace.files.ui_state_path()).tabs;
     // The desk names the tab's own copies, so its edits come back as its own.
-    let flow = crate::layouts::LayoutId(tabs[0].flow_layout.expect("named"));
-    let context = crate::layouts::LayoutId(tabs[0].context_layouts[0]);
+    let flow = quantick_workspace::layout_document::LayoutId(tabs[0].flow_layout.expect("named"));
+    let context = quantick_workspace::layout_document::LayoutId(tabs[0].context_layouts[0]);
     let book = h.state().runtime.layout_state().layouts();
     assert_eq!(book.strip_layout(flow), first);
     assert_eq!(book.strip_layout(context), second);
@@ -1405,9 +1405,15 @@ fn an_edit_on_layout_1_survives_a_switch_to_layout_2_and_a_restart() {
     let (tabs, _chrome) = h.state().workspace_state().capture_arrangement();
     let path = (h.state().runtime.workspace.files.layouts().path()).to_path_buf();
 
-    let flow = tabs[0].flow_layout.map(crate::layouts::LayoutId);
+    let flow = tabs[0]
+        .flow_layout
+        .map(quantick_workspace::layout_document::LayoutId);
     let context = tabs[0].context_layouts.first().copied();
-    let (mut reopened, _commands2) = reopen_on(path, flow, context.map(crate::layouts::LayoutId));
+    let (mut reopened, _commands2) = reopen_on(
+        path,
+        flow,
+        context.map(quantick_workspace::layout_document::LayoutId),
+    );
     let again = reopened.state_mut();
     again.layout_adapter().reload_layouts(&[]);
     settle_indicators(again);

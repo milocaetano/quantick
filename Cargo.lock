@@ -3240,6 +3240,7 @@ dependencies = [
  "crossbeam-channel",
  "dirs",
  "futures-util",
+ "quantick-backpressure",
  "quantick-broker-mt5",
  "quantick-control-local",
  "quantick-engine",
@@ -3502,6 +3503,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "quantick-shell-runtime"
+version = "0.1.0"
+dependencies = [
+ "quantick-alerts",
+ "quantick-chart",
+ "quantick-engine",
+ "quantick-feed",
+ "quantick-indicators",
+ "quantick-orderflow",
+ "quantick-paper",
+ "quantick-platform",
+ "quantick-replay",
+ "quantick-session",
+ "quantick-stores",
+ "quantick-strategy",
+ "quantick-ui-model",
+ "quantick-workspace",
+ "reqwest",
+ "rust_decimal",
+ "tokio",
+ "toml 0.8.20",
+]
+
+[[package]]
 name = "quantick-sim"
 version = "0.1.0"
 dependencies = [
@@ -3619,6 +3644,7 @@ dependencies = [
  "quantick-platform",
  "quantick-replay",
  "quantick-session",
+ "quantick-shell-runtime",
  "quantick-sim",
  "quantick-sources",
  "quantick-stores",
@@ -3627,7 +3653,6 @@ dependencies = [
  "quantick-trading",
  "quantick-ui-model",
  "quantick-workspace",
- "reqwest",
  "rust_decimal",
  "serde_json",
  "smallvec",

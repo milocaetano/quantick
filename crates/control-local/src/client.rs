@@ -8,6 +8,7 @@
 //! start the application: with no descriptor there is no instance, and the
 //! report says so with a next step instead of inventing one (ADR 0001 §1).
 
+use crate::invariant::Invariant;
 use std::{
     collections::BTreeSet,
     io::Write as _,
@@ -82,7 +83,7 @@ impl ConnectOptions {
         Self {
             client_name: client_name.into(),
             client_version: client_version.into(),
-            requested_profile: ProfileId::new(profile).expect("a static profile ID is valid"),
+            requested_profile: ProfileId::new(profile).invariant("a static profile ID is valid"),
             requested_scopes,
         }
     }
@@ -145,7 +146,7 @@ impl LocalClient {
         // the same code the gateway would answer.
         let own_versions =
             ProtocolVersionRange::new(CURRENT_PROTOCOL_VERSION, CURRENT_PROTOCOL_VERSION)
-                .expect("the current protocol range is valid");
+                .invariant("the current protocol range is valid");
         if descriptor
             .protocol_versions
             .negotiate(own_versions)
@@ -551,7 +552,7 @@ pub fn instance_gone_error() -> ControlError {
 
 fn known_error(code: &str, message: &str, retryable: bool) -> ControlError {
     ControlError::new(
-        ErrorCode::new(code).expect("static error code is valid"),
+        ErrorCode::new(code).invariant("static error code is valid"),
         message,
         retryable,
     )

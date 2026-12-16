@@ -94,7 +94,7 @@ pub(super) fn process(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     // Every viewport shares this context; the appearance publishes once a frame.
     app.presentation.context = Some(ctx.clone());
     sync_appearance(Some(ctx), &mut app.runtime, &mut app.drawings.presets);
-    let told = crate::metrics::now(now);
+    let told = quantick_shell_runtime::metrics::now(now);
     (app.runtime.tabs.iter_mut()).for_each(|tab| tab.core.now = told);
     run_scope(app, ui, now, StageScope::Tick);
 }
@@ -198,8 +198,7 @@ impl QuantickApp {
                     .harness
                     .apply_history_note_hook(&mut self.runtime.tabs);
             }
-            #[cfg(any(feature = "control-harness", test))]
-            FrameStage::EnableControlAccess => self.enable_scenario_control(ctx),
+            FrameStage::EnableControlAccess => self.enable_launch_control(ctx),
             FrameStage::ReplayTrace => {
                 super::control_host::lend_gateway(self, |access, app| {
                     access.service_replay_trace(app);

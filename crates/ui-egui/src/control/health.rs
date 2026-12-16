@@ -6,7 +6,7 @@ use crate::app::control_host::ControlPort;
 use quantick_control_handlers::health::{FrameReading, HealthScopePort};
 
 impl HealthScopePort for dyn ControlPort {
-    const HIGH_LAG_MS: i64 = crate::metrics::HIGH_LAG_MS;
+    const HIGH_LAG_MS: i64 = quantick_feed::timing::HIGH_LAG_MS;
     fn frame(&self) -> FrameReading {
         self.health_reads().frame_metrics()
     }

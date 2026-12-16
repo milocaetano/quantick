@@ -1,14 +1,14 @@
 //! Arrangement shell: named runtime, document and chrome ports, never the app root.
 use super::ArrangementHost;
-use crate::config::AppConfig;
 use crate::shell::Tab;
 use crate::state::BarConfiguration;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
-use crate::timezone::TzOffset;
-use crate::ui_state;
 use quantick_control_handlers::market_palette::TabOpening;
 use quantick_control_handlers::owner_fault::OwnerFault;
+use quantick_engine::civil::TzOffset;
 use quantick_feed::{self as feed, FeedHandle};
+use quantick_stores::config::AppConfig;
+use quantick_stores::ui_state;
 use quantick_ui_model::chrome_tab_strip::{self as tab_strip, Step};
 use quantick_ui_model::tab_record::{self, TabInheritance};
 use quantick_workspace::market_list::OpenChoice;
@@ -19,7 +19,7 @@ pub(crate) struct ArrangementAdapter<'a> {
     pub(super) config: &'a AppConfig,
     pub(super) style: &'a mut crate::style::ChartStyle,
     pub(super) pane_ids: &'a mut crate::canvas_layout::PaneIdAllocator,
-    pub(super) workspace: &'a mut crate::workspace_store::WorkspaceStore,
+    pub(super) workspace: &'a mut quantick_shell_runtime::workspace_store::WorkspaceStore,
     pub(super) indicators: &'a mut super::indicator_manager::IndicatorState,
     #[cfg(any(feature = "scenario-harness", test))]
     pub(super) harness: &'a crate::harness::Harness,
@@ -88,7 +88,10 @@ impl ArrangementAdapter<'_> {
         // and means one port for two listeners: the second loses the bind and
         // shows the feed's own MT5_BIND_FAILED notice, which is the honest
         // answer rather than a silently dead chart.
-        let (mt, shelf) = (&self.config.metatrader, crate::paper_home::shelf_dir());
+        let (mt, shelf) = (
+            &self.config.metatrader,
+            quantick_shell_runtime::paper_home::shelf_dir(),
+        );
         let plugin = self.config.plugin_id_of(&feed_id);
         let handle = feed::spawn_for_feed(provider, plugin, &symbol, mt, shelf);
         match opening {
@@ -148,7 +151,7 @@ impl ArrangementAdapter<'_> {
             inherit.spec,
             feed,
             trades_dir,
-            crate::metrics::now(std::time::Instant::now()),
+            quantick_shell_runtime::metrics::now(std::time::Instant::now()),
         );
         // The ticket settings are app-wide (`SharedSettings`): the new tab
         // starts with the ones the tab beside it carries.
@@ -278,7 +281,7 @@ impl ArrangementAdapter<'_> {
         self.dock.restore(chrome.dock_visible, dock_tab);
         self.tabs.set_panel_folds(chrome.orderflow_folds.clone());
         self.toolrail
-            .set_dock(crate::ui_state::rail_dock(chrome.rail_dock));
+            .set_dock(quantick_ui_model::tool_rail::rail_dock(chrome.rail_dock));
         self.toolrail.set_visible(chrome.rail_visible);
         *self.show_perf = chrome.perf_readings;
         *self.record_deals = chrome.record_deals;
@@ -305,7 +308,7 @@ impl ArrangementAdapter<'_> {
     /// in, and only the menu is filtered.
     pub(super) fn refresh_recent_workspaces(&mut self) {
         let existing =
-            crate::workspace_bundle::existing_recent(self.workspace.files.session().recent());
+            quantick_stores::bundle::existing_recent(self.workspace.files.session().recent());
         self.workspace.files.set_recent_on_disk(existing);
     }
 }

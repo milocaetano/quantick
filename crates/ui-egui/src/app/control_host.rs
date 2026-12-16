@@ -31,11 +31,11 @@ use quantick_control_handlers::market_tab;
 use quantick_control_handlers::widgets::WidgetOwner;
 use quantick_control_handlers::workspace_book::cell_menu::CellRow;
 
-use crate::config::AppConfig;
 use crate::shell::Tab;
 use crate::style::ChartStyle;
-use crate::timezone::TzOffset;
 use crate::toolrail::ToolRail;
+use quantick_engine::civil::TzOffset;
+use quantick_stores::config::AppConfig;
 use quantick_ui_model::dock::State as Dock;
 
 use quantick_sources::history_reach;
@@ -428,7 +428,7 @@ impl<'a> ChromeReads<'a> {
         let tab = &self.tabs[self.tabs.active_index()];
         tab.core
             .connection
-            .status_word(crate::metrics::wall_clock_ms())
+            .status_word(quantick_shell_runtime::metrics::wall_clock_ms())
             .map(|word| word.word)
     }
 
@@ -564,7 +564,7 @@ impl quantick_control_handlers::notify::Attention for Alerts<'_> {
     fn sound_alert(&mut self) -> Option<String> {
         self.audio
             .alerts
-            .play(&[crate::audio::Cue::default()])
+            .play(&[quantick_strategy::sound::Cue::default()])
             .err()
             .map(ToOwned::to_owned)
     }
@@ -684,6 +684,7 @@ pub(super) use quantick_control_host::launch::{
 /// The ordinary local gateway and its opt-in launch scenarios.
 pub(super) struct ControlState {
     pub(super) control_access: Option<crate::control::ControlAccess>,
+    pub(super) enable_at_launch: bool,
     #[cfg(any(feature = "control-harness", test))]
     pub(super) scenarios: LaunchScenarios,
 }
@@ -745,7 +746,6 @@ impl ControlState {
 
 #[cfg(any(feature = "control-harness", test))]
 crate::hooks::declare_hooks![
-    "QUANTICK_CONTROL_ACCESS",
     "QUANTICK_CONTROL_ANNOTATE",
     "QUANTICK_CONTROL_EVIDENCE",
     "QUANTICK_CONTROL_MARK",

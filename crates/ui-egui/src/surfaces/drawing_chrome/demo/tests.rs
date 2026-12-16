@@ -1,5 +1,5 @@
 use super::*;
-use crate::drawings::{ChartPoint, DrawingBand};
+use quantick_drawings::{ChartPoint, DrawingBand};
 
 fn facts() -> SeriesFacts {
     SeriesFacts {
@@ -113,7 +113,7 @@ fn draft_adapter_maps_the_normalized_hand_and_applies_empty_plan() {
     );
     assert_eq!(
         plan.hand(chart).constrain,
-        crate::drawings::Constrain::Level
+        quantick_drawings::Constrain::Level
     );
 }
 #[test]
@@ -148,7 +148,7 @@ fn profile_executor_selects_after_each_pair_even_when_placement_fails() {
     let scenario::Effect::Profile(geometry) = effect else {
         panic!("profile geometry")
     };
-    let mut plan = geometry.plan(DrawingTool::by_id(crate::frvp::TOOL_ID).unwrap(), None);
+    let mut plan = geometry.plan(DrawingTool::by_id(quantick_drawings::frvp::TOOL_ID).unwrap(), None);
     plan.project_times(|slot| Some(slot as i64));
     let mut target = RefusingRecipient::default();
     plan.apply(&mut target);

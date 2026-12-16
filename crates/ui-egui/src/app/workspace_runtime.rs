@@ -15,12 +15,12 @@ pub(crate) struct WorkspaceRuntime {
     pub(super) lifetime: WorkspaceLifetime,
     pub(super) tabs: super::ArrangementHost,
     pub(super) indicators: super::indicator_manager::IndicatorState,
-    pub(super) footprint_config: crate::footprint_config::FootprintConfig,
+    pub(super) footprint_config: quantick_stores::footprint_config::FootprintConfig,
     pub(crate) style: crate::style::ChartStyle,
     pub(super) style_revision: u64,
     pub(super) history: quantick_session::HistorySettings,
-    pub(super) tz: crate::timezone::TzOffset,
-    pub(super) workspace: crate::workspace_store::WorkspaceStore,
+    pub(super) tz: quantick_engine::civil::TzOffset,
+    pub(super) workspace: quantick_shell_runtime::workspace_store::WorkspaceStore,
     /// Where orders go: the simulator or the one broker account.
     pub(super) broker: quantick_paper::route::BrokerSession,
     /// The trading lock every tab's account answers to, and its files.
@@ -32,7 +32,7 @@ impl WorkspaceRuntime {
         tab: crate::shell::Tab,
         trades_dir: std::path::PathBuf,
         reach_span_minutes: u32,
-        config: &crate::config::AppConfig,
+        config: &quantick_stores::config::AppConfig,
     ) -> Self {
         // Resolve each startup path once: the owned store writes where it loaded.
         let symbols_path = crate::store_home::path(quantick_stores::symbols_file::SYMBOLS_FILE);
@@ -44,7 +44,7 @@ impl WorkspaceRuntime {
         Self {
             alerts: super::alerts_runtime::Runtime::new(
                 crate::store_home::path(quantick_stores::alerts::ALERTS_FILE),
-                crate::metrics::wall_clock_ms(),
+                quantick_shell_runtime::metrics::wall_clock_ms(),
             ),
             chart_theme: Default::default(),
             appearance: quantick_stores::appearance::AppearanceStore::open(
@@ -58,11 +58,18 @@ impl WorkspaceRuntime {
             ),
             indicators: super::indicator_manager::IndicatorState::new(
                 super::WORKSPACE_ID,
-                crate::indicators::library::scan(),
+                quantick_stores::script_library::ScriptLibrary::open(
+                    &quantick_stores::script_library::operator_dir(
+                        crate::launch::operator_paths().indicators_dir.as_deref(),
+                    ),
+                ),
                 &indicator_presets_path,
                 std::time::Instant::now(),
             ),
-            footprint_config: crate::footprint_config::load(&footprint_settings_path),
+            footprint_config: quantick_stores::footprint_config::load(
+                &footprint_settings_path,
+                &crate::store_home::footprint_preset(),
+            ),
             style: crate::style::ChartStyle::default(),
             style_revision: 0,
             history: quantick_session::HistorySettings {
@@ -71,9 +78,9 @@ impl WorkspaceRuntime {
                 history_reach_span_minutes: reach_span_minutes,
                 venue_lead_in: false,
             },
-            tz: crate::timezone::TzOffset::default(),
-            workspace: crate::workspace_store::WorkspaceStore::new(
-                crate::workspace_store::ResolvedStorePaths {
+            tz: quantick_engine::civil::TzOffset::default(),
+            workspace: quantick_shell_runtime::workspace_store::WorkspaceStore::new(
+                quantick_stores::paths::ResolvedStorePaths {
                     symbols: symbols_path,
                     chart_layers: crate::store_home::path(quantick_layers::LAYERS_FILE),
                     footprint_settings: footprint_settings_path,
@@ -85,6 +92,7 @@ impl WorkspaceRuntime {
                 },
                 layouts,
                 trades_dir,
+                crate::store_home::open_book,
             ),
             broker: crate::paper_trading::account_route::session(config),
             lock: crate::paper_state::open_trading_lock(),
@@ -92,11 +100,11 @@ impl WorkspaceRuntime {
     }
 
     /// Intake follows workspace ownership even while no native view can paint.
-    pub(super) fn drain_tabs(&mut self, config: &crate::config::AppConfig) -> u64 {
+    pub(super) fn drain_tabs(&mut self, config: &quantick_stores::config::AppConfig) -> u64 {
         self.alerts.begin_frame();
         let active = self.tabs.active_id();
         let mut trades = 0_u64;
-        let now = crate::metrics::wall_clock_ms();
+        let now = quantick_shell_runtime::metrics::wall_clock_ms();
         let (lock, date) = (
             &self.lock.handle,
             quantick_engine::civil::CivilDate::from_ms(now, self.tz),
@@ -108,12 +116,13 @@ impl WorkspaceRuntime {
             let policy = self.history.policy(self.tz, tab_id == active);
             // Told when its own drain begins, not at the tick's start: the
             // stamp its prints and depth take, and what its ages are judged at.
-            tab.core.now.wall_ms = crate::metrics::wall_clock_ms();
+            tab.core.now.wall_ms = quantick_shell_runtime::metrics::wall_clock_ms();
             tab.tell_feed();
             tab.drain_frame_observed(tab_id, config, policy, &mut self.alerts);
             // The drain's end, read once: each live print it carried records
             // its drain time.
-            tab.link.end_drain(crate::metrics::wall_clock_ms());
+            tab.link
+                .end_drain(quantick_shell_runtime::metrics::wall_clock_ms());
             trades += tab.link.live_trades - before;
         }
         self.alerts.end_frame();
@@ -126,7 +135,7 @@ impl WorkspaceRuntime {
     /// The route session, joined with the tabs it routes for.
     pub(super) fn route<'a>(
         &'a mut self,
-        config: &'a crate::config::AppConfig,
+        config: &'a quantick_stores::config::AppConfig,
     ) -> quantick_paper::route::RouteCall<'a> {
         let tabs = crate::paper_trading::account_route::RouteTabs(&mut self.tabs, config);
         quantick_paper::route::RouteCall::new(&mut self.broker, Box::new(tabs))
@@ -148,7 +157,7 @@ impl WorkspaceRuntime {
     }
 
     /// The footprint setup a pane falls back to when it carries none.
-    pub(crate) fn footprint_config(&self) -> &crate::footprint_config::FootprintConfig {
+    pub(crate) fn footprint_config(&self) -> &quantick_stores::footprint_config::FootprintConfig {
         &self.footprint_config
     }
 
@@ -165,7 +174,12 @@ impl WorkspaceRuntime {
     pub(super) fn open_export(&mut self) {
         let tab = &self.tabs[self.tabs.active_index()];
         let (symbol, spec) = (&tab.core.symbol, tab.flow_pane.series.state.spec());
-        crate::workspace_picker::open_export(self.workspace.picker_mut(), symbol, spec);
+        quantick_shell_runtime::workspace_picker::open_export(
+            self.workspace.picker_mut(),
+            crate::store_home::home,
+            symbol,
+            spec,
+        );
     }
 
     pub(super) fn id(&self) -> WorkspaceId {
@@ -184,7 +198,7 @@ impl WorkspaceRuntime {
     pub(super) fn widget_desk<'a>(
         &'a mut self,
         surfaces: &'a mut crate::widget_surfaces::WidgetSurfaces,
-        config: &'a crate::config::AppConfig,
+        config: &'a quantick_stores::config::AppConfig,
     ) -> crate::widget_surfaces::WidgetDesk<'a> {
         crate::widget_surfaces::WidgetDesk {
             surfaces,
@@ -200,7 +214,10 @@ impl WorkspaceRuntime {
     }
     /// The slot a command from the chrome addresses: the active tab, its
     /// focused pane, that slot.
-    pub(super) fn target_slot(&self, slot: crate::indicator_worker::SlotId) -> super::TabSlot {
+    pub(super) fn target_slot(
+        &self,
+        slot: quantick_chart::indicator_session::SlotId,
+    ) -> super::TabSlot {
         let tab = self.active_tab();
         let (pane, side) = (tab.focused_pane().id, tab.focused_side());
         let (workspace, tab) = (self.id(), self.tabs.active_id());

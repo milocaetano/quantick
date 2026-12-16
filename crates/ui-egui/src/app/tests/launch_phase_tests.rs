@@ -152,15 +152,15 @@ fn an_app_without_scenario_inputs_applies_no_scenario() {
 struct RefusalOnThisThread;
 
 impl RefusalOnThisThread {
-    fn hold(reason: Option<crate::store_home::WritesRefused>) -> Self {
-        crate::store_home::refuse_writes_on_this_thread(reason);
+    fn hold(reason: Option<quantick_workspace::write_refusal::WritesRefused>) -> Self {
+        quantick_workspace::write_refusal::refuse_writes_on_this_thread(reason);
         Self
     }
 }
 
 impl Drop for RefusalOnThisThread {
     fn drop(&mut self) {
-        crate::store_home::refuse_writes_on_this_thread(None);
+        quantick_workspace::write_refusal::refuse_writes_on_this_thread(None);
     }
 }
 
@@ -184,13 +184,13 @@ fn a_stray_store_hook_in_a_default_build_turns_saving_off_and_says_so() {
 
     let dir = crate::scratch::thread_dir("ds7-refused");
     let workspace = dir.join("ui-state.toml");
-    assert!(!crate::ui_state::save(
+    assert!(!quantick_stores::ui_state::save(
         &workspace,
         &ui_state::Workspace::default()
     ));
     quantick_stores::layouts::save(
         &dir.join("layouts.toml"),
-        &crate::layouts::LayoutBook::default(),
+        &quantick_workspace::layout_document::LayoutBook::default(),
     );
     quantick_stores::chart_layers::save(&dir.join("chart-layers.toml"), &Default::default());
     assert_eq!(
@@ -231,33 +231,34 @@ fn health_saves_off(app: &QuantickApp) -> serde_json::Value {
 #[test]
 fn a_saves_off_session_neither_opens_a_workspace_nor_forgets_one() {
     let source = crate::scratch::thread_dir("ds7-import-source");
-    assert!(crate::ui_state::save(
-        &source.join(crate::ui_state::UI_STATE_FILE),
+    assert!(quantick_stores::ui_state::save(
+        &source.join(quantick_stores::ui_state::UI_STATE_FILE),
         &ui_state::Workspace::default()
     ));
     let stores = crate::store_home::COCKPIT_STORES;
     let bundle =
-        crate::workspace_bundle::capture("other", stores, &|store| source.join(store.file))
+        quantick_stores::bundle::capture("other", stores, &|store| source.join(store.file))
             .expect("capture");
 
     let live = crate::scratch::thread_dir("ds7-import-live");
-    let live_state = live.join(crate::ui_state::UI_STATE_FILE);
+    let live_state = live.join(quantick_stores::ui_state::UI_STATE_FILE);
     // The live file differs from the bundle, so an import would show.
     let before = format!(
         "# the trader's own
 {}",
-        std::fs::read_to_string(source.join(crate::ui_state::UI_STATE_FILE)).unwrap()
+        std::fs::read_to_string(source.join(quantick_stores::ui_state::UI_STATE_FILE)).unwrap()
     );
     std::fs::write(&live_state, &before).unwrap();
 
-    let _refusal = RefusalOnThisThread::hold(Some(crate::store_home::WritesRefused {
-        hooks: vec!["QUANTICK_UI_STATE".to_owned()],
-    }));
-    let error = crate::workspace_bundle::apply(&bundle, stores, &|store| live.join(store.file))
+    let _refusal =
+        RefusalOnThisThread::hold(Some(quantick_workspace::write_refusal::WritesRefused {
+            hooks: vec!["QUANTICK_UI_STATE".to_owned()],
+        }));
+    let error = quantick_stores::bundle::apply(&bundle, stores, &|store| live.join(store.file))
         .expect_err("the import is refused");
     assert!(error.to_string().contains("saving is off"), "{error}");
     assert!(
-        !crate::ui_state::forget(&live_state),
+        !quantick_stores::ui_state::forget(&live_state),
         "forgetting is refused"
     );
     assert_eq!(std::fs::read_to_string(&live_state).unwrap(), before);
@@ -269,9 +270,16 @@ fn a_saves_off_session_neither_opens_a_workspace_nor_forgets_one() {
 }
 
 /// The same scan over configuration alone refuses nothing, and saving works.
+/// Agent access at launch is configuration: a default build launched with it
+/// still saves.
 #[test]
 fn configuration_alone_keeps_saving_on() {
-    let environment = ["QUANTICK_CONFIG", "QUANTICK_BUBBLES", "QUANTICK_GIT_COMMIT"];
+    let environment = [
+        "QUANTICK_CONFIG",
+        "QUANTICK_BUBBLES",
+        "QUANTICK_GIT_COMMIT",
+        "QUANTICK_CONTROL_ACCESS",
+    ];
     let reason = crate::launch::persistence_refusal(
         environment.into_iter(),
         &crate::hooks::configuration_names(),
@@ -281,7 +289,7 @@ fn configuration_alone_keeps_saving_on() {
 
     let dir = crate::scratch::thread_dir("ds7-allowed");
     let workspace = dir.join("ui-state.toml");
-    assert!(crate::ui_state::save(
+    assert!(quantick_stores::ui_state::save(
         &workspace,
         &ui_state::Workspace::default()
     ));
