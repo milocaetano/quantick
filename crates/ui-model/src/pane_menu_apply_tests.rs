@@ -445,6 +445,27 @@ fn trade_scope_and_source_land_on_the_pane_and_read_back() {
     );
 }
 
+/// The scope's two switches move together, so only `SetTradeScope` writes
+/// them; a named switch call is refused before anything changes.
+#[test]
+fn the_scope_switches_are_not_set_one_at_a_time() {
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    let before = pane.price_view.trades();
+    for id in ["trades_shown", "trades_journaled"] {
+        let outcome = apply(
+            &mut pane,
+            &mut window,
+            [MenuIntent::SetPaneSwitch {
+                id: id.into(),
+                on: false,
+            }],
+        );
+        assert!(outcome.missed, "{id} has no switch call");
+    }
+    assert_eq!(pane.price_view.trades(), before, "nothing moved");
+}
+
 #[test]
 fn bar_progress_intent_lands_on_layer_actions() {
     let mut pane = Pane::on("time:5m", None);

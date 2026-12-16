@@ -233,8 +233,8 @@ fn paint_trade(
 }
 
 /// One closed trade in the ledger. Every row selects on click (the tag
-/// strip edits the selected one; the flow chart centres on it, or says its
-/// bars do not reach it) and carries its tags on the detail line; session
+/// strip edits the selected one; the flow chart centres on a row of its own
+/// market, quietly where its bars do not reach it) and carries its tags on the detail line; session
 /// rows also carry a separate jump-to-chart link. The day's card above
 /// carries the date, and the row names its instrument only where it is not
 /// the chart's (`instrument_on_chart`).

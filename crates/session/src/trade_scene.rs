@@ -117,14 +117,15 @@ pub struct ShownTrade<'a> {
 }
 
 /// The trades `display` lets a pane paint, journaled ones first (they closed
-/// earlier), then this session's `(closes, sources)`, index-aligned; and
+/// earlier), then this session's: the broker's, read back from the files it
+/// still writes, and the simulator's `(closes, sources)`, index-aligned; and
 /// where among them the ledger's `pick` stands. The pick paints even where
 /// the display hides it.
 #[must_use]
 pub fn shown_trades<'a>(
     display: TradeDisplay,
     (session, sources): (&'a [ClosedTrade], &[SessionSource]),
-    journaled: &'a [HistoryRow],
+    (journaled, session_broker): (&'a [HistoryRow], &'a [HistoryRow]),
     pick: Option<ChartPick<'_>>,
 ) -> (Vec<ShownTrade<'a>>, Option<usize>) {
     // A file from before sources were recorded was live trading.
@@ -146,16 +147,40 @@ pub fn shown_trades<'a>(
             shown.push(ShownTrade { trade, journaled });
         }
     };
-    for row in journaled {
+    let rows = (journaled.iter().map(|row| (row, true)))
+        .chain(session_broker.iter().map(|row| (row, false)));
+    for (row, journaled) in rows {
         let picked = matches!(pick, Some(ChartPick::Journaled(session, at))
             if row.session.as_ref() == Some(session) && row.trade_ref == at);
-        offer(&row.trade, true, row.source, picked);
+        offer(&row.trade, journaled, row.source, picked);
     }
     for (index, trade) in session.iter().enumerate() {
         let picked = pick == Some(ChartPick::Session(index));
         offer(trade, false, sources.get(index).copied(), picked);
     }
     (shown, selected)
+}
+
+/// Where the picked trade's two marks stand, so the host can tell a click on
+/// the pick from one outside it; `None` with no pick or where these bars do
+/// not reach its fills.
+#[must_use]
+pub fn picked_marks(
+    frame: &TradeFrame<'_>,
+    trades: &[ShownTrade<'_>],
+    selected: Option<usize>,
+    axes: &TradeAxes<'_>,
+) -> Option<[Point; 2]> {
+    let trade = trades.get(selected?)?.trade;
+    endpoints(frame, trade, axes).map(|(entry, exit)| [entry, exit])
+}
+
+/// Whether `pointer` is on one of `marks`, as near as the tooltip asks.
+#[must_use]
+pub fn on_marks(marks: [Point; 2], pointer: Point) -> bool {
+    marks
+        .iter()
+        .any(|mark| distance(*mark, pointer) <= HOVER_RADIUS_PX)
 }
 
 /// One drawable mark, kept for the hover pass.

@@ -114,6 +114,28 @@ pub struct BarProgressSnapshot {
     pub unit: String,
 }
 
+/// How far back a pane marks closed trades: the scope `set_trade_scope` sets.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TradeScopeSnapshot {
+    /// This session's trades and every journaled one of the pane's market.
+    All,
+    /// Only the trades this session closed.
+    Session,
+    /// No trade marks at all.
+    None,
+}
+
+/// One pane's "Show trades" choice. The sources filter only while `scope`
+/// shows some trades; a trade picked in the trades list paints whatever this says.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TradeDisplaySnapshot {
+    pub scope: TradeScopeSnapshot,
+    pub live: bool,
+    pub replay: bool,
+    pub broker: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ViewportSnapshot {
     pub geometry_available: bool,
@@ -133,6 +155,12 @@ pub struct ViewportSnapshot {
     /// Optional on the wire, as `price_tag_progress` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price_axis_flip_on_drag: Option<bool>,
+    /// Which closed trades the pane marks: the "Show trades" choice
+    /// `chart.pane_menu.invoke` sets (`set_trade_scope` and the switches
+    /// `trades_live`, `trades_replay`, `trades_broker`). Optional on the wire,
+    /// as `price_axis_flip_on_drag` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trades: Option<TradeDisplaySnapshot>,
     pub price_range: Option<DecimalRange>,
     #[schemars(extend("x-unit" = "pixels"))]
     pub chart_width_px: Option<CanonicalDecimal>,

@@ -166,14 +166,22 @@ fn draw(
                     }
                     // The ledger manages its own scroll (a virtualised
                     // list with a pinned totals strip).
-                    DockTab::Trades => match env.paper.draw_trades_tab(ui, env.timezone, env.facts.live_journals) {
-                        Some(LedgerAction::Navigate(opened, closed)) => {
-                            response.navigate_to_trade = Some((opened, closed));
+                    DockTab::Trades => {
+                        match env
+                            .paper
+                            .draw_trades_tab(ui, env.timezone, env.facts.live_journals)
+                        {
+                            Some(LedgerAction::Navigate(opened, closed)) => {
+                                response.navigate_to_trade = Some((opened, closed));
+                            }
+                            Some(LedgerAction::Centre(opened, closed)) => {
+                                response.centre_on_trade = Some((opened, closed));
+                            }
+                            Some(LedgerAction::OpenTicket) => open_ticket = true,
+                            Some(LedgerAction::Edit(edit)) => response.journal_edit = Some(edit),
+                            None => {}
                         }
-                        Some(LedgerAction::OpenTicket) => open_ticket = true,
-                        Some(LedgerAction::Edit(edit)) => response.journal_edit = Some(edit),
-                        None => {}
-                    },
+                    }
                     // Picked on the strip this frame: the rail is read on the next.
                     DockTab::Strategies => match env.facts.strategies {
                         Some(rail) => rail.show(ui),
@@ -207,7 +215,10 @@ fn draw_tab_header(
 ) {
     let palette = theme::get(ui.ctx());
     let row = |ui: &mut egui::Ui| {
-        let ink = ui.visuals().override_text_color.unwrap_or(palette.text_primary());
+        let ink = ui
+            .visuals()
+            .override_text_color
+            .unwrap_or(palette.text_primary());
         let title = quantick_paper::route::dock_title(tab, route);
         let ink = route.map_or(ink, |sheet| account_route::tone_color(sheet.tone, ink));
         ui.label(egui::RichText::new(title).strong().color(ink));

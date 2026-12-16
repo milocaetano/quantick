@@ -467,6 +467,7 @@ impl ChartPane {
             drawings: &self.core.drawings,
             layer_visible: paper_layer_visible,
             lane_handle: super::lane_rail::lane_handle(self, areas.chart),
+            picked_trade: self.frame.picked_trade,
         }
         .handle(ui, chrome, &areas, &bands, &pointer, tool_armed);
         // Any strategy instance bound to a drawing holds it, armed or not:

@@ -327,7 +327,7 @@ fn shown_closes(display: TradeDisplay, pick: Option<ChartPick<'_>>) -> (Vec<i64>
     ];
     let session = [trade(45, 50, 1), trade(55, 60, -1)];
     let sources = [SessionSource::Live, SessionSource::Replay];
-    let (shown, selected) = shown_trades(display, (&session, &sources), &rows, pick);
+    let (shown, selected) = shown_trades(display, (&session, &sources), (&rows, &[]), pick);
     (
         shown
             .iter()
@@ -413,6 +413,28 @@ fn a_picked_row_paints_while_the_display_hides_it() {
         (vec![50, 60], Some(0)),
         "a session pick names its own close, not a place in what is shown"
     );
+}
+
+/// A broker trade closed in this session is read back from the file the
+/// session still writes, and paints as this session's: filled, kept under the
+/// scope "This session", and picked by its journal row.
+#[test]
+fn a_session_broker_trade_paints_as_this_sessions() {
+    let broker = Some(SessionSource::Broker(TradeMode::Unknown));
+    let session_broker = [journaled("now", broker, 70)];
+    let display = TradeDisplay {
+        broker: true,
+        ..TradeDisplay::default()
+    };
+    let mut session_only = display;
+    session_only.set_scope(TradeScope::Session);
+    let key = SessionKey::parse("WINV26/now.csv").unwrap();
+    let at = session_broker[0].trade_ref;
+    let pick = Some(ChartPick::Journaled(&key, at));
+    let (shown, selected) = shown_trades(session_only, (&[], &[]), (&[], &session_broker), pick);
+    assert_eq!(shown.len(), 1, "the session scope keeps it");
+    assert!(!shown[0].journaled, "filled, as this session's");
+    assert_eq!(selected, Some(0), "its ledger row picks it");
 }
 
 /// This session's marks are filled; a journaled trade's are hollow, the

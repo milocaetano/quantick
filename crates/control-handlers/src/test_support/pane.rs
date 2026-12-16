@@ -229,6 +229,7 @@ pub(super) fn fake_viewport(pane: &FakePane) -> ViewportSnapshot {
         price_auto_fit: true,
         price_axis_inverted: false,
         price_axis_flip_on_drag: Some(pane.flip_on_drag),
+        trades: None,
         price_range: None,
         chart_width_px: None,
         tape: pane.tape.as_ref().and_then(|tape| tape.frame.clone()),

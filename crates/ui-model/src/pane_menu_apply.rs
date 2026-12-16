@@ -20,7 +20,7 @@ use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_header::HeaderIntent;
 use quantick_chart::pane_series::PaneSeriesRead;
-use quantick_chart::pane_switch::{self, FLIP_ON_DRAG, PANE_SWITCHES};
+use quantick_chart::pane_switch::{self, FLIP_ON_DRAG, SETTABLE_SWITCHES};
 use quantick_chart::price_view::PriceView;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{Effect, Intent, MenuIntent, Model, ObjectAction, update};
@@ -170,7 +170,8 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
         }
         MenuIntent::SetPriceInverted(inverted) => pane.price_view.set_inverted(inverted),
         MenuIntent::SetPaneSwitch { id, on } => {
-            outcome.missed = pane_switch::set(pane.price_view, &id, on, PANE_SWITCHES).is_none();
+            outcome.missed =
+                pane_switch::set(pane.price_view, &id, on, SETTABLE_SWITCHES).is_none();
         }
         MenuIntent::SetFlipOnDrag(on) => drop((FLIP_ON_DRAG.write)(pane.price_view, on)),
         MenuIntent::SetTradeScope(scope) => _ = pane.price_view.trades_mut().set_scope(scope),

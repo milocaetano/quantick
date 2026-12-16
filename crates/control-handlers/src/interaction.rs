@@ -10,7 +10,27 @@ use quantick_control_host::projection::{
     CaptureContext, ProjectionRegistry, ProjectionRegistryError,
 };
 
-use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};
+use crate::wire::interaction::{
+    CursorSnapshot, JournaledTradeSelectionSnapshot, SelectionSnapshot,
+};
+use quantick_paper::report::chart_trades::ChartPick;
+
+/// The ledger's chart pick when it is a journaled row, as the selection
+/// publishes it; a row of this session is `paper_trade_row`.
+#[must_use]
+pub fn journaled_trade_selection(
+    pick: Option<ChartPick<'_>>,
+) -> Option<JournaledTradeSelectionSnapshot> {
+    let ChartPick::Journaled(session, at) = pick? else {
+        return None;
+    };
+    Some(JournaledTradeSelectionSnapshot {
+        session: session.as_str().to_owned(),
+        opened_unix_ms: at.opened_ms,
+        closed_unix_ms: at.closed_ms,
+        nth: at.nth,
+    })
+}
 
 pub const CURSOR_SCOPE_ID: &str = "interaction.cursor";
 pub const SELECTION_SCOPE_ID: &str = "interaction.selection";

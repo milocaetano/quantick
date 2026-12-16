@@ -9,7 +9,7 @@
 //! which the control plane's event journal already is; the frame hands the
 //! time in, nothing here reads a clock.
 
-use crate::wire::interaction::SelectionSnapshot;
+use crate::wire::interaction::{JournaledTradeSelectionSnapshot, SelectionSnapshot};
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::id::{EventKind, ModuleId};
@@ -24,7 +24,7 @@ use crate::analysis::AnalysisPane;
 
 /// What identifies the selection — the ids, never the content — so a frame
 /// compares a few integers and builds the owned snapshot only on a change.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SelectionIdentity {
     pub active_tab_id: u64,
     pub focused_pane_id: u64,
@@ -34,6 +34,8 @@ pub struct SelectionIdentity {
     /// `(pane_id, drawing_id)` of the selected drawing, if any.
     pub drawing: Option<(u64, u64)>,
     pub paper_trade_row: Option<usize>,
+    /// The journaled trade picked in the trades list.
+    pub journaled_trade: Option<JournaledTradeSelectionSnapshot>,
 }
 
 /// One open tab as the emitter reads it.

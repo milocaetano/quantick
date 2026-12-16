@@ -146,7 +146,7 @@ impl PaperAccount {
     pub(crate) fn settle(&mut self) {
         self.poll_import();
         self.follow_journal();
-        self.journaled.follow(&self.core.report_env());
+        self.journaled.follow_account(&self.core);
     }
 
     pub(crate) fn follow_journal(&mut self) {

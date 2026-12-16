@@ -123,6 +123,37 @@
       ],
       "type": "object"
     },
+    "JournaledTradeSelectionSnapshot": {
+      "description": "A journaled trade picked in the trades list, named as `journal.sessions`\nnames one: its session file and which of that file's trades it is.",
+      "properties": {
+        "closed_unix_ms": {
+          "format": "int64",
+          "type": "integer",
+          "x-unit": "unix_milliseconds"
+        },
+        "nth": {
+          "description": "How many earlier trades of the session share both times.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "opened_unix_ms": {
+          "format": "int64",
+          "type": "integer",
+          "x-unit": "unix_milliseconds"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "opened_unix_ms",
+        "closed_unix_ms",
+        "nth"
+      ],
+      "type": "object"
+    },
     "PaneSideDto": {
       "enum": [
         "flow",
@@ -173,6 +204,17 @@
     },
     "focused_pane_side": {
       "$ref": "#/$defs/PaneSideDto"
+    },
+    "journaled_trade": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JournaledTradeSelectionSnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The journaled trade picked in the trades list, which the chart marks\nwhatever its \"Show trades\" choice says; absent while none is."
     },
     "paper_trade_row": {
       "anyOf": [

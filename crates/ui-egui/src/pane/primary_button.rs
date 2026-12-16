@@ -23,6 +23,7 @@ use crate::toolrail::Tool;
 use super::{PaneChrome, SharedPointer};
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
+use quantick_session::trade_scene;
 use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
 /// What the paper arbitration reads off the pane: the projection its handles
@@ -34,6 +35,8 @@ pub(super) struct PaperArbitration<'a> {
     pub(super) layer_visible: bool,
     /// The lane divider's grip, or a folded side's rail: chrome, never an aim.
     pub(super) lane_handle: Option<egui::Rect>,
+    /// Where the last draw put the picked trade's marks.
+    pub(super) picked_trade: Option<[[f32; 2]; 2]>,
 }
 
 impl PaperArbitration<'_> {
@@ -146,10 +149,16 @@ impl PaperArbitration<'_> {
             }
             false
         };
-        // A plain chart click no paper line took drops the ledger's pick, as Escape does.
+        // A plain chart click outside the picked trade's marks, that no paper
+        // line took, drops the ledger's pick, as Escape does.
+        let on_pick = |at: egui::Pos2| {
+            (self.picked_trade).is_some_and(|marks| trade_scene::on_marks(marks, [at.x, at.y]))
+        };
         let clicked = ui.input(|input| input.pointer.primary_clicked())
-            && pointer_position.is_some_and(|position| aim_area.contains(position));
-        if clicked && !paper_gesture && !on_chrome && !tool_armed {
+            && pointer_position
+                .is_some_and(|position| aim_area.contains(position) && !on_pick(position));
+        let picked = chrome.paper.account().report.chart_pick().is_some();
+        if clicked && picked && !paper_gesture && !on_chrome && !tool_armed {
             chrome.paper.account_mut().report.clear_selected_trade();
         }
         // The paper lines announce their grabbability (audit paper M3/M4):

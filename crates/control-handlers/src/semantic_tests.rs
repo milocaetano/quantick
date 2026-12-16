@@ -120,6 +120,7 @@ impl SemanticSource for Source {
             focused_pane_side: quantick_chart_interaction::pane::PaneSide::Flow,
             drawing: self.drawing,
             paper_trade_row: None,
+            journaled_trade: None,
         }
     }
     fn selection_snapshot(&self) -> SelectionSnapshot {
@@ -129,6 +130,7 @@ impl SemanticSource for Source {
             focused_pane_side: PaneSideDto::Flow,
             drawing: None,
             paper_trade_row: None,
+            journaled_trade: None,
             event_row: available(),
         }
     }

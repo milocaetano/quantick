@@ -3,7 +3,7 @@
 use crate::app::TabsPort;
 use eframe::egui::{Pos2, pos2};
 use quantick_control::wire::WireU64;
-use quantick_control_handlers::interaction::InteractionLens;
+use quantick_control_handlers::interaction::{InteractionLens, journaled_trade_selection};
 
 pub(crate) use quantick_control_handlers::wire::interaction::{
     CursorSnapshot, DrawingHitSnapshot, PaperTradeSelectionSnapshot, PointerSnapshot,
@@ -138,6 +138,7 @@ pub(crate) fn selection_identity<P: TabsPort + ?Sized>(app: &P) -> SelectionIden
             .and_then(|index| drawing_pane.drawings.items().get(index))
             .map(|drawing| (drawing_pane.id, drawing.id.0)),
         paper_trade_row: tab.paper.account().report.selected_trade(),
+        journaled_trade: journaled_trade_selection(tab.paper.account().report.chart_pick()),
     }
 }
 
@@ -172,6 +173,7 @@ pub(crate) fn selection_snapshot<P: TabsPort + ?Sized>(app: &P) -> SelectionSnap
                 provenance: "paper_trading_session_ledger".to_owned(),
             }
         }),
+        journaled_trade: journaled_trade_selection(tab.paper.account().report.chart_pick()),
         event_row: unavailable("event_stream_selection_is_not_available"),
     }
 }

@@ -43,22 +43,54 @@ fn follow_reads_the_markets_journals_once_until_forgotten_or_moved() {
     session(dir, "PETR4", "a", SessionSource::Live, 40_000);
     let mut account = PaperAccount::with_trades_dir(dir.to_path_buf());
     let mut journaled = JournaledTrades::default();
-    journaled.follow(&account.report_env());
+    journaled.follow(&account.report_env(), &[]);
     assert!(journaled.rows().is_empty(), "a blank market reads nothing");
     account.set_symbol("WIN");
-    assert!(journaled.follow(&account.report_env()));
+    assert!(journaled.follow(&account.report_env(), &[]));
     let both = [
         (10_000, Some(SessionSource::Live)),
         (20_000, Some(SessionSource::Replay)),
     ];
     assert_eq!(closes(&journaled), both, "oldest close first");
     session(dir, "WIN", "c", SessionSource::Live, 50_000);
-    let again = journaled.follow(&account.report_env());
+    let again = journaled.follow(&account.report_env(), &[]);
     assert!(!again, "held until told");
     journaled.forget();
-    assert!(journaled.follow(&account.report_env()));
+    assert!(journaled.follow(&account.report_env(), &[]));
     assert_eq!(journaled.rows().len(), 3, "forgotten, the new file is read");
     account.set_symbol("PETR4");
-    assert!(journaled.follow(&account.report_env()), "another market");
+    assert!(
+        journaled.follow(&account.report_env(), &[]),
+        "another market"
+    );
     assert_eq!(closes(&journaled), [(40_000, Some(SessionSource::Live))]);
+}
+
+/// The broker files this session writes hold its own trades: they are kept
+/// apart from the earlier sessions' rows, still named by their journal row.
+#[test]
+fn this_sessions_broker_files_are_held_apart() {
+    let scratch = ScratchDir::new("chart-trades-broker");
+    let paper = scratch.path().join("paper");
+    let broker = crate::report::journals::broker_dir(&paper);
+    let broker_mode = SessionSource::Broker(quantick_trading::TradeMode::Unknown);
+    session(&broker, "WIN", "old", broker_mode, 10_000);
+    session(&broker, "WIN", "now", broker_mode, 20_000);
+    let mut account = PaperAccount::with_trades_dir(paper);
+    account.set_symbol("WIN");
+    let now = broker
+        .join("WIN")
+        .join(format!("now.{}", history::FILE_EXTENSION));
+    let mut journaled = JournaledTrades::default();
+    assert!(journaled.follow(&account.report_env(), &[now]));
+    assert_eq!(closes(&journaled), [(10_000, Some(broker_mode))]);
+    let session_rows = journaled.session_broker_rows();
+    assert_eq!(session_rows.len(), 1, "this session's file");
+    assert_eq!(session_rows[0].trade.closed_ms, 20_000);
+    assert!(
+        session_rows[0]
+            .session
+            .as_ref()
+            .is_some_and(|key| key.is_broker())
+    );
 }

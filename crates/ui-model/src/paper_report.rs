@@ -141,7 +141,12 @@ impl Default for State {
 /// The existing ledger host actions, also used by the native ticket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerAction {
+    /// The jump-to-chart link: centre the flow chart on the trade opened and
+    /// closed at these times, and say so when its bars do not reach it.
     Navigate(i64, i64),
+    /// A row picked: centre on its trade quietly. A trade the bars do not
+    /// reach is said only in the chart's corner.
+    Centre(i64, i64),
     OpenTicket,
     Edit(JournalEdit),
 }

@@ -4,7 +4,6 @@
 
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
-use quantick_control_handlers::axis_pane::NativeTape;
 pub(crate) use quantick_control_handlers::chart::chart_window_prevalidated;
 use quantick_control_handlers::chart::{ChartPaneSource, ChartPort, ChartTabPane};
 use quantick_control_handlers::chart_layer::{LayerBlocked, LayerRead};
@@ -12,6 +11,7 @@ use quantick_control_handlers::tab_doors::{TabHooks, pane_side_dto};
 pub(crate) use quantick_control_handlers::wire::chart::*;
 use quantick_control_handlers::wire::interaction::CursorSnapshot;
 use quantick_control_handlers::wire::layers::LayerSnapshot;
+use quantick_control_handlers::{axis_pane::NativeTape, pane_menu::trade_display_snapshot};
 use quantick_layers::ChartLayer;
 use quantick_session::pane_stack::TabPane;
 
@@ -145,6 +145,7 @@ pub(crate) fn viewport_snapshot(pane: &ChartPane) -> ViewportSnapshot {
         price_auto_fit: pane.price_view.is_auto(),
         price_axis_inverted: pane.price_view.is_inverted(),
         price_axis_flip_on_drag: Some(pane.price_view.flips_on_drag()),
+        trades: Some(trade_display_snapshot(pane.price_view.trades())),
         price_range: price_range.and_then(|(low, high)| {
             Some(DecimalRange {
                 low: canonical_f64(low, PRICE_DECIMAL_PLACES)?,

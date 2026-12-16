@@ -294,12 +294,13 @@ impl ChartPane {
             self.core.series.state.partial_footprint(),
         );
 
+        self.frame.picked_trade = None;
         if layout.tape_only {
             carved.clear();
         } else {
             self.paint_drawings_over(&frame, &layout, &mut carved, chrome);
             self.paint_band_hint(painter);
-            self.paint_trade_marks(&frame, chrome);
+            self.frame.picked_trade = self.paint_trade_marks(&frame, chrome);
         }
         self.frame.bands = carved;
         super::lane_rail::paint_lane_rail(self, painter, chart_rect);
@@ -876,8 +877,13 @@ impl ChartPane {
 
     /// The closed-trade marks the pane's "Show trades" choice and the ledger's
     /// pick ask for, between the drawings and the live paper lines: history
-    /// under the orders still working.
-    pub(super) fn paint_trade_marks(&self, frame: &DrawFrame<'_>, chrome: &PaneChrome<'_>) {
+    /// under the orders still working. Answers where the picked trade's marks
+    /// stand.
+    pub(super) fn paint_trade_marks(
+        &self,
+        frame: &DrawFrame<'_>,
+        chrome: &PaneChrome<'_>,
+    ) -> Option<[[f32; 2]; 2]> {
         let &DrawFrame {
             painter,
             chart_rect,
@@ -891,7 +897,10 @@ impl ChartPane {
         let (trades, selected) = quantick_session::trade_scene::shown_trades(
             self.price_view.trades(),
             (account.simulator_trades(), account.session_trade_sources()),
-            account.journaled.rows(),
+            (
+                account.journaled.rows(),
+                account.journaled.session_broker_rows(),
+            ),
             account.report.chart_pick(),
         );
         let palette = crate::theme::get(painter.ctx());
@@ -908,19 +917,27 @@ impl ChartPane {
         // clamping `slot_at_time`: a trade the tape has not got to has no bar
         // to stand on. The window once, not once per fill.
         let covered = self.covered_window();
+        let slot = |ms| {
+            covered
+                .filter(|(oldest, newest)| ms >= *oldest && ms <= *newest)
+                .and_then(|_| self.slot_at_time(ms))
+        };
+        let x = |slot| self.model.viewport.x_center(slot, right, total);
+        let axes = quantick_session::trade_scene::TradeAxes {
+            slot_at_time: &slot,
+            x_at_slot: &x,
+        };
+        let picked = quantick_session::trade_scene::picked_marks(&frame, &trades, selected, &axes);
         self.layer_renderers
             .trades(&mut super::render_registry::TradesPass {
                 painter,
                 frame: &frame,
                 trades: &trades,
                 selected,
-                slot: &|ms| {
-                    covered
-                        .filter(|(oldest, newest)| ms >= *oldest && ms <= *newest)
-                        .and_then(|_| self.slot_at_time(ms))
-                },
-                x: &|slot| self.model.viewport.x_center(slot, right, total),
+                slot: &slot,
+                x: &x,
             });
+        picked
     }
 
     /// This frame's time labels, laid out once for the strip and the

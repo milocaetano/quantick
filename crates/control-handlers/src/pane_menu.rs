@@ -21,6 +21,7 @@ use crate::chart::ChartPort;
 use crate::chart_settings::ChartStyleHost;
 use crate::tabs::OpenTabs;
 use crate::wire::chart::{MODULE_ID, SCOPE_ID};
+use crate::wire::chart::{TradeDisplaySnapshot, TradeScopeSnapshot};
 use crate::wire::price_axis_flip::{PRICE_AXIS_FLIP, PriceAxisFlipInput, PriceAxisFlipResult};
 use crate::wire::price_tag_progress::{
     PRICE_TAG_PROGRESS, PriceTagProgressInput, PriceTagProgressResult,
@@ -28,6 +29,22 @@ use crate::wire::price_tag_progress::{
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 use quantick_chart::pane_switch::FLIP_ON_DRAG;
 use quantick_chart_interaction::pane::MenuIntent;
+use quantick_chart_interaction::trade_display::{TradeDisplay, TradeScope};
+
+/// A pane's "Show trades" choice as `chart.summary` reports it.
+#[must_use]
+pub fn trade_display_snapshot(display: TradeDisplay) -> TradeDisplaySnapshot {
+    TradeDisplaySnapshot {
+        scope: match display.scope() {
+            TradeScope::All => TradeScopeSnapshot::All,
+            TradeScope::Session => TradeScopeSnapshot::Session,
+            TradeScope::None => TradeScopeSnapshot::None,
+        },
+        live: display.live,
+        replay: display.replay,
+        broker: display.broker,
+    }
+}
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;

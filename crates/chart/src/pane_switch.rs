@@ -48,10 +48,10 @@ pub const FLIP_ON_DRAG: PaneSwitch = PaneSwitch {
 /// A "Show trades" value as a switch: same default on every pane, the
 /// menu's own row (`quantick_chart_interaction::pane_menu`) offers it.
 macro_rules! trade_switch {
-    ($id:expr, $field:ident) => {
+    ($id:expr, $field:ident, $label:expr) => {
         PaneSwitch {
             id: $id,
-            label: $id,
+            label: $label,
             hint: "a \"Show trades\" choice of the chart's canvas menu",
             default: |_| TradeDisplay::default().$field,
             read: |view| view.trades().$field,
@@ -60,18 +60,22 @@ macro_rules! trade_switch {
     };
 }
 
+const SHOWN: PaneSwitch = trade_switch!(TRADES_SHOWN, shown, "Show trades");
+const JOURNALED: PaneSwitch = trade_switch!(TRADES_JOURNALED, journaled, "Journaled trades");
+const LIVE: PaneSwitch = trade_switch!(TRADES_LIVE, live, "Live trades");
+const REPLAY: PaneSwitch = trade_switch!(TRADES_REPLAY, replay, "Replay trades");
+const BROKER: PaneSwitch = trade_switch!(TRADES_BROKER, broker, "Broker trades");
+
 /// The price axis menu's switches, in menu order.
 pub static AXIS_SWITCHES: &[PaneSwitch] = &[FLIP_ON_DRAG];
 
-/// Every pane switch: the axis menu's, then the "Show trades" values.
-pub static PANE_SWITCHES: &[PaneSwitch] = &[
-    FLIP_ON_DRAG,
-    trade_switch!(TRADES_SHOWN, shown),
-    trade_switch!(TRADES_JOURNALED, journaled),
-    trade_switch!(TRADES_LIVE, live),
-    trade_switch!(TRADES_REPLAY, replay),
-    trade_switch!(TRADES_BROKER, broker),
-];
+/// Every pane switch a workspace keeps: the axis menu's, then the "Show
+/// trades" values.
+pub static PANE_SWITCHES: &[PaneSwitch] = &[FLIP_ON_DRAG, SHOWN, JOURNALED, LIVE, REPLAY, BROKER];
+
+/// The switches `set_pane_switch` sets: the trade scope's two moves together,
+/// so only `SetTradeScope` writes them.
+pub static SETTABLE_SWITCHES: &[PaneSwitch] = &[FLIP_ON_DRAG, LIVE, REPLAY, BROKER];
 
 /// Keep `view`'s switches on the recipe's pane at `index`.
 pub fn capture(

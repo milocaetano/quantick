@@ -229,6 +229,8 @@ impl TradingVenue for Guarded {
 pub(crate) struct BrokerJournal {
     path: Option<PathBuf>,
     warned: bool,
+    /// Every file this session has written broker closes to.
+    written: Vec<PathBuf>,
 }
 
 impl PaperAccount {
@@ -454,6 +456,13 @@ impl PaperAccount {
         crate::report::journals::broker_dir(&self.dir)
     }
 
+    /// Every file this session has written broker closes to: those trades
+    /// are this session's, though only their journal holds them.
+    #[must_use]
+    pub fn session_broker_journal_paths(&self) -> &[PathBuf] {
+        &self.broker_journal.written
+    }
+
     pub fn journal_paths(&self) -> impl Iterator<Item = &PathBuf> {
         self.session_journal_paths()
             .iter()
@@ -502,7 +511,8 @@ impl PaperAccount {
             .as_ref()
             .is_some_and(|path| path.parent() != Some(folder.as_path()))
         {
-            self.broker_journal = BrokerJournal::default();
+            self.broker_journal.path = None;
+            self.broker_journal.warned = false;
         }
         let path = self.broker_journal.path.get_or_insert_with(|| {
             folder.join(format!(
@@ -511,6 +521,9 @@ impl PaperAccount {
                 history::FILE_EXTENSION
             ))
         });
+        if self.broker_journal.written.last() != Some(&*path) {
+            self.broker_journal.written.push(path.clone());
+        }
         let mut text = String::new();
         if !path.exists() {
             text.push_str(&history::write_header(

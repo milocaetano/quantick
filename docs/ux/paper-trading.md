@@ -425,8 +425,10 @@ tape on screen. The journal records no feed, so the market's name alone
 ties a journaled trade to a chart. The paint caps at the 200 newest visible
 trades and says so out loud. Hovering a mark answers with the ledger row's
 own words. A row selected in the ledger gains the halo and paints whatever
-the choice says; selecting it centres the flow chart on it (or says the
-bars do not reach it), and a plain click on the chart (or Escape) lets it go. The choice
+the choice says; selecting a row of the chart's market centres the flow
+chart on it (where the bars do not reach it, only the corner count says so),
+and a plain click on the chart outside its marks (or Escape) lets it go. A
+broker trade closed in this session paints filled, as this session's. The choice
 is apart from `paper orders & position` — hiding history must never hide
 the position you are in.
 
