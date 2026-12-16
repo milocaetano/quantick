@@ -86,6 +86,13 @@ pub struct HeatProfile {
     /// and counted per run a shallow book's wall that blinks in and out would
     /// hold a share of the sample that moves with its blinks.
     pub once_per_level: bool,
+    /// Whether a display row grouping several levels is ranked among rows of
+    /// as many levels rather than as its largest level alone. The largest of
+    /// many levels is almost always a large level, so read alone a dense
+    /// book's wide rows would nearly all sit in the top bands at a wide zoom;
+    /// ranked among rows, the share lit holds at every zoom. A level's colour
+    /// still never changes with time, and one level a row reads as itself.
+    pub rank_rows: bool,
     /// The nine ramp colours at the legacy ramp stops; `None` paints the
     /// palette's own ramp.
     pub ramp: Option<[[u8; 3]; 9]>,
@@ -100,6 +107,7 @@ pub const DEFAULT_HEAT_PROFILE: HeatProfile = HeatProfile {
         700, 1400, 2200, 2900, 3600, 4300, 5100, 5800, 6500, 7600, 8600, 9100, 9500, 9800, 9950,
     ]),
     once_per_level: false,
+    rank_rows: false,
     ramp: None,
 };
 
@@ -115,6 +123,7 @@ pub const CALM_HEAT_PROFILE: HeatProfile = HeatProfile {
         6000, 9000, 9350, 9550, 9750, 9800, 9840, 9870, 9890, 9910, 9920, 9935, 9945, 9950, 9975,
     ]),
     once_per_level: true,
+    rank_rows: true,
     ramp: Some([
         [0x15, 0x11, 0x42],
         [0x20, 0x2a, 0x65],

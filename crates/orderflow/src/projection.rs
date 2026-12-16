@@ -380,6 +380,7 @@ pub fn project_settled(
     let key = HeatKey {
         reference: liquidity_reference,
         scales: heat_scale.map(|_| history),
+        row_levels: heat_cells::row_levels(config, effective_grouping),
     };
     let (cells, dropped_cells) = finish_cells(drafts, key, config);
 

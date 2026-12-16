@@ -28,6 +28,7 @@ fn one() -> HeatKey<'static> {
     HeatKey {
         reference: Decimal::ONE,
         scales: None,
+        row_levels: 1,
     }
 }
 
@@ -44,6 +45,7 @@ fn a_band_reads_its_largest_level_on_the_scale() {
     let key = HeatKey {
         reference: Decimal::ONE,
         scales: Some(&pinned),
+        row_levels: 1,
     };
     let wall = Decimal::from(300);
     let band = wall + Decimal::new(3, 1) * Decimal::from(431);

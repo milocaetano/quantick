@@ -103,6 +103,7 @@ fn a_profile_the_config_defines_is_picked_by_name() {
 [heat_profiles.quiet]
 band_cuts = [0.5, 0.8, 0.9, 0.93, 0.95, 0.96, 0.97, 0.975, 0.98, 0.985, 0.99, 0.992, 0.994, 0.996, 0.998]
 once_per_level = true
+rank_rows = true
 ramp = ["#000000", "#101010", "#202020", "#303030", "#404040", "#505050", "#606060", "#707070", "#FFFFFF"]
 "##,
     )
@@ -110,7 +111,7 @@ ramp = ["#000000", "#101010", "#202020", "#303030", "#404040", "#505050", "#6060
     let quiet = config.heat_profile("spot", "AAAUSDT");
     assert_eq!(quiet.band_ranks.share(0), 0.5);
     assert_eq!(quiet.band_ranks.share(14), 0.998);
-    assert!(quiet.once_per_level);
+    assert!(quiet.once_per_level && quiet.rank_rows);
     assert_eq!(quiet.ramp_rgb(1.0), Some([0xFF; 3]));
     assert_eq!(config.heat_profile_names(), ["default", "calm", "quiet"]);
     assert_eq!(config.heat_profile("spot", "BBBUSDT"), DEFAULT_HEAT_PROFILE);

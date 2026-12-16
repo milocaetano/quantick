@@ -473,12 +473,13 @@ fn zoom_never_recolours_a_level_under_adaptive_grouping() {
     }
 }
 
-/// The calm profile keeps a real deep book still: on the BTCUSDT fixture's book
-/// (200 levels a side, sizes in thousandths of a coin) a grouped row reads
-/// its largest level as that level reads at native rows, at every zoom and
-/// pan, and the book's largest levels are lit while most of it is not.
+/// The calm profile keeps a real deep book calm at every zoom: on the
+/// BTCUSDT fixture's book (200 levels a side, sizes in thousandths of a
+/// coin) the book's largest levels are lit while most of it is not, and a
+/// grouped row reads its largest level ranked among rows of as many levels
+/// ([`HeatScale::row_band`]), so wide rows do not all climb to the top.
 #[test]
-fn a_real_deep_book_reads_calm_and_keeps_its_colours_at_every_zoom() {
+fn a_real_deep_book_reads_calm_at_every_zoom() {
     let [bids, asks] = btc_books().swap_remove(0);
     let config = HeatmapConfig {
         heat_profile: crate::heat_profile::CALM_HEAT_PROFILE,
@@ -489,12 +490,14 @@ fn a_real_deep_book_reads_calm_and_keeps_its_colours_at_every_zoom() {
     let whole = window(99_000, 101_000);
     let settled = project_settled(&history, &timeline, whole, None);
     let scale = settled.heat_scale.unwrap();
-    let native: BTreeMap<(bool, Decimal), u32> = settled
+    let native: BTreeMap<(bool, Decimal), Decimal> = settled
         .cells
         .iter()
         .map(|cell| {
-            let level = (cell.side == BookSide::Bid, cell.price_bucket);
-            (level, cell.intensity.to_bits())
+            (
+                (cell.side == BookSide::Bid, cell.price_bucket),
+                cell.quantity,
+            )
         })
         .collect();
     assert_eq!(native.len(), bids.len() + asks.len());
@@ -519,18 +522,27 @@ fn a_real_deep_book_reads_calm_and_keeps_its_colours_at_every_zoom() {
         window(99_200, 99_990),
     ] {
         let settled = project_settled(&history, &timeline, prices, None);
-        let width = settled.effective_grouping.bucket_width;
-        multiples.insert(settled.effective_grouping.multiple);
+        let grouping = settled.effective_grouping;
+        multiples.insert(grouping.multiple);
         assert!(!settled.cells.is_empty(), "{prices:?}");
+        let mut lit = 0;
         for cell in settled.cells.iter() {
             let bid = cell.side == BookSide::Bid;
             let largest = native
-                .range((bid, cell.price_bucket)..(bid, cell.price_bucket + width))
-                .map(|(_, intensity)| *intensity)
+                .range((bid, cell.price_bucket)..(bid, cell.price_bucket + grouping.bucket_width))
+                .map(|(_, quantity)| *quantity)
                 .max()
                 .unwrap_or_else(|| panic!("no level under {cell:?}"));
-            assert_eq!(cell.intensity.to_bits(), largest, "{prices:?}: {cell:?}");
+            let peak = largest.to_f64().unwrap();
+            assert_eq!(
+                cell.intensity.to_bits(),
+                scale.row_intensity(peak, grouping.multiple).to_bits(),
+                "{prices:?}: {cell:?}"
+            );
+            lit += usize::from(scale.row_band(peak, grouping.multiple) >= 6);
         }
+        let rows = settled.cells.len();
+        assert!(lit * 4 <= rows, "{prices:?}: {lit} of {rows} rows lit");
     }
     assert!(multiples.len() >= 3, "the zooms regroup: {multiples:?}");
 }

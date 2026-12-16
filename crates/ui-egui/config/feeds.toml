@@ -136,6 +136,12 @@ key_env = "OPENAI_API_KEY"
 #                     once_per_level — count a level once per price and size,
 #                                      so a blinking wall cannot move high
 #                                      cuts (default false).
+#                     rank_rows      — rank a row grouping several levels
+#                                      among rows of as many levels, so a
+#                                      dense book stays as calm at a wide
+#                                      zoom as at native rows (default
+#                                      false: a row reads as its largest
+#                                      level alone).
 #                     ramp           — nine #RRGGBB colours, ground to top;
 #                                      absent, the palette's own ramp.
 #                   A built-in name cannot be redefined. An unknown name is

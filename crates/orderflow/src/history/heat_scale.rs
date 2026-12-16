@@ -145,6 +145,16 @@ impl HeatScale {
     /// A wall reads the top.
     #[must_use]
     pub fn band(&self, peak: f64) -> u32 {
+        self.row_band(peak, 1)
+    }
+
+    /// The ramp band of a display row of `levels` capture levels whose
+    /// largest holds `peak`, ranked among rows of as many levels: the chance
+    /// that `levels` levels of the book all rank at or under that level,
+    /// its rank to the power `levels`. One level reads as
+    /// [`Self::band`]; a wall still reads the top.
+    #[must_use]
+    pub fn row_band(&self, peak: f64, levels: u32) -> u32 {
         let Some(size) = sixteenths(peak) else {
             return 1;
         };
@@ -152,7 +162,8 @@ impl HeatScale {
         if size >= self.wall {
             return 16;
         }
-        let rank = self.rank(size);
+        let exponent = i32::try_from(levels.max(1)).unwrap_or(i32::MAX);
+        let rank = self.rank(size).powi(exponent);
         1 + self.ranks.shares().filter(|cut| *cut < rank).count() as u32
     }
 
@@ -195,7 +206,13 @@ impl HeatScale {
     /// ramp's sixteen, never under the presence band.
     #[must_use]
     pub fn intensity(&self, peak: f64) -> f32 {
-        (self.band(peak) as f32 * PRESENCE_INTENSITY).max(PRESENCE_INTENSITY)
+        self.row_intensity(peak, 1)
+    }
+
+    /// The ramp position of a row's band ([`Self::row_band`]).
+    #[must_use]
+    pub fn row_intensity(&self, peak: f64, levels: u32) -> f32 {
+        (self.row_band(peak, levels) as f32 * PRESENCE_INTENSITY).max(PRESENCE_INTENSITY)
     }
 }
 

@@ -114,6 +114,22 @@ pub(super) fn percentile_99(values: impl Iterator<Item = Decimal>) -> Decimal {
 pub(super) struct HeatKey<'a> {
     pub(super) reference: Decimal,
     pub(super) scales: Option<&'a LiquidityHistory>,
+    /// How many capture levels a row is ranked among
+    /// ([`HeatScale::row_band`](super::HeatScale::row_band)):
+    /// [`row_levels`].
+    pub(super) row_levels: u32,
+}
+
+/// The capture levels one display row of `grouping` is ranked among: all
+/// it groups when the asset's heat profile ranks rows
+/// ([`crate::HeatProfile::rank_rows`]), else one, so a row reads as its
+/// largest level alone.
+pub(super) fn row_levels(config: &HeatmapConfig, grouping: EffectiveGrouping) -> u32 {
+    if config.heat_profile.rank_rows {
+        grouping.multiple.max(1)
+    } else {
+        1
+    }
 }
 
 impl HeatKey<'_> {
@@ -135,7 +151,7 @@ impl HeatKey<'_> {
             return 0.0;
         }
         match self.scales.and_then(|history| history.heat_scale_at(at_ms)) {
-            Some(scale) => scale.intensity(peak.to_f64().unwrap_or(0.0)),
+            Some(scale) => scale.row_intensity(peak.to_f64().unwrap_or(0.0), self.row_levels),
             None => super::normalized_log_intensity(quantity, self.reference, gamma)
                 .max(PRESENCE_INTENSITY),
         }

@@ -567,3 +567,27 @@ fn pruning_keeps_the_scale_in_force_at_the_cutoff() {
     assert_eq!(log.at(0), Some(step(4)), "before the first step, the first");
     assert_eq!(log.at(200_000), Some(step(8)));
 }
+
+/// A row of many levels is ranked among rows of as many: the chance that
+/// so many levels all sit at or under its largest. One level reads as
+/// itself; a wide row needs a larger level for the same band; a wall still
+/// reads the top.
+#[test]
+fn a_wide_row_is_ranked_among_rows_of_as_many_levels() {
+    // A thousand sizes a twentieth apart, from one up.
+    let size = |index: i32| 1.05_f64.powi(index);
+    let sample = (0..1_000)
+        .map(|index| Decimal::try_from(size(index)).unwrap())
+        .collect();
+    let scale = HeatScale::from_sample(sample, CALM).unwrap();
+    for level in [size(0), size(600), size(950), size(995)] {
+        assert_eq!(scale.row_band(level, 1), scale.band(level));
+        assert!(scale.row_band(level, 50) <= scale.band(level), "{level}");
+    }
+    // The book's largest level is top-lit alone but, the largest of fifty,
+    // no rarer than about a row in ten: dim.
+    assert_eq!(scale.band(size(999)), 16);
+    assert!(scale.row_band(size(999), 50) <= 2);
+    let wall = 2f64.powf(f64::from(scale.wall) / 16.0) * 1.01;
+    assert_eq!(scale.row_band(wall, 50), 16);
+}

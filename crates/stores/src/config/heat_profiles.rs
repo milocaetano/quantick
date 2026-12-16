@@ -23,6 +23,10 @@ struct DefinedProfile {
     /// move high cuts.
     #[serde(default)]
     once_per_level: bool,
+    /// Rank a row grouping several levels among rows of as many levels, so
+    /// a dense book reads as calm at a wide zoom as at native rows.
+    #[serde(default)]
+    rank_rows: bool,
     /// Nine `#RRGGBB` colours at the legacy ramp stops; absent, the
     /// palette's own ramp.
     #[serde(default)]
@@ -74,6 +78,7 @@ pub(super) fn read_defined<'de, D: Deserializer<'de>>(
             HeatProfile {
                 band_ranks,
                 once_per_level: profile.once_per_level,
+                rank_rows: profile.rank_rows,
                 ramp,
             },
         );
