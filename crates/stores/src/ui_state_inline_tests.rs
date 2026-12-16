@@ -291,6 +291,7 @@ fn catalogue() -> AppConfig {
         paper: crate::config::PaperSettings::default(),
         deals: crate::config::DealsSettings::default(),
         history: crate::config::HistorySettings::default(),
+        heat_profiles: Default::default(),
     }
 }
 

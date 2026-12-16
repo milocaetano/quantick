@@ -2,6 +2,8 @@
 
 use rust_decimal::Decimal;
 
+use crate::heat_profile::HeatProfile;
+
 mod bubble_colors;
 mod bubble_display_scale;
 pub use bubble_colors::{BubbleColors, BubbleEdge, BubbleRing};
@@ -340,6 +342,10 @@ pub struct HeatmapConfig {
     /// Maximum number of aggression primitives returned by one projection.
     pub max_aggression_primitives: usize,
     pub intensity_mode: IntensityMode,
+    /// How this asset's book reads as heat: its band cuts and ramp. Not a
+    /// user setting and never persisted: the tab states it every frame from
+    /// the app config's `symbol_heat_profiles`, so it has no second owner.
+    pub heat_profile: HeatProfile,
 }
 
 impl Default for HeatmapConfig {
@@ -383,6 +389,7 @@ impl Default for HeatmapConfig {
             max_visible_cells: 12_000,
             max_aggression_primitives: 700,
             intensity_mode: IntensityMode::VisibleP99,
+            heat_profile: HeatProfile::default(),
         }
     }
 }
