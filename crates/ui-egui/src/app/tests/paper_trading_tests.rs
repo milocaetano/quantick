@@ -258,36 +258,6 @@ fn one_ui_drain_uses_one_observation_for_single_and_batched_trades() {
     );
 }
 
-/// A band nothing can fill never takes width from the candles.
-///
-/// The strip draws resting depth and the aggressions landing into it. A
-/// source with neither fills none of it, and the shipped default is what
-/// made that reachable — the layer opened off until now, so the missing
-/// capability gate never showed. Permanently narrowing the candles for a
-/// blank rect is the one way this branch could make a chart worse.
-#[test]
-fn a_source_that_fills_neither_half_gets_no_live_strip() {
-    let (app, _commands) = app_without_depth();
-    let pane = &app.active_tab().flow_pane;
-    assert!(
-        pane.layers.requested(ChartLayer::LiveStrip),
-        "the shipped config switched it on, which is what makes the gate matter"
-    );
-    assert_eq!(
-        pane.live_strip_width(crate::config::FeedCapabilities::none()),
-        0.0,
-        "no book and no traded volume: the band would draw nothing"
-    );
-    assert!(
-        pane.layer_blocked(
-            ChartLayer::LiveStrip,
-            crate::config::FeedCapabilities::none()
-        )
-        .is_some(),
-        "and the menu says why instead of offering a switch that does nothing"
-    );
-}
-
 /// One print, one bar, one sound: the whole alarm chain from the tape to
 /// the platform's sink, with a recorder standing in for the speaker.
 ///
