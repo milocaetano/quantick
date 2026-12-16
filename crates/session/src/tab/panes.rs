@@ -438,8 +438,12 @@ impl<S: TabShell> Tab<S> {
     /// Undo the last drawing edit on `side`, the pane the edit being undone
     /// acted on. Same orphan risk as the keyboard undo: the drawing an armed
     /// instance rides may just have been taken away, so its strategies are
-    /// swept with it.
+    /// swept with it. A pane that has since gone is left alone: a stale
+    /// context slot would otherwise resolve to the flow pane.
     pub fn undo_drawing(&mut self, side: PaneSide) {
+        if !self.sides().any(|s| s == side) {
+            return;
+        }
         self.pane_mut(side).drawings.undo();
         self.sweep_strategy_orphans(side);
     }
