@@ -473,14 +473,18 @@ fn zoom_never_recolours_a_level_under_adaptive_grouping() {
     }
 }
 
-/// The calm cuts keep a real deep book still: on the BTCUSDT fixture's book
+/// The calm profile keeps a real deep book still: on the BTCUSDT fixture's book
 /// (200 levels a side, sizes in thousandths of a coin) a grouped row reads
 /// its largest level as that level reads at native rows, at every zoom and
 /// pan, and the book's largest levels are lit while most of it is not.
 #[test]
 fn a_real_deep_book_reads_calm_and_keeps_its_colours_at_every_zoom() {
     let [bids, asks] = btc_books().swap_remove(0);
-    let mut history = standing(heat_config(DisplayGrouping::Native), &bids, &asks);
+    let config = HeatmapConfig {
+        heat_profile: crate::heat_profile::CALM_HEAT_PROFILE,
+        ..heat_config(DisplayGrouping::Native)
+    };
+    let mut history = standing(config.clone(), &bids, &asks);
     let timeline = BarTimeline::from_bars(0, &bars(), None, None);
     let whole = window(99_000, 101_000);
     let settled = project_settled(&history, &timeline, whole, None);
@@ -501,7 +505,12 @@ fn a_real_deep_book_reads_calm_and_keeps_its_colours_at_every_zoom() {
         .count();
     assert!((1..=native.len() / 10).contains(&lit), "{lit} lit");
 
-    grouped(&mut history, DisplayGrouping::Adaptive { target_rows: 24 });
+    history
+        .update_config(HeatmapConfig {
+            display_grouping: DisplayGrouping::Adaptive { target_rows: 24 },
+            ..config
+        })
+        .unwrap();
     let mut multiples = BTreeSet::new();
     for prices in [
         whole,

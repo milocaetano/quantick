@@ -315,6 +315,7 @@ pub(crate) fn test_config() -> AppConfig {
         paper: Default::default(),
         deals: Default::default(),
         history: Default::default(),
+        heat_profiles: Default::default(),
     }
 }
 

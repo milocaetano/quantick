@@ -85,6 +85,7 @@ impl FakeWindow {
                 paper: Default::default(),
                 deals: Default::default(),
                 history: Default::default(),
+                heat_profiles: Default::default(),
             },
             style: ChartStyle::default(),
             tool_rail: ToolRail::new_rail(),

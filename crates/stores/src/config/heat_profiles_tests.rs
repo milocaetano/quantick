@@ -1,0 +1,138 @@
+use crate::StoreError;
+use crate::config::{AppConfig, EMBEDDED_DEFAULT};
+use quantick_orderflow::HeatProfile;
+use quantick_orderflow::heat_profile::{CALM_HEAT_PROFILE, DEFAULT_HEAT_PROFILE};
+
+/// Two feeds; `profiles` lands in the first one's table, where a
+/// `[heat_profiles.<name>]` header also may start.
+fn config(profiles: &str) -> Result<AppConfig, StoreError> {
+    let config: AppConfig = toml::from_str(&format!(
+        r#"
+default_feed = "spot"
+default_symbol = "AAAUSDT"
+[[feeds]]
+id = "spot"
+name = "Spot"
+provider = "binance"
+symbols = ["AAAUSDT", "BBBUSDT"]
+{profiles}
+[[feeds]]
+id = "b3"
+name = "B3"
+provider = "metatrader"
+symbols = ["WINZ26", "WING27"]
+"#
+    ))
+    .map_err(StoreError::parse)?;
+    config.validate()?;
+    Ok(config)
+}
+
+/// An asset reads the profile its feed picks for it; every other asset,
+/// and every asset on a feed that picks none, reads the default.
+#[test]
+fn an_asset_reads_the_profile_its_config_picks() {
+    let config = config(r#"symbol_heat_profiles = { "AAAUSDT" = "calm" }"#).unwrap();
+    assert_eq!(config.heat_profile("spot", "AAAUSDT"), CALM_HEAT_PROFILE);
+    assert_eq!(config.heat_profile("spot", "BBBUSDT"), DEFAULT_HEAT_PROFILE);
+    assert_eq!(config.heat_profile("b3", "WINZ26"), DEFAULT_HEAT_PROFILE);
+    // A recording of the asset replayed on another feed keeps its look.
+    assert_eq!(config.heat_profile("b3", "AAAUSDT"), CALM_HEAT_PROFILE);
+    assert_eq!(config.heat_profile("replay", "AAAUSDT"), CALM_HEAT_PROFILE);
+    assert_eq!(config.heat_profile("replay", "CCC"), HeatProfile::default());
+}
+
+/// A profile no one ships, or a key matching no offered symbol, is refused
+/// at load.
+#[test]
+fn an_unknown_profile_or_a_key_matching_nothing_is_refused() {
+    for (profiles, refusal) in [
+        (
+            r#"symbol_heat_profiles = { "AAAUSDT" = "quiet" }"#,
+            "default, calm",
+        ),
+        (
+            "[heat_profiles.default]\nband_cuts = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.92, 0.94, 0.96, 0.98, 0.99]",
+            "built in",
+        ),
+        (
+            r#"symbol_heat_profiles = { "ZZZ*" = "calm" }"#,
+            "matches none",
+        ),
+    ] {
+        let error = config(profiles).unwrap_err().to_string();
+        assert!(error.contains(refusal), "{error}");
+    }
+}
+
+/// The shipped config reads BTC calm on Binance spot and perpetual and
+/// leaves every B3 contract on the default.
+#[test]
+fn the_shipped_config_reads_btc_calm_and_b3_by_default() {
+    let shipped: AppConfig = toml::from_str(EMBEDDED_DEFAULT).unwrap();
+    shipped.validate().unwrap();
+    assert_eq!(
+        shipped.heat_profile("binance", "BTCUSDT"),
+        CALM_HEAT_PROFILE
+    );
+    assert_eq!(
+        shipped.heat_profile("binance-futures", "BTCUSDT.p"),
+        CALM_HEAT_PROFILE
+    );
+    for (feed, symbol) in [
+        ("binance", "ETHUSDT"),
+        ("metatrader-b3", "WINZ26"),
+        ("metatrader-b3", "WDOZ26"),
+        ("cedro", "WINZ26"),
+    ] {
+        assert_eq!(
+            shipped.heat_profile(feed, symbol),
+            DEFAULT_HEAT_PROFILE,
+            "{feed} {symbol}"
+        );
+    }
+}
+
+/// A profile the config defines (its band cuts and its ramp) is one an
+/// asset picks by name, like a built-in one.
+#[test]
+fn a_profile_the_config_defines_is_picked_by_name() {
+    let config = config(
+        r##"symbol_heat_profiles = { "AAAUSDT" = "quiet" }
+
+[heat_profiles.quiet]
+band_cuts = [0.5, 0.8, 0.9, 0.93, 0.95, 0.96, 0.97, 0.975, 0.98, 0.985, 0.99, 0.992, 0.994, 0.996, 0.998]
+once_per_level = true
+ramp = ["#000000", "#101010", "#202020", "#303030", "#404040", "#505050", "#606060", "#707070", "#FFFFFF"]
+"##,
+    )
+    .unwrap();
+    let quiet = config.heat_profile("spot", "AAAUSDT");
+    assert_eq!(quiet.band_ranks.share(0), 0.5);
+    assert_eq!(quiet.band_ranks.share(14), 0.998);
+    assert!(quiet.once_per_level);
+    assert_eq!(quiet.ramp_rgb(1.0), Some([0xFF; 3]));
+    assert_eq!(config.heat_profile_names(), ["default", "calm", "quiet"]);
+    assert_eq!(config.heat_profile("spot", "BBBUSDT"), DEFAULT_HEAT_PROFILE);
+}
+
+/// A defined profile whose cuts fall or whose ramp is not nine colours is
+/// refused as the config is read.
+#[test]
+fn a_defined_profile_with_falling_cuts_or_a_bad_colour_is_refused() {
+    for (table, refusal) in [
+        (
+            "band_cuts = [0.5, 0.4, 0.9, 0.93, 0.95, 0.96, 0.97, 0.975, 0.98, 0.985, 0.99, 0.992, 0.994, 0.996, 0.998]",
+            "band cut 2 is not above band cut 1",
+        ),
+        (
+            "band_cuts = [0.5, 0.8, 0.9, 0.93, 0.95, 0.96, 0.97, 0.975, 0.98, 0.985, 0.99, 0.992, 0.994, 0.996, 0.998]\nramp = [\"#000000\", \"#101010\", \"#202020\", \"#303030\", \"#404040\", \"#505050\", \"#606060\", \"#707070\", \"white\"]",
+            "'white'",
+        ),
+    ] {
+        let error = config(&format!("[heat_profiles.quiet]\n{table}"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(refusal), "{error}");
+    }
+}

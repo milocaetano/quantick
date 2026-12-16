@@ -17,6 +17,7 @@ mod asset_modes;
 mod contract_rolls;
 mod costs;
 mod feed;
+mod heat_profiles;
 mod icons;
 mod loading;
 mod market_asset;
@@ -222,6 +223,11 @@ pub struct AppConfig {
     pub deals: DealsSettings,
     #[serde(default)]
     pub history: HistorySettings,
+    /// Heat profiles this config defines (`[heat_profiles.<name>]`), beside
+    /// the built-in ones an asset may also name
+    /// ([`quantick_orderflow::heat_profile::BUILT_IN_HEAT_PROFILES`]).
+    #[serde(default, deserialize_with = "heat_profiles::read_defined")]
+    pub heat_profiles: BTreeMap<String, quantick_orderflow::HeatProfile>,
 }
 
 impl AppConfig {

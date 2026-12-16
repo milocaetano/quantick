@@ -3,7 +3,7 @@ use crate::appearance::{AppearanceStore, Builtin, load};
 use crate::scratch::ScratchDir;
 use quantick_appearance::{DARK, LIGHT, ResolvedTheme, Token};
 
-/// The two historical blobs kept as evidence; the other twenty-one live only as
+/// The two historical blobs kept as evidence; the other nineteen live only as
 /// hashes in `legacy.rs`, with the commit each came from.
 const LIGHT_BLOB: &str = include_str!("legacy-light-d4a42dc1.toml");
 const DARK_BLOB: &str = include_str!("legacy-dark-f32407a0.toml");
@@ -44,11 +44,7 @@ fn historical_dark_choice_retains_builtin_identity_and_rendered_values() {
         let store = AppearanceStore::open(path.clone());
         assert_eq!(store.builtin(), Some(Builtin::Dark));
         assert_eq!(store.source(), Some(quantick_appearance::DARK));
-        // It paints what it painted, but for the heat ramp every Dark took
-        // on 2026-12-16.
-        let mut painted = ResolvedTheme::parse(&source).unwrap();
-        painted.orderflow.ramp = ResolvedTheme::parse(DARK).unwrap().orderflow.ramp;
-        assert_eq!(store.resolved(), &painted);
+        assert_eq!(store.resolved(), &ResolvedTheme::parse(&source).unwrap());
         assert_eq!(std::fs::read_to_string(&choice_path).unwrap(), source);
         let custom = format!("# Authored copy\n{source}");
         std::fs::write(&choice_path, &custom).unwrap();

@@ -90,6 +90,10 @@ pub struct OrderflowRenderStyle {
     /// Follows the chart canvas so the deterministic preview sits on the same
     /// ground as the live chart.
     pub canvas_background: [u8; 4],
+    /// The asset's heat profile when it paints its own ramp over the
+    /// palette's ([`HeatProfile::owns_ramp`](crate::heat_profile::HeatProfile::owns_ramp));
+    /// never over a palette bound to its surface (the lit pane's white ground).
+    pub heat_ramp: Option<crate::heat_profile::HeatProfile>,
 }
 
 /// The chart header's own row at the canvas's top-left corner: the floor
@@ -125,6 +129,7 @@ impl Default for OrderflowRenderStyle {
             legend_max_width: 690.0,
             legend_top_inset: LEGEND_HEADER_CLEARANCE_PX,
             canvas_background: [19, 23, 34, 255],
+            heat_ramp: None,
         }
     }
 }
@@ -171,6 +176,10 @@ impl OrderflowRenderStyle {
             show_unattributed: config.show_unattributed_reductions,
             show_gaps: config.show_gaps,
             canvas_background,
+            heat_ramp: config
+                .heat_profile
+                .owns_ramp()
+                .then_some(config.heat_profile),
             ..Self::default()
         }
     }
@@ -320,15 +329,27 @@ impl<C> Palette<C> {
 }
 
 pub fn resting_rgb(theme: HeatmapTheme, side: BookSide, intensity: f32) -> [u8; 3] {
-    let base = thermal_rgb(theme, intensity);
-    let tint = match (theme, side) {
+    side_tinted(
+        thermal_rgb(theme, intensity),
+        resting_tint(theme, side),
+        intensity,
+    )
+}
+
+/// The side's tint a historical palette lays over its ramp.
+pub(super) fn resting_tint(theme: HeatmapTheme, side: BookSide) -> [u8; 3] {
+    match (theme, side) {
         (HeatmapTheme::ColorBlind, BookSide::Bid) => [68, 153, 230],
         (HeatmapTheme::ColorBlind, BookSide::Ask) => [235, 150, 45],
         (_, BookSide::Bid) => [0, 174, 231],
         (_, BookSide::Ask) => [255, 90, 108],
-    };
-    // Side is a secondary cue. Brightness remains the primary magnitude cue,
-    // so strong bid and ask walls share the same warm-white endpoint.
+    }
+}
+
+/// `base` with its side's `tint` laid over it, fading out as `intensity`
+/// rises. Side is a secondary cue. Brightness remains the primary magnitude
+/// cue, so strong bid and ask walls share the same warm-white endpoint.
+pub(super) fn side_tinted(base: [u8; 3], tint: [u8; 3], intensity: f32) -> [u8; 3] {
     mix_rgb(base, tint, (1.0 - finite_unit(intensity)) * 0.045)
 }
 

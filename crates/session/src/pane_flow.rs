@@ -386,6 +386,18 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.commit_config_changes(before);
     }
 
+    /// State the heat profile the pane's asset reads in, from the app config's
+    /// `symbol_heat_profiles`. The tab says it every frame; only a change
+    /// reaches the book worker.
+    pub fn set_heat_profile(&mut self, profile: quantick_orderflow::HeatProfile) {
+        if self.config.heat_profile == profile {
+            return;
+        }
+        let before = self.config.clone();
+        self.config.heat_profile = profile;
+        self.commit_config_changes(before);
+    }
+
     /// Latest exchange timestamp for which live book state is known, while the
     /// map is on screen. Marks the live edge inside the forming bar's lane.
     #[must_use]
