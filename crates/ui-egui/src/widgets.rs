@@ -374,6 +374,27 @@ pub(crate) fn raw_scroll_delta(input: &egui::InputState) -> egui::Vec2 {
     egui::vec2(x, y)
 }
 
+/// A modifier or lock key: egui-winit sends its own press, repeated while it
+/// is held, but alone it is never a chord.
+pub(crate) fn bare_modifier(key: egui::Key) -> bool {
+    use egui::Key::{CapsLock, NumLock, ScrollLock, ShiftLeft, SuperRight};
+    (ShiftLeft..=SuperRight).contains(&key)
+        || matches!(key, CapsLock | NumLock | ScrollLock | egui::Key::Fn)
+}
+
+/// Keyboard input a modal holds away from the chrome while it owns the keys.
+pub(crate) fn keyboard_event(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::Key { .. }
+            | egui::Event::Text(_)
+            | egui::Event::Paste(_)
+            | egui::Event::Copy
+            | egui::Event::Cut
+            | egui::Event::Ime(_)
+    )
+}
+
 /// egui 0.29's focus loss, reported on one pass: 0.38's `lost_focus` also
 /// fires the pass after (`id_two_frames_ago`), which would commit twice.
 pub(crate) fn lost_focus(response: &egui::Response) -> bool {

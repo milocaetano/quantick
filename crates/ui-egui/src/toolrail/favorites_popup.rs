@@ -26,11 +26,8 @@ impl RailPaint<'_, '_> {
         });
         let input = ctx.input(|input| PopupInput {
             ctrl_alone: input.modifiers.command_only() && !typing,
-            // A modifier's own press (egui-winit repeats it while held) is the hold, not a chord.
             chord: input.events.iter().any(|event| match event {
-                egui::Event::Key { key, pressed: true, .. } => {
-                    !(egui::Key::ShiftLeft..=egui::Key::SuperRight).contains(key)
-                }
+                egui::Event::Key { key, pressed: true, .. } => !crate::widgets::bare_modifier(*key),
                 egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) => true,
                 _ => false,
             }) || crate::widgets::raw_scroll_delta(input) != egui::Vec2::ZERO

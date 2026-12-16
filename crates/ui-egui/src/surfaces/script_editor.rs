@@ -27,23 +27,12 @@ impl Default for View {
         }
     }
 }
-fn keyboard_event(event: &egui::Event) -> bool {
-    matches!(
-        event,
-        egui::Event::Key { .. }
-            | egui::Event::Text(_)
-            | egui::Event::Paste(_)
-            | egui::Event::Copy
-            | egui::Event::Cut
-            | egui::Event::Ime(_)
-    )
-}
 impl super::View<Model> for View {
     fn capture_keyboard(&mut self, state: &State, ctx: &egui::Context) {
         if state.editor().document.is_some() {
             ctx.input_mut(|input| {
                 input.events.retain(|event| {
-                    if keyboard_event(event) {
+                    if crate::widgets::keyboard_event(event) {
                         self.keyboard.push(event.clone());
                         false
                     } else {
@@ -184,7 +173,7 @@ impl super::View<Model> for View {
             actions.push(ScriptEditorAction::Close);
         }
         ctx.input_mut(|input| {
-            input.events.retain(|event| !keyboard_event(event));
+            input.events.retain(|event| !crate::widgets::keyboard_event(event));
             input.keys_down.clear();
         });
         if editor.dirty || editor.validation_pending() {

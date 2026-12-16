@@ -132,6 +132,40 @@ fn picker_focuses_search_filters_and_escape_dismisses_at_compact_size() {
     );
     assert!(surface.model_state.picker.target.is_none());
 }
+/// A held Shift or Ctrl, as egui-winit sends it (the modifier state plus the
+/// key's own repeated press), neither closes the picker nor takes its search.
+#[test]
+fn picker_stays_open_and_searchable_under_held_shift_and_ctrl() {
+    let ctx = egui::Context::default();
+    let mut surface = IndicatorPickerSurface::new(View::default(), effects);
+    surface.model_state.picker.open((0, 0));
+    let size = egui::vec2(600.0, 400.0);
+    for _ in 0..3 {
+        frame(&mut surface, &ctx, vec![], size);
+    }
+    let held = [
+        (egui::Key::ShiftLeft, egui::Modifiers::SHIFT),
+        (egui::Key::ControlLeft, egui::Modifiers::CTRL),
+    ];
+    for (key, modifiers) in held {
+        let event = |pressed, modifiers| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        for _ in 0..4 {
+            let events = vec![egui::Event::ModifiersChanged(modifiers), event(true, modifiers)];
+            frame(&mut surface, &ctx, events, size);
+            assert!(surface.model_state.picker.target.is_some(), "{key:?} closed it");
+        }
+        let none = egui::Modifiers::NONE;
+        frame(&mut surface, &ctx, vec![egui::Event::ModifiersChanged(none), event(false, none)], size);
+    }
+    frame(&mut surface, &ctx, vec![egui::Event::Text("ema".into())], size);
+    assert_eq!(surface.model_state.picker.query, "ema", "search kept the keys");
+}
 #[test]
 fn filtered_native_click_returns_original_toolbar_action() {
     let ctx = egui::Context::default();
