@@ -9,7 +9,7 @@ use crate::book_upkeep::{
 };
 use crate::indicator_document::SavedKind;
 use crate::workspace_book::{SaveOutcome, WorkspaceBook};
-use crate::workspace_recipe::{PaneRecipe, WorkspaceRecipe};
+use crate::workspace_recipe::{DeclaredLayout, PaneRecipe, WorkspaceRecipe};
 use crate::workspace_sync::TabRecipeSync;
 use std::time::{Duration, Instant};
 
@@ -72,13 +72,24 @@ struct Desk {
 impl Desk {
     /// `tabs` open in strip order on `Default`, autosave off.
     fn open(tabs: &[u64]) -> Self {
+        Self::open_with(tabs, &[], |_| false)
+    }
+
+    /// [`Self::open`] over a `Force` strip layout already holding `strip`; the
+    /// context pane of each tab `on_force` shows `Force` too, not `Trend`.
+    fn open_with(tabs: &[u64], strip: &[SavedIndicator], on_force: impl Fn(u64) -> bool) -> Self {
         let mut session = LayoutSession::new(LayoutBook::starter(Vec::new()));
         let force = session.book().active_id();
+        session
+            .indicators_mut(force)
+            .unwrap()
+            .extend_from_slice(strip);
         let trend = session.create(Some("Trend")).unwrap();
         let mut book = WorkspaceBook::default();
         book.set_autosave(false);
         for &tab in tabs {
-            for (pane, layout) in panes(tab).into_iter().zip([force, trend]) {
+            let context = if on_force(tab) { force } else { trend };
+            for (pane, layout) in panes(tab).into_iter().zip([force, context]) {
                 session.register_in(tab, pane, Some(layout));
                 session.seed(pane, None, None);
             }
@@ -283,8 +294,10 @@ impl TabRecipeHost for Desk {
     fn recipe_tab_layout(&self, _tab: u64) -> Option<String> {
         None
     }
+    /// As the window builds it: the strip layout's set on every pane.
     fn new_tab_recipe(&self, _tab: u64) -> WorkspaceRecipe {
-        WorkspaceRecipe::default()
+        let strip = &self.session.book().active().indicators;
+        WorkspaceRecipe::new_tab_arrangement(DeclaredLayout::TimeAndFlow, strip)
     }
     fn recipe_signal(&self, tab: u64) -> u64 {
         use std::hash::{Hash, Hasher};
@@ -400,6 +413,7 @@ fn a_tab_landing_on_a_held_workspace_takes_what_its_tabs_show() {
         desk.modified(10) && desk.modified(20),
         "one held edit, on both"
     );
+    assert_eq!(desk.book.recipe("Scalp"), Some(&stored), "as saved");
 
     // Its save writes what both show, and both read clean: one edit, once.
     let saved = desk.save(20);
@@ -689,4 +703,63 @@ fn a_heal_beside_an_edit_of_another_kind_marks_no_landing_tab() {
     assert_eq!(desk.set(21), [native("native.cvd")], "the healed set");
     assert!(desk.modified(10), "its footprint edit");
     assert!(!desk.modified(20), "a heal marks no tab");
+}
+
+/// The review's case: workspace W saved from tab 10, whose flow pane is on the
+/// strip layout tab 20 shows everywhere and whose context pane is on its own
+/// layout on purpose. Tab 20 lands W healed, and autosave on rewrites nothing:
+/// W stays as saved and tab 10's own-layout pane keeps its own set.
+#[test]
+fn a_heal_on_one_tab_never_reaches_another_tabs_own_layout_pane() {
+    let mut desk = Desk::open_with(&[10, 20], &[], |tab| tab == 20);
+    desk.add(11, native("native.ema"));
+    desk.add(11, native("native.cvd"));
+    desk.on("W", &[10]);
+    desk.book.set_autosave(true);
+    desk.frames(4);
+    let stored = desk.book.recipe("W").cloned().unwrap();
+    assert_eq!(stored.panes[0].indicators.len(), 2);
+    assert!(
+        stored.context_panes()[0].indicators.is_empty(),
+        "Trend holds none"
+    );
+    assert!(desk.set(22).is_empty());
+
+    desk.book.set(20, "W").unwrap();
+    show_recipe(&mut desk, 20, &stored);
+    let written = desk.frames(8);
+    assert_eq!(
+        [21, 22].map(|pane| desk.set(pane).len()),
+        [2, 2],
+        "tab 20 healed"
+    );
+    assert!(
+        written.is_empty(),
+        "nothing of the landing to write: {written:?}"
+    );
+    assert!(!desk.modified(20), "no edit");
+    assert_eq!(desk.book.recipe("W"), Some(&stored), "W as saved");
+    assert!(desk.set(12).is_empty(), "tab 10's own-layout pane");
+    assert_ne!(desk.session.layout(12), desk.session.layout(22));
+}
+
+/// A tab switched onto the factory Default shows the strip layout's set, never
+/// a bare canvas, and reads clean.
+#[test]
+fn switching_onto_the_factory_default_shows_the_strip_layouts_set() {
+    let strip = vec![native("native.ema")];
+    let mut desk = Desk::open_with(&[10], &strip, |_| false);
+    desk.on("Scalp", &[10]);
+    desk.add(11, native("native.cvd"));
+    desk.frames(2);
+    assert_eq!(desk.set(11).len(), 2, "Scalp's tab holds an edit");
+    desk.book.set(10, "Default").unwrap();
+    let recipe = desk.book.tab_copy(10).cloned().unwrap();
+    show_recipe(&mut desk, 10, &recipe);
+    desk.frames(3);
+    assert_eq!(desk.set(11), strip);
+    assert!(
+        !desk.modified(10),
+        "the arrangement it landed on is no edit"
+    );
 }
