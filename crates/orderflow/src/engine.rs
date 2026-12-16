@@ -49,7 +49,7 @@ use {
 };
 
 pub use crate::constants::{
-    LADDER_LEVELS_PER_SIDE, PENDING_LANE_REFERENCE_MS, PROJECTION_INTERVAL,
+    LADDER_LEVELS_PER_SIDE, PAN_INTERVAL, PENDING_LANE_REFERENCE_MS, PROJECTION_INTERVAL,
 };
 
 /// Authoritative book/heatmap state machine. See the module docs.
@@ -199,6 +199,7 @@ impl BookEngine {
         self.settled_revision = 0;
         self.projection_cache = None;
         self.last_frame = None;
+        self.view.pan_held = false;
         self.view.price_window = None;
     }
 
@@ -259,3 +260,7 @@ mod tape_seal_tests;
 #[cfg(test)]
 #[path = "engine_book_carry_tests.rs"]
 mod book_carry_tests;
+
+#[cfg(test)]
+#[path = "engine_live_perf_tests.rs"]
+mod live_perf_tests;

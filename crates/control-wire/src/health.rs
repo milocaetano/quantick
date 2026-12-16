@@ -205,6 +205,11 @@ pub struct TapeHealthSnapshot {
     /// drain-time figures never travel under this name, because they
     /// measure something else.
     // Boxed so the empty field costs a capture one pointer, not the whole shape.
+    // Retired (control contract section 2.2): `#[deprecated]` emits the
+    // standard `deprecated` keyword and `x-retired` says the value is always
+    // `null` until the field is removed.
+    #[deprecated(note = "retired: always `null`; read `drain_time`")]
+    #[schemars(extend("x-retired" = true))]
     pub intake_lag: Option<Box<IntakeLagSnapshot>>,
     /// The whole drain's duration, per live print, over the newest prints;
     /// `None` before the feed session's first live print. Added to version 1

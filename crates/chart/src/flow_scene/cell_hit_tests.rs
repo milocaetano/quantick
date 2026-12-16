@@ -62,6 +62,7 @@ fn frame() -> VisibleOrderflow {
         first_bar_index: 0,
         slot_count: 2,
         live_edge: None,
+        on_newest_bar: true,
         volume_dots: None,
         tape_overlay: None,
         current_book_live: true,

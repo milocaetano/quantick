@@ -226,6 +226,38 @@ fn keyboard_shortcuts_remain_available_outside_the_focused_chat_edit() {
     );
 }
 
+/// A held Shift or Ctrl is no keystroke: the chat stays open and keeps the keys.
+#[test]
+fn chat_stays_open_and_typing_under_held_shift_and_ctrl() {
+    let fixture = http::provider(vec![]);
+    let mut app = app_with_worker(configured(&fixture.endpoint, "key='fixture-credential'"));
+    let ctx = egui::Context::default();
+    app.dispatch(Intent::Command(Command::Open)).unwrap();
+    run_frame(&mut app, &ctx);
+    let field = egui::Id::unique("strategy_describe").with("message");
+    ctx.memory_mut(|memory| memory.request_focus(field));
+    let phase = app.surfaces.strategy_describe.model_state.status.phase;
+    hold_shift_then_ctrl(&mut app, &ctx);
+    assert_eq!(
+        app.surfaces.strategy_describe.model_state.status.phase,
+        phase
+    );
+    run_frame_with_events(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("Ring at close".into())],
+    );
+    let output = run_frame(&mut app, &ctx);
+    assert!(
+        painted_text_center(&output, "Ring at close").is_some(),
+        "typing still lands"
+    );
+    assert!(
+        ctx.memory(|memory| memory.has_focus(field)),
+        "the chat kept the keys"
+    );
+}
+
 #[test]
 fn literal_key_is_rejected_at_native_send_and_chart_capture_without_losing_the_chat() {
     let fixture = http::provider(vec![]);

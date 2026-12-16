@@ -21,6 +21,9 @@ pub struct VisibleOrderflow {
     pub slot_count: usize,
     /// The market-time edge used to project this frame.
     pub live_edge: Option<LiveEdge>,
+    /// Whether the frame was built over the newest bar of the series, so its
+    /// newest book is the book at its live edge.
+    pub on_newest_bar: bool,
     /// The rungs and size scales this frame's volume dots were built on;
     /// `None` when the frame holds no dots.
     pub volume_dots: Option<DotScale>,
@@ -33,6 +36,21 @@ pub struct VisibleOrderflow {
 }
 
 impl VisibleOrderflow {
+    /// This frame on the tape's clock `edge`, where its dots are placed, so
+    /// the painter moves the lane's book there too
+    /// ([`LaneShift`](crate::projection::LaneShift)); itself when the frame
+    /// has no lane, `edge` is `None` or nothing moved.
+    #[must_use]
+    pub fn on_clock(self: Arc<Self>, edge: Option<LiveEdge>) -> Arc<Self> {
+        match edge {
+            Some(edge) if self.live_edge.is_some_and(|own| own != edge) => Arc::new(Self {
+                live_edge: Some(edge),
+                ..(*self).clone()
+            }),
+            _ => self,
+        }
+    }
+
     /// The oldest global bar slot any heatmap cell covers this frame — the
     /// left boundary of the liquidity map on the chart, `None` when the map painted
     /// nothing. O(visible cells), and the caller only asks while a range-profile
@@ -73,6 +91,13 @@ pub struct ProjectionLayout {
 }
 
 impl ProjectionLayout {
+    /// Whether `other` differs from this layout only in which bars it shows.
+    pub(super) fn same_rows_and_lane(&self, other: &Self) -> bool {
+        self.lane == other.lane
+            && self.price_low_bits == other.price_low_bits
+            && self.price_high_bits == other.price_high_bits
+    }
+
     #[must_use]
     pub fn new(
         first_bar_index: usize,
@@ -95,7 +120,7 @@ impl ProjectionLayout {
 
 /// Everything the projection needs from one chart frame, owned so it can cross
 /// the worker channel.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ProjectionRequest {
     /// O(1) identity of the chart's current temporal bar partition.
     pub timeline_revision: u64,

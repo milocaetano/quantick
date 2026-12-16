@@ -102,10 +102,19 @@ pub struct VisualLiquidityRun {
     pub price_bucket: Decimal,
     /// Sum of all captured base buckets in this visual range.
     pub quantity: Decimal,
+    /// The largest single base bucket among them: what a heat scale measured
+    /// on single levels reads, so a wall in a wide range is not averaged away.
+    pub peak: Decimal,
     /// Inclusive observation timestamp.
     pub start_ms: i64,
     /// Exclusive change timestamp.
     pub end_ms: i64,
+    /// When the range last changed: `start_ms`, or earlier for a run the
+    /// window's start clips, as far back as the supplied base runs show.
+    /// What a band's colour is dated by
+    /// ([`LiquidityHistory::heat_scale_at`](crate::history::LiquidityHistory::heat_scale_at)),
+    /// so a moving window cannot recolour a level that only rested.
+    pub since_ms: i64,
 }
 
 /// One factual change between two visual-range quantities.
@@ -172,6 +181,43 @@ struct Change {
     observed: bool,
 }
 
+/// One visual range's changes, and each base bucket's size that begins
+/// (`true`) or stops there at an instant; the sizes only when a range holds
+/// more than one base bucket, since one bucket's peak is its quantity.
+#[derive(Debug, Default)]
+struct Group {
+    changes: BTreeMap<i64, Change>,
+    /// The latest start among the base runs that began before the window.
+    began_before_ms: Option<i64>,
+    sizes: Vec<(i64, bool, Decimal)>,
+}
+
+/// The base-bucket sizes standing in one visual range, with their counts.
+#[derive(Debug, Default)]
+pub(crate) struct Sizes(BTreeMap<Decimal, u32>);
+
+impl Sizes {
+    pub(crate) fn add(&mut self, quantity: Decimal) {
+        *self.0.entry(quantity).or_default() += 1;
+    }
+
+    pub(crate) fn remove(&mut self, quantity: Decimal) {
+        if let Some(count) = self.0.get_mut(&quantity) {
+            *count -= 1;
+            if *count == 0 {
+                self.0.remove(&quantity);
+            }
+        }
+    }
+
+    /// The largest size standing; zero when none does.
+    pub(crate) fn peak(&self) -> Decimal {
+        self.0
+            .last_key_value()
+            .map_or(Decimal::ZERO, |(size, _)| *size)
+    }
+}
+
 /// Return the visual-range lower edge containing `price`.
 #[must_use]
 pub fn bucket_for_price(price: Decimal, grouping: EffectiveGrouping) -> Decimal {
@@ -206,32 +252,54 @@ pub fn sweep_grouped_runs<'a>(
         .into_iter()
         .map(|segment| (segment.generation, (segment.start_ms, segment.end_ms)))
         .collect();
-    let mut groups: BTreeMap<GroupKey, BTreeMap<i64, Change>> = BTreeMap::new();
+    let mut groups: BTreeMap<GroupKey, Group> = BTreeMap::new();
+    let track_sizes = grouping.multiple > 1;
+    // A visual range starts within one width at or below its base bucket, so
+    // a base bucket a full width outside the window cannot reach it; only the
+    // rest pay for the division, once per distinct base bucket.
+    let reach_low = window.price_low - grouping.bucket_width;
+    let reach_high = window.price_high + grouping.bucket_width;
+    let mut visual: BTreeMap<Decimal, Option<Decimal>> = BTreeMap::new();
 
     for run in runs {
-        let price_bucket = bucket_for_price(run.price_bucket, grouping);
-        let bucket_high = price_bucket + grouping.bucket_width;
-        if bucket_high <= window.price_low || price_bucket >= window.price_high {
-            continue;
-        }
         if run.start_ms > render_end || run.end_ms.is_some_and(|end_ms| end_ms <= window.start_ms) {
             continue;
         }
+        if run.price_bucket <= reach_low || run.price_bucket >= reach_high {
+            continue;
+        }
+        let Some(price_bucket) = *visual.entry(run.price_bucket).or_insert_with(|| {
+            let price_bucket = bucket_for_price(run.price_bucket, grouping);
+            let bucket_high = price_bucket + grouping.bucket_width;
+            (bucket_high > window.price_low && price_bucket < window.price_high)
+                .then_some(price_bucket)
+        }) else {
+            continue;
+        };
 
         let key = GroupKey::new(run.generation, run.side, price_bucket);
-        let changes = groups.entry(key).or_default();
+        let group = groups.entry(key).or_default();
         let start_ms = run.start_ms.max(window.start_ms);
+        if run.start_ms < window.start_ms {
+            group.began_before_ms = group.began_before_ms.max(Some(run.start_ms));
+        }
         if start_ms <= render_end {
-            let start = changes.entry(start_ms).or_default();
+            let start = group.changes.entry(start_ms).or_default();
             start.starts += run.quantity;
             start.observed |= run.start_ms >= window.start_ms;
+            if track_sizes {
+                group.sizes.push((start_ms, true, run.quantity));
+            }
         }
 
         if let Some(end_ms) = run.end_ms
             && end_ms >= window.start_ms
             && end_ms <= render_end
         {
-            let end = changes.entry(end_ms).or_default();
+            let end = group.changes.entry(end_ms).or_default();
+            if track_sizes {
+                group.sizes.push((end_ms, false, run.quantity));
+            }
             if run.left_view {
                 end.left_view += run.quantity;
             } else {
@@ -242,16 +310,34 @@ pub fn sweep_grouped_runs<'a>(
     }
 
     let mut output = GroupedLiquidity::default();
-    for (key, changes) in groups {
+    for (key, mut group) in groups {
         let side = key.public_side();
         let mut quantity = Decimal::ZERO;
+        let mut standing = Sizes::default();
+        let mut peak = Decimal::ZERO;
         let mut interval_start = window.start_ms;
+        let mut interval_since = window.start_ms;
+        // Added first at an instant: a run that starts and ends at one
+        // instant leaves nothing standing.
+        group
+            .sizes
+            .sort_unstable_by_key(|&(at_ms, added, _)| (at_ms, !added));
+        let mut sizes = group.sizes.into_iter().peekable();
 
-        for (timestamp_ms, change) in changes {
+        for (timestamp_ms, change) in group.changes {
             let before = quantity;
             let after = before - change.ends - change.left_view + change.starts;
             debug_assert!(after >= Decimal::ZERO, "grouped liquidity became negative");
-            if after == before {
+            while let Some((_, added, size)) = sizes.next_if(|size| size.0 == timestamp_ms) {
+                if added {
+                    standing.add(size);
+                } else {
+                    standing.remove(size);
+                }
+            }
+            let peak_before = peak;
+            let peak_after = if track_sizes { standing.peak() } else { after };
+            if after == before && peak_after == peak_before {
                 continue;
             }
 
@@ -261,12 +347,15 @@ pub fn sweep_grouped_runs<'a>(
                     side,
                     price_bucket: key.price_bucket,
                     quantity: before,
+                    peak: peak_before,
                     start_ms: interval_start,
                     end_ms: timestamp_ms.min(render_end),
+                    since_ms: interval_since,
                 });
             }
 
             if change.observed
+                && after != before
                 && timestamp_ms > window.start_ms
                 && timestamp_ms < window.end_ms
                 && transition_is_inside_coverage(&coverage, key.generation, timestamp_ms)
@@ -280,8 +369,15 @@ pub fn sweep_grouped_runs<'a>(
                     after,
                 });
             }
-            quantity = after;
+            (quantity, peak) = (after, peak_after);
             interval_start = timestamp_ms;
+            // At the window's start with no base run truly starting there,
+            // the range stands as its clipped runs left it.
+            interval_since = if timestamp_ms == window.start_ms && !change.observed {
+                group.began_before_ms.unwrap_or(timestamp_ms)
+            } else {
+                timestamp_ms
+            };
         }
 
         if quantity > Decimal::ZERO && render_end > interval_start {
@@ -290,13 +386,17 @@ pub fn sweep_grouped_runs<'a>(
                 side,
                 price_bucket: key.price_bucket,
                 quantity,
+                peak,
                 start_ms: interval_start,
                 end_ms: render_end,
+                since_ms: interval_since,
             });
         }
     }
 
-    output.runs.sort_by(|a, b| {
+    // Unstable is exact here: a group's intervals and observations are
+    // disjoint in time, so no two entries share a whole key.
+    output.runs.sort_unstable_by(|a, b| {
         a.start_ms
             .cmp(&b.start_ms)
             .then_with(|| a.end_ms.cmp(&b.end_ms))
@@ -304,7 +404,7 @@ pub fn sweep_grouped_runs<'a>(
             .then_with(|| side_key(a.side).cmp(&side_key(b.side)))
             .then_with(|| a.price_bucket.cmp(&b.price_bucket))
     });
-    output.transitions.sort_by(|a, b| {
+    output.transitions.sort_unstable_by(|a, b| {
         a.timestamp_ms
             .cmp(&b.timestamp_ms)
             .then_with(|| a.generation.cmp(&b.generation))

@@ -1,0 +1,31 @@
+{
+  "$defs": {
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "on": {
+      "description": "`true` lets an expanding drag on the price axis turn the chart upside\ndown once the bars flatten; `false` makes the drag a plain zoom.",
+      "type": "boolean"
+    },
+    "pane_id": {
+      "$ref": "#/$defs/WireU64",
+      "description": "A pane on that tab, as `chart.summary` lists it: the choice is that\npane's alone."
+    },
+    "tab_id": {
+      "$ref": "#/$defs/WireU64",
+      "description": "The tab, as `chart.summary` lists it."
+    }
+  },
+  "required": [
+    "tab_id",
+    "pane_id",
+    "on"
+  ],
+  "title": "PriceAxisFlipInput",
+  "type": "object"
+}

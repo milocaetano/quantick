@@ -38,24 +38,19 @@ pub(crate) fn note(
     now: Instant,
 ) {
     let now = surface.view.time(now);
-    surface.update(Intent::Note {
-        message: message.into(),
-        now,
-    });
+    surface.update(Intent::Note { message: message.into(), now });
 }
 pub(crate) fn note_with_undo(
     surface: &mut ToastSurface,
     message: impl Into<Cow<'static, str>>,
     now: Instant,
+    panes: quantick_ui_model::toast::Panes,
 ) {
     let now = surface.view.time(now);
-    surface.update(Intent::NoteWithUndo {
-        message: message.into(),
-        now,
-    });
+    surface.update(Intent::NoteWithUndo { message: message.into(), now, panes });
 }
 pub(crate) fn effects(effect: quantick_ui_model::toast::Effects) -> SurfaceResponse {
-    SurfaceResponse::effect_if(effect.undo_drawing, super::HostEffect::Toast(effect))
+    SurfaceResponse::effect_if(!effect.undo_drawing.is_empty(), super::HostEffect::Toast(effect))
 }
 impl super::View<Model> for View {
     fn id(&self) -> &'static str {
@@ -72,6 +67,7 @@ impl super::View<Model> for View {
             Some("undo") => Some(Intent::NoteWithUndo {
                 message: "Trend line deleted.".into(),
                 now,
+                panes: vec![(0, Default::default())],
             }),
             _ => None,
         }

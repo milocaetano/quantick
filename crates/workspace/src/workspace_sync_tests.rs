@@ -421,6 +421,11 @@ fn a_pane_seeded_from_another_tabs_edited_copy_never_shows_its_edits() {
     let session = two_tabs_on_one_layout();
     let theirs = session.layout(1);
     let mut fresh = LayoutSession::new(session.book().clone());
+    let strip = fresh.book().strip_layout(theirs);
+    fresh
+        .indicators_mut(strip)
+        .unwrap()
+        .push(native("native.cvd"));
     fresh.indicators_mut(theirs).unwrap().push(ema());
     fresh.register(1, Some(theirs));
     fresh.seed(1, None, None);
@@ -430,7 +435,8 @@ fn a_pane_seeded_from_another_tabs_edited_copy_never_shows_its_edits() {
     let owned = fresh.own_copies([(10, 1), (30, 4)]);
     assert_eq!(owned.reshow, [4], "it showed tab 10's set");
     let mine = fresh.layout(4);
-    assert!(fresh.book().get(mine).unwrap().indicators.is_empty());
+    let opened = fresh.book().get(mine).unwrap().indicators.clone();
+    assert_eq!(opened, [native("native.cvd")], "the strip layout's set");
     assert_eq!(fresh.book().get(theirs).unwrap().indicators, [ema()]);
 }
 
@@ -440,6 +446,7 @@ fn a_pane_seeded_from_another_tabs_edited_copy_never_shows_its_edits() {
 fn a_fresh_pane_of_a_known_tab_never_commits_on_a_strip_layout() {
     let mut session = LayoutSession::new(LayoutBook::starter(Vec::new()));
     let public = session.book().active_id();
+    session.indicators_mut(public).unwrap().push(ema());
     session.register_in(10, 1, None);
     let selection = session.select(1, public, PaneFacts::default()).unwrap();
     assert!(!selection.changed());
@@ -447,6 +454,13 @@ fn a_fresh_pane_of_a_known_tab_never_commits_on_a_strip_layout() {
     let held = session.layout(1);
     assert!(session.book().is_private(held));
     assert_eq!(session.book().origin_of(held), public);
+    // An add lands on the copy, which opened on the strip layout's set.
+    assert_eq!(session.book().get(held).unwrap().indicators, [ema()]);
+    session
+        .indicators_mut(held)
+        .unwrap()
+        .push(native("native.cvd"));
+    assert_eq!(session.book().get(public).unwrap().indicators, [ema()]);
 }
 
 /// Deleting a strip layout moves the panes on its copies to the neighbour and
@@ -588,6 +602,10 @@ fn a_layer_moved_on_a_context_pane_is_an_edit_of_that_pane_only() {
             &copy,
         )
         .expect("the second pane moved");
+    assert!(
+        edit.panes[0].layers.is_empty(),
+        "the flow pane did not move"
+    );
     assert!(edit.context_panes()[0].layers.is_empty());
     assert_eq!(edit.context_panes()[1].layers.get("bubbles"), Some(&false));
 }

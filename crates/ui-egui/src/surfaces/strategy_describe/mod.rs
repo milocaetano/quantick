@@ -18,17 +18,6 @@ pub(crate) struct View {
     keyboard: Vec<egui::Event>,
     keys: Option<std::collections::HashSet<egui::Key>>,
 }
-fn keyboard_event(event: &egui::Event) -> bool {
-    matches!(
-        event,
-        egui::Event::Key { .. }
-            | egui::Event::Text(_)
-            | egui::Event::Ime(_)
-            | egui::Event::Paste(_)
-            | egui::Event::Cut
-            | egui::Event::Copy
-    )
-}
 impl View {
     pub(crate) fn open(&mut self, viewport: egui::ViewportId) {
         self.viewport = viewport;
@@ -54,7 +43,7 @@ impl super::View<Model> for View {
         }
         ctx.input_mut(|input| {
             input.events.retain(|event| {
-                if keyboard_event(event) {
+                if crate::widgets::keyboard_event(event) {
                     self.keyboard.push(event.clone());
                     false
                 } else {
@@ -210,7 +199,7 @@ impl super::View<Model> for View {
             });
         if typing {
             ctx.input_mut(|input| {
-                input.events.retain(|event| !keyboard_event(event));
+                input.events.retain(|event| !crate::widgets::keyboard_event(event));
                 input.keys_down.clear();
             });
         }

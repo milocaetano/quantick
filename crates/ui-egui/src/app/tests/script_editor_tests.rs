@@ -740,6 +740,29 @@ fn script_editor_rejected_paste_restores_visible_buffer_and_external_open_refres
     assert!(painted_text_center(&output, "plot(close)").is_none());
 }
 
+/// A held Shift or Ctrl is no keystroke: the editor stays open and keeps the keys.
+#[test]
+fn script_editor_stays_open_and_typing_under_held_shift_and_ctrl() {
+    let (mut app, _directory, _commands) = copy_fixture();
+    compile_edit(&mut app, "plot(close)", 0);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    let output = run_frame(&mut app, &ctx);
+    let position = painted_text_center(&output, "plot(close)").expect("editable source paints");
+    click_sized(&mut app, &ctx, TEST_WINDOW, position);
+    hold_shift_then_ctrl(&mut app, &ctx);
+    assert!(
+        editor(&app).document.is_some(),
+        "a held modifier closed the editor"
+    );
+    run_frame_with_events(&mut app, &ctx, vec![egui::Event::Text("qz".into())]);
+    let output = run_frame(&mut app, &ctx);
+    assert!(
+        painted_text(&output).iter().any(|text| text.contains("qz")),
+        "typing after the held modifiers still reaches the source"
+    );
+}
+
 #[test]
 fn script_editor_action_batch_settles_success_and_refusal_before_next_request() {
     let (mut app, _directory, _commands) = copy_fixture();

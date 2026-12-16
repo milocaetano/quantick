@@ -45,7 +45,9 @@ fn new_surface_uses_only_catalog_registration() {
         response.model_effects,
         vec![
             HostEffect::Second((8, 17)),
-            HostEffect::Toast(quantick_ui_model::toast::Effects { undo_drawing: true })
+            HostEffect::Toast(quantick_ui_model::toast::Effects {
+                undo_drawing: vec![(0, Default::default())]
+            })
         ]
     );
     assert!(response.undo_drawing());

@@ -6,14 +6,46 @@ use quantick_control::{canonical::raw_digest, schema::require_compatible_version
 use serde::Deserialize;
 use serde_json::Value;
 
-const SOURCE_COMMIT: &str = "a808b2d87b36d73041027e4d20c053544b454a96";
-// Freeze the inventory as well as its files: deleting a manifest row must not
-// turn a formerly published schema into an untested document.
-const MANIFEST_DIGEST: &str =
-    "sha256:fff12d5cc40eb0219ae336693b7aaea2e3f52695964d5da3a99b71c04ee87079";
+/// One retained release: its directory under `schemas/control/released`, where
+/// its documents came from, and how many each generator owns.
+pub struct Release {
+    pub directory: &'static str,
+    source_tag: Option<&'static str>,
+    source_commit: &'static str,
+    // Freeze the inventory as well as its files: deleting a manifest row must
+    // not turn a formerly published schema into an untested document.
+    manifest_digest: &'static str,
+    core: usize,
+    app: usize,
+}
+
+/// The original main baseline.
+pub const MAIN_BASELINE: Release = Release {
+    directory: "v1",
+    source_tag: None,
+    source_commit: "a808b2d87b36d73041027e4d20c053544b454a96",
+    manifest_digest: "sha256:fff12d5cc40eb0219ae336693b7aaea2e3f52695964d5da3a99b71c04ee87079",
+    core: 10,
+    app: 46,
+};
+
+/// Every schema document the `v0.1.0` tag published.
+pub const V0_1_0: Release = Release {
+    directory: "v0.1.0",
+    source_tag: Some("v0.1.0"),
+    source_commit: "cf686b020e9b6d8c8897ef1e72dc7d866fde3b5c",
+    manifest_digest: "sha256:5945559131f00a735e13683c91226659304a7b8f37ced6ef1e99d7019fbd124d",
+    core: 10,
+    app: 403,
+};
+
+/// Every retained release; a generated set must stay compatible with each.
+pub const RELEASES: [Release; 2] = [MAIN_BASELINE, V0_1_0];
 
 #[derive(Deserialize)]
 struct Manifest {
+    #[serde(default)]
+    source_tag: Option<String>,
     source_commit: String,
     source_repository: String,
     documents: Vec<Document>,
@@ -34,17 +66,28 @@ pub struct ReleasedSchemas {
 }
 
 impl ReleasedSchemas {
-    pub fn load() -> Self {
+    /// Every retained release, oldest first.
+    pub fn all() -> Vec<Self> {
+        RELEASES.iter().map(Self::load).collect()
+    }
+
+    pub fn load(release: &Release) -> Self {
         // Both consuming crates sit immediately beneath crates/.
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/control/released/v1");
-        let bytes = fs::read(root.join("manifest.json")).expect("read released v1 manifest");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../schemas/control/released")
+            .join(release.directory);
+        let bytes = fs::read(root.join("manifest.json")).unwrap_or_else(|error| {
+            panic!("read released {} manifest: {error}", release.directory)
+        });
         assert_eq!(
             raw_digest(&bytes),
-            MANIFEST_DIGEST,
-            "released inventory changed"
+            release.manifest_digest,
+            "released {} inventory changed",
+            release.directory
         );
         let manifest: Manifest = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(manifest.source_commit, SOURCE_COMMIT);
+        assert_eq!(manifest.source_tag.as_deref(), release.source_tag);
+        assert_eq!(manifest.source_commit, release.source_commit);
         assert_eq!(
             manifest.source_repository,
             "https://github.com/milocaetano/quantick"
@@ -52,8 +95,15 @@ impl ReleasedSchemas {
         let mut schemas = BTreeMap::new();
         for document in &manifest.documents {
             assert!(matches!(document.owner.as_str(), "core" | "app"));
-            assert_eq!(document.version, 1);
-            assert!(document.file_name.ends_with("-v1.schema.json"));
+            assert!(document.version >= 1);
+            assert!(
+                document
+                    .file_name
+                    .ends_with(&format!("-v{}.schema.json", document.version)),
+                "version {} is not named by {}",
+                document.version,
+                document.file_name
+            );
             assert_eq!(
                 document.source_path,
                 format!("schemas/control/{}", document.file_name)
@@ -89,22 +139,18 @@ impl ReleasedSchemas {
             actual_files, expected_files,
             "released file inventory differs"
         );
-        assert_eq!(
-            manifest
-                .documents
-                .iter()
-                .filter(|d| d.owner == "core")
-                .count(),
-            10
-        );
-        assert_eq!(
-            manifest
-                .documents
-                .iter()
-                .filter(|d| d.owner == "app")
-                .count(),
-            46
-        );
+        for (owner, expected) in [("core", release.core), ("app", release.app)] {
+            assert_eq!(
+                manifest
+                    .documents
+                    .iter()
+                    .filter(|d| d.owner == owner)
+                    .count(),
+                expected,
+                "released {} {owner} count",
+                release.directory
+            );
+        }
         Self { manifest, schemas }
     }
 
@@ -127,7 +173,7 @@ impl ReleasedSchemas {
             }
         }
         // Check the complete retained set first. Iterating only today's
-        // generated documents would silently accept a removed v1 route.
+        // generated documents would silently accept a removed published route.
         for document in self.manifest.documents.iter().filter(|d| d.owner == owner) {
             if !current.contains_key(&document.file_name) {
                 return Err(format!("missing published schema: {}", document.file_name));
@@ -135,7 +181,7 @@ impl ReleasedSchemas {
         }
         for document in self.manifest.documents.iter().filter(|d| d.owner == owner) {
             // The exact filename is the versioned identity. A newly published
-            // v2 document cannot replace the retained v1 document in this map.
+            // successor cannot replace the retained document in this map.
             require_compatible_version(
                 document.version,
                 self.schema(&document.file_name),
@@ -171,16 +217,23 @@ pub fn assert_each_removal_fails(
             Err(format!("missing published schema: {removed}"))
         );
     }
-    // A successor can coexist with v1, but cannot replace its published route.
+    // A successor can coexist with its predecessor, but cannot replace its
+    // published route.
     let mut with_successor = generated.to_vec();
-    let original = &released
+    let (original, successor) = released
         .manifest
         .documents
         .iter()
-        .find(|document| document.owner == owner)
-        .unwrap()
-        .file_name;
-    let successor = original.replace("-v1.schema.json", "-v2.schema.json");
+        .filter(|document| document.owner == owner)
+        .map(|document| {
+            let successor = document.file_name.replace(
+                &format!("-v{}.schema.json", document.version),
+                &format!("-v{}.schema.json", document.version + 1),
+            );
+            (&document.file_name, successor)
+        })
+        .find(|(_, successor)| generated.iter().all(|(name, _)| name != successor))
+        .unwrap();
     let schema = generated
         .iter()
         .find(|(name, _)| name == original)

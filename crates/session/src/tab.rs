@@ -315,3 +315,7 @@ mod asset_look_tests;
 #[cfg(test)]
 #[path = "tab_layer_reads_tests.rs"]
 mod layer_reads_tests;
+
+#[cfg(test)]
+#[path = "tab_undo_side_tests.rs"]
+mod undo_side_tests;

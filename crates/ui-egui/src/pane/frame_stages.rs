@@ -156,7 +156,7 @@ impl<'a> FlowFrame<'a> {
                     .ctx()
                     .request_repaint_after(FLOW_PENDING_REPAINT);
             }
-            orderflow.trail_strip_px = window.trail_strip_px;
+            orderflow.set_slice_marks(window.trail_strip_px, self.prefix_len);
             orderflow.set_projection_demand(demand);
             let window_ms = orderflow.live_lane_window_ms(frame.closed);
             // The tape's automatic window comes from the newest bars of the
