@@ -51,8 +51,8 @@ impl fmt::Debug for CedroConfig {
 impl CedroConfig {
     pub fn default_hosts() -> Vec<String> {
         vec![
-            "cd302.cedrotech.com:81".to_string(),
-            "cd102.cedrotech.com:81".to_string(),
+            "datafeed1.cedrotech.com:81".to_string(),
+            "datafeed2.cedrotech.com:81".to_string(),
         ]
     }
 }
@@ -297,7 +297,9 @@ async fn respond_to_prompt(
         && (lower.contains("software key")
             || lower.contains("softwarekey")
             || lower.contains("enter key")
-            || lower == "key:")
+            || lower == "key:"
+            // Live servers print only this line and wait for the key, even an empty one.
+            || lower.trim() == "connecting...")
     {
         let payload = format!("{}\r\n", config.software_key);
         writer
@@ -343,16 +345,67 @@ async fn respond_to_prompt(
     Ok(false)
 }
 
+/// The venue's lines exactly as they arrived after the login, each behind
+/// its arrival time in Unix milliseconds and a tab, appended to the file
+/// `CEDRO_PLUGIN_CAPTURE` names: a session to replay against. The login
+/// exchange happens before the reader starts, so no credential is written.
+struct RawCapture {
+    file: Option<std::io::BufWriter<std::fs::File>>,
+}
+
+impl RawCapture {
+    fn from_env() -> Self {
+        let file = std::env::var_os("CEDRO_PLUGIN_CAPTURE").and_then(|path| {
+            match std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+            {
+                Ok(file) => Some(std::io::BufWriter::with_capacity(1 << 16, file)),
+                Err(err) => {
+                    warn!(error = %err, "Cedro raw capture file could not be opened");
+                    None
+                }
+            }
+        });
+        Self { file }
+    }
+
+    fn line(&mut self, line: &[u8]) {
+        use std::io::Write;
+        let Some(file) = self.file.as_mut() else {
+            return;
+        };
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_millis());
+        let written = write!(file, "{now_ms}\t").and_then(|()| file.write_all(line));
+        if let Err(err) = written {
+            warn!(error = %err, "Cedro raw capture stopped: write failed");
+            self.file = None;
+        }
+    }
+
+    fn flush(&mut self) {
+        use std::io::Write;
+        if let Some(file) = self.file.as_mut() {
+            let _ = file.flush();
+        }
+    }
+}
+
 async fn run_reader_loop(
     mut reader: OwnedReadHalf,
     mut buf: Vec<u8>,
     tx: mpsc::Sender<CedroMessage>,
 ) {
     let mut tmp = [0u8; 8192];
+    let mut capture = RawCapture::from_env();
 
     loop {
         while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
             let line_bytes: Vec<u8> = buf.drain(..=pos).collect();
+            capture.line(&line_bytes);
             let line = String::from_utf8_lossy(&line_bytes);
             let msg = parse_line(&line);
             if matches!(msg, CedroMessage::Empty) {
@@ -363,6 +416,7 @@ async fn run_reader_loop(
             }
         }
 
+        capture.flush();
         match reader.read(&mut tmp).await {
             Ok(0) => {
                 if !buf.is_empty() {

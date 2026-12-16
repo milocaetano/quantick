@@ -14,6 +14,10 @@ use std::time::Duration;
 /// burst, while a clean projection stays cached. The live half ignores it.
 pub const PROJECTION_INTERVAL: Duration = Duration::from_millis(220);
 
+/// The longest a drag along the time axis is answered with the last frame:
+/// a pan rebuilds the settled half at most this often, not once per frame.
+pub const PAN_INTERVAL: Duration = Duration::from_millis(100);
+
 /// Maximum raw book levels per side copied into a published
 /// [`crate::engine::BookLadder`]. Bounds the per-batch copy in
 /// [`crate::engine::BookEngine::published`] and the memory the UI clones per

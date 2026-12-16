@@ -49,8 +49,8 @@ fn appearance_gateway_publishes_every_owner_atomically_and_replays_durable_retry
         app.runtime.style.canvas.background_rgba(),
         palette.resolved.color(Token::ChartCanvas).to_array()
     );
-    let text = crate::drawings::DrawingTool::by_id("text").unwrap();
-    let drawing = crate::drawings::PresetContext::new(
+    let text = quantick_drawings::DrawingTool::by_id("text").unwrap();
+    let drawing = quantick_drawings::PresetContext::new(
         &app.drawings.presets,
         quantick_appearance::ChartSurface::Paper.into(),
     )

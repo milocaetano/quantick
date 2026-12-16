@@ -153,9 +153,13 @@ impl<'a> DrawingAccess<'a> {
     }
     /// The saved-defaults context of `side` on `tab`, to be put `on` the
     /// bank: a tab that is gone answers the default canvas's.
-    pub(super) fn presets_of(&self, tab: u64, side: PaneSide) -> drawings::PresetContext<()> {
+    pub(super) fn presets_of(
+        &self,
+        tab: u64,
+        side: PaneSide,
+    ) -> quantick_drawings::PresetContext<()> {
         let pane = self.tabs.by_id(tab).map(|tab| &tab.pane(side).drawings);
-        drawings::PresetContext::of_pane(pane, ())
+        quantick_drawings::PresetContext::of_pane(pane, ())
     }
     pub(super) fn target(&self) -> (u64, PaneSide) {
         (
@@ -199,19 +203,20 @@ impl<'a> DrawingAccess<'a> {
         }
         let _ = tab.pane_mut(focused).drawings.paste(drawing, offset);
     }
-    pub(crate) fn remove_authored(&mut self) -> usize {
-        let mut removed = 0;
-        for tab in self.tabs.iter_mut() {
+    pub(crate) fn remove_authored(&mut self) -> (usize, quantick_ui_model::toast::Panes) {
+        let (mut removed, mut panes) = (0, Vec::new());
+        for (id, tab) in self.tabs.iter_with_ids_mut() {
             let sides: Vec<PaneSide> = tab.sides().collect();
             for side in sides {
                 let taken = tab.pane_mut(side).drawings.remove_authored();
                 if taken > 0 {
                     tab.sweep_strategy_orphans(side);
                     removed += taken;
+                    panes.push((id, side));
                 }
             }
         }
-        removed
+        (removed, panes)
     }
 }
 
@@ -226,7 +231,7 @@ impl DrawingAccess<'_> {
             .set_text_spacing(pane.core.model.viewport.px_per_bar());
         &mut pane.core.drawings
     }
-    pub(super) fn remove_strategy(&mut self, id: drawings::DrawingId) {
+    pub(super) fn remove_strategy(&mut self, id: quantick_drawings::DrawingId) {
         let tab = self.tab_mut();
         let pane = tab.drawing_pane().id;
         tab.core
@@ -269,7 +274,7 @@ impl DrawingAccess<'_> {
     pub(super) fn text_note_point(
         &self,
         chrome: &mut crate::surfaces::drawing_chrome::DrawingChromeSurface,
-    ) -> Option<drawings::ChartPoint> {
+    ) -> Option<quantick_drawings::ChartPoint> {
         let pane = self.pane();
         let slots = pane.slots();
         let close = pane
@@ -309,10 +314,10 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
     ) -> Vec<quantick_drawings::DrawingEffect> {
         DrawingAccess::update(self, intent)
     }
-    fn remove_strategy(&mut self, id: drawings::DrawingId) {
+    fn remove_strategy(&mut self, id: quantick_drawings::DrawingId) {
         DrawingAccess::remove_strategy(self, id);
     }
-    fn presets_of(&self, tab: u64, side: PaneSide) -> drawings::PresetContext<()> {
+    fn presets_of(&self, tab: u64, side: PaneSide) -> quantick_drawings::PresetContext<()> {
         DrawingAccess::presets_of(self, tab, side)
     }
     fn drawing_at(&self, tab: u64, side: PaneSide, index: usize) -> Option<&drawings::Drawing> {
@@ -323,7 +328,7 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
             tab.pane_mut(side).drawings.record_edit_of(index, before);
         }
     }
-    fn remove_authored(&mut self) -> usize {
+    fn remove_authored(&mut self) -> (usize, quantick_ui_model::toast::Panes) {
         DrawingAccess::remove_authored(self)
     }
     fn delete_all_drawings(&mut self) -> usize {
@@ -344,10 +349,10 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
         &mut self,
         tab: u64,
         side: PaneSide,
-        tool: drawings::DrawingTool,
-        band: &drawings::DrawingBand,
-        points: &[drawings::ChartPoint],
-        opening: drawings::NewDrawing,
+        tool: quantick_drawings::DrawingTool,
+        band: &quantick_drawings::DrawingBand,
+        points: &[quantick_drawings::ChartPoint],
+        opening: quantick_drawings::NewDrawing,
     ) -> bool {
         let Some(tab) = self.tabs.by_id_mut(tab) else {
             return false;
@@ -357,7 +362,7 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
     }
     fn watching_strategies(
         &self,
-        source: drawings::DrawingId,
+        source: quantick_drawings::DrawingId,
     ) -> Vec<(quantick_strategy::presets::StoredPreset, String)> {
         let tab = &self.tabs[self.tabs.active_index()];
         (tab.core.market.strategies).watching_on(tab.drawing_pane().id, source)
@@ -365,7 +370,7 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
     fn arm_copy(
         &mut self,
         side: PaneSide,
-        copy: drawings::DrawingId,
+        copy: quantick_drawings::DrawingId,
         spec: &quantick_strategy::presets::StoredPreset,
         label: String,
         alerts: &mut dyn crate::audio::AlertSink,

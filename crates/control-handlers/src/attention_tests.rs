@@ -85,6 +85,10 @@ fn a_mark_resolves_the_pointer_and_a_replay_names_its_source() {
     assert_eq!(result["target_source"], "pointer");
     assert_eq!(result["sequence"], "1");
     assert_eq!(access.events.len(), 1);
+    assert_eq!(
+        access.events[0].payload["note"], "here",
+        "the readback field"
+    );
 
     let mut automation = FakeWindow::trader();
     automation.actor_kind = ActorKind::Automation;

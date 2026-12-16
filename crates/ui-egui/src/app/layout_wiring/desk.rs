@@ -5,7 +5,6 @@
 
 use super::{LayoutAdapter, PaneByAddress as _, marks_of};
 use crate::app::arrangement_host::ArrangementHost;
-use crate::layouts::{DrawingKey, LayoutId};
 use crate::pane::PaneSide;
 use crate::state::BarConfiguration;
 use crate::surfaces::DrawingChromeSurface;
@@ -14,6 +13,8 @@ use crate::workspace_store::LayoutStore;
 use quantick_drawings::PaneMarks;
 use quantick_drawings::desk::{DeskPanes, PaneAt, PaneRead};
 use quantick_stores::workspaces::WorkspaceBookStore;
+use quantick_workspace::layout_document::LayoutId;
+use quantick_workspace::market_settings::DrawingKey;
 use quantick_workspace::market_settings::DrawingScope;
 use quantick_workspace::market_settings_store::MarketSettingsStore;
 

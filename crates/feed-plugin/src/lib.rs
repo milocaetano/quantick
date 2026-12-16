@@ -10,12 +10,17 @@
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod deal_tally;
 mod error;
 pub mod hub;
 pub mod supervisor;
+mod tape_cache;
 
 pub use error::PluginError;
-pub use hub::{PluginNotice, PluginSessionHub, PluginSubscription, SubscriberCommand};
+pub use hub::{
+    BOOK_EVENT_CHANNEL_CAPACITY, PluginNotice, PluginSessionHub, PluginSubscription,
+    SubscriberCommand,
+};
 pub use quantick_sources::plugin::{
     HostToPluginMsg, PLUGIN_MANIFEST_SCHEMA_V1, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
     PluginCandleWire, PluginCapabilitiesWire, PluginCapabilityKind, PluginDataMode, PluginManifest,

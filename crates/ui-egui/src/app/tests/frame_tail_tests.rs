@@ -121,9 +121,9 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
         let pane = &mut app.active_tab_mut().flow_pane;
         let rectangle = drawing_tool("rectangle");
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 90.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(0.0, 90.0));
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(60.0, 120.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(60.0, 120.0));
         drawing = pane.drawings.items().last().unwrap().id;
     }
     let form = quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
@@ -737,7 +737,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
                 ..Default::default()
             }),
             crate::surfaces::HostEffect::Toast(quantick_ui_model::toast::Effects {
-                undo_drawing: true,
+                undo_drawing: vec![(0, Default::default())],
             }),
         ],
     };
@@ -760,7 +760,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
                 ..Default::default()
             }),
             crate::surfaces::HostEffect::Toast(quantick_ui_model::toast::Effects {
-                undo_drawing: true,
+                undo_drawing: vec![(0, Default::default())],
             }),
         ],
     };

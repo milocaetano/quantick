@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`trade.position.protect`: the open position's stop and target, one leg\nat a time as the card moves them.",
+  "properties": {
+    "breakeven": {
+      "description": "Move the stop to the average entry, as the card's Breakeven does:\nrefused unless the position is in profit at the last print.",
+      "type": "boolean"
+    },
+    "stop_loss": {
+      "description": "The new protective stop, as a decimal string; `null` removes it.\nLeft out, the stop stays where it is.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "take_profit": {
+      "description": "The new profit target; see `stop_loss`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "ProtectInput",
+  "type": "object"
+}

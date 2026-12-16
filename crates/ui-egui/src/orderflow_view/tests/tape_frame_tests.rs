@@ -55,8 +55,7 @@ fn zooming_the_tape_repositions_the_cached_frame_before_the_worker_answers() {
                 egui::Color32::BLACK,
                 rect.width(),
                 false,
-                (90.0, 110.0),
-                true,
+                ((90.0, 110.0), true),
             );
         });
         output
@@ -140,8 +139,7 @@ fn tick_style_edits_keep_retained_tape_membership_and_paint_unchanged() {
                 egui::Color32::BLACK,
                 rect.width(),
                 false,
-                (90.0, 110.0),
-                true,
+                ((90.0, 110.0), true),
             );
         });
         format!("{:?}", output.shapes)

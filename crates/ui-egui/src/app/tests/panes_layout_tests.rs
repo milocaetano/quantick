@@ -741,15 +741,36 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
         let point = pane_point(h.state(), side);
         click_at(h, point);
     };
-    // A mark on the time pane, then delete it: the toast comes up with an
-    // Undo. This runs before the two-pane Delete below because Undo acts on
-    // the pane holding a selection (`Tab::undo_drawing` on `drawing_side()`),
-    // not on the pane the Delete acted on, and the toast names no pane.
-    place_on(&mut h, PaneSide::Time(0));
-    assert_eq!(h.state().active_tab().focused_side(), PaneSide::Time(0));
-    assert_eq!(marks(&h, PaneSide::Time(0)), 1);
+    // Delete follows focus: a mark on each pane, the time pane clicked last.
+    for side in [PaneSide::Flow, PaneSide::Time(0)] {
+        place_on(&mut h, side);
+        set_scope_on(h.state_mut(), side, DrawingScope::ThisChart);
+    }
+    h.step();
+    assert_eq!(
+        (marks(&h, PaneSide::Flow), marks(&h, PaneSide::Time(0))),
+        (1, 1)
+    );
+    assert_eq!(
+        h.state().active_tab().focused_side(),
+        PaneSide::Time(0),
+        "the last click was on the time pane"
+    );
     step_events(&mut h, vec![key_press(egui::Key::Delete)]);
-    assert_eq!(marks(&h, PaneSide::Time(0)), 0);
+    assert_eq!(
+        marks(&h, PaneSide::Time(0)),
+        0,
+        "Delete removes the focused pane's selection"
+    );
+    assert_eq!(
+        marks(&h, PaneSide::Flow),
+        1,
+        "and leaves the pane beside it untouched"
+    );
+
+    // The Delete raised the toast's Undo. A mark is still selected on the flow
+    // pane, which the toast's button floats over: Undo goes to the pane the
+    // Delete acted on.
     // A fresh egui Area sizes itself on its first frame.
     h.step();
     h.step();
@@ -772,35 +793,8 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
     );
     assert_eq!(
         marks(&h, PaneSide::Flow),
-        0,
+        1,
         "and touches nothing on the pane the button happens to float over"
-    );
-
-    // Delete follows focus: a mark on each pane, the time pane clicked last.
-    for side in [PaneSide::Flow, PaneSide::Time(0)] {
-        place_on(&mut h, side);
-        set_scope_on(h.state_mut(), side, DrawingScope::ThisChart);
-    }
-    h.step();
-    assert_eq!(
-        (marks(&h, PaneSide::Flow), marks(&h, PaneSide::Time(0))),
-        (1, 2)
-    );
-    assert_eq!(
-        h.state().active_tab().focused_side(),
-        PaneSide::Time(0),
-        "the last click was on the time pane"
-    );
-    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
-    assert_eq!(
-        marks(&h, PaneSide::Time(0)),
-        1,
-        "Delete removes the focused pane's selection"
-    );
-    assert_eq!(
-        marks(&h, PaneSide::Flow),
-        1,
-        "and leaves the pane beside it untouched"
     );
 
     // The marks go, so the entry line is the only thing under the next presses.
@@ -1262,8 +1256,8 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
 /// layouts a desk names, before the reload that reads the book.
 fn reopen_on(
     path: std::path::PathBuf,
-    flow: Option<crate::layouts::LayoutId>,
-    context: Option<crate::layouts::LayoutId>,
+    flow: Option<quantick_workspace::layout_document::LayoutId>,
+    context: Option<quantick_workspace::layout_document::LayoutId>,
 ) -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     let (mut h, commands) = split_harness(200);
     let again = h.state_mut();
@@ -1303,8 +1297,8 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
     assert_eq!(answer["written"], true);
     let tabs = ui_state::load(h.state().runtime.workspace.files.ui_state_path()).tabs;
     // The desk names the tab's own copies, so its edits come back as its own.
-    let flow = crate::layouts::LayoutId(tabs[0].flow_layout.expect("named"));
-    let context = crate::layouts::LayoutId(tabs[0].context_layouts[0]);
+    let flow = quantick_workspace::layout_document::LayoutId(tabs[0].flow_layout.expect("named"));
+    let context = quantick_workspace::layout_document::LayoutId(tabs[0].context_layouts[0]);
     let book = h.state().runtime.layout_state().layouts();
     assert_eq!(book.strip_layout(flow), first);
     assert_eq!(book.strip_layout(context), second);
@@ -1411,9 +1405,15 @@ fn an_edit_on_layout_1_survives_a_switch_to_layout_2_and_a_restart() {
     let (tabs, _chrome) = h.state().workspace_state().capture_arrangement();
     let path = (h.state().runtime.workspace.files.layouts().path()).to_path_buf();
 
-    let flow = tabs[0].flow_layout.map(crate::layouts::LayoutId);
+    let flow = tabs[0]
+        .flow_layout
+        .map(quantick_workspace::layout_document::LayoutId);
     let context = tabs[0].context_layouts.first().copied();
-    let (mut reopened, _commands2) = reopen_on(path, flow, context.map(crate::layouts::LayoutId));
+    let (mut reopened, _commands2) = reopen_on(
+        path,
+        flow,
+        context.map(quantick_workspace::layout_document::LayoutId),
+    );
     let again = reopened.state_mut();
     again.layout_adapter().reload_layouts(&[]);
     settle_indicators(again);

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`trade.order.cancel_all` takes nothing: every working order, resting or\nin flight, is the account's.",
+  "title": "CancelAllInput",
+  "type": "object"
+}

@@ -20,11 +20,16 @@ use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
 
 /// The lane depth caption's offset from the lane's left edge and chart top.
-const DEPTH_CAPTION_OFFSET: [f32; 2] = [8.0, 30.0];
+pub(super) const DEPTH_CAPTION_OFFSET: [f32; 2] = [8.0, 30.0];
 /// The small print the depth caption and the gap labels share.
 const SMALL_PRINT_FONT_PX: f32 = 10.0;
 /// Dashes of a gap's boundary: length, then the space between.
-const GAP_DASH_PX: [f32; 2] = [4.0, 5.0];
+pub(super) const GAP_DASH_PX: [f32; 2] = [4.0, 5.0];
+/// The shortest lane row, in logical px, that spares a seam: like-coloured
+/// neighbouring levels then read one by one instead of merging into a block.
+const LEVEL_SEAM_MIN_PX: f32 = 4.0;
+/// The canvas line left under each such row.
+const LEVEL_SEAM_PX: f32 = 1.0;
 
 /// What the depth layers read of a frame: the projection, where it lands and
 /// how it is dressed.
@@ -81,6 +86,55 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     Some(layer(clip, prims))
 }
 
+/// What reads over bars newer than the drawn frame's last slot.
+pub const PENDING_DEPTH_LABEL: &str = "depth catching up";
+/// The fewest bars past the frame that are marked: one is a bar that has just
+/// opened, which the next published frame covers.
+const PENDING_DEPTH_MIN_BARS: usize = 2;
+
+/// Bars on screen newer than the frame's first `bar_slots` slots, whose depth
+/// the worker has not built yet: a dashed edge where the frame stops and a
+/// label, so the bare canvas there never reads as an empty book. `None` when
+/// the frame reaches the newest bar or the history draws no depth.
+#[must_use]
+pub fn pending_depth(
+    layout: ProjectedLayout<'_>,
+    bar_slots: usize,
+    style: &OrderflowRenderStyle,
+) -> Option<SceneLayer> {
+    if !style.depth_layer {
+        return None;
+    }
+    let (band, missing) = layout.uncovered_newest(bar_slots)?;
+    if missing < PENDING_DEPTH_MIN_BARS {
+        return None;
+    }
+    let palette = palette_of(&style.sanitized());
+    let mut prims = vec![];
+    let boundary = stroke(1.0, palette.gap_boundary);
+    dashed_vertical(
+        &mut prims,
+        band.left,
+        [band.top, band.bottom],
+        GAP_DASH_PX,
+        boundary,
+    );
+    // Right-aligned on the band and clipped to the candles' pane, so a narrow
+    // band still reads whole.
+    let at = [
+        band.right - DEPTH_CAPTION_OFFSET[0],
+        band.top + DEPTH_CAPTION_OFFSET[1],
+    ];
+    text_with_shadow(
+        &mut prims,
+        at,
+        Align::TopRight,
+        PENDING_DEPTH_LABEL,
+        palette.muted_text,
+    );
+    Some(layer(layout.history_rect(), prims))
+}
+
 /// One mesh of every cell's fill, its glow and the current book's preview.
 fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
     let layout = frame.layout;
@@ -105,7 +159,8 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
         let solid = |mesh: &mut Quads, rect: FlowRect, color| {
             mesh.gradient_rect(corners(rect), color, color);
         };
-        if in_lane && style.edge_glow > 0.0 {
+        let seamed = in_lane.then(|| level_seam(rect)).flatten();
+        if in_lane && seamed.is_none() && style.edge_glow > 0.0 {
             let spread = 0.55 + quantize_heat(style.heat_position(cell.intensity)) * 0.85;
             let glow_rect = FlowRect {
                 left: rect.left,
@@ -119,7 +174,7 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
         // Solid fill (no horizontal gradient), so a short run is a clean block
         // rather than a bright-headed streak.
         if in_lane {
-            solid(&mut mesh, rect, fill);
+            solid(&mut mesh, seamed.unwrap_or(rect), fill);
         }
         if quantick_orderflow::projection::current_book_preview(cell, previews) {
             let preview = layout.current_book_preview_rect(cell.y0, cell.y1);
@@ -129,6 +184,15 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
         }
     }
     mesh
+}
+
+/// A row tall enough to stand as its own price level, less the seam it
+/// leaves to the canvas below it; `None` for a shorter row, painted whole.
+fn level_seam(rect: FlowRect) -> Option<FlowRect> {
+    (rect.height() >= LEVEL_SEAM_MIN_PX).then_some(FlowRect {
+        bottom: rect.bottom - LEVEL_SEAM_PX,
+        ..rect
+    })
 }
 
 /// The coverage gaps: a fill, a dashed boundary each side, and the reason
@@ -141,7 +205,12 @@ fn gaps(
 ) {
     let layout = frame.layout;
     let palette = palette_of(style);
-    for gap in drawn_gaps(frame.projection, frame.current_book_live) {
+    let gaps = drawn_gaps(frame.projection, frame.current_book_live);
+    let shifted = gaps.filter_map(|gap| match layout.lane_shift {
+        Some(shift) => shift.gap(gap),
+        None => Some(gap),
+    });
+    for gap in shifted {
         // Same two questions the reductions answer, and for the same reason: a
         // coverage gap explains a hole in the *book*, so it belongs to the pane
         // that draws one, and `show_gaps` reached only the legend until now.
@@ -205,7 +274,7 @@ pub fn gap_marks(rect: FlowRect, pane: FlowRect, leading: bool) -> GapMarks {
 }
 
 /// `text` as small print at `at`, over a one-pixel shadow.
-fn text_with_shadow(
+pub(super) fn text_with_shadow(
     prims: &mut Vec<ScenePrim>,
     [x, y]: [f32; 2],
     align: Align,

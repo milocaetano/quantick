@@ -12,16 +12,16 @@ use quantick_backpressure::progress::{
     Coalescing, ObservedSender, ProgressSnapshot, SharedProgress, WorkerProgress,
 };
 use quantick_backpressure::worker::WorkerThreads;
-use std::sync::mpsc::{Receiver, Sender, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use quantick_engine::Trade;
 use quantick_orderbook::DepthEvent;
 use rust_decimal::Decimal;
 
 use crate::HeatmapConfig;
-use crate::engine::{BookEngine, BookPublished, ProjectionRequest};
+use crate::engine::{BookEngine, BookPublished, PAN_INTERVAL, ProjectionRequest};
 
 pub mod commit;
 
@@ -32,6 +32,8 @@ pub enum BookCommand {
         received_at_ms: i64,
     },
     Trade(Trade),
+    /// A backfill's prints, oldest first, recorded like [`Self::Trade`].
+    HistoryTrades(Vec<Trade>),
     /// View-owned admission ordinal, independent of venue IDs/reconnections.
     TapeTrade {
         ordinal: u64,
@@ -85,6 +87,9 @@ pub(crate) fn recovered<T>(mailbox: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct TapeFrameReceipt {
     pub epoch: u64,
     pub through_ordinal: u64,
+    /// The oldest print the worker keeps past the count cap, so the pane's
+    /// pending mirror evicts what the worker evicts.
+    pub protected_from_ms: Option<i64>,
 }
 
 #[derive(Clone)]
@@ -108,6 +113,13 @@ pub struct BookWorker {
 }
 
 impl BookWorker {
+    /// Start the book thread for `symbol` on `T`, with fresh progress on
+    /// `T`'s clock: how a live window runs it.
+    #[must_use]
+    pub fn start_live<T: WorkerThreads + 'static>(symbol: &str) -> Self {
+        Self::start::<T>(symbol, WorkerProgress::on::<T>())
+    }
+
     /// Start the book thread for `symbol` on `T`.
     pub fn start<T: WorkerThreads>(symbol: &str, progress: WorkerProgress) -> Self {
         let (worker, run) = Self::prepared::<T>(symbol, progress);
@@ -197,6 +209,21 @@ pub fn fold_parked(older: &mut BookCommand, newer: BookCommand) -> Option<BookCo
     }
 }
 
+/// The most commands one worker cycle applies before it projects and publishes.
+///
+/// A full-depth feed can keep the queue at [`BOOK_COMMAND_QUEUE`]; draining it whole
+/// would hold a tape print queued behind thousands of depth updates until all of
+/// them were applied. Capping the cycle bounds that wait to this many commands; the
+/// rest stay queued, in order, for the next cycle, so the applied sequence and its
+/// output are unchanged. A flush is still acknowledged only after the cycle that
+/// applied every command before it has published.
+const BOOK_CYCLE_BUDGET: usize = 256;
+
+/// The shortest gap between two frames the worker builds: one display frame.
+/// Commands inside it are applied and published at once; the frame that
+/// shows them follows when the gap has passed, even if nothing else arrives.
+const PROJECT_GAP: Duration = Duration::from_millis(16);
+
 fn run(
     mut engine: BookEngine,
     rx: &Receiver<BookCommand>,
@@ -212,12 +239,43 @@ fn run(
     let mut through_ordinal = 0;
     let mut tape_receipt = None;
 
-    while let Ok(first) = rx.recv() {
-        let mut batch = vec![first];
-        while let Ok(next) = rx.try_recv() {
+    // When the last frame was built, and whether one is owed since: a cycle
+    // inside [`PROJECT_GAP`] applies and publishes without projecting.
+    let mut projected_at: Option<Instant> = None;
+    let mut owed = false;
+
+    loop {
+        // An owed frame, or a pan answered with an older one, must still be
+        // built though nothing else arrives: the pane stops asking once a
+        // drag stops.
+        let wait = owed
+            .then(|| {
+                projected_at.map_or(Duration::ZERO, |at| {
+                    PROJECT_GAP.saturating_sub(now().saturating_duration_since(at))
+                })
+            })
+            .into_iter()
+            .chain(engine.pan_held().then_some(PAN_INTERVAL))
+            .min();
+        let first = match wait {
+            Some(wait) => match rx.recv_timeout(wait) {
+                Ok(command) => Some(command),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(command) => Some(command),
+                Err(_) => break,
+            },
+        };
+        let mut batch: Vec<BookCommand> = first.into_iter().collect();
+        while batch.len() < BOOK_CYCLE_BUDGET
+            && let Ok(next) = rx.try_recv()
+        {
             batch.push(next);
         }
 
+        let batch_empty = batch.is_empty();
         progress.begin(batch.len());
         let mut coalescing = Coalescing::new(&progress);
         let mut flushes: Vec<Sender<()>> = Vec::new();
@@ -229,6 +287,11 @@ fn run(
                     received_at_ms,
                 } => engine.handle_depth_event_at(event, received_at_ms),
                 BookCommand::Trade(trade) => engine.record_trade(&trade),
+                BookCommand::HistoryTrades(trades) => {
+                    for trade in &trades {
+                        engine.record_trade(trade);
+                    }
+                }
                 BookCommand::TapeTrade { ordinal, trade } => {
                     engine.record_trade(&trade);
                     through_ordinal = ordinal;
@@ -286,13 +349,29 @@ fn run(
         // Rebuild against the newest known layout. The engine's own cache
         // (layout + bar/history revisions + minimum cadence) decides whether
         // this is a real rebuild or a no-op, so a chatty batch stays cheap.
-        if let Some(request) = &last_request
+        // At most one frame per [`PROJECT_GAP`]: a full-depth book applying
+        // one delta per cycle otherwise projects per delta and falls behind
+        // the tape. A flush is answered with a frame that holds its commands.
+        owed |= !batch_empty || engine.pan_held();
+        let due = !flushes.is_empty()
+            || projected_at.is_none_or(|at| now().saturating_duration_since(at) >= PROJECT_GAP);
+        let project = owed && due;
+        if project {
+            owed = false;
+            projected_at = Some(now());
+        }
+        if project
+            && let Some(request) = &last_request
             && engine.any_layer_enabled()
             && engine.project_timed(request, now(), now).is_some()
+            // A held pan republishes the frame the last receipt described:
+            // the prints since stay on the pane's pending overlay.
+            && !engine.pan_held()
         {
             tape_receipt = Some(TapeFrameReceipt {
                 epoch: tape_epoch,
                 through_ordinal,
+                protected_from_ms: engine.protected_from_ms(),
             });
         }
 

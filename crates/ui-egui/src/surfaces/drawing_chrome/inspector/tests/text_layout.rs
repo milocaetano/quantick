@@ -2,7 +2,8 @@
 #![cfg(test)]
 use crate::panel_test_support::TestPass as _;
 use super::*;
-use crate::drawings::{ChartPoint, DrawingTool, Drawings, StyleColor32};
+use crate::drawings::{Drawings, StyleColor32};
+use quantick_drawings::{ChartPoint, DrawingTool};
 use crate::surfaces::drawing_chrome::SelectedDrawing;
 use quantick_drawings::{FontFamily, NullPresetHost, TextPayload, text::MAX_WRAP_PX};
 use quantick_ui_model::drawing_chrome::InspectorTab;

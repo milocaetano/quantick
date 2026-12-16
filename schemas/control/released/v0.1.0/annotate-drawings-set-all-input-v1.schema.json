@@ -1,0 +1,63 @@
+{
+  "$defs": {
+    "PaneOp": {
+      "description": "What `annotate.drawings.set_all` does to every drawing the pane owns.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Lift the pane's hide-all; each drawing's own eye stays as it is.",
+          "properties": {
+            "action": {
+              "const": "show_all",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Unlock every drawing the pane owns.",
+          "properties": {
+            "action": {
+              "const": "unlock_all",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "op": {
+      "$ref": "#/$defs/PaneOp"
+    },
+    "pane_id": {
+      "$ref": "#/$defs/WireU64",
+      "description": "The pane, as `analysis.drawings` lists it."
+    },
+    "tab_id": {
+      "$ref": "#/$defs/WireU64",
+      "description": "The tab holding the pane, as `analysis.drawings` lists it."
+    }
+  },
+  "required": [
+    "tab_id",
+    "pane_id",
+    "op"
+  ],
+  "title": "PaneDrawingsInput",
+  "type": "object"
+}

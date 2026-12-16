@@ -276,3 +276,18 @@ fn subfloor_shared_bar_operation_applies_only_the_effective_configuration() {
         );
     }
 }
+
+#[test]
+fn switching_to_a_single_pane_before_the_context_pane_is_built_ends_the_rebuild() {
+    use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
+
+    let mut tab = tab();
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    assert!(tab.loading.is_active(LoadingTask::BarRebuild));
+    tab.set_layout(CanvasLayout::Single);
+
+    let style = quantick_chart::style::ChartStyle::default();
+    let config = crate::tab_core_tests::config();
+    tab.apply_pending_layout(0, &config, &style, &mut PaneIdAllocator::new());
+    assert!(!tab.loading.is_active(LoadingTask::BarRebuild));
+}

@@ -16,10 +16,11 @@ use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
 
 use crate::bands::{self, Band};
-use crate::drawings::{self, DrawContext, MarkScene};
+use crate::drawings;
 use crate::plot_area::PlotAreas;
 use crate::surfaces::drawing_chrome::QuickRangeOwner;
 use crate::toolrail::Tool;
+use quantick_drawings::{DrawContext, MarkScene};
 
 use super::PaneChrome;
 use super::render_registry::{TextFonts, paint_scene};
@@ -32,7 +33,10 @@ const DEMO_MIN_BARS: usize = 72;
 
 /// The band the current range lives on among this pane's `bands`; `None`
 /// with no range, or once that band is not carved here.
-fn range_band<'b>(key: Option<&drawings::DrawingBand>, bands: &'b [Band]) -> Option<&'b Band> {
+fn range_band<'b>(
+    key: Option<&quantick_drawings::DrawingBand>,
+    bands: &'b [Band],
+) -> Option<&'b Band> {
     let key = key?;
     bands.iter().find(|band| band.key == *key)
 }
@@ -44,7 +48,7 @@ pub(super) struct QuickRangeView<'a> {
     pub(super) owner: QuickRangeOwner,
     pub(super) projection: DrawingProjection<'a>,
     /// Put `on` the chrome's bank at the gesture, which borrows the chrome.
-    pub(super) presets: drawings::PresetContext<()>,
+    pub(super) presets: quantick_drawings::PresetContext<()>,
 }
 
 impl QuickRangeView<'_> {
@@ -85,7 +89,7 @@ impl QuickRangeView<'_> {
         // A held secondary button borrows the ruler's projection and saved
         // look without arming or placing the persistent ruler tool. A press
         // that never crosses the threshold remains the context-menu gesture.
-        if let Some(measure) = drawings::DrawingTool::by_id("measure") {
+        if let Some(measure) = quantick_drawings::DrawingTool::by_id("measure") {
             // The press picks the band: never a band that cannot honestly
             // take an anchor, nor an indicator pane's divider or header. The
             // candles keep every pixel they had before panes took ranges.
@@ -95,7 +99,7 @@ impl QuickRangeView<'_> {
                 && let Some(band) = bands::band_at(bands, drawings::px(position))
                     .filter(|band| band.drawable())
                     .filter(|band| {
-                        band.key == drawings::DrawingBand::Price
+                        band.key == quantick_drawings::DrawingBand::Price
                             || !super::primary_button::pane_chrome_hit(areas, position)
                     })
                 && let Some(anchor) = self.projection.drawing_point_at(
@@ -180,7 +184,7 @@ impl QuickRangeView<'_> {
             .and_then(|quick| {
                 let band = range_band(chrome.drawing_chrome.quick_range_read().band(), bands)?;
                 let scale = band.scale.as_ref()?;
-                let tool = drawings::DrawingTool::by_id("measure")?;
+                let tool = quantick_drawings::DrawingTool::by_id("measure")?;
                 let points = quick.anchors.map(|anchor| {
                     self.projection
                         .drawing_screen_point(anchor, history_right, total, scale)
@@ -251,9 +255,10 @@ impl QuickRangeView<'_> {
                     let Some(band) = quantick_drawings::gesture::asked_band(bands, key)? else {
                         return Ok(None);
                     };
-                    let (Some(scale), Some(measure)) =
-                        (band.scale.as_ref(), drawings::DrawingTool::by_id("measure"))
-                    else {
+                    let (Some(scale), Some(measure)) = (
+                        band.scale.as_ref(),
+                        quantick_drawings::DrawingTool::by_id("measure"),
+                    ) else {
                         return Ok(None);
                     };
                     Ok(Some({
@@ -263,7 +268,7 @@ impl QuickRangeView<'_> {
                             (total.saturating_sub(70), total.saturating_sub(12))
                         };
                         let point = |slot: usize, y: f32| {
-                            drawings::ChartPoint::at_time(
+                            quantick_drawings::ChartPoint::at_time(
                                 slot as f32 + 0.5,
                                 scale.price_at(y),
                                 self.projection.series.anchor_time(slot as f32 + 0.5),

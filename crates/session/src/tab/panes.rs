@@ -435,11 +435,15 @@ impl<S: TabShell> Tab<S> {
         stack.pane_with_strategies(side, &mut core.market.strategies)
     }
 
-    /// Undo the last drawing edit on the drawing side. Same orphan risk as
-    /// the keyboard undo: the drawing an armed instance rides may just have
-    /// been taken away, so its strategies are swept with it.
-    pub fn undo_drawing(&mut self) {
-        let side = self.drawing_side();
+    /// Undo the last drawing edit on `side`, the pane the edit being undone
+    /// acted on. Same orphan risk as the keyboard undo: the drawing an armed
+    /// instance rides may just have been taken away, so its strategies are
+    /// swept with it. A pane that has since gone is left alone: a stale
+    /// context slot would otherwise resolve to the flow pane.
+    pub fn undo_drawing(&mut self, side: PaneSide) {
+        if !self.sides().any(|s| s == side) {
+            return;
+        }
         self.pane_mut(side).drawings.undo();
         self.sweep_strategy_orphans(side);
     }
@@ -546,6 +550,7 @@ impl<S: TabShell> Tab<S> {
     /// Time + Flow) keeps the focus where it was.
     pub fn set_layout(&mut self, layout: CanvasLayout) {
         let built = self.time_panes.len();
+        let was_pending = self.canvas.pending_context_panes > 0;
         let Some(focus) = self.canvas.switch_layout(layout, built, self.focus) else {
             return;
         };
@@ -557,6 +562,10 @@ impl<S: TabShell> Tab<S> {
             // so the wait reads as the chart working rather than the app
             // hanging.
             self.loading.begin(LoadingTask::BarRebuild);
+        } else if was_pending {
+            // Single, picked before the wider layout was built: no frame will
+            // build a pane and end it.
+            self.loading.end(LoadingTask::BarRebuild);
         }
         self.focus = focus;
         tracing::info!(

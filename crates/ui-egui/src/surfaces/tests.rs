@@ -23,9 +23,9 @@ impl SurfaceResponse {
             })
     }
     pub(crate) fn undo_drawing(&self) -> bool {
-        self.model_effects
-            .iter()
-            .any(|effect| matches!(effect, HostEffect::Toast(toast) if toast.undo_drawing))
+        self.model_effects.iter().any(
+            |effect| matches!(effect, HostEffect::Toast(toast) if !toast.undo_drawing.is_empty()),
+        )
     }
     pub(crate) fn bar_switch(self) -> Option<BarSwitchRequest> {
         self.model_effects
@@ -596,7 +596,9 @@ fn an_outside_typed_view_delivers_boolean_and_value_requests() {
         response.model_effects,
         vec![
             HostEffect::First((8, 17)),
-            HostEffect::Toast(quantick_ui_model::toast::Effects { undo_drawing: true })
+            HostEffect::Toast(quantick_ui_model::toast::Effects {
+                undo_drawing: vec![(0, Default::default())]
+            })
         ]
     );
     assert_eq!(adapter.view.painted, Some(0));
@@ -667,7 +669,7 @@ fn a_response_stays_small_enough_to_return_every_frame() {
 fn a_quiet_surface_cannot_cancel_an_earlier_request() {
     let mut merged = SurfaceResponse {
         model_effects: vec![HostEffect::Toast(quantick_ui_model::toast::Effects {
-            undo_drawing: true,
+            undo_drawing: vec![(0, Default::default())],
         })],
     };
     merged.merge(SurfaceResponse::default());

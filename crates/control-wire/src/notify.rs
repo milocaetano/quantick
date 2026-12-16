@@ -146,7 +146,8 @@ pub const fn notification(
     }
 }
 
-pub const NOTIFY_TEST: &str = "an_interrupted_notification_is_resolved_by_its_readback";
+/// The owner test that journals each channel's notification with its message.
+pub const NOTIFY_TEST: &str = "every_channel_journals_the_message_it_raised";
 /// How a client reconciles an interrupted notification.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs

@@ -25,7 +25,7 @@ use super::{LEDGER_ROW_HEIGHT_PX, Paint, SourceFilter};
 use crate::paper_calendar::{DayFace, draw_month, today};
 use crate::paper_chrome::pill_toggle;
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_ui_model::paper_report::LedgerIntent;
 
 /// Indent of the hidden-session line under its caption.

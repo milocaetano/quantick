@@ -1,7 +1,7 @@
 //! The first visible tape frame must not depend on worker scheduling.
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use crate::worker_progress::{
+use quantick_backpressure::progress::{
     Phase, WorkerProgress,
     test_support::{Gate, Hold},
 };
@@ -112,8 +112,7 @@ fn an_accepted_tape_print_is_drawable_on_the_same_frame_with_the_worker_held() {
             egui::Color32::BLACK,
             rect.width(),
             false,
-            (90.0, 110.0),
-            true,
+            ((90.0, 110.0), true),
         );
     });
     assert!(

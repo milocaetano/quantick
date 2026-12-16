@@ -13,7 +13,9 @@ use super::constants::{
     SCREEN_FRACTION_BOUNDARY_TOLERANCE,
 };
 use super::dots::{DotHorizon, VolumeDots, fold_dots, native_grouping, window_start};
-use super::model::{AggressionPrimitive, PriceWindow, normalized_area_size};
+use super::model::{
+    AggressionPrimitive, PriceWindow, UnbuiltMarks, normalized_area_size, price_span,
+};
 use crate::config::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
 use crate::history::{CoverageSegment, LiquidityHistory};
@@ -39,6 +41,9 @@ pub(super) struct TierCut<'a> {
     /// The volume-dot windows, when the tier keys dots; the tape's window
     /// also decides which prints are the tape's.
     pub(super) dots: Option<&'a VolumeDots>,
+    /// Keep the native tier's prints before the tape's first window among
+    /// the tape's, to be matched with reductions and dropped (`match_native`).
+    pub(super) match_before_tape: bool,
 }
 
 /// The price resolutions the two views cluster on: the slots fuse prints into
@@ -86,6 +91,7 @@ pub(super) fn cluster_tier(
         tape_from_ms,
         reach_ms,
         dots,
+        match_before_tape,
     } = cut;
     let mut tape_prints = Vec::new();
     let mut slot_prints = Vec::new();
@@ -95,16 +101,21 @@ pub(super) fn cluster_tier(
         {
             continue;
         }
-        if timeline.locate(trade.timestamp_ms).is_none()
-            || (dots.is_none() && prices.y(trade.price).is_none())
-        {
-            continue;
-        }
         let on_tape = tape_from_ms.is_some_and(|start| match dots {
             Some(dots) => window_start(trade.timestamp_ms, dots.tape_window_ms) >= start,
             None => trade.timestamp_ms >= start,
         });
-        if on_tape {
+        // The live half's prints before the native tape's first window are
+        // drawn nowhere, yet still take their share of a reduction, so what
+        // a drawn print is matched with never depends on where the lane begins.
+        let matched_only = match_before_tape && !on_tape;
+        if !matched_only
+            && (timeline.locate(trade.timestamp_ms).is_none()
+                || (dots.is_none() && prices.y(trade.price).is_none()))
+        {
+            continue;
+        }
+        if on_tape || matched_only {
             tape_prints.push(trade);
         }
         // The native tape keys no candle slot. Without dots exactly one pane
@@ -305,6 +316,29 @@ pub(super) fn tier_primitives(
             Some(aggression_primitive(cluster, x, y, size, live))
         })
         .collect()
+}
+
+/// What [`native_tape_primitives`] would place of `clusters`, without
+/// building a mark: how many, and where they traded.
+pub(super) fn native_tape_summary(
+    clusters: &[AggressionCluster],
+    timeline: &BarTimeline,
+    prices: PriceWindow,
+    dots: &VolumeDots,
+) -> UnbuiltMarks {
+    let mut count = 0;
+    let price_range = TapeExecutionGeometry::resolve(timeline, dots, prices).and_then(|geometry| {
+        price_span(
+            clusters
+                .iter()
+                .filter(|cluster| {
+                    geometry.x(cluster).is_some() && geometry.y(cluster.price).is_some()
+                })
+                .inspect(|_| count += 1)
+                .map(|cluster| cluster.price),
+        )
+    });
+    UnbuiltMarks { count, price_range }
 }
 
 /// Place native facts directly, without another cluster buffer.

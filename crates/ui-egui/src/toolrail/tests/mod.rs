@@ -12,7 +12,7 @@ use crate::panel_test_support::TestPass as _;
 
 use crate::panel_test_support::ShowInRoot as _;
 use super::*;
-use crate::drawings::DRAWING_TOOLS;
+use quantick_drawings::DRAWING_TOOLS;
 use crate::drawings::Drawings;
 use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 
@@ -523,6 +523,55 @@ fn holding_ctrl_offers_the_favorites_at_the_pointer() {
     assert!(rail.view.popup_rect.is_none(), "Ctrl+C is a chord");
 }
 
+/// A lock or Fn key pressed, and repeated, under the held Ctrl is no chord:
+/// the favorites stay up.
+#[test]
+fn a_lock_key_under_the_held_ctrl_keeps_the_favorites() {
+    const CTRL: egui::Modifiers = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    let ctx = egui::Context::default();
+    let mut rail = ToolRail::new_rail();
+    let mut drawings = Drawings::default();
+    rail.toggle_favorite(first_family()[1]);
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: CTRL,
+    };
+    let mut frame = |time: f64, extra: Option<egui::Key>| {
+        let events = [egui::Event::ModifiersChanged(CTRL), key(egui::Key::ControlLeft)];
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 900.0))),
+            time: Some(time),
+            events: events
+                .into_iter()
+                .chain([egui::Event::PointerMoved(egui::pos2(500.0, 400.0))])
+                .chain(extra.map(key))
+                .collect(),
+            ..Default::default()
+        };
+        let mut manager_open = false;
+        let _ = ctx.test_pass(input, |ctx| rail.draw(ctx, &mut drawings, &mut manager_open));
+        rail.view.popup_rect.is_some()
+    };
+    for time in [0.0, 0.3, 0.35] {
+        frame(time, None);
+    }
+    assert!(frame(0.4, None), "the held Ctrl shows the favorites");
+    for (step, lock) in [egui::Key::CapsLock, egui::Key::NumLock, egui::Key::Fn]
+        .into_iter()
+        .flat_map(|lock| [lock; 3])
+        .enumerate()
+    {
+        assert!(frame(0.45 + 0.05 * step as f64, Some(lock)), "{lock:?} closed the favorites");
+    }
+}
+
 /// A held key repeats its press; only the fresh one picks, so holding `P`
 /// cannot flip the pencil on and off.
 #[test]
@@ -717,7 +766,7 @@ fn every_dock_position_reserves_space_outside_the_central_chart() {
 
 #[test]
 fn global_eye_and_lock_buttons_protect_every_drawing_without_deleting() {
-    use crate::drawings::ChartPoint;
+    use quantick_drawings::ChartPoint;
 
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
     let ctx = egui::Context::default();

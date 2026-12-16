@@ -42,6 +42,55 @@ fn window() -> GroupingWindow {
     }
 }
 
+/// Culling by raw price before the bucket division drops only runs the
+/// visual window could never show: the sweep equals one over the runs the
+/// division itself keeps, edge-straddling ranges included.
+#[test]
+fn the_raw_price_cull_keeps_every_run_a_visible_range_sums() {
+    let mut runs = Vec::new();
+    for (index, price) in (90..120).enumerate() {
+        let index = i64::try_from(index).unwrap();
+        let side = if price < 105 {
+            BookSide::Bid
+        } else {
+            BookSide::Ask
+        };
+        for step in 0..4 {
+            let start_ms = step * 250 + index;
+            let end_ms = (step < 3).then_some(start_ms + 250);
+            runs.push(run(side, &format!("{price}.5"), "3", start_ms, end_ms));
+        }
+    }
+    for multiple in [1, 2, 3, 7] {
+        let grouping =
+            EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), dec("0.5"), dec("5"));
+        for (low, high) in [
+            ("99", "104"),
+            ("98.7", "99.2"),
+            ("100.25", "113"),
+            ("85", "95"),
+        ] {
+            let window = GroupingWindow {
+                price_low: dec(low),
+                price_high: dec(high),
+                ..window()
+            };
+            let visible: Vec<_> = runs
+                .iter()
+                .filter(|run| {
+                    let bucket = bucket_for_price(run.price_bucket, grouping);
+                    bucket + grouping.bucket_width > window.price_low && bucket < window.price_high
+                })
+                .collect();
+            assert_eq!(
+                sweep_grouped_runs(&runs, [&coverage(0, None)], grouping, window),
+                sweep_grouped_runs(visible, [&coverage(0, None)], grouping, window),
+                "x{multiple} {low}..{high}"
+            );
+        }
+    }
+}
+
 #[test]
 fn adaptive_resolution_is_an_integer_base_multiple() {
     let grouping = EffectiveGrouping::resolve(
@@ -75,16 +124,20 @@ fn sums_base_runs_and_emits_one_visual_transition() {
                 side: BookSide::Ask,
                 price_bucket: dec("100"),
                 quantity: dec("10"),
+                peak: dec("6"),
                 start_ms: 100,
                 end_ms: 500,
+                since_ms: 100,
             },
             VisualLiquidityRun {
                 generation: 7,
                 side: BookSide::Ask,
                 price_bucket: dec("100"),
                 quantity: dec("7"),
+                peak: dec("6"),
                 start_ms: 500,
                 end_ms: 1_000,
+                since_ms: 500,
             }
         ]
     );
@@ -99,6 +152,32 @@ fn sums_base_runs_and_emits_one_visual_transition() {
             after: dec("7"),
         }]
     );
+}
+
+#[test]
+fn a_new_peak_under_an_unchanged_sum_splits_the_run_without_a_transition() {
+    let runs = [
+        run(BookSide::Ask, "100", "4", 100, Some(500)),
+        run(BookSide::Ask, "100", "1", 500, None),
+        run(BookSide::Ask, "101", "2", 100, Some(500)),
+        run(BookSide::Ask, "101", "5", 500, None),
+    ];
+    let grouping = EffectiveGrouping::resolve(DisplayGrouping::Multiple(2), Decimal::ONE, dec("5"));
+    let grouped = sweep_grouped_runs(&runs, [&coverage(100, None)], grouping, window());
+
+    let shape: Vec<_> = grouped
+        .runs
+        .iter()
+        .map(|run| (run.quantity, run.peak, run.start_ms, run.end_ms))
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (dec("6"), dec("4"), 100, 500),
+            (dec("6"), dec("5"), 500, 1_000)
+        ]
+    );
+    assert!(grouped.transitions.is_empty(), "the sum never changed");
 }
 
 #[test]
@@ -187,4 +266,51 @@ fn a_range_reports_only_the_reduction_it_observed() {
     );
     let quantities: Vec<_> = grouped.runs.iter().map(|run| run.quantity).collect();
     assert_eq!(quantities, [dec("18"), dec("4")]);
+}
+
+/// A range the window's start clips is dated by its own last change, not by
+/// the window: the latest start among the base runs standing there. One that
+/// changes at or after the window's start is dated by that change.
+#[test]
+fn a_clipped_range_is_dated_by_its_last_change() {
+    let runs = [
+        run(BookSide::Ask, "100", "4", 100, None),
+        run(BookSide::Ask, "101", "6", 250, Some(700)),
+        run(BookSide::Ask, "102", "2", 100, None),
+        run(BookSide::Ask, "103", "9", 400, None),
+    ];
+    let clipping = GroupingWindow {
+        start_ms: 400,
+        ..window()
+    };
+    for (multiple, expected) in [
+        (
+            1,
+            vec![
+                ("100", 400, 100),
+                ("101", 400, 250),
+                ("102", 400, 100),
+                ("103", 400, 400),
+            ],
+        ),
+        (
+            2,
+            vec![("100", 400, 250), ("100", 700, 700), ("102", 400, 400)],
+        ),
+    ] {
+        let grouping =
+            EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), Decimal::ONE, dec("5"));
+        let mut dated: Vec<(Decimal, i64, i64)> =
+            sweep_grouped_runs(&runs, [&coverage(100, None)], grouping, clipping)
+                .runs
+                .iter()
+                .map(|run| (run.price_bucket, run.start_ms, run.since_ms))
+                .collect();
+        dated.sort_unstable();
+        let expected: Vec<(Decimal, i64, i64)> = expected
+            .into_iter()
+            .map(|(price, start_ms, since_ms)| (dec(price), start_ms, since_ms))
+            .collect();
+        assert_eq!(dated, expected, "x{multiple}");
+    }
 }

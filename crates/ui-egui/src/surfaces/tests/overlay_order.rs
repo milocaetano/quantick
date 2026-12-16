@@ -111,7 +111,9 @@ fn leading_overlay_preserves_hooks_capture_and_actual_toast_interleaving() {
         vec![
             HostEffect::First((3, 10)),
             HostEffect::Second((8, 17)),
-            HostEffect::Toast(quantick_ui_model::toast::Effects { undo_drawing: true })
+            HostEffect::Toast(quantick_ui_model::toast::Effects {
+                undo_drawing: vec![(0, Default::default())]
+            })
         ]
     );
     registry.phase_trace.as_mut().unwrap().clear();
@@ -226,13 +228,18 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
         .update(quantick_ui_model::strategy_popup::Intent::Open {
             tab: 0,
             side: crate::pane::PaneSide::Flow,
-            drawing: crate::drawings::DrawingId(1),
+            drawing: quantick_drawings::DrawingId(1),
             form: Box::new(quantick_strategy::presets::StoredPreset::starting_point(
                 quantick_engine::Side::Buy,
             )),
         });
     let now = Instant::now();
-    crate::surfaces::toast::note_with_undo(&mut registry.toast, "removed fixture", now);
+    crate::surfaces::toast::note_with_undo(
+        &mut registry.toast,
+        "removed fixture",
+        now,
+        vec![(0, Default::default())],
+    );
     let ctx = egui::Context::default();
     let env = SurfaceEnv::quiet(now);
     let input = |events| egui::RawInput {
@@ -297,7 +304,9 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
         fixtures,
         vec![
             HostEffect::First((5, 10)),
-            HostEffect::Toast(quantick_ui_model::toast::Effects { undo_drawing: true }),
+            HostEffect::Toast(quantick_ui_model::toast::Effects {
+                undo_drawing: vec![(0, Default::default())]
+            }),
             HostEffect::Second((8, 17))
         ]
     );

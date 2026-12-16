@@ -324,6 +324,21 @@ fn a_native_tape_seam_stays_at_the_tape_however_far_the_candles_pan() {
             .with_full_lane_coverage()
             .live_boundary_ms()
     };
+    // Following live with the tape reaching before every bar on screen,
+    // the seam steps on an eighth of the window, never with each frame.
+    let reaching = |now_ms: i64| {
+        let edge = LiveEdge {
+            now_ms,
+            window_ms: 40_000,
+            ..edge(true)
+        };
+        BarTimeline::from_bars(90, &bars[90..100], None, Some(edge))
+            .with_full_lane_coverage()
+            .live_boundary_ms()
+    };
+    assert_eq!(reaching(100_016), Some(60_000));
+    assert_eq!(reaching(104_999), Some(60_000), "still while it rolls");
+    assert_eq!(reaching(105_000), Some(65_000), "one step per eighth");
     assert_eq!(panned(80, 100_016), Some(90_000));
     assert_eq!(panned(80, 109_999), Some(90_000), "still while it rolls");
     assert_eq!(panned(80, 110_000), Some(100_000), "one step per window");

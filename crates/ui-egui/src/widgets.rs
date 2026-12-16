@@ -104,9 +104,9 @@ pub fn icon_paint(
 /// A chrome icon button: one Phosphor glyph, four states, fixed hit target.
 pub struct IconButton<'a> {
     glyph: &'a str,
-    strokes: crate::drawings::IconStrokes,
-    dots: crate::drawings::IconDots,
-    letter: Option<crate::drawings::IconLetter>,
+    strokes: quantick_drawings::IconStrokes,
+    dots: quantick_drawings::IconDots,
+    letter: Option<quantick_drawings::IconLetter>,
     size: IconSize,
     hit: egui::Vec2,
     strong: bool,
@@ -140,8 +140,8 @@ impl<'a> IconButton<'a> {
     }
 
     /// Paint this vector icon instead of the glyph when its strokes are
-    /// non-empty — registry data from [`crate::drawings::IconStrokes`] and
-    /// [`crate::drawings::IconDots`], so the button stays one code path for
+    /// non-empty — registry data from [`quantick_drawings::IconStrokes`] and
+    /// [`quantick_drawings::IconDots`], so the button stays one code path for
     /// every tool.
     ///
     /// Strokes, dots and letter arrive together on purpose. They are three
@@ -151,9 +151,9 @@ impl<'a> IconButton<'a> {
     #[must_use]
     pub fn vector_icon(
         mut self,
-        strokes: crate::drawings::IconStrokes,
-        dots: crate::drawings::IconDots,
-        letter: Option<crate::drawings::IconLetter>,
+        strokes: quantick_drawings::IconStrokes,
+        dots: quantick_drawings::IconDots,
+        letter: Option<quantick_drawings::IconLetter>,
     ) -> Self {
         self.strokes = strokes;
         self.dots = dots;
@@ -372,6 +372,27 @@ pub(crate) fn raw_scroll_delta(input: &egui::InputState) -> egui::Vec2 {
     });
     let [x, y] = quantick_ui_model::wheel::travel(steps, input.content_rect().height());
     egui::vec2(x, y)
+}
+
+/// A modifier or lock key: egui-winit sends its own press, repeated while it
+/// is held, but alone it is never a chord.
+pub(crate) fn bare_modifier(key: egui::Key) -> bool {
+    use egui::Key::{CapsLock, NumLock, ScrollLock, ShiftLeft, SuperRight};
+    (ShiftLeft..=SuperRight).contains(&key)
+        || matches!(key, CapsLock | NumLock | ScrollLock | egui::Key::Fn)
+}
+
+/// Keyboard input a modal holds away from the chrome while it owns the keys.
+pub(crate) fn keyboard_event(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::Key { .. }
+            | egui::Event::Text(_)
+            | egui::Event::Paste(_)
+            | egui::Event::Copy
+            | egui::Event::Cut
+            | egui::Event::Ime(_)
+    )
 }
 
 /// egui 0.29's focus loss, reported on one pass: 0.38's `lost_focus` also

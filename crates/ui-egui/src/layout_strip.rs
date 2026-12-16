@@ -1,5 +1,5 @@
 //! The layout strip: one tab per layout in the footer of every visible chart
-//! pane — the door to [`crate::layouts`] a trader reaches with the mouse.
+//! pane — the door to [`quantick_workspace::layout_document`] a trader reaches with the mouse.
 //!
 //! Drawn from the book and nothing else: a tab per layout in strip order,
 //! the active one lit, a `+` after the last. Click switches; double-click
@@ -13,9 +13,9 @@ use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_appearance::chrome_widgets;
 
-use crate::layouts::{ChartLayout, LayoutId, MAX_LAYOUT_NAME};
 use crate::scene_painter::{self, FontMeasure, boxed};
 use crate::theme;
+use quantick_workspace::layout_document::{ChartLayout, LayoutId, MAX_LAYOUT_NAME};
 
 /// Gap between tabs.
 const TAB_GAP_PX: f32 = 2.0;

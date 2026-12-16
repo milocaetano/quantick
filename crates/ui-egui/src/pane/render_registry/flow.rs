@@ -69,6 +69,7 @@ fn background(p: &mut FlowPass<'_>) {
         p.background,
         p.lane_width,
         p.inverted,
+        (p.price_range, p.tick_chart),
     );
 }
 fn aggressions(p: &mut FlowPass<'_>) {
@@ -81,8 +82,7 @@ fn aggressions(p: &mut FlowPass<'_>) {
         p.background,
         p.lane_width,
         p.inverted,
-        p.price_range,
-        p.tick_chart,
+        (p.price_range, p.tick_chart),
     );
 }
 fn legend(p: &mut LegendPass<'_>) {

@@ -95,11 +95,17 @@ impl PaneFlow for TestFlow {
     fn record_trade(&mut self, trade: &Trade) {
         self.0.record_trade(trade);
     }
+    fn record_history(&mut self, trades: &[Trade]) {
+        self.0.record_history(trades);
+    }
     fn observe_tape_price_grid(&mut self, step: Decimal, reference_price: Option<Decimal>) {
         self.0.observe_tape_price_grid(step, reference_price);
     }
     fn reset_flow_executions(&mut self) {
         self.0.reset_flow_executions();
+    }
+    fn worker_progress(&self) -> Option<quantick_backpressure::progress::ProgressSnapshot> {
+        Some(self.0.worker_progress())
     }
 }
 
