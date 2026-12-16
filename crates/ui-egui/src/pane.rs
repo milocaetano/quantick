@@ -25,7 +25,6 @@ mod frame_layout;
 pub(crate) mod frame_stages;
 mod gesture_input;
 pub(crate) mod lane_rail;
-mod layers;
 mod orderflow_read;
 mod render_registry;
 mod tape;
@@ -38,7 +37,6 @@ mod objects_menu;
 mod pointer_hit;
 mod primary_button;
 mod quick_range;
-mod series;
 
 /// Every sub-struct of a pane is `Pane*`, without exception: prefixing only
 /// where the bare noun clashes is how one ends up beside a `PaneFrame`.

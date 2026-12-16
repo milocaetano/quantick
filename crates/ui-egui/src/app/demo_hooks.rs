@@ -25,8 +25,6 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::toolrail::ToolRailExt as _;
 
 #[cfg(any(feature = "scenario-harness", test))]
-use crate::drawings;
-#[cfg(any(feature = "scenario-harness", test))]
 use crate::pane;
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_ui_model::harness::strategy_demo::{self, DEMO_REGION, Finish};
@@ -303,7 +301,7 @@ pub(super) fn apply_strategy_demo(
     let Some(plan) = strategy_demo::plan(mode, closed, close) else {
         return;
     };
-    let Some(rectangle) = drawings::DRAWING_TOOLS
+    let Some(rectangle) = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == quantick_drawings::RECTANGLE_TOOL_ID)
     else {
@@ -313,10 +311,14 @@ pub(super) fn apply_strategy_demo(
         return;
     };
     for point in plan.points(|slot| pane.slot_open_time(slot)) {
-        pane.drawings
-            .place_with(rectangle, &drawings::DrawingBand::Price, point, |tool| {
-                drawings::NewDrawing::explicit(Default::default(), tool.default_payload())
-            });
+        pane.drawings.place_with(
+            rectangle,
+            &quantick_drawings::DrawingBand::Price,
+            point,
+            |tool| {
+                quantick_drawings::NewDrawing::explicit(Default::default(), tool.default_payload())
+            },
+        );
     }
     let index = pane.drawings.items().len().saturating_sub(1);
     pane.drawings.rename_at(index, DEMO_REGION);
@@ -406,7 +408,7 @@ pub(super) fn apply_drawing_demo(
         return;
     }
     let slots = runtime.active_tab().flow_pane.slots();
-    let tools = crate::drawings::DRAWING_TOOLS;
+    let tools = quantick_drawings::DRAWING_TOOLS;
     if !chrome.demos().gallery_ready(slots, tools.len()) {
         return;
     }
@@ -496,7 +498,7 @@ pub(super) fn apply_frvp_demo(
     let index = usize::from(request.stress);
     // Optional access proves the target exists; pane_mut's fallback cannot.
     let slots = runtime.active_tab().pane_at(index).map(|pane| pane.slots());
-    let tool = crate::drawings::DRAWING_TOOLS
+    let tool = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID);
     match chrome.scenario(ScenarioIntent::PrepareProfile {
@@ -548,7 +550,7 @@ pub(super) fn apply_avwap_demo(
     let slots = runtime.active_tab().flow_pane.slots();
     let effect = chrome.scenario(ScenarioIntent::AvwapReady { slots });
     let Some((geometry, tool)) = demo::resolve_avwap(effect, || {
-        crate::drawings::DRAWING_TOOLS
+        quantick_drawings::DRAWING_TOOLS
             .into_iter()
             .find(|tool| tool.id() == quantick_drawings::avwap::TOOL_ID)
     }) else {

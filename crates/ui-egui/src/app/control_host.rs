@@ -33,8 +33,8 @@ use quantick_control_handlers::workspace_book::cell_menu::CellRow;
 
 use crate::shell::Tab;
 use crate::style::ChartStyle;
-use crate::timezone::TzOffset;
 use crate::toolrail::ToolRail;
+use quantick_engine::civil::TzOffset;
 use quantick_stores::config::AppConfig;
 use quantick_ui_model::dock::State as Dock;
 

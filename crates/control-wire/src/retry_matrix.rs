@@ -41,8 +41,9 @@
 //! readback a caller granted the capability could not read. The generator
 //! refuses to render while any of those stands. A journal row's field has no
 //! published schema to check against — event payloads are not registered —
-//! so it is proven where it is used instead: the transport tests read every
-//! journal row's field back from a real event.
+//! so it is proven where it is used instead: the transport sweep reads every
+//! optional journal row's field back from a real event, and an owner test
+//! asserts each forbidden one's on the event its handler journals.
 //!
 //! # Cost
 //!

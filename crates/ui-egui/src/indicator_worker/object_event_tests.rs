@@ -1,5 +1,5 @@
 use super::*;
-use crate::indicators::IndicatorViews;
+use quantick_chart::indicator_views::IndicatorViews;
 
 /// The M3 acceptance through the worker: the embedded zigzag script
 /// produces committed lines and HH/LH/HL/LL labels, published on the

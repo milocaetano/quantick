@@ -4,13 +4,13 @@
 
 use super::LayoutAdapter;
 use crate::canvas_layout::MAX_CANVAS_PANES;
-use crate::layouts::{self, LayoutBook, LayoutError, LayoutId};
 use crate::pane::PaneSide;
 use crate::scene_painter::EguiRect;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_stores::market_settings;
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
 use quantick_ui_model::layout_ops::{LayoutPanes as _, panes_on_count};
+use quantick_workspace::layout_document::{self, LayoutBook, LayoutError, LayoutId};
 use smallvec::SmallVec;
 use std::time::Instant;
 
@@ -62,7 +62,7 @@ impl LayoutAdapter<'_> {
             );
             (LayoutBook::starter(set), false)
         } else {
-            layouts::load_or_starter(self.store.path(), &legacy)
+            quantick_stores::layouts::load_or_starter(self.store.path(), &legacy)
         };
         let layouts_path = self.store.path().to_owned();
         let market_kept_back = market_settings::reload(
@@ -204,7 +204,7 @@ impl LayoutAdapter<'_> {
                 if let Some((tab, pane)) = target {
                     self.apply_dialog_effect(Effects::Focus { tab, pane });
                 }
-                match layouts::clean_name(&name) {
+                match layout_document::clean_name(&name) {
                     Some(_) => self.rename_layout(layout, &name).map(|_| ()),
                     None => Ok(()),
                 }
@@ -238,7 +238,7 @@ fn pane_strip_actions(
             })
             .collect()
     };
-    let can_add = app.layout_book().layouts().len() < layouts::MAX_LAYOUTS;
+    let can_add = app.layout_book().layouts().len() < layout_document::MAX_LAYOUTS;
     let can_delete = app.layout_book().layouts().len() > 1;
     let LayoutAdapter { dialogs, store, .. } = app;
     let layouts = store.book().layouts();

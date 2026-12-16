@@ -49,7 +49,10 @@ fn drawing_env<'a>(
         .as_ref()
         .filter(|_| read.context_bar)
         .and_then(|selection| {
-            if !matches!(selection.drawing.band, drawings::DrawingBand::Indicator(_)) {
+            if !matches!(
+                selection.drawing.band,
+                quantick_drawings::DrawingBand::Indicator(_)
+            ) {
                 return None;
             }
             let band = drawings::egui_rect(host.band(selection.drawing)?.rect);
@@ -240,9 +243,12 @@ impl DrawingControllerAccess<'_> {
             .presets_of(tab, side)
             .on(&*self.presets)
             .new_drawing(tool);
-        let placed =
-            host.drawings_mut()
-                .place_with(tool, &drawings::DrawingBand::Price, point, |_| fresh);
+        let placed = host.drawings_mut().place_with(
+            tool,
+            &quantick_drawings::DrawingBand::Price,
+            point,
+            |_| fresh,
+        );
         if placed && let Some(index) = host.drawings().selected() {
             self.begin_inline_text_edit(host, index);
         }

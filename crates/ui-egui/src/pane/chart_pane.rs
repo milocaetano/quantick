@@ -13,13 +13,13 @@ use quantick_chart::side_label::SideLabel;
 use quantick_control_handlers::bubble_scale::{BubbleScalePane, sample_target as target};
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_layers::{ChartLayer, LayerActions, LayerFacts};
+use quantick_session::pane_layers::{PaneLayerRead, PaneLayerWrite};
 use quantick_session::pane_stack::TabPane;
 use std::collections::BTreeMap;
 
 use crate::bands;
 use crate::chart::PriceScale;
 use crate::drawings::{self, Drawings};
-use crate::indicators::PaneSizing;
 use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
 use crate::plot_area::{PlotAreas, plot_split_with_metrics};
@@ -27,8 +27,9 @@ use crate::scene_painter::{EguiRect, pixel_rect};
 use crate::state::{BarConfiguration, BarSpec};
 use crate::style::ChartStyle;
 use crate::toolrail::Tool;
-use crate::worker_progress::OsThreads;
 use quantick_chart::geometry::PixelRect;
+use quantick_chart::indicator_views::PaneSizing;
+use quantick_feed::worker_threads::OsThreads;
 use quantick_stores::config::FeedCapabilities;
 
 use super::context_menu::ContextPress;
@@ -178,13 +179,13 @@ impl ChartPane {
         }
     }
 
-    /// The layer switches — see [`layers::PaneLayerWrite`].
-    pub(crate) fn layer_write(&mut self) -> layers::PaneLayerWrite<'_> {
+    /// The layer switches — see [`PaneLayerWrite`].
+    pub(crate) fn layer_write(&mut self) -> PaneLayerWrite<'_, OrderflowView> {
         self.menu_write().layer
     }
     pub(crate) fn menu_write(&mut self) -> PaneMenuWrite<'_, OrderflowView> {
         PaneMenuWrite {
-            layer: layers::PaneLayerWrite {
+            layer: PaneLayerWrite {
                 pane: self.core.id,
                 layers: &mut self.core.layers,
                 orderflow: self.core.orderflow.as_mut(),
@@ -330,7 +331,7 @@ impl ChartPane {
     /// This pane's regions inside `area`, carved once so the input handler and
     /// the renderer can never disagree about a boundary; `lay_out` puts the strip on the trail.
     pub(super) fn plot_areas(&self, area: egui::Rect, capabilities: FeedCapabilities) -> PlotAreas {
-        let mut sizing = [PaneSizing::Auto; crate::indicators::MAX_PANES];
+        let mut sizing = [PaneSizing::Auto; quantick_chart::indicator_views::MAX_PANES];
         let mut areas = plot_split_with_metrics(
             area,
             gutter_strip_px(self.plot_lane_view(), self.live_strip_width(capabilities)),
@@ -343,7 +344,10 @@ impl ChartPane {
 
     /// Why a call takes no anchor on `band`: the last carve's collapse, else the shared rule.
     /// Warming refuses only the hand; a call brings its own values.
-    pub(crate) fn band_refusal(&self, band: &drawings::DrawingBand) -> Option<&'static str> {
+    pub(crate) fn band_refusal(
+        &self,
+        band: &quantick_drawings::DrawingBand,
+    ) -> Option<&'static str> {
         let carved = self.frame.bands.iter().find(|carved| carved.key == *band);
         (carved.and_then(|carved| carved.refusal) == Some(bands::COLLAPSED_BAND_REFUSAL))
             .then_some(bands::COLLAPSED_BAND_REFUSAL)
@@ -540,7 +544,7 @@ impl ChartPane {
             .parked_hand
             .map(|hand| (hand.constrain, hand.position));
         #[cfg(not(any(feature = "drawing-harness", test)))]
-        let hand: Option<(drawings::Constrain, quantick_drawings::Px)> = None;
+        let hand: Option<(quantick_drawings::Constrain, quantick_drawings::Px)> = None;
         let options = gesture::PlacementOptions {
             tool: chrome
                 .toolrail
@@ -549,9 +553,9 @@ impl ChartPane {
                 .filter(|_| self.layout.drawing_scope_ready()),
             magnet: chrome.toolrail.magnet(),
             constrain: if ui.input(|input| input.modifiers.shift) {
-                drawings::Constrain::Level
+                quantick_drawings::Constrain::Level
             } else {
-                hand.map_or(drawings::Constrain::Free, |hand| hand.0)
+                hand.map_or(quantick_drawings::Constrain::Free, |hand| hand.0)
             },
             parked_position: hand.map(|hand| hand.1),
         };
@@ -633,7 +637,7 @@ impl ChartPane {
         PaneMenuRead<'a, OrderflowView>,
     ) {
         let pane = MenuPane {
-            layers: layers::PaneLayerRead {
+            layers: PaneLayerRead {
                 layers: &self.core.layers,
                 orderflow: self.core.orderflow.as_ref(),
                 state: &self.core.series.state,

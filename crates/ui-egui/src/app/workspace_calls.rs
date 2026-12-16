@@ -25,8 +25,8 @@ use quantick_ui_model::pane_menu_apply::{MenuWindow, apply_menu};
 use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
 
-use crate::drawings::{DrawingTool, NewDrawing};
 use crate::toolrail::ToolRailExt as _;
+use quantick_drawings::{DrawingTool, NewDrawing};
 
 use super::layout_wiring::LayoutAdapter;
 use super::workspace_runtime::{WindowPresentation, WorkspaceRuntime};

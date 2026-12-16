@@ -26,6 +26,8 @@ rust_decimal = { workspace = true }
 # The indicator worker's log lines; a facade with no clock or I/O of its own.
 tracing = { workspace = true }
 thiserror = { workspace = true }
+# The `APP_WORKER_PROGRESS` line carries each worker's progress as JSON.
+serde_json = { workspace = true }
 
 [dev-dependencies]
 # The scene testkit: the fixed text measure and the prim dump.
@@ -37,8 +39,6 @@ quantick-backpressure = { path = "../backpressure", features = ["test-support"] 
 quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 # The recorded FLOW timing reads its tape through the replay parser.
 quantick-replay = { path = "../replay" }
-# The worker progress tests print their observations as JSON.
-serde_json = { workspace = true }
 # The live strip's tests speak book sides; production reaches the book only
 # through `orderflow`'s projections.
 quantick-orderbook = { path = "../orderbook" }

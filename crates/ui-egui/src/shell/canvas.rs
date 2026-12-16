@@ -30,8 +30,8 @@ use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect, premultiplied}
 use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::theme;
-use crate::timezone::TzOffset;
 use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
+use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
 use quantick_ui_model::canvas_chrome_scene;
 use quantick_workspace::canvas_layout::STRIP_HEIGHT;

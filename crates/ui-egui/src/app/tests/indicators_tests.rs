@@ -16,7 +16,7 @@ fn selected_cvd_line() -> (AppHarness, usize, egui::Pos2) {
     h.run_steps(2);
     assert!(matches!(
         h.state().active_tab().drawing_pane().drawings.items()[index].band,
-        drawings::DrawingBand::Indicator(_)
+        quantick_drawings::DrawingBand::Indicator(_)
     ));
     (h, index, anchor)
 }
@@ -140,7 +140,10 @@ fn a_click_in_an_indicator_pane_draws_on_that_band() {
     let placed = &app.active_tab().flow_pane.drawings;
     assert_eq!(placed.items().len(), 1, "the click placed one object");
     assert!(
-        matches!(placed.items()[0].band, drawings::DrawingBand::Indicator(_)),
+        matches!(
+            placed.items()[0].band,
+            quantick_drawings::DrawingBand::Indicator(_)
+        ),
         "an anchor dropped in the CVD pane is a CVD level, not a price"
     );
 }

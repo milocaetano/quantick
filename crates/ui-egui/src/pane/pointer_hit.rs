@@ -15,11 +15,12 @@ use eframe::egui;
 
 use crate::bands;
 use crate::chart::PriceScale;
-use crate::drawings::{self, Drawing, DrawingBand, Drawings, egui_rect, pos, px};
+use crate::drawings::{Drawing, Drawings, egui_rect, pos, px};
 use crate::indicator_worker::SlotId;
 use crate::orderflow_view::OrderflowView;
 use crate::price_view::PriceView;
 use crate::scene_painter::EguiRect;
+use quantick_drawings::DrawingBand;
 
 use super::SharedSource;
 use super::frame::PaneFrame;
@@ -30,7 +31,7 @@ use quantick_drawings::gesture::DrawingProjection;
 /// One drawing resolved under the pointer for an on-demand control capture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ControlDrawingHit {
-    pub id: drawings::DrawingId,
+    pub id: quantick_drawings::DrawingId,
     pub tool_id: &'static str,
     pub label: String,
     pub user_label_present: bool,

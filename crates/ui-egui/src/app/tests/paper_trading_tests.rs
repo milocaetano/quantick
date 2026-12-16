@@ -27,11 +27,16 @@ pub(super) fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) 
 }
 
 /// A rectangle from `lo` to `hi` on `side`'s pane, across bars 0 to 30.
-fn region(app: &mut QuantickApp, side: pane::PaneSide, lo: f64, hi: f64) -> drawings::DrawingId {
-    let rectangle = drawing_tool(drawings::RECTANGLE_TOOL_ID);
+fn region(
+    app: &mut QuantickApp,
+    side: pane::PaneSide,
+    lo: f64,
+    hi: f64,
+) -> quantick_drawings::DrawingId {
+    let rectangle = drawing_tool(quantick_drawings::RECTANGLE_TOOL_ID);
     let set = &mut app.active_tab_mut().pane_mut(side).drawings;
-    set.place(rectangle, drawings::ChartPoint::at(0.0, lo));
-    set.place(rectangle, drawings::ChartPoint::at(30.0, hi));
+    set.place(rectangle, quantick_drawings::ChartPoint::at(0.0, lo));
+    set.place(rectangle, quantick_drawings::ChartPoint::at(30.0, hi));
     set.items().last().expect("the rectangle was placed").id
 }
 
@@ -39,7 +44,7 @@ fn region(app: &mut QuantickApp, side: pane::PaneSide, lo: f64, hi: f64) -> draw
 fn arm(
     app: &mut QuantickApp,
     side: pane::PaneSide,
-    drawing: drawings::DrawingId,
+    drawing: quantick_drawings::DrawingId,
     form: &quantick_strategy::presets::StoredPreset,
 ) {
     app.runtime
@@ -62,7 +67,7 @@ fn armed_region(
     lo: f64,
     hi: f64,
     form: &quantick_strategy::presets::StoredPreset,
-) -> drawings::DrawingId {
+) -> quantick_drawings::DrawingId {
     let drawing = region(app, side, lo, hi);
     arm(app, side, drawing, form);
     drawing
@@ -676,7 +681,7 @@ fn duplicating_a_band_carries_its_armed_strategy_but_not_its_state() {
         pane.drawings.items_mut()[index]
             .payload
             .as_any_mut()
-            .downcast_mut::<drawings::RectanglePayload>()
+            .downcast_mut::<quantick_drawings::RectanglePayload>()
             .expect("a rectangle carries a rectangle payload")
             .extend_right = true;
     }

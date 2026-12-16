@@ -1,4 +1,4 @@
-//! How the app keeps every pane equal to *its* layout ([`crate::layouts`]):
+//! How the app keeps every pane equal to *its* layout ([`quantick_workspace::layout_document`]):
 //! the layout operations the strip, the menu, the keyboard and the control
 //! plane all call. Which pane shows which layout is
 //! `quantick_ui_model::layout_ops`'s; how an indicator edit reaches every
@@ -15,9 +15,10 @@ use quantick_workspace::drawing_identity::DurableDrawingRef as DurableIdentity;
 use quantick_workspace::pane_layout::PaneLayout;
 use std::time::Instant;
 
-use crate::layouts::{DrawingKey, LayoutBook, LayoutError, LayoutId};
 use crate::pane::{ChartPane, PaneSide};
 use quantick_stores::indicator_state::SavedIndicator;
+use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};
+use quantick_workspace::market_settings::DrawingKey;
 
 use super::workspace_calls::WorkspaceCalls;
 use crate::control::layout::{LayoutOwner, LayoutTab};

@@ -82,7 +82,7 @@ impl CanvasUi {
 }
 
 impl TabShell for EguiShell {
-    type Threads = crate::worker_progress::OsThreads;
+    type Threads = quantick_feed::worker_threads::OsThreads;
     type Flow = crate::orderflow_view::OrderflowView;
     type Pane = crate::pane::ChartPane;
     type Port = FeedPort;

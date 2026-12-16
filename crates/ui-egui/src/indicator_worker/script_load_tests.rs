@@ -1,5 +1,5 @@
 use super::*;
-use crate::indicators::IndicatorViews;
+use quantick_chart::indicator_views::IndicatorViews;
 
 /// The M2 acceptance: a script using request.security loads into an
 /// error slot whose message carries the line number and the stable code.

@@ -17,8 +17,8 @@ use rust_decimal::Decimal;
 
 use crate::scene_painter::EguiRect;
 use crate::viewport::Viewport;
-use crate::worker_progress::OsThreads;
 use quantick_chart::flow_scene::cell_hit::{CellProbe, flow_cell_at};
+use quantick_feed::worker_threads::OsThreads;
 use quantick_stores::bubble_presets;
 
 // What the controller tests below name through `use super::*`.
@@ -34,12 +34,10 @@ use {
 #[cfg(test)]
 #[path = "orderflow_view/tests/asset_look_tests.rs"]
 mod asset_look_tests;
-mod constants;
 #[cfg(test)]
 #[path = "orderflow_view/flow_execution/tests/view.rs"]
 mod flow_execution_tests;
 mod frame;
-pub(crate) mod layers;
 #[cfg(test)]
 #[path = "orderflow_view/tests/native_split_tests.rs"]
 mod native_split_tests;
@@ -135,6 +133,9 @@ impl quantick_orderflow::ConfigDoor for OrderflowView {
         quantick_orderflow::ConfigDoor::edit_config(&mut self.0, edit)
     }
 }
+
+// `PaneCore` names this view as its flow; it hears what the pane it wraps hears.
+impl quantick_session::pane_core::FlowWrapper for OrderflowView {}
 
 #[cfg(test)]
 impl OrderflowView {

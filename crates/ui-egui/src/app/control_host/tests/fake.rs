@@ -14,8 +14,8 @@ use tokio::sync::mpsc;
 
 use crate::shell::Tab;
 use crate::style::ChartStyle;
-use crate::timezone::TzOffset;
 use crate::toolrail::{ToolRail, ToolRailExt as _};
+use quantick_engine::civil::TzOffset;
 use quantick_stores::config::{AppConfig, FeedConfig, ProviderKind};
 
 use super::super::super::arrangement_host::ArrangementHost;

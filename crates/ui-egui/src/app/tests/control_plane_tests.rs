@@ -704,10 +704,10 @@ fn the_cursor_resolves_the_bar_canvas_and_mark_under_the_pointer() {
     let flow = &mut h.state_mut().active_tab_mut().flow_pane;
     assert!(flow.drawings.place_with(
         drawing_tool("horizontal-line"),
-        &drawings::DrawingBand::Price,
+        &quantick_drawings::DrawingBand::Price,
         ChartPoint::at_time(slot as f32 + 0.5, price, Some(time)),
-        |tool| drawings::NewDrawing::explicit(
-            drawings::DrawingStyle::default(),
+        |tool| quantick_drawings::NewDrawing::explicit(
+            quantick_drawings::DrawingStyle::default(),
             tool.default_payload()
         ),
     ));

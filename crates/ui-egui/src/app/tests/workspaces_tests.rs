@@ -319,7 +319,7 @@ fn parking_the_popup_never_recreates_a_workspace_that_was_reset() {
 
 #[test]
 fn a_default_preset_shapes_new_fibs_and_leaves_existing_ones_alone() {
-    use crate::drawings::DrawingPayload as _;
+    use quantick_drawings::DrawingPayload as _;
     use quantick_drawings::FibPayload;
 
     let mut h = canvas_harness();

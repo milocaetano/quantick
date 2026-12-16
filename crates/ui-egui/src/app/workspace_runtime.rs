@@ -19,7 +19,7 @@ pub(crate) struct WorkspaceRuntime {
     pub(crate) style: crate::style::ChartStyle,
     pub(super) style_revision: u64,
     pub(super) history: quantick_session::HistorySettings,
-    pub(super) tz: crate::timezone::TzOffset,
+    pub(super) tz: quantick_engine::civil::TzOffset,
     pub(super) workspace: crate::workspace_store::WorkspaceStore,
     /// Where orders go: the simulator or the one broker account.
     pub(super) broker: quantick_paper::route::BrokerSession,
@@ -78,7 +78,7 @@ impl WorkspaceRuntime {
                 history_reach_span_minutes: reach_span_minutes,
                 venue_lead_in: false,
             },
-            tz: crate::timezone::TzOffset::default(),
+            tz: quantick_engine::civil::TzOffset::default(),
             workspace: crate::workspace_store::WorkspaceStore::new(
                 crate::workspace_store::ResolvedStorePaths {
                     symbols: symbols_path,
