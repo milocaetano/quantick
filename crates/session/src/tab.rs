@@ -311,3 +311,7 @@ mod armed_region_tests;
 #[cfg(test)]
 #[path = "tab_asset_look_tests.rs"]
 mod asset_look_tests;
+
+#[cfg(test)]
+#[path = "tab_undo_side_tests.rs"]
+mod undo_side_tests;

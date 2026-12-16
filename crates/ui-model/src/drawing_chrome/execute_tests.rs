@@ -104,7 +104,7 @@ fn run(desk: &mut Desk, state: &mut State, ask: DrawingChromeAsk) -> DrawingOutc
 fn texts(out: &DrawingOutcome) -> Vec<(&str, bool)> {
     let notices = out.notices.iter();
     notices
-        .map(|notice| (notice.text.as_str(), notice.undo))
+        .map(|notice| (notice.text.as_str(), notice.undo.is_some()))
         .collect()
 }
 

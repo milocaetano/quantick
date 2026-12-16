@@ -86,8 +86,8 @@ pub trait DrawingDesk {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub text: String,
-    /// The line offers Undo: it reports a change to the chart.
-    pub undo: bool,
+    /// The line offers Undo: it reports a change to the chart, made on this pane.
+    pub undo: Option<PaneSide>,
 }
 
 /// What the host still has to do after [`execute`].
@@ -106,12 +106,12 @@ pub struct DrawingOutcome {
 
 impl DrawingOutcome {
     fn note(&mut self, text: impl Into<String>) {
-        self.push(text.into(), false);
+        self.push(text.into(), None);
     }
-    fn note_with_undo(&mut self, text: impl Into<String>) {
-        self.push(text.into(), true);
+    fn note_with_undo(&mut self, text: impl Into<String>, side: PaneSide) {
+        self.push(text.into(), Some(side));
     }
-    fn push(&mut self, text: String, undo: bool) {
+    fn push(&mut self, text: String, undo: Option<PaneSide>) {
         self.notices.push(Notice { text, undo });
     }
 }
@@ -128,12 +128,13 @@ pub fn execute(
     selection_edit(&mut ask, state, presets, desk, &mut out);
     preferences_and_copy(&mut ask, presets, desk, alerts, &mut out);
     if ask.delete_all {
+        let side = desk.target().1;
         let deleted = desk.delete_all_drawings();
         if deleted > 0 {
             // Logged, so a toast nobody remembers asking for has a time
             // to line up against the rest of the session.
             tracing::info!(target: "quantick::app", event_code = "DRAWINGS_DELETED_ALL", deleted, "all drawings deleted");
-            out.note_with_undo("All drawings deleted.");
+            out.note_with_undo("All drawings deleted.", side);
         }
     }
     manager_rows(&ask, state, desk, &mut out);
@@ -160,6 +161,7 @@ pub fn duplicate(desk: &mut impl DrawingDesk, alerts: &mut dyn AlertSink) -> Dra
 fn delete_into(state: &mut State, desk: &mut impl DrawingDesk, out: &mut DrawingOutcome) {
     // The notice names what went (their name, else the tool's): an undo is
     // useless to a trader who cannot tell what it would bring back.
+    let side = desk.target().1;
     for effect in desk.update(DrawingIntent::DeleteSelected { force: false }) {
         match effect {
             DrawingEffect::Deleted { id, label } => {
@@ -167,7 +169,7 @@ fn delete_into(state: &mut State, desk: &mut impl DrawingDesk, out: &mut Drawing
                 // The instance dies with its drawing, not on a closed bar
                 // a quiet tape may never bring.
                 desk.remove_strategy(id);
-                out.note_with_undo(format!("{label} deleted."));
+                out.note_with_undo(format!("{label} deleted."), side);
             }
             DrawingEffect::ConfirmDelete => confirm_delete(state, true),
             DrawingEffect::HistoryReplaced
@@ -244,10 +246,11 @@ fn selection_edit(
         confirm_delete(state, false);
     }
     if ask.force_delete {
+        let side = desk.target().1;
         for effect in desk.update(DrawingIntent::DeleteSelected { force: true }) {
             if let DrawingEffect::Deleted { id, .. } = effect {
                 desk.remove_strategy(id);
-                out.note_with_undo("Drawing deleted.");
+                out.note_with_undo("Drawing deleted.", side);
             }
         }
     }
@@ -279,9 +282,10 @@ fn preferences_and_copy(
         write.apply_to(presets);
     }
     if ask.sweep_authored {
+        let side = desk.target().1;
         let removed = desk.remove_authored();
         if removed > 0 {
-            out.note_with_undo(format!("{removed} object(s) placed for you removed."));
+            out.note_with_undo(format!("{removed} object(s) placed for you removed."), side);
         }
     }
 }

@@ -153,8 +153,9 @@ pub(super) trait FrameCalls: GatewayPort {
             self.layers().apply_footprint_change(change);
         }
         if late.undo_drawing {
-            let runtime = self.workspace_calls().bound().runtime;
-            runtime.active_tab_mut().undo_drawing();
+            let o = self.workspace_calls().bound();
+            let on = o.surfaces.toast.view.undo_on.take();
+            o.runtime.active_tab_mut().undo_drawing(on);
         }
     }
     /// Each hand call through its capability, answered to the surface that asked.

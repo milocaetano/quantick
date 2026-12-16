@@ -741,15 +741,36 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
         let point = pane_point(h.state(), side);
         click_at(h, point);
     };
-    // A mark on the time pane, then delete it: the toast comes up with an
-    // Undo. This runs before the two-pane Delete below because Undo acts on
-    // the pane holding a selection (`Tab::undo_drawing` on `drawing_side()`),
-    // not on the pane the Delete acted on, and the toast names no pane.
-    place_on(&mut h, PaneSide::Time(0));
-    assert_eq!(h.state().active_tab().focused_side(), PaneSide::Time(0));
-    assert_eq!(marks(&h, PaneSide::Time(0)), 1);
+    // Delete follows focus: a mark on each pane, the time pane clicked last.
+    for side in [PaneSide::Flow, PaneSide::Time(0)] {
+        place_on(&mut h, side);
+        set_scope_on(h.state_mut(), side, DrawingScope::ThisChart);
+    }
+    h.step();
+    assert_eq!(
+        (marks(&h, PaneSide::Flow), marks(&h, PaneSide::Time(0))),
+        (1, 1)
+    );
+    assert_eq!(
+        h.state().active_tab().focused_side(),
+        PaneSide::Time(0),
+        "the last click was on the time pane"
+    );
     step_events(&mut h, vec![key_press(egui::Key::Delete)]);
-    assert_eq!(marks(&h, PaneSide::Time(0)), 0);
+    assert_eq!(
+        marks(&h, PaneSide::Time(0)),
+        0,
+        "Delete removes the focused pane's selection"
+    );
+    assert_eq!(
+        marks(&h, PaneSide::Flow),
+        1,
+        "and leaves the pane beside it untouched"
+    );
+
+    // The Delete raised the toast's Undo. A mark is still selected on the flow
+    // pane, which the toast's button floats over: Undo goes to the pane the
+    // Delete acted on.
     // A fresh egui Area sizes itself on its first frame.
     h.step();
     h.step();
@@ -772,35 +793,8 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
     );
     assert_eq!(
         marks(&h, PaneSide::Flow),
-        0,
+        1,
         "and touches nothing on the pane the button happens to float over"
-    );
-
-    // Delete follows focus: a mark on each pane, the time pane clicked last.
-    for side in [PaneSide::Flow, PaneSide::Time(0)] {
-        place_on(&mut h, side);
-        set_scope_on(h.state_mut(), side, DrawingScope::ThisChart);
-    }
-    h.step();
-    assert_eq!(
-        (marks(&h, PaneSide::Flow), marks(&h, PaneSide::Time(0))),
-        (1, 2)
-    );
-    assert_eq!(
-        h.state().active_tab().focused_side(),
-        PaneSide::Time(0),
-        "the last click was on the time pane"
-    );
-    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
-    assert_eq!(
-        marks(&h, PaneSide::Time(0)),
-        1,
-        "Delete removes the focused pane's selection"
-    );
-    assert_eq!(
-        marks(&h, PaneSide::Flow),
-        1,
-        "and leaves the pane beside it untouched"
     );
 
     // The marks go, so the entry line is the only thing under the next presses.

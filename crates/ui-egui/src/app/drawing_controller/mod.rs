@@ -52,8 +52,8 @@ pub(crate) fn apply_effects(
         tools.pick(crate::toolrail::Tool::Drawing(tool));
     }
     for (message, now, undo) in effects.notices {
-        if undo {
-            crate::surfaces::toast::note_with_undo(toast, message, now);
+        if let Some(side) = undo {
+            crate::surfaces::toast::note_with_undo(toast, message, now, side);
         } else {
             crate::surfaces::toast::note(toast, message, now);
         }

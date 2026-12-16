@@ -232,7 +232,12 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
             )),
         });
     let now = Instant::now();
-    crate::surfaces::toast::note_with_undo(&mut registry.toast, "removed fixture", now);
+    crate::surfaces::toast::note_with_undo(
+        &mut registry.toast,
+        "removed fixture",
+        now,
+        Default::default(),
+    );
     let ctx = egui::Context::default();
     let env = SurfaceEnv::quiet(now);
     let input = |events| egui::RawInput {

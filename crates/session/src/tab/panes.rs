@@ -435,11 +435,12 @@ impl<S: TabShell> Tab<S> {
         stack.pane_with_strategies(side, &mut core.market.strategies)
     }
 
-    /// Undo the last drawing edit on the drawing side. Same orphan risk as
-    /// the keyboard undo: the drawing an armed instance rides may just have
-    /// been taken away, so its strategies are swept with it.
-    pub fn undo_drawing(&mut self) {
-        let side = self.drawing_side();
+    /// Undo the last drawing edit on `side`, the pane the edit being undone
+    /// acted on, else on the drawing side. Same orphan risk as the keyboard
+    /// undo: the drawing an armed instance rides may just have been taken
+    /// away, so its strategies are swept with it.
+    pub fn undo_drawing(&mut self, side: Option<PaneSide>) {
+        let side = side.unwrap_or_else(|| self.drawing_side());
         self.pane_mut(side).drawings.undo();
         self.sweep_strategy_orphans(side);
     }
