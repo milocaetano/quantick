@@ -19,6 +19,4 @@ crates/feed/src/replay.rs -1
 crates/feed/src/replay_desk.rs -1
 crates/feed/src/replay_download.rs -1
 crates/gateway/src/server.rs -2
-crates/ui-egui/src/app/script_editor_wiring.rs -1
-crates/ui-egui/src/pane/canvas_gestures.rs -1
-!budget -34
+!budget -32

@@ -255,9 +255,7 @@ pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction:
                     view.sizing = sizing.into();
                 }
             }
-            Effect::Menu(_) => {
-                crate::invariant::broken("navigation adapter receives only gesture intents")
-            }
+            Effect::Menu(_) => unreachable!("navigation adapter receives only gesture intents"),
         }
     }
 }

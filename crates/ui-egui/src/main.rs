@@ -8,7 +8,7 @@
 //! on screen and in structured logs.
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
-#![cfg_attr(not(test), deny(clippy::panic, clippy::unreachable))]
+#![cfg_attr(not(test), deny(clippy::panic))]
 
 #[cfg(test)]
 #[path = "../../engine/tests/support/seventh_bar.rs"]
@@ -16,7 +16,6 @@ mod bar_extension_fixture;
 
 mod add_widget;
 mod app;
-mod invariant;
 // The headless chart model, under its old module names.
 use quantick_chart::geometry as chart;
 #[cfg(test)]

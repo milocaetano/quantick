@@ -91,7 +91,7 @@ impl EditorHost for EditorWiring<'_> {
             .into_iter()
             .flat_map(|effect| {
                 let quantick_ui_model::HostEffect::ScriptEditor(effects) = effect else {
-                    crate::invariant::broken("editor effect route")
+                    unreachable!("editor effect route")
                 };
                 effects
             })

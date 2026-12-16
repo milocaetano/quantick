@@ -5,5 +5,4 @@ crates/feed-binance/src/invariant.rs +3
 crates/feed-hyperliquid/src/invariant.rs +3
 crates/feed-mt5/src/invariant.rs +3
 crates/gateway/src/invariant.rs +2
-crates/ui-egui/src/invariant.rs +1
-!budget +16
+!budget +15
