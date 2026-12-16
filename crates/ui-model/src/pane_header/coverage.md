@@ -16,13 +16,13 @@ folded, moved or deleted.
 | App test | Now |
 | --- | --- |
 | `the_flow_chart_starts_below_its_header` | Still an app test. |
-| `the_bars_control_changes_only_its_own_pane_and_leaves_focus_alone` | Folded into `each_pane_header_drives_its_own_pane_and_leaves_focus_alone` (a lower pane's menu, focus elsewhere). |
+| `the_bars_control_changes_only_its_own_pane_and_leaves_focus_alone` | Folded into `each_pane_header_drives_its_own_pane_and_leaves_focus_alone` (the flow and a lower time pane's menu, focus elsewhere). |
 | `stacked_panes_each_own_their_menu_and_focus_never_moves` | Folded into `each_pane_header_drives_its_own_pane_and_leaves_focus_alone`. |
 | `each_pane_paints_only_the_controls_it_accepts` | Still an app test. |
 | `the_side_switches_wear_their_words_and_lose_them_on_a_narrow_line` | Still an app test. |
 | `each_side_wears_its_label` | Still an app test. |
 | `a_capsule_at_rest_answers_and_the_scene_does_not_see_its_tier` | Still an app test. |
-| `the_view_keys_toggle_their_side_alone_and_never_open_a_tab_or_replay` | Folded into `the_view_keys_reach_the_focused_flow_pane_alone`. The moves: `orderflow::config::lane_view_tests::the_tape_key_goes_to_tape_only_and_from_there_beside`. |
+| `the_view_keys_toggle_their_side_alone_and_never_open_a_tab_or_replay` | Folded into `the_view_keys_reach_the_focused_flow_pane_alone`. The moves: `orderflow::config::lane_view_tests::the_tape_key_goes_to_tape_only_and_from_there_beside` and `the_trail_key_mirrors_the_tape_key`. |
 | `a_glyph_switches_its_own_pane_wherever_focus_sits` | Folded into `each_pane_header_drives_its_own_pane_and_leaves_focus_alone`. |
 | `a_right_click_opens_a_layers_settings_and_switches_nothing` | Still an app test. |
 | `candles_hidden_take_their_capsule_and_keep_their_state` | Folded into `the_view_keys_reach_the_focused_flow_pane_alone` (glyphs gone, `Ctrl+B` and `Ctrl+F` refused, state kept, both back beside). |
@@ -90,6 +90,14 @@ folded, moved or deleted.
 `the_side_switches_set_the_view_and_the_last_lit_stays`, `the_scene_reads_the_side_switches`
 and `a_dragged_sample_sizes_its_bubbles_and_a_double_click_returns_to_one` are `ui-model`
 `pane_header` tests; `header_intents_preserve_behavior` pins the held segment's refusal there.
+Earlier merges left these owners: `orderflow::config::lane_fold_tests::the_last_lit_rule_sees_a_drag_closed_side`
+(`candles_closed_are_tape_only_and_the_last_lit_rule_sees_them`),
+`chart::market_fold::a_hold_leaves_the_stored_view_and_share_untouched`
+(`a_market_hold_reads_in_the_scene_and_never_in_the_stored_view`),
+`control-handlers` `scene_tests::a_flow_pane_whose_view_carries_no_bars_lists_no_header_line`
+(`the_scene_names_each_panes_bars_and_indicators_calls`) and
+`chart::pane_header::a_narrowing_strip_gives_things_up_in_order`
+(`a_narrow_header_drops_the_mark_and_never_overlaps`, `the_header_lists_only_controls_wholly_inside_the_strip`).
 
 ## `flow_lights_tests`
 

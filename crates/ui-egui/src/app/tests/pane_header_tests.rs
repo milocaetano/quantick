@@ -149,42 +149,31 @@ fn wheel(h: &mut AppHarness, at: egui::Pos2, dy: f32) {
     step_with(h, [vec![egui::Event::PointerMoved(at), wheel], vec![]]);
 }
 
-/// `key` under `mods` as egui-winit delivers it: the modifiers change, Ctrl's
-/// own key goes down (and Shift's, when held) and stays down through the
-/// letter's press and release, then all of it comes up. A held Ctrl is a
-/// `Key::ControlLeft` in egui 0.38, so a shortcut test that skips it tests a
-/// keyboard no trader has.
+/// `key` under `mods` as egui-winit delivers it: the modifiers change, the
+/// held modifiers' own keys go down (a held Ctrl is a `Key::ControlLeft` in
+/// egui 0.38) and stay down through the letter, then all of it comes up. The
+/// letter's press and release share a frame, which `key_pressed` shortcuts read.
 fn chord(h: &mut AppHarness, key: egui::Key, mods: egui::Modifiers) {
-    let event = |key, pressed, repeat, modifiers| egui::Event::Key {
+    let event = |key, pressed, modifiers| egui::Event::Key {
         key,
         physical_key: None,
         pressed,
-        repeat,
+        repeat: false,
         modifiers,
     };
-    let mut held = vec![event(egui::Key::ControlLeft, true, false, mods)];
-    if mods.shift {
-        held.push(event(egui::Key::ShiftLeft, true, false, mods));
-    }
-    let letter = vec![
-        event(key, true, false, mods),
-        event(key, false, false, mods),
+    let own = [
+        (mods.ctrl, egui::Key::ControlLeft),
+        (mods.shift, egui::Key::ShiftLeft),
     ];
+    let own = own
+        .into_iter()
+        .filter_map(|(held, key)| held.then_some(key));
+    let held = own.clone().map(|key| event(key, true, mods)).collect();
+    let letter = vec![event(key, true, mods), event(key, false, mods)];
     step_with_modifiers(h, [held, letter], mods);
-    let mut up = vec![event(
-        egui::Key::ControlLeft,
-        false,
-        false,
-        egui::Modifiers::NONE,
-    )];
-    if mods.shift {
-        up.push(event(
-            egui::Key::ShiftLeft,
-            false,
-            false,
-            egui::Modifiers::NONE,
-        ));
-    }
+    let up = own
+        .map(|key| event(key, false, egui::Modifiers::NONE))
+        .collect();
     step_with(h, [up, vec![]]);
 }
 
@@ -259,27 +248,53 @@ fn each_pane_header_drives_its_own_pane_and_leaves_focus_alone() {
     assert_eq!(fx, 3, "one ƒx per pane in {texts:?}");
     assert!(!texts.iter().any(|text| text == "bars"), "{texts:?}");
 
-    let tab = h.state().active_tab();
-    let (upper, flow) = (
-        *tab.time_panes[0].series.state.spec(),
-        *tab.flow_pane.series.state.spec(),
-    );
-    let lower = bars_of(&h, PaneSide::Time(1));
-    assert_ne!(lower, bars_of(&h, PaneSide::Time(0)));
-    click_at(&mut h, lower.center());
-    let open = frame(&mut h);
-    let tab = h.state().active_tab();
-    let ids = [tab.time_panes[0].id, tab.time_panes[1].id, tab.flow_pane.id];
-    let opened = ids.map(|id| egui::Popup::is_id_open(&h.ctx, crate::pane_header::menu_id(id)));
-    assert_eq!(opened, [false, true, false]);
-    let row = painted_text_center(&open, "volume").expect("the menu offers the registered kinds");
-    click(&mut h, row);
+    let sides = [PaneSide::Time(0), PaneSide::Time(1), PaneSide::Flow];
+    for (side, focus) in [
+        (PaneSide::Time(1), PaneSide::Flow),
+        (PaneSide::Flow, PaneSide::Time(0)),
+    ] {
+        h.state_mut().active_tab_mut().focus = focus;
+        h.step();
+        let tab = h.state().active_tab();
+        let before = sides.map(|other| {
+            let pane = tab.pane(other);
+            (
+                *pane.series.state.spec(),
+                pane.spec.selected_id().to_owned(),
+            )
+        });
+        let menu = bars_of(&h, side).center();
+        click_at(&mut h, menu);
+        let open = frame(&mut h);
+        let tab = h.state().active_tab();
+        let opened = sides.map(|other| {
+            egui::Popup::is_id_open(&h.ctx, crate::pane_header::menu_id(tab.pane(other).id))
+        });
+        assert_eq!(
+            opened,
+            sides.map(|other| other == side),
+            "{side:?}'s menu alone"
+        );
+        assert_eq!(tab.focus, focus, "{side:?}: opening keeps focus");
+        let row =
+            painted_text_center(&open, "volume").expect("the menu offers the registered kinds");
+        click(&mut h, row);
+        h.step();
+        let tab = h.state().active_tab();
+        for (other, (spec, selected)) in sides.into_iter().zip(&before) {
+            let pane = tab.pane(other);
+            if other == side {
+                assert_eq!(pane.spec.selected_id(), "volume", "{side:?}");
+                assert_eq!(pane.series.state.spec().id(), "volume", "{side:?} rebuilt");
+            } else {
+                assert_eq!(pane.series.state.spec(), spec, "{side:?} left {other:?}");
+                assert_eq!(pane.spec.selected_id(), selected, "{side:?} left {other:?}");
+            }
+        }
+        assert_eq!(tab.focus, focus, "{side:?}: focus stayed");
+    }
+    h.state_mut().active_tab_mut().focus = PaneSide::Flow;
     h.step();
-    let tab = h.state().active_tab();
-    assert_eq!(tab.time_panes[1].series.state.spec().id(), "volume");
-    assert_eq!(tab.time_panes[0].series.state.spec(), &upper);
-    assert_eq!(tab.flow_pane.series.state.spec(), &flow);
-    assert_eq!(tab.focus, PaneSide::Flow);
 
     let style = h.state().runtime.style;
     let footprint = |app: &QuantickApp, side| {
@@ -426,32 +441,29 @@ fn the_view_keys_reach_the_focused_flow_pane_alone() {
 
     let (mut h, _ends) = flow_harness();
     let tabs = h.state().runtime.tabs.len();
-    let press = |repeat| egui::Event::Key {
-        key: egui::Key::T,
+    let key = |key, pressed, repeat, modifiers| egui::Event::Key {
+        key,
         physical_key: None,
-        pressed: true,
+        pressed,
         repeat,
-        modifiers: VIEW_KEYS,
+        modifiers,
     };
-    let held = egui::Event::Key {
-        key: egui::Key::ControlLeft,
-        physical_key: None,
-        pressed: true,
-        repeat: true,
-        modifiers: VIEW_KEYS,
-    };
-    let repeats = (0..3).map(|_| vec![held.clone(), press(true)]);
-    step_with_modifiers(
-        &mut h,
-        [vec![press(false)]].into_iter().chain(repeats),
-        VIEW_KEYS,
-    );
-    h.step();
-    assert_eq!(
-        view_of(h.state()),
-        LaneView::TapeOnly,
-        "a repeat moved the view"
-    );
+    let down = [egui::Key::ControlLeft, egui::Key::ShiftLeft, egui::Key::T];
+    let first = down.map(|held| key(held, true, false, VIEW_KEYS)).to_vec();
+    step_with_modifiers(&mut h, [first], VIEW_KEYS);
+    for _ in 0..3 {
+        let repeat =
+            [egui::Key::ControlLeft, egui::Key::T].map(|held| key(held, true, true, VIEW_KEYS));
+        step_with_modifiers(&mut h, [repeat.to_vec()], VIEW_KEYS);
+        assert_eq!(
+            view_of(h.state()),
+            LaneView::TapeOnly,
+            "a repeat moved the view"
+        );
+    }
+    let up = down.map(|held| key(held, false, false, egui::Modifiers::NONE));
+    step_with(&mut h, [up.to_vec(), vec![]]);
+    assert!(!h.state().surfaces.market_palette.model_state.is_open());
     assert_eq!(h.state().runtime.tabs.len(), tabs, "a repeat opened a tab");
 
     let toggles = [
@@ -489,6 +501,7 @@ fn the_view_keys_reach_the_focused_flow_pane_alone() {
     }
     set_view(&mut h, LaneView::Beside);
     assert_eq!(painted(h.state()), [true; 3], "the glyphs return");
+    assert_eq!(states(h.state()), kept, "and the look");
     chord(&mut h, egui::Key::B, egui::Modifiers::CTRL);
     assert_ne!(
         on(h.state(), ChartLayer::Bubbles),
