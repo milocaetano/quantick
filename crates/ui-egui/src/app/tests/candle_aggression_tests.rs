@@ -75,7 +75,7 @@ pub(super) fn context_fixture(ctx: &egui::Context) -> Fixture<QuantickApp> {
 }
 
 /// [`context_fixture`] under kittest.
-fn context_harness() -> Fixture<AppHarness> {
+pub(super) fn context_harness() -> Fixture<AppHarness> {
     let (app, events, commands) = context_app();
     let mut h = app_harness(app, TEST_WINDOW);
     tick_four(h.state_mut());

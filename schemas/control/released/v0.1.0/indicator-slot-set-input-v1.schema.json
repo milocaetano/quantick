@@ -1,0 +1,80 @@
+{
+  "$defs": {
+    "SlotOp": {
+      "description": "What `indicator.slot.set` does to a saved slot of any kind, native or script.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "set_hidden",
+              "type": "string"
+            },
+            "hidden": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "action",
+            "hidden"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A struct variant so a stray field, such as native edit's `slot_id`,\nis refused rather than ignored.",
+          "properties": {
+            "action": {
+              "const": "remove",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "pane_id": {
+          "$ref": "#/$defs/WireU64"
+        },
+        "tab_id": {
+          "$ref": "#/$defs/WireU64"
+        }
+      },
+      "required": [
+        "tab_id",
+        "pane_id"
+      ],
+      "type": "object"
+    },
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "op": {
+      "$ref": "#/$defs/SlotOp"
+    },
+    "slot_id": {
+      "$ref": "#/$defs/WireU64"
+    },
+    "target": {
+      "$ref": "#/$defs/Target"
+    }
+  },
+  "required": [
+    "target",
+    "slot_id",
+    "op"
+  ],
+  "title": "SlotSetInput",
+  "type": "object"
+}

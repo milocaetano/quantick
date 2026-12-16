@@ -1,0 +1,33 @@
+{
+  "$defs": {
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "action": {
+      "description": "The op's `action`.",
+      "type": "string"
+    },
+    "changed": {
+      "description": "Whether the call moved anything; `false` when all already stood there.",
+      "type": "boolean"
+    },
+    "pane_id": {
+      "$ref": "#/$defs/WireU64"
+    },
+    "tab_id": {
+      "$ref": "#/$defs/WireU64"
+    }
+  },
+  "required": [
+    "tab_id",
+    "pane_id",
+    "action",
+    "changed"
+  ],
+  "title": "PaneDrawingsResult",
+  "type": "object"
+}

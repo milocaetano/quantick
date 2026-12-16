@@ -26,7 +26,18 @@ and the complete released directory inventory. Removing a manifest entry, losing
 a released file or editing its bytes fails before compatibility is evaluated.
 Repository LF normalization keeps raw-byte checks portable across Windows and CI.
 
-Treat this directory as immutable release evidence. The existing
+[`schemas/control/released/v0.1.0/manifest.json`](../../schemas/control/released/v0.1.0/manifest.json)
+records all 413 JSON Schema documents the `v0.1.0` tag published, at commit
+`cf686b020e9b6d8c8897ef1e72dc7d866fde3b5c`: 10 core schemas and 403
+application schemas, call schemas and version 2 documents included. It was
+built the same way, `git show v0.1.0:SOURCE_PATH` per file, so each copy is
+the tag's Git blob byte for byte; the tag's CI ran the snapshot tests, which
+hold every committed file equal to its generator. A document is core when the
+tag's `public_schema_documents()` names it, application otherwise. Its
+manifest also records `source_tag` and has the pinned raw-byte SHA-256
+`5945559131f00a735e13683c91226659304a7b8f37ced6ef1e99d7019fbd124d`.
+
+Treat both directories as immutable release evidence. The existing
 `regenerate_public_contracts` and `regenerate_observer_schemas` regeneration
 tests (ignored; run by name) write only their existing files directly under `schemas/control`; neither writes
 the release directory or manifest. A future release needs its own explicitly
@@ -39,8 +50,10 @@ is still required to prevent a deliberate edit to both fixtures and pins.
 The [core suite](../../crates/control/tests/published_schema_compatibility.rs)
 calls `public_schema_documents()`. The
 [application suite](../../crates/control-handlers/src/published_schema_compatibility_tests.rs)
-calls the handlers' `schema_documents::documents()`. Neither uses
-current snapshot JSON as the candidate schema.
+calls the same folded catalog the observer snapshot test writes: the
+handlers' `schema_documents::documents()` plus every call schema none of them
+carries. Neither uses current snapshot JSON as the candidate schema. Both
+suites check every retained release.
 
 Both compile the same
 [test-only support](../../crates/control/tests/support/published_schema.rs).
@@ -62,20 +75,21 @@ behavior.
 Real-schema variants demonstrate the production version policy:
 
 - Requiring the previously optional request-envelope `reason` fails at v1.
-- Lowering observer events-read `limit.maximum` from 256 to 128 fails at v1.
-- Adding an optional `client_note` property passes at v1 for both schemas.
-- Both breaking variants are accepted at explicit v2 while still classified
-  `Breaking`; zero and decreasing versions are rejected.
+- Requiring the previously optional observer events-read `limit` fails at v1.
+- Deleting `intake_lag`, which `observer-health-summary-v1` published at
+  v0.1.0, fails at v1.
+- Adding an optional `client_note` property passes at v1.
+- The request-envelope breaking variant is accepted at explicit v2 while still
+  classified `Breaking`; zero and decreasing versions are rejected.
 
-The first two variants run through the same complete generated-document gate
+The breaking variants run through the same complete generated-document gate
 as the normal tests, so they fail even if a current snapshot were regenerated
 to match the incompatible candidate.
 
 ## Scope and limits
 
 This change preserves all existing generated JSON fixtures and runtime
-request/result/error/permission behavior. Rust additions compile only in tests;
-the sole existing-code edit registers an application test module. It adds no
+request/result/error/permission behavior. Rust additions compile only in tests. It adds no
 runtime validation, per-request cost, dependency, product capability or policy
 relaxation. Every touched path is test/CI-only or rare documentation tooling;
 there is no per-trade, per-depth or per-frame performance claim to benchmark.
@@ -95,7 +109,7 @@ Run these standalone tests from the repository root without update flags:
 
 ```sh
 cargo test -p quantick-control --test published_schema_compatibility
-cargo test -p quantick-control-handlers published_schema_compatibility_tests
+cargo test -p quantick-control-handlers published_schema_compatibility
 cargo test -p quantick-control --test schema_snapshots --test schema_compatibility --test registry_contract
 cargo test -p quantick-control-handlers --lib observer_schemas_are_versioned_valid_and_ui_framework_free
 cargo test -p quantick-control-handlers --lib observer_capability_catalog_is_registry_derived_and_versioned

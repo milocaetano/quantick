@@ -435,6 +435,10 @@ fn clicking_the_armed_pencil_again_puts_it_down() {
 /// Ctrl held alone over the chart opens the favorites beside the pointer;
 /// a click on one arms it, even with Ctrl let go before the button, and the
 /// popup is gone on the next frame. A clipboard chord never opens it.
+///
+/// The input is what egui-winit sends for a held Ctrl: the modifier change,
+/// a physical `ControlLeft` press, and the OS auto-repeat of that press on
+/// every later frame of the hold.
 #[test]
 fn holding_ctrl_offers_the_favorites_at_the_pointer() {
     const CTRL: egui::Modifiers = egui::Modifiers {
@@ -449,11 +453,21 @@ fn holding_ctrl_offers_the_favorites_at_the_pointer() {
     let members = first_family();
     rail.toggle_favorite(members[1]);
     let pointer = egui::pos2(500.0, 400.0);
-    let mut frame = |rail: &mut ToolRail, time: f64, modifiers, events: Vec<egui::Event>| {
+    let mut frame = |rail: &mut ToolRail, time: f64, modifiers: egui::Modifiers, events: Vec<egui::Event>| {
+        let ctrl_key = egui::Event::Key {
+            key: egui::Key::ControlLeft,
+            physical_key: Some(egui::Key::ControlLeft),
+            pressed: modifiers.ctrl,
+            repeat: false,
+            modifiers,
+        };
         let input = egui::RawInput {
             screen_rect: Some(screen),
             time: Some(time),
-            events: std::iter::once(egui::Event::ModifiersChanged(modifiers)).chain(events).collect(),
+            events: [egui::Event::ModifiersChanged(modifiers), ctrl_key]
+                .into_iter()
+                .chain(events)
+                .collect(),
             ..Default::default()
         };
         let mut manager_open = false;
@@ -507,6 +521,55 @@ fn holding_ctrl_offers_the_favorites_at_the_pointer() {
     frame(&mut rail, 1.0, CTRL, vec![egui::Event::Copy]);
     frame(&mut rail, 1.5, CTRL, Vec::new());
     assert!(rail.view.popup_rect.is_none(), "Ctrl+C is a chord");
+}
+
+/// A lock or Fn key pressed, and repeated, under the held Ctrl is no chord:
+/// the favorites stay up.
+#[test]
+fn a_lock_key_under_the_held_ctrl_keeps_the_favorites() {
+    const CTRL: egui::Modifiers = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    let ctx = egui::Context::default();
+    let mut rail = ToolRail::new_rail();
+    let mut drawings = Drawings::default();
+    rail.toggle_favorite(first_family()[1]);
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: CTRL,
+    };
+    let mut frame = |time: f64, extra: Option<egui::Key>| {
+        let events = [egui::Event::ModifiersChanged(CTRL), key(egui::Key::ControlLeft)];
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 900.0))),
+            time: Some(time),
+            events: events
+                .into_iter()
+                .chain([egui::Event::PointerMoved(egui::pos2(500.0, 400.0))])
+                .chain(extra.map(key))
+                .collect(),
+            ..Default::default()
+        };
+        let mut manager_open = false;
+        let _ = ctx.test_pass(input, |ctx| rail.draw(ctx, &mut drawings, &mut manager_open));
+        rail.view.popup_rect.is_some()
+    };
+    for time in [0.0, 0.3, 0.35] {
+        frame(time, None);
+    }
+    assert!(frame(0.4, None), "the held Ctrl shows the favorites");
+    for (step, lock) in [egui::Key::CapsLock, egui::Key::NumLock, egui::Key::Fn]
+        .into_iter()
+        .flat_map(|lock| [lock; 3])
+        .enumerate()
+    {
+        assert!(frame(0.45 + 0.05 * step as f64, Some(lock)), "{lock:?} closed the favorites");
+    }
 }
 
 /// A held key repeats its press; only the fresh one picks, so holding `P`
