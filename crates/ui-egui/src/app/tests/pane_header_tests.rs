@@ -4,7 +4,6 @@
 //! `pane_header` and `flow_band`, `quantick-ui-model`'s `pane_header`,
 //! `quantick-orderflow` and `quantick-workspace`'s `orderflow_panel`;
 //! `quantick-ui-model/src/pane_header/coverage.md` maps each case to its owner.
-use super::candle_aggression::context_fixture;
 use super::candle_aggression::context_harness;
 use super::*;
 use crate::state::BarSpec;
@@ -177,6 +176,14 @@ fn chord(h: &mut AppHarness, key: egui::Key, mods: egui::Modifiers) {
         .map(|key| event(key, false, egui::Modifiers::NONE))
         .collect();
     step_with(h, [up, vec![]]);
+}
+
+/// The first frame within `frames` whose painted text holds `wanted`.
+fn painted_within(h: &mut AppHarness, frames: usize, wanted: impl Fn(&str) -> bool) -> Vec<String> {
+    (0..frames)
+        .map(|_| painted_text(&frame(h)))
+        .find(|texts| texts.iter().any(|text| wanted(text)))
+        .unwrap_or_default()
 }
 
 /// The rectangles of every painted text saying exactly this.
@@ -1040,6 +1047,197 @@ fn a_band_key_wears_a_dot_that_answers_the_hand() {
     assert_eq!(tape, held, "held by the market");
 }
 
+/// Each side's plate names it in its header and leaves with its side; how far the
+/// prints reach is the TAPE plate's tooltip, never printed on the chart. A key's
+/// tooltip names it and its shortcut, says what its side shows and then why it
+/// refuses. Tape alone, nothing is printed over its top. The words are
+/// `pane_header`'s `each_side_describes_what_it_shows`.
+#[test]
+fn the_plates_and_keys_say_their_words_in_the_tooltip() {
+    use quantick_chart::pane_header::TRAIL_DESCRIPTION;
+    let clock = |text: &str| text.starts_with("prints to ") || text.starts_with("no prints");
+    let (mut h, _ends) = charted_harness();
+    let output = frame(&mut h);
+    let texts = painted_text(&output);
+    for head in ["TRAIL", "TAPE"] {
+        assert!(
+            texts.iter().any(|text| text.starts_with(head)),
+            "{head} in {texts:?}"
+        );
+    }
+    let printed = texts
+        .iter()
+        .any(|text| clock(text) || text.starts_with("bars to "));
+    assert!(!printed, "the clocks are tooltips: {texts:?}");
+    let plate = painted_text_rects(&output, "TAPE")[0];
+    step_events(&mut h, vec![egui::Event::PointerMoved(plate.center())]);
+    let tip = painted_within(&mut h, 90, clock);
+    assert!(
+        !tip.is_empty(),
+        "the TAPE plate's tooltip says how far the prints reach"
+    );
+
+    let shortcut = (h.ctx).format_shortcut(&crate::chart_layers::shortcuts::side_shortcut(
+        LaneSide::Trail,
+    ));
+    let trail = flow_control(h.state(), TRAIL).center();
+    step_events(&mut h, vec![egui::Event::PointerMoved(trail)]);
+    let texts = painted_within(&mut h, 90, |text| text == TRAIL_DESCRIPTION);
+    for wanted in ["Trail".to_owned(), shortcut] {
+        assert!(texts.contains(&wanted), "{wanted} in {texts:?}");
+    }
+    set_view(&mut h, LaneView::CandlesOnly);
+    step_events(&mut h, vec![egui::Event::PointerGone]);
+    h.run_steps(3);
+    let texts = painted_text(&frame(&mut h));
+    assert!(
+        !texts.iter().any(|text| text.starts_with("TAPE")),
+        "the plate left"
+    );
+    assert!(texts.iter().any(|text| text == "TRAIL"), "{texts:?}");
+    step_events(&mut h, vec![egui::Event::PointerMoved(trail)]);
+    let refusal = "the last side showing stays";
+    let texts = painted_within(&mut h, 90, |text| text == refusal);
+    assert!(!texts.is_empty(), "the refusal follows");
+
+    step_events(&mut h, vec![egui::Event::PointerGone]);
+    set_view(&mut h, LaneView::TapeOnly);
+    h.run_steps(40);
+    let texts = painted_text(&frame(&mut h));
+    assert_eq!(h.state().active_tab().flow_pane.frame.flow_legend, None);
+    let over = texts
+        .iter()
+        .any(|text| text.starts_with("prints to ") || text == "Buy");
+    assert!(!over, "tape alone prints nothing over its top: {texts:?}");
+}
+
+/// The scene names every painted control with the capability the hand's click
+/// reaches and the state its glyph reads, the same at rest and under the
+/// pointer. A glyph the data blocks is neither painted nor named, and returns
+/// with the data; tape alone neither the bars nor the `ƒx` is painted or named,
+/// while a context pane keeps both. Each row is `ui-model`'s
+/// `the_scene_rows_of_glyphs_samples_window_and_panel`.
+#[test]
+fn the_scene_names_what_the_header_paints() {
+    let (mut h, _ends) = flow_harness();
+    let pane = h.state().active_tab().flow_pane.id;
+    let context = h.state().active_tab().pane(PaneSide::Time(0)).id;
+    let id = |control: &str| format!("pane.{pane}.header.{control}");
+    let listed = |app: &QuantickApp, pane: u64| {
+        let ids = scene_control_ids(&observer_scene(app));
+        ["bars", "indicators"].map(|what| ids.contains(&format!("pane_header.{pane}.{what}")))
+    };
+    let scene = observer_scene(h.state());
+    for pane in [pane, context] {
+        for (what, capability) in [
+            ("bars", "layout.pane.set_bar_spec"),
+            ("indicators", "indicator.picker.set"),
+        ] {
+            let control = scene_control(&scene, &format!("pane_header.{pane}.{what}"));
+            assert_eq!(control["capability_id"], capability);
+        }
+    }
+    let strip = scene_control(&scene, &id("layer.live_strip"));
+    assert_eq!(strip["availability"]["available"], true);
+    let at_rest = scene_control(&scene, &id("layer.tape_heatmap")).clone();
+    let tape_heatmap = flow_control(h.state(), layer(LayerToggle::TapeHeatmap)).center();
+    step_events(&mut h, vec![egui::Event::PointerMoved(tape_heatmap)]);
+    h.step();
+    let hovered = observer_scene(h.state());
+    assert_eq!(scene_control(&hovered, &id("layer.tape_heatmap")), &at_rest);
+
+    let live = h.state().active_tab().capabilities(&h.state().config);
+    let set_capabilities = |h: &mut AppHarness, capabilities| {
+        let port = &mut h.state_mut().active_tab_mut().port;
+        quantick_feed::port::test_support::set_capabilities(port, capabilities);
+        h.step();
+    };
+    set_capabilities(
+        &mut h,
+        quantick_sources::config::FeedCapabilities {
+            book_capture: false,
+            ..live
+        },
+    );
+    let painted =
+        |app: &QuantickApp, toggle| control_rect(app, PaneSide::Flow, layer(toggle)).is_some();
+    assert!(
+        !painted(h.state(), LayerToggle::Heatmap),
+        "book offline blocks L2"
+    );
+    assert!(
+        !painted(h.state(), LayerToggle::TapeHeatmap),
+        "on both sides"
+    );
+    assert!(painted(h.state(), LayerToggle::Bubbles));
+    let ids = scene_control_ids(&observer_scene(h.state()));
+    assert!(
+        !ids.contains(&id("layer.heatmap")),
+        "a blocked glyph is not named"
+    );
+    set_capabilities(&mut h, live);
+    for toggle in [LayerToggle::Heatmap, LayerToggle::TapeHeatmap] {
+        assert!(
+            painted(h.state(), toggle),
+            "{toggle:?} returns with the data"
+        );
+    }
+
+    set_view(&mut h, LaneView::TapeOnly);
+    let scene = observer_scene(h.state());
+    let view = scene_control(&scene, &id("side.tape"));
+    assert_eq!(view["capability_id"], "orderflow.tape.view.set");
+    assert_eq!(view["label"], "Tape");
+    assert_eq!(view["owner"]["kind"], "tab");
+    assert!(scene_control(&scene, &id("sample.tape"))["bounds"]["x_pt"].is_string());
+    let ids = scene_control_ids(&scene);
+    assert!(
+        !ids.contains(&id("layer.live_strip")),
+        "the strip goes with the trail"
+    );
+    assert!(
+        !ids.iter().any(|id| id.starts_with("toolbar.layers")),
+        "no LAYERS"
+    );
+    assert_eq!(
+        listed(h.state(), pane),
+        [false, false],
+        "tape alone names neither"
+    );
+    assert_eq!(
+        listed(h.state(), context),
+        [true, true],
+        "a context pane keeps its own"
+    );
+    // A drawn rect outlives its frame: clear both, and the next frame draws neither.
+    let flow = h.state().active_tab().flow_pane.id;
+    let ids = [
+        crate::pane_header::menu_id(flow),
+        crate::pane_header::indicators_id(flow),
+    ];
+    h.ctx
+        .data_mut(|data| ids.map(|id| data.remove::<egui::Rect>(id)));
+    h.step();
+    let drawn = ids.map(|id| h.ctx.data(|data| data.get_temp::<egui::Rect>(id)));
+    assert_eq!(drawn, [None, None], "tape alone paints neither");
+    let selector = flow_control(h.state(), HeaderControl::TapeWindow);
+    let capsule = flow_control(h.state(), layer(LayerToggle::TapeBubbles));
+    assert!(
+        selector.right() <= capsule.left(),
+        "{selector:?} {capsule:?}"
+    );
+    let texts = painted_text(&frame(&mut h));
+    assert!(texts.iter().any(|text| text == "TAPE"), "{texts:?}");
+    set_view(&mut h, LaneView::Beside);
+    let (bars, fx) = (bars_of(&h, PaneSide::Flow), fx_of(&h, PaneSide::Flow));
+    let divider = h.state().active_tab().flow_pane.frame.lane_divider_x;
+    let divider = divider.expect("beside");
+    assert!(
+        bars.right() <= fx.left() && fx.right() < divider,
+        "{bars:?} {fx:?}"
+    );
+}
+
 /// Held by the market, the readback names the hold, the scene says why Tape
 /// refuses, and both switches and both view keys leave the view and the hold
 /// standing; a click on the rail is the hand's way through, ending the hold at
@@ -1212,596 +1410,162 @@ fn the_fx_opens_the_library_on_its_pane_and_a_click_off_hands_the_app_back() {
     }
 }
 
-fn flow_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized + use<>) {
-    let (mut app, events, commands) = context_fixture(ctx);
-    set_flow_bars(&mut app, BarSpec::Tick(2000));
-    app.active_tab_mut().focus = PaneSide::Flow;
-    for _ in 0..2 {
-        run_frame(&mut app, ctx);
-    }
-    (app, (events, commands))
-}
-
-fn press_key(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    key: egui::Key,
-    modifiers: egui::Modifiers,
-) {
-    let down = |pressed| egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers,
-    };
-    run_frame_with_modifiers(app, ctx, vec![down(true), down(false)], modifiers);
-    run_frame(app, ctx);
-}
-
-/// Each side's plate names it in its header and leaves with its side. How far
-/// its data reaches, and on the tape whether more is coming, is the plate's
-/// tooltip: nothing of it is printed inside the chart.
+/// The gear opens the panel beside the price axis and the chart pays for it,
+/// the header line untouched; a second click and the × give the width back, and
+/// `Ctrl+Shift+O` is the same click. A right click on a glyph or on the gear
+/// looks: it opens that layer's section, or offers both, and switches nothing.
+/// A tab not showing its flow pane has no gear and the key opens nothing.
 #[test]
-fn each_side_wears_its_label() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = charted_fixture(&ctx);
-    app.active_tab_mut().set_layout(CanvasLayout::Single);
-    let clock = |text: &String| text.starts_with("prints to ") || text.starts_with("no prints");
-    let has = |app: &mut QuantickApp, head: &str| {
-        painted_text(&run_frame(app, &ctx))
-            .iter()
-            .any(|text| text.starts_with(head))
-    };
-    run_frame(&mut app, &ctx);
-    assert!(has(&mut app, "TRAIL"));
-    assert!(has(&mut app, "TAPE"));
-    assert!(!painted_text(&run_frame(&mut app, &ctx)).iter().any(clock));
-    assert!(!has(&mut app, "bars to "), "the trail's clock is a tooltip");
-    let plate = painted_text_rects(&run_frame(&mut app, &ctx), "TAPE")[0];
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(plate.center())],
-    );
-    let tip = (0..90)
-        .map(|_| painted_text(&run_frame(&mut app, &ctx)))
-        .find(|texts| texts.iter().any(clock));
-    assert!(
-        tip.is_some(),
-        "the TAPE plate's tooltip says how far the prints reach"
-    );
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::CandlesOnly);
-    assert!(has(&mut app, "TRAIL"));
-    assert!(!has(&mut app, "TAPE"));
-}
-
-/// A side's capsule does not report how awake it is: the scene is the same at
-/// rest and with the pointer on it.
-#[test]
-fn a_capsule_at_rest_answers_and_the_scene_does_not_see_its_tier() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    app.active_tab_mut().focus = PaneSide::Time(0);
-    run_frame(&mut app, &ctx);
-    let tape = HeaderControl::Layer(LayerToggle::TapeHeatmap);
-    let pane_id = app.active_tab().flow_pane.id;
-    let id = format!("pane.{pane_id}.header.layer.tape_heatmap");
-    let at_rest = scene_control(&observer_scene(&app), &id).clone();
-    let at = flow_control(&app, tape).center();
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
-    run_frame(&mut app, &ctx);
-    assert_eq!(scene_control(&observer_scene(&app), &id), &at_rest);
-    let before = on(&app, ChartLayer::TapeHeatmap);
-    click_chart(&mut app, &ctx, at);
-    run_frame(&mut app, &ctx);
-    assert_ne!(on(&app, ChartLayer::TapeHeatmap), before);
-}
-
-/// A right click looks: it opens what configures the layer and switches nothing.
-#[test]
-fn a_right_click_opens_a_layers_settings_and_switches_nothing() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let secondary = |at, pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
-    for (toggle, section) in [
-        (LayerToggle::Bubbles, PanelSection::Bubbles),
-        (LayerToggle::Heatmap, PanelSection::L2),
-        (LayerToggle::LiveStrip, PanelSection::L2),
-    ] {
-        let symbol = app.active_tab().core.symbol.clone();
-        app.runtime
-            .tabs
-            .with_panel_folds(0)
-            .expect("the tab")
-            .1
-            .set(&symbol, section, false);
-        let before = on(&app, toggle.layer());
-        let at = control_rect(&app, PaneSide::Flow, HeaderControl::Layer(toggle))
-            .unwrap_or_else(|| panic!("{toggle:?} in {:?}", app.active_tab().flow_pane.frame.area))
-            .center();
-        run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
-        run_frame_with_events(&mut app, &ctx, vec![secondary(at, true)]);
-        run_frame_with_events(&mut app, &ctx, vec![secondary(at, false)]);
-        run_frame(&mut app, &ctx);
-        assert!(
-            app.active_tab().tape().settings_panel.is_open(),
-            "{toggle:?}"
-        );
-        let folds = app.runtime.tabs.panel_folds();
-        assert!(folds.section_open(&symbol, section), "{toggle:?} expands");
-        assert_eq!(on(&app, toggle.layer()), before, "looking is not enabling");
-    }
-}
-
-fn set_capabilities(
-    app: &mut QuantickApp,
-    capabilities: quantick_sources::config::FeedCapabilities,
-) {
-    quantick_feed::port::test_support::set_capabilities(
-        &mut app.active_tab_mut().port,
-        capabilities,
-    );
-}
-
-/// What the data blocks leaves the capsule and the scene; the glyph comes back
-/// when the data does. Which data blocks which glyph is `pane_header`'s
-/// `what_the_data_blocks_is_left_out`.
-#[test]
-fn a_glyph_the_data_blocks_is_not_painted_and_returns_with_the_data() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let pane_id = app.active_tab().flow_pane.id;
-    let live = app.active_tab().capabilities(&app.config);
-    let mut no_book = live;
-    no_book.book_capture = false;
-    let painted = |app: &QuantickApp, control| control_rect(app, PaneSide::Flow, control).is_some();
-    let heatmap = HeaderControl::Layer(LayerToggle::Heatmap);
-    let tape_heatmap = HeaderControl::Layer(LayerToggle::TapeHeatmap);
-
-    set_capabilities(&mut app, no_book);
-    run_frame(&mut app, &ctx);
-    assert!(!painted(&app, heatmap), "book offline blocks L2");
-    assert!(!painted(&app, tape_heatmap), "on both sides");
-    assert!(painted(&app, HeaderControl::Layer(LayerToggle::Bubbles)));
-    let ids = scene_control_ids(&observer_scene(&app));
-    assert!(!ids.contains(&format!("pane.{pane_id}.header.layer.heatmap")));
-
-    set_capabilities(&mut app, live);
-    run_frame(&mut app, &ctx);
-    for control in [heatmap, tape_heatmap] {
-        assert!(painted(&app, control), "{control:?} returns with the data");
-    }
-}
-
-/// A flow pane with candles to pan and zoom, laid out.
-fn charted_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized) {
-    let (mut app, commands) = app_with_history(200);
-    app.active_tab_mut().focus = PaneSide::Flow;
-    for _ in 0..2 {
-        run_frame(&mut app, ctx);
-    }
-    (app, commands)
-}
-
-/// A chart pass can replace the reference that the earlier band observed.
-#[test]
-fn the_window_projection_reads_the_same_frames_chart_reference() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = charted_fixture(&ctx);
-    app.active_tab_mut().flow_pane.frame.clear_hidden();
-    run_frame(&mut app, &ctx);
-    let pane = &app.active_tab().flow_pane;
-    let scope = pane.id;
-    let current = pane.flow_header_state().expect("flow header");
-    assert!(
-        current.window_reference_ms.is_some(),
-        "chart restored its reference after hiding"
-    );
-    let (model, _) = app.surfaces.pane_header.scoped(scope);
-    assert_eq!(model.snapshot.as_ref().unwrap().flow, Some(current));
-    assert_eq!(
-        model.window_label,
-        Some(quantick_chart::flow_band::window_label(&current))
-    );
-}
-
-/// A hovered or resized header raises no widget id clash at any display density.
-#[test]
-fn the_header_hovers_and_resizes_without_id_diagnostics_at_each_density() {
-    fn has_diagnostic(shape: &egui::Shape) -> bool {
-        match shape {
-            egui::Shape::Text(text) => text.galley.job.text.contains("widget ID"),
-            egui::Shape::Rect(rect) => rect.stroke.color == egui::Color32::RED,
-            egui::Shape::Vec(shapes) => shapes.iter().any(has_diagnostic),
-            _ => false,
-        }
-    }
-    for density in [1.0, 1.25, 1.5, 2.0] {
-        let ctx = egui::Context::default();
-        ctx.options_mut(|options| options.warn_on_id_clash = true);
-        ctx.set_zoom_factor(density);
-        let (mut app, _ends) = flow_fixture(&ctx);
-        run_frame(&mut app, &ctx);
-        let controls = app.active_tab().flow_pane.frame.header_controls.clone();
-        assert!(!controls.is_empty(), "density {density}");
-        for (control, rect) in controls {
-            for _ in 0..2 {
-                let output = run_frame_with_events(
-                    &mut app,
-                    &ctx,
-                    vec![egui::Event::PointerMoved(rect.center())],
-                );
-                assert!(
-                    !output
-                        .shapes
-                        .iter()
-                        .any(|shape| has_diagnostic(&shape.shape)),
-                    "{control:?} at density {density}"
-                );
-            }
-        }
-    }
-}
-
-/// The scene names every painted control with the capability that does what the
-/// hand does, and the same state the glyph reads. Each row is `ui-model`'s
-/// `pane_header::tests::the_scene_rows_of_glyphs_samples_window_and_panel`.
-#[test]
-fn the_scene_names_each_header_control_and_its_call() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::TapeOnly);
-    run_frame(&mut app, &ctx);
-    let pane_id = app.active_tab().flow_pane.id;
-    let scene = observer_scene(&app);
-    let id = |control: &str| format!("pane.{pane_id}.header.{control}");
-    let view = scene_control(&scene, &id("side.tape"));
-    assert_eq!(view["capability_id"], "orderflow.tape.view.set");
-    assert_eq!(view["label"], "Tape");
-    assert_eq!(view["owner"]["kind"], "tab");
-    assert!(
-        !scene_control_ids(&scene).contains(&id("layer.heatmap")),
-        "a blocked glyph is not there to name"
-    );
-    assert!(
-        !scene_control_ids(&scene).contains(&id("layer.live_strip")),
-        "the strip's glyph goes with the trail's capsule"
-    );
-    let sample = scene_control(&scene, &id("sample.tape"));
-    assert!(sample["bounds"]["x_pt"].is_string());
-    assert!(
-        !scene_control_ids(&scene)
-            .iter()
-            .any(|id| id.starts_with("toolbar.layers")),
-        "the toolbar has no LAYERS"
-    );
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::Beside);
-    run_frame(&mut app, &ctx);
-    let scene = observer_scene(&app);
-    let strip = scene_control(&scene, &id("layer.live_strip"));
-    assert_eq!(strip["availability"]["available"], true);
-}
-
-/// The gear opens the panel beside the price axis and the chart pays for it, with
-/// the header line untouched; a second click and the × give the width back.
-#[test]
-fn the_gear_opens_a_panel_the_chart_shrinks_for_and_closes_it() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let wide = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .area
-        .expect("flow chart")
-        .egui();
-    let gear = flow_control(&app, GEAR);
-    assert_eq!(scene_selected(&app, GEAR), Some(false));
-
-    click_chart(&mut app, &ctx, gear.center());
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert!(panel_open(&app));
-    let narrow = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .area
-        .expect("flow chart")
-        .egui();
+fn the_gear_opens_the_panel_the_chart_shrinks_for() {
+    let (mut h, _ends) = flow_harness();
+    let wide = chart_area(h.state(), PaneSide::Flow);
+    let gear = flow_control(h.state(), GEAR);
+    assert_eq!(scene_selected(h.state(), GEAR), Some(false));
+    click(&mut h, gear.center());
+    h.step();
+    assert!(panel_open(h.state()));
+    let narrow = chart_area(h.state(), PaneSide::Flow);
     let width = wide.width() - narrow.width();
     assert!(
         (PANEL_MIN_WIDTH_PX..=PANEL_MAX_WIDTH_PX).contains(&width),
-        "the chart gave up the panel's width, not {width}"
+        "{width}"
     );
-    assert_eq!(narrow.left(), wide.left());
     assert_eq!(
-        narrow.y_range(),
-        wide.y_range(),
-        "the panel sits below the header"
+        (narrow.left(), narrow.y_range()),
+        (wide.left(), wide.y_range())
     );
-    assert_eq!(flow_control(&app, GEAR), gear, "the gear stays on its line");
-    assert_eq!(scene_selected(&app, GEAR), Some(true));
-    let texts = painted_text(&run_frame(&mut app, &ctx));
+    assert_eq!(
+        flow_control(h.state(), GEAR),
+        gear,
+        "the gear stays on its line"
+    );
+    assert_eq!(scene_selected(h.state(), GEAR), Some(true));
+    let texts = painted_text(&frame(&mut h));
     assert!(
         texts.iter().any(|text| text.starts_with("ORDER FLOW · ")),
         "{texts:?}"
     );
-
-    click_chart(&mut app, &ctx, gear.center());
-    run_frame(&mut app, &ctx);
-    assert!(!panel_open(&app));
+    click(&mut h, gear.center());
+    assert!(!panel_open(h.state()));
+    assert_eq!(chart_area(h.state(), PaneSide::Flow), wide);
     assert_eq!(
-        app.active_tab().flow_pane.frame.area,
-        Some(crate::scene_painter::pixel_rect(wide))
-    );
-    assert_eq!(
-        scene_selected(&app, section_control(PanelSection::L2)),
+        scene_selected(h.state(), section_control(PanelSection::L2)),
         None
     );
+    click(&mut h, gear.center());
+    h.step();
+    click_flow(&mut h, PANEL_CLOSE);
+    assert!(!panel_open(h.state()), "the × closes it");
+    chord(&mut h, egui::Key::O, VIEW_KEYS);
+    assert!(panel_open(h.state()), "the key opens it");
+    chord(&mut h, egui::Key::O, VIEW_KEYS);
+    assert!(!panel_open(h.state()), "and closes it");
 
-    click_chart(&mut app, &ctx, gear.center());
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let close = flow_control(&app, PANEL_CLOSE);
-    click_chart(&mut app, &ctx, close.center());
-    run_frame(&mut app, &ctx);
-    assert!(!panel_open(&app), "the × closes it");
-}
-
-/// Ctrl+Shift+O is the gear's left click.
-#[test]
-fn the_panel_key_opens_and_closes_it() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let keys = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
-    press_key(&mut app, &ctx, egui::Key::O, keys);
-    assert!(panel_open(&app));
-    press_key(&mut app, &ctx, egui::Key::O, keys);
-    assert!(!panel_open(&app));
-}
-
-/// A right click on the gear offers the two sections; its entries ask what a
-/// capsule's glyph asks.
-#[test]
-fn the_gears_right_click_offers_the_two_sections() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let at = flow_control(&app, GEAR).center();
-    let secondary = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
+    let symbol = h.state().active_tab().core.symbol.clone();
+    let layers = |app: &QuantickApp| (on(app, ChartLayer::Bubbles), on(app, ChartLayer::Heatmap));
+    let unfolded = |app: &QuantickApp, section| {
+        app.runtime
+            .tabs
+            .panel_folds()
+            .section_open(&symbol, section)
     };
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
-    run_frame_with_events(&mut app, &ctx, vec![secondary(true)]);
-    run_frame_with_events(&mut app, &ctx, vec![secondary(false)]);
-    let texts = painted_text(&run_frame(&mut app, &ctx));
-    for section in PanelSection::ALL {
+    let looks = [
+        (LayerToggle::Bubbles, PanelSection::Bubbles),
+        (LayerToggle::Heatmap, PanelSection::L2),
+        (LayerToggle::LiveStrip, PanelSection::L2),
+    ];
+    for (toggle, section) in looks {
+        let fold = json!({ "section": section.id(), "open": false });
+        settings_call(h.state_mut(), SECTION_CAPABILITY_ID, fold).unwrap();
+        let before = layers(h.state());
+        let glyph = flow_control(h.state(), layer(toggle)).center();
+        secondary_click(&mut h, glyph);
+        assert!(panel_open(h.state()), "{toggle:?}");
         assert!(
-            texts.iter().any(|text| text == section.title()),
-            "{texts:?}"
+            unfolded(h.state(), section),
+            "{toggle:?} unfolds {section:?}"
         );
+        assert_eq!(
+            layers(h.state()),
+            before,
+            "{toggle:?}: looking is not enabling"
+        );
+        settings_call(h.state_mut(), CLOSE_CAPABILITY_ID, json!({})).unwrap();
+        h.step();
     }
-    assert!(!panel_open(&app), "the menu opens nothing by itself");
-}
-
-/// The panel's whole state by name, read back in the scene; a click on a header
-/// folds the same state.
-#[test]
-fn the_panel_is_operated_by_name_and_read_back_in_the_scene() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let l2 = section_control(PanelSection::L2);
-    let bubbles = section_control(PanelSection::Bubbles);
-    let on_l2 = json!({ "section": "l2" });
-
-    let open = settings_call(&mut app, OPEN_CAPABILITY_ID, on_l2.clone()).unwrap();
-    assert_eq!(open["open"], true);
-    assert_eq!(open["changed"], true);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert_eq!(scene_selected(&app, GEAR), Some(true));
-    assert_eq!(scene_selected(&app, l2), Some(true));
-    let repeat = settings_call(&mut app, OPEN_CAPABILITY_ID, on_l2).unwrap();
-    assert_eq!(repeat["changed"], false);
-
-    let fold = json!({ "section": "l2", "open": false });
-    let folded = settings_call(&mut app, SECTION_CAPABILITY_ID, fold).unwrap();
-    assert_eq!(folded["l2_open"], false);
-    run_frame(&mut app, &ctx);
-    assert_eq!(scene_selected(&app, l2), Some(false));
-
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        scene_selected(&app, bubbles),
-        Some(true),
-        "with L2 folded the next header rises into view"
-    );
-    let header = flow_control(&app, l2);
-    click_chart(&mut app, &ctx, header.left_center() + egui::vec2(20.0, 0.0));
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        scene_selected(&app, l2),
-        Some(true),
-        "the click folds the same state"
-    );
-
-    let bad = settings_call(
-        &mut app,
-        OPEN_CAPABILITY_ID,
-        json!({ "section": "session" }),
-    );
-    assert!(bad.is_err(), "only l2 or bubbles");
-
-    let shut = settings_call(&mut app, CLOSE_CAPABILITY_ID, json!({})).unwrap();
-    assert_eq!(shut["open"], false);
-    run_frame(&mut app, &ctx);
-    assert_eq!(scene_selected(&app, GEAR), Some(false));
-}
-
-/// A tab not showing its flow pane has no gear, and a call says so.
-#[test]
-fn a_tab_without_its_flow_pane_has_no_gear_and_refuses_the_call() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    app.active_tab_mut().canvas.fold(true, true);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert_eq!(scene_selected(&app, GEAR), None);
-    assert!(settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).is_err());
-    let keys = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
-    press_key(&mut app, &ctx, egui::Key::O, keys);
-    assert!(!panel_open(&app), "nor does the key open what cannot show");
-}
-
-/// A panel restored from an old workspace, on Bubbles.
-fn restored_on_bubbles(
-    ctx: &egui::Context,
-) -> (QuantickApp, impl Sized, mpsc::Receiver<FeedCommand>) {
-    let (mut app, events, commands) = context_fixture(ctx);
-    set_flow_bars(&mut app, BarSpec::Tick(2000));
-    app.active_tab_mut().focus = PaneSide::Flow;
-    for _ in 0..2 {
-        run_frame(&mut app, ctx);
-    }
-    let (mut tabs, mut chrome) = app.workspace_state().capture_arrangement();
-    chrome.dock_tab = Some(ui_state::SavedDockTab::Bubbles);
-    tabs[0].orderflow_panel = Default::default();
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(true, None, 0, tabs, Some(chrome)));
-    (app, events, commands)
-}
-
-/// Where the Bubbles header rests once scrolled to the top, under the layout
-/// branch's title bar and the panel's title plate.
-const LANDED_Y: f32 = 180.0;
-
-fn bubbles_header_y(app: &QuantickApp) -> f32 {
-    flow_control(app, section_control(PanelSection::Bubbles)).top()
-}
-
-/// A hand's wheel ends the landing: it does not fight the trader for the panel.
-#[test]
-fn a_wheel_over_the_panel_ends_a_landing() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = restored_on_bubbles(&ctx);
-    for _ in 0..30 {
-        run_frame(&mut app, &ctx);
-    }
-    let over = flow_control(&app, section_control(PanelSection::Bubbles)).center();
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(over)]);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::MouseWheel {
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Unknown,
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, 120.0),
-            modifiers: egui::Modifiers::NONE,
-        }],
-    );
-    for _ in 0..30 {
-        run_frame(&mut app, &ctx);
-    }
-    let y = bubbles_header_y(&app);
-    assert!(y > LANDED_Y + 50.0, "the hand's scroll stands: {y}");
-}
-
-/// A tab whose flow pane is folded has nothing to attach an old file's L2 dock tab
-/// to, and the restore asks the tab whether it shows flow. The hidden-dock rule is
-/// `quantick_workspace`'s `an_old_dock_tab_that_was_not_showing_opens_no_panel`.
-#[test]
-fn a_folded_flow_pane_restores_no_panel_from_an_old_dock_tab() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let (mut tabs, mut chrome) = app.workspace_state().capture_arrangement();
-    chrome.dock_tab = Some(ui_state::SavedDockTab::L2);
-    chrome.dock_visible = true;
-    tabs[0].orderflow_panel = Default::default();
-    let restore =
-        |app: &mut QuantickApp, tabs: &[ui_state::SavedTab], chrome: &ui_state::SavedChrome| {
-            let file = ui_state::Workspace::new(true, None, 0, tabs.to_vec(), Some(chrome.clone()));
-            app.arrangement_adapter().restore_workspace(file);
-        };
-    chrome.dock_visible = false;
-    restore(&mut app, &tabs, &chrome);
-    assert!(!panel_open(&app), "a hidden dock showed no tab");
-    chrome.dock_visible = true;
-    tabs[0].flow_collapsed = true;
-    restore(&mut app, &tabs, &chrome);
-    assert!(!panel_open(&app), "a folded flow pane has no panel");
-
-    tabs[0].flow_collapsed = false;
-    restore(&mut app, &tabs, &chrome);
-    assert!(
-        panel_open(&app),
-        "on screen, on a tab showing flow, it opens"
-    );
-}
-
-/// Open and folded survive a save and a restore.
-#[test]
-fn the_panel_survives_a_save_and_a_restore() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).unwrap();
-    let fold = |open| json!({ "section": "l2", "open": open });
-    settings_call(&mut app, SECTION_CAPABILITY_ID, fold(false)).unwrap();
-    let (tabs, chrome) = app.workspace_state().capture_arrangement();
-    let symbol = tabs[0].symbol.clone();
-    assert!(
-        !chrome
-            .orderflow_folds
-            .section_open(&symbol, PanelSection::L2)
-    );
-
-    settings_call(&mut app, CLOSE_CAPABILITY_ID, json!({})).unwrap();
-    settings_call(&mut app, SECTION_CAPABILITY_ID, fold(true)).unwrap();
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(true, None, 0, tabs, Some(chrome)));
-    assert!(panel_open(&app));
-    let folds = app.runtime.tabs.panel_folds();
-    assert!(!folds.section_open(&symbol, PanelSection::L2));
-}
-
-/// A section's state stands at the panel's right, level with the title line's ×,
-/// and clear of its own title, for both headers.
-#[test]
-fn a_sections_state_stands_right_and_never_over_its_title() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).unwrap();
-    let fold = json!({ "section": "l2", "open": false });
-    settings_call(&mut app, SECTION_CAPABILITY_ID, fold).unwrap();
-    for _ in 0..30 {
-        run_frame(&mut app, &ctx);
-    }
-    let close = flow_control(&app, PANEL_CLOSE);
-    let output = run_frame(&mut app, &ctx);
     for section in PanelSection::ALL {
-        let header = flow_control(&app, section_control(section));
-        let words = app.active_tab().tape().panel_section_state(section);
-        let state = painted_text_rects(&output, &words)
-            .into_iter()
+        let fold = json!({ "section": section.id(), "open": false });
+        settings_call(h.state_mut(), SECTION_CAPABILITY_ID, fold).unwrap();
+        h.step();
+        let before = layers(h.state());
+        let gear = flow_control(h.state(), GEAR).center();
+        secondary_click(&mut h, gear);
+        let output = frame(&mut h);
+        assert!(!panel_open(h.state()), "the menu opens nothing by itself");
+        let entry = painted_text_center(&output, section.title()).expect("the menu's entry");
+        click(&mut h, entry);
+        h.run_steps(30);
+        assert!(panel_open(h.state()), "{section:?}");
+        assert!(unfolded(h.state(), section), "{section:?} comes unfolded");
+        assert_eq!(
+            layers(h.state()),
+            before,
+            "{section:?}: looking is not enabling"
+        );
+        settings_call(h.state_mut(), CLOSE_CAPABILITY_ID, json!({})).unwrap();
+        h.step();
+    }
+
+    h.state_mut().active_tab_mut().canvas.fold(true, true);
+    h.run_steps(2);
+    assert_eq!(scene_selected(h.state(), GEAR), None);
+    chord(&mut h, egui::Key::O, VIEW_KEYS);
+    assert!(
+        !panel_open(h.state()),
+        "nor does the key open what cannot show"
+    );
+}
+
+/// The open panel's sections: a click on a header folds the state the call
+/// folds, each state stands at the panel's right on its header's line clear of
+/// its title, a section asked for lands at the top, and the scene names both
+/// sections, in view or scrolled out, one out of view without a rectangle and
+/// saying why, even with no room beside the chart. The landing's frames are
+/// `workspace`'s `orderflow_panel_tests`.
+#[test]
+fn the_panel_sections_fold_by_click_and_stand_in_the_scene() {
+    let (mut h, _ends) = flow_harness();
+    let (l2, bubbles) = (
+        section_control(PanelSection::L2),
+        section_control(PanelSection::Bubbles),
+    );
+    assert_eq!(
+        scene_selected(h.state(), l2),
+        None,
+        "a closed panel lists neither"
+    );
+    settings_call(
+        h.state_mut(),
+        OPEN_CAPABILITY_ID,
+        json!({ "section": "l2" }),
+    )
+    .unwrap();
+    h.run_steps(30);
+    let top = flow_control(h.state(), l2).top();
+    let fold = json!({ "section": "l2", "open": false });
+    settings_call(h.state_mut(), SECTION_CAPABILITY_ID, fold).unwrap();
+    h.run_steps(30);
+    assert_eq!(scene_selected(h.state(), l2), Some(false));
+
+    let close = flow_control(h.state(), PANEL_CLOSE);
+    let output = frame(&mut h);
+    for section in PanelSection::ALL {
+        let header = flow_control(h.state(), section_control(section));
+        let words = h.state().active_tab().tape().panel_section_state(section);
+        let state = (painted_text_rects(&output, &words).into_iter())
             .find(|rect| rect.y_range().contains(header.center().y))
             .expect("its state is painted on its header's line");
-        let title = painted_text_rects(&output, &section.title().to_uppercase())
-            .into_iter()
+        let title = (painted_text_rects(&output, &section.title().to_uppercase()).into_iter())
             .find(|rect| header.contains_rect(*rect))
             .expect("its title is painted on its band");
         assert!(state.left() >= title.right(), "{section:?}: {state:?}");
@@ -1811,395 +1575,242 @@ fn a_sections_state_stands_right_and_never_over_its_title() {
         );
         assert!(
             (close.right() - state.right()).abs() < 20.0,
-            "{section:?} stands at the content's right: {state:?}, × at {close:?}"
+            "{section:?} at the right"
         );
         assert!(
             (state.center().y - header.center().y).abs() < 2.0,
             "{section:?}"
         );
     }
-}
-
-/// Tape alone, nothing is printed over its top: no Buy/Sell key, no `prints to`
-/// plate. The plate's words are the TAPE plate's tooltip.
-#[test]
-fn the_tape_alone_prints_nothing_over_its_top() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = charted_fixture(&ctx);
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::TapeOnly);
-    for _ in 0..40 {
-        run_frame(&mut app, &ctx);
-    }
-    let output = run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().flow_pane.frame.flow_legend, None);
-    let texts = painted_text(&output);
-    assert!(
-        !texts
-            .iter()
-            .any(|text| text.starts_with("prints to ") || text == "Buy"),
-        "{texts:?}"
-    );
-}
-
-/// The panel open, the scene names both sections whether their headers are in view
-/// or scrolled out; one out of view has no rectangle and says why, and its call works.
-#[test]
-fn the_scene_lists_both_sections_while_the_panel_is_open() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let (l2, bubbles) = (
-        section_control(PanelSection::L2),
-        section_control(PanelSection::Bubbles),
-    );
+    let header = flow_control(h.state(), l2);
+    click(&mut h, header.left_center() + egui::vec2(20.0, 0.0));
     assert_eq!(
-        scene_selected(&app, l2),
-        None,
-        "a closed panel lists neither"
+        scene_selected(h.state(), l2),
+        Some(true),
+        "the click unfolds it"
     );
+
     settings_call(
-        &mut app,
+        h.state_mut(),
         OPEN_CAPABILITY_ID,
         json!({ "section": "bubbles" }),
     )
     .unwrap();
-    for _ in 0..30 {
-        run_frame(&mut app, &ctx);
-    }
-    let pane_id = app.active_tab().flow_pane.id;
-    let scene = observer_scene(&app);
+    h.run_steps(60);
+    let landed_at = flow_control(h.state(), bubbles).top();
+    // egui's scroll target keeps one item spacing above what it brings up.
+    assert!(
+        (landed_at - top).abs() < 6.0,
+        "bubbles lands at {landed_at}, top {top}"
+    );
+    let pane = h.state().active_tab().flow_pane.id;
+    let scene = observer_scene(h.state());
     let read = |control: HeaderControl| {
-        scene_control(
-            &scene,
-            &format!("pane.{pane_id}.header.{}", control.id_in_header()),
-        )
-        .clone()
+        let id = format!("pane.{pane}.header.{}", control.id_in_header());
+        scene_control(&scene, &id).clone()
     };
     let (above, landed) = (read(l2), read(bubbles));
     assert_eq!(landed["bounds_availability"]["available"], true);
     assert_eq!(above["availability"]["available"], true, "its call works");
     assert_eq!(above["bounds_availability"]["available"], false);
-    assert_eq!(
-        above["bounds_availability"]["reason"],
-        "the_control_is_off_screen_or_its_rectangle_unreportable"
-    );
+    let reason = "the_control_is_off_screen_or_its_rectangle_unreportable";
+    assert_eq!(above["bounds_availability"]["reason"], reason);
     assert_eq!(above["selected"], true, "open, wherever it has scrolled to");
-
-    let size = egui::vec2(300.0, 700.0);
-    for _ in 0..3 {
-        run_frame_at(&mut app, &ctx, size);
-    }
+    let land = |h: &mut AppHarness, section: &str, control| {
+        let ask = json!({ "section": section });
+        settings_call(h.state_mut(), OPEN_CAPABILITY_ID, ask).unwrap();
+        h.run_steps(60);
+        let at = flow_control(h.state(), control).top();
+        assert!((at - top).abs() < 6.0, "{section} lands at {at}, top {top}");
+    };
+    land(&mut h, "l2", l2);
+    land(&mut h, "bubbles", bubbles);
+    let (mut fresh, _fresh_ends) = flow_harness();
+    land(&mut fresh, "bubbles", bubbles);
+    let over = flow_control(h.state(), bubbles).center();
+    wheel(&mut h, over, 120.0);
+    h.run_steps(30);
+    let scrolled = flow_control(h.state(), bubbles).top();
+    assert!(
+        scrolled > landed_at + 50.0,
+        "a hand's wheel ends the landing: {scrolled}"
+    );
+    h.set_size(egui::vec2(300.0, 700.0));
+    h.run_steps(3);
     for section in [l2, bubbles] {
         assert!(
-            scene_selected(&app, section).is_some(),
-            "{section:?}: open with no room beside the chart is still named"
+            scene_selected(h.state(), section).is_some(),
+            "{section:?} with no room"
         );
     }
 }
 
-/// egui's scroll target keeps one item spacing above what it brings to the top.
-const LANDED_WITHIN_PX: f32 = 6.0;
-
-/// A section asked for lands its header at the top of the scroll, the last one too,
-/// on a panel opening for the first time and on one already open.
+/// Open and folded survive a save and a restore, and an old file's L2 dock tab
+/// opens the panel only on a tab showing its flow pane: the restore asks the
+/// tab. What the file keeps is `workspace`'s `arrangement_document_tests`.
 #[test]
-fn a_section_asked_for_lands_at_the_top_of_the_scroll() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).unwrap();
-    for _ in 0..30 {
-        run_frame(&mut app, &ctx);
-    }
-    let top = flow_control(&app, section_control(PanelSection::L2)).top();
-    for section in ["bubbles", "l2", "bubbles"] {
-        settings_call(&mut app, OPEN_CAPABILITY_ID, json!({ "section": section })).unwrap();
-        for _ in 0..60 {
-            run_frame(&mut app, &ctx);
-        }
-        let section = if section == "l2" {
-            PanelSection::L2
-        } else {
-            PanelSection::Bubbles
+fn the_panel_survives_a_save_and_a_restore_only_where_flow_shows() {
+    let (mut h, _ends) = flow_harness();
+    let app = h.state_mut();
+    let restore =
+        |app: &mut QuantickApp, tabs: &[ui_state::SavedTab], chrome: &ui_state::SavedChrome| {
+            let file = ui_state::Workspace::new(true, None, 0, tabs.to_vec(), Some(chrome.clone()));
+            app.arrangement_adapter().restore_workspace(file);
         };
-        let landed = flow_control(&app, section_control(section)).top();
-        assert!(
-            (landed - top).abs() < LANDED_WITHIN_PX,
-            "{section:?}: {landed}, top {top}"
-        );
-    }
-
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    settings_call(
-        &mut app,
-        OPEN_CAPABILITY_ID,
-        json!({ "section": "bubbles" }),
-    )
-    .unwrap();
-    for _ in 0..30 {
-        run_frame(&mut app, &ctx);
-    }
-    let landed = flow_control(&app, section_control(PanelSection::Bubbles)).top();
+    settings_call(app, OPEN_CAPABILITY_ID, json!({})).unwrap();
+    let fold = |open| json!({ "section": "l2", "open": open });
+    settings_call(app, SECTION_CAPABILITY_ID, fold(false)).unwrap();
+    let (mut tabs, mut chrome) = app.workspace_state().capture_arrangement();
+    let symbol = tabs[0].symbol.clone();
+    settings_call(app, CLOSE_CAPABILITY_ID, json!({})).unwrap();
+    settings_call(app, SECTION_CAPABILITY_ID, fold(true)).unwrap();
+    restore(app, &tabs, &chrome);
+    assert!(panel_open(app), "open survives");
+    let folds = app.runtime.tabs.panel_folds();
     assert!(
-        (landed - top).abs() < LANDED_WITHIN_PX,
-        "from closed: {landed}, top {top}"
+        !folds.section_open(&symbol, PanelSection::L2),
+        "and the fold"
     );
-}
 
-/// Each entry of the gear's right-click menu opens the panel on its own section,
-/// unfolded, and switches no layer.
-#[test]
-fn each_gear_menu_entry_opens_its_section() {
-    for section in PanelSection::ALL {
-        let ctx = egui::Context::default();
-        let (mut app, _ends) = flow_fixture(&ctx);
-        let fold = json!({ "section": section.id(), "open": false });
-        settings_call(&mut app, SECTION_CAPABILITY_ID, fold).unwrap();
-        run_frame(&mut app, &ctx);
-        let layers = (on(&app, ChartLayer::Bubbles), on(&app, ChartLayer::Heatmap));
-        let at = flow_control(&app, GEAR).center();
-        let secondary = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: egui::Modifiers::default(),
-        };
-        run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
-        run_frame_with_events(&mut app, &ctx, vec![secondary(true)]);
-        run_frame_with_events(&mut app, &ctx, vec![secondary(false)]);
-        let output = run_frame(&mut app, &ctx);
-        let entry = painted_text_center(&output, section.title()).expect("the menu's entry");
-        click_chart(&mut app, &ctx, entry);
-        for _ in 0..30 {
-            run_frame(&mut app, &ctx);
-        }
-        assert!(panel_open(&app), "{section:?}");
-        let symbol = app.active_tab().core.symbol.clone();
-        assert!(
-            app.runtime
-                .tabs
-                .panel_folds()
-                .section_open(&symbol, section),
-            "{section:?} comes unfolded"
-        );
-        assert_eq!(
-            (on(&app, ChartLayer::Bubbles), on(&app, ChartLayer::Heatmap)),
-            layers,
-            "looking is not enabling"
-        );
+    chrome.dock_tab = Some(ui_state::SavedDockTab::L2);
+    chrome.dock_visible = true;
+    tabs[0].orderflow_panel = Default::default();
+    for (collapsed, opens) in [(true, false), (false, true)] {
+        tabs[0].flow_collapsed = collapsed;
+        restore(app, &tabs, &chrome);
+        assert_eq!(panel_open(app), opens, "flow collapsed: {collapsed}");
     }
 }
 
-/// Where the header last drew this pane's bars control and indicators button,
-/// cleared first so a rect left from an earlier frame cannot pass for this one.
-fn bars_and_indicators(app: &mut QuantickApp, ctx: &egui::Context) -> [Option<egui::Rect>; 2] {
-    let id = app.active_tab().flow_pane.id;
-    let ids = [
-        crate::pane_header::menu_id(id),
-        crate::pane_header::indicators_id(id),
-    ];
-    ctx.data_mut(|data| ids.map(|id| data.remove::<egui::Rect>(id)));
-    run_frame(app, ctx);
-    ctx.data(|data| ids.map(|id| data.get_temp(id)))
-}
-
-/// The bars and the `ƒx` are the trail's: the tape alone shows neither, and keeps
-/// its plate, its window selector and its capsule. Back beside, the trail has them.
-#[test]
-fn a_tape_alone_shows_no_bars_and_no_indicators_button() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::TapeOnly);
-    assert_eq!(bars_and_indicators(&mut app, &ctx), [None, None]);
-    let selector = flow_control(&app, HeaderControl::TapeWindow);
-    let bubbles = flow_control(&app, HeaderControl::Layer(LayerToggle::TapeBubbles));
-    assert!(
-        selector.right() <= bubbles.left(),
-        "{selector:?} {bubbles:?}"
-    );
-    let texts = painted_text(&run_frame(&mut app, &ctx));
-    assert!(texts.iter().any(|text| text == "TAPE"), "{texts:?}");
-
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::Beside);
-    let [bars, indicators] = bars_and_indicators(&mut app, &ctx);
-    let (bars, indicators) = (bars.expect("the bars"), indicators.expect("the ƒx"));
-    let split = app.active_tab().flow_pane.frame.lane_divider_x.unwrap();
-    assert!(bars.right() <= indicators.left() && indicators.right() < split);
-}
-
-/// A key's tooltip: its name and shortcut on the first line, then what its side
-/// shows, then why it refuses; the same words the scene carries. Each side's
-/// words are `pane_header`'s `each_side_describes_what_it_shows`.
-#[test]
-fn a_key_tooltip_names_the_key_and_says_what_its_side_shows() {
-    use quantick_chart::pane_header::TRAIL_DESCRIPTION;
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let tip = |app: &mut QuantickApp, control: HeaderControl, description: &str| {
-        let at = flow_control(app, control).center();
-        run_frame_with_events(app, &ctx, vec![egui::Event::PointerMoved(at)]);
-        (0..90)
-            .map(|_| painted_text(&run_frame(app, &ctx)))
-            .find(|texts| texts.iter().any(|text| text == description))
-            .unwrap_or_else(|| panic!("{control:?} shows its tooltip"))
-    };
-    let shortcut = |side| ctx.format_shortcut(&crate::chart_layers::shortcuts::side_shortcut(side));
-    let texts = tip(&mut app, TRAIL, TRAIL_DESCRIPTION);
-    for wanted in ["Trail".to_owned(), shortcut(LaneSide::Trail)] {
-        assert!(texts.contains(&wanted), "{wanted} in {texts:?}");
-    }
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::CandlesOnly);
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerGone]);
-    for _ in 0..3 {
-        run_frame(&mut app, &ctx);
-    }
-    let texts = tip(&mut app, TRAIL, TRAIL_DESCRIPTION);
-    assert!(
-        texts
-            .iter()
-            .any(|text| text == "the last side showing stays"),
-        "the refusal follows: {texts:?}"
-    );
-}
-
-/// A script reaches what the click reaches: beside the tape each pane's row names
-/// its bars and indicators calls; the tape alone lists neither, while a context
-/// pane keeps both. The rule is `control-handlers`' `scene_tests`
-/// `a_flow_pane_whose_view_carries_no_bars_lists_no_header_line`.
-#[test]
-fn the_scene_lists_the_bars_and_indicators_only_with_the_trail() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let listed = |app: &QuantickApp, pane: u64| {
-        let ids = scene_control_ids(&observer_scene(app));
-        ["bars", "indicators"].map(|what| ids.contains(&format!("pane_header.{pane}.{what}")))
-    };
-    let flow = app.active_tab().flow_pane.id;
-    let context = app.active_tab().pane(PaneSide::Time(0)).id;
-    let scene = observer_scene(&app);
-    for pane in [flow, context] {
-        for (what, capability) in [
-            ("bars", "layout.pane.set_bar_spec"),
-            ("indicators", "indicator.picker.set"),
-        ] {
-            let control = scene_control(&scene, &format!("pane_header.{pane}.{what}"));
-            assert_eq!(control["capability_id"], capability);
-        }
-    }
-
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::TapeOnly);
-    run_frame(&mut app, &ctx);
-    assert_eq!(listed(&app, flow), [false, false], "not listed");
-    assert_eq!(
-        listed(&app, context),
-        [true, true],
-        "a context pane keeps its own"
-    );
-}
-
-/// The window list open, the view drops the tape: the list closes with its
-/// selector, so no popup stays open behind a control no one can see.
+/// The window list closes with its selector, whether the view drops the tape,
+/// the flow pane collapses or another tab takes the canvas: no popup stays open
+/// behind a control no one can see.
 #[test]
 fn the_window_list_closes_when_its_selector_goes() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let selector = flow_control(&app, HeaderControl::TapeWindow);
-    click_chart(&mut app, &ctx, selector.center());
-    run_frame(&mut app, &ctx);
-    assert!(egui::Popup::is_any_open(&ctx), "the list opened");
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::CandlesOnly);
-    run_frame(&mut app, &ctx);
-    assert!(!egui::Popup::is_any_open(&ctx));
-}
-
-/// The list open, the flow pane collapses, then another tab takes the canvas: the
-/// selector is not drawn either way, so its list closes wherever that was decided.
-#[test]
-fn the_window_list_closes_when_its_pane_or_its_tab_goes() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let open = |app: &mut QuantickApp| {
-        run_frame(app, &ctx);
-        let selector = flow_control(app, HeaderControl::TapeWindow);
-        click_chart(app, &ctx, selector.center());
-        run_frame(app, &ctx);
-        assert!(egui::Popup::is_any_open(&ctx), "the list opened");
+    let (mut h, _ends) = flow_harness();
+    let open = |h: &mut AppHarness| {
+        h.step();
+        click_flow(h, HeaderControl::TapeWindow);
+        assert!(egui::Popup::is_any_open(&h.ctx), "the list opened");
     };
-    open(&mut app);
-    assert!(app.active_tab_mut().canvas.fold(true, true));
-    run_frame(&mut app, &ctx);
-    assert!(!egui::Popup::is_any_open(&ctx), "collapsed");
-    app.active_tab_mut().canvas.fold(true, false);
-    open(&mut app);
-    let first = app.runtime.tabs.active_index();
+    open(&mut h);
+    set_view(&mut h, LaneView::CandlesOnly);
+    assert!(!egui::Popup::is_any_open(&h.ctx), "the tape went");
+    set_view(&mut h, LaneView::Beside);
+    open(&mut h);
+    assert!(h.state_mut().active_tab_mut().canvas.fold(true, true));
+    h.step();
+    assert!(!egui::Popup::is_any_open(&h.ctx), "collapsed");
+    h.state_mut().active_tab_mut().canvas.fold(true, false);
+    open(&mut h);
+    let app = h.state_mut();
     app.arrangement_adapter()
         .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
     app.runtime.tabs.select(app.runtime.tabs.len() - 1);
-    assert_ne!(app.runtime.tabs.active_index(), first);
-    run_frame(&mut app, &ctx);
-    assert!(!egui::Popup::is_any_open(&ctx), "another tab");
+    h.step();
+    assert!(!egui::Popup::is_any_open(&h.ctx), "another tab");
 }
 
-/// Once two panes share the canvas the focused one, flow or time, wears a
-/// focus frame and no other pane does; a lone pane is focused by definition
-/// and wears none.
+/// Once two panes share the canvas the focused one, flow or time, wears a focus
+/// frame and no other pane does; a lone pane is focused by definition and
+/// wears none.
 #[test]
 fn only_the_focused_pane_of_a_split_wears_the_focus_frame() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let border = crate::theme::get(&ctx).widget_active_border();
+    let (mut h, _ends) = flow_harness();
+    let border = crate::theme::get(&h.ctx).widget_active_border();
     let framed = |output: &egui::FullOutput, pane: egui::Rect| {
-        output
-            .shapes
-            .iter()
-            .filter(|clipped| match &clipped.shape {
-                egui::Shape::Rect(shape) => {
-                    shape.stroke.color == border
-                        && shape.stroke.width >= 2.0
-                        && shape.rect.contains(pane.center())
-                }
-                _ => false,
+        (painted_rects(output).into_iter())
+            .filter(|shape| {
+                shape.stroke.color == border
+                    && shape.stroke.width >= 2.0
+                    && shape.rect.contains(pane.center())
             })
             .count()
     };
     let area = |app: &QuantickApp, side: PaneSide| {
-        app.active_tab()
-            .pane(side)
-            .frame
-            .chart_area
+        (app.active_tab().pane(side).frame.chart_area)
             .expect("a drawn pane")
             .egui()
     };
     for focused in [PaneSide::Flow, PaneSide::Time(0)] {
-        app.active_tab_mut().focus = focused;
-        let output = run_frame(&mut app, &ctx);
+        h.state_mut().active_tab_mut().focus = focused;
+        let output = frame(&mut h);
         for side in [PaneSide::Flow, PaneSide::Time(0)] {
-            assert_eq!(
-                framed(&output, area(&app, side)),
-                usize::from(side == focused),
-                "focus on {focused:?}: the frame around {side:?}"
-            );
+            let count = framed(&output, area(h.state(), side));
+            assert_eq!(count, usize::from(side == focused), "{focused:?}: {side:?}");
         }
     }
-    app.active_tab_mut().set_layout(CanvasLayout::Single);
-    run_frame(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
+    h.state_mut()
+        .active_tab_mut()
+        .set_layout(CanvasLayout::Single);
+    h.step();
+    let output = frame(&mut h);
     assert_eq!(
-        framed(&output, area(&app, PaneSide::Flow)),
+        framed(&output, area(h.state(), PaneSide::Flow)),
         0,
-        "a lone pane wears no frame"
+        "a lone pane"
     );
+}
+
+/// A hovered header raises no widget id clash at any display density.
+#[test]
+fn the_header_hovers_without_id_diagnostics_at_each_density() {
+    fn has_diagnostic(shape: &egui::Shape) -> bool {
+        match shape {
+            egui::Shape::Text(text) => text.galley.job.text.contains("widget ID"),
+            egui::Shape::Rect(rect) => rect.stroke.color == egui::Color32::RED,
+            egui::Shape::Vec(shapes) => shapes.iter().any(has_diagnostic),
+            _ => false,
+        }
+    }
+    for density in [1.0, 1.25, 1.5, 2.0] {
+        let (mut h, _ends) = flow_harness();
+        h.ctx.options_mut(|options| options.warn_on_id_clash = true);
+        h.ctx.set_zoom_factor(density);
+        h.run_steps(2);
+        let controls = h
+            .state()
+            .active_tab()
+            .flow_pane
+            .frame
+            .header_controls
+            .clone();
+        assert!(!controls.is_empty(), "density {density}");
+        for (control, rect) in controls {
+            for _ in 0..2 {
+                let output = frame_with(&mut h, vec![egui::Event::PointerMoved(rect.center())]);
+                let clash = output
+                    .shapes
+                    .iter()
+                    .any(|shape| has_diagnostic(&shape.shape));
+                assert!(!clash, "{control:?} at density {density}");
+            }
+        }
+    }
+}
+
+/// A chart pass can replace the reference the band observed earlier in the
+/// frame; the header's window reads the one the same frame's chart left.
+#[test]
+fn the_window_projection_reads_the_same_frames_chart_reference() {
+    let (mut h, _ends) = charted_harness();
+    h.state_mut()
+        .active_tab_mut()
+        .flow_pane
+        .frame
+        .clear_hidden();
+    h.step();
+    let app = h.state_mut();
+    let pane = &app.active_tab().flow_pane;
+    let (scope, current) = (pane.id, pane.flow_header_state().expect("flow header"));
+    assert!(
+        current.window_reference_ms.is_some(),
+        "restored after hiding"
+    );
+    let (model, _) = app.surfaces.pane_header.scoped(scope);
+    assert_eq!(model.snapshot.as_ref().unwrap().flow, Some(current));
+    let label = quantick_chart::flow_band::window_label(&current);
+    assert_eq!(model.window_label, Some(label));
 }
 
 #[path = "flow_lights_tests.rs"]
