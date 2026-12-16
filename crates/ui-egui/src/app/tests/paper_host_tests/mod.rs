@@ -19,7 +19,7 @@ use crate::paper_trading::paint_ctx::cmd_preview_layout;
 use crate::paper_trading::*;
 // The desk's vocabulary and geometry, which the tests below arrange and
 // measure against; the rules themselves are tested in `quantick_paper`.
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::desk::PaperDrag;
 use quantick_paper::desk::geometry::{TAG_BUTTON_PX, TAG_GAP_PX};
 

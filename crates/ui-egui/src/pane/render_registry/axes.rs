@@ -9,7 +9,6 @@ use crate::{
     scene_painter::{self, FontMeasure, flow_rect, premultiplied},
     style::ChartStyle,
     theme::{self, Palette},
-    timezone::TzOffset,
 };
 use eframe::egui;
 use quantick_appearance::FontRole;
@@ -18,6 +17,7 @@ use quantick_chart::axis_scene::{self as scene, AxisLevel, GridLook, PriceAxis};
 use quantick_chart::bar_progress::BarProgressReading;
 use quantick_chart::pointer_compass as compass_scene;
 use quantick_chart::time_marks::{self, BarAt, TimeMark};
+use quantick_engine::civil::TzOffset;
 pub(super) const PACKAGE: Package = Package {
     layers: &[
         quantick_layers::ChartLayer::Grid,
@@ -238,7 +238,7 @@ pub(in crate::pane) struct LaneTimeAxisPass<'a> {
     /// and its axis labels the tape's own clock.
     pub clock: Option<(
         i64,
-        crate::timezone::TzOffset,
+        quantick_engine::civil::TzOffset,
         quantick_orderflow::projection::TapeHorizontalGeometry,
     )>,
 }

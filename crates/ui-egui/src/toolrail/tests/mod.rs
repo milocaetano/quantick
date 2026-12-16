@@ -12,7 +12,7 @@ use crate::panel_test_support::TestPass as _;
 
 use crate::panel_test_support::ShowInRoot as _;
 use super::*;
-use crate::drawings::DRAWING_TOOLS;
+use quantick_drawings::DRAWING_TOOLS;
 use crate::drawings::Drawings;
 use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 
@@ -766,7 +766,7 @@ fn every_dock_position_reserves_space_outside_the_central_chart() {
 
 #[test]
 fn global_eye_and_lock_buttons_protect_every_drawing_without_deleting() {
-    use crate::drawings::ChartPoint;
+    use quantick_drawings::ChartPoint;
 
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
     let ctx = egui::Context::default();

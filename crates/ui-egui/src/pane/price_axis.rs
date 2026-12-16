@@ -27,7 +27,7 @@ pub(crate) type AxisClaims = smallvec::SmallVec<[f32; 4]>;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PriceAxisLevel {
     /// The object that declared it.
-    pub id: drawings::DrawingId,
+    pub id: quantick_drawings::DrawingId,
     /// Where it sits on the axis, in screen pixels.
     pub y: f32,
     /// What that height reads as on the pane's price scale.

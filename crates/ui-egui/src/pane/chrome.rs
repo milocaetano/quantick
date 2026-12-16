@@ -5,8 +5,8 @@ use quantick_layers::LayerActions;
 use crate::config::FeedCapabilities;
 use crate::paper_trading::PaperTrading;
 use crate::style::ChartStyle;
-use crate::timezone::TzOffset;
 use crate::toolrail::ToolRail;
+use quantick_engine::civil::TzOffset;
 
 use super::{PaneSide, SharedInteraction, SharedPick};
 

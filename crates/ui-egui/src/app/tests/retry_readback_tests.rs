@@ -957,7 +957,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         ("annotate.text.set", 1, Moves, |app, _| {
             let pane = &mut app.active_tab_mut().flow_pane;
             pane.drawings.place(
-                crate::drawings::DrawingTool::by_id("text").unwrap(),
+                quantick_drawings::DrawingTool::by_id("text").unwrap(),
                 ChartPoint::at(1.0, 100.0),
             );
             let target = drawing_text_control::target(app);
@@ -1195,7 +1195,7 @@ fn placed_long_position(app: &mut QuantickApp) -> Value {
     quantick_drawings::update(
         &mut pane.drawings,
         quantick_drawings::DrawingIntent::Place(quantick_drawings::Placement {
-            tool: crate::drawings::DrawingTool::by_id("long-position").unwrap(),
+            tool: quantick_drawings::DrawingTool::by_id("long-position").unwrap(),
             points: vec![ChartPoint::at(1.0, 100.0), ChartPoint::at(3.0, 95.0)],
             band: quantick_drawings::DrawingBand::Price,
             opening: quantick_drawings::NewDrawing::explicit(

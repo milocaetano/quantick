@@ -1,7 +1,7 @@
 use super::*;
 use crate::indicator_worker::IndicatorEvent;
-use crate::indicators::IndicatorViews;
 use crate::panel_test_support::TestPass as _;
+use quantick_chart::indicator_views::IndicatorViews;
 use quantick_indicators::{EvalError, IndicatorDescriptor, PlotId, PlotSpec, PlotStyle};
 
 fn descriptor(title: &str) -> IndicatorDescriptor {
