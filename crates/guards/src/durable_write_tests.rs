@@ -178,3 +178,29 @@ fn the_hook_reads_scanned_production_source_and_skips_allowlist_problems() {
     assert!(check_file(root.path(), "crates/ui-egui/src/export_tests.rs").is_empty());
     assert!(check_file(root.path(), "crates/feed/src/rates.rs").is_empty());
 }
+
+/// Every shell-layer crate is scanned: the window and its runtime both hold
+/// the trader's paths, so a write that moves between them stays in view.
+#[test]
+fn every_shell_layer_crate_is_scanned() {
+    for name in crate::graph::SHELL_LAYER {
+        assert!(
+            SCANNED_CRATES.contains(name),
+            "`{name}` is in the shell layer and the durable-write scan skips it"
+        );
+    }
+}
+
+/// A raw write in the shell's runtime is a finding like one in the window.
+#[test]
+fn a_raw_write_in_the_shell_runtime_is_a_finding() {
+    assert!(in_scope("crates/shell-runtime/src/paper_home.rs"));
+    assert!(!in_scope("crates/shell-runtime/src/paper_home_tests.rs"));
+    assert_eq!(
+        hits("fn save() { std::fs::write(\"a\", b\"\"); }\n")
+            .into_iter()
+            .map(|(line, raw)| (line, raw.name))
+            .collect::<Vec<_>>(),
+        [(1, "fs::write")]
+    );
+}

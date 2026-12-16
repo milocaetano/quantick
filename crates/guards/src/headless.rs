@@ -59,6 +59,15 @@
 //! There is no ratchet here and no recorded count. The tree is clean from the
 //! commit that adds this guard, and a number to negotiate with is the one
 //! thing that would let it drift back.
+//!
+//! # The shell's runtime
+//!
+//! [`TOOLKIT_FREE_CRATES`] are shell-layer crates: they may own threads, a
+//! runtime and the wall clock, so the rest of the list does not apply to them.
+//! The UI toolkit does. ADR 0001 keeps it out of `shell-runtime` so the crate
+//! cannot turn into the window without one, and this scan holds that line with
+//! the same matcher, over the crate's production source and its manifest's
+//! dependency names.
 
 use std::fs;
 use std::path::Path;
@@ -104,6 +113,20 @@ pub const HEADLESS_CRATES: &[&str] = &[
     "paper",
     "strategy",
 ];
+
+/// The shell-layer crates that may own threads, a runtime and the wall clock
+/// but never the UI toolkit: only the [`FORBIDDEN`] entries carrying
+/// [`UI_TOOLKIT`] are looked for in them.
+pub const TOOLKIT_FREE_CRATES: &[&str] = &["shell-runtime"];
+
+/// The rule a finding in a [`TOOLKIT_FREE_CRATES`] crate cites.
+const RULE_TOOLKIT_FREE: &str =
+    "docs/architecture/decisions/0001-shell-layer-and-painter-extraction.md: Safety fences for R1";
+
+/// What the guard asks for when a toolkit-free crate reaches the UI toolkit.
+pub const REMEDY_TOOLKIT_FREE: &str = "The shell's runtime reaches the UI toolkit. It keeps \
+     threads, sockets, sound and OS calls for the window and never paints: move the code that \
+     names egui or eframe back into `ui-egui`, and call the runtime from there with plain data.";
 
 /// One thing the headless rule forbids: how a finding spells it, and the
 /// identifier sequence that finds it.
@@ -291,7 +314,12 @@ struct Hit {
 /// green verdict over sources nobody opened is the failure this whole family
 /// exists to remove.
 fn sources(root: &Path, findings: &mut Vec<Finding>) -> Vec<String> {
-    let (paths, unlisted) = rust_sources(root, HEADLESS_CRATES, &in_scope);
+    let crates: Vec<&str> = HEADLESS_CRATES
+        .iter()
+        .chain(TOOLKIT_FREE_CRATES)
+        .copied()
+        .collect();
+    let (paths, unlisted) = rust_sources(root, &crates, &in_scope);
     for problem in unlisted {
         findings.push(Finding::new(format!("{problem} — {RULE}"), REMEDY));
     }
@@ -392,9 +420,51 @@ fn relative_to(path: &Path, root: &Path) -> String {
 fn in_scope(relative: &str) -> bool {
     relative.ends_with(".rs")
         && !is_test_path(relative)
-        && HEADLESS_CRATES
-            .iter()
+        && (HEADLESS_CRATES.iter())
+            .chain(TOOLKIT_FREE_CRATES)
             .any(|name| relative.starts_with(&format!("crates/{name}/src/")))
+}
+
+/// Whether a workspace-relative path lies in a [`TOOLKIT_FREE_CRATES`] crate.
+fn toolkit_free(relative: &str) -> bool {
+    TOOLKIT_FREE_CRATES
+        .iter()
+        .any(|name| relative.starts_with(&format!("crates/{name}/")))
+}
+
+/// The manifest of each [`TOOLKIT_FREE_CRATES`] crate.
+fn toolkit_free_manifest(relative: &str) -> bool {
+    TOOLKIT_FREE_CRATES
+        .iter()
+        .any(|name| relative == format!("crates/{name}/Cargo.toml"))
+}
+
+/// Every dependency a toolkit-free manifest names that is the UI toolkit, in
+/// any table. A name is split at `-` and `_`, so `egui-phosphor` and
+/// `egui_kittest` are the toolkit as much as `egui` is.
+fn toolkit_dependencies(root: &Path, relative: &str) -> Vec<Finding> {
+    let Ok(text) = fs::read_to_string(root.join(relative)) else {
+        return Vec::new();
+    };
+    crate::graph::dependency_names(&text)
+        .into_iter()
+        .filter(|name| {
+            name.split(['-', '_']).any(|part| {
+                forbidden_on(part)
+                    .iter()
+                    .any(|forbidden| forbidden.because == UI_TOOLKIT)
+            })
+        })
+        .map(|name| {
+            Finding::new(
+                format!(
+                    "{relative}: depends on `{name}` — {UI_TOOLKIT} in the shell's runtime — \
+                     {RULE_TOOLKIT_FREE}"
+                ),
+                REMEDY_TOOLKIT_FREE,
+            )
+        })
+        .collect()
 }
 
 /// Whether a crate-relative path holds test code rather than shipping source.
@@ -420,9 +490,13 @@ pub(crate) fn is_test_path(relative: &str) -> bool {
 /// of the module. Offsets cannot desync, and they keep
 /// [`size::production_source`] the one owner of where test code starts.
 fn hits(source: &str, path: &str) -> Vec<Hit> {
+    let toolkit_only = toolkit_free(path);
     let mut found = Vec::new();
     for (number, line) in numbered_production_lines(source) {
         for forbidden in forbidden_on(line) {
+            if toolkit_only && forbidden.because != UI_TOOLKIT {
+                continue;
+            }
             found.push(Hit {
                 path: path.to_owned(),
                 line: number,
@@ -558,6 +632,15 @@ pub(crate) fn contains_sequence(tokens: &[&str], needle: &[&str]) -> bool {
 
 /// Turn one hit into its finding.
 fn finding(hit: &Hit) -> Finding {
+    if toolkit_free(&hit.path) {
+        return Finding::new(
+            format!(
+                "{}:{}: reaches `{}` — {} in the shell's runtime — {RULE_TOOLKIT_FREE}",
+                hit.path, hit.line, hit.forbidden.name, hit.forbidden.because
+            ),
+            REMEDY_TOOLKIT_FREE,
+        );
+    }
     Finding::new(
         format!(
             "{}:{}: reaches `{}` — {} in a crate the headless rule names — {RULE}",
@@ -583,10 +666,15 @@ pub fn check(root: &Path) -> Vec<Finding> {
             continue;
         };
         for hit in hits(&source, path) {
-            match allowed
-                .iter()
-                .position(|a| a.path == hit.path && a.identifier == hit.forbidden.name)
-            {
+            // The toolkit ban in the shell's runtime has no signed exception.
+            let signed = if toolkit_free(&hit.path) {
+                None
+            } else {
+                allowed
+                    .iter()
+                    .position(|a| a.path == hit.path && a.identifier == hit.forbidden.name)
+            };
+            match signed {
                 Some(index) => used[index] = true,
                 None => findings.push(finding(&hit)),
             }
@@ -605,6 +693,12 @@ pub fn check(root: &Path) -> Vec<Finding> {
             REMEDY_STALE,
         ));
     }
+    for name in TOOLKIT_FREE_CRATES {
+        findings.extend(toolkit_dependencies(
+            root,
+            &format!("crates/{name}/Cargo.toml"),
+        ));
+    }
     findings
 }
 
@@ -616,6 +710,9 @@ pub fn check(root: &Path) -> Vec<Finding> {
 /// after every write is a hook that gets turned off. The whole-repo run owns
 /// that half.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
+    if toolkit_free_manifest(relative) {
+        return toolkit_dependencies(root, relative);
+    }
     if !in_scope(relative) {
         return Vec::new();
     }
@@ -629,9 +726,10 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
         return findings;
     };
     for hit in hits(&source, relative) {
-        if !allowed
-            .iter()
-            .any(|a| a.path == hit.path && a.identifier == hit.forbidden.name)
+        if toolkit_free(&hit.path)
+            || !allowed
+                .iter()
+                .any(|a| a.path == hit.path && a.identifier == hit.forbidden.name)
         {
             findings.push(finding(&hit));
         }
