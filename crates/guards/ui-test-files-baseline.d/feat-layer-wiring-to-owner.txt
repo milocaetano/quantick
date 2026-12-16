@@ -6,3 +6,5 @@ crates/ui-egui/src/app/tests/tab_workspace_tests.rs -2625
 crates/ui-egui/src/app/tests/tape_navigation_tests.rs -1761
 crates/ui-egui/src/pane/tests/mod.rs -1720
 !budget -10837
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/ui-egui/src/app/tests/feeds_sources_tests.rs -208
