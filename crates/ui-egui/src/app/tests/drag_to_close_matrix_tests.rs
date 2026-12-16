@@ -12,6 +12,12 @@
 //! table and each preset's tree, so a registered layout is covered by being
 //! registered. Every failure is gathered into one table before the test
 //! fails, so a run says everything that is wrong at once.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 use crate::panel_test_support::TestPass as _;
 
 use super::*;

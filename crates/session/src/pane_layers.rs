@@ -63,6 +63,10 @@ impl<F: FlowLayers> PaneLayerRead<'_, F> {
     fn flow_on(&self, switch: OrderflowSwitch) -> bool {
         (self.orderflow).is_some_and(|owner| switch_on(owner.config(), switch))
     }
+    #[expect(
+        clippy::unreachable,
+        reason = "local switches are read by `LayerState`, never routed here"
+    )]
     fn owner_on(&self, source: LayerSource, style: &ChartStyle) -> bool {
         match source {
             LayerSource::Local => unreachable!("local switches are read by LayerState"),
@@ -168,6 +172,10 @@ impl<F: FlowLayers> LayerWrites for PaneLayerWrite<'_, F> {
     fn facts(&self) -> LayerFacts {
         self.read().facts(None)
     }
+    #[expect(
+        clippy::unreachable,
+        reason = "local transitions are applied by `LayerState`, never routed here"
+    )]
     fn apply(&mut self, effect: LayerEffect, actions: &mut LayerActions) {
         match effect.source {
             LayerSource::Local => unreachable!("local transitions are applied by LayerState"),

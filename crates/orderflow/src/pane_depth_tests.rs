@@ -1,4 +1,10 @@
 //! Regressions consuming a real worker publication without rebuilding it.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::sync::Arc;
 

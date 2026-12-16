@@ -1,5 +1,11 @@
 //! Deterministic end-to-end integration test for the B3 mini-index (`WINFUT`)
 //! Cedro provider plugin pipeline through [`PluginSessionHub`].
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::time::Duration;
 

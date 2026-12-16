@@ -1,4 +1,10 @@
 //! A quiet but connected bridge must stop book loading and recover in place.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::time::Duration;
 

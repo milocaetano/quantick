@@ -2,6 +2,12 @@
 //! heartbeat is what tells it from a quiet account. The venue counts the
 //! silence only against times it is handed, and declares the link lost after
 //! missed heartbeats.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 mod support;
 

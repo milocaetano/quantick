@@ -1,3 +1,9 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 use super::*;
 use crate::panel_test_support::TestPass as _;
 use quantick_orderflow::HeatmapConfig;

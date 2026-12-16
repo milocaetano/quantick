@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 use super::*;
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_control::error::codes;

@@ -34,6 +34,12 @@
 //! not relax the comparison: the approved tape changes only with the trader's
 //! approval, and then the new golden is the file the failing run wrote, read
 //! and approved first.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::fmt::Write as _;
 use std::sync::Arc;

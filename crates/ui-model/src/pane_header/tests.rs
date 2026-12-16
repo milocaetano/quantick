@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 use super::*;
 use crate::Model as _;
 use quantick_chart::pane_header::{LayerToggle, SideRefusal};

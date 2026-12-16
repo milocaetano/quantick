@@ -9,16 +9,6 @@
 //! populated. The live WebSocket stream and reconnect handling build on top in
 //! later milestones.
 
-#![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )
-)]
-
 mod invariant;
 
 pub mod backfill;

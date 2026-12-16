@@ -2,6 +2,12 @@
 //! a decoder panic, a declared length past the limit is refused before any
 //! payload is read, an accepted frame stays within the codec's depth and
 //! string bounds, and every valid envelope survives encode then decode.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::io::Cursor;
 

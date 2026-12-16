@@ -315,6 +315,10 @@ fn legacy_spec(config: BarConfiguration) -> BarSpec {
     BarSpec::try_from(config).expect("a built-in configuration has a legacy spec")
 }
 
+#[expect(
+    clippy::unreachable,
+    reason = "the legacy parser raises only the variants matched above"
+)]
 fn legacy_error(error: BarConfigurationError) -> BarSpecError {
     match error {
         BarConfigurationError::NotKindParameter { text } => BarSpecError::NotKindParameter { text },

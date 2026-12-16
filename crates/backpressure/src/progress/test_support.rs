@@ -7,6 +7,12 @@
 //! drives its indicator and book workers through the same [`Gate`] so the
 //! schedule is the schedule, not a copy of it. Never part of a shipping
 //! build: the feature is a dev-dependency's to ask for.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a dev-only crate: a failed check or fixture panics like `assert!`"
+)]
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -1,3 +1,9 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 use quantick_control::{
     codec::{BoundedCodec, CodecError, FrameRole},
     fake::COUNTER_READ,

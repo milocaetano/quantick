@@ -13,8 +13,8 @@
 //! over more files than the signed ceiling ([`type_size`]), the window may not
 //! reach further into the UI crate than its signed ceiling ([`window_reach`]),
 //! no file in the UI crate may paint through egui more directly than its
-//! signed count ([`direct_paint`]), no production file may gain a panic site
-//! or a string error past its signed count ([`panic_hygiene`]), no file may
+//! signed count ([`direct_paint`]), no production file may gain a
+//! `Result<_, String>` past its signed count ([`panic_hygiene`]), no file may
 //! gain an inline test module past its signed count ([`test_modules`]), a
 //! test's temporary directory is minted by its crate's scratch module rather
 //! than spelled by hand ([`scratch`]), the crate graph runs one way and a
@@ -53,6 +53,12 @@
 //! grandfathered path came across unchanged; the only guard whose reach grew
 //! is [`encoding`], which now sees every crate rather than only the one it
 //! was born inside.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a dev-only crate: a failed check or fixture panics like `assert!`"
+)]
 
 pub mod app_lines;
 pub mod context;

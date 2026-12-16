@@ -1,4 +1,10 @@
 //! A plain second host using the public owned contract, with no desktop types.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 /// The three envelope fields this tier used to refuse together, now that
 /// only two of them are still refused together.
 ///

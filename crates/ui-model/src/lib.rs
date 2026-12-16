@@ -1,16 +1,6 @@
 //! Intent-driven UI state. Domain decisions remain in their owning crates.
 //! Time, snapshots and completion results arrive as intents; no clock is read.
 
-#![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )
-)]
-
 pub mod canvas_chrome_scene;
 pub mod canvas_guides;
 mod catalog;

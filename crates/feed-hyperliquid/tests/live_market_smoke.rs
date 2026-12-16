@@ -1,4 +1,10 @@
 //! Manual public-mainnet proof for every symbol shipped in the default config.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::time::Duration;
 

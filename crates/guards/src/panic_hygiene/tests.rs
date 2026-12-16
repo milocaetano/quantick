@@ -4,41 +4,27 @@ use super::*;
 use crate::scratch_dir::ScratchDir;
 
 #[test]
-fn each_panic_site_and_string_error_counts_once() {
+fn each_string_error_counts_once_and_panics_do_not() {
     let source = "\
-fn f(x: Option<u8>, y: Result<u8, E>) -> Result<u8, String> {
+fn f(x: Option<u8>) -> Result<u8, String> {
     let a = x.unwrap();
-    let b = y.expect(\"present\");
-    let c = x
-        .unwrap ( );
     if a == 0 { panic!(\"zero\") }
-    if b == 0 { unreachable!() }
-    todo!();
-    unimplemented!()
+    todo!()
 }
 type Parsed = std::result::Result<Vec<(u8, u8)>, String>;
-fn g() -> Result<Box<dyn Fn(u8) -> u8>, String> { todo !() }
+fn g() -> Result<Box<dyn Fn(u8) -> u8>, String> { unreachable!() }
 ";
-    assert_eq!(sites_of(source), 11);
+    assert_eq!(sites_of(source), 3);
 }
 
 #[test]
 fn look_alikes_are_not_counted() {
     let source = "\
 fn f(x: Option<u8>) -> io::Result<u8> {
-    let a = x.unwrap_or(0);
-    let b = x.unwrap_or_default();
-    let c = x.expect_err(e);
-    let d = res.unwrap_err();
-    let e = x.unwrap(fallback);
     let f: Result<String, Error> = parse();
     let g: Result<u8, StringError> = parse();
-    assert!(a > 0, \"no panic!() here\");
-    std::panic::catch_unwind(run);
-    expect(a);
+    let h = Result < x;
 }
-#[should_panic]
-fn h() {}
 ";
     assert_eq!(sites_of(source), 0);
 }
@@ -46,14 +32,13 @@ fn h() {}
 #[test]
 fn test_code_comments_and_strings_are_not_counted() {
     let source = "\
-// x.unwrap() in a comment
-/// panic!(\"in a doc\")
+// Result<u8, String> in a comment
 fn label() -> &'static str {
-    \"x.unwrap() Result<u8, String>\"
+    \"Result<u8, String>\"
 }
 #[cfg(test)]
 mod tests {
-    fn f() -> Result<(), String> { None.unwrap(); panic!() }
+    fn f() -> Result<(), String> { Ok(()) }
 }
 ";
     assert_eq!(sites_of(source), 0);
@@ -78,8 +63,8 @@ fn tree(files: &[(&str, &str)], baseline: &str) -> ScratchDir {
     root
 }
 
-const TWICE: &str = "fn f(x: Option<u8>) { x.unwrap(); x.expect(\"y\"); }\n";
-const ONCE: &str = "fn f(x: Option<u8>) { x.unwrap(); }\n";
+const TWICE: &str = "fn f() -> Result<u8, String> { g::<Result<u8, String>>() }\n";
+const ONCE: &str = "fn f() -> Result<u8, String> { Ok(1) }\n";
 const AT_TWO: &str = "!budget 2\ncrates/engine/src/bar.rs 2\n";
 
 #[test]
@@ -105,15 +90,15 @@ fn a_file_gaining_a_site_fails_naming_typed_errors() {
     let root = tree(
         &[(
             "crates/engine/src/bar.rs",
-            "fn f(x: Option<u8>) -> Result<u8, String> { x.unwrap(); panic!() }\n",
+            "fn f() -> Result<u8, String> { g::<Result<u8, String>>().and(h::<Result<u8, String>>()) }\n",
         )],
         AT_TWO,
     );
     let findings = check(&root);
     assert!(
-        findings.iter().any(|f| f
-            .line
-            .contains("bar.rs: 3 panic sites and string errors, ceiling 2")),
+        findings
+            .iter()
+            .any(|f| f.line.contains("bar.rs: 3 string errors, ceiling 2")),
         "{:?}",
         findings.iter().map(|f| &f.line).collect::<Vec<_>>()
     );
@@ -122,7 +107,7 @@ fn a_file_gaining_a_site_fails_naming_typed_errors() {
 }
 
 #[test]
-fn a_new_file_that_panics_fails() {
+fn a_new_file_with_a_string_error_fails() {
     let root = tree(
         &[
             ("crates/engine/src/bar.rs", TWICE),
@@ -146,31 +131,6 @@ fn a_fall_asks_for_tighten_and_tighten_writes_it() {
         .unwrap()
         .count();
     assert_eq!(raises, 1, "the cut is a fragment, never a baseline edit");
-}
-
-#[test]
-fn an_expect_on_self_is_a_methods_own_call_and_not_counted() {
-    let own = "fn parse(&mut self) { self.expect(&Tok::Comma); self\n.expect(&Tok::Dot); }\n";
-    assert_eq!(sites_of(own), 0);
-    let option = "fn f(&self, x: Option<u8>) { x.expect(\"a\"); self.field.expect(\"b\"); self.a.self.expect(\"c\"); }\n";
-    assert_eq!(sites_of(option), 3);
-}
-
-#[test]
-fn an_expect_on_self_counts_where_self_can_be_an_option() {
-    let source = "impl<T> Invariant<T> for Option<T> { fn invariant(self) -> T { self.expect(\"held\") } }\n";
-    assert_eq!(sites_of(source), 1);
-    for target in [
-        "&Option<T>",
-        "&mut Result<T, E>",
-        "std::option::Option<T>",
-        "io::Result<T>",
-    ] {
-        let source = format!(
-            "impl<T> Held<T> for {target} {{ fn held(self) -> T {{ self.expect(\"held\") }} }}\n"
-        );
-        assert_eq!(sites_of(&source), 1, "{target}");
-    }
 }
 
 #[test]

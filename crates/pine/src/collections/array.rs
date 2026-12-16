@@ -144,6 +144,6 @@ pub(super) fn execute(
                 .collect();
             Ok(Value::Str(Rc::new(values.join(separator))))
         }
-        _ => unreachable!("array operation"),
+        _ => crate::invariant::broken("array operation"),
     }
 }

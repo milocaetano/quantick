@@ -1,4 +1,10 @@
 //! A second consumer uses only the public core/document contract, with no app.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 use quantick_workspace::arrangement::{
     ArrangementLifecycle, Command, Effect, RestoreEffect, RestoreMode, TabFacts, TabId, Topology,
     Transition,

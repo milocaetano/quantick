@@ -1,6 +1,10 @@
 //! Embeds `assets/icon.ico` as the Windows executable's resource icon (the one
 //! Explorer, the taskbar and Alt+Tab show). No-op on other targets.
 
+#[expect(
+    clippy::expect_used,
+    reason = "a build script fails the build by panicking"
+)]
 fn main() {
     #[cfg(windows)]
     {

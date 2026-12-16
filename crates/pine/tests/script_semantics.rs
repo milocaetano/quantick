@@ -2,6 +2,12 @@
 //! history vs warmup, `var` vs plain vs `varip`, tuples, block expressions,
 //! call-site identity, the loop budget, division by zero, and the rollback
 //! property — the §6 list, written as the spec the interpreter must meet.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use quantick_indicators::{Ctx, EvalError, Indicator, IndicatorBar, PlotId, PreviewFrame, ta};
 use quantick_pine::{ScriptIndicator, compile};

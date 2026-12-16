@@ -142,6 +142,7 @@ mod chrome;
 pub(crate) mod control_host;
 pub(crate) use control_host::{ChromePort, ControlWindow, GatewayPort, TabsPort};
 pub(crate) mod deal_recording_wiring;
+#[allow(clippy::expect_used, reason = "dev-only demo stager")]
 mod demo_hooks;
 pub(crate) mod drawing_controller;
 

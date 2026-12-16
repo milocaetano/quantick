@@ -1,6 +1,7 @@
 //! The History press and its cancel against a real tab session: one press,
 //! one page and one cancel through the handlers leave the session exactly as
 //! the same acts sent straight to [`TabSession::dispatch`] do.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 
 use std::time::Instant;
 

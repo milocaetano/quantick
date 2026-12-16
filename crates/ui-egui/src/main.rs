@@ -7,9 +7,6 @@
 //! can be switched live from the chart. Frame time and feed lag are surfaced
 //! on screen and in structured logs.
 
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
-#![cfg_attr(not(test), deny(clippy::panic))]
-
 #[cfg(test)]
 #[path = "../../engine/tests/support/seventh_bar.rs"]
 mod bar_extension_fixture;

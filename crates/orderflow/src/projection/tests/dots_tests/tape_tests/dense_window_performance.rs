@@ -1,4 +1,10 @@
 //! Opt-in synthetic density matching the long WIN tape QA workload.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use super::*;
 use crate::projection::{TapeDotFrame, TapeDotMemory, TapeDotView, project_live, project_settled};

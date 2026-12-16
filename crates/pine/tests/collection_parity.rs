@@ -1,4 +1,10 @@
 //! C51: hand-calculated commit/preview golden, recorded before IR implementation.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 use quantick_indicators::{Ctx, Indicator, IndicatorBar, PlotId};
 use quantick_pine::{ScriptIndicator, compile};
 

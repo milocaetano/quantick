@@ -4,6 +4,12 @@
 //! The builtin used to be accepted and inert. Now it writes the bar paint
 //! channel, so what needs proving is not "it compiles" but "the colour lands
 //! on the bar that asked for it, and nowhere else".
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use quantick_indicators::{Ctx, EvalError, Indicator, IndicatorBar, PreviewFrame, Rgba8};
 use quantick_pine::{ScriptIndicator, compile};

@@ -1,6 +1,12 @@
 //! The rules the gateway keeps on its sockets — handshake, capacity, rate,
 //! timeouts, idempotency of request IDs, parked waits and shutdown — proved
 //! against a running gateway with no window behind it (`support`).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 mod support;
 

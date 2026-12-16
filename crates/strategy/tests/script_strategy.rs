@@ -1,6 +1,12 @@
 //! A Pine script armed as an alarm-only strategy: its `alertcondition`s are
 //! the trigger, the title's first word is the side, and any placement the
 //! kernel knows decides where the alarm may ring.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use quantick_engine::{Bar, Side};
 use quantick_strategy::runner::StrategyPort;

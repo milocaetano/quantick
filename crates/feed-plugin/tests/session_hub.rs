@@ -1,5 +1,11 @@
 //! Integration tests for `quantick-feed-plugin` using an in-process fake
 //! plugin speaking NDJSON over loopback TCP (no real subprocesses).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::time::Duration;
 

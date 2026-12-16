@@ -1,5 +1,11 @@
 //! Verifies that a continuity anomaly produces a structured, labelled tracing
 //! event — the "a log excerpt alone explains what happened" requirement.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::sync::{Arc, Mutex};
 

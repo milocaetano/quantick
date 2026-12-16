@@ -1,3 +1,0 @@
-# The one audited home of this crate's unwrap and panic sites: three calls that name their invariant.
-crates/workspace/src/invariant.rs +3
-!budget +3

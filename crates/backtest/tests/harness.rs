@@ -5,6 +5,12 @@
 //! written against nothing but the public trait can dock, drive the loop and
 //! read indicator columns, so can WP-03's operational rules — the port is a
 //! port and not a shape the built-in strategies happen to have.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::path::Path;
 

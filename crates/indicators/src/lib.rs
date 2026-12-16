@@ -22,16 +22,6 @@
 //! - guarded by [`golden`] tests that replay fixed fixtures twice and require
 //!   byte-identical plot output.
 
-#![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )
-)]
-
 pub mod fmath;
 pub mod golden;
 pub mod native;

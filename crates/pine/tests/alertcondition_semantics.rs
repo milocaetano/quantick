@@ -1,6 +1,12 @@
 //! `alertcondition` semantics: an alarm is raised by a commit run whose
 //! condition holds, once, and never by a preview run — a forming bar may
 //! still change its mind.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use quantick_indicators::{Ctx, FiredAlert, Indicator, IndicatorBar};
 use quantick_pine::{ScriptIndicator, compile};

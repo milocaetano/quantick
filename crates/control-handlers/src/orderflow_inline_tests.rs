@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 use super::*;
 use quantick_orderflow::projection::GapPrimitive;
 use quantick_stores::ui_state::PanelSection;

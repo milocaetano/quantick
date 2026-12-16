@@ -1,4 +1,10 @@
 //! C1/C2: shipped assets through the public compiler and Indicator port.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 use quantick_indicators::{Ctx, Indicator, IndicatorBar, InputValue};
 use quantick_pine::{ScriptIndicator, compile};
 

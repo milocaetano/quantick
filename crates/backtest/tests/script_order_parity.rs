@@ -5,6 +5,12 @@
 //! The chart's path is the one a tab steps a script instance through: the
 //! account consumes the print, the instance hears its events, and a closed
 //! bar is judged with the account lent to the runner.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::fmt::Write as _;
 use std::path::Path;

@@ -26,6 +26,12 @@
 //!
 //! The budgets are declared first, each with the calibration it was set
 //! from, and never read back from a measurement.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::cell::RefCell;
 use std::ops::Range;

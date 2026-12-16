@@ -1,6 +1,12 @@
 //! What the broker venue refuses, and what it never does: send twice, touch
 //! another program's exposure, trade a hedging account, close on a reset,
 //! or pretend a lost link is a live one.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 mod support;
 

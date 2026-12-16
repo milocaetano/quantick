@@ -1,4 +1,10 @@
 //! This separate test binary measures only the current thread's borrowed layout reads.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 use quantick_workspace::{
     layout_document::{LayoutBook, LayoutId},
     session::LayoutSession,

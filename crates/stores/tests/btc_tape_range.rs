@@ -1,6 +1,12 @@
 //! The shipped BTC tape looks over unchanged, attributed Binance recordings.
 //! Native cells are admitted only after their 100 ms window closes, so every
 //! measured group has the same causal history as an incrementally drawn tape.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr as _;

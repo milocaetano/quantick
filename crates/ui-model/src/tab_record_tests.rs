@@ -1,5 +1,11 @@
 //! The tab record over a fake tab: what it saves, the recipe and signal it
 //! reads, the bar rules it puts and what a new tab inherits.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use super::*;
 use quantick_chart::pane_switch::FLIP_ON_DRAG;

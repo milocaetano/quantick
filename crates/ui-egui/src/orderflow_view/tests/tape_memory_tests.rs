@@ -1,4 +1,10 @@
 //! The live painter owns a persistent display history within each pane.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use super::*;
 use quantick_orderflow::projection::{

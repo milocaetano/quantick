@@ -8,6 +8,12 @@
 //! sessions each so the per-session reset is crossed too, and compares the
 //! full `SessionRun` of every run with the golden file recorded before the
 //! seam moved.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::fmt::Write as _;
 use std::path::Path;

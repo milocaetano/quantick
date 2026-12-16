@@ -215,6 +215,10 @@ unsafe_code = "deny"
 
 # Additional zero-warning clippy lints (`warnings = "deny"` promotes each to an error).
 [workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"

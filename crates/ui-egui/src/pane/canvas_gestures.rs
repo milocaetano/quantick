@@ -207,6 +207,7 @@ impl ChartPane {
 }
 
 /// Execute the navigation effects on the established feature owners.
+#[expect(clippy::unreachable, reason = "only gesture intents arrive here")]
 pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction::pane::Intent) {
     use crate::indicator_worker::SlotId;
     use quantick_chart_interaction::pane::{Effect, update};

@@ -277,9 +277,9 @@ impl Compiler {
             | NodeKind::TupleDeclare { .. }
             | NodeKind::Reassign { .. }
             | NodeKind::FunctionDef { .. }
-            | NodeKind::ExprStmt { .. }) => {
-                unreachable!("statement node {other:?} reached the expression walker")
-            }
+            | NodeKind::ExprStmt { .. }) => crate::invariant::broken(&format!(
+                "statement node {other:?} reached the expression walker"
+            )),
         }
     }
 
@@ -695,7 +695,7 @@ impl Compiler {
                     }
                 }
             }
-            _ => unreachable!("input_call only receives input builtins"),
+            _ => crate::invariant::broken("input_call only receives input builtins"),
         };
         self.inputs.push(spec);
         self.input_of_call[call.index()] = Some(index);

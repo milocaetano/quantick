@@ -1,4 +1,10 @@
 //! Fixed, offline oracle and application regression measurements.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 mod parity_support;
 use parity_support::{bars, golden, root, run, snapshot};
 use quantick_indicators::Indicator;

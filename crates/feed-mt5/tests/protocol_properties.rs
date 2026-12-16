@@ -3,6 +3,12 @@
 //! hands over more than [`MAX_LINE_BYTES`] and frames exactly the lines that
 //! fit, and every message either side writes decodes to what it was built
 //! from.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use proptest::prelude::*;
 use quantick_feed_mt5::{

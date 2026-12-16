@@ -10,5 +10,11 @@
 //! (`engine`'s seventh bar, `control`'s published schemas) stays with the
 //! crate that owns the type, because linking it here would hand every crate
 //! that tests on disk that domain crate too.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a dev-only crate: a failed check or fixture panics like `assert!`"
+)]
 
 pub mod scratch;

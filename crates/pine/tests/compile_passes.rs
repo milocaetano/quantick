@@ -1,6 +1,12 @@
 //! Compile-pass behavior, tested through the public `compile()` entry:
 //! declaration collection, slot resolution, call-site identity, const-folded
 //! kernel lengths, max_bars_back inference and the §3.1 reject list.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use quantick_indicators::{InputSpec, PlotStyle, SourceId};
 use quantick_pine::compile::{MAX_BARS_BACK_CAP, Resolution};

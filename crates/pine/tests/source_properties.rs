@@ -3,6 +3,12 @@
 //! every token and error points inside the source, and nesting past the
 //! parser's bound is refused with an error instead of recursion. Inputs are
 //! random text, fragment soup, and edits of the real scripts in the corpus.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::fs;
 use std::path::Path;

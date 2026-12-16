@@ -85,6 +85,7 @@ pub(super) struct EditorWiring<'a> {
 }
 
 impl EditorHost for EditorWiring<'_> {
+    #[expect(clippy::unreachable, reason = "the editor routes only its own effects")]
     fn update(&mut self, intent: Intent) -> Vec<Effect> {
         let effects = self.surfaces.script_editor.update(intent).model_effects;
         effects

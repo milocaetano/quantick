@@ -302,7 +302,7 @@ fn scalar_words(value: &Value) -> (u64, u64) {
         Value::NaBool => (8, 0),
         Value::NaColor => (9, 0),
         Value::NaString => (10, 0),
-        Value::Str(_) | Value::Tuple(_) => unreachable!("aggregate encoding"),
+        Value::Str(_) | Value::Tuple(_) => crate::invariant::broken("aggregate encoding"),
     }
 }
 
@@ -326,7 +326,7 @@ fn scalar(tag: u64, payload: u64) -> Value {
         8 => Value::NaBool,
         9 => Value::NaColor,
         10 => Value::NaString,
-        _ => unreachable!("packed scalar tag"),
+        _ => crate::invariant::broken("packed scalar tag"),
     }
 }
 

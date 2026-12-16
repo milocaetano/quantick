@@ -1,6 +1,7 @@
 //! Binds the headless launch scenario to the window between restoration and its first frame.
 use super::GatewayPort;
 #[cfg(any(feature = "scenario-harness", test))]
+#[allow(clippy::expect_used, reason = "dev-only demo stager")]
 mod native;
 
 pub(super) fn apply_launch_phase<D: GatewayPort>(

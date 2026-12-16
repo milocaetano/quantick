@@ -1,0 +1,3 @@
+# Three reasoned lint attributes on dev-only demo modules, replacing the crate-level deny.
+crates/ui-egui +3
+!budget +3

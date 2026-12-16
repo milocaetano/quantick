@@ -3,8 +3,14 @@
 //! after the application's own adapter.
 //! Test-only: built for this crate's tests, and for another crate's through the
 //! `test-support` feature, enabled from a dev-dependency only.
-
-#![cfg_attr(not(test), allow(dead_code, clippy::expect_used))]
+#![cfg_attr(not(test), allow(dead_code))]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    reason = "test fakes: a failed expectation panics like `assert!`"
+)]
 
 use quantick_engine::{Side, Trade};
 use quantick_sources::history_reach::{HistoryReach, ReachProgress};

@@ -2,6 +2,12 @@
 //!
 //! These prove the whole in-process path — accept → hello → backfill → live →
 //! goodbye — without MetaTrader, using the exact wire format the EA emits.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::time::Duration;
 

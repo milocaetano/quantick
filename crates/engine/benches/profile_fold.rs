@@ -1,6 +1,12 @@
 //! Range-profile benchmark: how fast does a profile fold a long venue prefix?
 //! Backfilled candles join as approximated ladders (volume spread over high-low), which costs
 //! `O(candles x rows)`. Dependency-free; run `cargo bench -p quantick-engine --bench profile_fold`.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::hint::black_box;
 use std::time::Instant;
