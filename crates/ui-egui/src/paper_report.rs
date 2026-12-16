@@ -1,6 +1,6 @@
 //! Native IO and painting for the one report model owned by each paper account.
-use crate::timezone::TzOffset;
 use eframe::egui;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::pnl::PnlReader;
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_paper::report::calendar::DaySet;

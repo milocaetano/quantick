@@ -3,8 +3,9 @@
 //! [`Rig`] is one chart pane reduced to its live path: a [`ChartState`], the
 //! lane cursor, the production [`IndicatorWorker`] hosting `native.cvd`, and
 //! the production [`BookWorker`] recording aggressions and depth — fed per
-//! frame exactly as `pane/series.rs` and `orderflow_view.rs` feed them, with
-//! the per-frame reads that are the parked queue's retry points.
+//! frame exactly as `quantick_session::pane_core` and `orderflow_view.rs`
+//! feed them, with the per-frame reads that are the parked queue's retry
+//! points.
 //!
 //! "Every trade arrived" is checked three independent ways: the indicator's
 //! committed rows equal the closed bars and its last row equals the

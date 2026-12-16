@@ -31,6 +31,12 @@ fn an_agents_script_is_an_operators_and_detaches() {
     let detached = detach_slot(&mut window, &mut access).expect("the operator's own slot");
     assert_eq!(detached["detached"], true);
     assert_eq!(access.events.len(), 2, "attach and detach are journaled");
+    for event in &access.events {
+        assert_eq!(
+            event.payload["script"]["slot_id"], "0",
+            "the readback field"
+        );
+    }
 }
 
 #[test]

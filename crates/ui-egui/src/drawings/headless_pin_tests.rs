@@ -8,8 +8,9 @@ use eframe::egui;
 use egui_phosphor::regular as phosphor;
 use quantick_drawings::{icons, palette};
 
-use super::{DRAWING_TOOLS, shortcut_key, to_color32};
+use super::{shortcut_key, to_color32};
 use crate::theme;
+use quantick_drawings::DRAWING_TOOLS;
 
 #[test]
 fn the_mark_palette_is_the_theme() {

@@ -9,17 +9,21 @@ use crate::panel_test_support::ShowInRoot as _;
 const SCREEN: egui::Rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(500.0, 700.0));
 
 fn place_rectangles(app: &mut QuantickApp, count: usize) {
-    let rectangle = drawings::DRAWING_TOOLS
+    let rectangle = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
         .expect("the rectangle tool is registered");
     let pane = &mut app.active_tab_mut().flow_pane;
     for offset in 0..count {
         let first = offset as f32 * 10.0;
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(first + 1.0, 100.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(first + 5.0, 110.0));
+        pane.drawings.place(
+            rectangle,
+            quantick_drawings::ChartPoint::at(first + 1.0, 100.0),
+        );
+        pane.drawings.place(
+            rectangle,
+            quantick_drawings::ChartPoint::at(first + 5.0, 110.0),
+        );
     }
     pane.drawings.select(None);
     assert_eq!(pane.drawings.items().len(), count);
@@ -268,16 +272,18 @@ fn a_menu_ask_for_another_chart_is_dropped() {
 fn a_menu_ask_applies_on_its_own_chart_and_so_does_the_undo() {
     let (mut h, _commands) = split_harness(200);
     let app = h.state_mut();
-    let rectangle = drawings::DRAWING_TOOLS
+    let rectangle = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
         .expect("the rectangle tool is registered");
     let time = app.active_tab_mut().pane_mut(PaneSide::Time(0));
     for first in [1.0, 11.0] {
         time.drawings
-            .place(rectangle, drawings::ChartPoint::at(first, 100.0));
-        time.drawings
-            .place(rectangle, drawings::ChartPoint::at(first + 4.0, 110.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(first, 100.0));
+        time.drawings.place(
+            rectangle,
+            quantick_drawings::ChartPoint::at(first + 4.0, 110.0),
+        );
     }
     time.drawings.select(None);
     let time_id = time.id;

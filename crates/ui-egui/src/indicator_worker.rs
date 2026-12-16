@@ -1,7 +1,5 @@
 //! The indicator worker, on this window's threads and clock; the runtime is
 //! `quantick_chart::indicator_session`'s.
-use crate::live_envelope::INDICATOR_EVENT_QUEUE;
-use crate::worker_progress::{OsThreads, WorkerProgress};
 #[cfg(test)]
 use event_fixture::trade;
 pub(crate) use quantick_chart::indicator_session::{
@@ -13,6 +11,7 @@ pub(crate) use quantick_chart::indicator_session::{
 };
 #[cfg(test)]
 use quantick_engine::Bar;
+use quantick_feed::worker_threads::OsThreads;
 #[cfg(test)]
 use quantick_indicators::Rgba8;
 #[cfg(test)]
@@ -22,15 +21,7 @@ pub(crate) mod event_fixture;
 /// Spawn the indicator thread.
 #[must_use]
 pub(crate) fn spawn() -> IndicatorWorker {
-    spawn_with_progress(WorkerProgress::on::<OsThreads>())
-}
-
-pub(crate) fn spawn_with_progress(progress: WorkerProgress) -> IndicatorWorker {
-    IndicatorWorker::start::<OsThreads>(
-        progress,
-        INDICATOR_EVENT_QUEUE,
-        quantick_stores::script_library::script_title,
-    )
+    IndicatorWorker::start_live::<OsThreads>(quantick_stores::script_library::script_title)
 }
 
 #[cfg(test)]

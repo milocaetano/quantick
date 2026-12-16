@@ -138,8 +138,10 @@ const TOP_OF_THE_GRAPH: &str = "ui-egui";
 ///
 /// Raised once, 24 to 25, when the tab moved into session (#1783): the shell
 /// names the feed values it paints (`quantick-sources`) directly instead of
-/// through a session re-export.
-pub const APP_DEPENDENCY_CEILING: usize = 25;
+/// through a session re-export. Lowered back to 24 when the worker threads
+/// and the live envelope moved into `feed`, taking `quantick-backpressure`
+/// off the shell's own list.
+pub const APP_DEPENDENCY_CEILING: usize = 24;
 
 /// The shell layer: the crates that may link what owns threads, sockets and OS
 /// windows (`feed`, `gateway`, `platform`), and that [`APP_DEPENDENCY_CEILING`]

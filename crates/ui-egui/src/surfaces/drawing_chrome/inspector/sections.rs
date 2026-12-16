@@ -11,10 +11,8 @@ use super::super::{
     BAR_DRAG_SPEED, Chrome as DrawingChromeSurface, DrawingEnv, InspectorActions, InspectorTab,
     PRICE_DRAG_STEPS, RecordingPresetHost,
 };
-use crate::drawings::{
-    self, Drawing, DrawingTool, MAX_DRAWING_FILL_ALPHA, MAX_DRAWING_WIDTH_PX, MIN_DRAWING_WIDTH_PX,
-    PresetContext, PresetHost,
-};
+use crate::drawings::{self, Drawing};
+use quantick_drawings::{DrawingTool, MAX_DRAWING_FILL_ALPHA, MAX_DRAWING_WIDTH_PX, MIN_DRAWING_WIDTH_PX, PresetContext, PresetHost};
 use crate::theme;
 use quantick_ui_model::drawing_chrome::RowKind;
 

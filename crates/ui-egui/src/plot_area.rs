@@ -11,7 +11,7 @@
 //!
 //! Nothing here reads application state. Given a rect it returns rects; given
 //! an instant it returns a string. It depends on [`crate::indicators`] for the
-//! pane band it carves and on [`crate::chart`] and [`crate::timezone`] for the
+//! pane band it carves and on [`crate::chart`] and [`quantick_engine::civil`] for the
 //! label format, and on nothing above itself.
 
 use eframe::egui;
@@ -35,7 +35,7 @@ const PLOT_RIGHT_PAD_PX: f32 = 16.0;
 pub fn plot_split(
     area: egui::Rect,
     live_strip_width: f32,
-    pane_sizing: &[crate::indicators::PaneSizing],
+    pane_sizing: &[quantick_chart::indicator_views::PaneSizing],
 ) -> PlotAreas {
     plot_split_with_metrics(area, live_strip_width, pane_sizing, Default::default())
 }
@@ -43,7 +43,7 @@ pub fn plot_split(
 pub fn plot_split_with_metrics(
     area: egui::Rect,
     live_strip_width: f32,
-    pane_sizing: &[crate::indicators::PaneSizing],
+    pane_sizing: &[quantick_chart::indicator_views::PaneSizing],
     metrics: quantick_appearance::AxisMetrics,
 ) -> PlotAreas {
     let plot = area.with_max_x(area.right() - PLOT_RIGHT_PAD_PX);
