@@ -42,14 +42,11 @@ pub(super) trait FrameCalls: GatewayPort {
             let _ = self.control_action(id, 1, crate::control::ActionOrigin::Human, input);
         }
     }
-    #[cfg(any(feature = "control-harness", test))]
-    fn enable_scenario_control(&mut self, ctx: &egui::Context) {
+    fn enable_launch_control(&mut self, ctx: &egui::Context) {
         let control = self.workspace_calls().control;
-        if control.scenarios.take_enable()
-            && let Some(access) = control.control_access.as_mut()
-        {
-            access.enable(ctx);
-        }
+        let wanted = std::mem::take(&mut control.enable_at_launch);
+        (control.control_access.iter_mut().filter(|_| wanted))
+            .for_each(|access| access.enable(ctx));
     }
     /// The gateway's frame work, lent the window, when it has any.
     fn service_gateway(&mut self, ctx: &egui::Context) {

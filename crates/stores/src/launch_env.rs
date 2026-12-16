@@ -54,6 +54,10 @@ pub struct LaunchEnv {
     symbol: Option<OsString>,
     /// `QUANTICK_BOOK_DEPTH`, raw; the feed crate parses and clamps it.
     pub book_depth: Option<String>,
+    /// `QUANTICK_CONTROL_ACCESS=1`: local agent access (the observer) opens
+    /// with the window, as the access panel's own button would. Exactly `1`;
+    /// any other value leaves it off.
+    pub control_access: bool,
     pub paths: OperatorPaths,
 }
 
@@ -69,6 +73,7 @@ impl LaunchEnv {
             LogFormat::Text
         };
         let book_depth = text("QUANTICK_BOOK_DEPTH");
+        let control_access = text("QUANTICK_CONTROL_ACCESS").is_some_and(|raw| raw == "1");
         let replay_dir = text("QUANTICK_REPLAY_DIR");
         let deals_dir = text("QUANTICK_DEALS_DIR");
         let indicators_dir = text("QUANTICK_INDICATORS_DIR");
@@ -79,6 +84,7 @@ impl LaunchEnv {
             feed: lookup("QUANTICK_DEFAULT_FEED"),
             symbol: lookup("QUANTICK_DEFAULT_SYMBOL"),
             book_depth,
+            control_access,
             paths: OperatorPaths {
                 replay_dir,
                 deals_dir,

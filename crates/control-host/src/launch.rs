@@ -19,7 +19,6 @@ pub const CONTROL_EVIDENCE_HOOK_FRAMES: u32 = 120;
 /// The launch scenarios still pending, one of each kind.
 #[derive(Debug, Default)]
 pub struct LaunchScenarios {
-    pending_control_access_enable: bool,
     pending_control_annotation: Option<String>,
     pending_control_notification: Option<String>,
     pending_control_evidence: Option<String>,
@@ -31,7 +30,6 @@ pub struct LaunchScenarios {
 /// What the launch hooks asked for, as read: `None` where a hook was unset.
 #[derive(Debug, Default)]
 pub struct LaunchRequests {
-    pub enable_access: bool,
     pub annotation: Option<String>,
     pub notification: Option<String>,
     pub evidence: Option<String>,
@@ -55,7 +53,6 @@ impl ControlLaunch {
         let mut value = |name| lookup(name).and_then(|raw| raw.into_string().ok());
         let panel = value("QUANTICK_CONTROL_PANEL").is_some_and(|raw| raw == "1");
         let scopes = value("QUANTICK_CONTROL_SCOPES");
-        let access = value("QUANTICK_CONTROL_ACCESS").is_some_and(|raw| raw == "1");
         let mark = value("QUANTICK_CONTROL_MARK")
             .filter(|raw| !raw.trim().is_empty())
             .map(|raw| if raw == "1" { String::new() } else { raw });
@@ -66,7 +63,6 @@ impl ControlLaunch {
             panel,
             scopes,
             scenarios: LaunchScenarios::new(LaunchRequests {
-                enable_access: access,
                 annotation,
                 notification,
                 evidence,
@@ -151,7 +147,6 @@ pub enum NotificationStep {
 /// application's launch tests to assert a hook was consumed exactly once.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PendingScenarios<'a> {
-    pub enable: bool,
     pub mark: Option<&'a str>,
     pub annotation: Option<&'a str>,
     pub notification: Option<&'a str>,
@@ -163,17 +158,12 @@ impl LaunchScenarios {
     #[must_use]
     pub fn new(requests: LaunchRequests) -> Self {
         Self {
-            pending_control_access_enable: requests.enable_access,
             pending_control_annotation: requests.annotation,
             pending_control_notification: requests.notification,
             pending_control_evidence: requests.evidence,
             pending_control_mark: requests.mark,
             evidence_frames: 0,
         }
-    }
-
-    pub fn take_enable(&mut self) -> bool {
-        std::mem::take(&mut self.pending_control_access_enable)
     }
 
     pub fn take_mark(&mut self) -> Option<String> {
@@ -297,7 +287,6 @@ impl LaunchScenarios {
     #[must_use]
     pub fn pending(&self) -> PendingScenarios<'_> {
         PendingScenarios {
-            enable: self.pending_control_access_enable,
             mark: self.pending_control_mark.as_deref(),
             annotation: self.pending_control_annotation.as_deref(),
             notification: self.pending_control_notification.as_deref(),
