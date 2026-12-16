@@ -1,38 +1,548 @@
-//! Every pane's header line names its own bars, view, layers, sizes and
-//! indicators, and changes them, wherever focus sits.
-use crate::panel_test_support::TestPass as _;
-
+//! The pane header's wiring through the whole app: real input reaching the pane
+//! it names, what the header paints, and what the scene says of it. What each
+//! header shows and refuses is decided and tested in `quantick-chart`'s
+//! `pane_header` and `flow_band`, `quantick-ui-model`'s `pane_header`,
+//! `quantick-orderflow` and `quantick-workspace`'s `orderflow_panel`;
+//! `quantick-ui-model/src/pane_header/coverage.md` maps each case to its owner.
 use super::candle_aggression::context_fixture;
+use super::candle_aggression::context_harness;
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use crate::state::BarSpec;
 use crate::ui_state::PanelSection;
 use quantick_chart::pane_header::{BubbleSample, HeaderControl, LayerToggle};
 use quantick_control_handlers::orderflow_settings::{
     CLOSE_CAPABILITY_ID, OPEN_CAPABILITY_ID, SECTION_CAPABILITY_ID,
 };
+use quantick_control_handlers::wire::bubble_scale::BubbleScaleTarget;
 use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
 use quantick_orderflow::{LaneFold, LaneSide, LaneView};
 use quantick_workspace::orderflow_panel::{PANEL_MAX_WIDTH_PX, PANEL_MIN_WIDTH_PX, PanelControl};
 use serde_json::json;
 
+const TRAIL: HeaderControl = HeaderControl::Side(LaneSide::Trail);
+const TAPE: HeaderControl = HeaderControl::Side(LaneSide::Tape);
+const GEAR: HeaderControl = HeaderControl::Settings(PanelControl::Gear);
+const PANEL_CLOSE: HeaderControl = HeaderControl::Settings(PanelControl::Close);
+const VIEW_KEYS: egui::Modifiers = egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT);
+
+/// The split context fixture under kittest, its flow pane on 2000-tick bars
+/// and focused.
+fn flow_harness() -> (AppHarness, impl Sized) {
+    let (mut h, events, commands) = context_harness();
+    set_flow_bars(h.state_mut(), BarSpec::Tick(2000));
+    h.state_mut().active_tab_mut().focus = PaneSide::Flow;
+    h.run_steps(2);
+    (h, (events, commands))
+}
+
+fn set_flow_bars(app: &mut QuantickApp, spec: BarSpec) {
+    let tab = app.active_tab_mut();
+    let command = SelectionCommand::Replace(spec.into());
+    (tab.flow_pane.spec)
+        .update(command, BarInputAvailability::PRINTS)
+        .unwrap();
+    tab.apply_spec_changes();
+    tab.apply_spec_changes();
+}
+
+/// A lone flow pane with 200 trades of candles to pan and zoom, focused.
+fn charted_harness() -> (AppHarness, impl Sized) {
+    let (app, commands) = app_with_history(200);
+    let mut h = app_harness(app, TEST_WINDOW);
+    h.state_mut().active_tab_mut().focus = PaneSide::Flow;
+    h.run_steps(2);
+    (h, commands)
+}
+
+fn control_rect(app: &QuantickApp, side: PaneSide, control: HeaderControl) -> Option<egui::Rect> {
+    (app.active_tab().pane(side).frame.header_controls.iter())
+        .find_map(|(painted, rect)| (*painted == control).then_some(*rect))
+}
+
+fn flow_control(app: &QuantickApp, control: HeaderControl) -> egui::Rect {
+    control_rect(app, PaneSide::Flow, control).expect("the header painted it")
+}
+
+fn layer(toggle: LayerToggle) -> HeaderControl {
+    HeaderControl::Layer(toggle)
+}
+
+fn section_control(section: PanelSection) -> HeaderControl {
+    HeaderControl::Settings(PanelControl::Section(section))
+}
+
+/// Where the header last drew `side`'s bars menu or `ƒx` button, by its id.
+fn header_rect(h: &AppHarness, id: impl Fn(u64) -> egui::Id, side: PaneSide) -> Option<egui::Rect> {
+    let id = id(h.state().active_tab().pane(side).id);
+    h.ctx.data(|data| data.get_temp(id))
+}
+
+fn bars_of(h: &AppHarness, side: PaneSide) -> egui::Rect {
+    header_rect(h, crate::pane_header::menu_id, side).expect("the header drew its bars")
+}
+
+fn view_of(app: &QuantickApp) -> LaneView {
+    app.active_tab().tape().cached_config().live_lane.view()
+}
+
+fn on(app: &QuantickApp, layer: ChartLayer) -> bool {
+    (app.active_tab().flow_pane).layer_switched_on(layer, &app.runtime.style)
+}
+
+fn set_view(h: &mut AppHarness, view: LaneView) {
+    h.state_mut()
+        .active_tab_mut()
+        .tape_mut()
+        .set_lane_view(view);
+    h.run_steps(2);
+}
+
+fn chart_area(app: &QuantickApp, side: PaneSide) -> egui::Rect {
+    app.active_tab()
+        .pane(side)
+        .frame
+        .area
+        .expect("the pane drew")
+        .egui()
+}
+
+/// A click and a frame for what it changed.
+fn click(h: &mut AppHarness, at: egui::Pos2) {
+    click_at(h, at);
+    h.step();
+}
+
+fn click_flow(h: &mut AppHarness, control: HeaderControl) {
+    let at = flow_control(h.state(), control).center();
+    click(h, at);
+}
+
+fn secondary_click(h: &mut AppHarness, at: egui::Pos2) {
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let frames = [vec![egui::Event::PointerMoved(at)], vec![button(true)]];
+    step_with(h, frames.into_iter().chain([vec![button(false)], vec![]]));
+}
+
+/// A press held across frames, moved, and let go: a hand's drag.
+fn slow_drag(h: &mut AppHarness, from: egui::Pos2, to: egui::Pos2) {
+    let moved = |at| vec![egui::Event::PointerMoved(at)];
+    let button = |at, pressed| vec![pointer_button(at, pressed)];
+    let frames = [moved(from), button(from, true), moved(to), moved(to)];
+    step_with(h, frames.into_iter().chain([button(to, false), vec![]]));
+}
+
+fn wheel(h: &mut AppHarness, at: egui::Pos2, dy: f32) {
+    let wheel = egui::Event::MouseWheel {
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, dy),
+        modifiers: egui::Modifiers::NONE,
+    };
+    step_with(h, [vec![egui::Event::PointerMoved(at), wheel], vec![]]);
+}
+
+/// `key` under `mods` as egui-winit delivers it: the modifiers change, Ctrl's
+/// own key goes down (and Shift's, when held) and stays down through the
+/// letter's press and release, then all of it comes up. A held Ctrl is a
+/// `Key::ControlLeft` in egui 0.38, so a shortcut test that skips it tests a
+/// keyboard no trader has.
+fn chord(h: &mut AppHarness, key: egui::Key, mods: egui::Modifiers) {
+    let event = |key, pressed, repeat, modifiers| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat,
+        modifiers,
+    };
+    let mut held = vec![event(egui::Key::ControlLeft, true, false, mods)];
+    if mods.shift {
+        held.push(event(egui::Key::ShiftLeft, true, false, mods));
+    }
+    let letter = vec![
+        event(key, true, false, mods),
+        event(key, false, false, mods),
+    ];
+    step_with_modifiers(h, [held, letter], mods);
+    let mut up = vec![event(
+        egui::Key::ControlLeft,
+        false,
+        false,
+        egui::Modifiers::NONE,
+    )];
+    if mods.shift {
+        up.push(event(
+            egui::Key::ShiftLeft,
+            false,
+            false,
+            egui::Modifiers::NONE,
+        ));
+    }
+    step_with(h, [up, vec![]]);
+}
+
+/// The rectangles of every painted text saying exactly this.
+fn painted_text_rects(output: &egui::FullOutput, wanted: &str) -> Vec<egui::Rect> {
+    (flat_shapes(output).into_iter())
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) if text.galley.text() == wanted => {
+                Some(text.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every shape a frame painted, flattened.
+fn flat_shapes(output: &egui::FullOutput) -> Vec<egui::Shape> {
+    fn flat(shape: &egui::Shape, found: &mut Vec<egui::Shape>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| flat(shape, found)),
+            shape => found.push(shape.clone()),
+        }
+    }
+    let mut shapes = Vec::new();
+    (output.shapes.iter()).for_each(|clipped| flat(&clipped.shape, &mut shapes));
+    shapes
+}
+
+fn scene_selected(app: &QuantickApp, control: HeaderControl) -> Option<bool> {
+    let pane = app.active_tab().flow_pane.id;
+    let id = format!("pane.{pane}.header.{}", control.id_in_header());
+    (crate::control::scene_snapshot(app).controls.iter())
+        .find(|entry| entry.control_id == id)
+        .map(|entry| entry.selected)
+}
+
+fn settings_call(
+    app: &mut QuantickApp,
+    capability: &str,
+    fields: serde_json::Value,
+) -> Result<serde_json::Value, quantick_control::error::ControlError> {
+    let mut input = json!({ "tab_id": app.runtime.tabs.active_id().to_string() });
+    (input.as_object_mut().unwrap()).extend(fields.as_object().unwrap().clone());
+    app.control_action(capability, 1, crate::control::ActionOrigin::Human, input)
+}
+
+fn panel_open(app: &QuantickApp) -> bool {
+    app.active_tab().tape().settings_panel.is_open()
+}
+
+/// What the candles show: their zoom and where their right edge is.
+fn candle_viewport(app: &QuantickApp) -> (f32, f32) {
+    let pane = &app.active_tab().flow_pane;
+    let total = pane.series.state.bars().len() + usize::from(pane.series.state.partial().is_some());
+    let viewport = &pane.model.viewport;
+    (viewport.px_per_bar(), viewport.right_edge_bar(total))
+}
+
+/// Each pane's header drives its own pane, wherever focus sits: the row above
+/// the charts names no bars and leaves one `ƒx` to each pane; a lower time
+/// pane's menu changes that pane alone; a glyph switches its own pane's layer;
+/// a right click on the flow footprint focuses the chart its settings edit.
+#[test]
+fn each_pane_header_drives_its_own_pane_and_leaves_focus_alone() {
+    let (mut h, _ends) = flow_harness();
+    h.state_mut()
+        .active_tab_mut()
+        .set_layout(CanvasLayout::TimeTimeAndFlow);
+    h.run_steps(2);
+    let texts = painted_text(&frame(&mut h));
+    let fx = texts.iter().filter(|text| *text == "ƒxIndicators").count();
+    assert_eq!(fx, 3, "one ƒx per pane in {texts:?}");
+    assert!(!texts.iter().any(|text| text == "bars"), "{texts:?}");
+
+    let tab = h.state().active_tab();
+    let (upper, flow) = (
+        *tab.time_panes[0].series.state.spec(),
+        *tab.flow_pane.series.state.spec(),
+    );
+    let lower = bars_of(&h, PaneSide::Time(1));
+    assert_ne!(lower, bars_of(&h, PaneSide::Time(0)));
+    click_at(&mut h, lower.center());
+    let open = frame(&mut h);
+    let tab = h.state().active_tab();
+    let ids = [tab.time_panes[0].id, tab.time_panes[1].id, tab.flow_pane.id];
+    let opened = ids.map(|id| egui::Popup::is_id_open(&h.ctx, crate::pane_header::menu_id(id)));
+    assert_eq!(opened, [false, true, false]);
+    let row = painted_text_center(&open, "volume").expect("the menu offers the registered kinds");
+    click(&mut h, row);
+    h.step();
+    let tab = h.state().active_tab();
+    assert_eq!(tab.time_panes[1].series.state.spec().id(), "volume");
+    assert_eq!(tab.time_panes[0].series.state.spec(), &upper);
+    assert_eq!(tab.flow_pane.series.state.spec(), &flow);
+    assert_eq!(tab.focus, PaneSide::Flow);
+
+    let style = h.state().runtime.style;
+    let footprint = |app: &QuantickApp, side| {
+        (app.active_tab().pane(side)).layer_switched_on(ChartLayer::Footprint, &style)
+    };
+    let (time, flow) = (
+        footprint(h.state(), PaneSide::Time(0)),
+        footprint(h.state(), PaneSide::Flow),
+    );
+    let glyph = control_rect(h.state(), PaneSide::Time(0), layer(LayerToggle::Footprint))
+        .expect("the time pane's own footprint");
+    click(&mut h, glyph.center());
+    assert_ne!(footprint(h.state(), PaneSide::Time(0)), time);
+    assert_eq!(footprint(h.state(), PaneSide::Flow), flow);
+    let bubbles = on(h.state(), ChartLayer::Bubbles);
+    click_flow(&mut h, layer(LayerToggle::Bubbles));
+    assert_ne!(on(h.state(), ChartLayer::Bubbles), bubbles);
+    assert_eq!(h.state().active_tab().focus, PaneSide::Flow, "focus stayed");
+
+    h.state_mut().active_tab_mut().focus = PaneSide::Time(0);
+    h.step();
+    let at = flow_control(h.state(), layer(LayerToggle::Footprint)).center();
+    secondary_click(&mut h, at);
+    assert_eq!(h.state().active_tab().focus, PaneSide::Flow);
+}
+
+/// A press on the header is the header's: an armed drawing tool places no anchor
+/// under a glyph and a right drag starts no ruler; a dragged sample sizes its own
+/// target alone and a double click returns it to one; the wheel over the header
+/// reaches nothing. The same drag and wheel on the bare chart pan and zoom it.
+#[test]
+fn a_press_on_the_header_stays_in_the_header() {
+    let (mut h, _ends) = charted_harness();
+    let bubbles = flow_control(h.state(), layer(LayerToggle::Bubbles)).center();
+    let before = on(h.state(), ChartLayer::Bubbles);
+    arm_drawing_from_toolbox(&mut h, "horizontal-line");
+    click(&mut h, bubbles);
+    assert_ne!(
+        on(h.state(), ChartLayer::Bubbles),
+        before,
+        "the glyph answered"
+    );
+    assert!(
+        (h.state().active_tab().flow_pane.drawings.items()).is_empty(),
+        "no anchor landed under the glyph"
+    );
+    h.state_mut()
+        .surfaces
+        .toolrail
+        .arm(crate::toolrail::Tool::Pointer);
+    let right = |at, pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let to = bubbles + egui::vec2(-60.0, 60.0);
+    let frames = [
+        vec![egui::Event::PointerMoved(bubbles), right(bubbles, true)],
+        vec![egui::Event::PointerMoved(to)],
+        vec![egui::Event::PointerMoved(to), right(to, false)],
+    ];
+    step_with(&mut h, frames);
+    let ruler = h.state().chrome_reads().quick_range_actions();
+    assert!(ruler.is_none(), "no ruler under the glyph");
+    assert_eq!(h.state().active_tab().focus, PaneSide::Flow);
+
+    h.state_mut()
+        .active_tab_mut()
+        .tape_mut()
+        .edit_config(|config| config.show_aggressions = true);
+    h.step();
+    let size = |app: &QuantickApp, target: BubbleScaleTarget| {
+        app.active_tab().tape().bubble_display_scale(target.into())
+    };
+    // Out of the glyph click's sequence, so the double click below is one.
+    h.run_steps(30);
+    let placed = candle_viewport(h.state());
+    let candle = flow_control(h.state(), HeaderControl::Sample(BubbleSample::Candle)).center();
+    slow_drag(&mut h, candle, candle - egui::vec2(30.0, 40.0));
+    assert!((size(h.state(), BubbleScaleTarget::Candle) - 2.0).abs() < 0.01);
+    assert_eq!(size(h.state(), BubbleScaleTarget::Tape), 1.0);
+    click_at(&mut h, candle);
+    click(&mut h, candle);
+    assert_eq!(
+        size(h.state(), BubbleScaleTarget::Candle),
+        1.0,
+        "a double click resets"
+    );
+    let sample = flow_control(h.state(), HeaderControl::Sample(BubbleSample::Tape)).center();
+    let view = flow_control(h.state(), TAPE).center();
+    wheel(&mut h, sample, 80.0);
+    wheel(&mut h, view, 80.0);
+    assert_eq!(size(h.state(), BubbleScaleTarget::Tape), 1.0);
+    assert_eq!(
+        candle_viewport(h.state()),
+        placed,
+        "the header moved no candle"
+    );
+
+    let chart = chart_area(h.state(), PaneSide::Flow);
+    let bare = egui::pos2(chart.left() + 100.0, chart.center().y);
+    wheel(&mut h, bare, 80.0);
+    assert_ne!(
+        candle_viewport(h.state()).0,
+        placed.0,
+        "the bare chart zooms"
+    );
+    let zoomed = candle_viewport(h.state());
+    slow_drag(&mut h, bare, bare + egui::vec2(60.0, 0.0));
+    assert_ne!(candle_viewport(h.state()), zoomed, "and pans");
+}
+
+/// The view keys show their side alone and then both on a focused flow pane, are
+/// swallowed on a time pane, and never reach `Ctrl+T`'s tab or `Ctrl+R`'s
+/// replay; a held key acts once. Tape alone, `Ctrl+B` and `Ctrl+F` are refused
+/// with the candles' glyphs gone, the layers keep their state, and back beside
+/// the glyphs and the keys return. The moves are `orderflow`'s `lane_view_tests`.
+#[test]
+fn the_view_keys_reach_the_focused_flow_pane_alone() {
+    for (key, alone) in [
+        (egui::Key::T, LaneView::TapeOnly),
+        (egui::Key::R, LaneView::CandlesOnly),
+    ] {
+        let (mut h, _ends) = flow_harness();
+        let tabs = h.state().runtime.tabs.len();
+        chord(&mut h, key, VIEW_KEYS);
+        assert_eq!(view_of(h.state()), alone, "{key:?}");
+        chord(&mut h, key, VIEW_KEYS);
+        assert_eq!(view_of(h.state()), LaneView::Beside, "{key:?}");
+        h.state_mut().active_tab_mut().focus = PaneSide::Time(0);
+        h.step();
+        chord(&mut h, key, VIEW_KEYS);
+        assert_eq!(
+            view_of(h.state()),
+            LaneView::Beside,
+            "a time pane has no tape"
+        );
+        let app = h.state();
+        assert_eq!(app.runtime.tabs.len(), tabs, "{key:?} opened no tab");
+        assert!(!app.surfaces.market_palette.model_state.is_open());
+        assert!(!app.surfaces.replay_browser.browser_is_open());
+    }
+
+    let (mut h, _ends) = flow_harness();
+    let tabs = h.state().runtime.tabs.len();
+    let press = |repeat| egui::Event::Key {
+        key: egui::Key::T,
+        physical_key: None,
+        pressed: true,
+        repeat,
+        modifiers: VIEW_KEYS,
+    };
+    let held = egui::Event::Key {
+        key: egui::Key::ControlLeft,
+        physical_key: None,
+        pressed: true,
+        repeat: true,
+        modifiers: VIEW_KEYS,
+    };
+    let repeats = (0..3).map(|_| vec![held.clone(), press(true)]);
+    step_with_modifiers(
+        &mut h,
+        [vec![press(false)]].into_iter().chain(repeats),
+        VIEW_KEYS,
+    );
+    h.step();
+    assert_eq!(
+        view_of(h.state()),
+        LaneView::TapeOnly,
+        "a repeat moved the view"
+    );
+    assert_eq!(h.state().runtime.tabs.len(), tabs, "a repeat opened a tab");
+
+    let toggles = [
+        LayerToggle::Bubbles,
+        LayerToggle::Heatmap,
+        LayerToggle::Footprint,
+    ];
+    let painted = |app: &QuantickApp| {
+        toggles.map(|toggle| control_rect(app, PaneSide::Flow, layer(toggle)).is_some())
+    };
+    let states = |app: &QuantickApp| toggles.map(|toggle| on(app, toggle.layer()));
+    set_view(&mut h, LaneView::Beside);
+    let kept = states(h.state());
+    set_view(&mut h, LaneView::TapeOnly);
+    assert_eq!(
+        painted(h.state()),
+        [false; 3],
+        "no candles, no glyphs for them"
+    );
+    for key in [egui::Key::B, egui::Key::F] {
+        chord(&mut h, key, egui::Modifiers::CTRL);
+    }
+    assert_eq!(
+        states(h.state()),
+        kept,
+        "tape alone refuses Ctrl+B and Ctrl+F"
+    );
+    let caps = h.state().active_tab().capabilities(&h.state().config);
+    for toggle in toggles {
+        let flow = &h.state().active_tab().flow_pane;
+        assert!(
+            flow.layer_blocked(toggle.layer(), caps).is_some(),
+            "{toggle:?}"
+        );
+    }
+    set_view(&mut h, LaneView::Beside);
+    assert_eq!(painted(h.state()), [true; 3], "the glyphs return");
+    chord(&mut h, egui::Key::B, egui::Modifiers::CTRL);
+    assert_ne!(
+        on(h.state(), ChartLayer::Bubbles),
+        kept[0],
+        "and so does the key"
+    );
+}
+
+/// What a key on the band wears: its dot's fill and whether it glows, and the
+/// fill of any body painted under it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct KeyLook {
+    dot: Option<egui::Color32>,
+    glow: bool,
+    body: Option<egui::Color32>,
+}
+
+/// The circles centred on `key`'s dot, widest first.
+fn dot_circles(shapes: &[egui::Shape], key: egui::Rect) -> Vec<(f32, egui::Color32)> {
+    let center =
+        key.left_center() + egui::vec2(quantick_chart::pane_header::key_dot_inset(true), 0.0);
+    let mut found: Vec<_> = (shapes.iter())
+        .filter_map(|shape| match shape {
+            egui::Shape::Circle(circle) if circle.center == center => {
+                Some((circle.radius, circle.fill))
+            }
+            _ => None,
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    found
+}
+
+fn key_look(shapes: &[egui::Shape], key: egui::Rect) -> KeyLook {
+    let dot = quantick_chart::pane_header::KEY_DOT_PX / 2.0;
+    let circles = dot_circles(shapes, key);
+    let body = shapes.iter().find_map(|shape| match shape {
+        egui::Shape::Rect(seen) if key.expand(3.0).contains_rect(seen.rect) => Some(seen.fill),
+        egui::Shape::Mesh(mesh) if key.expand(3.0).contains_rect(mesh.calc_bounds()) => {
+            Some(egui::Color32::TRANSPARENT)
+        }
+        _ => None,
+    });
+    KeyLook {
+        dot: (circles.iter().rev()).find_map(|(radius, fill)| (*radius == dot).then_some(*fill)),
+        glow: circles.iter().any(|(radius, _)| *radius > dot),
+        body,
+    }
+}
+
 /// Where the bars control of the pane at `side` landed last frame.
 fn control_of(app: &QuantickApp, ctx: &egui::Context, side: PaneSide) -> egui::Rect {
     let id = crate::pane_header::menu_id(app.active_tab().pane(side).id);
     ctx.data(|data| data.get_temp(id)).expect("the header drew")
-}
-
-fn set_flow_bars(app: &mut QuantickApp, spec: BarSpec) {
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .update(
-            SelectionCommand::Replace(spec.into()),
-            BarInputAvailability::PRINTS,
-        )
-        .unwrap();
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
 }
 
 /// The flow pane's strip comes off its chart, as a time pane's does.
@@ -55,105 +565,10 @@ fn the_flow_chart_starts_below_its_header() {
     );
 }
 
-#[test]
-fn the_bars_control_changes_only_its_own_pane_and_leaves_focus_alone() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = context_fixture(&ctx);
-    set_flow_bars(&mut app, BarSpec::Tick(2000));
-    run_frame(&mut app, &ctx);
-    app.active_tab_mut().focus = PaneSide::Time(0);
-    run_frame(&mut app, &ctx);
-    let time_before = *app.active_tab().time_panes[0].series.state.spec();
-    let time_selected = app.active_tab().time_panes[0].spec.selected_id();
-
-    let control = control_of(&app, &ctx, PaneSide::Flow);
-    click_chart(&mut app, &ctx, control.center());
-    assert_eq!(
-        app.active_tab().focus,
-        PaneSide::Time(0),
-        "opening the flow pane's menu keeps focus where it was"
-    );
-    let open = run_frame(&mut app, &ctx);
-    let row = painted_text_center(&open, "volume").expect("the menu offers the registered kinds");
-    click_chart(&mut app, &ctx, row);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-
-    let tab = app.active_tab();
-    assert_eq!(tab.flow_pane.spec.selected_id(), "volume");
-    assert!(
-        tab.flow_pane.series.state.spec().id() == "volume",
-        "the chart rebuilt on what the header says"
-    );
-    assert_eq!(tab.time_panes[0].series.state.spec(), &time_before);
-    assert_eq!(tab.time_panes[0].spec.selected_id(), time_selected);
-    assert_eq!(tab.focus, PaneSide::Time(0));
-}
-
-/// Stacked time panes answer to their own controls: the lower pane's menu drives
-/// the lower pane, with focus on the flow pane throughout.
-#[test]
-fn stacked_panes_each_own_their_menu_and_focus_never_moves() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = context_fixture(&ctx);
-    app.active_tab_mut()
-        .set_layout(CanvasLayout::TimeTimeAndFlow);
-    app.active_tab_mut().focus = PaneSide::Flow;
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let upper = *app.active_tab().time_panes[0].series.state.spec();
-    let flow = *app.active_tab().flow_pane.series.state.spec();
-
-    let control = control_of(&app, &ctx, PaneSide::Time(1));
-    assert_ne!(control, control_of(&app, &ctx, PaneSide::Time(0)));
-    click_chart(&mut app, &ctx, control.center());
-    let open = run_frame(&mut app, &ctx);
-    let ids: Vec<u64> = (0..2)
-        .map(|slot| app.active_tab().time_panes[slot].id)
-        .chain([app.active_tab().flow_pane.id])
-        .collect();
-    let opened: Vec<bool> = ids
-        .iter()
-        .map(|id| egui::Popup::is_id_open(&ctx, crate::pane_header::menu_id(*id)))
-        .collect();
-    assert_eq!(opened, [false, true, false]);
-
-    let row = painted_text_center(&open, "volume").expect("the menu offers the registered kinds");
-    click_chart(&mut app, &ctx, row);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-
-    let tab = app.active_tab();
-    assert_eq!(tab.time_panes[1].series.state.spec().id(), "volume");
-    assert_eq!(tab.time_panes[0].series.state.spec(), &upper);
-    assert_eq!(tab.flow_pane.series.state.spec(), &flow);
-    assert_eq!(tab.focus, PaneSide::Flow);
-}
-
-fn control_rect(app: &QuantickApp, side: PaneSide, control: HeaderControl) -> Option<egui::Rect> {
-    app.active_tab()
-        .pane(side)
-        .frame
-        .header_controls
-        .iter()
-        .find_map(|(painted, rect)| (*painted == control).then_some(*rect))
-}
-
-fn flow_control(app: &QuantickApp, control: HeaderControl) -> egui::Rect {
-    control_rect(app, PaneSide::Flow, control).expect("the header painted it")
-}
-
-const TRAIL: HeaderControl = HeaderControl::Side(LaneSide::Trail);
-const TAPE: HeaderControl = HeaderControl::Side(LaneSide::Tape);
-
 fn click_side(app: &mut QuantickApp, ctx: &egui::Context, control: HeaderControl) {
     let at = flow_control(app, control).center();
     click_chart(app, ctx, at);
     run_frame(app, ctx);
-}
-
-fn view_of(app: &QuantickApp) -> LaneView {
-    app.active_tab().tape().cached_config().live_lane.view()
 }
 
 fn flow_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized + use<>) {
@@ -164,11 +579,6 @@ fn flow_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized + use<>) {
         run_frame(&mut app, ctx);
     }
     (app, (events, commands))
-}
-
-fn on(app: &QuantickApp, layer: ChartLayer) -> bool {
-    let style = &app.runtime.style;
-    app.active_tab().flow_pane.layer_switched_on(layer, style)
 }
 
 fn press_key(
@@ -325,67 +735,6 @@ fn a_capsule_at_rest_answers_and_the_scene_does_not_see_its_tier() {
     assert_ne!(on(&app, ChartLayer::TapeHeatmap), before);
 }
 
-/// Each view key shows its side alone and then both, on a focused flow pane
-/// (`LaneView::tape_key` and `trail_key` own the moves); on a time pane it is
-/// swallowed, and it never reaches `Ctrl+T`'s tab or `Ctrl+R`'s replay.
-#[test]
-fn the_view_keys_toggle_their_side_alone_and_never_open_a_tab_or_replay() {
-    let mods = egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT);
-    for (key, alone) in [
-        (egui::Key::T, LaneView::TapeOnly),
-        (egui::Key::R, LaneView::CandlesOnly),
-    ] {
-        let ctx = egui::Context::default();
-        let (mut app, _ends) = flow_fixture(&ctx);
-        let tabs = app.runtime.tabs.len();
-        press_key(&mut app, &ctx, key, mods);
-        assert_eq!(view_of(&app), alone, "{key:?}");
-        press_key(&mut app, &ctx, key, mods);
-        assert_eq!(view_of(&app), LaneView::Beside, "{key:?}");
-        app.active_tab_mut().focus = PaneSide::Time(0);
-        run_frame(&mut app, &ctx);
-        press_key(&mut app, &ctx, key, mods);
-        assert_eq!(view_of(&app), LaneView::Beside, "a time pane has no tape");
-        assert_eq!(app.runtime.tabs.len(), tabs, "it never opened a tab");
-        assert!(!app.surfaces.market_palette.model_state.is_open());
-        assert!(!app.surfaces.replay_browser.browser_is_open());
-    }
-}
-
-/// A glyph switches its own pane's layer, wherever focus sits, and leaves focus
-/// alone. The footprint on a time pane is that pane's and nobody else's.
-#[test]
-fn a_glyph_switches_its_own_pane_wherever_focus_sits() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let style = app.runtime.style;
-    let footprint = ChartLayer::Footprint;
-    let side = PaneSide::Time(0);
-    let time_before = app
-        .active_tab()
-        .pane(side)
-        .layer_switched_on(footprint, &style);
-    let flow_before = on(&app, footprint);
-    let glyph = control_rect(&app, side, HeaderControl::Layer(LayerToggle::Footprint))
-        .expect("the time pane's own footprint");
-    click_chart(&mut app, &ctx, glyph.center());
-    run_frame(&mut app, &ctx);
-    assert_ne!(
-        app.active_tab()
-            .pane(side)
-            .layer_switched_on(footprint, &style),
-        time_before
-    );
-    assert_eq!(on(&app, footprint), flow_before);
-    assert_eq!(app.active_tab().focus, PaneSide::Flow, "focus stayed");
-
-    let bubbles = on(&app, ChartLayer::Bubbles);
-    let glyph = flow_control(&app, HeaderControl::Layer(LayerToggle::Bubbles));
-    click_chart(&mut app, &ctx, glyph.center());
-    run_frame(&mut app, &ctx);
-    assert_ne!(on(&app, ChartLayer::Bubbles), bubbles);
-}
-
 /// A right click looks: it opens what configures the layer and switches nothing.
 #[test]
 fn a_right_click_opens_a_layers_settings_and_switches_nothing() {
@@ -427,64 +776,6 @@ fn a_right_click_opens_a_layers_settings_and_switches_nothing() {
     }
 }
 
-/// With the candles hidden their capsule goes with them; the keys stay refused,
-/// the layers keep their state and the look returns. The strip's part is
-/// `the_live_strip_stands_on_the_trail`.
-#[test]
-fn candles_hidden_take_their_capsule_and_keep_their_state() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let toggles = [
-        LayerToggle::Bubbles,
-        LayerToggle::Heatmap,
-        LayerToggle::Footprint,
-    ];
-    let at = |app: &QuantickApp| {
-        toggles.map(|toggle| control_rect(app, PaneSide::Flow, HeaderControl::Layer(toggle)))
-    };
-    let states = toggles.map(|toggle| on(&app, toggle.layer()));
-    let view_glyph = flow_control(&app, TRAIL);
-
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::TapeOnly);
-    run_frame(&mut app, &ctx);
-    assert_eq!(at(&app), [None; 3], "no candles, no capsule for them");
-    assert_eq!(flow_control(&app, TRAIL), view_glyph);
-    flow_control(&app, HeaderControl::Layer(LayerToggle::TapeBubbles));
-
-    press_key(&mut app, &ctx, egui::Key::B, egui::Modifiers::CTRL);
-    press_key(&mut app, &ctx, egui::Key::F, egui::Modifiers::CTRL);
-    assert_eq!(toggles.map(|toggle| on(&app, toggle.layer())), states);
-
-    let caps = app.active_tab().capabilities(&app.config);
-    let flow = &app.active_tab().flow_pane;
-    for toggle in toggles {
-        assert!(
-            flow.layer_blocked(toggle.layer(), caps).is_some(),
-            "{toggle:?}"
-        );
-    }
-
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::Beside);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        toggles.map(|toggle| on(&app, toggle.layer())),
-        states,
-        "the look returns"
-    );
-    assert!(at(&app).iter().all(Option::is_some), "and its capsule");
-    press_key(&mut app, &ctx, egui::Key::B, egui::Modifiers::CTRL);
-    assert_ne!(
-        on(&app, ChartLayer::Bubbles),
-        states[0],
-        "the key works again, so its silence above was the gate's"
-    );
-}
-
 fn set_capabilities(
     app: &mut QuantickApp,
     capabilities: quantick_sources::config::FeedCapabilities,
@@ -523,54 +814,6 @@ fn a_glyph_the_data_blocks_is_not_painted_and_returns_with_the_data() {
     for control in [heatmap, tape_heatmap] {
         assert!(painted(&app, control), "{control:?} returns with the data");
     }
-}
-
-/// A press on a capsule is the capsule's. An armed drawing tool places no anchor
-/// under it, a right drag starts no ruler, and neither moves focus.
-#[test]
-fn a_press_on_a_capsule_never_reaches_the_chart() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let bubbles = flow_control(&app, HeaderControl::Layer(LayerToggle::Bubbles));
-    let before = on(&app, ChartLayer::Bubbles);
-    let focus = app.active_tab().focus;
-    app.surfaces
-        .toolrail
-        .arm(crate::toolrail::Tool::Drawing(super::drawing_tool(
-            "horizontal-line",
-        )));
-    click_chart(&mut app, &ctx, bubbles.center());
-    run_frame(&mut app, &ctx);
-    assert_ne!(on(&app, ChartLayer::Bubbles), before, "the glyph answered");
-    assert!(
-        app.active_tab().flow_pane.drawings.items().is_empty(),
-        "no anchor landed under the capsule"
-    );
-    app.surfaces.toolrail.arm(crate::toolrail::Tool::Pointer);
-    run_frame(&mut app, &ctx);
-    let secondary = |at, pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    let (from, to) = (bubbles.center(), bubbles.center() + egui::vec2(-60.0, 60.0));
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(from), secondary(from, true)],
-    );
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(to)]);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(to), secondary(to, false)],
-    );
-    assert!(
-        app.chrome_reads().quick_range_actions().is_none(),
-        "no ruler started under the capsule"
-    );
-    assert_eq!(app.active_tab().focus, focus, "focus stayed");
 }
 
 /// A narrow tape's header also spans the price axis, so its capsule stays;
@@ -693,62 +936,6 @@ fn charted_fixture(ctx: &egui::Context) -> (QuantickApp, impl Sized) {
     (app, commands)
 }
 
-/// What the candles show: their zoom and where their right edge is.
-fn candle_viewport(app: &QuantickApp) -> (f32, f32) {
-    let pane = &app.active_tab().flow_pane;
-    let total = pane.series.state.bars().len() + usize::from(pane.series.state.partial().is_some());
-    (
-        pane.model.viewport.px_per_bar(),
-        pane.model.viewport.right_edge_bar(total),
-    )
-}
-
-/// A dragged sample owns its pointer: its own target moves, the other sample's
-/// does not and the candles neither pan nor zoom. The drag's scale is
-/// `pane_header`'s `dragging_a_sample_up_grows_it_within_the_range`.
-#[test]
-fn dragging_a_sample_moves_its_own_target_and_never_the_chart() {
-    use quantick_control_handlers::wire::bubble_scale::BubbleScaleTarget;
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = charted_fixture(&ctx);
-    app.active_tab_mut()
-        .tape_mut()
-        .edit_config(|config| config.show_aggressions = true);
-    run_frame(&mut app, &ctx);
-    let size = |app: &QuantickApp, target: BubbleScaleTarget| {
-        app.active_tab().tape().bubble_display_scale(target.into())
-    };
-    let before = candle_viewport(&app);
-    let candle = flow_control(&app, HeaderControl::Sample(BubbleSample::Candle)).center();
-    drag(&mut app, &ctx, candle, candle - egui::vec2(30.0, 40.0));
-    assert!((size(&app, BubbleScaleTarget::Candle) - 2.0).abs() < 0.01);
-    assert_eq!(size(&app, BubbleScaleTarget::Tape), 1.0);
-    assert_eq!(candle_viewport(&app), before, "the sample drag never pans");
-
-    click_chart(&mut app, &ctx, candle);
-    click_chart(&mut app, &ctx, candle);
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        size(&app, BubbleScaleTarget::Candle),
-        1.0,
-        "pointer double click resets"
-    );
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .area
-        .expect("flow chart")
-        .egui();
-    let bare = egui::pos2(chart.left() + 100.0, chart.center().y);
-    drag(&mut app, &ctx, bare, bare + egui::vec2(60.0, 0.0));
-    assert_ne!(
-        candle_viewport(&app),
-        before,
-        "the same drag pans the chart"
-    );
-}
-
 /// A chart pass can replace the reference that the earlier band observed.
 #[test]
 fn the_window_projection_reads_the_same_frames_chart_reference() {
@@ -769,49 +956,6 @@ fn the_window_projection_reads_the_same_frames_chart_reference() {
         model.window_label,
         Some(quantick_chart::flow_band::window_label(&current))
     );
-}
-
-/// The wheel over the header reaches neither the sample nor the chart beneath
-/// it; on the bare chart it zooms the candles.
-#[test]
-fn a_wheel_over_the_header_is_private_and_the_chart_below_it_still_zooms() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = charted_fixture(&ctx);
-    let wheel = |app: &mut QuantickApp, at| {
-        run_frame_with_events(
-            app,
-            &ctx,
-            vec![
-                egui::Event::PointerMoved(at),
-                egui::Event::MouseWheel {
-                    phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Unknown,
-                    unit: egui::MouseWheelUnit::Point,
-                    delta: egui::vec2(0.0, 80.0),
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-        );
-        run_frame(app, &ctx);
-    };
-    let before = candle_viewport(&app);
-    let sample = flow_control(&app, HeaderControl::Sample(BubbleSample::Tape)).center();
-    wheel(&mut app, sample);
-    let view = flow_control(&app, TAPE).center();
-    wheel(&mut app, view);
-    assert_eq!(candle_viewport(&app), before);
-    assert_eq!(
-        app.active_tab().tape().bubble_display_scale(
-            quantick_control_handlers::wire::bubble_scale::BubbleScaleTarget::Tape.into()
-        ),
-        1.0
-    );
-
-    let flow = &app.active_tab().flow_pane;
-    let chart = flow.frame.area.expect("flow chart").egui();
-    let below = egui::pos2(chart.left() + 100.0, chart.center().y);
-    wheel(&mut app, below);
-    assert_ne!(candle_viewport(&app).0, before.0, "the bare chart zooms");
 }
 
 /// A hovered or resized header raises no widget id clash at any display density.
@@ -943,28 +1087,6 @@ fn a_narrow_header_never_overlaps_or_lists_a_clipped_control() {
             "the switches stay at {width}"
         );
     }
-}
-
-/// The footprint's settings edit the focused chart, so a right click on the flow
-/// pane's glyph makes that the focused chart, as a time pane's glyph does.
-#[test]
-fn a_right_click_on_the_flow_footprint_glyph_focuses_the_flow_pane() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    app.active_tab_mut().focus = PaneSide::Time(0);
-    run_frame(&mut app, &ctx);
-    let at = flow_control(&app, HeaderControl::Layer(LayerToggle::Footprint)).center();
-    let secondary = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
-    run_frame_with_events(&mut app, &ctx, vec![secondary(true)]);
-    run_frame_with_events(&mut app, &ctx, vec![secondary(false)]);
-    run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().focus, PaneSide::Flow);
 }
 
 /// Hiding the candles keeps their place, through every door out and back: the
@@ -1191,31 +1313,6 @@ fn a_snapshot_in_tape_only_names_the_slots_on_screen() {
     assert_eq!(snapshot.visible_end_slot_exclusive.0, total as u64);
 }
 
-/// A held tape key acts once: its repeats are swallowed, never strobe the views
-/// and never reach `Ctrl+T`.
-#[test]
-fn a_held_tape_key_acts_once_and_never_opens_a_tab() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let mods = egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT);
-    let tabs = app.runtime.tabs.len();
-    let press = |repeat| egui::Event::Key {
-        key: egui::Key::T,
-        physical_key: None,
-        pressed: true,
-        repeat,
-        modifiers: mods,
-    };
-    run_frame_with_modifiers(&mut app, &ctx, vec![press(false)], mods);
-    assert_eq!(view_of(&app), LaneView::TapeOnly);
-    for _ in 0..3 {
-        run_frame_with_modifiers(&mut app, &ctx, vec![press(true)], mods);
-        assert_eq!(view_of(&app), LaneView::TapeOnly, "a repeat moved the view");
-    }
-    assert_eq!(app.runtime.tabs.len(), tabs, "a repeat opened a tab");
-    assert!(!app.surfaces.market_palette.model_state.is_open());
-}
-
 fn glyph_of(app: &QuantickApp, ctx: &egui::Context, side: PaneSide) -> egui::Rect {
     let id = crate::pane_header::indicators_id(app.active_tab().pane(side).id);
     ctx.data(|data| data.get_temp(id)).expect("the header drew")
@@ -1256,24 +1353,6 @@ fn the_indicators_glyph_opens_the_library_on_its_own_pane() {
             before + 1
         );
     }
-}
-
-/// Bars and indicators are per pane now: the row above the charts names neither,
-/// and each pane carries one glyph.
-#[test]
-fn the_toolbar_leaves_bars_and_indicators_to_the_panes() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = context_fixture(&ctx);
-    app.active_tab_mut()
-        .set_layout(CanvasLayout::TimeTimeAndFlow);
-    run_frame(&mut app, &ctx);
-    let texts = painted_text(&run_frame(&mut app, &ctx));
-    let buttons = texts.iter().filter(|text| *text == "ƒxIndicators").count();
-    assert_eq!(buttons, 3, "one per pane in {texts:?}");
-    assert!(
-        !texts.iter().any(|text| text == "bars"),
-        "bars is still painted in {texts:?}"
-    );
 }
 
 /// However narrow the pane, the glyph is on it, off the bars control, and it
@@ -1397,43 +1476,6 @@ fn a_click_outside_the_library_hands_the_app_back() {
             .is_some(),
         "the header answers again once the library is gone"
     );
-}
-
-const GEAR: HeaderControl = HeaderControl::Settings(PanelControl::Gear);
-const PANEL_CLOSE: HeaderControl = HeaderControl::Settings(PanelControl::Close);
-
-fn section_control(section: PanelSection) -> HeaderControl {
-    HeaderControl::Settings(PanelControl::Section(section))
-}
-
-fn panel_open(app: &QuantickApp) -> bool {
-    app.active_tab().tape().settings_panel.is_open()
-}
-
-fn scene_selected(app: &QuantickApp, control: HeaderControl) -> Option<bool> {
-    let id = format!(
-        "pane.{}.header.{}",
-        app.active_tab().flow_pane.id,
-        control.id_in_header()
-    );
-    crate::control::scene_snapshot(app)
-        .controls
-        .iter()
-        .find(|entry| entry.control_id == id)
-        .map(|entry| entry.selected)
-}
-
-fn settings_call(
-    app: &mut QuantickApp,
-    capability: &str,
-    fields: serde_json::Value,
-) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-    let mut input = json!({ "tab_id": app.runtime.tabs.active_id().to_string() });
-    input
-        .as_object_mut()
-        .unwrap()
-        .extend(fields.as_object().unwrap().clone());
-    app.control_action(capability, 1, crate::control::ActionOrigin::Human, input)
 }
 
 /// The gear opens the panel beside the price axis and the chart pays for it, with
@@ -1885,28 +1927,6 @@ fn the_panel_survives_a_save_and_a_restore() {
     assert!(panel_open(&app));
     let folds = app.runtime.tabs.panel_folds();
     assert!(!folds.section_open(&symbol, PanelSection::L2));
-}
-
-/// The rectangles of every painted text saying exactly this.
-fn painted_text_rects(output: &egui::FullOutput, wanted: &str) -> Vec<egui::Rect> {
-    fn walk(shape: &egui::Shape, wanted: &str, found: &mut Vec<egui::Rect>) {
-        match shape {
-            egui::Shape::Text(text) if text.galley.text() == wanted => {
-                found.push(text.visual_bounding_rect());
-            }
-            egui::Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, wanted, found);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &output.shapes {
-        walk(&clipped.shape, wanted, &mut found);
-    }
-    found
 }
 
 /// A section's state stands at the panel's right, level with the title line's ×,
@@ -2416,60 +2436,6 @@ fn the_headers_paint_no_wrapper_behind_their_icons() {
                 "{side:?}: {pair:?}"
             );
         }
-    }
-}
-
-/// Every shape a frame painted, flattened.
-fn flat_shapes(output: &egui::FullOutput) -> Vec<egui::Shape> {
-    fn flat(shape: &egui::Shape, found: &mut Vec<egui::Shape>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| flat(shape, found)),
-            shape => found.push(shape.clone()),
-        }
-    }
-    let mut shapes = Vec::new();
-    output
-        .shapes
-        .iter()
-        .for_each(|clipped| flat(&clipped.shape, &mut shapes));
-    shapes
-}
-
-/// What a key on the band wears: its dot's fill and whether it glows, and the
-/// fill of any body painted under it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct KeyLook {
-    dot: Option<egui::Color32>,
-    glow: bool,
-    body: Option<egui::Color32>,
-}
-
-fn key_look(shapes: &[egui::Shape], key: egui::Rect) -> KeyLook {
-    use quantick_chart::pane_header::{KEY_DOT_PX, key_dot_inset};
-    let center = key.left_center() + egui::vec2(key_dot_inset(true), 0.0);
-    let circles = |bigger: bool| {
-        shapes.iter().filter_map(move |shape| match shape {
-            egui::Shape::Circle(circle)
-                if circle.center == center
-                    && (circle.radius > KEY_DOT_PX / 2.0) == bigger
-                    && (bigger || circle.radius == KEY_DOT_PX / 2.0) =>
-            {
-                Some(circle.fill)
-            }
-            _ => None,
-        })
-    };
-    let body = shapes.iter().find_map(|shape| match shape {
-        egui::Shape::Rect(seen) if key.expand(3.0).contains_rect(seen.rect) => Some(seen.fill),
-        egui::Shape::Mesh(mesh) if key.expand(3.0).contains_rect(mesh.calc_bounds()) => {
-            Some(egui::Color32::TRANSPARENT)
-        }
-        _ => None,
-    });
-    KeyLook {
-        dot: circles(false).next_back(),
-        glow: circles(true).next().is_some(),
-        body,
     }
 }
 
