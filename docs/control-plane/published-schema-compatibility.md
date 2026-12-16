@@ -77,7 +77,8 @@ Real-schema variants demonstrate the production version policy:
 - Requiring the previously optional request-envelope `reason` fails at v1.
 - Requiring the previously optional observer events-read `limit` fails at v1.
 - Deleting `intake_lag`, which `observer-health-summary-v1` published at
-  v0.1.0, fails at v1.
+  v0.1.0, fails at v1, although the field now carries the retired-field
+  marker of the control contract, section 2.2.
 - Adding an optional `client_note` property passes at v1.
 - The request-envelope breaking variant is accepted at explicit v2 while still
   classified `Breaking`; zero and decreasing versions are rejected.
