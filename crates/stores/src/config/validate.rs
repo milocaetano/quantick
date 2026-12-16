@@ -136,6 +136,7 @@ impl AppConfig {
             feed.validate_widgets()?;
             feed.validate_costs()?;
             feed.validate_icons()?;
+            self.validate_heat_profiles(feed)?;
             feed.sync.validate(&feed.id)?;
             let idle_range = 1..=quantick_sources::reconnect::MAX_IDLE_TIMEOUT_SECS;
             if !idle_range.contains(&feed.idle_timeout_secs) {

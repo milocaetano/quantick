@@ -99,7 +99,7 @@ impl LiquidityHistory {
     /// Measure the book's heat scale at `timestamp_ms`, a book stamp, when a
     /// measurement is due. A book holding nothing is measured again at the
     /// next stamp.
-    fn observe_heat_scale(&mut self, timestamp_ms: i64) {
+    pub(super) fn observe_heat_scale(&mut self, timestamp_ms: i64) {
         if self.heat_scales.due(timestamp_ms)
             && let Some(measured) = HeatScale::measure(self)
         {

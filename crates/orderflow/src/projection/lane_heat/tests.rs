@@ -653,3 +653,122 @@ fn an_unchanged_book_is_read_once() {
             .any(|(bucket, _)| *bucket == Decimal::from(95))
     );
 }
+
+/// The averaged lane slides with the clock: a level that only rested keeps
+/// the colour of the scale in force when it began, however far its window's
+/// start has moved past a change of the scale, and a lane folded once and
+/// kept colours as one folded afresh from the window's start. Rows are the
+/// lane, averaged or exact, and the grouping: native, and two levels a row,
+/// where a wall that left dates the row by the level still standing.
+#[test]
+fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
+    use crate::history::heat_scale_tests::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
+    // Forty seconds on, twenty bid levels hold sixteen times their size and
+    // leave twenty seconds later; the first is odd, so two rows of two
+    // levels hold a wall and a level that stays. The book ticks every second.
+    let walls = |times: u32| -> Vec<BookLevel> {
+        (21..41)
+            .map(|index| {
+                level(
+                    WIN_TOUCH - 5 * index as i64,
+                    i64::from(WIN_BIDS[index] * times),
+                )
+            })
+            .collect()
+    };
+    let book = |averaging: bool| {
+        let mut config = crate::HeatmapConfig {
+            enabled: true,
+            price_grouping: 5.into(),
+            ..crate::HeatmapConfig::default()
+        };
+        config.live_lane.depth_time_averaging = averaging;
+        let mut history = LiquidityHistory::new(config);
+        history
+            .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
+            .unwrap();
+        for (id, at_ms) in (2_u64..).zip((40_000..=100_000).step_by(1_000)) {
+            let bids = match at_ms {
+                40_000 => walls(16),
+                60_000 => walls(0),
+                _ => vec![],
+            };
+            history
+                .apply_delta(at_ms, &BookDelta::new(id, id, bids, vec![]))
+                .unwrap();
+        }
+        history
+    };
+    let history = book(true);
+    let before = history.heat_scale_at(0).unwrap();
+    assert_ne!(
+        history.heat_scale_at(100_000),
+        Some(before),
+        "the walls move the scale"
+    );
+    let walled =
+        |price: Decimal| (21..41).any(|index| price == Decimal::from(WIN_TOUCH - 5 * index));
+    for (rows, averaging, multiple) in [
+        ("averaged native", true, 1),
+        ("averaged two levels", true, 2),
+        ("exact native", false, 1),
+        ("exact two levels", false, 2),
+    ] {
+        let history = book(averaging);
+        let grouping =
+            EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), 5.into(), 800.into());
+        let mut kept = LaneFold::default();
+        for now_ms in (50_000..=100_000).step_by(2_500) {
+            let timeline = BarTimeline::from_bars(
+                0,
+                &[quantick_engine::Bar {
+                    open_time: 0,
+                    close_time: 100_000,
+                    ..bar()
+                }],
+                None,
+                Some(LiveEdge {
+                    now_ms,
+                    window_ms: 30_000,
+                    reference_ms: 50,
+                    on_newest_bar: true,
+                }),
+            )
+            .with_full_lane_coverage();
+            let lane = |fold: &mut LaneFold| {
+                project_lane_heat_scaled(
+                    &history,
+                    &timeline,
+                    PriceWindow::new(99_600.into(), 100_400.into()).unwrap(),
+                    grouping,
+                    (1_000.into(), true),
+                    fold,
+                )
+                .0
+            };
+            let cells = lane(&mut kept);
+            assert_eq!(
+                cells,
+                lane(&mut LaneFold::default()),
+                "{rows} {now_ms}: refolded"
+            );
+            assert!(
+                !cells.is_empty(),
+                "{rows} {now_ms}: the lane shows the book"
+            );
+            if multiple > 1 {
+                continue;
+            }
+            for cell in cells.iter().filter(|cell| {
+                !cell.current_book && !(cell.side == BookSide::Bid && walled(cell.price_bucket))
+            }) {
+                let peak = rust_decimal::prelude::ToPrimitive::to_f64(&cell.quantity).unwrap();
+                assert_eq!(
+                    cell.intensity,
+                    before.intensity(peak),
+                    "{now_ms}: {cell:?} recoloured by the sliding window"
+                );
+            }
+        }
+    }
+}

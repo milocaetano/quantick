@@ -83,6 +83,9 @@ impl PaletteChoice {
 impl OrderflowRenderStyle {
     pub fn resolve_palette(&mut self, choice: PaletteChoice, inherited: &OrderflowAppearance) {
         let choice = choice.under(inherited);
+        if inherited.surface_bound {
+            self.heat_ramp = None;
+        }
         self.theme = choice.historical();
         self.palette = match choice {
             PaletteChoice::Historical(_) => None,
@@ -115,6 +118,12 @@ impl OrderflowRenderStyle {
         }
     }
     pub fn thermal_rgb(&self, intensity: f32) -> [u8; 3] {
+        if let Some(rgb) = self
+            .heat_ramp
+            .and_then(|profile| profile.ramp_rgb(intensity))
+        {
+            return rgb;
+        }
         let Some(p) = self.palette else {
             return super::theme::thermal_rgb(self.theme, intensity);
         };
@@ -147,18 +156,17 @@ impl OrderflowRenderStyle {
         Some((finite_unit(intensity) / fade).min(1.0))
     }
     pub fn resting_rgb(&self, side: BookSide, intensity: f32) -> [u8; 3] {
-        let Some(p) = self.palette else {
-            return super::theme::resting_rgb(self.theme, side, intensity);
+        let tint = match self.palette {
+            None => super::theme::resting_tint(self.theme, side),
+            Some(p) => {
+                let [r, g, b, _] = match side {
+                    BookSide::Bid => p.bid_tint,
+                    BookSide::Ask => p.ask_tint,
+                };
+                [r, g, b]
+            }
         };
-        let [r, g, b, _] = match side {
-            BookSide::Bid => p.bid_tint,
-            BookSide::Ask => p.ask_tint,
-        };
-        mix_rgb(
-            self.thermal_rgb(intensity),
-            [r, g, b],
-            (1.0 - finite_unit(intensity)) * 0.045,
-        )
+        super::theme::side_tinted(self.thermal_rgb(intensity), tint, intensity)
     }
 }
 impl PaletteChoice {

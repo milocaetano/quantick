@@ -60,6 +60,11 @@ pub struct FeedConfig {
     /// ([`AssetIcon`]): a glyph on a disc of the asset's colour.
     #[serde(default)]
     pub symbol_icons: BTreeMap<String, AssetIcon>,
+    /// Per-asset heat profiles, keyed like [`symbol_bubble_presets`](Self::symbol_bubble_presets):
+    /// the name of the profile ([`quantick_orderflow::HeatProfile`]) the asset's book reads in.
+    /// Absent, the default profile.
+    #[serde(default)]
+    pub symbol_heat_profiles: BTreeMap<String, String>,
     /// Which dated contract follows which: `contract_rolls = { "<symbol>" =
     /// "<next>" }`. Exact symbols, never a pattern. The one place a roll's
     /// target comes from ([`Self::next_contract`]).
@@ -172,6 +177,7 @@ impl FeedConfig {
             symbol_widgets: BTreeMap::new(),
             symbol_costs: BTreeMap::new(),
             symbol_icons: BTreeMap::new(),
+            symbol_heat_profiles: BTreeMap::new(),
             contract_rolls: BTreeMap::new(),
             default_layout: None,
             default_bars: None,

@@ -50,6 +50,7 @@ exact_by_eq!(
     MarketHold,
     OldTapeFold,
     LaneView,
+    crate::heat_profile::HeatProfile,
 );
 
 /// Every field by name: the destructuring has no `..`, so a field added to
@@ -75,6 +76,7 @@ exact_fields! {
         min_unattributed_reduction, min_unattributed_pull_share, liquidity_correlation_ms,
         show_legend, show_status_badge, palette, max_history_runs, max_history_bytes,
         max_aggressions, max_visible_cells, max_aggression_primitives, intensity_mode,
+        heat_profile,
     }
     VolumeDotStyle {
         tick_bubbles, enabled, full_quantity, auto_full, ignore_opening_burst_in_scale,
