@@ -440,13 +440,22 @@ fn toolkit_free_manifest(relative: &str) -> bool {
 }
 
 /// Every dependency a toolkit-free manifest names that is the UI toolkit, in
-/// any table. A name is split at `-` and `_`, so `egui-phosphor` and
-/// `egui_kittest` are the toolkit as much as `egui` is.
+/// any table and any shape cargo accepts. A name is split at `-` and `_`, so
+/// `egui-phosphor` and `egui_kittest` are the toolkit as much as `egui` is.
+/// Both names an entry has are read, through [`crate::manifest`]: the key and
+/// the crate its `package` renames, so neither a rename nor a sub-table can
+/// hide the toolkit.
 fn toolkit_dependencies(root: &Path, relative: &str) -> Vec<Finding> {
     let Ok(text) = fs::read_to_string(root.join(relative)) else {
         return Vec::new();
     };
-    crate::graph::dependency_names(&text)
+    let mut names: Vec<String> = crate::manifest::read(root, &text)
+        .into_iter()
+        .flat_map(|dependency| [dependency.key, dependency.package])
+        .collect();
+    names.sort();
+    names.dedup();
+    names
         .into_iter()
         .filter(|name| {
             name.split(['-', '_']).any(|part| {

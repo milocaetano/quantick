@@ -1,4 +1,4 @@
-# ADR 0003: no `shell-runtime` crate yet
+# ADR 0003: create the `shell-runtime` crate, cold tiers first
 
 - Status: decided, 2026-12-16. Proposed on 2026-12-13 as "do not create the
   crate"; the maintainer decided on 2026-12-16 to create `shell-runtime` with
