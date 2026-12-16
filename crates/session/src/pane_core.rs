@@ -61,6 +61,26 @@ impl PaneFlow for () {
     fn reset_flow_executions(&mut self) {}
 }
 
+/// A shell's wrapper around the flow it derefs to. Marking a wrapper is its
+/// whole [`PaneFlow`]: every door passes through to the flow beneath, so a
+/// new door is one method here, not one in every shell.
+pub trait FlowWrapper: std::ops::DerefMut<Target: PaneFlow> {}
+
+impl<W: FlowWrapper> PaneFlow for W {
+    fn record_trade(&mut self, trade: &Trade) {
+        (**self).record_trade(trade);
+    }
+    fn record_history(&mut self, trades: &[Trade]) {
+        (**self).record_history(trades);
+    }
+    fn observe_tape_price_grid(&mut self, step: Decimal, reference_price: Option<Decimal>) {
+        (**self).observe_tape_price_grid(step, reference_price);
+    }
+    fn reset_flow_executions(&mut self) {
+        (**self).reset_flow_executions();
+    }
+}
+
 /// Pixels of lane the ladder spends one rung on.
 ///
 /// A rung is a full evaluation of every hosted indicator, so this is the knob
