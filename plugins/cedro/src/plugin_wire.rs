@@ -11,8 +11,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tracing::{debug, info, warn};
 
-use crate::book::{BookOutput, OrderBookState, PluginBookLevelWire};
-use crate::book_clock::BookClock;
+use crate::book::{BookOutput, OrderBookState, PluginBookLevelWire, SymbolBook};
 use crate::book_hold::{BookCondition, CrossHold, HoldStep};
 use crate::cedro_client::{CedroConfig, CedroConnection, ConnectError};
 use crate::coalesce::FillCoalescer;
@@ -311,23 +310,12 @@ struct BridgeState {
     tape_snapshot_done: BTreeSet<String>,
     pending_tape_backfill: BTreeMap<String, Vec<PluginTradeWire>>,
     fills: FillCoalescer,
-    books: BTreeMap<String, OrderBookState>,
-    /// Books changed since the last flush, published together at `book_flush_at`,
-    /// each with its stamp from the moment its first change of the window arrived.
-    dirty_books: BTreeMap<String, i64>,
-    /// Per symbol, the tape's clock the book is stamped on.
-    book_clocks: BTreeMap<String, BookClock>,
+    /// Per symbol, its book and the state beside it. Dirty books are
+    /// published together at `book_flush_at`.
+    books: BTreeMap<String, SymbolBook>,
     book_flush_at: Option<tokio::time::Instant>,
-    book_seq: BTreeMap<String, u64>,
-    /// How long each book has been held crossed, and when it may resync.
-    book_holds: BTreeMap<String, CrossHold>,
-    /// Books being resubscribed: their lines are dropped until the `GTC`
-    /// sent after `UBQ` answers (or `book_barrier_at`), so no line of the old
-    /// subscription lands in the fresh image.
-    book_barrier: BTreeSet<String>,
+    /// The latest a book barrier waits for its `GTC` answer.
     book_barrier_at: Option<tokio::time::Instant>,
-    /// Books whose resync the host was told about, cleared by the fresh image.
-    book_resync_announced: BTreeSet<String>,
     quotes: BTreeMap<String, SymbolQuoteState>,
     published_symbol_modes: BTreeMap<String, DataMode>,
     pending_candles: BTreeMap<String, PendingCandleRequest>,
@@ -352,14 +340,8 @@ impl BridgeState {
             pending_tape_backfill: BTreeMap::new(),
             fills: FillCoalescer::default(),
             books: BTreeMap::new(),
-            dirty_books: BTreeMap::new(),
-            book_clocks: BTreeMap::new(),
             book_flush_at: None,
-            book_seq: BTreeMap::new(),
-            book_holds: BTreeMap::new(),
-            book_barrier: BTreeSet::new(),
             book_barrier_at: None,
-            book_resync_announced: BTreeSet::new(),
             quotes: BTreeMap::new(),
             published_symbol_modes: BTreeMap::new(),
             pending_candles: BTreeMap::new(),
@@ -380,20 +362,16 @@ impl BridgeState {
         current_brt_civil_date()
     }
 
-    fn next_book_seq(&mut self, symbol: &str) -> u64 {
-        let entry = self.book_seq.entry(symbol.to_string()).or_insert(0);
-        *entry = entry.saturating_add(1);
-        *entry
+    fn book_entry(&mut self, symbol: &str) -> &mut SymbolBook {
+        self.books.entry(symbol.to_string()).or_default()
     }
 
     fn reset_stream_snapshots_for_reconnect(&mut self) {
         self.tape_snapshot_done.clear();
         self.pending_tape_backfill.clear();
         for book in self.books.values_mut() {
-            *book = OrderBookState::new();
+            book.reset_on_reconnect();
         }
-        self.book_holds.clear();
-        self.book_barrier.clear();
         self.book_barrier_at = None;
     }
 
@@ -849,7 +827,7 @@ async fn handle_host_message(
             }
             let added_book = state.book_subs.insert(sym.clone());
             if added_book {
-                state.books.insert(sym.clone(), OrderBookState::new());
+                state.book_entry(&sym).book = Some(OrderBookState::new());
             }
             if let Some(conn) = cedro_conn.as_mut()
                 && added_book
@@ -860,11 +838,9 @@ async fn handle_host_message(
         HostToPluginMsg::UnsubscribeBook { symbol } => {
             let sym = sanitize_symbol(&symbol);
             if state.book_subs.remove(&sym) {
-                state.books.remove(&sym);
-                state.book_seq.remove(&sym);
-                state.book_holds.remove(&sym);
-                state.book_barrier.remove(&sym);
-                state.book_resync_announced.remove(&sym);
+                if let Some(book) = state.books.get_mut(&sym) {
+                    book.clear_on_unsubscribe();
+                }
                 if let Some(conn) = cedro_conn.as_mut() {
                     let _ = conn.send_raw(&cmd_unsubscribe_book(&sym)).await;
                 }
@@ -982,7 +958,7 @@ async fn handle_cedro_message(
                 state.session_date = Some(date);
                 debug!(session_date = %date.to_yyyymmdd(), "Updated session date from Cedro GTC");
             }
-            if !state.book_barrier.is_empty() {
+            if state.books.values().any(|book| book.barrier) {
                 return Ok(CedroLoopAction::BookBarrier);
             }
         }
@@ -1249,23 +1225,16 @@ fn defer_book(
     symbol: &str,
     apply: impl FnOnce(&mut OrderBookState) -> Option<BookOutput>,
 ) {
-    if state.book_barrier.contains(symbol) {
+    if state.books.get(symbol).is_some_and(|entry| entry.barrier) {
         return;
     }
-    let book = match state.books.get_mut(symbol) {
-        Some(book) => book,
-        None => state.books.entry(symbol.to_string()).or_default(),
-    };
+    let entry = state.book_entry(symbol);
+    let book = entry.book.get_or_insert_with(OrderBookState::default);
     book.defer_output();
     // Deferred: always `None`; the flush publishes the net change.
     let _ = apply(book);
-    if !state.dirty_books.contains_key(symbol) {
-        let stamp = state
-            .book_clocks
-            .entry(symbol.to_string())
-            .or_default()
-            .stamp(Instant::now(), now_utc_ms());
-        state.dirty_books.insert(symbol.to_string(), stamp);
+    if entry.dirty_since_ms.is_none() {
+        entry.dirty_since_ms = Some(entry.clock.stamp(Instant::now(), now_utc_ms()));
     }
     if state.book_flush_at.is_none() {
         state.book_flush_at = Some(tokio::time::Instant::now() + BOOK_FLUSH_INTERVAL);
@@ -1277,7 +1246,7 @@ fn defer_book(
 /// without one WIN's 5-point grid was guessed at 2 points and every other row
 /// stayed empty. Read off the book's own price grid, never invented.
 fn inferred_tick(state: &BridgeState, symbol: &str) -> Option<Decimal> {
-    let book = state.books.get(symbol)?;
+    let book = state.books.get(symbol)?.book.as_ref()?;
     if !book.snapshot_waiting() {
         return None;
     }
@@ -1302,7 +1271,12 @@ async fn flush_books(
 ) -> Result<(), String> {
     state.book_flush_at = None;
     let mut resyncs = Vec::new();
-    for (symbol, timestamp_ms) in std::mem::take(&mut state.dirty_books) {
+    let dirty: Vec<(String, i64)> = state
+        .books
+        .iter_mut()
+        .filter_map(|(symbol, entry)| Some((symbol.clone(), entry.dirty_since_ms.take()?)))
+        .collect();
+    for (symbol, timestamp_ms) in dirty {
         if let Some(tick) = inferred_tick(state, &symbol) {
             info!(symbol = %symbol, tick = %tick, "tick size read off the book's price grid");
             send_host_msg(
@@ -1326,6 +1300,7 @@ async fn flush_books(
         let output = state
             .books
             .get_mut(&symbol)
+            .and_then(|entry| entry.book.as_mut())
             .and_then(OrderBookState::take_output);
         if let Some(output) = output {
             let image = matches!(output, BookOutput::Snapshot { .. });
@@ -1336,12 +1311,12 @@ async fn flush_books(
                     .and_then(|quote| quote.to_reference(state.global_data_mode).tick_size);
                 info!(symbol = %symbol, stated_tick = ?stated, "publishing book image");
             }
-            let seq = state.next_book_seq(&symbol);
+            let seq = state.book_entry(&symbol).next_seq();
             emit_book_output(symbol.clone(), seq, timestamp_ms, output, host_write).await?;
             // The fresh image ends the resync the host was told about; a
             // delayed-data notice it would clear is not overwritten.
             if image
-                && state.book_resync_announced.remove(&symbol)
+                && std::mem::take(&mut state.book_entry(&symbol).resync_announced)
                 && state.global_data_mode != DataMode::Delay
             {
                 send_host_msg(
@@ -1438,7 +1413,11 @@ fn journal_snapshot(
 /// Look at `symbol`'s book through its crossed hold; logs entering and
 /// leaving the hold, and answers whether the book must be resubscribed.
 fn observe_hold(state: &mut BridgeState, symbol: &str) -> bool {
-    let Some(book) = state.books.get(symbol) else {
+    let Some(book) = state
+        .books
+        .get(symbol)
+        .and_then(|entry| entry.book.as_ref())
+    else {
         return false;
     };
     if !book.is_snapshot_complete() && !book.is_unreadable() {
@@ -1453,7 +1432,10 @@ fn observe_hold(state: &mut BridgeState, symbol: &str) -> bool {
             .is_some_and(SymbolQuoteState::in_auction),
     };
     let (best_bid, best_ask) = book.best_bid_ask();
-    let hold = state.book_holds.entry(symbol.to_string()).or_default();
+    let hold = state
+        .book_entry(symbol)
+        .hold
+        .get_or_insert_with(CrossHold::default);
     match hold.observe(condition, Instant::now()) {
         HoldStep::Steady => false,
         HoldStep::Entered => {
@@ -1487,17 +1469,16 @@ async fn start_book_resync(
     if !state.book_subs.contains(symbol) {
         return Ok(());
     }
-    state
-        .books
-        .insert(symbol.to_string(), OrderBookState::new());
-    state.dirty_books.remove(symbol);
-    state.book_barrier.insert(symbol.to_string());
+    let entry = state.book_entry(symbol);
+    entry.book = Some(OrderBookState::new());
+    entry.dirty_since_ms = None;
+    entry.barrier = true;
+    entry.resync_announced = true;
     state
         .book_barrier_at
         .get_or_insert_with(|| tokio::time::Instant::now() + BOOK_BARRIER_TIMEOUT);
     let _ = conn.send_raw(&cmd_unsubscribe_book(symbol)).await;
     let _ = conn.send_raw(cmd_get_time()).await;
-    state.book_resync_announced.insert(symbol.to_string());
     send_host_msg(
         host_write,
         &symbol_notice(
@@ -1515,11 +1496,16 @@ async fn finish_book_resyncs(
     mut cedro_conn: Option<&mut CedroConnection>,
 ) {
     state.book_barrier_at = None;
-    for symbol in std::mem::take(&mut state.book_barrier) {
+    let barred: Vec<String> = state
+        .books
+        .iter_mut()
+        .filter_map(|(symbol, entry)| std::mem::take(&mut entry.barrier).then(|| symbol.clone()))
+        .collect();
+    for symbol in barred {
         if !state.book_subs.contains(&symbol) {
             continue;
         }
-        state.books.insert(symbol.clone(), OrderBookState::new());
+        state.book_entry(&symbol).book = Some(OrderBookState::new());
         if let Some(conn) = cedro_conn.as_deref_mut() {
             info!(symbol = %symbol, "subscribing the book again");
             let _ = conn.send_raw(&cmd_subscribe_book(&symbol)).await;
@@ -1560,14 +1546,11 @@ async fn route_print(
 ) -> Result<(), String> {
     if state.tape_snapshot_done.contains(&symbol) {
         // A live print: a held cross is no auction any more.
-        if let Some(hold) = state.book_holds.get_mut(&symbol) {
+        let entry = state.book_entry(&symbol);
+        if let Some(hold) = entry.hold.as_mut() {
             hold.note_trade();
         }
-        state
-            .book_clocks
-            .entry(symbol.clone())
-            .or_default()
-            .note_print(print.timestamp_ms, Instant::now());
+        entry.clock.note_print(print.timestamp_ms, Instant::now());
         let date = state.effective_session_date(&symbol);
         let through = state
             .host_through_ms

@@ -1,5 +1,6 @@
 //! Layout-session decisions and read-only pane membership.
 use crate::indicator_document::{SavedIndicator, SavedKind};
+use crate::invariant::Invariant;
 use crate::layout_document::{LayoutBook, LayoutError, LayoutId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{cell::Cell, rc::Rc};
@@ -257,7 +258,7 @@ impl LayoutSession {
                 .or_insert_with(|| {
                     *next_generation = next_generation
                         .checked_add(1)
-                        .expect("layout generation exhausted");
+                        .invariant("layout generation exhausted");
                     Rc::new(Cell::new(Membership {
                         layout: named,
                         seeded: false,
@@ -377,7 +378,7 @@ impl LayoutSession {
         self.next_generation = self
             .next_generation
             .checked_add(1)
-            .expect("layout generation exhausted");
+            .invariant("layout generation exhausted");
         let left = value.layout.replace(copy);
         value.generation = self.next_generation;
         state.set(value);
@@ -668,7 +669,7 @@ impl LayoutSession {
                 None => {
                     let id = self.next_workspace_id;
                     self.next_workspace_id =
-                        id.checked_add(1).expect("workspace numbers exhausted");
+                        id.checked_add(1).invariant("workspace numbers exhausted");
                     self.workspace_ids.insert(name.to_owned(), id);
                     id
                 }
@@ -893,7 +894,7 @@ impl LayoutSession {
         self.next_generation = self
             .next_generation
             .checked_add(1)
-            .expect("layout generation exhausted");
+            .invariant("layout generation exhausted");
         value.generation = self.next_generation;
         value.layout = Some(layout);
         value.seeded = true;
@@ -964,7 +965,7 @@ impl LayoutSession {
         self.next_generation = self
             .next_generation
             .checked_add(1)
-            .expect("layout generation exhausted");
+            .invariant("layout generation exhausted");
         value.generation = self.next_generation;
         value.layout = Some(landed);
         if selection.changed() {

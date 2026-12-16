@@ -23,6 +23,7 @@
 //! reads a clock.
 use crate::arrangement_document::{LAYOUT_UNRECORDED, SavedTab};
 use crate::indicator_document::SavedIndicator;
+use crate::invariant::Invariant;
 use crate::layout_document::{LayoutBook, LayoutId};
 use crate::market_settings::DrawingKey;
 use crate::workspace_colour::{self, ColourOutcome, ColourTaken, Colours, WorkspaceColour};
@@ -918,7 +919,7 @@ impl WorkspaceBook {
         let Some(copy) = self.saved_copy(tab) else {
             return false;
         };
-        let state = self.tabs.get_mut(&tab).expect("saved_copy found it");
+        let state = self.tabs.get_mut(&tab).invariant("saved_copy found it");
         let changed = state.copy != copy;
         state.copy = copy;
         changed
@@ -1132,7 +1133,7 @@ impl WorkspaceBook {
         std::iter::once(base.clone())
             .chain((2_u32..).map(|n| format!("{base} {n}")))
             .find(|candidate| self.taken(candidate).is_none())
-            .expect("the naturals are not exhausted")
+            .invariant("the naturals are not exhausted")
     }
 
     /// What the tab shows now, as the window reads it after an edit. Answers
@@ -1391,7 +1392,7 @@ impl WorkspaceBook {
     fn default_recipe(&self) -> &WorkspaceRecipe {
         self.recipes
             .get(DEFAULT_WORKSPACE)
-            .expect("parse and the constructor keep Default in the book")
+            .invariant("parse and the constructor keep Default in the book")
     }
 }
 

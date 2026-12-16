@@ -4,6 +4,7 @@ use crate::arrangement::{
     TabId,
     windows::{TabDrag, TabWindows, TransferResult, TransferTarget, WindowError, WindowId},
 };
+use crate::invariant::Invariant;
 
 impl<R> Arrangement<R> {
     /// Flatten native strips without losing any background runtime. Documents
@@ -29,14 +30,14 @@ impl<R> Arrangement<R> {
         let selected = self
             .windows
             .window(self.windows.focused())
-            .expect("focused window")
+            .invariant("focused window")
             .selected();
         self.windows
             .windows()
             .iter()
             .flat_map(|window| window.tabs())
             .position(|id| *id == selected)
-            .expect("saved selected tab")
+            .invariant("saved selected tab")
     }
 
     pub const fn windows(&self) -> &TabWindows {
@@ -51,7 +52,7 @@ impl<R> Arrangement<R> {
             .flat_map(|window| window.tabs())
             .map(|tab| {
                 self.position(tab.0)
-                    .expect("presentation references an owned runtime")
+                    .invariant("presentation references an owned runtime")
             })
     }
 
@@ -69,12 +70,12 @@ impl<R> Arrangement<R> {
         let window = self
             .windows
             .window(self.windows.presented())
-            .expect("live presentation");
+            .invariant("live presentation");
         window
             .tabs()
             .iter()
             .position(|tab| *tab == window.selected())
-            .expect("selected window tab")
+            .invariant("selected window tab")
     }
 
     pub fn focus_window(&mut self, window: WindowId) -> Result<(), WindowError> {

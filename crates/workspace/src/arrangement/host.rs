@@ -3,6 +3,7 @@ use super::{
     ArrangementError, ArrangementLifecycle, Command, Effect, RestoreMode, RestoreStep, TabFacts,
     TabId, Topology, Transition,
 };
+use crate::invariant::Invariant;
 use crate::orderflow_panel::AssetFolds;
 use std::ops::Index;
 mod windows;
@@ -147,17 +148,17 @@ impl<R: TabRuntime> Arrangement<R> {
         {
             self.lifecycle
                 .commit(plan, &Entries(&self.runtimes))
-                .expect("selection does not alter topology");
+                .invariant("selection does not alter topology");
             self.windows
                 .select(self.lifecycle.active.id)
-                .expect("owned tab");
+                .invariant("owned tab");
         }
     }
     pub fn cycle(&mut self, delta: isize) {
         let window = self
             .windows
             .window(self.windows.presented())
-            .expect("live window");
+            .invariant("live window");
         if window.tabs().len() < 2 {
             return;
         }
@@ -165,10 +166,10 @@ impl<R: TabRuntime> Arrangement<R> {
             .tabs()
             .iter()
             .position(|id| *id == window.selected())
-            .unwrap();
+            .invariant("the selected tab is in its window");
         let next =
             (current as i128 + delta as i128).rem_euclid(window.tabs().len() as i128) as usize;
-        self.select(self.position(window.tabs()[next].0).expect("owned tab"));
+        self.select(self.position(window.tabs()[next].0).invariant("owned tab"));
     }
     pub fn begin_restore(
         &mut self,
@@ -183,17 +184,17 @@ impl<R: TabRuntime> Arrangement<R> {
     pub fn restore_step(&self) -> RestoreStep {
         self.lifecycle
             .restore_step(&Entries(&self.runtimes))
-            .expect("current restore")
+            .invariant("current restore")
     }
     pub fn plan_restore(&self, step: &RestoreStep) -> Option<Transition> {
         self.lifecycle
             .plan_restore(step, &Entries(&self.runtimes))
-            .expect("current restore effect")
+            .invariant("current restore effect")
     }
     pub fn advance_restore(&mut self, step: RestoreStep) {
         self.lifecycle
             .advance_restore(step, &Entries(&self.runtimes))
-            .expect("restore effect landed");
+            .invariant("restore effect landed");
     }
     pub fn validate_transition(&self, plan: &Transition) -> Result<(), ArrangementError> {
         self.lifecycle
@@ -202,31 +203,31 @@ impl<R: TabRuntime> Arrangement<R> {
     pub fn commit_selection(&mut self, plan: Transition) {
         self.lifecycle
             .validate_transition(&plan, &Entries(&self.runtimes))
-            .expect("current selection");
+            .invariant("current selection");
         assert!(matches!(plan.effect(), Effect::Select));
         self.lifecycle
             .commit(plan, &Entries(&self.runtimes))
-            .expect("selection landed");
+            .invariant("selection landed");
         self.windows
             .select(self.lifecycle.active.id)
-            .expect("owned tab");
+            .invariant("owned tab");
     }
     pub fn plan_open(&self) -> Transition {
         self.lifecycle
             .plan(Command::Open, &Entries(&self.runtimes))
-            .expect("tab identities available")
+            .invariant("tab identities available")
     }
     pub fn append(&mut self, plan: Transition, runtime: R) {
         self.lifecycle
             .validate_transition(&plan, &Entries(&self.runtimes))
-            .expect("current opening plan");
+            .invariant("current opening plan");
         let Effect::Append { id } = plan.effect() else {
-            panic!("opening needs append effect")
+            crate::invariant::broken("opening needs append effect")
         };
         self.runtimes.push(TabEntry { id, runtime });
         self.lifecycle
             .commit(plan, &Entries(&self.runtimes))
-            .expect("append landed exactly once");
+            .invariant("append landed exactly once");
         self.windows.append(id);
     }
     pub fn plan_close(&self, index: usize) -> Result<Transition, ArrangementError> {
@@ -244,7 +245,7 @@ impl<R: TabRuntime> Arrangement<R> {
         runtime.close();
         self.lifecycle
             .commit(plan, &Entries(&self.runtimes))
-            .expect("removal landed exactly once");
+            .invariant("removal landed exactly once");
         self.windows.remove(id);
         self.align_presented_selection()
             .map_err(|_| ArrangementError::InvalidTopology)?;

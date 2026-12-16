@@ -1,0 +1,19 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/workspace/src/arrangement.rs -1
+crates/workspace/src/arrangement/host.rs -16
+crates/workspace/src/arrangement/host/windows.rs -5
+crates/workspace/src/arrangement/restore.rs -2
+crates/workspace/src/arrangement/window_commands.rs -2
+crates/workspace/src/arrangement/windows.rs -3
+crates/workspace/src/bundle/import.rs -1
+crates/workspace/src/canvas/state.rs -1
+crates/workspace/src/canvas_layout/named.rs -1
+crates/workspace/src/layout_document.rs -1
+crates/workspace/src/market_settings/scoped.rs -1
+crates/workspace/src/session.rs -5
+crates/workspace/src/workspace_book.rs -3
+crates/workspace/src/workspace_book/revert.rs -1
+crates/workspace/src/workspace_book_manage.rs -1
+crates/workspace/src/workspace_creation.rs -1
+crates/workspace/src/workspace_recipe.rs -1
+!budget -46
