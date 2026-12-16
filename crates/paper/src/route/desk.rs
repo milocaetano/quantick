@@ -3,7 +3,8 @@
 //! A terminal is logged into one account, so there is one broker venue per
 //! run, unattached or inside the account of the chart it routes for.
 //! [`BrokerDesk`] follows the active chart while armed and parks it while
-//! exposure stays open. Tabs come as an [`AccountsPort`]; nothing reads a clock.
+//! exposure stays open. A chart that cannot route never takes it: the route
+//! stays armed in its home account and that chart's entries stand by. Tabs come as an [`AccountsPort`]; nothing reads a clock.
 
 use quantick_trading::{BrokerVenue, LinkState, VenueNotice};
 
@@ -63,6 +64,8 @@ pub struct BrokerDesk {
     loose: Option<Box<dyn BrokerVenue>>,
     /// The tab whose account holds it.
     home: Option<u64>,
+    /// The tab whose entries stand by while the route waits away from it.
+    standby: Option<u64>,
     /// The account list is open in the Trading panel.
     pub sheet_open: bool,
     /// A disarm or refusal the trader has not been told about yet.
@@ -346,6 +349,16 @@ impl BrokerDesk {
         if let Some(account) = self.home.and_then(|home| port.account_mut(home)) {
             account.hold_broker(held);
         }
+        let standby = self.route.away().then(|| port.active_tab());
+        if standby != self.standby
+            && let Some(account) = self.standby.and_then(|tab| port.account_mut(tab))
+        {
+            account.stand_by(false);
+        }
+        if let Some(account) = standby.and_then(|tab| port.account_mut(tab)) {
+            account.stand_by(true);
+        }
+        self.standby = standby;
     }
 
     /// The account the venue sits in, if it sits in one.
@@ -355,10 +368,14 @@ impl BrokerDesk {
     }
 
     /// Keep the venue where the route wants it: in the active chart's account
-    /// while armed, parked while exposure stays open, unattached once idle.
+    /// while armed, where it was while that chart cannot route, parked while
+    /// exposure stays open, unattached once idle.
     fn place_venue(&mut self, port: &mut dyn AccountsPort) {
         let active = port.active_tab();
         if self.route.route().is_broker() {
+            if self.route.away() {
+                return;
+            }
             if self.home == Some(active) {
                 if let Some(account) = port.account_mut(active) {
                     account.resume_broker();

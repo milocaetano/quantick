@@ -204,7 +204,6 @@ pub enum Disarm {
     LinkLost,
     AccountChanged,
     AccountRefused(&'static str),
-    SourceCannotRoute,
     BrokerOff,
 }
 
@@ -216,7 +215,6 @@ impl Disarm {
             Self::LinkLost => "no link with the broker - disarmed",
             Self::AccountChanged => "the terminal changed account - disarmed",
             Self::AccountRefused(sentence) => sentence,
-            Self::SourceCannotRoute => "this source does not route orders - disarmed",
             Self::BrokerOff => "broker routes are off - disarmed",
         }
     }
@@ -279,6 +277,9 @@ pub struct AccountRoute {
     leaving: bool,
     /// When the armed route's link was lost, while it waits to come back.
     reconnecting_since: Option<i64>,
+    /// The armed route waits while the active chart cannot route: it stays
+    /// armed for the chart it was armed on, and nothing is sent from here.
+    away: bool,
 }
 
 impl AccountRoute {
@@ -296,6 +297,12 @@ impl AccountRoute {
     #[must_use]
     pub fn last_disarm(&self) -> Option<(Disarm, i64)> {
         self.disarmed
+    }
+
+    /// Whether the armed route waits while the active chart cannot route.
+    #[must_use]
+    pub fn away(&self) -> bool {
+        self.away
     }
 
     #[must_use]
@@ -378,6 +385,7 @@ impl AccountRoute {
         self.route = Route::Sim;
         self.leaving = false;
         self.reconnecting_since = None;
+        self.away = false;
         Ok(RouteChange::ToSim { flatten })
     }
 
@@ -482,15 +490,22 @@ impl AccountRoute {
 
     /// Re-read the facts each frame: a route whose link is down reconnects
     /// until [`RECONNECT_GRACE_MS`] has passed; one that has become unsafe
-    /// otherwise goes back to the simulator, with the reason. A hold the
-    /// facts no longer allow is dropped.
+    /// otherwise goes back to the simulator, with the reason. A chart that
+    /// cannot route only makes the route wait ([`Self::away`]): switching
+    /// charts never disarms. A hold the facts no longer allow is dropped.
     pub fn observe(&mut self, facts: &RouteFacts, now_ms: i64) -> RouteChange {
         if self.hold_started_ms.is_some() && Self::availability(facts, Route::Real).is_err() {
             self.hold_started_ms = None;
         }
         if !self.route.is_broker() {
+            self.away = false;
             return RouteChange::None;
         }
+        self.away = !facts.source_routes;
+        let facts = &RouteFacts {
+            source_routes: true,
+            ..*facts
+        };
         let reason = match Self::availability(facts, self.route) {
             Ok(()) if facts.account_key == self.account_key => {
                 // Back on the account that was armed: the same route resumes.
@@ -500,7 +515,6 @@ impl AccountRoute {
             // The same kind of account, but not the one that was armed.
             Ok(()) => Disarm::AccountChanged,
             Err(Refusal::BrokerOff) => Disarm::BrokerOff,
-            Err(Refusal::SourceCannotRoute) => Disarm::SourceCannotRoute,
             Err(Refusal::LinkDown | Refusal::NoAccount) => {
                 let since = *self.reconnecting_since.get_or_insert(now_ms);
                 if now_ms.saturating_sub(since) < RECONNECT_GRACE_MS {
@@ -542,6 +556,7 @@ impl AccountRoute {
         self.hold_started_ms = None;
         self.leaving = false;
         self.reconnecting_since = None;
+        self.away = false;
         self.disarmed = Some((reason, now_ms));
         // Never flattened on the trader's behalf: protective prices already
         // rest at the broker, and a close nobody asked for is a trade.
@@ -549,12 +564,15 @@ impl AccountRoute {
     }
 
     /// Why a broker order from `actor` is refused, if it is: anyone's while
-    /// the route reconnects, and on a broker route an agent's unless the
-    /// config allows it.
+    /// the route reconnects or waits on a chart that cannot route, and on a
+    /// broker route an agent's unless the config allows it.
     #[must_use]
     pub fn write_block(&self, actor: Actor, allow_agent_orders: bool) -> Option<Refusal> {
         if self.reconnecting_since.is_some() {
             return Some(Refusal::Reconnecting);
+        }
+        if self.away {
+            return Some(Refusal::SourceCannotRoute);
         }
         (self.route.is_broker() && actor == Actor::Agent && !allow_agent_orders)
             .then_some(Refusal::AgentOrdersOff)
