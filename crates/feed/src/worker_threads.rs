@@ -1,12 +1,11 @@
 //! The threads and clock the window runs its workers on, behind
-//! `quantick_backpressure::worker`'s port, and the progress diagnostics those
-//! workers publish. This is the level of the graph that owns threads and the
-//! clock, so the port's one real implementation lives here.
+//! `quantick_backpressure::worker`'s port. This is the level of the graph
+//! that owns threads and the clock, so the port's one real implementation
+//! lives here.
 
 use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-pub use quantick_backpressure::progress::{ProgressSnapshot, WorkerProgress};
 use quantick_backpressure::worker::{WorkerLife, WorkerThreads};
 
 /// How long a worker holding unfinished output waits for more input before

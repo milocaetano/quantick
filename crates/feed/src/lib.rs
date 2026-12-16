@@ -31,7 +31,6 @@ pub mod day_reference;
 pub mod hooks;
 pub mod hyperliquid;
 mod idle_timeout;
-pub mod live_envelope;
 pub mod log_sink;
 pub mod metatrader;
 pub mod mt5_bridge;
