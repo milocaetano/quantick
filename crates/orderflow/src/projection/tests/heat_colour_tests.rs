@@ -10,7 +10,7 @@ use super::*;
 use crate::config::IntensityMode;
 use crate::config::theme::PaletteChoice;
 use crate::config::theme::{OrderflowRenderStyle, PRESENCE_ALPHA, heat_fill_parts};
-use crate::history::heat_scale_tests::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
+use crate::history::heat_scale_tests::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, btc_books, win_snapshot};
 
 fn heat_config(display_grouping: DisplayGrouping) -> HeatmapConfig {
     HeatmapConfig {
@@ -471,4 +471,57 @@ fn zoom_never_recolours_a_level_under_adaptive_grouping() {
             "{book}: the zooms regroup: {multiples:?}"
         );
     }
+}
+
+/// The calm cuts keep a real deep book still: on the BTCUSDT fixture's book
+/// (200 levels a side, sizes in thousandths of a coin) a grouped row reads
+/// its largest level as that level reads at native rows, at every zoom and
+/// pan, and the book's largest levels are lit while most of it is not.
+#[test]
+fn a_real_deep_book_reads_calm_and_keeps_its_colours_at_every_zoom() {
+    let [bids, asks] = btc_books().swap_remove(0);
+    let mut history = standing(heat_config(DisplayGrouping::Native), &bids, &asks);
+    let timeline = BarTimeline::from_bars(0, &bars(), None, None);
+    let whole = window(99_000, 101_000);
+    let settled = project_settled(&history, &timeline, whole, None);
+    let scale = settled.heat_scale.unwrap();
+    let native: BTreeMap<(bool, Decimal), u32> = settled
+        .cells
+        .iter()
+        .map(|cell| {
+            let level = (cell.side == BookSide::Bid, cell.price_bucket);
+            (level, cell.intensity.to_bits())
+        })
+        .collect();
+    assert_eq!(native.len(), bids.len() + asks.len());
+    let lit = settled
+        .cells
+        .iter()
+        .filter(|cell| scale.band(cell.quantity.to_f64().unwrap()) >= 6)
+        .count();
+    assert!((1..=native.len() / 10).contains(&lit), "{lit} lit");
+
+    grouped(&mut history, DisplayGrouping::Adaptive { target_rows: 24 });
+    let mut multiples = BTreeSet::new();
+    for prices in [
+        whole,
+        window(99_850, 100_150),
+        window(99_955, 100_045),
+        window(99_200, 99_990),
+    ] {
+        let settled = project_settled(&history, &timeline, prices, None);
+        let width = settled.effective_grouping.bucket_width;
+        multiples.insert(settled.effective_grouping.multiple);
+        assert!(!settled.cells.is_empty(), "{prices:?}");
+        for cell in settled.cells.iter() {
+            let bid = cell.side == BookSide::Bid;
+            let largest = native
+                .range((bid, cell.price_bucket)..(bid, cell.price_bucket + width))
+                .map(|(_, intensity)| *intensity)
+                .max()
+                .unwrap_or_else(|| panic!("no level under {cell:?}"));
+            assert_eq!(cell.intensity.to_bits(), largest, "{prices:?}: {cell:?}");
+        }
+    }
+    assert!(multiples.len() >= 3, "the zooms regroup: {multiples:?}");
 }

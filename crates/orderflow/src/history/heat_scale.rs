@@ -21,12 +21,18 @@ fn sixteenths(size: f64) -> Option<f64> {
 }
 
 /// The share of the book's levels at or under each band's largest size,
-/// for bands 1 to 15 of the ramp's 16: about two thirds of the book in the
-/// blue half (bands 1-9), a fifth in the green (10-11), a tenth in the
-/// yellow and orange (12-14), and the largest two in a hundred at the
-/// white top (15-16).
+/// for bands 1 to 15 of the ramp's 16. A display band reads its largest
+/// level, and a tape row groups several (BTC: about six at the default
+/// zoom), so the cuts sit high: nine levels in ten read in the two bands
+/// nearest the ground, the next one in forty in the dim blues (3-5), the
+/// largest two and a half in a hundred lit (6-16), and the largest one in
+/// two hundred at the white top (15-16). On real books (the BTCUSDT and
+/// WINZ26 depth fixtures) a tape of six-level rows reads about three fifths
+/// dark, an eighth lit and a fiftieth white; one-level rows read a fortieth
+/// lit.
 pub(crate) const BAND_RANKS: [f64; 15] = [
-    0.07, 0.14, 0.22, 0.29, 0.36, 0.43, 0.51, 0.58, 0.65, 0.76, 0.86, 0.91, 0.95, 0.98, 0.995,
+    0.60, 0.90, 0.935, 0.955, 0.975, 0.98, 0.984, 0.987, 0.989, 0.991, 0.992, 0.9935, 0.9945,
+    0.995, 0.9975,
 ];
 
 /// The book's own distribution of resting sizes, cut into the ramp's bands:
@@ -197,19 +203,16 @@ impl HeatScale {
 }
 
 /// Every positive size the runs `read` yields held on the [`NEAR_LEVELS`]
-/// prices a side nearest the touch: the highest bids and the lowest asks.
-/// Read twice, first for those prices, so the sample is allocated once: it
-/// is measured on the book's own path.
+/// prices a side nearest the touch (the highest bids and the lowest asks),
+/// once per price and size. Read twice, first for those prices.
 fn near_touch<'a, I>(read: impl Fn() -> I) -> Vec<Decimal>
 where
     I: Iterator<Item = &'a LiquidityRun>,
 {
     let resting = || read().filter(|run| run.quantity > Decimal::ZERO);
     let mut prices: [BTreeSet<Decimal>; 2] = Default::default();
-    let mut held = 0;
     for run in resting() {
         prices[usize::from(run.side == BookSide::Ask)].insert(run.price_bucket);
-        held += 1;
     }
     let [bids, asks] = prices;
     // The farthest price of each side still inside the near band.
@@ -224,16 +227,21 @@ where
         .nth(NEAR_LEVELS - 1)
         .or_else(|| asks.last())
         .copied();
-    let mut sample = Vec::with_capacity(held);
-    sample.extend(
-        resting()
-            .filter(|run| match run.side {
-                BookSide::Bid => lowest_bid.is_some_and(|lowest| run.price_bucket >= lowest),
-                BookSide::Ask => highest_ask.is_some_and(|highest| run.price_bucket <= highest),
-            })
-            .map(|run| run.quantity),
-    );
-    sample
+    // A level that comes and goes at one size is one level, however often
+    // it blinks: counted per run, a shallow book's blinking wall would hold
+    // a share of the sample that moves with its blinks, and the top cuts
+    // sit on a handful of levels.
+    let distinct: BTreeSet<(bool, Decimal, Decimal)> = resting()
+        .filter(|run| match run.side {
+            BookSide::Bid => lowest_bid.is_some_and(|lowest| run.price_bucket >= lowest),
+            BookSide::Ask => highest_ask.is_some_and(|highest| run.price_bucket <= highest),
+        })
+        .map(|run| (run.side == BookSide::Ask, run.price_bucket, run.quantity))
+        .collect();
+    distinct
+        .into_iter()
+        .map(|(_, _, quantity)| quantity)
+        .collect()
 }
 
 /// The scale in force over time: a step function of book time, extended

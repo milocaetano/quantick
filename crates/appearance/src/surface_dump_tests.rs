@@ -1,7 +1,8 @@
 //! The bundled surfaces as text, every byte a renderer reads off them, against
 //! the dump taken at the commit before the flow pane's lights existed: the
 //! bulb's off state, and Dark, paint exactly what they painted then.
-//! One deliberate edit since: Light's paper `drawing_default` is black.
+//! Two deliberate edits since: Light's paper `drawing_default` is black, and
+//! the heat ramp is the trader's calm navy-to-cream one (2026-12-16).
 use crate::{DARK, LIGHT, ResolvedTheme, Token};
 use std::collections::BTreeSet;
 use std::fmt::Write;

@@ -64,7 +64,7 @@ fn heat_scale_golden() {
         scale,
         HeatScale {
             cuts: [
-                129, 132, 134, 136, 137, 139, 140, 141, 143, 145, 147, 147, 149, 152, 164
+                142, 147, 149, 150, 151, 152, 152, 159, 159, 159, 159, 164, 164, 164, 164
             ],
             wall: 160,
         }
@@ -101,19 +101,55 @@ fn the_scale_is_measured_on_the_whole_newest_book() {
     assert_eq!(HeatScale::measure(&history), Some(win_scale()));
 }
 
-/// Share of `bands` in the ramp's blue half (1-9), its green (10-11), its
-/// yellow and orange (12-14) and its white top (15-16).
+/// Share of `bands` near the ground (1-2), in the dim blues (3-5), lit
+/// (6-16) and at the white top (15-16, also counted lit).
 fn colour_shares(bands: &[u32]) -> [f64; 4] {
-    let mut counts = [0_usize; 4];
-    for band in bands {
-        counts[match band {
-            0..=9 => 0,
-            10..=11 => 1,
-            12..=14 => 2,
-            _ => 3,
-        }] += 1;
-    }
-    counts.map(|count| count as f64 / bands.len() as f64)
+    let share = |pick: fn(u32) -> bool| {
+        bands.iter().filter(|band| pick(**band)).count() as f64 / bands.len() as f64
+    };
+    [
+        share(|band| band <= 2),
+        share(|band| (3..=5).contains(&band)),
+        share(|band| band >= 6),
+        share(|band| band >= 15),
+    ]
+}
+
+/// A real depth fixture (`tests/fixtures`): each snapshot's bids and asks,
+/// touch first, counted in `unit`s of the book's size.
+pub(crate) fn real_book(source: &str, unit: &str) -> Vec<[Vec<u32>; 2]> {
+    let unit: Decimal = unit.parse().unwrap();
+    let sides: Vec<Vec<u32>> = source
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| {
+            line.split(' ')
+                .skip(2)
+                .map(|size| (size.parse::<Decimal>().unwrap() / unit).to_u32().unwrap())
+                .collect()
+        })
+        .collect();
+    sides
+        .chunks(2)
+        .map(|pair| [pair[0].clone(), pair[1].clone()])
+        .collect()
+}
+
+/// Binance BTCUSDT perpetual, 200 levels a side, counted in thousandths of
+/// a coin.
+pub(crate) fn btc_books() -> Vec<[Vec<u32>; 2]> {
+    real_book(
+        include_str!("../../tests/fixtures/btcusdt_2026_12_16_depth.txt"),
+        "0.001",
+    )
+}
+
+/// The MT5 DOM of WINZ26, about ten levels a side, in lots.
+fn mt5_win_books() -> Vec<[Vec<u32>; 2]> {
+    real_book(
+        include_str!("../../tests/fixtures/winz26_2026_12_15_mt5_depth.txt"),
+        "1",
+    )
 }
 
 /// One side of a deep book of log-normal sizes (median a quarter) from a
@@ -139,37 +175,62 @@ fn deep_side(seed: u64, walls: &[(usize, u32)]) -> Vec<f64> {
     side
 }
 
-/// Each stretch of the ramp holds its share of the book: about two thirds
-/// blue, a fifth green, a tenth yellow and orange, and the white top for the
-/// largest few in a hundred and every wall.
+/// The book reads calm: most of it near the ground, the largest few lit
+/// and the very largest white, measured on each book and read in rows of
+/// one level and of six (a BTC tape row at the default zoom reads the
+/// largest of about six). Each row of the table is a book and a row width
+/// with its shares: near the ground, dim, lit and white.
 #[test]
-fn each_stretch_of_the_ramp_holds_its_share_of_the_book() {
+fn the_book_reads_calm_and_its_largest_levels_stand_out() {
     let bids = deep_side(1, &[(140, 55), (700, 140), (1_500, 60)]);
     let asks = deep_side(2, &[(90, 90), (900, 300), (1_700, 200)]);
-    let near: Vec<Decimal> = bids[..NEAR_LEVELS]
-        .iter()
-        .chain(&asks[..NEAR_LEVELS])
-        .map(|size| Decimal::try_from(*size).unwrap())
-        .collect();
-    let deep = HeatScale::from_sample(near).unwrap();
-    let win_sides: [Vec<f64>; 2] =
-        [&WIN_BIDS[..], &WIN_ASKS[..]].map(|side| side.iter().map(|s| f64::from(*s)).collect());
-    for (book, scale, sides, tolerance) in [
-        ("deep", deep, [&bids, &asks], 0.05),
-        ("WIN", win_scale(), [&win_sides[0], &win_sides[1]], 0.08),
-    ] {
-        let bands: Vec<u32> = sides
+    let thousandths = |side: &[f64]| -> Vec<u32> {
+        side[..NEAR_LEVELS]
             .iter()
-            .flat_map(|side| side.iter())
-            .map(|peak| scale.band(*peak))
+            .map(|size| (size * 1_000.0).ceil() as u32)
+            .collect()
+    };
+    let deep = vec![[thousandths(&bids), thousandths(&asks)]];
+    let win = vec![[WIN_BIDS.to_vec(), WIN_ASKS.to_vec()]];
+    let (btc, mt5) = (btc_books(), mt5_win_books());
+    for (book, books, row, expected) in [
+        ("deep", &deep, 1, [0.90, 0.075, 0.025, 0.005]),
+        ("WIN", &win, 1, [0.90, 0.075, 0.025, 0.005]),
+        ("BTCUSDT", &btc, 1, [0.90, 0.075, 0.025, 0.005]),
+        ("BTCUSDT", &btc, 6, [0.58, 0.29, 0.13, 0.02]),
+        ("WINZ26 MT5", &mt5, 1, [0.90, 0.075, 0.025, 0.005]),
+        ("WINZ26 MT5", &mt5, 2, [0.85, 0.1, 0.04, 0.01]),
+    ] {
+        let sample = books
+            .iter()
+            .flatten()
+            .flatten()
+            .map(|size| Decimal::from(*size));
+        let scale = HeatScale::from_sample(sample.collect()).unwrap();
+        let bands: Vec<u32> = books
+            .iter()
+            .flatten()
+            .flat_map(|side| side.chunks(row))
+            .map(|levels| scale.band(f64::from(*levels.iter().max().unwrap())))
             .collect();
         let shares = colour_shares(&bands);
-        for (share, target) in shares.iter().zip([0.65, 0.21, 0.12, 0.02]) {
-            assert!((share - target).abs() <= tolerance, "{book}: {shares:.3?}");
+        for (share, target) in shares.iter().zip(expected) {
+            assert!(
+                (share - target).abs() <= (target * 0.4).max(0.01),
+                "{book} rows of {row}: {shares:.3?}, expected {expected:?}"
+            );
         }
     }
-    for wall in [55.0, 90.0, 300.0] {
-        assert_eq!(deep.band(wall), 16, "{wall}");
+    let deep = HeatScale::from_sample(
+        deep[0]
+            .iter()
+            .flatten()
+            .map(|size| Decimal::from(*size))
+            .collect(),
+    )
+    .unwrap();
+    for wall in [55_000, 90_000, 300_000] {
+        assert_eq!(deep.band(f64::from(wall)), 16, "{wall}");
     }
     assert_eq!(win_scale().band(1_213.0), 16);
 }
@@ -189,12 +250,15 @@ fn a_larger_level_never_reads_cooler() {
     assert_eq!(last, 16);
     assert_eq!(scale.band(0.0), 1);
     assert_eq!(scale.band(f64::NAN), 1);
-    assert_eq!(scale.intensity(430.0), 7.0 / 16.0);
+    // The median level reads at the ground, the book's largest regular
+    // level lit.
+    assert_eq!(scale.intensity(430.0), 1.0 / 16.0);
+    assert!(scale.band(980.0) >= 6);
 
-    // A book of one size has no ranks to tell apart: it reads mid-ramp, and
+    // A book of one size has no ranks to tell apart: nothing stands out, and
     // only a level well over it is a wall.
     let flat = HeatScale::from_sample(vec![Decimal::from(400); 80]).unwrap();
-    assert_eq!(flat.band(400.0), 7);
+    assert_eq!(flat.band(400.0), 1);
     assert_eq!(flat.band(700.0), 16);
 }
 

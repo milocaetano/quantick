@@ -1,25 +1,20 @@
 use super::*;
+use quantick_appearance::orderflow::LEGACY_RAMP_STOPS;
 #[test]
-fn configured_dark_preserves_every_historical_palette_byte_and_ramp_sample() {
+fn configured_dark_preserves_every_historical_palette_byte_and_reads_its_own_ramp() {
     let inherited = &quantick_appearance::ResolvedTheme::bundled_dark().orderflow;
     let mut style = OrderflowRenderStyle::default();
     style.resolve_palette(PaletteChoice::Inherited, inherited);
     let p = style.colors(|c| c);
     let old = Palette::for_theme(HeatmapTheme::Bookmap, |c| c);
     assert_eq!(format!("{p:?}"), format!("{old:?}"));
-    for i in 0..=1000 {
-        let intensity = i as f32 / 1000.0;
-        assert_eq!(
-            style.thermal_rgb(intensity),
-            super::super::theme::thermal_rgb(HeatmapTheme::Bookmap, intensity)
-        );
-        for side in [BookSide::Bid, BookSide::Ask] {
-            assert_eq!(
-                style.resting_rgb(side, intensity),
-                super::super::theme::resting_rgb(HeatmapTheme::Bookmap, side, intensity)
-            );
-        }
+    // The heat ramp is the theme's own (the trader's navy-to-cream), read at
+    // the historical stops; the historical Bookmap choice keeps its knots.
+    for (knot, stop) in inherited.ramp.iter().zip(LEGACY_RAMP_STOPS) {
+        assert_eq!(style.thermal_rgb(f32::from(stop) / 1000.0), *knot, "{stop}");
     }
+    assert_eq!(style.thermal_rgb(0.0), [21, 17, 66]);
+    assert_eq!(style.thermal_rgb(1.0), [255, 244, 219]);
 }
 #[test]
 fn authored_palette_changes_fresh_defaults_while_historical_choices_keep_exact_output() {
