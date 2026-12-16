@@ -1,6 +1,7 @@
 //! Standalone Quantick market data provider plugin for Cedro Socket Crystal PRO (B3).
 
 pub mod book;
+pub mod book_clock;
 pub mod book_hold;
 pub mod cedro_client;
 pub mod coalesce;

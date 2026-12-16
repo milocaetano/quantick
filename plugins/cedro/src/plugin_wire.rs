@@ -12,6 +12,7 @@ use tokio::net::TcpStream;
 use tracing::{debug, info, warn};
 
 use crate::book::{BookOutput, OrderBookState, PluginBookLevelWire};
+use crate::book_clock::BookClock;
 use crate::book_hold::{BookCondition, CrossHold, HoldStep};
 use crate::cedro_client::{CedroConfig, CedroConnection, ConnectError};
 use crate::coalesce::FillCoalescer;
@@ -311,8 +312,11 @@ struct BridgeState {
     pending_tape_backfill: BTreeMap<String, Vec<PluginTradeWire>>,
     fills: FillCoalescer,
     books: BTreeMap<String, OrderBookState>,
-    /// Books changed since the last flush, published together at `book_flush_at`.
-    dirty_books: BTreeSet<String>,
+    /// Books changed since the last flush, published together at `book_flush_at`,
+    /// each with its stamp from the moment its first change of the window arrived.
+    dirty_books: BTreeMap<String, i64>,
+    /// Per symbol, the tape's clock the book is stamped on.
+    book_clocks: BTreeMap<String, BookClock>,
     book_flush_at: Option<tokio::time::Instant>,
     book_seq: BTreeMap<String, u64>,
     /// How long each book has been held crossed, and when it may resync.
@@ -348,7 +352,8 @@ impl BridgeState {
             pending_tape_backfill: BTreeMap::new(),
             fills: FillCoalescer::default(),
             books: BTreeMap::new(),
-            dirty_books: BTreeSet::new(),
+            dirty_books: BTreeMap::new(),
+            book_clocks: BTreeMap::new(),
             book_flush_at: None,
             book_seq: BTreeMap::new(),
             book_holds: BTreeMap::new(),
@@ -1254,8 +1259,13 @@ fn defer_book(
     book.defer_output();
     // Deferred: always `None`; the flush publishes the net change.
     let _ = apply(book);
-    if !state.dirty_books.contains(symbol) {
-        state.dirty_books.insert(symbol.to_string());
+    if !state.dirty_books.contains_key(symbol) {
+        let stamp = state
+            .book_clocks
+            .entry(symbol.to_string())
+            .or_default()
+            .stamp(Instant::now(), now_utc_ms());
+        state.dirty_books.insert(symbol.to_string(), stamp);
     }
     if state.book_flush_at.is_none() {
         state.book_flush_at = Some(tokio::time::Instant::now() + BOOK_FLUSH_INTERVAL);
@@ -1292,7 +1302,7 @@ async fn flush_books(
 ) -> Result<(), String> {
     state.book_flush_at = None;
     let mut resyncs = Vec::new();
-    for symbol in std::mem::take(&mut state.dirty_books) {
+    for (symbol, timestamp_ms) in std::mem::take(&mut state.dirty_books) {
         if let Some(tick) = inferred_tick(state, &symbol) {
             info!(symbol = %symbol, tick = %tick, "tick size read off the book's price grid");
             send_host_msg(
@@ -1327,7 +1337,7 @@ async fn flush_books(
                 info!(symbol = %symbol, stated_tick = ?stated, "publishing book image");
             }
             let seq = state.next_book_seq(&symbol);
-            emit_book_output(symbol.clone(), seq, output, host_write).await?;
+            emit_book_output(symbol.clone(), seq, timestamp_ms, output, host_write).await?;
             // The fresh image ends the resync the host was told about; a
             // delayed-data notice it would clear is not overwritten.
             if image
@@ -1553,6 +1563,11 @@ async fn route_print(
         if let Some(hold) = state.book_holds.get_mut(&symbol) {
             hold.note_trade();
         }
+        state
+            .book_clocks
+            .entry(symbol.clone())
+            .or_default()
+            .note_print(print.timestamp_ms, Instant::now());
         let date = state.effective_session_date(&symbol);
         let through = state
             .host_through_ms
@@ -1581,10 +1596,10 @@ async fn route_print(
 async fn emit_book_output(
     symbol: String,
     sequence: u64,
+    timestamp_ms: i64,
     output: BookOutput,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
 ) -> Result<(), String> {
-    let timestamp_ms = now_utc_ms();
     let msg = match output {
         BookOutput::Snapshot { bids, asks } => PluginToHostMsg::BookSnapshot {
             symbol,
