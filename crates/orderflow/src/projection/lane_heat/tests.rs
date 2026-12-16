@@ -653,3 +653,95 @@ fn an_unchanged_book_is_read_once() {
             .any(|(bucket, _)| *bucket == Decimal::from(95))
     );
 }
+
+/// The averaged lane slides with the clock: a level that only rested keeps
+/// the colour of the scale in force when it began, however far its window's
+/// start has moved past a change of the scale.
+#[test]
+fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
+    use crate::history::heat_scale_tests::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
+    let mut config = crate::HeatmapConfig {
+        enabled: true,
+        price_grouping: 5.into(),
+        ..crate::HeatmapConfig::default()
+    };
+    config.live_lane.depth_time_averaging = true;
+    let mut history = LiquidityHistory::new(config);
+    history
+        .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
+        .unwrap();
+    let before = history.heat_scale_at(0).unwrap();
+    // Forty seconds on, twenty bid levels hold sixteen times their size; the
+    // book then ticks every second without touching any other level.
+    let walls: Vec<BookLevel> = (20..40)
+        .map(|index| {
+            level(
+                WIN_TOUCH - 5 * index as i64,
+                i64::from(WIN_BIDS[index] * 16),
+            )
+        })
+        .collect();
+    history
+        .apply_delta(40_000, &BookDelta::new(2, 2, walls, vec![]))
+        .unwrap();
+    for (id, at_ms) in (3_u64..).zip((41_000..=100_000).step_by(1_000)) {
+        history
+            .apply_delta(at_ms, &BookDelta::new(id, id, vec![], vec![]))
+            .unwrap();
+    }
+    assert_ne!(
+        history.heat_scale_at(100_000),
+        Some(before),
+        "the walls move the scale"
+    );
+    let walled =
+        |price: Decimal| (20..40).any(|index| price == Decimal::from(WIN_TOUCH - 5 * index));
+    let grouping = EffectiveGrouping::resolve(DisplayGrouping::Native, 5.into(), 800.into());
+    let mut frames = 0;
+    for now_ms in (50_000..=100_000).step_by(2_500) {
+        let timeline = BarTimeline::from_bars(
+            0,
+            &[quantick_engine::Bar {
+                open_time: 0,
+                close_time: 100_000,
+                ..bar()
+            }],
+            None,
+            Some(LiveEdge {
+                now_ms,
+                window_ms: 30_000,
+                reference_ms: 50,
+                on_newest_bar: true,
+            }),
+        )
+        .with_full_lane_coverage();
+        let (cells, _, _) = project_lane_heat_scaled(
+            &history,
+            &timeline,
+            PriceWindow::new(99_600.into(), 100_400.into()).unwrap(),
+            grouping,
+            (1_000.into(), true),
+            &mut LaneFold::default(),
+        );
+        let rested: Vec<&HeatmapCell> = cells
+            .iter()
+            .filter(|cell| {
+                !cell.current_book && !(cell.side == BookSide::Bid && walled(cell.price_bucket))
+            })
+            .collect();
+        assert!(
+            !rested.is_empty(),
+            "{now_ms}: the lane shows the resting book"
+        );
+        for cell in rested {
+            let peak = rust_decimal::prelude::ToPrimitive::to_f64(&cell.quantity).unwrap();
+            assert_eq!(
+                cell.intensity,
+                before.intensity(peak),
+                "{now_ms}: {cell:?} recoloured by the sliding window"
+            );
+        }
+        frames += 1;
+    }
+    assert_eq!(frames, 21);
+}

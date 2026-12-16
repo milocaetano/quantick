@@ -449,7 +449,6 @@ pub fn project_past_heat(
     let key = HeatKey {
         reference: heat.liquidity_reference,
         scales: Some(history),
-        levels: super::heat_cells::band_levels(config, grouping),
     };
     (heat.cells, _) = finish_cells(blocks, key, config);
     // The insets take a budget of their own, nearest the window first; past

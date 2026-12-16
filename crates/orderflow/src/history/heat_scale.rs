@@ -138,17 +138,14 @@ impl HeatScale {
         })
     }
 
-    /// The ramp band, 1 to 16, of a display band of `levels` capture levels
-    /// whose largest holds `peak`.
-    ///
-    /// One level reads its rank among the book's levels. The largest of
-    /// `levels` independent levels is under a size when all of them are, so
-    /// its rank among such bands is the single level's rank raised to
-    /// `levels`: a wide band whose largest level is only the usual largest
-    /// of that many reads as a usual level does, not at the top of the ramp.
-    /// A wall reads the top at every width.
+    /// The ramp band, 1 to 16, of a display band whose largest capture level
+    /// holds `peak`: that level's rank among the book's levels, as it reads
+    /// alone. A band grouping many levels is the warmest of them, never a
+    /// function of how many it groups: display grouping follows the zoom, so
+    /// a level read by its band's width would change colour with the zoom.
+    /// A wall reads the top.
     #[must_use]
-    pub fn band(&self, peak: f64, levels: u32) -> u32 {
+    pub fn band(&self, peak: f64) -> u32 {
         let Some(size) = sixteenths(peak) else {
             return 1;
         };
@@ -156,9 +153,7 @@ impl HeatScale {
         if size >= self.wall {
             return 16;
         }
-        let rank = self
-            .rank(size)
-            .powi(i32::try_from(levels.max(1)).unwrap_or(i32::MAX));
+        let rank = self.rank(size);
         1 + BAND_RANKS.iter().filter(|cut| **cut < rank).count() as u32
     }
 
@@ -196,8 +191,8 @@ impl HeatScale {
     /// The ramp position of that band ([`Self::band`]): its band of the
     /// ramp's sixteen, never under the presence band.
     #[must_use]
-    pub fn intensity(&self, peak: f64, levels: u32) -> f32 {
-        (self.band(peak, levels) as f32 * PRESENCE_INTENSITY).max(PRESENCE_INTENSITY)
+    pub fn intensity(&self, peak: f64) -> f32 {
+        (self.band(peak) as f32 * PRESENCE_INTENSITY).max(PRESENCE_INTENSITY)
     }
 }
 

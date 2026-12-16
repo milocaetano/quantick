@@ -81,9 +81,9 @@ fn heat_scale_golden() {
         (pinned.cuts[0], pinned.cuts[7], pinned.wall),
         (73, 115, 157)
     );
-    assert_eq!(pinned.band(1024.0, 1), 16);
-    assert_eq!(pinned.band(1024.0 / 64.0, 1), 1);
-    assert_eq!(pinned.band(1024.0 / 8.0, 1), 8);
+    assert_eq!(pinned.band(1024.0), 16);
+    assert_eq!(pinned.band(1024.0 / 64.0), 1);
+    assert_eq!(pinned.band(1024.0 / 8.0), 8);
     assert_eq!(HeatScale::pinned(Decimal::ZERO, 1.0), None);
 }
 
@@ -116,13 +116,6 @@ fn colour_shares(bands: &[u32]) -> [f64; 4] {
     counts.map(|count| count as f64 / bands.len() as f64)
 }
 
-/// The largest level of each run of `levels` consecutive levels.
-fn band_peaks(side: &[f64], levels: usize) -> Vec<f64> {
-    side.chunks(levels)
-        .map(|band| band.iter().copied().fold(0.0, f64::max))
-        .collect()
-}
-
 /// One side of a deep book of log-normal sizes (median a quarter) from a
 /// fixed generator, with `walls` set far above them.
 fn deep_side(seed: u64, walls: &[(usize, u32)]) -> Vec<f64> {
@@ -146,10 +139,9 @@ fn deep_side(seed: u64, walls: &[(usize, u32)]) -> Vec<f64> {
     side
 }
 
-/// Each stretch of the ramp holds its share of the book at every display
-/// grouping: about two thirds blue, a fifth green, a tenth yellow and
-/// orange, and the white top for the largest few in a hundred and every
-/// wall. Rows are a book and how many levels a band groups.
+/// Each stretch of the ramp holds its share of the book: about two thirds
+/// blue, a fifth green, a tenth yellow and orange, and the white top for the
+/// largest few in a hundred and every wall.
 #[test]
 fn each_stretch_of_the_ramp_holds_its_share_of_the_book() {
     let bids = deep_side(1, &[(140, 55), (700, 140), (1_500, 60)]);
@@ -162,66 +154,48 @@ fn each_stretch_of_the_ramp_holds_its_share_of_the_book() {
     let deep = HeatScale::from_sample(near).unwrap();
     let win_sides: [Vec<f64>; 2] =
         [&WIN_BIDS[..], &WIN_ASKS[..]].map(|side| side.iter().map(|s| f64::from(*s)).collect());
-    for (book, scale, sides, levels, tolerance) in [
-        ("deep", deep, [&bids, &asks], 1, 0.05),
-        ("deep", deep, [&bids, &asks], 10, 0.08),
-        ("deep", deep, [&bids, &asks], 50, 0.25),
-        ("WIN", win_scale(), [&win_sides[0], &win_sides[1]], 1, 0.08),
-        ("WIN", win_scale(), [&win_sides[0], &win_sides[1]], 5, 0.25),
-        ("WIN", win_scale(), [&win_sides[0], &win_sides[1]], 10, 0.3),
+    for (book, scale, sides, tolerance) in [
+        ("deep", deep, [&bids, &asks], 0.05),
+        ("WIN", win_scale(), [&win_sides[0], &win_sides[1]], 0.08),
     ] {
         let bands: Vec<u32> = sides
             .iter()
-            .flat_map(|side| band_peaks(side, levels))
-            .map(|peak| scale.band(peak, levels as u32))
+            .flat_map(|side| side.iter())
+            .map(|peak| scale.band(*peak))
             .collect();
         let shares = colour_shares(&bands);
-        println!("{book} x{levels}: {shares:.3?}");
         for (share, target) in shares.iter().zip([0.65, 0.21, 0.12, 0.02]) {
-            assert!(
-                (share - target).abs() <= tolerance,
-                "{book} x{levels}: {shares:.3?}"
-            );
+            assert!((share - target).abs() <= tolerance, "{book}: {shares:.3?}");
         }
     }
-    // Every wall reads the white top at every grouping; the body's usual
-    // largest level in a wide band does not.
-    for levels in [1, 10, 50, 200, 1_000] {
-        for wall in [55.0, 90.0, 300.0] {
-            assert_eq!(deep.band(wall, levels), 16, "{wall} x{levels}");
-        }
-        assert_eq!(win_scale().band(1_213.0, levels), 16, "x{levels}");
+    for wall in [55.0, 90.0, 300.0] {
+        assert_eq!(deep.band(wall), 16, "{wall}");
     }
-    assert!(deep.band(4.0, 50) <= 9, "{}", deep.band(4.0, 50));
-    assert!(deep.band(4.0, 1) >= 12);
+    assert_eq!(win_scale().band(1_213.0), 16);
 }
 
-/// A larger level never reads cooler, and the same largest level never
-/// reads warmer in a wider band.
+/// A larger level never reads cooler.
 #[test]
-fn a_band_reads_its_largest_level_among_bands_that_wide() {
+fn a_larger_level_never_reads_cooler() {
     let scale = win_scale();
     let mut size = 10.0;
-    let mut last = [1_u32; 4];
+    let mut last = 1_u32;
     while size < 3_000.0 {
-        let bands = [1, 2, 10, 100].map(|levels| scale.band(size, levels));
-        for (index, band) in bands.iter().enumerate() {
-            assert!((1..=16).contains(band) && *band >= last[index], "{size}");
-            assert!(index == 0 || *band <= bands[index - 1], "{size}: {bands:?}");
-        }
-        last = bands;
+        let band = scale.band(size);
+        assert!((1..=16).contains(&band) && band >= last, "{size}");
+        last = band;
         size *= 1.03;
     }
-    assert_eq!(last, [16; 4]);
-    assert_eq!(scale.band(0.0, 1), 1);
-    assert_eq!(scale.band(f64::NAN, 1), 1);
-    assert_eq!(scale.intensity(430.0, 1), 7.0 / 16.0);
+    assert_eq!(last, 16);
+    assert_eq!(scale.band(0.0), 1);
+    assert_eq!(scale.band(f64::NAN), 1);
+    assert_eq!(scale.intensity(430.0), 7.0 / 16.0);
 
     // A book of one size has no ranks to tell apart: it reads mid-ramp, and
     // only a level well over it is a wall.
     let flat = HeatScale::from_sample(vec![Decimal::from(400); 80]).unwrap();
-    assert_eq!(flat.band(400.0, 1), 7);
-    assert_eq!(flat.band(700.0, 1), 16);
+    assert_eq!(flat.band(400.0), 7);
+    assert_eq!(flat.band(700.0), 16);
 }
 
 /// `count` levels a side cycling through the WIN sizes from the touch out,

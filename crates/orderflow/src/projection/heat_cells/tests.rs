@@ -28,7 +28,6 @@ fn one() -> HeatKey<'static> {
     HeatKey {
         reference: Decimal::ONE,
         scales: None,
-        levels: 1,
     }
 }
 
@@ -45,7 +44,6 @@ fn a_band_reads_its_largest_level_on_the_scale() {
     let key = HeatKey {
         reference: Decimal::ONE,
         scales: Some(&pinned),
-        levels: 1,
     };
     let wall = Decimal::from(300);
     let band = wall + Decimal::new(3, 1) * Decimal::from(431);
@@ -59,7 +57,7 @@ fn a_band_reads_its_largest_level_on_the_scale() {
         let level = size.to_f64().unwrap();
         assert_eq!(
             key.intensity(0, size, size, 1.8),
-            scale.intensity(level, 1),
+            scale.intensity(level),
             "a single level of {size}"
         );
     }

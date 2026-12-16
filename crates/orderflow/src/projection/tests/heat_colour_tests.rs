@@ -380,7 +380,7 @@ fn a_later_wall_does_not_recolour_the_past() {
     assert_eq!(fresh.len(), 20);
     for cell in fresh {
         let peak = cell.quantity.to_f64().unwrap();
-        assert_eq!(cell.intensity, after_scale.intensity(peak, 1), "{cell:?}");
+        assert_eq!(cell.intensity, after_scale.intensity(peak), "{cell:?}");
     }
 
     // A window opening after the move clips the levels that only rested:
@@ -399,4 +399,41 @@ fn a_later_wall_does_not_recolour_the_past() {
         }
     }
     assert_eq!(rested, WIN_BIDS.len() + WIN_ASKS.len() - 20);
+}
+
+/// Zoom never recolours a level: wherever adaptive grouping merges rows a
+/// band is the warmest of the levels it holds, each coloured as at native
+/// rows, so a price and time read the same at every zoom.
+#[test]
+fn zoom_never_recolours_a_level_under_adaptive_grouping() {
+    let mut history = standing(heat_config(DisplayGrouping::Native), &WIN_BIDS, &WIN_ASKS);
+    let timeline = BarTimeline::from_bars(0, &bars(), None, None);
+    let native =
+        colours(&project_settled(&history, &timeline, window(99_600, 100_400), None).cells);
+    grouped(&mut history, DisplayGrouping::Adaptive { target_rows: 24 });
+    let mut multiples = BTreeSet::new();
+    for prices in [
+        window(99_600, 100_400),
+        window(99_850, 100_150),
+        window(99_700, 99_990),
+        window(99_955, 100_045),
+    ] {
+        let settled = project_settled(&history, &timeline, prices, None);
+        let width = settled.effective_grouping.bucket_width;
+        multiples.insert(settled.effective_grouping.multiple);
+        for cell in settled.cells.iter() {
+            let bid = cell.side == BookSide::Bid;
+            let warmest = native
+                .range((bid, cell.price_bucket)..(bid, cell.price_bucket + width))
+                .map(|(_, colour)| colour.0)
+                .max_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
+                .unwrap_or_else(|| panic!("no level under {cell:?}"));
+            assert_eq!(
+                cell.intensity.to_bits(),
+                warmest,
+                "{prices:?}: {cell:?} is not the warmest of its levels"
+            );
+        }
+    }
+    assert!(multiples.len() >= 3, "the zooms regroup: {multiples:?}");
 }
