@@ -2391,3 +2391,227 @@ fn the_window_tab_keeps_its_context_charts_off_the_stack() {
         "the window tab is {size} bytes, over its {BUDGET_BYTES}-byte budget; box the field that grew"
     );
 }
+
+const THREE_PANES: [PaneSide; 3] = [PaneSide::Flow, PaneSide::Time(0), PaneSide::Time(1)];
+
+/// How many indicators each of the active tab's three panes shows.
+fn three_counts(app: &mut QuantickApp) -> [usize; 3] {
+    settle_indicators(app);
+    THREE_PANES.map(|side| app.active_tab().pane(side).indicators.all().len())
+}
+
+/// The copy every one of the active tab's three panes holds: one, or a panic.
+fn one_copy(app: &QuantickApp) -> quantick_workspace::layout_document::LayoutId {
+    let held = THREE_PANES.map(|side| app.active_tab().pane(side).layout_id().expect("seeded"));
+    assert!(held.iter().all(|id| *id == held[0]), "one copy: {held:?}");
+    held[0]
+}
+
+/// Bring `saved` back as the whole desk, as a launch reads it: on a market no
+/// open tab shows, so its panes open fresh on the layouts it names.
+fn restore_desk(
+    app: &mut QuantickApp,
+    mut saved: quantick_workspace::arrangement_document::SavedTab,
+    symbol: &str,
+) {
+    symbol.clone_into(&mut saved.symbol);
+    let config = app.config.clone();
+    let desk = ui_state::Workspace::new(true, None, 0, vec![saved], None);
+    app.arrangement_adapter()
+        .restore_workspace(desk.restore(&config));
+    frames(app, 4);
+}
+
+/// A stored file like the trader's: the flow pane and two context panes of one
+/// tab on three copies of one strip layout, each with another set. Brought
+/// back, all three show the fullest set, a context pane's, on one copy. That
+/// the file saved from that reads back the same is `quantick_workspace`'s
+/// `panes_of_one_tab_on_one_strip_layout_always_share_a_set`.
+#[test]
+fn a_desk_on_twin_copies_comes_back_on_the_fullest_set() {
+    let (mut app, _, _, _layouts) = scratch_desk("workspace-twin-copies");
+    app.active_tab_mut()
+        .set_layout(CanvasLayout::TimeTimeAndFlow);
+    frames(&mut app, 4);
+    let flow = app.active_tab().flow_pane.layout_id().expect("seeded");
+    let mut book = app.runtime.layout_state().layouts().clone();
+    let native = |id: &str| quantick_workspace::indicator_document::SavedIndicator {
+        kind: quantick_workspace::indicator_document::SavedKind::native(id),
+        ..ema()
+    };
+    let fullest = vec![ema(), native("native.cvd"), native("native.volume")];
+    let sets = [
+        vec![ema()],
+        fullest.clone(),
+        vec![ema(), native("native.cvd")],
+    ];
+    let copies = sets.map(|set| {
+        let copy = book.make_private_copy(flow).expect("a known layout");
+        book.get_mut(copy).expect("just made").indicators = set;
+        copy
+    });
+    let mut saved = quantick_ui_model::tab_record::saved_tab_of(app.active_tab());
+    saved.flow_layout = Some(copies[0].0);
+    saved.context_layouts = vec![copies[1].0, copies[2].0];
+    app.runtime.workspace.files.layouts_mut().set_book(book);
+
+    restore_desk(&mut app, saved, "ETHUSDT");
+    assert_eq!(one_copy(&app), copies[1], "the fullest copy");
+    assert_eq!(three_counts(&mut app), [3; 3]);
+    let book = app.runtime.layout_state().layouts();
+    assert_eq!(book.get(copies[1]).expect("held").indicators, fullest);
+    assert!(book.get(copies[0]).is_none() && book.get(copies[2]).is_none());
+
+    let saved = quantick_ui_model::tab_record::saved_tab_of(app.active_tab());
+    assert_eq!(
+        saved.context_layouts, [copies[1].0; 2],
+        "the desk names one copy"
+    );
+}
+
+/// Golden: a workspace remembers its timeframes. A saved on 5m and Tick 2000,
+/// B on 1m and Tick 500; switching back to A reopens 5m and Tick 2000.
+#[test]
+fn a_workspace_switch_restores_the_timeframes_it_saved() {
+    let (mut app, _commands) = split_state(50);
+    let tab = app.runtime.tabs.active_id();
+    app.book_mut().set_autosave(false);
+    let put = |app: &mut QuantickApp, flow: &str, time: &str| {
+        let rules = &quantick_engine::bar_registry::BUILTIN_BARS;
+        let tab = app.active_tab_mut();
+        tab.set_pane_bar_spec(0, rules.parse(flow).expect("a flow rule"))
+            .expect("taken");
+        tab.set_pane_bar_spec(1, rules.parse(time).expect("a time rule"))
+            .expect("taken");
+        frames(app, 3);
+    };
+    let shown = |app: &QuantickApp| {
+        let tab = app.active_tab();
+        let rule = |pane: &crate::pane::ChartPane| pane.series.state.spec().to_config_string();
+        (rule(&tab.flow_pane), rule(&tab.time_panes[0]))
+    };
+    put(&mut app, "tick:2000", "time:300000");
+    let a = shown(&app);
+    quantick_control_handlers::workspace_book::save_tab_as(
+        &mut app.workspace_calls(),
+        tab,
+        ("A", None),
+    )
+    .expect("A saved to disk");
+    put(&mut app, "tick:500", "time:60000");
+    let state = app.book().tab_state(tab);
+    assert!(
+        state.expect("adopted").modified,
+        "a timeframe change marks A"
+    );
+    let b = shown(&app);
+    quantick_control_handlers::workspace_book::save_tab_as(
+        &mut app.workspace_calls(),
+        tab,
+        ("B", None),
+    )
+    .expect("B saved to disk");
+    assert_ne!(a, b);
+    app.store_mut().reload();
+    frames(&mut app, 2);
+    set_tab_workspace(&mut app.workspace_calls(), tab, "A").expect("a known workspace");
+    frames(&mut app, 4);
+    assert_eq!(shown(&app), a, "A reopens on its own timeframes");
+    let state = app.book().tab_state(tab);
+    assert!(!state.expect("adopted").modified, "and reads clean");
+    set_tab_workspace(&mut app.workspace_calls(), tab, "B").expect("a known workspace");
+    frames(&mut app, 4);
+    assert_eq!(shown(&app), b, "and B on its");
+}
+
+/// The switch prompt's Esc only cancels the switch, as the close prompt's
+/// does: the chart under it keeps its selected drawing.
+#[test]
+fn the_switch_prompt_s_esc_leaves_the_chart_s_selection_alone() {
+    use quantick_session::workspace_menu::WorkspaceCommand;
+    let (mut app, _, _, _layouts) = scratch_desk("workspace-switch-esc");
+    let tab = app.runtime.tabs.active_id();
+    let drawings = &mut app.active_tab_mut().flow_pane.drawings;
+    drawings.place(
+        drawing_tool("horizontal-line"),
+        ChartPoint::at_time(1.0, 100.0, None),
+    );
+    drawings.select(Some(0));
+    edit_split(&mut app, tab, 0.33);
+    let row = app.runtime.book().tab_row(tab);
+    let set = WorkspaceCommand::Set("Default".to_owned());
+    app.workspace_calls().apply_workspace_command(set);
+    assert!(app.chrome.window_menu.tab_workspace.asking());
+    let ctx = egui::Context::default();
+    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+    assert!(
+        !app.chrome.window_menu.tab_workspace.asking(),
+        "Esc cancelled"
+    );
+    assert_eq!(app.runtime.book().tab_row(tab), row, "the tab stays");
+    let selected = app.active_tab().flow_pane.drawings.selected();
+    assert_eq!(selected, Some(0), "the drawing stays selected");
+}
+
+/// A first run on two real tabs: each seed is what its tab shows, and the
+/// upkeep's save reaches the disk, so the seeds are there on a reopen.
+#[test]
+fn a_first_run_seeds_what_each_tab_shows_and_writes_it_to_disk() {
+    let (app, first, second, layouts) = scratch_desk("workspace-first-run");
+    for tab in [first, second] {
+        let store = app.runtime.book();
+        let state = store.book().tab_state(tab).expect("seeded");
+        assert_eq!(
+            store.book().recipe(state.workspace),
+            live_recipe(&app.runtime, tab).as_ref(),
+            "the recipe is what the tab shows"
+        );
+    }
+    let book = app.runtime.book();
+    let reopened = quantick_stores::workspaces::WorkspaceBookStore::open_beside(&layouts);
+    for tab in [first, second] {
+        let seeded = book.book().tab_state(tab).expect("seeded").workspace;
+        assert!(
+            reopened.book().recipe(seeded).is_some(),
+            "{seeded} was saved"
+        );
+    }
+}
+
+/// A desk brought back joins the book through the real frame alone, on the
+/// workspace it named, and that workspace's recipe lands on it.
+#[test]
+fn the_real_frame_adopts_a_restored_tab_on_its_saved_workspace() {
+    let (mut app, first, _, _layouts) = scratch_desk("workspace-frame-adopts");
+    edit_split(&mut app, first, 0.31);
+    let book = app.book_mut();
+    book.save_as(first, "Scalp").expect("a free name");
+    let tab = app.runtime.tabs.by_id(first).expect("an open tab");
+    let mut saved = quantick_ui_model::tab_record::saved_tab_of(tab);
+    saved.symbol = "ETHUSDT".to_owned();
+    saved.split_fraction = Some(0.6);
+    saved.workspace = Some("Scalp".to_owned());
+    saved.workspace_copy = None;
+    let config = app.config.clone();
+    let desk = ui_state::Workspace::new(true, None, 0, vec![saved], None);
+    app.arrangement_adapter()
+        .restore_workspace(desk.restore(&config));
+    let restored = app.runtime.tabs.active_id();
+    assert_eq!(app.active_tab().core.symbol, "ETHUSDT");
+    assert!(
+        app.book().tab_state(restored).is_none(),
+        "nothing has adopted it yet"
+    );
+
+    frames(&mut app, 4);
+    assert_eq!(
+        app.runtime.book().tab_row(restored),
+        ("Scalp".to_owned(), false)
+    );
+    let live = live_recipe(&app.runtime, restored).expect("an open tab");
+    assert_eq!(
+        live.split_fraction,
+        Some(0.31),
+        "the workspace's, not the desk's"
+    );
+}

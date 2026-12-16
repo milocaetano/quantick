@@ -727,7 +727,16 @@ fn a_heal_on_one_tab_never_reaches_another_tabs_own_layout_pane() {
 
     desk.book.set(20, "W").unwrap();
     show_recipe(&mut desk, 20, &stored);
-    let written = desk.frames(8);
+    // Frames until the three panes' sets stop moving, writes gathered on the way.
+    let (mut written, mut last) = (Vec::new(), None);
+    for _ in 0..30 {
+        written.extend(desk.frames(1));
+        let now = [12, 21, 22].map(|pane| desk.set(pane));
+        if last.as_ref() == Some(&now) {
+            break;
+        }
+        last = Some(now);
+    }
     assert_eq!(
         [21, 22].map(|pane| desk.set(pane).len()),
         [2, 2],
