@@ -1,6 +1,6 @@
 //! The registry is the only place a setting is named: a setting registered
-//! in this file alone reaches the recipe, the signal, the diff, the menu row
-//! and the menu choice, an on/off one and a choice of words alike.
+//! in this file alone reaches the recipe, the signal, the diff and the
+//! setter, an on/off one and a choice of words alike.
 use super::*;
 use quantick_workspace::workspace_recipe::DeclaredLayout;
 use std::hash::DefaultHasher;

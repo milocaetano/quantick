@@ -6,11 +6,12 @@
 //! has one, its default by pane place, and its read and write on the owners
 //! the pane lends ([`PaneRead`], [`PaneWrite`]); a row whose owner the caller
 //! does not lend reads nothing and refuses writes. Values are recipe values:
-//! a boolean for an on/off setting, a word for a choice. Everything else is
-//! generic over the registry: the recipe's capture and apply, the recipe
-//! signal, the close-prompt diff, the menu rows and the menu choice. A new
-//! setting is a new row plus the behaviour it sets. Owner: this crate, which
-//! sees every pane owner a row reads and writes.
+//! a boolean for an on/off setting, a word for a choice. The recipe's capture
+//! and apply, the recipe signal, the close-prompt diff and the tab sync are
+//! generic over the registry, so a setting on a lent owner is a new row plus
+//! the behaviour it sets. Only on/off settings get a menu row and a wire
+//! choice; a setting on an owner not lent here adds that owner to both lent
+//! views. Owner: this crate, beside the price view and footprint it writes.
 use std::hash::{Hash, Hasher};
 
 use quantick_chart::price_view::PriceView;

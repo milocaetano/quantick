@@ -526,6 +526,28 @@ fn a_full_recipe_round_trips_through_the_file_exactly() {
     ));
 }
 
+/// A version 3 book, its footprint style one recipe field and its on/off
+/// settings under `switches`, loads with each pane its canvas shows holding
+/// them, the pane it did not list too.
+#[test]
+fn a_version_3_book_loads_its_pane_settings() {
+    let text = "version = 3\n[recipes.Scalp]\nlayout = \"time+flow\"\nfootprint_style = \"ladder\"\n\
+                [[recipes.Scalp.panes]]\n[recipes.Scalp.panes.switches]\nflip_on_drag = true\n";
+    let book = parse_book(text).expect("a version 3 book loads");
+    let recipe = book.recipe("Scalp").unwrap();
+    let read = |index, id| recipe.setting(index, id).cloned();
+    assert_eq!(read(0, "flip_on_drag"), Some(true.into()));
+    for index in 0..2 {
+        assert_eq!(
+            read(index, "footprint_style"),
+            Some("ladder".into()),
+            "pane {index}"
+        );
+    }
+    let written = parse_book(&toml::to_string(&book).unwrap()).unwrap();
+    assert_eq!(written.recipe("Scalp"), Some(recipe));
+}
+
 #[test]
 fn the_factory_default_amounts_to_what_a_new_tab_opens_with_and_no_saved_recipe_reads_as_it() {
     let book = held_book();

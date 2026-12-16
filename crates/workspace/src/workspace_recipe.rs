@@ -278,12 +278,11 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             panes = std::iter::once(flow).chain(context_panes).collect();
         }
         for pane in &mut panes {
-            let flip = pane.legacy_flip_on_drag.take().map(toml::Value::from);
-            let style = footprint_style.clone().map(toml::Value::from);
-            for (id, value) in [(LEGACY_FLIP_ON_DRAG, flip), (LEGACY_FOOTPRINT_STYLE, style)] {
-                if let Some(value) = value {
-                    pane.settings.entry(id.to_owned()).or_insert(value);
-                }
+            if let Some(on) = pane.legacy_flip_on_drag.take() {
+                let settings = &mut pane.settings;
+                settings
+                    .entry(LEGACY_FLIP_ON_DRAG.to_owned())
+                    .or_insert(on.into());
             }
         }
         let canvas = canvas.map(|canvas| canvas.with_folds(context_collapsed, flow_collapsed));
@@ -294,7 +293,7 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             (context_collapsed, flow_collapsed),
             CanvasState::flow_side_folds,
         );
-        Self {
+        let mut recipe = Self {
             layout,
             split_fraction,
             context_collapsed,
@@ -306,7 +305,19 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             candle_styles,
             legacy_context_bars,
             canvas,
+        };
+        if let Some(style) = footprint_style {
+            // The style reached every pane the canvas shows, listed or not.
+            let shown = recipe.shown_panes().max(recipe.panes.len());
+            recipe.panes.resize_with(shown, PaneRecipe::default);
+            for pane in &mut recipe.panes {
+                let settings = &mut pane.settings;
+                settings
+                    .entry(LEGACY_FOOTPRINT_STYLE.to_owned())
+                    .or_insert(style.clone().into());
+            }
         }
+        recipe
     }
 }
 

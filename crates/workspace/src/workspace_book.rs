@@ -54,8 +54,9 @@ pub const DEFAULT_WORKSPACE: &str = "Default";
 pub const MAX_WORKSPACE_NAME: usize = 32;
 /// Bumped on breaking format changes; unknown versions are refused whole.
 /// Version 3 writes each recipe's panes as one `panes` list, which a build
-/// reading 2 would drop.
-pub const FORMAT_VERSION: u32 = 3;
+/// reading 2 would drop; version 4 keeps each pane's settings under
+/// `settings`, which a build reading 3 would drop.
+pub const FORMAT_VERSION: u32 = 4;
 
 /// Why a workspace call was refused. `code` is stable and `Display` is the
 /// sentence shown under the field.
@@ -492,7 +493,7 @@ where
 pub fn parse_book(text: &str) -> Result<WorkspaceBook, BookParseError> {
     let mut book: WorkspaceBook =
         toml::from_str(text).map_err(|error| BookParseError::Malformed(error.to_string()))?;
-    if !matches!(book.version, 1 | 2 | FORMAT_VERSION) {
+    if !matches!(book.version, 1..=3 | FORMAT_VERSION) {
         return Err(BookParseError::Version(book.version));
     }
     book.version = FORMAT_VERSION;
