@@ -411,6 +411,22 @@ fn a_wall_that_comes_and_goes_does_not_move_the_scale() {
     }
 }
 
+/// A new profile reads the whole retained book in its own cuts at once:
+/// every instant, past ones too, takes the scale measured in it.
+#[test]
+fn a_new_profile_reads_the_retained_book_in_its_own_cuts_at_once() {
+    let mut history = win_history();
+    assert_eq!(history.heat_scale_at(0).unwrap().ranks, DEFAULT);
+    let calm = HeatmapConfig {
+        heat_profile: CALM_HEAT_PROFILE,
+        ..history.config.clone()
+    };
+    history.update_config(calm).unwrap();
+    let scale = history.heat_scale_at(0).unwrap();
+    assert_eq!(scale.ranks, CALM);
+    assert_eq!(Some(scale), HeatScale::measure(&history));
+}
+
 /// Six updates of a shallow WIN book, its fourth bid a wall every other one.
 fn blinking_wall(heat_profile: HeatProfile) -> LiquidityHistory {
     let mut history = LiquidityHistory::new(HeatmapConfig {
