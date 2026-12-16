@@ -1,0 +1,24 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/control-local/src/client.rs -3
+crates/control-local/src/discovery.rs -3
+crates/control-local/src/retry.rs -1
+crates/feed-binance/src/depth/stream.rs -2
+crates/feed-hyperliquid/src/depth/mapper.rs -1
+crates/feed-hyperliquid/src/depth/stream.rs -1
+crates/feed-hyperliquid/src/stream.rs -1
+crates/feed-mt5/src/map.rs -1
+crates/feed-mt5/src/protocol.rs -1
+crates/feed-mt5/src/stream/depth.rs -3
+crates/feed/src/binance.rs -2
+crates/feed/src/hooks/registry.rs -2
+crates/feed/src/hyperliquid.rs -2
+crates/feed/src/log_sink.rs -1
+crates/feed/src/metatrader/mod.rs -2
+crates/feed/src/plugin.rs -1
+crates/feed/src/replay.rs -1
+crates/feed/src/replay_desk.rs -1
+crates/feed/src/replay_download.rs -1
+crates/gateway/src/server.rs -2
+crates/ui-egui/src/app/script_editor_wiring.rs -1
+crates/ui-egui/src/pane/canvas_gestures.rs -1
+!budget -34

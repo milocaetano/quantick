@@ -1,0 +1,9 @@
+# One audited home per crate for the unwrap and panic sites that name an internal invariant.
+crates/control-local/src/invariant.rs +2
+crates/feed/src/invariant.rs +2
+crates/feed-binance/src/invariant.rs +3
+crates/feed-hyperliquid/src/invariant.rs +3
+crates/feed-mt5/src/invariant.rs +3
+crates/gateway/src/invariant.rs +2
+crates/ui-egui/src/invariant.rs +1
+!budget +16
