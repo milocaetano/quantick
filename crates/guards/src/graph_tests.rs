@@ -1,5 +1,6 @@
 use super::*;
 use crate::lines;
+use crate::manifest::features_listed;
 use crate::scratch_dir::ScratchDir;
 
 /// A manifest body that satisfies everything this guard checks except the
@@ -744,4 +745,304 @@ fn manifests_and_the_exemptions_are_in_scope_at_edit_time() {
         "the registered graph guard reports it: {found}"
     );
     assert!(check_file(root.path(), "crates/ui-egui/src/lib.rs").is_empty());
+}
+
+// --- Every manifest shape, through the one parser ------------------------------
+
+/// The engine's edge to `pine` in every shape cargo accepts: the plain entry
+/// first, then a sub-table, a rename, dotted keys, and inheritance from the
+/// root manifest by name and through its table. `root` is the root manifest
+/// the shape needs, if any.
+fn edge_shapes() -> [(&'static str, &'static str, &'static str); 6] {
+    [
+        ("plain", "quantick-pine = { path = \"../pine\" }\n", ""),
+        (
+            "sub-table",
+            "[dependencies.quantick-pine]\npath = \"../pine\"\n",
+            "",
+        ),
+        (
+            "rename",
+            "language = { package = \"quantick-pine\", path = \"../pine\" }\n",
+            "",
+        ),
+        ("dotted keys", "quantick-pine.path = \"../pine\"\n", ""),
+        (
+            "inherited by name",
+            "quantick-pine = { workspace = true }\n",
+            "",
+        ),
+        (
+            "inherited through the root table",
+            "language = { workspace = true }\n",
+            "[workspace.dependencies]\n\
+             language = { package = \"quantick-pine\", path = \"crates/pine\" }\n",
+        ),
+    ]
+}
+
+/// [`workspace`] with the root manifest `root` beside it, when there is one.
+fn workspace_with_root(test: &str, root_manifest: &str, crates: &[(&str, &str)]) -> ScratchDir {
+    let root = workspace(test, crates);
+    if !root_manifest.is_empty() {
+        fs::write(root.join("Cargo.toml"), root_manifest).expect("the root manifest is writable");
+    }
+    root
+}
+
+/// A reverse edge is the same one finding in every shape, and the report
+/// counts it as the same one edge. The old parser saw only the plain entry.
+#[test]
+fn a_reverse_edge_is_a_finding_in_every_manifest_shape() {
+    for (shape, engine, root_manifest) in edge_shapes() {
+        let root = workspace_with_root(
+            "graph-edge-shapes",
+            root_manifest,
+            &[
+                ("engine", engine),
+                ("indicators", &edge("engine")),
+                ("pine", &edge("indicators")),
+                ("ui-egui", ""),
+            ],
+        );
+        let findings = check_fixture(root.path(), 0);
+        assert_eq!(findings.len(), 1, "{shape}: {findings:#?}");
+        assert!(
+            findings[0]
+                .line
+                .starts_with("crates/engine/Cargo.toml: depends on `pine` (rank 2)")
+                && findings[0].line.ends_with(RULE_DIRECTION),
+            "{shape}: {}",
+            findings[0].line
+        );
+        assert_eq!(edges(root.path()), 3, "{shape}: the edge is counted once");
+    }
+}
+
+/// `test-support` in a shipped table is a finding in every shape, and the
+/// same shape under a dev table, a target's included, is clean.
+#[test]
+fn a_dev_only_crate_is_refused_outside_a_dev_table_in_every_manifest_shape() {
+    let shapes = [
+        ("plain", "", edge("test-support")),
+        (
+            "target sub-table",
+            "",
+            "[target.'cfg(windows)'.dependencies.quantick-test-support]\npath = \"../test-support\"\n"
+                .to_owned(),
+        ),
+        (
+            "rename",
+            "",
+            "fixtures = { package = \"quantick-test-support\", path = \"../test-support\" }\n"
+                .to_owned(),
+        ),
+        (
+            "inherited",
+            "[workspace.dependencies]\nquantick-test-support = { path = \"crates/test-support\" }\n",
+            "quantick-test-support = { workspace = true }\n".to_owned(),
+        ),
+    ];
+    for (shape, root_manifest, shipped) in shapes {
+        let dev = shipped.replace(
+            "[target.'cfg(windows)'.dependencies.",
+            "[target.'cfg(windows)'.dev-dependencies.",
+        );
+        let dev = if dev.starts_with('[') {
+            dev
+        } else {
+            format!("\n[dev-dependencies]\n{dev}")
+        };
+        let root = workspace_with_root(
+            "graph-dev-only-shapes",
+            root_manifest,
+            &[
+                ("test-support", ""),
+                ("indicators", &shipped),
+                ("engine", &dev),
+                ("ui-egui", ""),
+            ],
+        );
+        let findings = dev_only_crates_stay_in_dev_tables(&crate_manifests(root.path()));
+        let lines: Vec<&str> = findings.iter().map(|f| f.line.as_str()).collect();
+        assert_eq!(
+            lines.len(),
+            1,
+            "{shape}: only the shipped entry: {lines:#?}"
+        );
+        assert!(
+            lines[0].starts_with("crates/indicators/Cargo.toml: names `test-support`"),
+            "{shape}: {lines:#?}"
+        );
+    }
+}
+
+/// The shell runtime's test-only feature, turned on from a shipped table, is
+/// a finding in every shape: inherited with the feature on the member or on
+/// the root's entry, in a sub-table, and through a renamed key in
+/// `[features]`. The same entries under `[dev-dependencies]` are clean.
+#[test]
+fn a_test_only_feature_is_a_finding_in_every_manifest_shape() {
+    let root_runtime = "[workspace.dependencies]\n\
+        quantick-shell-runtime = { path = \"crates/shell-runtime\" }\n\
+        rt-tested = { package = \"quantick-shell-runtime\", path = \"crates/shell-runtime\", \
+        features = [\"test-support\"] }\n";
+    let shapes = [
+        (
+            "plain",
+            "quantick-shell-runtime = { path = \"../shell-runtime\", features = [\"test-support\"] }\n",
+        ),
+        (
+            "inherited, the member's feature",
+            "quantick-shell-runtime = { workspace = true, features = [\"test-support\"] }\n",
+        ),
+        (
+            "inherited, the root's feature",
+            "rt-tested = { workspace = true }\n",
+        ),
+        (
+            "sub-table",
+            "[dependencies.quantick-shell-runtime]\npath = \"../shell-runtime\"\n\
+             features = [\"test-support\"]\n",
+        ),
+        (
+            "renamed key in [features]",
+            "rt = { package = \"quantick-shell-runtime\", path = \"../shell-runtime\", optional = true }\n\
+             \n[features]\nharness = [\"rt?/test-support\"]\n",
+        ),
+    ];
+    for (shape, shipped) in shapes {
+        let dev = shipped.replace("[features]", "[unrelated]").replace(
+            "[dependencies.quantick-shell-runtime]",
+            "[dev-dependencies.quantick-shell-runtime]",
+        );
+        let dev = if dev.starts_with('[') {
+            dev
+        } else {
+            format!("\n[dev-dependencies]\n{dev}")
+        };
+        let root = workspace_with_root(
+            "graph-dev-only-feature-shapes",
+            root_runtime,
+            &[
+                ("engine", ""),
+                ("shell-runtime", "\n[features]\ntest-support = []\n"),
+                ("ui-model", shipped),
+                ("ui-egui", &dev),
+            ],
+        );
+        let findings = dev_only_features_stay_in_dev_tables(&crate_manifests(root.path()));
+        let lines: Vec<&str> = findings.iter().map(|f| f.line.as_str()).collect();
+        assert_eq!(
+            lines.len(),
+            1,
+            "{shape}: only the shipped entry: {lines:#?}"
+        );
+        assert!(
+            lines[0].starts_with(
+                "crates/ui-model/Cargo.toml: turns on `shell-runtime`'s test-only feature `test-support`"
+            ),
+            "{shape}: {lines:#?}"
+        );
+    }
+}
+
+/// A sibling linked through a sub-table, a rename or the root's table is a
+/// shipped consumer like a plain entry: `feed` gains its second one.
+#[test]
+fn a_consumer_counts_in_every_manifest_shape() {
+    let shapes = [
+        ("plain", "", edge("feed")),
+        (
+            "sub-table",
+            "",
+            "[dependencies.quantick-feed]\npath = \"../feed\"\n".to_owned(),
+        ),
+        (
+            "rename",
+            "",
+            "venues = { package = \"quantick-feed\", path = \"../feed\" }\n".to_owned(),
+        ),
+        (
+            "inherited",
+            "[workspace.dependencies]\nquantick-feed = { path = \"crates/feed\" }\n",
+            "quantick-feed = { workspace = true }\n".to_owned(),
+        ),
+    ];
+    for (shape, root_manifest, extra) in shapes {
+        let mut crates = consumer_graph();
+        crates[1].1.push_str(&extra);
+        let root = signed_workspace(&crates, "");
+        if !root_manifest.is_empty() {
+            fs::write(root.join("Cargo.toml"), root_manifest)
+                .expect("the root manifest is writable");
+        }
+        assert_eq!(
+            lines(&unsigned_consumers(root.path())),
+            "",
+            "{shape}: feed has two consumers"
+        );
+    }
+}
+
+/// A source pinned in a sub-table is the pin it is inline; a renamed sibling
+/// is a sibling, not a third-party crate pinning a path.
+#[test]
+fn a_pin_is_read_in_a_sub_table_and_a_renamed_sibling_is_no_pin() {
+    for (shape, engine, pinned) in [
+        ("plain", "tokio = { version = \"1\" }\n", true),
+        ("sub-table", "[dependencies.tokio]\nversion = \"1\"\n", true),
+        ("dotted keys", "tokio.version = \"1\"\n", true),
+        (
+            "inherited sub-table",
+            "[dependencies.tokio]\nworkspace = true\n",
+            false,
+        ),
+        (
+            "renamed sibling",
+            "book = { package = \"quantick-orderbook\", path = \"../orderbook\" }\n",
+            false,
+        ),
+    ] {
+        let root = workspace(
+            "graph-pin-shapes",
+            &[("orderbook", ""), ("engine", engine), ("ui-egui", "")],
+        );
+        let findings = versions_live_in_the_root_manifest(&crate_manifests(root.path()));
+        assert_eq!(
+            findings.len(),
+            usize::from(pinned),
+            "{shape}: {findings:#?}"
+        );
+    }
+}
+
+/// The guards crate depends on nothing in any table or shape; the empty
+/// manifest it ships with is clean.
+#[test]
+fn the_guards_depend_on_nothing_in_any_manifest_shape() {
+    for (shape, guards, found) in [
+        ("empty", "", false),
+        ("plain", "serde = { workspace = true }\n", true),
+        (
+            "sub-table",
+            "[dev-dependencies.serde]\nworkspace = true\n",
+            true,
+        ),
+        (
+            "sibling by rename",
+            "e = { package = \"quantick-engine\", path = \"../engine\" }\n",
+            true,
+        ),
+    ] {
+        let root = workspace("graph-guards-empty", &[("engine", ""), ("guards", guards)]);
+        let findings = the_guards_depend_on_nothing(&crate_manifests(root.path()));
+        assert_eq!(!findings.is_empty(), found, "{shape}: {findings:#?}");
+        assert!(
+            findings
+                .iter()
+                .all(|f| f.line.ends_with(RULE_GUARDS_DEPEND_ON_NOTHING)),
+            "{shape}: {findings:#?}"
+        );
+    }
 }

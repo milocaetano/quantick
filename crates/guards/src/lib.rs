@@ -75,6 +75,7 @@ pub mod generated;
 pub mod graph;
 pub mod headless;
 pub mod language;
+pub(crate) mod manifest;
 pub mod panic_hygiene;
 pub mod ratchet;
 pub mod report;

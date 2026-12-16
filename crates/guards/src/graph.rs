@@ -42,12 +42,16 @@
 //! # Where each finding's rule is written
 //!
 //! Every violation names the sentence it enforces, so the agent that trips one
-//! reads that sentence rather than the whole of `CLAUDE.md`. Six of the nine
-//! checks cite `CLAUDE.md`'s *Architecture* section. The rest cite where their
-//! rule is honestly written: the cap on `ui-egui` is [`APP_DEPENDENCY_CEILING`],
+//! reads that sentence rather than the whole of `CLAUDE.md`. Seven of the
+//! eleven checks cite `CLAUDE.md`'s *Architecture* section. The rest cite where
+//! their rule is honestly written: the cap on `ui-egui` is
+//! [`APP_DEPENDENCY_CEILING`], the test-only features are ADR 0001's fence,
 //! and the two manifest-hygiene checks cite the root `Cargo.toml`, whose
 //! `[workspace.dependencies]` and `[workspace.lints]` are the statement, and
 //! no prose restates them.
+//!
+//! Every check reads dependencies through [`crate::manifest`], one parser
+//! for every shape cargo accepts, so no check can see an edge another misses.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,6 +60,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Finding;
 use crate::exemption;
+use crate::manifest::{self, Dependency};
 
 /// Every crate's rank. A crate may depend by path, in any dependency table
 /// (dev, build and target ones included), only on a crate of a strictly lower
@@ -208,6 +213,10 @@ fn allowed_consumers(krate: &str) -> Option<&'static [&'static str]> {
 /// The rule a dependency-direction finding cites.
 const RULE_DIRECTION: &str = "CLAUDE.md: Architecture, dependency direction";
 
+/// The rule the guards' own manifest answers to.
+const RULE_GUARDS_DEPEND_ON_NOTHING: &str =
+    "CLAUDE.md: Architecture, `guards` has no dependencies at all";
+
 /// The rule a coverage finding cites: `CLAUDE.md` names every crate, and the
 /// architecture list is what a reader is pointed at.
 const RULE_CRATE_LIST: &str = "CLAUDE.md: Architecture, the crate list";
@@ -265,6 +274,12 @@ pub const REMEDY_DEV_ONLY_FEATURES: &str = "A crate's test-only feature is turne
      would carry its test seams. Name the feature from `[dev-dependencies]` alone; if production \
      code needs what it holds, that code is not test-only. `DEV_ONLY_FEATURES` in \
      `crates/guards/src/graph.rs` is the list.";
+
+/// What the guard asks for when the guards crate gains a dependency.
+pub const REMEDY_GUARDS_DEPEND_ON_NOTHING: &str = "The guards crate declares a dependency. Its \
+     dependency tables stay empty, sibling and third-party alike, so `cargo test -p \
+     quantick-guards` builds nothing else and answers in seconds. Remove the entry and write \
+     what it gave by hand, as the manifest reader in `crates/guards/src/manifest.rs` does.";
 
 /// What the guard asks for when a crate has no rank at all.
 pub const REMEDY_COVERAGE: &str = "A crate is not covered by the dependency table, so the one-way direction is unenforced for \
@@ -332,6 +347,7 @@ fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
     findings.extend(dev_only_crates_stay_in_dev_tables(&manifests));
     findings.extend(dev_only_features_stay_in_dev_tables(&manifests));
     findings.extend(nothing_depends_upwards(&manifests));
+    findings.extend(the_guards_depend_on_nothing(&manifests));
     findings.extend(every_crate_is_ranked(&manifests));
     findings.extend(the_top_stays_under_its_ceiling(&manifests, app_ceiling));
     findings.extend(the_architecture_list_names_every_crate(root, &manifests));
@@ -371,12 +387,15 @@ fn in_scope(relative: &str) -> bool {
         || (relative.starts_with("crates/") && relative.ends_with("/Cargo.toml"))
 }
 
-/// One crate's manifest: the directory name and the text.
+/// One crate's manifest: the directory name, the text and what it depends on.
 pub(crate) struct Manifest {
     /// The directory under `crates/`, which is how every rule names a crate.
     pub(crate) name: String,
     /// The manifest as written.
     text: String,
+    /// Every dependency it declares, in any table and any shape cargo
+    /// accepts, read by [`manifest`] with workspace inheritance resolved.
+    dependencies: Vec<Dependency>,
 }
 
 /// Every crate manifest under `crates/`, sorted by name so the findings come
@@ -392,6 +411,7 @@ pub(crate) fn crate_manifests(root: &Path) -> Vec<Manifest> {
     let Ok(entries) = fs::read_dir(root.join("crates")) else {
         return manifests;
     };
+    let workspace = manifest::workspace_table(root);
     for entry in entries.flatten() {
         let dir: PathBuf = entry.path();
         let Ok(text) = fs::read_to_string(dir.join("Cargo.toml")) else {
@@ -401,43 +421,50 @@ pub(crate) fn crate_manifests(root: &Path) -> Vec<Manifest> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        manifests.push(Manifest { name, text });
+        let dependencies = manifest::dependencies(&text, &workspace);
+        manifests.push(Manifest {
+            name,
+            text,
+            dependencies,
+        });
     }
     manifests.sort_by(|a, b| a.name.cmp(&b.name));
     manifests
 }
 
-/// The sibling crates a manifest depends on by path, by directory name.
+/// The sibling crates a manifest depends on, by directory name.
 ///
-/// Read through [`dependency_entries`] rather than by scanning raw lines for
-/// the literal `path = "../`. That literal is the exact defect the version
-/// rule below already had to fix once: a perfectly valid `rust_decimal="1"`
-/// has no spaces around its `=`, and a `path="../pine"` written the same way
-/// would have yielded no dependency at all — a reverse edge passing green,
-/// which is the silent pass [`REMEDY_COVERAGE`] itself warns about. One
-/// parser also means an inline table spread over several lines is understood
-/// here exactly as it is there.
+/// Read through [`manifest`] rather than by scanning raw lines for the
+/// literal `path = "../`. That literal is the exact defect the version rule
+/// below already had to fix once: a perfectly valid `rust_decimal="1"` has no
+/// spaces around its `=`, and a `path="../pine"` written the same way would
+/// have yielded no dependency at all — a reverse edge passing green, which is
+/// the silent pass [`REMEDY_COVERAGE`] itself warns about. The one parser also
+/// sees a sub-table, a rename and an edge inherited from the workspace, so
+/// every rule here reads the same edges.
 ///
 /// Sorted and deduplicated: a crate a manifest names in two tables (a plain
 /// entry and a dev entry asking for a feature) is one edge.
-fn path_dependencies(text: &str) -> Vec<String> {
-    let mut siblings: Vec<String> = dependency_entries(text)
-        .iter()
-        .filter_map(|(_, value)| path_target(value))
-        .collect();
-    siblings.sort();
-    siblings.dedup();
-    siblings
+fn path_dependencies(manifest: &Manifest) -> Vec<String> {
+    siblings(manifest.dependencies.iter())
 }
 
-/// The sibling crates a manifest ships with: path entries of its plain and
-/// target tables that are not optional, each once. What
-/// [`APP_DEPENDENCY_CEILING`] counts.
-fn shipped_path_dependencies(text: &str) -> Vec<String> {
-    let mut siblings: Vec<String> = dependency_entries_in(text, is_production_section)
-        .iter()
-        .filter(|(_, value)| !is_optional(value))
-        .filter_map(|(_, value)| path_target(value))
+/// The sibling crates a manifest ships with: entries of its plain and target
+/// tables that are not optional, each once. What [`APP_DEPENDENCY_CEILING`]
+/// counts.
+fn shipped_path_dependencies(manifest: &Manifest) -> Vec<String> {
+    siblings(
+        manifest
+            .dependencies
+            .iter()
+            .filter(|dependency| dependency.is_production() && !dependency.is_optional()),
+    )
+}
+
+/// The siblings `dependencies` point at, sorted, each once.
+fn siblings<'a>(dependencies: impl Iterator<Item = &'a Dependency>) -> Vec<String> {
+    let mut siblings: Vec<String> = dependencies
+        .filter_map(|dependency| dependency.sibling.clone())
         .collect();
     siblings.sort();
     siblings.dedup();
@@ -450,31 +477,9 @@ fn links_outside_the_layer(manifests: &[Manifest], layer: &[&str]) -> BTreeSet<S
     manifests
         .iter()
         .filter(|manifest| layer.contains(&manifest.name.as_str()))
-        .flat_map(|manifest| shipped_path_dependencies(&manifest.text))
+        .flat_map(shipped_path_dependencies)
         .filter(|dependency| !layer.contains(&dependency.as_str()))
         .collect()
-}
-
-/// Whether a dependency's value marks it `optional = true`, spaced or not.
-fn is_optional(value: &str) -> bool {
-    value.split("optional").skip(1).any(|after_key| {
-        after_key
-            .trim_start()
-            .strip_prefix('=')
-            .is_some_and(|after_equals| after_equals.trim_start().starts_with("true"))
-    })
-}
-
-/// The sibling crate a dependency's value points at, if it points at one.
-///
-/// Whitespace-tolerant on both sides of the `=`, which is the whole reason
-/// this exists as its own function rather than as a `find` on a literal.
-fn path_target(value: &str) -> Option<String> {
-    let after_key = value.split_once("path")?.1;
-    let after_equals = after_key.trim_start().strip_prefix('=')?;
-    let inside = after_equals.trim_start().strip_prefix('"')?;
-    let sibling = inside.strip_prefix("../")?;
-    Some(sibling.split('"').next()?.to_owned())
 }
 
 /// A feed produces trades and links nothing else — and no feed depends on
@@ -485,7 +490,7 @@ fn feeds_reach_the_domain_only(manifests: &[Manifest]) -> Vec<Finding> {
         if !manifest.name.starts_with("feed-") {
             continue;
         }
-        for dependency in path_dependencies(&manifest.text) {
+        for dependency in path_dependencies(manifest) {
             if FEEDS_MAY_REACH.contains(&dependency.as_str()) {
                 continue;
             }
@@ -508,7 +513,7 @@ fn feeds_reach_the_domain_only(manifests: &[Manifest]) -> Vec<Finding> {
 fn restricted_crates_keep_their_consumers(manifests: &[Manifest]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for manifest in manifests {
-        for dependency in path_dependencies(&manifest.text) {
+        for dependency in path_dependencies(manifest) {
             let Some(consumers) = allowed_consumers(&dependency) else {
                 continue;
             };
@@ -537,12 +542,15 @@ fn restricted_crates_keep_their_consumers(manifests: &[Manifest]) -> Vec<Finding
 fn dev_only_crates_stay_in_dev_tables(manifests: &[Manifest]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for manifest in manifests {
-        let mut shipped: Vec<String> = dependency_entries_in(&manifest.text, is_non_dev_section)
-            .iter()
-            .filter_map(|(_, value)| path_target(value))
-            .filter(|dependency| DEV_ONLY.contains(&dependency.as_str()))
-            .collect();
-        shipped.dedup();
+        let shipped: Vec<String> = siblings(
+            manifest
+                .dependencies
+                .iter()
+                .filter(|dependency| dependency.is_non_dev()),
+        )
+        .into_iter()
+        .filter(|dependency| DEV_ONLY.contains(&dependency.as_str()))
+        .collect();
         for dependency in shipped {
             findings.push(Finding::new(
                 format!(
@@ -565,22 +573,6 @@ fn dev_only_features(krate: &str) -> &'static [&'static str] {
         .map_or(&[], |(_, features)| *features)
 }
 
-/// The quoted names in a dependency value's `features = [...]` list.
-fn features_listed(value: &str) -> Vec<&str> {
-    let Some(after_key) = value.split_once("features").map(|(_, rest)| rest) else {
-        return Vec::new();
-    };
-    let Some(list) = after_key
-        .trim_start()
-        .strip_prefix('=')
-        .and_then(|rest| rest.trim_start().strip_prefix('['))
-        .and_then(|rest| rest.split(']').next())
-    else {
-        return Vec::new();
-    };
-    list.split('"').skip(1).step_by(2).collect()
-}
-
 /// Every [`DEV_ONLY_FEATURES`] feature is turned on from a dev table alone:
 /// never by a plain, target or build dependency entry, never from another
 /// crate's `[features]` table, and never by the crate's own `default`.
@@ -597,25 +589,24 @@ fn dev_only_features_stay_in_dev_tables(manifests: &[Manifest]) -> Vec<Finding> 
         ));
     };
     for manifest in manifests {
-        for (_, value) in dependency_entries_in(&manifest.text, is_non_dev_section) {
-            let Some(krate) = path_target(&value) else {
+        for dependency in manifest.dependencies.iter().filter(|d| d.is_non_dev()) {
+            let Some(krate) = &dependency.sibling else {
                 continue;
             };
-            for feature in features_listed(&value) {
-                if dev_only_features(&krate).contains(&feature) {
-                    found(&manifest.name, &krate, feature, "from a dependency table");
+            for feature in &dependency.features {
+                if dev_only_features(krate).contains(&feature.as_str()) {
+                    found(&manifest.name, krate, feature, "from a dependency table");
                 }
             }
         }
-        for (name, value) in dependency_entries_in(&manifest.text, |header| header == "[features]")
-        {
+        for (name, value) in manifest::entries_in(&manifest.text, |header| header == "[features]") {
             for listed in value.split('"').skip(1).step_by(2) {
                 for (krate, features) in DEV_ONLY_FEATURES {
                     let own = manifest.name == *krate && name == "default";
-                    let named = listed
-                        .strip_prefix(&format!("quantick-{krate}"))
-                        .map(|rest| rest.trim_start_matches('?'))
-                        .and_then(|rest| rest.strip_prefix('/'));
+                    let named = listed.split_once('/').and_then(|(dependency, feature)| {
+                        names_crate(manifest, dependency.trim_end_matches('?'), krate)
+                            .then_some(feature)
+                    });
                     let feature = if own { Some(listed) } else { named };
                     if let Some(feature) = feature.filter(|f| features.contains(f)) {
                         found(&manifest.name, krate, feature, "from a `[features]` table");
@@ -627,6 +618,16 @@ fn dev_only_features_stay_in_dev_tables(manifests: &[Manifest]) -> Vec<Finding> 
     findings
 }
 
+/// Whether `name`, as a `[features]` entry spells a dependency before its
+/// `/`, is `krate`: the key of an entry that resolves to it, a rename
+/// included, or its own package name.
+fn names_crate(manifest: &Manifest, name: &str, krate: &str) -> bool {
+    name == format!("quantick-{krate}")
+        || manifest.dependencies.iter().any(|dependency| {
+            dependency.key == name && dependency.sibling.as_deref() == Some(krate)
+        })
+}
+
 /// Every edge a ranked crate declares, in any dependency table, points at a
 /// crate of a strictly lower rank.
 fn nothing_depends_upwards(manifests: &[Manifest]) -> Vec<Finding> {
@@ -636,7 +637,7 @@ fn nothing_depends_upwards(manifests: &[Manifest]) -> Vec<Finding> {
         let Some(own) = rank_of(&manifest.name) else {
             continue;
         };
-        for dependency in path_dependencies(&manifest.text) {
+        for dependency in path_dependencies(manifest) {
             let Some(theirs) = rank_of(&dependency) else {
                 // A crate under `crates/` without a rank is reported once, as
                 // that crate; a path that leads to no crate here is this one's.
@@ -667,6 +668,25 @@ fn nothing_depends_upwards(manifests: &[Manifest]) -> Vec<Finding> {
         }
     }
     findings
+}
+
+/// The guards crate declares no dependency in any table, sibling or
+/// third-party: [`RANK`] keeps siblings out at rank 0, and this keeps the rest.
+fn the_guards_depend_on_nothing(manifests: &[Manifest]) -> Vec<Finding> {
+    manifests
+        .iter()
+        .filter(|manifest| manifest.name == "guards")
+        .flat_map(|manifest| &manifest.dependencies)
+        .map(|dependency| {
+            Finding::new(
+                format!(
+                    "crates/guards/Cargo.toml: depends on `{}` — {RULE_GUARDS_DEPEND_ON_NOTHING}",
+                    dependency.package
+                ),
+                REMEDY_GUARDS_DEPEND_ON_NOTHING,
+            )
+        })
+        .collect()
 }
 
 /// A crate without a rank is not a failure in the checks above — it is simply
@@ -764,13 +784,16 @@ const SOURCE_PINNING_KEYS: &[&str] = &["version", "git", "tag", "rev", "branch",
 fn versions_live_in_the_root_manifest(manifests: &[Manifest]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for manifest in manifests {
-        for (name, value) in dependency_entries(&manifest.text) {
+        for dependency in &manifest.dependencies {
             // The `quantick-*` crates depend on each other by path and state
             // no version, which is the point: the checks above read exactly
-            // those lines to enforce the one-way direction.
-            if name.starts_with("quantick-") {
+            // those lines to enforce the one-way direction. The crate, not
+            // the key, decides, so a rename cannot pass a third-party pin off
+            // as a sibling.
+            if dependency.package.starts_with("quantick-") {
                 continue;
             }
+            let (name, value) = (&dependency.key, &dependency.value);
             // A bare `foo = "1"`, or an inline table carrying any key by which
             // a dependency pins its own source, states outside the root what
             // only the root may state.
@@ -818,117 +841,13 @@ fn every_crate_inherits_the_lints(manifests: &[Manifest]) -> Vec<Finding> {
         .collect()
 }
 
-/// Whether a section header opens a table of dependencies — plain, dev, build,
-/// or any of the `[target.'cfg(…)'.…]` variants.
-fn is_dependency_section(header: &str) -> bool {
-    header.ends_with("dependencies]")
-}
-
-/// Whether a section header opens a table of dependencies the crate *ships*
-/// with — plain or target-specific, never dev or build. A crate a test links
-/// is not a crate the production code consumes.
-fn is_production_section(header: &str) -> bool {
-    is_dependency_section(header)
-        && !header.ends_with("dev-dependencies]")
-        && !header.ends_with("build-dependencies]")
-}
-
-/// Whether a section header opens a dependency table that is not a dev one:
-/// plain, build or target-specific. What a [`DEV_ONLY`] crate may not appear in.
-fn is_non_dev_section(header: &str) -> bool {
-    is_dependency_section(header) && !header.ends_with("dev-dependencies]")
-}
-
-/// Whether every bracket a value opened has been closed.
-///
-/// Counting characters is enough here and would not be in general: it would
-/// miscount a bracket inside a quoted string. No dependency value in this
-/// workspace contains one, and a guard that over-reports a manifest is a guard
-/// somebody will read — it fails loudly rather than passing quietly, which is
-/// the direction an approximation is allowed to be wrong in.
-fn brackets_balance(value: &str) -> bool {
-    let opened = value.chars().filter(|c| *c == '{' || *c == '[').count();
-    let closed = value.chars().filter(|c| *c == '}' || *c == ']').count();
-    opened == closed
-}
-
-/// Every dependency entry in a manifest, as `(name, value)`, with a value
-/// spanning several lines joined into one.
-///
-/// Reading a manifest a physical line at a time is what an earlier version of
-/// this guard did, and it let two things through. A perfectly valid
-/// `rust_decimal="1"` has no spaces around its `=` and was skipped outright,
-/// and an inline table written across lines hid everything below its first one.
-/// Both are exactly the shape the guard exists to catch, so it now splits on
-/// the first `=` wherever it falls and keeps taking lines until the brackets
-/// close.
-fn dependency_entries(text: &str) -> Vec<(String, String)> {
-    dependency_entries_in(text, is_dependency_section)
-}
-
-/// The name of every dependency a manifest declares, in any table, each once.
-/// [`crate::headless`] reads a toolkit-free crate's dependencies through it.
-pub(crate) fn dependency_names(text: &str) -> Vec<String> {
-    let mut names: Vec<String> = dependency_entries(text)
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    names.sort();
-    names.dedup();
-    names
-}
-
-/// [`dependency_entries`], over only the sections `section` accepts.
-fn dependency_entries_in(text: &str, section: fn(&str) -> bool) -> Vec<(String, String)> {
-    let mut entries = Vec::new();
-    let mut in_dependencies = false;
-    let mut unclosed: Option<(String, String)> = None;
-
-    for line in text.lines() {
-        let trimmed = line.trim();
-
-        // A value still waiting for its closing bracket swallows this line,
-        // comments and all, rather than letting it be read as a new key.
-        if let Some((name, value)) = unclosed.take() {
-            let value = format!("{value} {trimmed}");
-            if brackets_balance(&value) {
-                entries.push((name, value));
-            } else {
-                unclosed = Some((name, value));
-            }
-            continue;
-        }
-
-        if trimmed.starts_with('[') {
-            in_dependencies = section(trimmed);
-            continue;
-        }
-        if !in_dependencies || trimmed.starts_with('#') || trimmed.is_empty() {
-            continue;
-        }
-        let Some((name, value)) = trimmed.split_once('=') else {
-            continue;
-        };
-        let entry = (name.trim().to_owned(), value.trim().to_owned());
-        if brackets_balance(&entry.1) {
-            entries.push(entry);
-        } else {
-            unclosed = Some(entry);
-        }
-    }
-    // A manifest whose last entry never closed is malformed; report what was
-    // read rather than dropping it, so the check above can say so.
-    entries.extend(unclosed);
-    entries
-}
-
 /// Every crate under `crates/`, by directory name, with the other crates
 /// whose shipped dependencies name it by path — sorted both ways.
 ///
 /// Read from the manifests rather than from [`RANK`]: the table says what a
 /// crate *may* reach, and a crate with one consumer is a fact about what the
 /// workspace actually links. Dev and build dependencies are not consumers
-/// (see [`is_production_section`]), and a crate never consumes itself.
+/// (see [`Dependency::is_production`]), and a crate never consumes itself.
 pub fn consumers(root: &Path) -> Vec<(String, Vec<String>)> {
     let manifests = crate_manifests(root);
     manifests
@@ -938,10 +857,10 @@ pub fn consumers(root: &Path) -> Vec<(String, Vec<String>)> {
                 .iter()
                 .filter(|consumer| consumer.name != target.name)
                 .filter(|consumer| {
-                    dependency_entries_in(&consumer.text, is_production_section)
-                        .iter()
-                        .filter_map(|(_, value)| path_target(value))
-                        .any(|sibling| sibling == target.name)
+                    consumer.dependencies.iter().any(|dependency| {
+                        dependency.is_production()
+                            && dependency.sibling.as_deref() == Some(target.name.as_str())
+                    })
                 })
                 .map(|consumer| consumer.name.clone())
                 .collect();
@@ -1009,7 +928,7 @@ fn unsigned_consumers(root: &Path) -> Vec<Finding> {
 pub fn edges(root: &Path) -> usize {
     crate_manifests(root)
         .iter()
-        .map(|manifest| path_dependencies(&manifest.text).len())
+        .map(|manifest| path_dependencies(manifest).len())
         .sum()
 }
 
@@ -1022,7 +941,7 @@ pub fn max_depth(root: &Path) -> usize {
     let graph: BTreeMap<String, Vec<String>> = crate_manifests(root)
         .into_iter()
         .map(|manifest| {
-            let below = path_dependencies(&manifest.text);
+            let below = path_dependencies(&manifest);
             (manifest.name, below)
         })
         .collect();
