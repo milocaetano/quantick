@@ -1,10 +1,6 @@
 //! Signed exemption lists: one `<key> <reason>` per line.
 //!
-//! Several guards let a reviewed line in a data file stand a rule down for one
-//! file or one crate, and every one of them has to refuse the same three
-//! mistakes the same way: an exemption with no reason, a key the guard cannot
-//! exempt, and a key listed twice. One reader, so a typo can never widen one
-//! list while it would be refused in another.
+//! Several guards let a reviewed line in a data file stand a rule down for one file or one crate; one reader refuses an exemption with no reason, a key the guard cannot exempt, and a key listed twice, the same way everywhere.
 
 use std::fs;
 use std::path::Path;
@@ -20,16 +16,9 @@ pub struct Exemption {
     pub line: usize,
 }
 
-/// Read `file` under `root`. Blank lines and `#` comments are skipped; every
-/// other line is `<key> <reason>`. A malformed line is a finding carrying
-/// `remedy` and no exemption. `invalid` names what is wrong with a key this
-/// guard cannot exempt, or `None` for one it can.
+/// Read `file` under `root`. Blank lines and `#` comments are skipped; every other line is `<key> <reason>`. A malformed line is a finding carrying `remedy` and no exemption; `invalid` names what is wrong with a key this guard cannot exempt.
 ///
-/// With a `directive`, the file is a baseline shared with a ratchet: only
-/// lines opening with it are exemptions, `<directive> <key> <reason>`, and
-/// every other line is the ratchet's to parse.
-///
-/// An error only when the file itself cannot be read.
+/// With a `directive`, only lines opening with it are exemptions (`<directive> <key> <reason>`); the rest is the ratchet's. An error only when the file cannot be read.
 pub fn read(
     root: &Path,
     file: &str,

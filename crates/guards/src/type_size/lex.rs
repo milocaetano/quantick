@@ -1,18 +1,10 @@
-//! The production view the impl-spread ratchet takes of a Rust file: a lexer
-//! that blanks comments and literal contents, then blanks every
-//! `#[cfg(test)]` item by brace matching.
+//! The production view the impl-spread ratchet takes of a Rust file: a lexer that blanks comments and literal contents, then blanks every `#[cfg(test)]` item by brace matching.
 //!
-//! That is not [`crate::size::production_source`], whose line rule keeps
-//! comments and blank lines and sees only a column-0 `#[cfg(test)]`; the
-//! ratchet's recorded ceilings were measured with this definition, so
-//! swapping it would move every number. Each function is named after the
-//! step it performs and works on `char`s, the unit the recorded counts were
-//! taken in; [`declarations`] keys a type by its declaring file.
+//! This is not [`crate::size::production_source`]: the ratchet's recorded ceilings were measured with this definition, so swapping it would move every number. Functions work on `char`s, the unit the counts were taken in; [`declarations`] keys a type by its declaring file.
 
 use std::collections::BTreeSet;
 
-/// `is_test_file`: a file only tests compile — under a `tests` directory, a
-/// `tests.rs` or `*_tests.rs` sidecar, or inside a `*_tests` directory.
+/// A file only tests compile: under a `tests` directory, a `tests.rs` or `*_tests.rs` sidecar, or inside a `*_tests` directory.
 pub(crate) fn is_test_file(relative: &str) -> bool {
     let parts: Vec<&str> = relative.split('/').collect();
     let Some((name, dirs)) = parts.split_last() else {
@@ -24,9 +16,7 @@ pub(crate) fn is_test_file(relative: &str) -> bool {
         || dirs.iter().any(|dir| dir.ends_with("_tests"))
 }
 
-/// The source as code points with comments, literal contents and every
-/// test-only item blanked to spaces, newlines kept: `blank_spans(mask(src),
-/// test_spans(...))`.
+/// The source as code points with comments, literal contents and test-only items blanked to spaces, newlines kept.
 pub(crate) fn production(source: &str) -> Vec<char> {
     let source: Vec<char> = source.replace("\r\n", "\n").chars().collect();
     let mut code = mask(&source);
@@ -36,20 +26,16 @@ pub(crate) fn production(source: &str) -> Vec<char> {
     code
 }
 
-/// `code_lines`: lines holding anything but whitespace.
+/// Lines holding anything but whitespace.
 pub(super) fn code_lines(text: &[char]) -> usize {
     text.split(|c| *c == '\n')
         .filter(|line| line.iter().any(|c| !c.is_whitespace()))
         .count()
 }
 
-/// `inherent_impls`: the type name of every inherent (non-trait) impl block,
-/// in source order.
+/// The type name of every inherent (non-trait) impl block, in source order.
 ///
-/// An `impl` counts only at the start of a line (after an optional `unsafe`),
-/// so `impl Trait` in an argument or return position never does; a header
-/// holding `for` is a trait impl; generics, a `where` clause, `&`, `mut` and
-/// `dyn` are stripped, and the last path segment names the type.
+/// An `impl` counts only at the start of a line, so `impl Trait` in argument position never does; a header holding `for` is a trait impl; generics, `where`, `&`, `mut` and `dyn` are stripped.
 pub(super) fn inherent_impls(production: &[char]) -> Vec<String> {
     let mut names = Vec::new();
     let mut from = 0;
@@ -84,8 +70,7 @@ pub(super) fn inherent_impls(production: &[char]) -> Vec<String> {
     names
 }
 
-/// The name of every `struct`, `enum`, `union` and `trait` the file
-/// declares, as `\b(?:struct|enum|union|trait)\s+IDENT` would find it.
+/// The name of every `struct`, `enum`, `union` and `trait` the file declares.
 pub(super) fn declarations(production: &[char]) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for keyword in ["struct", "enum", "union", "trait"] {
@@ -115,8 +100,7 @@ pub(super) fn declarations(production: &[char]) -> BTreeSet<String> {
     names
 }
 
-/// The last path segment of an impl header's type, once `&`, `mut`, `dyn`
-/// and generic arguments are gone, if it starts with an identifier.
+/// The last path segment of an impl header's type, once `&`, `mut`, `dyn` and generic arguments are gone.
 fn type_name(header: &[char]) -> Option<String> {
     let header: String = header.iter().collect();
     let header: Vec<char> = header.trim().trim_start_matches('&').chars().collect();
@@ -138,7 +122,6 @@ fn type_name(header: &[char]) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// `re.sub(r"\b(?:mut|dyn)\s+", "", ...)`.
 fn without_mut_and_dyn(text: &[char]) -> Vec<char> {
     let mut out = Vec::with_capacity(text.len());
     let mut at = 0;
@@ -159,10 +142,7 @@ fn without_mut_and_dyn(text: &[char]) -> Vec<char> {
     out
 }
 
-/// `strip_leading_generics`: the header after a leading `<...>`, or the
-/// header unchanged when it does not open with one. It takes the `>` of a `->`
-/// in a bound for a closing bracket; fixing that would move recorded ceilings,
-/// so it waits for a change that re-measures them.
+/// The header after a leading `<...>`, or unchanged when it does not open with one. It takes the `>` of a `->` in a bound for a closer; fixing that would move recorded ceilings.
 fn strip_leading_generics(header: &[char]) -> &[char] {
     let start = header
         .iter()
@@ -188,7 +168,6 @@ fn strip_leading_generics(header: &[char]) -> &[char] {
     trimmed
 }
 
-/// `is_ident_char`: what Python's `str.isalnum()` or `_` accepts.
 fn is_ident_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -200,7 +179,6 @@ fn starts_with(text: &[char], at: usize, needle: &str) -> bool {
         .all(|(offset, expected)| text.get(at + offset) == Some(&expected))
 }
 
-/// `str.find` for one character.
 fn find(text: &[char], needle: char, from: usize) -> Option<usize> {
     text.get(from..)?
         .iter()
@@ -230,8 +208,7 @@ fn blank(out: &mut [char], from: usize, to: usize) {
     }
 }
 
-/// `raw_start`: for a raw string opening at `at` (`r"`, `r#"`, `br#"`,
-/// `cr"`), its content start and hash count.
+/// For a raw string opening at `at` (`r"`, `r#"`, `br#"`, `cr"`), its content start and hash count.
 fn raw_start(source: &[char], at: usize) -> Option<(usize, usize)> {
     let mut index = at;
     if matches!(source[index], 'b' | 'c') {
@@ -249,7 +226,7 @@ fn raw_start(source: &[char], at: usize) -> Option<(usize, usize)> {
     (source.get(index) == Some(&'"')).then_some((index + 1, hashes))
 }
 
-/// `mask`: comments and literal contents blanked to spaces, newlines kept.
+/// Comments and literal contents blanked to spaces, newlines kept.
 pub(crate) fn mask(source: &[char]) -> Vec<char> {
     let n = source.len();
     let mut out = source.to_vec();
@@ -316,9 +293,7 @@ pub(crate) fn mask(source: &[char]) -> Vec<char> {
     out
 }
 
-/// `TEST_CFG`, matched just after a `cfg(`: `test`, or `test` anywhere at
-/// the top level of `all(...)` / `any(...)`, with one level of nested group
-/// such as `not(test)` consumed whole. The end of the match, if any.
+/// `TEST_CFG` matched just after a `cfg(`: `test`, or `test` at the top level of `all(...)` / `any(...)`, with one nested group such as `not(test)` consumed whole. The end of the match, if any.
 fn test_cfg_end(code: &[char], after_open: usize) -> Option<usize> {
     let mut at = after_open;
     while code.get(at).is_some_and(|c| c.is_whitespace()) {
@@ -367,9 +342,7 @@ fn test_attributes(code: &[char], opener: &str) -> Vec<(usize, usize)> {
     found
 }
 
-/// `test_spans`: the offset range of every `#[cfg(test)]` item, or element of
-/// a list (field, variant, argument, literal field), attribute included; an
-/// inner `#![cfg(test)]` makes the whole file test code.
+/// The offset range of every `#[cfg(test)]` item or list element (field, variant, argument, literal field), attribute included; an inner `#![cfg(test)]` makes the whole file test code.
 fn test_spans(code: &[char]) -> Vec<(usize, usize)> {
     if !test_attributes(code, "#![cfg(").is_empty() {
         return vec![(0, code.len())];
@@ -384,8 +357,7 @@ fn test_spans(code: &[char]) -> Vec<(usize, usize)> {
             if !starts_with(code, item, "#[") {
                 break;
             }
-            // An attribute that never closes does not compile; stop there
-            // rather than loop.
+            // An attribute that never closes does not compile; stop there rather than loop.
             let Some(close) = find(code, ']', item) else {
                 break;
             };
@@ -401,8 +373,7 @@ fn test_spans(code: &[char]) -> Vec<(usize, usize)> {
     spans
 }
 
-/// Words that open an item or a control-flow block: a `{` whose header holds
-/// one is a block, never a literal.
+/// Words that open an item or a control-flow block: a `{` whose header holds one is a block, never a literal.
 const BLOCK_WORDS: &[&str] = &[
     "fn",
     "impl",
@@ -421,11 +392,7 @@ const BLOCK_WORDS: &[&str] = &[
     "where",
 ];
 
-/// Whether `at` sits in a list, where a `#[cfg(test)]` governs one element:
-/// the innermost unclosed delimiter before it is a `(` or `[` (arguments,
-/// parameters, a tuple or an array), the `{` of a `struct`, `enum` or `union`
-/// body, or the `{` of a literal such as `Self { .. }`. In a block, a
-/// `#[cfg(test)]` governs a whole statement or item instead.
+/// Whether `at` sits in a list, where a `#[cfg(test)]` governs one element: the innermost unclosed delimiter is a `(` or `[`, the `{` of a `struct`, `enum` or `union` body, or the `{` of a literal such as `Self { .. }`. In a block it governs a whole statement or item.
 fn in_list(code: &[char], at: usize) -> bool {
     let (mut braces, mut parens, mut brackets) = (0usize, 0usize, 0usize);
     for index in (0..at).rev() {
@@ -444,9 +411,7 @@ fn in_list(code: &[char], at: usize) -> bool {
     false
 }
 
-/// Whether the `{` at `open` starts a record body or a literal: its header,
-/// back to the last `;`, `{` or `}`, names `struct`, `enum` or `union`, or
-/// ends in a name with no [`BLOCK_WORDS`] before it.
+/// Whether the `{` at `open` starts a record body or a literal: its header, back to the last `;`, `{` or `}`, names `struct`, `enum` or `union`, or ends in a name with no [`BLOCK_WORDS`] before it.
 fn opens_list(code: &[char], open: usize) -> bool {
     let header_start = code[..open]
         .iter()
@@ -478,12 +443,7 @@ fn opens_list(code: &[char], open: usize) -> bool {
     !tail.is_empty() && !matches!(tail.as_str(), "const" | "try") && first(BLOCK_WORDS).is_none()
 }
 
-/// `field_end`: past the `,` ending a field, variant or argument, or at the
-/// closer of the body, tuple or call it sits in when it is the last one
-/// without a comma.
-/// Commas nested in `()`, `[]`, `{}` or a type's `<>` belong to it; the `>`
-/// of a `->` closes nothing. A turbofish `f::<A, B>()` is read the same way;
-/// a bare `<` comparison is not, and only ends the span at the closer.
+/// Past the `,` ending a field, variant or argument, or at the closer of the body it sits in when it is the last one. Commas nested in `()`, `[]`, `{}` or a type's `<>` belong to it; the `>` of a `->` closes nothing, and a bare `<` comparison only ends the span at the closer.
 fn field_end(code: &[char], start: usize) -> usize {
     let (mut nesting, mut angles) = (0i64, 0i64);
     for (index, c) in code.iter().enumerate().skip(start) {
@@ -500,7 +460,7 @@ fn field_end(code: &[char], start: usize) -> usize {
     code.len()
 }
 
-/// `item_end`: past the item's closing brace or its `;`.
+/// Past the item's closing brace or its `;`.
 fn item_end(code: &[char], start: usize) -> usize {
     let mut parens = 0i64;
     for (index, c) in code.iter().enumerate().skip(start) {
@@ -515,7 +475,7 @@ fn item_end(code: &[char], start: usize) -> usize {
     code.len()
 }
 
-/// `match_brace`: just past the brace closing the one at `open`.
+/// Just past the brace closing the one at `open`.
 fn match_brace(code: &[char], open: usize) -> usize {
     let mut depth = 0i64;
     for (index, c) in code.iter().enumerate().skip(open) {

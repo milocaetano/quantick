@@ -1,8 +1,9 @@
 # ADR 0004: process weight, what to keep, merge or drop
 
-- Status: accepted in part, 2026-12-13. The trader accepted the safe subset:
-  drop the telemetry and merge the duplicates. `app_lines` stays, and the
-  sunsets are not adopted. See "Accepted subset" below.
+- Status: implemented in part (#1761, #1765), accepted 2026-12-13. The trader
+  accepted the safe subset: drop the telemetry and merge the duplicates.
+  `app_lines` stays, and the sunsets are not adopted. See "Accepted subset"
+  below.
 - Measured at: `origin/main` `5d2dda253`.
 
 ## Context

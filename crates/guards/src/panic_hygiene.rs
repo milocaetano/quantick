@@ -27,7 +27,7 @@
 //! `expect`. Each cleanup that brings a crate to zero adds the three denies to
 //! its `lib.rs`, and the workspace table flips when the last one does.
 //!
-//! Production code is [`window_reach::production`]: comments and literal
+//! Production code is `window_reach::production`: comments and literal
 //! contents blanked, test files skipped, items under a bare `#[cfg(test)]`
 //! blanked. The scan is lexical, so the count is a floor: an alias
 //! (`type Fallible<T> = Result<T, String>`) counts once where it is written,

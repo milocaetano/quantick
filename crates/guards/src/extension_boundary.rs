@@ -1,8 +1,6 @@
 //! Exact canonical root/port shapes and per-root implementation line caps.
 //!
-//! This protects explicit source authority, not arbitrary semantic coupling.
-//! See `docs/quality/native-indicator-boundary.md` for the grammar,
-//! origin contributions and macro/alias/free-helper limits.
+//! Protects explicit source authority, not arbitrary semantic coupling; see `docs/quality/native-indicator-boundary.md` for the grammar and limits.
 
 mod lex;
 mod scan;
@@ -15,12 +13,8 @@ use crate::Finding;
 use crate::error::GuardError;
 use crate::ratchet::{Policy, SHAPE_DIRECTIVE, directive};
 
-/// The root caps with their `!budget`, and one `!shape <target>\t<shape>`
-/// line per protected declaration with its amendment notes beside it.
+/// The root caps with their `!budget`, and one `!shape` line per protected declaration.
 pub const BASELINE_FILE: &str = "crates/guards/extension-roots-baseline.txt";
-/// The source trees the protected roots live in: the window, and the
-/// headless chart crate `ChartState` moved to. Both are walked as one tree,
-/// so a root keeps its cap and its shape wherever its declaration sits.
 const SOURCES: [&str; 2] = ["crates/ui-egui/src", "crates/chart/src"];
 const REMEDY: &str = "Keep focused operation code behind its existing port. Restore the protected \
     shape or explicitly review a contract amendment. Root caps are separate; do not transfer \
@@ -76,8 +70,7 @@ pub fn inventory(root: &Path) -> Result<Inventory, GuardError> {
         for (name, lines) in &file.lines {
             *totals.get_mut(name).unwrap() += lines.len();
         }
-        // A contribution owns only lines not already credited to an enclosing
-        // protected item in this file; the sum is the union, never double-counted.
+        // A contribution owns only lines not already credited to an enclosing protected item; the sum is the union.
         let mut credited: BTreeMap<String, std::collections::BTreeSet<usize>> = BTreeMap::new();
         let flags = crate::size::production_flags(&source);
         for (name, start, end) in file.spans {
@@ -237,13 +230,10 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     }
 }
 
-/// The root production lines today, or why the scan could not count them.
-/// Never `0` for a failed scan (#365): zero is the best number this ratchet
-/// can print, and a failure has to read as one.
+/// The root production lines today, or why the scan could not count them; never `0` for a failed scan.
 pub fn measured(root: &Path) -> Result<usize, crate::ratchet::Unmeasured> {
     match inventory(root) {
         Ok(inventory) => Ok(crate::ratchet::total(&inventory.counts)),
-        // The inventory stops at its first failure, so it names one path.
         Err(reason) => Err(crate::ratchet::Unmeasured {
             missed: vec![format!("  {reason}")],
         }),

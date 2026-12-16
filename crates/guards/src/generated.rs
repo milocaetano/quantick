@@ -1,52 +1,13 @@
 //! The guard that makes a generated file stay generated.
 //!
-//! Indexes in this repository produced from the code rather than written
-//! beside it: `docs/control-plane/capability-inventory.md`, emitted by
-//! `quantick-app --dump-capability-inventory`, the UI behaviour and retry
-//! matrices beside it, and the hook registry under
-//! `.claude/skills/ui-harness/references/`. Generation alone does not make
-//! either of them true — it makes them true *at the moment they were
-//! generated*. What keeps them true afterwards is this guard failing when the
-//! committed copy and the code have moved apart.
+//! Covers the capability inventory (`docs/control-plane/capability-inventory.md`), the UI behaviour and retry matrices beside it, and the hook registry under `.claude/skills/ui-harness/references/`. It fails when a committed copy and the code have moved apart.
 //!
-//! # Why a second, weaker check exists
+//! This is the cheap check: `crates/ui-egui` holds the exact byte-for-byte test, which this crate cannot run because it has no dependencies and cannot see a registry. It exists so a forgotten regeneration shows up in the one-second guard run, not in CI.
 //!
-//! `crates/ui-egui` holds the authoritative comparison: a test there builds the
-//! real registry and asserts the committed file equals what the generator
-//! would emit today, byte for byte. Nothing here can be that exact, because
-//! this crate has no dependencies and therefore cannot see a registry — only
-//! the source text that builds one.
+//! Capability identifiers are found by one naming rule: every one reaches the registry through a `const <NAME>_CAPABILITY_ID: &str = "…";` in `crates/ui-egui/src/control/`, `crates/control-host/src/`,
+//! `crates/control-handlers/src/`, `crates/control-wire/src/` or the shared annotation contract. A capability registered from an inline string literal is invisible here.
 //!
-//! It exists anyway because the exact check is behind the slowest crate in the
-//! repository. An agent who adds a capability and forgets to regenerate should
-//! learn it from the one-second guard run `CLAUDE.md` asks for after a batch of
-//! edits, not from CI. The two checks agree on every case either can see; this
-//! one simply sees less.
-//!
-//! # What makes the cheap check exact anyway
-//!
-//! One naming rule, enforced here: every capability identifier reaches the
-//! registry through a `const <NAME>_CAPABILITY_ID: &str = "…";` in
-//! `crates/ui-egui/src/control/`, `crates/control-host/src/`,
-//! `crates/control-handlers/src/`, `crates/control-wire/src/` or the shared annotation contract. Twelve `layout.*`
-//! and `feed.*` capabilities used a bare `_ID` suffix — and making it exactly
-//! true was cheaper than teaching this guard a denylist of the six other
-//! suffixes (`_SCOPE_ID`, `_PERMISSION_ID`, `_EVENT_KIND`, `_CONTROL_ID`,
-//! `_EFFECT_ID`, `_OWNER_ID`) that also name dotted lowercase strings in that
-//! directory. A denylist would have been the kind of clever that silently
-//! stops matching; a single suffix either matches or does not.
-//!
-//! So the delta this guard reports is the true delta, not an approximation of
-//! it — for capabilities. It cannot see a capability registered from a string
-//! literal written inline, which is why the authoritative test still runs.
-//!
-//! # The hook side closes a loop the first version left open
-//!
-//! Hooks are checked in three directions, not two, and the third is the one
-//! that matters: a `QUANTICK_*` the application **reads** must be declared.
-//! Comparing declarations against prose alone left the worst case invisible —
-//! a brand-new read declares nothing and is described nowhere, so both sets
-//! agreed and the guard passed a hook that existed and could not be found.
+//! Hooks are checked in three directions; the one that matters is that a `QUANTICK_*` the application **reads** must be declared, since a new read is otherwise declared and described nowhere.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -58,9 +19,7 @@ pub const INVENTORY_PATH: &str = "docs/control-plane/capability-inventory.md";
 
 /// Where the capability identifiers are declared.
 const CONTROL_DIR: &str = "crates/ui-egui/src/control";
-/// The host and handler halves of the control plane declare capabilities
-/// too, and the wire shapes the handlers speak; they are scanned like the
-/// application, and moving one there creates no exemption.
+/// The host, handler and wire halves are scanned like the application; moving one there creates no exemption.
 const CONTROL_HOST_DIR: &str = "crates/control-host/src";
 const CONTROL_HANDLERS_DIR: &str = "crates/control-handlers/src";
 const CONTROL_WIRE_DIR: &str = "crates/control-wire/src";
@@ -73,8 +32,7 @@ pub const REGISTRY_PATH: &str = ".claude/skills/ui-harness/references/hook-regis
 /// The authored half the registry is generated from.
 pub const PROSE_PATH: &str = "docs/ui-harness/hook-prose.md";
 
-/// Scan the native capture sites, feed hooks and headless consumers of
-/// captured scenario inputs. The application's registry covers all three.
+/// Scan the native capture sites, feed hooks and headless consumers of captured scenario inputs.
 const HOOK_SOURCE_DIRS: &[&str] = &[
     "crates/ui-egui/src",
     "crates/feed/src",
@@ -133,17 +91,9 @@ pub fn check(root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// The cheap half of the retry matrix's guard.
+/// The cheap half of the retry matrix's guard; `crates/control-wire/src/retry_matrix.rs` holds the authoritative one.
 ///
-/// `crates/control-wire/src/retry_matrix.rs` holds the authoritative one: it
-/// builds the registry and refuses to render a row whose policy, read, scope
-/// or field disagrees with it. What this can do in a second, from the two
-/// generated documents alone, is the comparison that goes stale when a
-/// capability is added: the inventory lists a capability that can change
-/// state, and the retry matrix has no row saying how a client reconciles it.
-/// The other direction is checked too — a row for a capability the inventory
-/// does not list as mutable, and a row whose readback names a capability the
-/// inventory does not register.
+/// Every mutable capability needs a row, and every row and readback must name a capability the inventory lists.
 fn check_retry_matrix(root: &Path, findings: &mut Vec<Finding>) {
     let Ok(matrix) = std::fs::read_to_string(root.join(RETRY_MATRIX_PATH)) else {
         findings.push(Finding::new(
@@ -211,9 +161,7 @@ fn check_retry_matrix(root: &Path, findings: &mut Vec<Finding>) {
     }
 }
 
-/// The rows of a generated table with exactly `width` columns whose first
-/// cell is a backticked identifier — the shape both generators write their
-/// capability rows in, and a shape no heading row has.
+/// The rows of a generated table with exactly `width` columns whose first cell is a backticked identifier.
 fn table_rows(document: &str, width: usize) -> impl Iterator<Item = Vec<&str>> {
     document.lines().filter_map(move |line| {
         let columns: Vec<&str> = line.trim_matches('|').split('|').collect();
@@ -221,21 +169,9 @@ fn table_rows(document: &str, width: usize) -> impl Iterator<Item = Vec<&str>> {
     })
 }
 
-/// The cheap half of the UI behaviour matrix's guard.
+/// The cheap half of the UI behaviour matrix's guard; `crates/ui-egui/src/operability/` holds the authoritative one.
 ///
-/// `crates/ui-egui/src/operability/` holds the authoritative one: it walks the
-/// interface's own registries and compares them against the table row by row.
-/// This cannot — those registries are types in the slowest crate in the
-/// repository, and this crate has no dependencies. What it can do in a second
-/// is the comparison that goes stale most often, because it is the one whose
-/// author is not looking at the interface at all: a matrix row naming a
-/// capability the inventory does not carry.
-///
-/// That is the drift a *capability* change causes — a rename, a withdrawal, a
-/// version bump that moves an identifier — and its author is editing
-/// `crates/ui-egui/src/control/`, with no reason to think about a behaviour matrix.
-/// The interface side of the drift stays with the authoritative test, whose
-/// author is editing the interface and paying for that build anyway.
+/// Flags a matrix row naming a capability the inventory does not carry, the drift a capability change causes. The interface side stays with the authoritative test.
 fn check_matrix(root: &Path, findings: &mut Vec<Finding>) {
     let path = root.join(MATRIX_PATH);
     let Ok(matrix) = std::fs::read_to_string(&path) else {
@@ -279,11 +215,7 @@ fn check_matrix(root: &Path, findings: &mut Vec<Finding>) {
 
 /// The capability identifiers the matrix maps behaviours to.
 ///
-/// The fourth column of a behaviour row, which is an em dash where the row
-/// records an exclusion instead. Read positionally rather than by heading
-/// because the document is generated: its column order is written once in the
-/// renderer, and a renderer that reordered them would fail its own
-/// byte-for-byte comparison first.
+/// Read positionally from the fourth column (an em dash marks an exclusion), because the renderer fixes the column order.
 fn matrix_capabilities(matrix: &str) -> BTreeSet<String> {
     let mut named = BTreeSet::new();
     for line in matrix.lines() {
@@ -301,12 +233,9 @@ fn matrix_capabilities(matrix: &str) -> BTreeSet<String> {
     named
 }
 
-/// Every violation this guard can attribute to one edited file.
+/// Every violation attributable to one edited file.
 ///
-/// The comparison is between a document and a directory of sources, so no
-/// single file carries the answer. Rather than stay silent — the failure mode
-/// this crate's own guards are written against — an edit to either side re-runs
-/// the whole check, which costs a few milliseconds and reports the real state.
+/// The check compares a document with a directory, so an edit to either side re-runs the whole check rather than staying silent.
 pub fn check_file(path: &Path, _contents: &str) -> Vec<Finding> {
     let relative = path.to_string_lossy().replace('\\', "/");
     let relevant = relative.ends_with(INVENTORY_PATH)
@@ -368,11 +297,7 @@ fn check_inventory(root: &Path, findings: &mut Vec<Finding>) {
         }
     }
 
-    // The set comparison above cannot see a row duplicated by hand: the
-    // identifier is still documented once as far as a set is concerned. The
-    // generator writes one row per capability and version — `layout.*` was the
-    // first to register two versions — so a repeated pair is a hand edit. A
-    // deleted or invented version row is the app's byte-for-byte test's to find.
+    // The set comparison cannot see a hand-duplicated row: the generator writes one row per capability and version, so a repeated pair is a hand edit.
     let mut seen = BTreeSet::new();
     for (line, id, version) in documented_rows(&document) {
         if !seen.insert((id, version)) {
@@ -393,12 +318,9 @@ const REMEDY_HOOKS: &str = "Every `QUANTICK_*` the application reads owes a \
      the prefix that is genuinely not a launch hook goes on ALLOWLIST in \
      crates/guards/src/generated.rs, with the reason.";
 
-/// The hook registry's two halves must name the same set, and the generated
-/// file must be generated.
+/// The hook registry's two halves must name the same set, and the generated file must be generated.
 ///
-/// This is the check that would have caught `QUANTICK_DRAWING_MANAGER`: a row
-/// naming a variable nothing reads, which made a capture run look like a
-/// broken surface rather than a typo.
+/// A row naming a variable nothing reads is a typo that looks like a broken surface.
 fn check_hooks(root: &Path, findings: &mut Vec<Finding>) {
     let registry_path = root.join(REGISTRY_PATH);
     match std::fs::read_to_string(&registry_path) {
@@ -443,10 +365,7 @@ fn check_hooks(root: &Path, findings: &mut Vec<Finding>) {
             ));
         }
     }
-    // The direction that closes the loop. Without it a *new* read declares
-    // nothing, is described nowhere, and both comparisons above stay silent —
-    // which is precisely the hook that exists and cannot be found, the defect
-    // this whole guard was written against.
+    // The direction that closes the loop: a new read declares nothing and is described nowhere, so the comparisons above would stay silent.
     for (name, site) in read_hooks(root) {
         if !declared.contains_key(&name) && !allowed.contains(&name) {
             findings.push(Finding::new(
@@ -475,14 +394,8 @@ fn check_hooks(root: &Path, findings: &mut Vec<Finding>) {
 
 /// Every `QUANTICK_*` the shipped application names, with where it names it.
 ///
-/// String literals in production code, which catches the two shapes a read
-/// takes here: `env::var("QUANTICK_X")` directly, and the indirection through
-/// a `const FOO_ENV: &str = "QUANTICK_X"` that several modules prefer. A name
-/// appearing only in a comment is not a read and is not collected.
-///
-/// `#[cfg(test)] mod` blocks are skipped whole. Three variables live in them
-/// and are not launch hooks; without this they would demand harness rows
-/// describing hooks a release build never reads.
+/// Reads string literals in production code: `env::var("QUANTICK_X")` directly, or via a `const FOO_ENV: &str = "QUANTICK_X"`. A name only in a comment is not collected.
+/// `#[cfg(test)] mod` blocks are skipped whole: their variables are not launch hooks.
 fn read_hooks(root: &Path) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let mut files = Vec::new();
@@ -514,10 +427,7 @@ fn read_hooks(root: &Path) -> BTreeMap<String, String> {
 
 /// The lines of a source file that a release build compiles, numbered from 1.
 ///
-/// Brace-counted rather than parsed: a `#[cfg(test)]` attribute opens a region
-/// that ends when the braces it opened close again. Crude, and right for the
-/// shape this repository actually writes — one `#[cfg(test)] mod tests` per
-/// file, at the end.
+/// Brace-counted rather than parsed: a `#[cfg(test)]` region ends when its braces close, which fits one `#[cfg(test)] mod tests` at the end of each file.
 fn production_lines(source: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
     let mut depth: i32 = 0;
@@ -536,11 +446,7 @@ fn production_lines(source: &str) -> Vec<(usize, &str)> {
             if line.contains('{') {
                 opened = true;
             }
-            // A braced item ends when its braces balance. A brace-less one --
-            // `#[cfg(test)] mod tests;`, `#[cfg(test)] use ...;` -- ends at its
-            // own semicolon, and treating it as if it opened a block would
-            // swallow the whole rest of the file, which is how a read below it
-            // would escape the scan entirely.
+            // A braced item ends when its braces balance; a brace-less one (`#[cfg(test)] mod tests;`) ends at its semicolon, else it would swallow the rest of the file.
             if (opened && depth <= 0) || (!opened && line.trim_end().ends_with(';')) {
                 skipping = false;
             }
@@ -553,9 +459,7 @@ fn production_lines(source: &str) -> Vec<(usize, &str)> {
 
 /// Every `QUANTICK_*` inside a double-quoted literal on one line.
 ///
-/// A name in a `//` comment is documentation, not a read, so the comment tail
-/// is cut first. Quote counting is deliberately simple: the literals this
-/// looks for are plain names with no escapes.
+/// A name in a `//` comment is not a read, so the comment tail is cut first. Quote counting is simple because the literals have no escapes.
 fn literal_hook_names(line: &str) -> BTreeSet<String> {
     let code = match line.find("//") {
         Some(at) if line[..at].matches('"').count().is_multiple_of(2) => &line[..at],
@@ -566,8 +470,7 @@ fn literal_hook_names(line: &str) -> BTreeSet<String> {
     while let Some(open) = rest.find('"') {
         let after = &rest[open + 1..];
         let Some(close) = after.find('"') else { break };
-        // `"QUANTICK_"` with nothing after it is the prefix the diagnostic
-        // filters on, not the name of a hook.
+        // `"QUANTICK_"` with nothing after it is the diagnostic's prefix, not a hook.
         out.extend(
             hook_names(&after[..close])
                 .into_iter()
@@ -580,11 +483,7 @@ fn literal_hook_names(line: &str) -> BTreeSet<String> {
 
 /// The `QUANTICK_*` names the application itself declares as not-a-hook.
 ///
-/// Parsed out of `crates/ui-egui/src/hooks.rs` rather than copied here. The table
-/// is read at runtime by the startup diagnostic, so it has to live in the
-/// application; this crate has no dependencies and cannot link it, and a
-/// second copy kept in step by hand is the failure this guard exists to catch.
-/// `crates/guards/tests/session_gap_agreement.rs` is the same pattern.
+/// Parsed from `crates/ui-egui/src/hooks.rs` rather than copied: this crate cannot link it, and a hand-kept copy is the drift this guard catches.
 fn not_hooks(root: &Path) -> BTreeSet<String> {
     let Ok(source) = std::fs::read_to_string(root.join(HOOKS_MODULE)) else {
         return BTreeSet::new();
@@ -607,11 +506,7 @@ fn not_hooks(root: &Path) -> BTreeSet<String> {
 
 /// Whether a source file holds tests rather than shipped code.
 ///
-/// `crates/ui-egui` keeps whole modules of tests in `src/**/tests/`, in `tests.rs`
-/// files and in files suffixed `_tests.rs`, none of which a release build
-/// compiles. A `QUANTICK_*` named in one is a fixture, not a hook, and
-/// demanding a harness row for it would document something that does not
-/// exist.
+/// `crates/ui-egui` keeps tests in `src/**/tests/`, `tests.rs` and `*_tests.rs`; a `QUANTICK_*` there is a fixture, not a hook.
 fn is_test_source(relative: &str) -> bool {
     relative.contains("/tests/")
         || relative.ends_with("/tests.rs")
@@ -636,13 +531,10 @@ fn declared_hooks(root: &Path) -> BTreeMap<String, String> {
             .unwrap_or(&file)
             .to_string_lossy()
             .replace('\\', "/");
-        // A declaration may wrap across lines, so the scan runs over the whole
-        // file and attributes each name to the line its literal sits on.
+        // A declaration may wrap across lines, so scan the whole file and attribute each name to its literal's line.
         let mut inside = false;
         for (index, line) in source.lines().enumerate() {
-            // `hooks.rs` documents the macro with a worked example. A name in a
-            // doc comment is an illustration, not a declaration, and counting
-            // it would let a prose row for a hook nothing declares pass.
+            // A name in `hooks.rs`'s doc-comment example is an illustration, not a declaration.
             if line.trim_start().starts_with("///") || line.trim_start().starts_with("//!") {
                 continue;
             }
@@ -722,9 +614,7 @@ fn declared_capabilities(root: &Path) -> BTreeMap<String, String> {
 
 /// The string a `const …_CAPABILITY_ID: &str = "…";` line declares.
 ///
-/// Deliberately literal about the shape rather than tokenising: the constants
-/// are written by hand in one consistent form, and a parser this guard cannot
-/// afford to depend on is not worth the reach it would buy.
+/// Deliberately literal about the shape rather than tokenising.
 fn capability_constant(line: &str) -> Option<String> {
     let trimmed = line.trim_start();
     let rest = trimmed

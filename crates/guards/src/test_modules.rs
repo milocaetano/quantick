@@ -1,21 +1,10 @@
 //! Inline test modules in production code, rationed per file.
 //!
-//! Tests live in a sibling `<module>_tests.rs` declared `#[cfg(test)] mod
-//! <module>_tests;`, so the production file stays the size of its behaviour
-//! and a test edit never touches it. A file that still carries a
-//! `#[cfg(test)] mod x { .. }` body is a shape to drain, and the nearest
-//! precedent an agent copies. So each file's count may only fall, and a file
-//! absent from the baseline must count zero.
+//! Tests live in a sibling `<module>_tests.rs` declared `#[cfg(test)] mod <module>_tests;`, so a file that still carries a `#[cfg(test)] mod x { .. }` body is a shape to drain. Each file's count may only fall, and a file absent from the baseline must count zero.
 //!
-//! In every `crates/<crate>/src` file that is not a test file it counts one
-//! for a `#[cfg(test)]` module declared with a body. `mod x;` (the sibling
-//! file) and `#[cfg(test)]` on a function, `use` or `impl` do not count; a
-//! file with two bodies still counts one, so the total is a count of files.
-//! The scan is lexical over [`lex::mask`]: comments and literal contents are
-//! blanked first.
+//! In every `crates/<crate>/src` file that is not a test file it counts one for a `#[cfg(test)]` module declared with a body. `mod x;` and `#[cfg(test)]` on a function, `use` or `impl` do not count; a file with two bodies still counts one. The scan is lexical over `lex::mask`.
 //!
-//! Each file's count must stay at its own entry in [`BASELINE_FILE`], on the
-//! shared [`Policy`], with the slack at zero.
+//! Each file's count must stay at its own entry in [`BASELINE_FILE`], on the shared [`Policy`], with the slack at zero.
 
 use std::fs;
 use std::path::Path;
@@ -59,7 +48,6 @@ pub const UNMEASURED_REMEDY: &str = "Inline test modules could not be counted: a
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
-    // Zero: a file with no entry may not declare an inline test module.
     threshold: 0,
     slack: 0,
     budget_slack: 0,
@@ -71,8 +59,7 @@ pub const POLICY: Policy = Policy {
     baseline_remedy: BASELINE_REMEDY,
 };
 
-/// Whether a workspace-relative path is production code under a crate's
-/// `src/`.
+/// Whether a workspace-relative path is production code under a crate's `src/`.
 fn counted(relative: &str) -> bool {
     let mut parts = relative.split('/');
     matches!(
@@ -82,7 +69,6 @@ fn counted(relative: &str) -> bool {
         && !lex::is_test_file(relative)
 }
 
-/// One when the file declares a `#[cfg(test)]` module with a body, else zero.
 pub fn bodies_in(source: &str) -> usize {
     let chars: Vec<char> = source.replace("\r\n", "\n").chars().collect();
     let text: Vec<u8> = lex::mask(&chars)
@@ -108,7 +94,6 @@ pub fn bodies_in(source: &str) -> usize {
     0
 }
 
-/// The `]` closing the attribute bracket opened at `open`.
 fn bracket_end(text: &[u8], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (offset, byte) in text[open..].iter().enumerate() {
@@ -126,8 +111,6 @@ fn bracket_end(text: &[u8], open: usize) -> Option<usize> {
     None
 }
 
-/// Whether the item at `from` is `[pub(..)] mod name {`, after any further
-/// attributes.
 fn module_body_follows(text: &[u8], from: usize) -> bool {
     let mut at = skip_space(text, from);
     while text[at..].starts_with(b"#[") {
@@ -153,7 +136,6 @@ fn module_body_follows(text: &[u8], from: usize) -> bool {
     text.get(skip_space(text, at + name)) == Some(&b'{')
 }
 
-/// Each counted file under `crates/` with its count, sorted.
 pub fn counts(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     let (mut found, mut missed) = (Vec::new(), Vec::new());
     // A missing source tree is a scan that failed, never a count of zero.
@@ -173,12 +155,10 @@ pub fn counts(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     }
 }
 
-/// Every file with an inline test module under `crates/`, summed.
 pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
     complete_total(&counts(root)?, &[])
 }
 
-/// Every way the tree and the recorded ceilings disagree.
 pub fn check(root: &Path) -> Vec<Finding> {
     let recorded = match POLICY.baseline(root) {
         Ok(recorded) => recorded,
@@ -194,8 +174,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
     POLICY.against(&recorded, &counts, 0, &seen)
 }
 
-/// The edit-time question: one counted file against its own ceiling, or the
-/// whole check for an edit to the baseline or its raises.
+/// The edit-time question: one counted file against its ceiling, or the whole check for a baseline edit.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     if POLICY.owns(relative) {
         return check(root);
@@ -212,7 +191,6 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
             .verdict(recorded.entry(relative), relative, bodies_in(&source))
             .into_iter()
             .collect(),
-        // A deleted file's entry is the whole check's to call stale.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         _ => vec![Finding::new(
             format!("  {relative}: could not be read as UTF-8"),

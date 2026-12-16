@@ -1,65 +1,32 @@
-//! A ratchet for the files that are injected into an agent session.
+//! A ratchet for the files injected into an agent session: `CLAUDE.md`, `AGENTS.md` and skill files.
 //!
-//! `CLAUDE.md` and `AGENTS.md` are session instructions; a skill's `SKILL.md`
-//! is read whole the moment that skill is invoked. Those bytes are paid for on
-//! every turn that follows, before a single line of the repository has been
-//! looked at — and unlike the code, nothing has ever rationed them.
-//!
-//! The result was measurable. By the time this guard was written,
-//! the architecture-review skill had reached 48 KB and the mission skill
-//! 33 KB (both since retired for `implement`), so one review cycle spent
-//! about 28,000 tokens on instructions before starting work. `CLAUDE.md` had gone
-//! the same way and was cut by two thirds in one branch. Both were the same
-//! failure the [`size`](crate::size) guard exists for, in a different file
-//! extension: something valuable grows a paragraph at a time, every paragraph
-//! is defensible, and nobody is looking at the total.
-//!
-//! So the rule is the size guard's rule, over the other tree. A context file
-//! has a ceiling, growth past it must be signed in the baseline with a
-//! reason, and a budget caps the whole tracked weight — every ceiling plus
-//! every tracked file too small to need one, so adding weight anywhere means
-//! taking comparable weight out somewhere else. That second half is what
-//! stops the obvious dodge: splitting a tracked file into sub-threshold
-//! pieces moves the prose a session loads not at all, and a budget of
-//! ceilings alone would have called it a saving. The mechanism is
-//! [`ratchet`](crate::ratchet), shared with the size guard; this module
-//! contributes the scan and the numbers.
+//! A context file has a ceiling, growth past it must be signed in the baseline with a
+//! reason, and a budget caps the whole tracked weight (every ceiling plus every tracked
+//! file too small to need one), so splitting a file into sub-threshold pieces saves
+//! nothing. The mechanism is [`ratchet`], shared with the
+//! [`size`](crate::size) guard; this module contributes the scan and the numbers.
 //!
 //! # Skills are charged per invocation
 //!
-//! A skill's body is loaded only when that skill is invoked, so two skills do
-//! not add up in any session that invokes one of them. Each skill directory is
-//! therefore measured as one unit — its `SKILL.md` plus every reference beside
-//! it, which keeps the split dodge closed inside the skill — and ratcheted
-//! against its own ceiling. The budget sums only what every session pays
-//! regardless of which skill runs: the root instructions, `.agents/references/`
-//! and the `docs/workflow/` contracts. A new skill is then
-//! a new signed ceiling when it is large, and no charge on the others.
+//! A skill's body loads only when that skill is invoked. Each skill directory is
+//! measured as one unit (its `SKILL.md` plus every reference beside it) against its own
+//! ceiling. The budget sums only what every session pays: the root instructions,
+//! `.agents/references/` and the `docs/workflow/` contracts.
 //!
 //! # Why bytes rather than lines
 //!
-//! Lines are what the size guard counts, and they are the wrong unit here.
-//! These files are prose wrapped at 80 columns, so a line is worth whatever
-//! the author's editor did, and moving a paragraph out of a table into a
-//! sentence changes the line count without changing what a session pays.
-//! Bytes track the cost being rationed — roughly four to a token for English
-//! prose — and they cannot be gamed by reflowing.
+//! Bytes track the cost being rationed (roughly four to a token) and cannot be gamed by
+//! reflowing wrapped prose.
 //!
 //! # What is in scope
 //!
-//! Exactly the files a session loads: `CLAUDE.md`, `AGENTS.md` (which
-//! `CLAUDE.md` delegates the crate map to, so a cut that moves weight there
-//! must still be paid for), and every `.md` under the Claude and Codex
-//! instruction trees, plus the normative `docs/workflow/` contracts.
-//! `docs/workflow/evidence/` holds goal records and is excluded.
-//! Goal files are not in scope — a `GOAL.md` is a record
-//! of one goal, read deliberately and never at start-up. Rationing it would
-//! push authors to write down less of what they were asked for.
+//! The files a session loads: `CLAUDE.md`, `AGENTS.md`, every `.md` under the Claude and
+//! Codex instruction trees, and the `docs/workflow/` contracts. `docs/workflow/evidence/`
+//! and `GOAL.md` records are excluded.
 //!
 //! # Links
 //!
-//! The same guard asks whether what a session reads resolves: [`links`]
-//! fails a relative Markdown link, in the entrypoints, `.claude/skills/`,
+//! `links` fails a relative Markdown link, in the entrypoints, `.claude/skills/`,
 //! `.agents/` and `docs/`, whose target file is missing.
 
 use std::fs;
@@ -71,54 +38,31 @@ use crate::ratchet::{self, Baseline, Policy};
 
 mod links;
 
-/// Bytes above which a context file must carry a baseline entry.
-///
-/// About 2,500 tokens: large enough that no ordinary skill needs an entry,
-/// small enough that the three files this guard was written for all do. A
-/// file over it is not forbidden — it is asked to say, in the baseline, why
-/// every session should pay for it.
+/// Bytes above which a context file must carry a baseline entry (about 2,500 tokens).
 pub const THRESHOLD: usize = 10_000;
 
-/// How far below its ceiling a tracked file may sit before the entry must be
-/// tightened. Wider than the size guard's slack in absolute terms and much
-/// tighter in relative ones: editing a sentence moves a markdown file by tens
-/// of bytes, and only a real cut moves it by a thousand.
+/// How far below its ceiling a tracked file may sit before the entry must be tightened.
 pub const SLACK: usize = 1_000;
 
 /// The recorded ceilings, as a workspace-relative path.
 pub const BASELINE_FILE: &str = "crates/guards/context-baseline.txt";
 
-/// How far below the budget the tracked total may sit before the budget
-/// itself has to come down.
+/// How far below the budget the tracked total may sit before the budget must come down.
 ///
-/// It bounds one direction only. The other is [`BUDGET_HEADROOM`], and this
-/// guard needs both where the size guard needs one: its budget counts
-/// *measured* bytes, not permissions alone, so an ordinary sentence moves the
-/// total where a `.rs` edit under its ceiling moves nothing.
+/// The other direction is [`BUDGET_HEADROOM`]; both exist because the budget counts
+/// *measured* bytes, so an ordinary sentence moves the total.
 pub const BUDGET_SLACK: usize = 4_000;
 
 /// How far *over* the budget the tracked total may go before it is a finding.
 ///
-/// Without it the baseline ships with zero tolerance upward: a one-word
-/// addition anywhere under `.claude/skills/`, `CLAUDE.md` or `AGENTS.md`
-/// fails `cargo test -p quantick-guards` and forces a baseline edit. That is
-/// the failure [`THRESHOLD`]'s own doc comment warns about — every ordinary
-/// edit becoming a baseline update is the reliable way to get a guard
-/// disabled — reintroduced through the budget instead of the threshold.
-///
-/// Deliberately smaller than [`BUDGET_SLACK`], and deliberately not zero. A
-/// paragraph is roughly 300 bytes, so this absorbs a few of them and nothing
-/// like a new section; the ratchet still catches every real growth, and
-/// `--tighten` pulls the number back down whenever prose leaves.
+/// Not zero, so an ordinary one-paragraph edit does not force a baseline edit; the
+/// ratchet still catches real growth.
 pub const BUDGET_HEADROOM: usize = 2_000;
 
 /// The directories that carry agent instructions.
 ///
-/// Carries its trailing slash so a prefix test is a directory test. Without
-/// it, `.claude/skills-old/notes.md` starts with `.claude/skills` and would be
-/// rationed as a skill — and, worse, an entry recorded for such a file would
-/// never be found by [`measure`], which walks the real directory, so the
-/// guard would report its own scan as a stale entry.
+/// Each carries its trailing slash so a prefix test is a directory test
+/// (`.claude/skills-old/` must not match).
 const INSTRUCTION_DIRS: [&str; 3] = [".claude/skills/", ".agents/", "docs/workflow/"];
 
 /// The context files that are not skills, relative to the workspace root.
@@ -127,9 +71,8 @@ const ROOT_FILES: [&str; 2] = ["CLAUDE.md", "AGENTS.md"];
 /// The directories whose children are skills, each loaded only on invocation.
 const SKILL_ROOTS: [&str; 2] = [".claude/skills/", ".agents/skills/"];
 
-/// The skill directory a path belongs to, with a trailing slash, or `None`
-/// for a path outside every skill. A skill directory's own path maps to
-/// itself, so a measured unit and a file inside it answer alike.
+/// The skill directory a path belongs to, with a trailing slash, or `None` outside
+/// every skill. A skill directory's own path maps to itself.
 pub fn skill_unit(relative: &str) -> Option<String> {
     SKILL_ROOTS.iter().find_map(|root| {
         let rest = relative.strip_prefix(root)?;
@@ -138,14 +81,12 @@ pub fn skill_unit(relative: &str) -> Option<String> {
     })
 }
 
-/// Whether a measured path is charged to the budget rather than only to its
-/// own ceiling.
+/// Whether a measured path is charged to the budget rather than only to its own ceiling.
 fn budgeted(path: &str) -> bool {
     skill_unit(path).is_none()
 }
 
-/// The baseline as the budget sees it: every entry outside a skill, and the
-/// budget line itself.
+/// The baseline as the budget sees it: entries outside a skill, and the budget line.
 fn session(recorded: &Baseline) -> Baseline {
     Baseline {
         entries: recorded
@@ -203,7 +144,6 @@ pub const BASELINE_REMEDY: &str = "The baseline could not be read as data, so no
      finding names and the guard resumes. Until then it is not reporting a lean set of \
      instructions, it is reporting that it could not look.";
 
-/// This guard's ratchet.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
     threshold: THRESHOLD,
@@ -219,9 +159,7 @@ pub const POLICY: Policy = Policy {
 
 /// Whether a workspace-relative path is a file a session loads.
 ///
-/// The single owner of that question, called by the walk below *and* by
-/// [`check_file`], because those are the two surfaces the edit-time hook
-/// trusts to say the same thing.
+/// The single owner of that question, shared by the walk and [`check_file`].
 pub fn tracked(relative: &str) -> bool {
     ROOT_FILES.contains(&relative)
         || (INSTRUCTION_DIRS
@@ -235,28 +173,19 @@ pub fn tracked(relative: &str) -> bool {
 pub struct Measured {
     /// Byte counts by workspace-relative path, sorted.
     pub counts: Vec<(String, usize)>,
-    /// Paths that exist and could not be read at all. Reported rather than
-    /// skipped: a file the guard cannot open is not a file it has cleared,
-    /// and silence there is indistinguishable from a clean result.
+    /// Paths that exist and could not be read at all; reported, never skipped.
     pub unreadable: Vec<String>,
     /// Directory prefixes the walk could not list, with a trailing slash.
     ///
-    /// Kept apart from the message in [`Measured::unreadable`] because the
-    /// two answer different questions. The message names the directory; the
-    /// entries at risk name *files inside it*, and no substring of one is the
-    /// other. Without this, an unlistable `.claude/skills/ui-harness/` made
-    /// every ceiling under it report as a stale entry — whose stated remedy
-    /// is to delete it, after which the file is re-added at whatever size it
-    /// has since grown to. That is the raise laundered through the guard's
-    /// own instructions that [`Policy::against`] exists to refuse.
+    /// Kept apart from [`Measured::unreadable`] so entries inside an unlistable directory
+    /// are not reported stale (the remedy would delete a live ceiling, which
+    /// [`Policy::against`] exists to refuse).
     pub blind: Vec<String>,
 }
 
 impl Measured {
-    /// Whether the walk saw this path at all — measured, present but
-    /// unreadable, or inside a directory it could not look into. A file that
-    /// exists but could not be read is present, not gone, and reporting its
-    /// entry stale would delete a ceiling over a live file.
+    /// Whether the walk saw this path at all: measured, unreadable, or inside an
+    /// unlistable directory. A present-but-unreadable file is not gone.
     fn seen(&self, path: &str) -> bool {
         self.counts.iter().any(|(scanned, _)| scanned == path)
             || self.unreadable.iter().any(|line| {
@@ -267,8 +196,7 @@ impl Measured {
     }
 }
 
-/// Add one file's size to the measurement, or the reason it could not be
-/// taken.
+/// Add one file's size to the measurement, or the reason it could not be taken.
 fn weigh(path: &Path, relative: String, found: &mut Measured) {
     match fs::metadata(path) {
         Ok(meta) => found.counts.push((relative, meta.len() as usize)),
@@ -278,16 +206,11 @@ fn weigh(path: &Path, relative: String, found: &mut Measured) {
     }
 }
 
-/// Every `.md` under a skills directory, recursively, so a skill's
-/// `references/` are weighed alongside its `SKILL.md`. A reference file is
-/// cheap only because it is read on demand; one that grows without bound is
-/// the same debt moved one directory down.
+/// Every `.md` under a skills directory, recursively, so `references/` are weighed with `SKILL.md`.
 fn walk(dir: &Path, root: &Path, found: &mut Measured) {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
-        // A directory that cannot be listed is not a directory that came back
-        // clean: a permission error would otherwise produce a green run over
-        // files nobody looked at, and make every baseline entry look stale.
+        // An unlistable directory is reported, not treated as clean.
         Err(e) => {
             let relative = relative_to(root, dir);
             found
@@ -300,12 +223,7 @@ fn walk(dir: &Path, root: &Path, found: &mut Measured) {
     for entry in entries {
         let path = match entry {
             Ok(entry) => entry.path(),
-            // The error carries no name, so the file it stood for cannot be
-            // recorded — which is exactly the shape that made an unlistable
-            // directory report every ceiling under it as stale. The directory
-            // is marked blind for the same reason: a walk that lost an entry
-            // has not cleared this directory, and no ceiling inside it may be
-            // called gone on the strength of a scan that missed a name.
+            // An unnamed error is recorded by marking the directory blind.
             Err(e) => {
                 let relative = relative_to(root, dir);
                 found
@@ -329,8 +247,7 @@ fn walk(dir: &Path, root: &Path, found: &mut Measured) {
     }
 }
 
-/// A path under the workspace root, with forward slashes so baseline entries
-/// read the same on every platform.
+/// A path under the workspace root, with forward slashes.
 fn relative_to(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
@@ -338,14 +255,10 @@ fn relative_to(root: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
-/// What every tracked path measures today, summed, for
-/// [`crate::report`]. The *how* is [`ratchet::total`]; this only names the
-/// walk it sums, which is the one thing that differs per guard.
+/// What every tracked path measures today, summed, for [`crate::report`].
 ///
-/// An error rather than a smaller total when the walk missed anything. That
-/// includes an instruction directory that is not there at all, which
-/// [`measure`] skips in silence: [`check`] and [`tighten`] both refuse that
-/// tree, and a report that summed it anyway would print the flattering half.
+/// An error rather than a smaller total when the walk missed anything, including an
+/// instruction directory that is absent.
 pub fn measured(root: &Path) -> Result<usize, ratchet::Unmeasured> {
     let mut missed: Vec<String> = INSTRUCTION_DIRS
         .iter()
@@ -366,10 +279,7 @@ pub fn measure(root: &Path) -> Measured {
     };
     for name in ROOT_FILES {
         let path = root.join(name);
-        // Not `is_file()`, which answers `false` for a file that exists and
-        // whose metadata could not be read — the walk would then drop it
-        // silently, and a dropped file is a stale entry, whose stated remedy
-        // deletes a live ceiling. Only a genuine absence is silent here.
+        // Only a genuine absence is silent; an unreadable file is reported.
         match fs::metadata(&path) {
             Ok(meta) if meta.is_file() => found.counts.push((name.to_owned(), meta.len() as usize)),
             Ok(_) => {}
@@ -398,16 +308,9 @@ pub fn measure(root: &Path) -> Measured {
 
 /// The bytes the scan measured in files that carry no baseline entry.
 ///
-/// This is what makes the budget a cap rather than a bypass. Without it, a
-/// tracked file split into pieces that each sit under [`THRESHOLD`] leaves
-/// the recorded total *lower* while a session loads exactly as much prose —
-/// and `--tighten` would then write the smaller number down as progress. The
-/// branch that built this guard did that by accident: of the 49,281 bytes it
-/// removed from three skills, 37,490 landed in sub-threshold `references/`
-/// siblings.
-///
-/// A file with an entry is excluded because its ceiling already speaks for
-/// it, and counting both would charge it twice.
+/// This makes the budget a cap rather than a bypass: a file split into pieces each under
+/// [`THRESHOLD`] would otherwise lower the recorded total. A file with an entry is
+/// excluded because its ceiling already speaks for it.
 fn unrecorded(recorded: &Baseline, found: &Measured) -> usize {
     found
         .counts
@@ -417,17 +320,15 @@ fn unrecorded(recorded: &Baseline, found: &Measured) -> usize {
         .sum()
 }
 
-/// Every way the recorded baseline and the context files on disk disagree,
-/// and every relative link an instruction file holds to a missing file.
+/// Every way the baseline and the files on disk disagree, plus missing link targets.
 pub fn check(root: &Path) -> Vec<Finding> {
     let mut findings = rations(root);
     findings.extend(links::check(root));
     findings
 }
 
-/// The edit-time question. Links are rescanned on every edit, whatever the
-/// file: deleting or renaming a link target breaks the links into it from
-/// files the edit never touched.
+/// The edit-time question. Links are rescanned on every edit, because removing a target
+/// breaks links in files the edit never touched.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     let mut findings = rations_file(root, relative);
     findings.extend(links::check(root));
@@ -436,10 +337,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 
 /// Every way the recorded baseline and the context files on disk disagree.
 fn rations(root: &Path) -> Vec<Finding> {
-    // Checked before anything is measured, because a missing skills directory
-    // measures as *empty* — and an empty measurement makes every baseline
-    // entry look stale, whose stated remedy is to delete it. That one edit
-    // switches the ratchet off for every instruction file at once.
+    // Checked first: a missing directory measures empty and would make every entry look stale.
     for directory in INSTRUCTION_DIRS {
         let path = root.join(directory);
         if !path.is_dir() {
@@ -461,10 +359,7 @@ fn rations(root: &Path) -> Vec<Finding> {
     let mut violations: Vec<Finding> = found
         .unreadable
         .iter()
-        // BASELINE_REMEDY, not REMEDY: an author who hit a permission error
-        // is not an author who wrote too much prose, and `Finding`'s own doc
-        // comment argues that a wrong remedy is worse than a terse one
-        // because it gets followed.
+        // BASELINE_REMEDY, not REMEDY: a permission error is not too much prose.
         .map(|line| Finding::new(line.clone(), BASELINE_REMEDY))
         .collect();
     violations.extend(
@@ -484,20 +379,12 @@ fn rations(root: &Path) -> Vec<Finding> {
     violations
 }
 
-/// The same verdict for one file, without walking the tree — what the
-/// edit-time hook calls after a write.
+/// The same verdict for one file, without walking the tree; the edit-time hook calls it.
 fn rations_file(root: &Path, relative: &str) -> Vec<Finding> {
-    // The baseline is not a context file, so `tracked` rejects it — but it is
-    // where a raise is actually written, and a hook that saw every skill edit
-    // while missing the one edit that spends the budget would report the
-    // symptom and never the act.
+    // The baseline is where a raise is written, so an edit to it is checked too.
     if POLICY.owns(relative) {
         return match POLICY.baseline(root) {
-            // The budget covers files with no entry, so answering it needs the
-            // scan. It is fifteen `stat` calls over known paths, not a walk
-            // of the repository, and a hook that answered from the baseline
-            // alone would call a split clean that the suite calls a
-            // violation.
+            // The budget covers files with no entry, so answering it needs the scan.
             Ok(recorded) => {
                 let found = measure(root);
                 POLICY
@@ -514,10 +401,7 @@ fn rations_file(root: &Path, relative: &str) -> Vec<Finding> {
     let actual = match fs::metadata(root.join(relative)) {
         Ok(meta) => meta.len() as usize,
         Err(e) => {
-            // BASELINE_REMEDY here too, matching `check`. The two surfaces
-            // must not attach different instructions to the same condition:
-            // the author sees whichever ran, and one of them would send them
-            // to cut prose over a permission error.
+            // BASELINE_REMEDY here too, matching `check`.
             return vec![Finding::new(
                 format!("  {relative}: could not be read: {e}"),
                 BASELINE_REMEDY,
@@ -529,8 +413,7 @@ fn rations_file(root: &Path, relative: &str) -> Vec<Finding> {
         Err(problem) => return vec![POLICY.unparsed(&problem)],
     };
     let found = measure(root);
-    // A file inside a skill is judged as its whole skill, the unit an
-    // invocation loads and the one its ceiling is recorded for.
+    // A file inside a skill is judged as its whole skill.
     let (path, actual) = match skill_unit(relative) {
         Some(unit) => {
             let bytes = found
@@ -546,26 +429,15 @@ fn rations_file(root: &Path, relative: &str) -> Vec<Finding> {
         .verdict(recorded.entry(&path), &path, actual)
         .into_iter()
         .collect();
-    // And the budget, which is the whole point of counting unrecorded files.
-    // A file under the threshold has no ceiling to cross, so `verdict` is
-    // always silent about it — and that is the ordinary edit here, not the
-    // edge case. Without this the hook reports clean on exactly the write
-    // that puts the tree over budget, and the author meets it minutes later
-    // as a failing suite with no idea which edit did it.
+    // The budget too: a file under the threshold has no ceiling, so only this catches it.
     findings.extend(POLICY.budget_verdict(&session(&recorded), unrecorded(&recorded, &found)));
     findings
 }
 
 /// Lower any entry whose file has shrunk past [`SLACK`].
 ///
-/// Refuses on an incomplete scan. `--tighten` writes the budget *down*, and
-/// only down, so a file the walk could not see is one whose bytes are missing
-/// from the total that gets written — permanently, and with nothing left to
-/// notice it by. Pointed at a tree holding one skill instead of ten, the
-/// first version wrote `!budget: 231950 -> 164886` and every honest run
-/// afterwards read 67k over budget, with the remedy telling the author to
-/// delete prose nobody had added. `check` already refuses the same
-/// conditions; this is the surface that *writes*, so it refuses harder.
+/// Refuses on an incomplete scan: `--tighten` writes the budget only down, so bytes
+/// the walk missed would go missing from it permanently.
 pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
     for directory in INSTRUCTION_DIRS {
         let path = root.join(directory);
@@ -587,14 +459,8 @@ pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
         )));
     }
     let recorded = POLICY.baseline(root)?;
-    // The check that actually catches a partial tree. A directory that lists
-    // fine but holds three of ten skills is *readable* — the walk succeeds and
-    // simply measures less — so neither test above sees it, and the budget
-    // written from it is short by every file that was not there. The signal is
-    // the baseline itself: an entry whose file the scan did not find means
-    // either a deleted file, which is a human's decision to drop, or a tree
-    // that is not the one the baseline describes. Both make this the wrong
-    // moment to write a number down.
+    // A partial but readable tree passes the checks above; an entry the scan did not find
+    // means a deleted file or the wrong tree, so no number is written.
     let missing: Vec<&str> = recorded
         .entries
         .iter()

@@ -54,12 +54,7 @@ fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, GuardError
     }
 }
 
-/// Existing absolute and structural checks remain authoritative. A cleanup
-/// finding is this branch's to pay only when the base was clean: once a
-/// branch's shrink takes a ratchet more than its slack below the ceiling, it
-/// is asked for `--tighten`. Drift a loose base already carried is legacy,
-/// so its cleanup findings are dropped as before — per ratchet, so one
-/// ratchet's loose base never excuses another's cleanup in the same guard.
+/// A cleanup finding is this branch's to pay only when the base was clean; drift a loose base already carried is legacy and dropped, per ratchet.
 pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
     let mut findings = (guard.check)(root);
     if !applies(guard) {
@@ -75,7 +70,6 @@ pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
     let base = base.as_path();
     let mut base_findings = None;
     for ratchet in guard.ratchets.iter().filter(|r| selected(r.name)) {
-        // Compared first, so the base is a valid separate checkout before it is scanned.
         let compared = compare(root, base, ratchet);
         let policy = ratchet.policy;
         if compared.is_ok() && findings.iter().any(|finding| policy.cleaned(finding)) {
@@ -128,7 +122,6 @@ fn compare(root: &Path, base: &Path, ratchet: &Ratchet) -> Result<(), GuardError
     for key in keys {
         let old = old_counts.get(key).copied().unwrap_or(0);
         let new = new_counts.get(key).copied().unwrap_or(0);
-        // Small structs remain outside the existing width policy.
         if old <= policy.threshold && new <= policy.threshold {
             continue;
         }
@@ -138,10 +131,7 @@ fn compare(root: &Path, base: &Path, ratchet: &Ratchet) -> Result<(), GuardError
         } else {
             ceiling(&after, key) - ceiling(&before, key)
         };
-        // A cut is judged by the absolute ceiling, a raise by the delta:
-        // `--tighten` cuts the branch's shrink plus the drift the base
-        // inherited, so a cut may overstate the growth by up to that drift.
-        // The allowance caps at zero, so a cut never licenses growth.
+        // A cut is judged by the absolute ceiling, a raise by the delta; the allowance caps at zero, so a cut never licenses growth.
         let allowance = if permission < 0 {
             let drift = (ceiling(&before, key) - old as i128).max(0);
             permission + (-permission).min(drift)
@@ -201,8 +191,7 @@ fn validate_fragments(
         .allowed;
     let file = policy.baseline_file;
     let baseline_changed = numbers(root, file)? != numbers(base, file)?;
-    // A fold consumes all fragments into one baseline, preserving or lowering
-    // every effective ceiling. It cannot authorize any growth.
+    // A fold consumes all fragments into one baseline and cannot authorize any growth.
     let unchanged_fold = !before.raise_files.is_empty()
         && old_budget == new_budget
         && before.entries.len() == after.entries.len()

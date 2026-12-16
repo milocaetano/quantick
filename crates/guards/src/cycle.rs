@@ -1,65 +1,27 @@
 //! Ratchet guard for module cycles inside a crate.
 //!
-//! `CLAUDE.md` states the dependency rule one level up — `app` → `pine` →
-//! `indicators` → `engine`, never a reverse edge — and cargo enforces it,
-//! because a cycle between crates does not compile. Inside a crate nothing
-//! enforces anything: `paper_report` may import from `paper_trading` while
-//! `paper_trading` imports back, and the build is green.
-//!
-//! It happened twice in three days. PR #285 broke an `app`/`pane`/`tab`
-//! cycle by hand. PR #282 — a well-reviewed refactor that split the paper
-//! surfaces in two — welded `paper_report` and `paper_trading` together in
-//! the same week, and nothing in the repository saw it: not fmt, not
-//! clippy, not the build, not the suite, not two rounds of review. It was
-//! found by someone drawing the graph months after the fact, which is the
-//! most expensive moment to find it and the reason this file exists.
-//!
-//! # What a cycle costs
-//!
-//! Two modules in a cycle are one module with a comment between them. They
-//! cannot be read apart, moved apart, or tested apart — a fixture for one
-//! links the other — and the trunk-shrinking work `size` rations depends
-//! on being able to lift a surface out to its own file. A cycle is the
-//! edit that quietly makes the next extraction impossible.
+//! Cargo rejects a cycle between crates but nothing rejects one between modules of a
+//! crate. Two modules in a cycle cannot be read, moved or tested apart, which blocks
+//! lifting a surface out to its own file.
 //!
 //! # What is measured
 //!
-//! One node per **top-level module** of a crate: `control::gateway` counts
-//! as `control`, because that is the granularity a crate root declares its
-//! modules at and the granularity the rule is stated at.
+//! One node per **top-level module** of a crate: `control::gateway` counts as
+//! `control`, the granularity at which the crate root declares modules.
 //!
-//! One edge per **`use crate::` statement** in production code, from the
-//! module the file belongs to, to the first path segment after `crate::`.
-//! Deliberately not every inline `crate::foo::bar` path: a doc comment
-//! linking `[`size`](crate::size)` is not a dependency, and counting those
-//! reports this very crate as a three-way cycle on the day it ships. A
-//! guard whose first output is a false positive is a guard that gets
-//! switched off.
+//! One edge per **`use crate::` statement** in production code, from the module the
+//! file belongs to, to the first path segment after `crate::`. Inline `crate::foo::bar`
+//! paths are not counted: a doc link such as `[`size`](crate::size)` is not a
+//! dependency.
 //!
-//! Test code is not measured, for [`crate::size`]'s reason and through
-//! [`crate::size::production_source`], the same function: a test module
-//! reaching for a fixture is not the defect, and a guard that fired on one
-//! would teach authors to write fewer tests.
+//! Test code is not measured, through [`crate::size::production_source`]. Root files
+//! (`lib.rs`, `main.rs`) are skipped: a `crate::` path starts with a module name, so the
+//! root has no incoming edges and cannot sit in a cycle.
 //!
-//! Root files (`lib.rs`, `main.rs`) are skipped. A `crate::` path always
-//! begins with a top-level module name, so the root has no incoming edges
-//! and can never sit inside a cycle.
+//! # Baseline
 //!
-//! # Why the baseline does not start at zero
-//!
-//! Because the repository does not. When this guard was written it found
-//! three cycles, not the one that prompted it: the `paper` pair that this
-//! branch removed, `app`/`surfaces`/`control` (the control plane operates
-//! on `QuantickApp`, which draws the surfaces that open the control
-//! plane's popup), and `events`/`position` in `quantick-trading`. Starting
-//! at zero would have meant rewriting two architectures nobody asked to
-//! touch, in the branch that adds the guard.
-//!
-//! So the honest start is the ratchet's own answer, the one `size` gives
-//! for `app.rs`: record what exists, signed, and forbid it from growing.
-//! Every crate not listed is capped at zero — the [`THRESHOLD`] — so a new
-//! cycle anywhere fails the build, which is the whole point, and the two
-//! signed entries can only ever move down.
+//! Every crate not listed is capped at zero (the [`THRESHOLD`]), so a new cycle fails
+//! the build. Signed entries record cycles that already existed and can only move down.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -72,15 +34,11 @@ use crate::size::production_source;
 
 /// The number of cycles a crate may have without a signed baseline entry.
 ///
-/// Zero, unlike its sibling ratchets, and the difference is the point: a
-/// large file is a cost to weigh, while a cycle is a defect to fix. There
-/// is no size below which one is acceptable.
+/// Zero: a cycle is a defect to fix, not a cost to weigh.
 pub const THRESHOLD: usize = 0;
 
-/// How far below its ceiling a crate may sit before the entry must be
-/// tightened. Zero: breaking a cycle is a whole event, not a gradual
-/// shrink, and an entry left at 2 after one was broken is permission
-/// nobody re-earned to weld the pair back together.
+/// How far below its ceiling a crate may sit before the entry must be tightened.
+/// Zero: an entry left above the real count is permission nobody re-earned.
 pub const SLACK: usize = 0;
 
 /// The recorded ceilings, workspace-relative.
@@ -90,7 +48,6 @@ pub const BASELINE_FILE: &str = "crates/guards/cycle-baseline.txt";
 /// counts defects, and every movement in it is deliberate.
 pub const BUDGET_SLACK: usize = 0;
 
-/// See [`BUDGET_SLACK`].
 pub const BUDGET_HEADROOM: usize = 0;
 
 pub const REMEDY: &str = "A module cycle is two modules welded into one: neither can be read, moved or tested \
@@ -127,18 +84,13 @@ pub const POLICY: Policy = Policy {
     baseline_remedy: BASELINE_REMEDY,
 };
 
-/// One strongly connected component larger than a single module: the
-/// modules welded together, and the `use crate::` statements that weld
-/// them.
+/// One strongly connected component larger than a single module, with the `use crate::`
+/// statements that weld it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Cycle {
     /// The modules in the component, sorted.
     pub modules: Vec<String>,
-    /// One `from -> to  (file, and N more)` line per edge inside the
-    /// component, sorted. The finding names these rather than only the
-    /// modules: "app, control and surfaces are a cycle" is a fact, and
-    /// "control -> app  (control/actions.rs, and 20 more)" is the line to
-    /// open.
+    /// One `from -> to  (file, and N more)` line per edge inside the component, sorted.
     pub edges: Vec<String>,
 }
 
@@ -148,27 +100,19 @@ pub struct Measured {
     pub counts: Vec<(String, usize)>,
     /// The components behind those counts, by the same crate path.
     pub cycles: BTreeMap<String, Vec<Cycle>>,
-    /// Files that exist and could not be read. Reported rather than
-    /// skipped, for [`crate::size`]'s reason: a file the guard could not
-    /// open is not a file it has cleared, and an edge it never saw is a
-    /// cycle it never found.
+    /// Files that exist and could not be read; an unseen edge is a cycle never found.
     pub unreadable: Vec<String>,
 }
 
-/// The module a source file belongs to, given its path relative to the
-/// crate's `src/`, or `None` for a file this guard does not measure.
-///
-/// `None` covers the crate root, whose modules cannot be named from
-/// `crate::`, and test trees, which are not production code.
+/// The module a source file belongs to, given its path relative to the crate's `src/`,
+/// or `None` for the crate root and test trees.
 pub fn module_of(relative: &str) -> Option<String> {
     if relative == "lib.rs" || relative == "main.rs" {
         return None;
     }
     let mut segments = relative.split('/');
     let head = segments.next()?;
-    // A `tests/` directory anywhere below `src/`, and the `tests.rs` and
-    // `*_tests.rs` files a test module moved out of its host lands in. All
-    // are `#[cfg(test)]` modules; none ships.
+    // A `tests/` directory, and `tests.rs` / `*_tests.rs` files: all `#[cfg(test)]`.
     let file = relative.rsplit('/').next().unwrap_or(relative);
     if relative.split('/').any(|segment| segment == "tests")
         || file == "tests.rs"
@@ -179,36 +123,21 @@ pub fn module_of(relative: &str) -> Option<String> {
     Some(head.strip_suffix(".rs").unwrap_or(head).to_owned())
 }
 
-/// The first path segment of every `use crate::…` statement in a source
-/// file, in order, with duplicates kept so a caller can count them.
+/// The first path segment of every `use crate::…` statement in a source file, in order,
+/// duplicates kept.
 ///
-/// A statement, not a substring: a scan position is only ever the start of
-/// a statement — the beginning of a line, or whatever follows a `;` on one
-/// that already began with a `use` — so `crate::` inside a doc comment or a
-/// string is never mistaken for an import. From there it reads the use-tree
-/// across however many lines it spans, which is why the parse is written by
-/// hand rather than by line.
-///
-/// Grouped imports are the whole reason it is not a regular expression:
-/// `use crate::{app::QuantickApp, tab::Tab};` is two edges, and
-/// `use crate::pane::{Pane, Split};` is one. The parser tracks, per brace
-/// level, whether the next identifier is still the head of its path.
-///
-/// Two statements on one line are two edges. `rustfmt` splits them and
-/// `cargo fmt --check` gates CI, so the repository has none today — but a
-/// guard that reads only the first is silently wrong, and being silently
-/// wrong is the one thing this guard may not be. Its whole claim is that a
-/// clean run means clean.
+/// A statement, not a substring: scanning starts only at the beginning of a statement,
+/// so `crate::` in a doc comment or string is never an import. The use-tree is read
+/// across lines by hand because grouped imports (`use crate::{a::A, b::B};` is two
+/// edges) defeat a regular expression. Two statements on one line are two edges: a
+/// clean run must mean clean.
 pub fn use_targets(source: &str) -> Vec<String> {
     let lines: Vec<&str> = source.lines().collect();
     let mut targets = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         let mut cursor = code(line);
         while let Some(rest) = statement(cursor) {
-            // A use tree may span lines. Rebuilding the tail from the line
-            // list rather than indexing into `source` keeps the parse
-            // correct on a file with CRLF endings, where `str::lines` has
-            // already dropped a byte the offsets would still have counted.
+            // Rebuild the tail from the line list, which stays correct on CRLF files.
             let mut tail = String::from(rest);
             let mut next = index + 1;
             while !tail.contains(';') && next < lines.len() {
@@ -217,10 +146,7 @@ pub fn use_targets(source: &str) -> Vec<String> {
                 next += 1;
             }
             let consumed = read_use_tree(&tail, &mut targets);
-            // Past the end of this line means the statement ran on into the
-            // ones already folded into `tail`; there is nothing left here.
-            // Otherwise step over the `;` the parser stopped on and look for
-            // another statement beside it.
+            // Past the end of this line the statement ran on; otherwise look for another beside it.
             let Some(remainder) = rest.get(consumed + 1..) else {
                 break;
             };
@@ -230,11 +156,8 @@ pub fn use_targets(source: &str) -> Vec<String> {
     targets
 }
 
-/// The part of a line that is code: everything before a `//`.
-///
-/// A `use` path can never contain `//`, so this cannot truncate a real
-/// import. It exists so that a comment beside or inside a use tree —
-/// `use crate::{a, // b, c` — cannot contribute `b` as a module.
+/// The part of a line that is code: everything before a `//`, so a comment inside a use
+/// tree cannot contribute a module.
 fn code(line: &str) -> &str {
     line.split("//").next().unwrap_or(line)
 }
@@ -251,16 +174,10 @@ fn statement(text: &str) -> Option<&str> {
     head.strip_prefix("use crate::")
 }
 
-/// Read one use-tree, starting immediately after `crate::`, pushing the
-/// head segment of every path it names.
-///
-/// Returns the byte offset it stopped at — the terminating `;`, or the end
-/// of the text — so the caller can look for a second statement beside the
-/// first.
+/// Read one use-tree, starting immediately after `crate::`, pushing the head segment of
+/// every path it names. Returns the byte offset it stopped at.
 fn read_use_tree(rest: &str, targets: &mut Vec<String>) -> usize {
-    // Per brace level: whether identifiers at this level are path heads
-    // (`crate::{a, b}` — yes; `a::{X, Y}` — no), and whether the next
-    // identifier is still the first of its path.
+    // Per brace level: whether identifiers are path heads (`crate::{a, b}` yes; `a::{X, Y}` no).
     let mut heads = vec![true];
     let mut pending = vec![true];
     let bytes = rest.as_bytes();
@@ -309,15 +226,8 @@ fn read_use_tree(rest: &str, targets: &mut Vec<String>) -> usize {
 
 /// Every strongly connected component larger than one module, sorted.
 ///
-/// `edges` is `module -> (target, file)`, already restricted to modules the
-/// crate actually has.
-///
-/// The components come from a reachability closure rather than from
-/// Tarjan's algorithm, and that is a deliberate trade. A crate here has at
-/// most a hundred modules, so the closure is a few million bit operations —
-/// unmeasurable beside reading the files — and in exchange the grouping is
-/// three obvious loops that a reviewer can check by reading, in a guard
-/// whose whole value is that its findings are believed.
+/// `edges` is `module -> (target, file)`, restricted to modules the crate has. A
+/// reachability closure rather than Tarjan: simple loops a reviewer can check.
 pub fn components(edges: &BTreeMap<String, BTreeSet<(String, String)>>) -> Vec<Cycle> {
     let modules: Vec<&String> = edges.keys().collect();
     let mut reaches: BTreeMap<&String, BTreeSet<&String>> = modules
@@ -330,7 +240,7 @@ pub fn components(edges: &BTreeMap<String, BTreeSet<(String, String)>>) -> Vec<C
             (*module, direct)
         })
         .collect();
-    // Warshall: `via` is the module a path is allowed to pass through.
+    // Warshall: `via` is the module a path may pass through.
     for via in &modules {
         for from in &modules {
             if !reaches[*from].contains(*via) {
@@ -360,12 +270,8 @@ pub fn components(edges: &BTreeMap<String, BTreeSet<(String, String)>>) -> Vec<C
         }
         let names: BTreeSet<&String> = mutual.iter().copied().collect();
         placed.extend(names.iter().copied());
-        // One line per *edge of the graph*, not per import statement. The
-        // `app`/`surfaces`/`control` component has twenty-one files naming
-        // `crate::app`, and printing all of them buries the two edges that
-        // actually close the loop under a list of the obvious one. The
-        // representative file is the first in path order, with the rest
-        // counted so nobody reads the line as "this is the only place".
+        // One line per edge of the graph, not per import; the representative file is the first
+        // in path order, with the rest counted.
         let mut pairs: BTreeMap<(&String, &String), Vec<&String>> = BTreeMap::new();
         for member in &names {
             for (target, file) in &edges[*member] {
@@ -395,10 +301,7 @@ pub fn components(edges: &BTreeMap<String, BTreeSet<(String, String)>>) -> Vec<C
 
 /// Modules that hold a crate folded into their host, as `(crate, module)`.
 ///
-/// One node per top-level module makes the whole folded tree a single node,
-/// and every `use crate::<module>::x` inside it a self-edge. So the tree is
-/// also measured as the crate it was: its submodules are the nodes, its
-/// `use crate::<module>::` imports the edges, and its cycles count against
+/// The folded tree is also measured as the crate it was, and its cycles count against
 /// the host crate.
 const FOLDED: &[(&str, &str)] = &[
     ("crates/chart", "indicator_session"),
@@ -418,8 +321,7 @@ fn measure_crate(crate_dir: &Path, crate_path: &str, unreadable: &mut Vec<String
     cycles
 }
 
-/// `module -> (target, file)` over the top-level modules of the tree whose
-/// files sit, relative, under `dir`.
+/// `module -> (target, file)` over the top-level modules of the tree under `dir`.
 fn module_edges(
     files: &[(String, String)],
     dir: &str,
@@ -444,10 +346,9 @@ fn module_edges(
     edges
 }
 
-/// The same edges inside one folded module, named `<folded>::<submodule>`.
-/// Only `use crate::<folded>::` imports count, and a direct child's
-/// `use super::`, which names a sibling: any other `use crate::` names a host
-/// module, which [`module_edges`] already sees.
+/// The same edges inside one folded module, named `<folded>::<submodule>`. Only
+/// `use crate::<folded>::` and a direct child's `use super::` count; other imports name
+/// a host module, which [`module_edges`] already sees.
 fn folded_edges(
     files: &[(String, String)],
     crate_path: &str,
@@ -459,8 +360,7 @@ fn folded_edges(
         .iter()
         .filter_map(|(relative, source)| {
             let inner = relative.strip_prefix(&inner_prefix)?;
-            // Host imports are hidden first so they cannot alias a
-            // submodule of the same name (`wire::session` beside `session`).
+            // Host imports are hidden first so they cannot alias a same-named submodule.
             let mut own = source.replace(&inner_use, "\u{1}");
             if !inner.contains('/') {
                 own = own.replace("use super::", "\u{1}");
@@ -492,8 +392,7 @@ fn collect_sources(
     unreadable: &mut Vec<String>,
 ) {
     let Ok(entries) = fs::read_dir(dir) else {
-        // A directory the guard cannot list is edges it never saw. Named
-        // rather than skipped: silence here is indistinguishable from clean.
+        // An unlistable directory is named, not skipped.
         unreadable.push(format!(
             "  {crate_path}: {} could not be listed — edges inside it were not measured",
             dir.display()
@@ -516,20 +415,14 @@ fn collect_sources(
         let relative = relative.to_string_lossy().replace('\\', "/");
         match fs::read_to_string(&path) {
             Ok(source) => out.push((relative, source)),
-            // Not valid UTF-8 is the encoding guard's finding, not this
-            // one's; unreadable for any other reason is still an unseen
-            // edge, and both are named here rather than passed over.
+            // Invalid UTF-8 is the encoding guard's finding; other read errors are named here.
             Err(e) => unreadable.push(format!("  {crate_path}/src/{relative}: unreadable: {e}")),
         }
     }
 }
 
-/// What every tracked path measures today, summed, for
-/// [`crate::report`]. The *how* is [`ratchet::total`]; this only names the
-/// walk it sums, which is the one thing that differs per guard.
-///
-/// An error rather than a smaller total when the walk missed anything, as
-/// for the other ratchets.
+/// What every tracked path measures today, summed, for [`crate::report`]. An error
+/// rather than a smaller total when the walk missed anything.
 pub fn measured(root: &Path) -> Result<usize, ratchet::Unmeasured> {
     let found = measure(root);
     ratchet::complete_total(&found.counts, &found.unreadable)
@@ -544,8 +437,7 @@ pub fn measure(root: &Path) -> Measured {
     };
     let entries = match fs::read_dir(root.join("crates")) {
         Ok(entries) => entries,
-        // Named rather than returned empty: an empty measurement is zero
-        // cycles, which is the best number this ratchet can print.
+        // Named, not empty: an empty measurement is zero cycles.
         Err(e) => {
             found
                 .unreadable
@@ -569,12 +461,8 @@ pub fn measure(root: &Path) -> Measured {
     found
 }
 
-/// The findings for one crate: the ratchet's verdict, and — whenever there
-/// is one — the components behind the number.
-///
-/// The detail lines carry the same remedy as the verdict, so
-/// [`crate::remedies`] prints the instruction once however many cycles a
-/// crate has.
+/// The findings for one crate: the ratchet's verdict and the components behind it. The
+/// detail lines carry the same remedy, so it prints once.
 fn detailed(found: &Measured, path: &str, verdict: Option<Finding>) -> Vec<Finding> {
     let Some(verdict) = verdict else {
         return Vec::new();
@@ -598,27 +486,15 @@ fn detailed(found: &Measured, path: &str, verdict: Option<Finding>) -> Vec<Findi
 
 /// What the budget counts outside the baseline: nothing.
 ///
-/// [`crate::context`] passes a real sum here because a tracked file can be
-/// split into sub-threshold pieces whose weight the ceilings stop seeing.
-/// Nothing can hide below a threshold of zero, so this ratchet passes `0`
-/// like [`crate::size`] does, and the budget stays a pure statement of
-/// signed permissions.
-///
-/// Written as a named constant rather than a literal at the two call sites
-/// because the first version summed the unrecorded counts, and every new
-/// cycle in an unlisted crate then reported *twice* — once as a crate over
-/// its threshold, once as a repository over budget, each with a different
-/// remedy. Two instructions for one defect is how an author ends up
-/// following the wrong one.
+/// Nothing can hide below a threshold of zero, so this passes `0` like [`crate::size`],
+/// and a new cycle reports once, not as both a crate and a budget finding.
 const UNRECORDED: usize = 0;
 
 /// Every way the recorded baseline and the module graph disagree.
 pub fn check(root: &Path) -> Vec<Finding> {
     let sources = root.join("crates");
     if !sources.is_dir() {
-        // For [`crate::size::check`]'s reason: an unreadable `crates/`
-        // measures as empty, which reports every entry stale — and the
-        // stated remedy for a stale entry is to delete it.
+        // An unreadable `crates/` measures empty and would report every entry stale.
         return vec![Finding::new(
             format!(
                 "  {} is not a readable directory — there is nothing to measure, and every \
@@ -656,20 +532,11 @@ pub fn check(root: &Path) -> Vec<Finding> {
     violations
 }
 
-/// The same verdict for the crate one edited file belongs to — what the
-/// edit-time hook calls after a write.
-///
-/// A single file cannot answer this question the way it answers a line
-/// count: a cycle is a property of the graph, and the edge an edit adds
-/// closes a loop through modules the file never mentions. So the unit here
-/// is the crate, which is a few dozen small reads rather than a walk of the
-/// workspace.
+/// The same verdict for the crate one edited file belongs to; the edit-time hook calls
+/// it. A cycle is a property of the graph, so the unit is the crate, not the file.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    // The whole scan, not just the budget: with a threshold of zero every
-    // entry in this baseline is load-bearing, so *lowering* one below its
-    // crate's real count is the edit that matters here — and a hook that
-    // answered only the budget would have called that edit clean and left
-    // the suite to find it. The scan is a few hundred small reads.
+    // The whole scan, not just the budget: lowering an entry below the real count is the
+    // edit that matters here.
     if POLICY.owns(relative) {
         return check(root);
     }
@@ -706,8 +573,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     violations
 }
 
-/// The crate a workspace-relative path belongs to, if it is Rust source
-/// this guard measures.
+/// The crate a workspace-relative path belongs to, if it is Rust source this guard measures.
 fn crate_of(relative: &str) -> Option<String> {
     let rest = relative.strip_prefix("crates/")?;
     let (name, inside) = rest.split_once('/')?;
@@ -719,7 +585,6 @@ fn crate_of(relative: &str) -> Option<String> {
 }
 
 /// Lower any entry whose crate now has fewer cycles than it is signed for.
-/// Down only, like every other ratchet here.
 pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
     let found = measure(root);
     POLICY.tighten(root, &found.counts, UNRECORDED)

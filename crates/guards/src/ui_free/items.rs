@@ -1,36 +1,18 @@
 //! The units a file below the density cut is charged by, and the names that
-//! make a unit UI code.
 //!
-//! Lexical, over [`size::production_source`](crate::size::production_source),
-//! which is rustfmt-shaped; that shape is what this relies on.
+//! Lexical, over [`size::production_source`](crate::size::production_source), which is rustfmt-shaped; that shape is what this relies on.
 //!
-//! - A top-level item starts on a column-0 line that is not blank, an
-//!   attribute, a comment or a closer (`}`, `)`, `]`, `>`); the blank, attribute
-//!   and comment lines directly above it belong to it. It ends on that line
-//!   when the line ends in `;` or `}` with balanced braces; otherwise at the
-//!   next column-0 closer that ends in `;` or `}`, with column-0 `where`,
-//!   `{` and other closers (`) -> T {`) continuing it. A column-0 line of any
-//!   other kind ends it on its last line before, which is also where a
-//!   multi-line string with column-0 text cuts an item short.
-//! - A column-0 `impl`, `trait` or inline `mod` block splits one level in:
-//!   its members are the items at exactly four spaces, by the same rule, and
-//!   its header and closing brace form one more unit. A header naming the UI
-//!   (`impl egui::Widget for X`) makes the whole block UI.
+//! - A top-level item starts on a column-0 line that is not blank, an attribute, a comment or a closer (`}`, `)`, `]`, `>`); the blank, attribute and comment lines directly above it belong to it. It ends on that line when the line ends in `;` or `}` with balanced braces; otherwise at the next column-0 closer that ends in `;` or `}`, with column-0 `where`, `{` and other closers (`) -> T {`) continuing it. Any other column-0 line ends it on its last line before.
+//! - A column-0 `impl`, `trait` or inline `mod` block splits one level in: its members are the items at exactly four spaces, by the same rule, and its header and closing brace form one more unit. A header naming the UI (`impl egui::Widget for X`) makes the whole block UI.
 //!
-//! The UI names are the headless guard's UI toolkit (`egui`, `eframe`, asked
-//! through [`super::names_ui`]) plus every name a production `use` rooted at
-//! one of them binds: the leaf or its `as` alias, the parent segment for
-//! `self`, nothing for `_`. A glob import from the toolkit makes every line a
-//! UI line, since any bare name in the file may be the toolkit's.
+//! The UI names are the headless guard's UI toolkit (`egui`, `eframe`, asked through [`super::names_ui`]) plus every name a production `use` rooted at one of them binds: the leaf or its `as` alias, the parent segment for `self`, nothing for `_`. A glob import from the toolkit makes every line a UI line.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
 
 use crate::headless;
 
-/// Production lines charged when every unit is judged on its own: the lines
-/// of each unit that names no UI identifier.
-/// `named` is [`ui_flags`] of the same lines.
+/// Production lines charged when every unit is judged on its own (`named` is [`ui_flags`] of the same lines).
 pub fn charged_lines(production: &[&str], named: &[bool]) -> usize {
     let names = |range: &Range<usize>| named[range.clone()].iter().any(|named| *named);
     units(production)
@@ -60,8 +42,7 @@ pub fn ui_flags(production: &[&str]) -> Vec<bool> {
     UiNames::of(production).flags(production)
 }
 
-/// What one file's production source calls the UI toolkit, beyond the
-/// toolkit's own crate names.
+/// What one file's production source calls the UI toolkit, beyond the toolkit's own crate names.
 #[derive(Default)]
 struct UiNames {
     imported: BTreeSet<String>,
@@ -128,7 +109,6 @@ fn use_body(code: &str) -> Option<&str> {
     rest.strip_prefix("use ")
 }
 
-/// A `use` body as identifiers, `::`, braces, commas and `*`.
 fn tokens(text: &str) -> Vec<&str> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
@@ -153,7 +133,6 @@ fn tokens(text: &str) -> Vec<&str> {
     out
 }
 
-/// Bind the names one use tree introduces, from `tokens[*at]` on.
 fn bind<'a>(tokens: &[&'a str], at: &mut usize, parent: Option<&'a str>, names: &mut UiNames) {
     let mut last = parent;
     while let Some(&token) = tokens.get(*at) {
@@ -230,8 +209,6 @@ fn split(lines: &[&str], range: Range<usize>, indent: &str) -> Vec<Range<usize>>
         }
         at = match level {
             Some(code) if !is_closer(code) => item_end(lines, at, range.end, indent) + 1,
-            // A stray line: deeper than the level, or a closer with no
-            // opener. Its own unit, so it is still counted.
             _ => at + 1,
         };
         units.push(start..at);
@@ -243,7 +220,6 @@ fn split(lines: &[&str], range: Range<usize>, indent: &str) -> Vec<Range<usize>>
     units
 }
 
-/// The line, past `indent`, when it starts exactly at that indent.
 fn at_level<'a>(line: &'a str, indent: &str) -> Option<&'a str> {
     line.strip_prefix(indent)
         .filter(|rest| rest.chars().next().is_some_and(|c| !c.is_whitespace()))
@@ -253,7 +229,6 @@ fn is_closer(code: &str) -> bool {
     code.starts_with(['}', ')', ']', '>'])
 }
 
-/// The last line of the item starting at `first`.
 fn item_end(lines: &[&str], first: usize, end: usize, indent: &str) -> usize {
     let opening = headless::without_comments(lines[first]).trim_end();
     if opening.ends_with([';', '}']) && opening.matches('{').count() == opening.matches('}').count()
@@ -281,8 +256,7 @@ fn item_end(lines: &[&str], first: usize, end: usize, indent: &str) -> usize {
     last
 }
 
-/// The member lines of a column-0 `impl`, `trait` or `mod` block: between
-/// the header's opening brace and the closing column-0 brace.
+/// The member lines of a column-0 `impl`, `trait` or `mod` block, between the header's opening brace and the closing column-0 brace.
 fn block_body(lines: &[&str], span: &Range<usize>) -> Option<Range<usize>> {
     let header = span.clone().find(|line| {
         at_level(lines[*line], "")

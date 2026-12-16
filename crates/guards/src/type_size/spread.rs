@@ -1,68 +1,22 @@
 //! How many files one type's inherent `impl` blocks may span, rationed.
 //!
-//! The size ratchet caps a file and cannot see a type. A type that absorbed a
-//! subsystem satisfies it by spreading: one more `impl ChartPane { … }` in one
-//! more file keeps every file under 1,500 lines while the type grows without
-//! bound, and every file that holds a piece of it reaches into the same
-//! private state. Splitting a hub that way is file-size proxy gaming — the
-//! files shrink and the coupling does not, and nothing failed when it grew.
-//!
-//! So it is a ratchet now. For every crate over [`QUALIFYING_LINES`]
-//! production lines, each type is counted by the distinct production files
-//! that hold an inherent `impl` block of it, and the widest count must stay
-//! at or under the one signed ceiling, [`LABEL`] in [`BASELINE_FILE`], on the
-//! shared [`Policy`]. Every type over the ceiling is its own finding. The
-//! slack is zero: a spread that falls is a finding until `--tighten` writes
-//! the new ceiling, so a file folded back cannot quietly be split out again.
+//! The size ratchet caps a file and cannot see a type: one more `impl ChartPane { … }` in one more file keeps every file small while the type grows without bound. For every crate over [`QUALIFYING_LINES`] production lines, each type is counted by the distinct production files that hold an inherent `impl` of it, and the widest count must stay at or under the one signed ceiling, [`LABEL`] in [`BASELINE_FILE`], on the shared [`Policy`]. Every type over the ceiling is its own finding. The slack is zero: a spread that falls is a finding until `--tighten` writes the new ceiling.
 //!
 //! # What is counted
 //!
-//! The per-file definition is [`lex`]'s: test files and
-//! `#[cfg(test)]` items are out, a crate's production lines are its non-blank
-//! code lines once comments and literals are blanked, and an inherent impl is
-//! an `impl` at the start of a line whose header holds no `for`. Trait impls
-//! are not counted — implementing a trait in the module that needs it is a
-//! port, the shape the remedy asks for — and neither is `impl Trait` in an
-//! argument or return type. The type is the header's last path segment with
-//! generics, `&`, `mut` and `dyn` stripped, so `impl dyn Port` counts as
-//! `Port`.
+//! The per-file definition is `lex`'s: test files and `#[cfg(test)]` items are out, a crate's production lines are its non-blank code lines once comments and literals are blanked, and an inherent impl is an `impl` at the start of a line whose header holds no `for`. Trait impls are not counted (implementing a trait in the module that needs it is a port), nor is `impl Trait` in an argument or return type. The type is the header's last path segment with generics, `&`, `mut` and `dyn` stripped, so `impl dyn Port` counts as `Port`.
 //!
-//! The guard keys a type by its name and the file that declares it, as
-//! [`type_spreads`] resolves it (next section), so two same-named types of a
-//! crate stay two types.
+//! A type is keyed by its name and declaring file, as `type_spreads` resolves it, so two same-named types stay two. A crate is the directory under `crates/`, or the nearest nested directory holding its own `Cargo.toml`, keyed by that directory and named by its leaf. The corpus in `crates/guards/tests/fixtures/type_size/` pins the per-file definition through its `expected.tsv`.
 //!
-//! A crate is the directory under `crates/`, or the nearest nested
-//! directory holding its own `Cargo.toml`. It is keyed by that directory and
-//! named by its leaf, so two nested crates that share a leaf name stay two
-//! crates. The shared corpus in
-//! `crates/guards/tests/fixtures/type_size/` pins the per-file definition: the guard's
-//! tests read its `expected.tsv`.
-//!
-//! The edit-time [`check_file`] answers with the whole-tree verdict
-//! restricted to the edited file's crate, never a narrower question, so the
-//! hook and CI cannot disagree about a fall or a crate crossing the line.
+//! The edit-time [`check_file`] answers with the whole-tree verdict restricted to the edited file's crate, so the hook and CI cannot disagree.
 //!
 //! # Which type an impl is of
 //!
-//! A name alone is not a type: every module may hold a private `State` of
-//! its own, and merging them reports a hub that does not exist. So an impl
-//! belongs to the nearest declaration — `struct`, `enum`, `union` or `trait`
-//! — of its name in its own file or an ancestor module's file, the scope a
-//! child module reaches through `super`. The ancestors are read off the
-//! path: for each directory up to `crates/`, its `<dir>.rs`, `mod.rs`,
-//! `lib.rs` and `main.rs`. So a hub declared once in `pane.rs` still counts
-//! every `pane/*.rs` file that implements it.
+//! A name alone is not a type: every module may hold a private `State`. An impl belongs to the nearest declaration (`struct`, `enum`, `union` or `trait`) of its name in its own file or an ancestor module's file, the scope a child module reaches through `super`. The ancestors are read off the path: for each directory up to `crates/`, its `<dir>.rs`, `mod.rs`, `lib.rs` and `main.rs`.
 //!
-//! An impl whose name no such file declares — the type was imported with
-//! `use` from a sibling module, or a macro declared it — is never dropped: it
-//! counts toward every declaration of that name some other impl resolved to,
-//! and toward the name alone when none did. A lexer cannot follow a `use`,
-//! and between two wrong answers this one can only over-count: an impl moved
-//! out of the hub's module tree still counts against the hub.
+//! An impl whose name no such file declares (imported with `use`, or declared by a macro) is never dropped: it counts toward every declaration of that name some other impl resolved to, and toward the name alone when none did. A lexer cannot follow a `use`, so this can only over-count.
 //!
-//! Small crates are left out on purpose: the hub this guard exists for lives
-//! in a large crate, and a ceiling shared with every helper type of every
-//! small crate would be a number nobody can act on.
+//! Small crates are left out on purpose: a ceiling shared with every helper type of every small crate would be a number nobody can act on.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -78,12 +32,10 @@ use super::{SOURCE, UNMEASURED_REMEDY, lex};
 /// The one signed ceiling and its budget.
 pub const BASELINE_FILE: &str = "crates/guards/impl-spread-baseline.txt";
 
-/// The baseline entry holding the ceiling: the most files any one type's
-/// inherent impls may span in a qualifying crate.
+/// The baseline entry holding the ceiling: the most files any one type's inherent impls may span in a qualifying crate.
 pub const LABEL: &str = "impl-spread";
 
-/// Production lines a crate must exceed before its types are counted: the
-/// size at which one type can grow into a hub spread across many files.
+/// Production lines a crate must exceed before its types are counted.
 pub const QUALIFYING_LINES: usize = 20_000;
 
 /// The files that own their own directory's module.
@@ -126,26 +78,20 @@ pub const POLICY: Policy = Policy {
     baseline_remedy: BASELINE_REMEDY,
 };
 
-/// One type of a qualifying crate and the production files holding its
-/// inherent impls.
+/// One type of a qualifying crate and the production files holding its inherent impls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spread {
-    /// The crate's directory, workspace-relative (`crates/ui-egui`), as
-    /// [`crate_of`] finds it: two nested crates sharing a leaf name are two
-    /// crates, not one.
+    /// The crate's directory, workspace-relative (`crates/ui-egui`), as `crate_of` finds it.
     pub krate: String,
     /// The type, by its last path segment.
     pub name: String,
-    /// The file declaring it, workspace-relative; `None` when no impl of the
-    /// name resolved to a declaration.
+    /// The file declaring it; `None` when no impl of the name resolved to a declaration.
     pub declared: Option<String>,
-    /// Workspace-relative paths, sorted.
     pub files: Vec<String>,
 }
 
 impl Spread {
-    /// `crate::Type`, the crate by its directory's leaf name, as findings
-    /// name it.
+    /// `crate::Type`, the crate by its directory's leaf name, as findings name it.
     pub fn label(&self) -> String {
         let leaf = self.krate.rsplit('/').next().unwrap_or(&self.krate);
         format!("{leaf}::{}", self.name)
@@ -159,8 +105,7 @@ struct TypeKey {
     declared: Option<String>,
 }
 
-/// What one production file contributes: the names it declares and the
-/// names of its inherent impls.
+/// What one production file contributes: the names it declares and the names of its inherent impls.
 #[derive(Default)]
 struct Parts {
     declares: BTreeSet<String>,
@@ -175,8 +120,7 @@ struct Tally {
 }
 
 impl Tally {
-    /// The widest spread this crate puts into the verdict: zero unless it
-    /// is over [`QUALIFYING_LINES`].
+    /// The widest spread this crate puts into the verdict: zero unless it is over [`QUALIFYING_LINES`].
     fn widest(&self) -> usize {
         if self.lines <= QUALIFYING_LINES {
             return 0;
@@ -185,10 +129,8 @@ impl Tally {
     }
 }
 
-/// The crate directory a workspace-relative `.rs` path belongs to: the
-/// nearest directory below `crates/<name>/` holding a `Cargo.toml`, else
-/// `crates/<name>`. `None` for a file directly under `crates/`, which belongs
-/// to none.
+/// The crate directory a workspace-relative `.rs` path belongs to: the nearest directory below `crates/<name>/` holding a `Cargo.toml`, else `crates/<name>`.
+/// `None` for a file directly under `crates/`.
 fn crate_of(root: &Path, path: &str) -> Option<String> {
     let parts: Vec<&str> = path.strip_prefix(SOURCE)?.split('/').collect();
     if parts.len() < 2 {
@@ -203,10 +145,7 @@ fn crate_of(root: &Path, path: &str) -> Option<String> {
     Some(format!("{SOURCE}{}", parts[0]))
 }
 
-/// `ancestor_files`: the files that could hold the modules above `path`'s,
-/// nearest first — for each directory up to `crates/`, its `<dir>.rs`,
-/// `mod.rs`, `lib.rs` and `main.rs`. A `mod.rs`, `lib.rs` or `main.rs` owns
-/// its own directory, so its first ancestor directory is the one above.
+/// The files that could hold the modules above `path`'s, nearest first: for each directory up to `crates/`, its `<dir>.rs`, `mod.rs`, `lib.rs` and `main.rs`. A `mod.rs`, `lib.rs` or `main.rs` owns its own directory, so its first ancestor directory is the one above.
 fn ancestor_files(path: &str) -> Vec<String> {
     let Some((mut directory, name)) = path.rsplit_once('/') else {
         return Vec::new();
@@ -227,8 +166,7 @@ fn ancestor_files(path: &str) -> Vec<String> {
     found
 }
 
-/// `type_spreads`: every type of one crate and the files holding its
-/// inherent impls, by the rule the module doc states.
+/// Every type of one crate and the files holding its inherent impls, by the rule the module doc states.
 fn type_spreads(files: &BTreeMap<String, Parts>) -> BTreeMap<TypeKey, BTreeSet<String>> {
     let mut resolved: BTreeMap<TypeKey, BTreeSet<String>> = BTreeMap::new();
     let mut unresolved: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
@@ -276,11 +214,9 @@ fn type_spreads(files: &BTreeMap<String, Parts>) -> BTreeMap<TypeKey, BTreeSet<S
     resolved
 }
 
-/// One crate's candidate production files, each with its size in bytes.
 type Files = Vec<(String, u64)>;
 
-/// The candidate production files a walk found, by crate directory, and
-/// every directory it could not list. Nothing is read yet.
+/// The candidate production files a walk found, by crate directory, and every directory it could not list.
 #[derive(Default)]
 struct Inventory {
     crates: BTreeMap<String, Files>,
@@ -288,8 +224,7 @@ struct Inventory {
 }
 
 impl Inventory {
-    /// The crates, or every directory the walk could not list: a partial
-    /// inventory is the flattering one.
+    /// The crates, or every directory the walk could not list: a partial inventory is the flattering one.
     fn complete(self) -> Result<BTreeMap<String, Files>, Unmeasured> {
         if self.missed.is_empty() {
             Ok(self.crates)
@@ -301,9 +236,7 @@ impl Inventory {
     }
 }
 
-/// An entry that vanished between `read_dir` and its stat (an editor's atomic
-/// save, a temp file) is no entry, not a directory that cannot be listed.
-/// Any other error stays an error.
+/// An entry that vanished between `read_dir` and its stat is no entry, not a directory that cannot be listed.
 fn skip_vanished<T>(entry: std::io::Result<T>) -> std::io::Result<Option<T>> {
     match entry {
         Ok(value) => Ok(Some(value)),
@@ -312,10 +245,7 @@ fn skip_vanished<T>(entry: std::io::Result<T>) -> std::io::Result<Option<T>> {
     }
 }
 
-/// Every `.rs` file under `dir` that is not a test file, filed under
-/// `krate`. A subdirectory holding its own `Cargo.toml` is another crate:
-/// walked as one when `nested`, skipped otherwise. `target/` is build output
-/// and every file under `tests/` is a test file, so neither is entered.
+/// Every `.rs` file under `dir` that is not a test file, filed under `krate`. A subdirectory holding its own `Cargo.toml` is another crate, walked as one when `nested`, skipped otherwise. `target/` and `tests/` are not entered.
 fn inventory(root: &Path, dir: &str, krate: &str, nested: bool, found: &mut Inventory) {
     let listed = fs::read_dir(root.join(dir)).and_then(|entries| {
         entries
@@ -364,8 +294,7 @@ fn inventory(root: &Path, dir: &str, krate: &str, nested: bool, found: &mut Inve
     }
 }
 
-/// Every crate of the workspace, each a directory under `crates/` or a
-/// nested one holding its own `Cargo.toml`.
+/// Every crate of the workspace: a directory under `crates/` or a nested one holding its own `Cargo.toml`.
 fn inventory_all(root: &Path) -> Inventory {
     let mut found = Inventory::default();
     let top = SOURCE.trim_end_matches('/');
@@ -396,8 +325,7 @@ fn inventory_all(root: &Path) -> Inventory {
 }
 
 /// One crate's production lines and inherent impls, each file read once.
-/// An error when a file could not be read or decoded, never a smaller tally:
-/// a file the scan missed is a file a type could spread into unseen.
+/// An error when a file could not be read or decoded, never a smaller tally.
 fn tally(root: &Path, files: &[(String, u64)]) -> Result<Tally, Unmeasured> {
     let mut tally = Tally::default();
     let mut parts = BTreeMap::new();
@@ -429,8 +357,7 @@ fn tally(root: &Path, files: &[(String, u64)]) -> Result<Tally, Unmeasured> {
     Ok(tally)
 }
 
-/// Every type of every crate over [`QUALIFYING_LINES`], widest first, then
-/// by crate, type name and declaring file.
+/// Every type of every crate over [`QUALIFYING_LINES`], widest first, then by crate, type name and declaring file.
 fn spreads_of(crates: BTreeMap<String, Tally>) -> Vec<Spread> {
     let mut spreads: Vec<Spread> = crates
         .into_iter()
@@ -473,10 +400,7 @@ fn widest(spreads: &[Spread]) -> usize {
     spreads.first().map_or(0, |spread| spread.files.len())
 }
 
-/// A type over the ceiling. The path slot holds [`LABEL`], the baseline key a
-/// raise names, so a copy of the finding leads to a valid raise; the type and
-/// its files and, when one was found, its declaring file follow in the
-/// message.
+/// A type over the ceiling. The path slot holds [`LABEL`], the baseline key a raise names, so a copy of the finding leads to a valid raise.
 fn over(entry: &Entry, spread: &Spread) -> Option<Finding> {
     let found = POLICY.verdict(Some(entry), LABEL, spread.files.len())?;
     Some(Finding::new(
@@ -494,12 +418,8 @@ fn over(entry: &Entry, spread: &Spread) -> Option<Finding> {
     ))
 }
 
-/// Every type over the ceiling that `keep` admits, or — when none is over —
-/// the ceiling against the widest spread, which asks for an entry or a
-/// tighten. The single place the spread verdict is taken, for both
-/// [`check`] and [`check_file`]. The ceiling is the widest spread's alone, so
-/// a narrower type is never a fall of its own: while any type is over, the
-/// ones under it say nothing.
+/// Every type over the ceiling that `keep` admits, or, when none is over, the ceiling against the widest spread (an entry or a tighten).
+/// The single place the spread verdict is taken, for [`check`] and [`check_file`]. The ceiling is the widest spread's alone, so while any type is over, the ones under it say nothing.
 fn spread_findings(
     recorded: &Baseline,
     spreads: &[Spread],
@@ -547,13 +467,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
 
 /// The spreads [`check`]'s verdict needs to be answered for crate `own`.
 ///
-/// `own` is always tallied: an edit there can add an impl, fold one away, or
-/// carry the crate across [`QUALIFYING_LINES`] either way. When its widest
-/// spread already reaches the ceiling, no other crate can change what is said
-/// about it, so nothing else is read. Otherwise the verdict may be the
-/// tree's — a ceiling that fell, or one that is missing — and that needs the
-/// widest spread anywhere, so the other crates are tallied largest first
-/// until one reaches the ceiling, which settles it, or all have been.
+/// `own` is always tallied. When its widest spread already reaches the ceiling nothing else is read; otherwise the other crates are tallied largest first until one reaches the ceiling, or all have been.
 fn spreads_for(root: &Path, own: &str, entry: Option<&Entry>) -> Result<Vec<Spread>, Unmeasured> {
     let reaches = |widest: usize| entry.is_some_and(|entry| widest >= entry.ceiling);
     let mut found = Inventory::default();
@@ -586,14 +500,8 @@ fn spreads_for(root: &Path, own: &str, entry: Option<&Entry>) -> Result<Vec<Spre
     Ok(spreads_of(crates))
 }
 
-/// The edit-time question: exactly [`check`]'s spread verdict, restricted to
-/// what an edit to `relative` can change — every type of its crate over the
-/// ceiling, and the tree's ceiling to tighten or add. Types of other crates
-/// over the ceiling are theirs to answer for. A file that cannot widen or
-/// narrow a spread — a test file, one outside `crates/` — answers nothing;
-/// any other source file is answered whether or not it holds an impl, since
-/// its lines alone can carry its crate across [`QUALIFYING_LINES`]. An edit
-/// to the baseline re-runs the whole check.
+/// The edit-time question: exactly [`check`]'s spread verdict, restricted to what an edit to `relative` can change.
+/// A file that cannot widen or narrow a spread (a test file, one outside `crates/`) answers nothing; any other source file is answered, since its lines alone can carry its crate across [`QUALIFYING_LINES`]. An edit to the baseline re-runs the whole check.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     if POLICY.owns(relative) {
         return check(root);

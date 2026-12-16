@@ -1,7 +1,5 @@
-//! File-existence checks for local Markdown links in instruction entrypoints,
-//! the half of [`super`] that asks whether what a session reads resolves.
-//! This is not an anchor linter. Inline links and reference definitions are
-//! checked; code examples, remote URLs and mission evidence are excluded.
+//! File-existence checks for local Markdown links in instruction entrypoints, the half of [`super`] that asks whether what a session reads resolves.
+//! Inline links and reference definitions are checked; code examples, remote URLs and mission evidence are excluded.
 
 use std::fs;
 use std::path::Path;
@@ -45,7 +43,6 @@ fn walk(root: &Path, dir: &Path, findings: &mut Vec<Finding>) {
         let result = entry.and_then(|entry| Ok((entry.path(), entry.file_type()?)));
         match result {
             Ok((path, kind)) if kind.is_dir() => {
-                // Do not follow symlinks or recurse into historical evidence.
                 if path != root.join("docs/workflow/evidence") {
                     walk(root, &path, findings);
                 }
@@ -122,7 +119,6 @@ fn scan_file(root: &Path, path: &Path, findings: &mut Vec<Finding>) {
     }
 }
 
-// Skip code spans outside labels; a code-formatted label is still a link.
 fn destinations(line: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let bytes = line.as_bytes();
