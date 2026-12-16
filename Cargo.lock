@@ -3522,6 +3522,7 @@ dependencies = [
  "quantick-workspace",
  "reqwest",
  "rust_decimal",
+ "serde_json",
  "tokio",
  "toml 0.8.20",
 ]
