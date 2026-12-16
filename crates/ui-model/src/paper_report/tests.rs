@@ -1176,3 +1176,38 @@ fn the_ledger_load_excludes_the_session_journal_paths() {
         "the session's own file is left out"
     );
 }
+
+/// The chart highlights whichever row the ledger selected, journaled or of
+/// this session, and a clear (a click on the chart, Escape) lets go of both.
+#[test]
+fn the_chart_pick_follows_either_row_and_a_clear_drops_both() {
+    let mut state = State::default();
+    let session = SessionKey::parse("X/a.csv").unwrap();
+    let reference = history::TradeRefs::default().next(&trade_at(1000, 5));
+    let select = |state: &mut State, input: RowInput| {
+        Model::update(state, Intent::Ledger(LedgerIntent::Rows(Box::new(input))));
+    };
+    select(
+        &mut state,
+        RowInput {
+            select_saved: Some(Some((session.clone(), reference))),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        state.chart_pick(),
+        Some(ChartPick::Journaled(&session, reference))
+    );
+    Model::update(&mut state, Intent::Ledger(LedgerIntent::ClearSelection));
+    assert_eq!(state.chart_pick(), None, "a clear drops the journaled pick");
+    select(
+        &mut state,
+        RowInput {
+            select: Some(Some(2)),
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.chart_pick(), Some(ChartPick::Session(2)));
+    Model::update(&mut state, Intent::Ledger(LedgerIntent::ClearSelection));
+    assert_eq!(state.chart_pick(), None, "and the session one");
+}

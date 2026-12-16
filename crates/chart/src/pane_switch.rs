@@ -5,12 +5,15 @@
 //! `set_pane_switch` id), its menu label and hint, its default by pane place
 //! and its read and write on the pane model ([`PriceView`]). Everything else
 //! is generic over the registry: the recipe's capture and apply, the recipe
-//! signal, the price-axis menu rows and the menu choice. A new switch is a
-//! new row plus the behaviour it gates. Owner: this crate, beside the pane
-//! model the switches write.
+//! signal and the menu choice; the price-axis menu lists [`AXIS_SWITCHES`].
+//! A new switch is a new row plus the behaviour it gates. Owner: this crate,
+//! beside the pane model the switches write.
 use std::hash::{Hash, Hasher};
 
 use quantick_chart_interaction::pane_menu::{Entry, pane_switch_entry};
+use quantick_chart_interaction::trade_display::{
+    TRADES_BROKER, TRADES_JOURNALED, TRADES_LIVE, TRADES_REPLAY, TRADES_SHOWN, TradeDisplay,
+};
 use quantick_workspace::workspace_recipe::{FLOW_PANE, WorkspaceRecipe};
 
 use crate::price_view::PriceView;
@@ -42,8 +45,33 @@ pub const FLIP_ON_DRAG: PaneSwitch = PaneSwitch {
     write: PriceView::set_flip_on_drag,
 };
 
-/// Every pane switch, in menu order.
-pub static PANE_SWITCHES: &[PaneSwitch] = &[FLIP_ON_DRAG];
+/// A "Show trades" value as a switch: same default on every pane, the
+/// menu's own row (`quantick_chart_interaction::pane_menu`) offers it.
+macro_rules! trade_switch {
+    ($id:expr, $field:ident) => {
+        PaneSwitch {
+            id: $id,
+            label: $id,
+            hint: "a \"Show trades\" choice of the chart's canvas menu",
+            default: |_| TradeDisplay::default().$field,
+            read: |view| view.trades().$field,
+            write: |view, on| std::mem::replace(&mut view.trades_mut().$field, on) != on,
+        }
+    };
+}
+
+/// The price axis menu's switches, in menu order.
+pub static AXIS_SWITCHES: &[PaneSwitch] = &[FLIP_ON_DRAG];
+
+/// Every pane switch: the axis menu's, then the "Show trades" values.
+pub static PANE_SWITCHES: &[PaneSwitch] = &[
+    FLIP_ON_DRAG,
+    trade_switch!(TRADES_SHOWN, shown),
+    trade_switch!(TRADES_JOURNALED, journaled),
+    trade_switch!(TRADES_LIVE, live),
+    trade_switch!(TRADES_REPLAY, replay),
+    trade_switch!(TRADES_BROKER, broker),
+];
 
 /// Keep `view`'s switches on the recipe's pane at `index`.
 pub fn capture(

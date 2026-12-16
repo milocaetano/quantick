@@ -34,7 +34,7 @@ impl DeskReport for PaperTrading {
             )));
     }
     fn selected_trade_index(&self) -> Option<usize> {
-        (**self).account().selected_trade_index()
+        (**self).account().report.selected_trade()
     }
     fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool) {
         (**self).account_mut().report_parts().0.ledger_view(change)

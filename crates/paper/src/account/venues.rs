@@ -478,11 +478,6 @@ impl PaperAccount {
         self.venue.sim.closed_trades()
     }
 
-    /// Ledger tail indices name simulator trades, never the broker's separate tape marks.
-    pub fn ledger_chart_selection(&self, index: Option<usize>) -> Option<usize> {
-        index.filter(|index| !self.broker_shown() && *index < self.simulator_trades().len())
-    }
-
     pub fn execution_source(&self) -> history::SessionSource {
         if self.broker_shown() {
             history::SessionSource::Broker(

@@ -679,12 +679,12 @@ fn a_hidden_layer_paints_nothing() {
     }
 }
 
-/// The closed-trade marks obey their own switch: a closed round trip
-/// paints marks and a connector, `closed trade marks` off erases them,
-/// and the live paper layer is untouched either way — hiding history
-/// must never hide the position machinery.
+/// The closed-trade marks obey the pane's "Show trades": a closed round trip
+/// paints marks and a connector, the scope None erases them, and the live
+/// paper layer is untouched either way — hiding history must never hide the
+/// position machinery.
 #[test]
-fn the_trade_paint_layer_switch_stops_the_marks() {
+fn the_trade_scope_none_stops_the_marks() {
     let ctx = egui::Context::default();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0));
     let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
@@ -748,7 +748,7 @@ fn the_trade_paint_layer_switch_stops_the_marks() {
     // One frame to settle the ranges a draw computes for the next one.
     let _ = shapes(&mut app);
     let marks_on = settled(&mut app);
-    switch_layer(&mut app, ChartLayer::TradePaint, false);
+    show_trades(&mut app, false);
     let marks_off = settled(&mut app);
     assert!(
         marks_off < marks_on,

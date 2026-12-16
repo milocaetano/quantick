@@ -146,6 +146,12 @@ impl PaperArbitration<'_> {
             }
             false
         };
+        // A plain chart click no paper line took drops the ledger's pick, as Escape does.
+        let clicked = ui.input(|input| input.pointer.primary_clicked())
+            && pointer_position.is_some_and(|position| aim_area.contains(position));
+        if clicked && !paper_gesture && !on_chrome && !tool_armed {
+            chrome.paper.account_mut().report.clear_selected_trade();
+        }
         // The paper lines announce their grabbability (audit paper M3/M4):
         // drawings get hover cursors in `handle_pointer_tool`, and a draggable stop must not
         // feel deader than an annotation — nor may the entry line's blocked

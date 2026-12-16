@@ -137,7 +137,7 @@ pub(crate) fn selection_identity<P: TabsPort + ?Sized>(app: &P) -> SelectionIden
             .selected()
             .and_then(|index| drawing_pane.drawings.items().get(index))
             .map(|drawing| (drawing_pane.id, drawing.id.0)),
-        paper_trade_row: tab.paper.account().selected_trade_index(),
+        paper_trade_row: tab.paper.account().report.selected_trade(),
     }
 }
 
@@ -166,7 +166,7 @@ pub(crate) fn selection_snapshot<P: TabsPort + ?Sized>(app: &P) -> SelectionSnap
         focused_pane_id: WireU64::new(focused_pane.id),
         focused_pane_side: quantick_control_handlers::tab_doors::pane_side_dto(focused_side),
         drawing,
-        paper_trade_row: tab.paper.account().selected_trade_index().map(|row_index| {
+        paper_trade_row: (tab.paper.account().report.selected_trade()).map(|row_index| {
             PaperTradeSelectionSnapshot {
                 row_index: wire_usize(row_index),
                 provenance: "paper_trading_session_ledger".to_owned(),

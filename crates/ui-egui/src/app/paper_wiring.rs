@@ -161,6 +161,7 @@ pub(super) fn apply_journal_edit_across(
     let outcome = apply_journal_edit(&journal_scope(tabs), edit);
     if outcome.is_ok() {
         for tab in tabs.iter_mut() {
+            tab.paper.account_mut().journaled.forget();
             let (report, env) = tab.paper.account_mut().report_parts();
             report.journal_edited(&env);
         }

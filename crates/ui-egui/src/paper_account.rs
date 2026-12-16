@@ -63,6 +63,7 @@ pub struct PaperAccount {
     /// paper trading, which owns its own state (`paper_report`). Its numbers
     /// are cut in `quantick_paper::report`; this is the window around them.
     pub(crate) report: crate::paper_report::ReportState,
+    pub(crate) journaled: quantick_paper::report::chart_trades::JournaledTrades,
     /// The in-flight history-folder import, if any; resolved by
     /// [`Self::settle`]'s poll. Imports copy — the picked folder keeps its
     /// files.
@@ -109,6 +110,7 @@ impl PaperAccount {
             core,
             journal_written: false,
             report: crate::paper_report::ReportState::default(),
+            journaled: Default::default(),
             import_rx: Default::default(),
         }
     }
@@ -144,6 +146,7 @@ impl PaperAccount {
     pub(crate) fn settle(&mut self) {
         self.poll_import();
         self.follow_journal();
+        self.journaled.follow(&self.core.report_env());
     }
 
     pub(crate) fn follow_journal(&mut self) {
@@ -159,6 +162,7 @@ impl PaperAccount {
     }
 
     pub(crate) fn invalidate_history(&mut self) {
+        self.journaled.forget();
         let (report, env) = self.report_parts();
         report.journal_changed(&env);
     }
@@ -172,14 +176,6 @@ impl PaperAccount {
             let (report, env) = self.report_parts();
             report.trades_dir_changed(&env);
         }
-    }
-
-    /// Index (into the session's closed trades) of the ledger's selected
-    /// trade, for the chart to emphasize; `None` while nothing is selected.
-    #[must_use]
-    pub(crate) fn selected_trade_index(&self) -> Option<usize> {
-        self.core
-            .ledger_chart_selection(self.report.selected_trade())
     }
 }
 

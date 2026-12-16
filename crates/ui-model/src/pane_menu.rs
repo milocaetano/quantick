@@ -10,7 +10,7 @@
 
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_series::PaneSeriesRead;
-use quantick_chart::pane_switch::{self, PANE_SWITCHES};
+use quantick_chart::pane_switch::{self, AXIS_SWITCHES};
 use quantick_chart::price_view::PriceView;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{DrawingFact, Model};
@@ -18,6 +18,7 @@ use quantick_chart_interaction::pane_menu::{
     ChipFact, DrawingMenuFact, Entry, Facts, IndicatorFact, Kind, ObjectFact, PlaceFact,
     StrategyFact, TapeFact, Trace, bar_progress_entry, inverted_entry, layer_entry,
 };
+use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_drawings::alert_geometry::{region_can_fire, region_pause};
 use quantick_drawings::gesture::{BandLabel, label_for};
 use quantick_drawings::{
@@ -46,6 +47,8 @@ pub struct PaneMenuRead<'a, F> {
     pub flow_settings: bool,
     /// The tape's section, `Some` when the menu was opened on a tape.
     pub tape: Option<TapeFact>,
+    /// The pane's "Show trades" choice.
+    pub trades: TradeDisplay,
 }
 
 /// The canvas menu's facts for the press `model` holds.
@@ -98,6 +101,7 @@ pub fn facts<F: FlowLayers>(read: &PaneMenuRead<'_, F>, model: &Model) -> Facts 
             })
             .collect(),
         objects: object_facts(read.drawings, |drawing| label_for(read.indicators, drawing)),
+        trades: read.trades,
     }
 }
 
@@ -185,7 +189,7 @@ pub fn price_axis_entries<F: FlowLayers>(
         bar_progress_entry(bar_progress),
         inverted_entry(price_view.is_inverted()),
     ];
-    entries.extend(pane_switch::entries(price_view, PANE_SWITCHES));
+    entries.extend(pane_switch::entries(price_view, AXIS_SWITCHES));
     entries.extend(lock_mark);
     entries.push(Entry {
         label: String::new(),

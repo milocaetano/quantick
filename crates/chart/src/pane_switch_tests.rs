@@ -101,7 +101,7 @@ fn a_pane_on_its_defaults_captures_no_switch() {
 
 #[test]
 fn flip_on_drag_offers_its_row_with_why_to_turn_it_off() {
-    let rows = entries(&PriceView::for_pane(false), PANE_SWITCHES);
+    let rows = entries(&PriceView::for_pane(false), AXIS_SWITCHES);
     let [row] = rows.as_slice() else {
         panic!("one row: {rows:?}")
     };
@@ -129,4 +129,25 @@ fn a_read_drops_a_switch_held_at_its_default() {
         "only the real change"
     );
     assert!(!read.panes[CONTEXT].switches.contains_key(FLIP_ON_DRAG.id));
+}
+
+/// A pane's "Show trades" choice is kept by the recipe a workspace saves and
+/// put back on the pane that reopens it; the recipe names only what moved.
+#[test]
+fn show_trades_survives_a_workspace_save_and_reopen() {
+    use quantick_chart_interaction::trade_display::TradeScope;
+    let mut view = PriceView::for_pane(false);
+    view.trades_mut().set_scope(TradeScope::Session);
+    view.trades_mut().broker = true;
+    let mut recipe = pair();
+    capture(&mut recipe, CONTEXT, &view, PANE_SWITCHES);
+    let kept: Vec<_> = recipe.panes[CONTEXT]
+        .switches
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(kept, ["trades_broker", "trades_journaled"]);
+    let mut reopened = PriceView::for_pane(false);
+    apply(&recipe, CONTEXT, &mut reopened, PANE_SWITCHES);
+    assert_eq!(reopened.trades(), view.trades());
 }

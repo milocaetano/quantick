@@ -874,8 +874,9 @@ impl ChartPane {
         }
     }
 
-    /// The session's closed-trade marks, between the drawings and the live
-    /// paper lines, on the bars this pane's tape actually reaches.
+    /// The closed-trade marks the pane's "Show trades" choice and the ledger's
+    /// pick ask for, between the drawings and the live paper lines: history
+    /// under the orders still working.
     pub(super) fn paint_trade_marks(&self, frame: &DrawFrame<'_>, chrome: &PaneChrome<'_>) {
         let &DrawFrame {
             painter,
@@ -886,43 +887,40 @@ impl ChartPane {
             canvas_background,
             ..
         } = frame;
-        // Closed-trade marks sit between the drawings and the live paper
-        // lines: history under the orders that are still working. Only the
-        // session's trades paint — the tape on screen proves their fills;
-        // rows loaded from earlier sessions stay in the ledger. And only
-        // where this pane's own bars reach the fill's instant, which is why
-        // the mapping handed over is `covering_slot_at_time` and not the
-        // clamping `slot_at_time`: a trade the tape has not got to yet has
-        // no bar to stand on, and standing it on the edge one is the pile-up
-        // a replay seek used to draw.
-        if self.layer_visible(ChartLayer::TradePaint, chrome.style) {
-            let palette = crate::theme::get(painter.ctx());
-            let frame = quantick_session::trade_scene::TradeFrame {
-                chart: crate::scene_painter::flow_rect(chart_rect),
-                scale: &scale,
-                background: crate::scene_painter::premultiplied(canvas_background),
-                pointer: self.hover_pos.map(|at| [at.x, at.y]),
-                tz: chrome.tz,
-                pnl: chrome.paper.account().symbol_pnl(),
-                theme: &palette.resolved,
-            };
-            // The window once, not once per fill: `draw` asks about every
-            // closed round trip of the session, twice each, every frame.
-            let covered = self.covered_window();
-            self.layer_renderers
-                .trades(&mut super::render_registry::TradesPass {
-                    painter,
-                    frame: &frame,
-                    trades: chrome.paper.session_trades(),
-                    selected: chrome.paper.account().selected_trade_index(),
-                    slot: &|ms| {
-                        covered
-                            .filter(|(oldest, newest)| ms >= *oldest && ms <= *newest)
-                            .and_then(|_| self.slot_at_time(ms))
-                    },
-                    x: &|slot| self.model.viewport.x_center(slot, right, total),
-                });
-        }
+        let account = chrome.paper.account();
+        let (trades, selected) = quantick_session::trade_scene::shown_trades(
+            self.price_view.trades(),
+            (account.simulator_trades(), account.session_trade_sources()),
+            account.journaled.rows(),
+            account.report.chart_pick(),
+        );
+        let palette = crate::theme::get(painter.ctx());
+        let frame = quantick_session::trade_scene::TradeFrame {
+            chart: crate::scene_painter::flow_rect(chart_rect),
+            scale: &scale,
+            background: crate::scene_painter::premultiplied(canvas_background),
+            pointer: self.hover_pos.map(|at| [at.x, at.y]),
+            tz: chrome.tz,
+            pnl: account.symbol_pnl(),
+            theme: &palette.resolved,
+        };
+        // Only where this pane's own bars reach the fill's instant, never the
+        // clamping `slot_at_time`: a trade the tape has not got to has no bar
+        // to stand on. The window once, not once per fill.
+        let covered = self.covered_window();
+        self.layer_renderers
+            .trades(&mut super::render_registry::TradesPass {
+                painter,
+                frame: &frame,
+                trades: &trades,
+                selected,
+                slot: &|ms| {
+                    covered
+                        .filter(|(oldest, newest)| ms >= *oldest && ms <= *newest)
+                        .and_then(|_| self.slot_at_time(ms))
+                },
+                x: &|slot| self.model.viewport.x_center(slot, right, total),
+            });
     }
 
     /// This frame's time labels, laid out once for the strip and the

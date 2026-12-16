@@ -153,11 +153,8 @@ impl ReportAdapter {
     pub(crate) fn reload_ledger(&mut self, env: &ReportEnv<'_>) {
         self.event(Intent::Ledger(LedgerIntent::Reload), env);
     }
-    pub(crate) fn selected_trade(&self) -> Option<usize> {
-        self.adapter.model_state.selected_trade()
-    }
     pub(crate) fn clear_selected_trade(&mut self) -> bool {
-        let selected = self.selected_trade().is_some();
+        let selected = self.chart_pick().is_some();
         self.update(Intent::Ledger(LedgerIntent::ClearSelection));
         selected
     }

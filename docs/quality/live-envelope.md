@@ -87,7 +87,7 @@ caps predate this page and are listed so the inventory is whole:
 | --- | --- | --- |
 | The indicator lane's forming run | the forming bar's own prints plus one checkpoint bar per `CHECKPOINT_SPACING` = 64 prints; freed when the bar closes; the ladder walks at most `MAX_LANE_RUNGS` = 64 rungs, and a walk folds at most 63 prints per rung whatever the run's length ([session-length.md](session-length.md)) | `crates/engine/src/forming_run.rs`, held by `crates/chart/src/indicator_session/worker.rs` |
 | Indicator draw objects | `MAX_OBJECTS_PER_KIND` = 500 per kind; the oldest goes, as in Pine | `crates/indicators/src/objects.rs` |
-| Trade paint marks | `TRADE_PAINT_LIMIT` = 200 | `crates/ui-egui/src/trade_paint.rs` |
+| Trade paint marks | `TRADE_PAINT_LIMIT` = 200 | `crates/session/src/trade_scene.rs` |
 | Drawing undo history | `UNDO_HISTORY_LIMIT` = 64 | `crates/ui-egui/src/drawings/store.rs` |
 | Footprint ladders | one per closed bar while the footprint is on: part of the pane's retained history above, measured below | `crates/ui-egui/src/state.rs` (`FootprintSeries`) |
 | Control plane queues, pages and journals | `crates/control/src/limits.rs` and the gateway capacities (`GATEWAY_COMMAND_CAPACITY` = 64, `GATEWAY_STATUS_CAPACITY` = 256, `CONTROL_UI_MAX_STATUS_UPDATES_PER_FRAME` = 32) | `crates/ui-egui/src/control/gateway.rs`; tested in `crates/ui-egui/src/app/tests/control_plane_tests.rs` |

@@ -514,6 +514,8 @@ impl RowList<'_, '_> {
                         Some(LedgerAction::Navigate(trade.opened_ms, trade.closed_ms));
                 } else if response.clicked {
                     presses.input.select = Some((!is_selected).then_some(*trade_index));
+                    presses.input.navigate = (!is_selected)
+                        .then(|| LedgerAction::Navigate(trade.opened_ms, trade.closed_ms));
                 }
                 if let Some(row) = response.response {
                     self.trade_menu(&row, *meta, presses, || TradePick::Live(*trade_index));
@@ -528,6 +530,8 @@ impl RowList<'_, '_> {
                 if response.clicked {
                     presses.input.select_saved =
                         Some(if is_selected { None } else { pick.clone() });
+                    presses.input.navigate = (!is_selected)
+                        .then(|| LedgerAction::Navigate(trade.opened_ms, trade.closed_ms));
                 }
                 if let Some(row) = response.response {
                     self.trade_menu(&row, *meta, presses, || TradePick::Saved(pick.clone()));

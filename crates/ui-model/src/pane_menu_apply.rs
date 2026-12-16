@@ -173,6 +173,7 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
             outcome.missed = pane_switch::set(pane.price_view, &id, on, PANE_SWITCHES).is_none();
         }
         MenuIntent::SetFlipOnDrag(on) => drop((FLIP_ON_DRAG.write)(pane.price_view, on)),
+        MenuIntent::SetTradeScope(scope) => _ = pane.price_view.trades_mut().set_scope(scope),
         MenuIntent::SetBarProgress(on) => window.layer_actions.bar_progress = Some(on),
         MenuIntent::LockMark(pick) => window.paper.pick_lock_mark(pick),
         MenuIntent::SetDrawingAutosave(on) => {
@@ -332,6 +333,7 @@ pub struct MenuPane<'a, F> {
     /// The tape's reference time the last frame drew at.
     pub lane_reference_ms: Option<i64>,
     pub drawings_key: Option<&'a DrawingKey>,
+    pub price_view: &'a PriceView,
 }
 
 /// The canvas menu's read: the tape's section only when it opened on the
@@ -367,6 +369,7 @@ pub fn menu_read<'a, F: PaneMenuFlow>(
         flow_opening,
         flow_settings: flow.is_some(),
         tape,
+        trades: pane.price_view.trades(),
     }
 }
 

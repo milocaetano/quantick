@@ -646,6 +646,7 @@ impl ChartPane {
             on_tape: self.core.model.menu.on_tape,
             lane_reference_ms: self.frame.lane_reference_ms,
             drawings_key: self.core.layout.drawings_key.as_ref(),
+            price_view: &self.core.price_view,
         };
         let view = menu_read(pane, market, strategies, capabilities, style);
         (&mut self.context_menu, &mut self.core.model, view)

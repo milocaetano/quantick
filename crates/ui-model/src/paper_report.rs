@@ -8,6 +8,7 @@ use quantick_paper::rates::{Currency, RateStore, StoredRates, USD};
 use quantick_paper::report::calendar::{
     CalendarState, DayIndex, DayPick, DaySelection, DaySet, MonthPicker,
 };
+use quantick_paper::report::chart_trades::ChartPick;
 use quantick_paper::report::ledger_rows::LedgerScope;
 use quantick_paper::report::ledger_state::{
     LedgerCut, LedgerEdit, LedgerState, LedgerViewChange, LiveCloses, SessionPress,
@@ -577,6 +578,13 @@ impl State {
     pub fn selected_trade(&self) -> Option<usize> {
         self.selected_trade
     }
+    /// The selected ledger row, journaled or of this session, as the chart
+    /// highlights it.
+    pub fn chart_pick(&self) -> Option<ChartPick<'_>> {
+        let saved = self.sessions.selected_saved.as_ref();
+        (self.selected_trade.map(ChartPick::Session))
+            .or_else(|| saved.map(|(session, trade)| ChartPick::Journaled(session, *trade)))
+    }
     pub fn sessions(&self) -> &LedgerState {
         &self.sessions
     }
@@ -986,7 +994,10 @@ fn update_ledger(state: &mut State, intent: LedgerIntent, revision: u64) -> Effe
         }
         LedgerIntent::Timezone(tz) => state.ledger_tz = tz,
         LedgerIntent::Pages(pages) => state.ledger_pages = pages.max(1),
-        LedgerIntent::ClearSelection => state.selected_trade = None,
+        LedgerIntent::ClearSelection => {
+            state.selected_trade = None;
+            state.sessions.selected_saved = None;
+        }
         LedgerIntent::FoldDay(day, collapsed) => {
             if collapsed {
                 state.collapsed_days.insert(day.day_number());
