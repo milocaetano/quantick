@@ -26,7 +26,17 @@ impl LiquidityHistory {
             }
             self.scale = scale;
         }
+        // A new heat profile reads the retained book again in its own cuts:
+        // the scales measured in the old one go, and the book in hand is
+        // measured now, so no cell paints old cuts on the new ramp.
+        let reprofiled = next.heat_profile != self.config.heat_profile;
         self.config = next;
+        if reprofiled {
+            self.heat_scales.clear();
+            if let Some(now_ms) = self.latest_book_ms {
+                self.observe_heat_scale(now_ms);
+            }
+        }
         if let Some(now_ms) = self.latest_book_ms {
             self.prune(now_ms);
         } else if let Some(now_ms) = self.aggressions.back().map(|trade| trade.timestamp_ms) {

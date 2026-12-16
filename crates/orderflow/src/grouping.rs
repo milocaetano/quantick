@@ -110,7 +110,9 @@ pub struct VisualLiquidityRun {
     /// Exclusive change timestamp.
     pub end_ms: i64,
     /// When the range last changed: `start_ms`, or earlier for a run the
-    /// window's start clips, as far back as the supplied base runs show.
+    /// window's start clips, as far back as the supplied base runs show. A
+    /// range of several base buckets is dated by its largest one's run
+    /// run, the one it is coloured by.
     /// What a band's colour is dated by
     /// ([`LiquidityHistory::heat_scale_at`](crate::history::LiquidityHistory::heat_scale_at)),
     /// so a moving window cannot recolour a level that only rested.
@@ -189,23 +191,25 @@ struct Group {
     changes: BTreeMap<i64, Change>,
     /// The latest start among the base runs that began before the window.
     began_before_ms: Option<i64>,
-    sizes: Vec<(i64, bool, Decimal)>,
+    /// `(at, begins, size, the run's start)`.
+    sizes: Vec<(i64, bool, Decimal, i64)>,
 }
 
-/// The base-bucket sizes standing in one visual range, with their counts.
+/// The base-bucket sizes standing in one visual range, each with when its
+/// run began, and their counts.
 #[derive(Debug, Default)]
-pub(crate) struct Sizes(BTreeMap<Decimal, u32>);
+pub(crate) struct Sizes(BTreeMap<(Decimal, i64), u32>);
 
 impl Sizes {
-    pub(crate) fn add(&mut self, quantity: Decimal) {
-        *self.0.entry(quantity).or_default() += 1;
+    pub(crate) fn add(&mut self, quantity: Decimal, began_ms: i64) {
+        *self.0.entry((quantity, began_ms)).or_default() += 1;
     }
 
-    pub(crate) fn remove(&mut self, quantity: Decimal) {
-        if let Some(count) = self.0.get_mut(&quantity) {
+    pub(crate) fn remove(&mut self, quantity: Decimal, began_ms: i64) {
+        if let Some(count) = self.0.get_mut(&(quantity, began_ms)) {
             *count -= 1;
             if *count == 0 {
-                self.0.remove(&quantity);
+                self.0.remove(&(quantity, began_ms));
             }
         }
     }
@@ -214,7 +218,15 @@ impl Sizes {
     pub(crate) fn peak(&self) -> Decimal {
         self.0
             .last_key_value()
-            .map_or(Decimal::ZERO, |(size, _)| *size)
+            .map_or(Decimal::ZERO, |((size, _), _)| *size)
+    }
+
+    /// When the largest size standing began (the newest of equal ones): what
+    /// a range is dated by ([`VisualLiquidityRun::since_ms`]), so it reads
+    /// its largest level on the scale that level reads alone, at every
+    /// grouping and wherever the window or a fold's floor clips it.
+    pub(crate) fn peak_began_ms(&self) -> Option<i64> {
+        self.0.last_key_value().map(|((_, began_ms), _)| *began_ms)
     }
 }
 
@@ -288,7 +300,9 @@ pub fn sweep_grouped_runs<'a>(
             start.starts += run.quantity;
             start.observed |= run.start_ms >= window.start_ms;
             if track_sizes {
-                group.sizes.push((start_ms, true, run.quantity));
+                group
+                    .sizes
+                    .push((start_ms, true, run.quantity, run.start_ms));
             }
         }
 
@@ -298,7 +312,9 @@ pub fn sweep_grouped_runs<'a>(
         {
             let end = group.changes.entry(end_ms).or_default();
             if track_sizes {
-                group.sizes.push((end_ms, false, run.quantity));
+                group
+                    .sizes
+                    .push((end_ms, false, run.quantity, run.start_ms));
             }
             if run.left_view {
                 end.left_view += run.quantity;
@@ -321,18 +337,20 @@ pub fn sweep_grouped_runs<'a>(
         // instant leaves nothing standing.
         group
             .sizes
-            .sort_unstable_by_key(|&(at_ms, added, _)| (at_ms, !added));
+            .sort_unstable_by_key(|&(at_ms, added, ..)| (at_ms, !added));
         let mut sizes = group.sizes.into_iter().peekable();
 
         for (timestamp_ms, change) in group.changes {
             let before = quantity;
             let after = before - change.ends - change.left_view + change.starts;
             debug_assert!(after >= Decimal::ZERO, "grouped liquidity became negative");
-            while let Some((_, added, size)) = sizes.next_if(|size| size.0 == timestamp_ms) {
+            while let Some((_, added, size, began_ms)) =
+                sizes.next_if(|size| size.0 == timestamp_ms)
+            {
                 if added {
-                    standing.add(size);
+                    standing.add(size, began_ms);
                 } else {
-                    standing.remove(size);
+                    standing.remove(size, began_ms);
                 }
             }
             let peak_before = peak;
@@ -373,7 +391,9 @@ pub fn sweep_grouped_runs<'a>(
             interval_start = timestamp_ms;
             // At the window's start with no base run truly starting there,
             // the range stands as its clipped runs left it.
-            interval_since = if timestamp_ms == window.start_ms && !change.observed {
+            interval_since = if let Some(began_ms) = standing.peak_began_ms() {
+                began_ms
+            } else if timestamp_ms == window.start_ms && !change.observed {
                 group.began_before_ms.unwrap_or(timestamp_ms)
             } else {
                 timestamp_ms

@@ -13,6 +13,7 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use super::{LiquidityHistory, LiquidityRun, PRESENCE_INTENSITY};
+use crate::heat_profile::BandRanks;
 
 /// Sizes are compared in sixteenths of an octave (about 4%): a size is
 /// `2^(index / 16)`. Snapping there keeps a cut still while the book breathes.
@@ -20,29 +21,22 @@ fn sixteenths(size: f64) -> Option<f64> {
     (size.is_finite() && size > 0.0).then(|| 16.0 * size.log2())
 }
 
-/// The share of the book's levels at or under each band's largest size,
-/// for bands 1 to 15 of the ramp's 16: about two thirds of the book in the
-/// blue half (bands 1-9), a fifth in the green (10-11), a tenth in the
-/// yellow and orange (12-14), and the largest two in a hundred at the
-/// white top (15-16).
-pub(crate) const BAND_RANKS: [f64; 15] = [
-    0.07, 0.14, 0.22, 0.29, 0.36, 0.43, 0.51, 0.58, 0.65, 0.76, 0.86, 0.91, 0.95, 0.98, 0.995,
-];
-
 /// The book's own distribution of resting sizes, cut into the ramp's bands:
 /// a level is coloured by where it ranks among the book's levels, so each
-/// stretch of the ramp holds its share of the book ([`BAND_RANKS`]) whatever
-/// the instrument's sizes are.
+/// stretch of the ramp holds its share of the book (the asset's heat
+/// profile's [`BandRanks`]) whatever the instrument's sizes are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeatScale {
     /// The largest size of each band from 1 to 15, in sixteenths of an
-    /// octave: the sample's quantile at that band's [`BAND_RANKS`] entry.
+    /// octave: the sample's quantile at that band's [`BandRanks`] share.
     pub cuts: [i32; 15],
     /// The size from which a level is a wall and reads at the top band
     /// whatever its rank or its band's width, in sixteenths of an octave:
     /// [`WALL_SPREADS`] spreads above the median, which the book's own
     /// largest levels may already pass.
     pub wall: i32,
+    /// The shares the cuts were taken at, which a size is ranked against.
+    pub ranks: BandRanks,
 }
 
 /// How far above the median a wall begins, in spreads: a spread is the log
@@ -87,21 +81,24 @@ impl HeatScale {
     /// is not read here: [`LiquidityHistory::heat_scale_at`] applies it.
     #[must_use]
     pub fn measure(history: &LiquidityHistory) -> Option<Self> {
+        let profile = history.config.heat_profile;
+        let once = profile.once_per_level;
         let sample = match history.latest_book_ms() {
-            Some(latest) => near_touch(|| {
+            Some(latest) => near_touch(once, || {
                 history.runs_intersecting(
                     latest.saturating_sub(SCALE_WINDOW_MS),
                     latest.saturating_add(1),
                 )
             }),
-            None => near_touch(|| history.open_runs()),
+            None => near_touch(once, || history.open_runs()),
         };
-        Self::from_sample(sample)
+        Self::from_sample(sample, profile.band_ranks)
     }
 
-    /// The distribution of `sample` (positive sizes per base price level).
+    /// The distribution of `sample` (positive sizes per base price level),
+    /// cut at `ranks`.
     #[must_use]
-    pub fn from_sample(mut sample: Vec<Decimal>) -> Option<Self> {
+    pub fn from_sample(mut sample: Vec<Decimal>, ranks: BandRanks) -> Option<Self> {
         sample.retain(|quantity| *quantity > Decimal::ZERO);
         if sample.is_empty() {
             return None;
@@ -112,20 +109,21 @@ impl HeatScale {
             sixteenths(sample[index - 1].to_f64()?)
         };
         let mut cuts = [0; 15];
-        for (cut, rank) in cuts.iter_mut().zip(BAND_RANKS) {
+        for (cut, rank) in cuts.iter_mut().zip(ranks.shares()) {
             *cut = at(rank)?.round() as i32;
         }
         let median = at(0.5)?;
         let spread = (at(0.9)? - median).max(MIN_SPREAD);
         let wall = (median + WALL_SPREADS * spread).round() as i32;
-        Some(Self { cuts, wall })
+        Some(Self { cuts, wall, ranks })
     }
 
     /// The scale the trader pinned: full at `maximum`, the bands spaced on
     /// the log range down to a sixty-fourth of it and bent by the look's
-    /// `gamma`, as the ramp position `position^gamma` cuts them.
+    /// `gamma`, as the ramp position `position^gamma` cuts them; a size is
+    /// still ranked against `ranks`.
     #[must_use]
-    pub fn pinned(maximum: Decimal, gamma: f32) -> Option<Self> {
+    pub fn pinned(maximum: Decimal, gamma: f32, ranks: BandRanks) -> Option<Self> {
         let full = sixteenths(maximum.to_f64()?)?;
         let mut cuts = [0; 15];
         for (band, cut) in cuts.iter_mut().enumerate() {
@@ -135,20 +133,28 @@ impl HeatScale {
         Some(Self {
             cuts,
             wall: cuts[14],
+            ranks,
         })
     }
 
-    /// The ramp band, 1 to 16, of a display band of `levels` capture levels
-    /// whose largest holds `peak`.
-    ///
-    /// One level reads its rank among the book's levels. The largest of
-    /// `levels` independent levels is under a size when all of them are, so
-    /// its rank among such bands is the single level's rank raised to
-    /// `levels`: a wide band whose largest level is only the usual largest
-    /// of that many reads as a usual level does, not at the top of the ramp.
-    /// A wall reads the top at every width.
+    /// The ramp band, 1 to 16, of a display band whose largest capture level
+    /// holds `peak`: that level's rank among the book's levels, as it reads
+    /// alone. A band grouping many levels is the warmest of them, never a
+    /// function of how many it groups: display grouping follows the zoom, so
+    /// a level read by its band's width would change colour with the zoom.
+    /// A wall reads the top.
     #[must_use]
-    pub fn band(&self, peak: f64, levels: u32) -> u32 {
+    pub fn band(&self, peak: f64) -> u32 {
+        self.row_band(peak, 1)
+    }
+
+    /// The ramp band of a display row of `levels` capture levels whose
+    /// largest holds `peak`, ranked among rows of as many levels: the chance
+    /// that `levels` levels of the book all rank at or under that level,
+    /// its rank to the power `levels`. One level reads as
+    /// [`Self::band`]; a wall still reads the top.
+    #[must_use]
+    pub fn row_band(&self, peak: f64, levels: u32) -> u32 {
         let Some(size) = sixteenths(peak) else {
             return 1;
         };
@@ -156,10 +162,9 @@ impl HeatScale {
         if size >= self.wall {
             return 16;
         }
-        let rank = self
-            .rank(size)
-            .powi(i32::try_from(levels.max(1)).unwrap_or(i32::MAX));
-        1 + BAND_RANKS.iter().filter(|cut| **cut < rank).count() as u32
+        let exponent = i32::try_from(levels.max(1)).unwrap_or(i32::MAX);
+        let rank = self.rank(size).powi(exponent);
+        1 + self.ranks.shares().filter(|cut| *cut < rank).count() as u32
     }
 
     /// The share of the book's levels at or under `size`. A size several
@@ -167,7 +172,11 @@ impl HeatScale {
     /// cut sizes reads between their middles, so a larger size never ranks
     /// lower. Only sizes under the wall are ranked.
     fn rank(&self, size: i32) -> f64 {
-        let rank_of = |count: usize| count.checked_sub(1).map_or(0.0, |index| BAND_RANKS[index]);
+        let rank_of = |count: usize| {
+            count
+                .checked_sub(1)
+                .map_or(0.0, |index| self.ranks.share(index))
+        };
         // One cut at a size is that size's rank; several are a tie.
         let middle = |from: usize, to: usize| {
             if to == from + 1 {
@@ -182,7 +191,7 @@ impl HeatScale {
             return middle(under, within);
         }
         let Some(low) = under.checked_sub(1).map(|index| self.cuts[index]) else {
-            return BAND_RANKS[0] / 2.0;
+            return self.ranks.share(0) / 2.0;
         };
         let low_rank = middle(self.cuts.partition_point(|cut| *cut < low), under);
         let (high, high_rank) = self.cuts.get(under).map_or((self.wall, 1.0), |high| {
@@ -196,16 +205,23 @@ impl HeatScale {
     /// The ramp position of that band ([`Self::band`]): its band of the
     /// ramp's sixteen, never under the presence band.
     #[must_use]
-    pub fn intensity(&self, peak: f64, levels: u32) -> f32 {
-        (self.band(peak, levels) as f32 * PRESENCE_INTENSITY).max(PRESENCE_INTENSITY)
+    pub fn intensity(&self, peak: f64) -> f32 {
+        self.row_intensity(peak, 1)
+    }
+
+    /// The ramp position of a row's band ([`Self::row_band`]).
+    #[must_use]
+    pub fn row_intensity(&self, peak: f64, levels: u32) -> f32 {
+        (self.row_band(peak, levels) as f32 * PRESENCE_INTENSITY).max(PRESENCE_INTENSITY)
     }
 }
 
 /// Every positive size the runs `read` yields held on the [`NEAR_LEVELS`]
-/// prices a side nearest the touch: the highest bids and the lowest asks.
-/// Read twice, first for those prices, so the sample is allocated once: it
-/// is measured on the book's own path.
-fn near_touch<'a, I>(read: impl Fn() -> I) -> Vec<Decimal>
+/// prices a side nearest the touch (the highest bids and the lowest asks):
+/// each run's, or with `once_per_level` each price and size once. Read
+/// twice, first for those prices, so the sample is allocated once: it is
+/// measured on the book's own path.
+fn near_touch<'a, I>(once_per_level: bool, read: impl Fn() -> I) -> Vec<Decimal>
 where
     I: Iterator<Item = &'a LiquidityRun>,
 {
@@ -229,15 +245,21 @@ where
         .nth(NEAR_LEVELS - 1)
         .or_else(|| asks.last())
         .copied();
+    let near = resting().filter(|run| match run.side {
+        BookSide::Bid => lowest_bid.is_some_and(|lowest| run.price_bucket >= lowest),
+        BookSide::Ask => highest_ask.is_some_and(|highest| run.price_bucket <= highest),
+    });
+    if once_per_level {
+        let distinct: BTreeSet<(bool, Decimal, Decimal)> = near
+            .map(|run| (run.side == BookSide::Ask, run.price_bucket, run.quantity))
+            .collect();
+        return distinct
+            .into_iter()
+            .map(|(_, _, quantity)| quantity)
+            .collect();
+    }
     let mut sample = Vec::with_capacity(held);
-    sample.extend(
-        resting()
-            .filter(|run| match run.side {
-                BookSide::Bid => lowest_bid.is_some_and(|lowest| run.price_bucket >= lowest),
-                BookSide::Ask => highest_ask.is_some_and(|highest| run.price_bucket <= highest),
-            })
-            .map(|run| run.quantity),
-    );
+    sample.extend(near.map(|run| run.quantity));
     sample
 }
 
