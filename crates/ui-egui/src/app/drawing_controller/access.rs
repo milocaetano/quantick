@@ -199,19 +199,20 @@ impl<'a> DrawingAccess<'a> {
         }
         let _ = tab.pane_mut(focused).drawings.paste(drawing, offset);
     }
-    pub(crate) fn remove_authored(&mut self) -> usize {
-        let mut removed = 0;
-        for tab in self.tabs.iter_mut() {
+    pub(crate) fn remove_authored(&mut self) -> (usize, quantick_ui_model::toast::Panes) {
+        let (mut removed, mut panes) = (0, Vec::new());
+        for (id, tab) in self.tabs.iter_with_ids_mut() {
             let sides: Vec<PaneSide> = tab.sides().collect();
             for side in sides {
                 let taken = tab.pane_mut(side).drawings.remove_authored();
                 if taken > 0 {
                     tab.sweep_strategy_orphans(side);
                     removed += taken;
+                    panes.push((id, side));
                 }
             }
         }
-        removed
+        (removed, panes)
     }
 }
 
@@ -323,7 +324,7 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
             tab.pane_mut(side).drawings.record_edit_of(index, before);
         }
     }
-    fn remove_authored(&mut self) -> usize {
+    fn remove_authored(&mut self) -> (usize, quantick_ui_model::toast::Panes) {
         DrawingAccess::remove_authored(self)
     }
     fn delete_all_drawings(&mut self) -> usize {
