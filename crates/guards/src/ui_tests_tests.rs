@@ -240,6 +240,17 @@ fn works() {}
 }
 
 #[test]
+fn a_use_line_with_trailing_code_ends_its_run() {
+    for source in [
+        "use a::b; /* c */\nfn counted() {}\n",
+        "use a::b; }\nfn counted() {}\n",
+    ] {
+        let lines = test_lines("crates/ui-egui/src/a_tests.rs", source);
+        assert_eq!(lines.counted, 1, "{source}");
+    }
+}
+
+#[test]
 fn a_moves_only_split_keeps_the_total_without_a_fragment() {
     let root = tree(500, total(500), 0);
     let tests: String = (0..300)
@@ -468,6 +479,21 @@ fn the_crate_and_both_baselines_are_in_scope_at_edit_time() {
 }
 
 // --- against the merge base -------------------------------------------------
+
+#[test]
+fn an_introduced_ratchet_with_an_absent_base_passes_only_without_a_fragment() {
+    let base = tree(500, total(500), 0);
+    let head = tree(500, total(500), 0);
+    fs::remove_file(base.join(LINES_BASELINE)).unwrap();
+    let findings = crate::delta::check(head.path(), base.path(), guard());
+    assert!(findings.is_empty(), "{}", text(&findings));
+    put(
+        &head,
+        &format!("{}/b.txt", LINES_POLICY.raises_dir()),
+        &format!("{ENTRY} +1\n!budget +1\n"),
+    );
+    assert!(!crate::delta::check(head.path(), base.path(), guard()).is_empty());
+}
 
 fn guard() -> &'static crate::Guard {
     crate::GUARDS

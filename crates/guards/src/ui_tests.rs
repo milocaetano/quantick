@@ -1,7 +1,8 @@
 //! The UI crate's test code, rationed: its total, and each file.
 //!
-//! An agent copies the shape it sees. `ui-egui` held 86,301 lines of test
-//! files when this guard was written, mostly tests of behaviour that a
+//! An agent copies the shape it sees. `ui-egui` held 87,570 physical test
+//! lines (81,794 as the total below counts them) when this guard was written,
+//! mostly tests of behaviour that a
 //! headless crate owns, driven through a whole app because the app is where
 //! the precedent was. Every such test teaches the next session to write one
 //! more, and nothing measured it: the [`size`] ratchet counts production lines
@@ -189,7 +190,7 @@ pub fn test_lines(relative: &str, source: &str) -> TestLines {
     for (line, production) in source.lines().zip(flags) {
         let code = line.split("//").next().unwrap_or("").trim();
         let structural = if in_use || is_use(code) {
-            in_use = !code.ends_with(';');
+            in_use = !code.contains(';');
             true
         } else {
             line.trim().is_empty()
