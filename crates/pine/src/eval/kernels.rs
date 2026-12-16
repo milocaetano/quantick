@@ -306,7 +306,7 @@ impl<'a> Eval<'a> {
             Builtin::TaHighestBars => KernelKind::HighestBars,
             Builtin::TaLowestBars => KernelKind::LowestBars,
             Builtin::MathSum => KernelKind::WindowSum,
-            other => unreachable!("{other:?} is not a window kernel"),
+            other => crate::invariant::broken(&format!("{other:?} is not a window kernel")),
         };
         Ok(Value::Num(self.state.arena.push_kernel(
             call.key,

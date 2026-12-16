@@ -1,16 +1,6 @@
 //! Deterministic interaction owners, driven by supplied chart facts.
 //! Rendering, transport admission and drawing-store mutation belong to callers.
 
-#![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )
-)]
-
 mod invariant;
 
 pub mod annotation;

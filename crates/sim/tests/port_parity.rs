@@ -7,6 +7,7 @@
 //! fill rule, a tape assumption, a simulator-shaped read — these stop
 //! compiling or stop passing against the fake, which is why the fake has no
 //! fill model of its own.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::Side;
 use quantick_sim::Simulator;

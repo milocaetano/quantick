@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use quantick_control::schema::{
     Compatibility, compare_schemas, require_compatible_version, validate_schema,
 };

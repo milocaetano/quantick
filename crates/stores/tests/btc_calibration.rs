@@ -1,6 +1,7 @@
 //! Public Binance aggregate executions, quiet/busy completed minute windows.
 //! Capture requests and exchange-volume cross-checks live beside each fixture.
 //! Different market windows calibrate each source; they do not compare liquidity.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::str::FromStr as _;
 

@@ -8,16 +8,6 @@
 //! translates input into intents and paints scenes; it never decides what a
 //! mark is.
 
-#![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )
-)]
-
 mod invariant;
 
 use quantick_chart::geometry as chart;

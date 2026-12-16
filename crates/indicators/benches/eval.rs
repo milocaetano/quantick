@@ -5,6 +5,7 @@
 //! (natives orders of magnitude under). Dependency-free (no criterion); run
 //! with `cargo bench -p quantick-indicators`. The workload is deterministic,
 //! so numbers are comparable across commits.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::hint::black_box;
 use std::time::Instant;

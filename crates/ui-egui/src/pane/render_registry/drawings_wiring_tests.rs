@@ -3,6 +3,8 @@
 //! this holds the window's fonts and the scene painter to it. A tool sizes its
 //! labels with [`TextFonts`], and the scene painter must set them at that
 //! size and anchor them there, or plates and tags drift off their words.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use crate::panel_test_support::TestPass as _;
 
 use eframe::egui;

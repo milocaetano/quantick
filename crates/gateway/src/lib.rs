@@ -16,16 +16,6 @@
 //! that holds the seat and drains requests is `app`'s
 //! `control::gateway::ControlAccess`.
 
-#![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )
-)]
-
 mod invariant;
 
 use std::collections::BTreeSet;

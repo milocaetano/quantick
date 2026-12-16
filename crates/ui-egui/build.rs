@@ -1,6 +1,7 @@
 //! Embeds `assets/icon.ico` as the Windows executable's resource icon (the one
 //! Explorer, the taskbar and Alt+Tab show). No-op on other targets.
 
+#[cfg_attr(windows, expect(clippy::expect_used, reason = "fails the build"))]
 fn main() {
     #[cfg(windows)]
     {

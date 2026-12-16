@@ -53,7 +53,7 @@ pub(super) fn execute(
                 lower as f64
             }
         }
-        _ => unreachable!("binary search operation"),
+        _ => crate::invariant::broken("binary search operation"),
     };
     Ok(Value::Num(result))
 }

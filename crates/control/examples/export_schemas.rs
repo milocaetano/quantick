@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use std::{env, fs, path::Path};
 
 use quantick_control::schema_catalog::public_contract_documents;

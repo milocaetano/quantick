@@ -536,6 +536,10 @@ fn push_tab_strip<S: SceneSource + ?Sized>(
 
 /// The title strip's window controls, then its Home, new-market and overflow
 /// buttons, each where it was drawn.
+#[expect(
+    clippy::unreachable,
+    reason = "the title strip only publishes registered controls"
+)]
 fn push_title_bar<S: SceneSource + ?Sized>(
     controls: &mut Vec<SceneControlSnapshot>,
     source: &S,

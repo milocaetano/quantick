@@ -57,6 +57,10 @@ impl<T: WorkerThreads> FlowRunner for FlowThread<T> {
         }
         stopped
     }
+    #[expect(
+        clippy::unreachable,
+        reason = "submit only ever sends `Message::Chunk`"
+    )]
     fn submit(&self, chunk: FlowChunk) -> Result<(), Box<FlowChunk>> {
         let Some(channels) = &self.channels else {
             return Err(Box::new(chunk));

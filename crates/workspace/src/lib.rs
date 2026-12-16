@@ -1,15 +1,5 @@
 //! Headless workspace document and layout-session policy.
 
-#![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )
-)]
-
 pub mod arrangement;
 pub mod arrangement_document;
 pub mod book_upkeep;

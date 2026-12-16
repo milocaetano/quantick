@@ -29,6 +29,7 @@
 //! To compare against a branch that has no tracker, delete the `observe_live`
 //! call and the `LatencyTracker` beside it — the rest compiles unchanged,
 //! because `sent_ms` is an additive field a decoder without it simply ignores.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::hint::black_box;
 use std::time::Instant;

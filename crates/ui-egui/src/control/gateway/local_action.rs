@@ -157,6 +157,7 @@ impl ControlAccess {
     ///
     /// [`ObserverContract::prepare`]: crate::control::contract::ObserverContract::prepare
     #[cfg(any(feature = "control-harness", test))]
+    #[expect(clippy::expect_used, reason = "a worker dispatch always answers")]
     pub(crate) fn invoke_local_read(
         &mut self,
         app: &mut ControlWindow,

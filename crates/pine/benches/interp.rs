@@ -4,6 +4,7 @@
 //!
 //! Dependency-free like the other benches; run with
 //! `cargo bench -p quantick-pine`. Numbers go in PR descriptions.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::hint::black_box;
 use std::time::Instant;

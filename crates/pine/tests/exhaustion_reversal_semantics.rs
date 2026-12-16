@@ -13,6 +13,7 @@
 //! The tapes are written as raw `(open, high, low, close)` rows because those
 //! four numbers are the entire input surface of this script — no volume, no
 //! delta, no CVD. What each row is for is stated beside it.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_indicators::{
     Ctx, Indicator, IndicatorBar, InputSpec, InputValue, MarkerLocation, MarkerShape, PlotId, Rgba8,

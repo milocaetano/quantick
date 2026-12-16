@@ -17,11 +17,6 @@
 //!
 //! Nothing here reads a clock: a handler that stamps an event or a page is
 //! handed the time, or asks its port to stamp it.
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
-
 macro_rules! handler_modules {
     ($args:tt $($family:ident {
         wire: $wire:tt, handlers: [$($visibility:vis $handler:ident),*], actions: $actions:tt $(, ui: BEHAVIOURS)?

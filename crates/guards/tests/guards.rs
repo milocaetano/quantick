@@ -6,6 +6,7 @@
 //! were three files under `crates/ui-egui/tests/`. Nothing about the enforcement
 //! moved — only the four minutes of `quantick-ui-egui` that used to stand between
 //! an author and the answer.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_guards::{GUARDS, remedies, workspace_root};
 

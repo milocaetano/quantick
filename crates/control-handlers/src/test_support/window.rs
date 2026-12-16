@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::{FAKE_DEFAULT_REACH, FakeIndicators, FakePane, FakeTab, fake_config};
 use crate::bubble_pane::BubbleTheme;
 use crate::drawing_magnet::{RailMagnetHost, RailMagnetPort};

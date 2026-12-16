@@ -14,6 +14,12 @@
 //! Growth is deliberately not automated. Raising a ceiling is the decision a
 //! reviewer must be able to argue with, and a tool that raised it silently
 //! would give back exactly the invisibility the guard exists to remove.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a dev-only crate: a failed check or fixture panics like `assert!`"
+)]
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

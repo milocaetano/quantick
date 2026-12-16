@@ -1,6 +1,7 @@
 //! Each asset keeps its own bubble settings: the config declares which look an
 //! asset opens on, the trader's changes are filed under that asset alone, and
 //! a filed asset reopens exactly as it was left.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_orderflow::{HeatmapConfig, LaneFold, LaneView, LaneWindow};
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};

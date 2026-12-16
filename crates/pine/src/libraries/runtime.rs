@@ -68,7 +68,7 @@ impl Eval<'_> {
                 let modes = self.state.arena.values(offset + 3);
                 self.allocate_user_object(id, &values, modes)
             }
-            ObjectOp::New(_) => unreachable!("handled allocation"),
+            ObjectOp::New(_) => crate::invariant::broken("handled allocation"),
         }
     }
 

@@ -1,4 +1,5 @@
 //! Native arithmetic pinned before adapting kernel storage to a packed arena.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use quantick_indicators::ta;
 use std::fmt::Write;
 

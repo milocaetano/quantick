@@ -1,7 +1,3 @@
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
 //! The headless host machinery of the Quantick control plane.
 //!
 //! `quantick-control` is the contract both ends speak; this crate is what a

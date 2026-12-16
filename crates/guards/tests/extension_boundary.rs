@@ -1,4 +1,5 @@
 //! Independent source specimens exercise the registered guard and compiled CLI.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[path = "../src/scratch_dir.rs"]
 mod scratch_dir;

@@ -3,6 +3,7 @@
 //! Windows PowerShell inherits this process's token. Its WindowsIdentity and
 //! ObjectSecurity APIs inspect owners and DACLs without calling our verifier.
 //! No descriptor contents or bearer tokens cross that process boundary.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
 use crate::scratch::ScratchDir;

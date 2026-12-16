@@ -516,7 +516,7 @@ impl Checker<'_> {
                 let q = self.condition(condition).qualifier;
                 self.under(body, q)
             }
-            _ => unreachable!("all expression families dispatched"),
+            _ => crate::invariant::broken("all expression families dispatched"),
         }
     }
     fn overload(

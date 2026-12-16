@@ -1,5 +1,7 @@
 //! The whole-look and tick sphere calls through the fake window: the rule
 //! decides before the pane's view wears anything.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use crate::bubble_pane::TickSpherePane;
 use crate::owner_fault::OwnerFault;

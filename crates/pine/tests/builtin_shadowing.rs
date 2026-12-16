@@ -1,6 +1,7 @@
 //! A script's own names win over builtins of the same name, so a builtin
 //! added later never breaks a script that already used the name: a
 //! volume-profile script naming its helper `poc(...)` predates `poc`.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_indicators::{IndicatorBar, PlotId, golden};
 use quantick_pine::{ScriptIndicator, compile};

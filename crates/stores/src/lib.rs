@@ -7,11 +7,6 @@
 //! defaults (`crates/ui-egui/config/`) and starter scripts (`crates/ui-egui/scripts/`)
 //! are embedded at compile time only.
 
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
-
 pub mod alerts;
 pub mod appearance;
 mod atomic_write;

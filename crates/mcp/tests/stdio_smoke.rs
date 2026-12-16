@@ -1,6 +1,7 @@
 //! The binary over real pipes: standard output carries MCP frames only, from
 //! startup through errors to shutdown, and with no instance running the
 //! adapter says so instead of starting one.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::{
     io::{Read as _, Write as _},

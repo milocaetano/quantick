@@ -2,6 +2,7 @@
 //! makes a parser or the mapper behind it panic, a book image past the
 //! per-side level cap is refused, and every trade or book the venue could
 //! send decodes back to the values it was written from.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use proptest::prelude::*;
 use quantick_engine::Side;

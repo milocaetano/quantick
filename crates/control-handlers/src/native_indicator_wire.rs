@@ -446,6 +446,10 @@ pub enum Prepared {
     Hidden(bool),
     Remove,
 }
+#[expect(
+    clippy::unreachable,
+    reason = "`Add` is prepared and returned before the match that rules it out"
+)]
 pub fn prepare(
     operation: Operation,
     entry: Option<&Entry>,

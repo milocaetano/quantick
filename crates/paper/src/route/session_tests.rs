@@ -1,5 +1,7 @@
 //! The route session over a connector double: when the venue is built,
 //! what a staged capture shows and what a named call is answered.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use super::*;
 

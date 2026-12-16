@@ -1,6 +1,7 @@
 //! [`FormingRun`]: a forming bar's prefixes, and what a walk may cost.
 //! The oracle is the unbounded lane fold, kept verbatim: every prefix the bounded walk returns
 //! must equal it byte for byte, on the golden tapes and on irregularly appended synthetic runs.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::forming_run::{CHECKPOINT_SPACING, FormingRun};
 use quantick_engine::{Bar, Side, Trade, fixture::parse_trades};

@@ -1,4 +1,5 @@
 //! C31: scalar identity, qualifier propagation and overload failures at load.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use quantick_indicators::{Ctx, Indicator, IndicatorBar, PlotId};
 use quantick_pine::{ErrorCode, ScriptIndicator, compile};
 

@@ -1,5 +1,6 @@
 //! Default-off drawing scenarios, consumed at their original frame phases.
 #![cfg(any(feature = "drawing-harness", test))]
+#[allow(clippy::expect_used, reason = "dev-only demo stager")]
 mod gallery;
 #[cfg(test)]
 mod tests;
