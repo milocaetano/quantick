@@ -169,3 +169,14 @@ pub(super) fn tape_config(tape_only: bool) -> HeatmapConfig {
     config.live_lane.tape_only = tape_only;
     config
 }
+
+/// A native tape on the lane, its book time-averaged when `depth_time_averaging`.
+pub(super) fn native_config(depth_time_averaging: bool) -> HeatmapConfig {
+    let mut config = tape_config(false);
+    config.live_lane.native_tape = true;
+    config.live_lane.depth_time_averaging = depth_time_averaging;
+    config.show_aggressions = true;
+    config.live_lane.enabled = true;
+    config.live_lane.show_aggressions = true;
+    config
+}

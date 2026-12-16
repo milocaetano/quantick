@@ -26,6 +26,7 @@ pub mod flow_tape;
 mod fold;
 mod heat_cells;
 mod lane_heat;
+mod lane_shift;
 mod model;
 mod past_heat;
 mod past_tape;
@@ -65,11 +66,12 @@ pub use dots::{
 pub use lane_heat::{
     BOOK_CARRY_MAX_MS, BookCarry, CARRIED_BOOK_ALPHA, LaneFold, book_carry, book_is_current,
 };
+pub use lane_shift::LaneShift;
 pub use model::{
     AggressionPrimitive, BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING,
-    BookSource, CellHitContext, FlowCellHit, GapPrimitive, HeatmapCell, HeatmapProjection,
-    LiquidityEventPrimitive, LiveMarks, PriceWindow, SettledProjection, TapeFacts,
-    normalized_area_size, normalized_log_intensity,
+    BookSource, CellHitContext, FlowCellHit, GapPrimitive, HISTORY_EVICTED, HeatmapCell,
+    HeatmapProjection, LiquidityEventPrimitive, LiveMarks, PriceWindow, SettledProjection,
+    TapeFacts, UnbuiltMarks, normalized_area_size, normalized_log_intensity,
 };
 pub use past_heat::{PastHeat, PlacedPastHeat, project_past_heat};
 pub use past_tape::{PastBars, PastTape, past_block_ms, past_span, project_past_tape};
@@ -90,9 +92,10 @@ pub use tape_memory::{
 };
 pub use tape_rebuild::{RunnerStopped, TapeRebuildRunner, TapeRebuilds};
 pub use tape_rebuild_thread::RebuildThread;
-pub use tape_reuse::TapeReuse;
+pub(crate) use tape_reuse::seal_from_ms;
 #[cfg(test)]
-pub(crate) use tape_reuse::reusable_through;
+pub(crate) use tape_reuse::{NativeInputs, reusable_through};
+pub use tape_reuse::{TapeCarry, TapeReuse};
 pub(crate) use tape_seal::{PendingInputs, SealInputs, into_lane_of, lane_relabel, seal_tape};
 pub use tape_seal::{TapeLineage, TapeOverlay, TapeSeal, draws_bubble};
 
@@ -101,9 +104,10 @@ use fold::{FoldOrder, fold_to_budget, pane_budgets};
 use model::event_cap_key;
 use tiers::{TierClusters, TierCut, TierGrouping, cluster_tier, refine_tier, tier_primitives};
 
+pub use crate::history::HeatScale;
 #[cfg(test)]
 use heat_cells::percentile_99;
-use heat_cells::{DraftCell, PriceRows, book_gaps, finish_cells};
+use heat_cells::{DraftCell, HeatKey, PriceRows, book_gaps, finish_cells};
 
 /// One level's resting liquidity inside one bar: every size it showed and
 /// for how long.
@@ -112,12 +116,15 @@ use heat_cells::{DraftCell, PriceRows, book_gaps, finish_cells};
 /// largest size that stood there (`standing_quantity`).
 struct SlotHeat {
     generation: u64,
-    /// Σ quantity × milliseconds it was displayed for, inside this bar.
-    weighted: Decimal,
-    /// Each run's size and the milliseconds of this bar it covered.
-    stands: Vec<(Decimal, i64)>,
+    /// Σ quantity × milliseconds it was displayed for, inside this bar, and
+    /// Σ peak × milliseconds.
+    weighted: (Decimal, Decimal),
+    /// Each run's size, peak and the milliseconds of this bar it covered.
+    stands: Vec<(Decimal, Decimal, i64)>,
     /// The bar's own duration.
     span_ms: i64,
+    /// When the level last changed inside this bar: what dates its colour.
+    since_ms: i64,
     y0: f64,
     y1: f64,
 }
@@ -127,18 +134,19 @@ impl SlotHeat {
     /// [`constants::SLOT_WALL_STANDING_MS`] of the bar (the whole bar when it is
     /// shorter): the wall the tape drew at its own size, not the bar's average. A level
     /// that never stood that long reads by presence, `weighted / span_ms`, so a brief
-    /// touch stays faint.
-    fn standing_quantity(mut self) -> Decimal {
+    /// touch stays faint. Returns the quantity and its peak.
+    fn standing_quantity(mut self) -> (Decimal, Decimal) {
         let needed = constants::SLOT_WALL_STANDING_MS.min(self.span_ms);
         self.stands.sort_by_key(|stand| std::cmp::Reverse(stand.0));
         let mut stood = 0_i64;
-        for (quantity, overlap) in &self.stands {
+        for (quantity, peak, overlap) in &self.stands {
             stood = stood.saturating_add(*overlap);
             if stood >= needed {
-                return *quantity;
+                return (*quantity, *peak);
             }
         }
-        self.weighted / Decimal::from(self.span_ms)
+        let span = Decimal::from(self.span_ms);
+        (self.weighted.0 / span, self.weighted.1 / span)
     }
 }
 
@@ -265,10 +273,12 @@ pub fn project_settled(
             side: run.side,
             price_bucket: run.price_bucket,
             quantity,
+            peak: run.peak,
             x0,
             x1,
             y0,
             y1,
+            at_ms: run.since_ms,
             carried: false,
             time_averaged: false,
             current_book: false,
@@ -289,17 +299,27 @@ pub fn project_settled(
                     .entry((span.index, run.price_bucket, run.side))
                     .or_insert(SlotHeat {
                         generation: run.generation,
-                        weighted: Decimal::ZERO,
+                        weighted: (Decimal::ZERO, Decimal::ZERO),
                         stands: Vec::new(),
                         span_ms: (span.end_ms - span.start_ms).max(1),
+                        since_ms: run.since_ms,
                         y0,
                         y1,
                     });
-                entry.weighted = entry
-                    .weighted
-                    .saturating_add(run.quantity.saturating_mul(Decimal::from(overlap)));
-                entry.stands.push((run.quantity, overlap));
+                let overlap_ms = Decimal::from(overlap);
+                entry.weighted = (
+                    entry
+                        .weighted
+                        .0
+                        .saturating_add(run.quantity.saturating_mul(overlap_ms)),
+                    entry
+                        .weighted
+                        .1
+                        .saturating_add(run.peak.saturating_mul(overlap_ms)),
+                );
+                entry.stands.push((run.quantity, run.peak, overlap));
                 entry.generation = entry.generation.max(run.generation);
+                entry.since_ms = entry.since_ms.max(run.since_ms);
                 drawn = true;
             }
             // The run's bands on the tape are the live half's: they are read
@@ -327,16 +347,19 @@ pub fn project_settled(
     }
     for ((index, price_bucket, side), heat) in summary {
         let (x0, x1) = timeline.slot_bounds(index);
-        let (generation, y0, y1) = (heat.generation, heat.y0, heat.y1);
+        let (generation, y0, y1, at_ms) = (heat.generation, heat.y0, heat.y1, heat.since_ms);
+        let (quantity, peak) = heat.standing_quantity();
         drafts.push(DraftCell {
             generation,
             side,
             price_bucket,
-            quantity: heat.standing_quantity(),
+            quantity,
+            peak,
             x0,
             x1,
             y0,
             y1,
+            at_ms,
             carried: false,
             time_averaged: false,
             current_book: false,
@@ -349,7 +372,17 @@ pub fn project_settled(
     // Hidden heat is gated after the reference, so the depletion floors keyed to the
     // P99 never move with the map switch, and before the drop accounting, so the health
     // counters never blame the cap for hidden cells. The cap keeps the strongest walls.
-    let (cells, dropped_cells) = finish_cells(drafts, liquidity_reference, config);
+    // Colour reads the scale the book had when a band began, never the drawn
+    // slice nor a later book: zoom, pan and time cannot recolour a level.
+    let heat_scale = depth_enabled
+        .then(|| history.heat_scale_at(open_run_end_ms))
+        .flatten();
+    let key = HeatKey {
+        reference: liquidity_reference,
+        scales: heat_scale.map(|_| history),
+        levels: heat_cells::band_levels(config, effective_grouping),
+    };
+    let (cells, dropped_cells) = finish_cells(drafts, key, config);
 
     // A print is on the tape while inside the rolling window, and belongs to its bar's
     // slot once it ages out or, while summarizing, immediately: a summary must be
@@ -378,6 +411,7 @@ pub fn project_settled(
             tape_from_ms: None,
             reach_ms: None,
             dots,
+            match_before_tape: false,
         },
         summarizing,
     );
@@ -468,6 +502,8 @@ pub fn project_settled(
     // Coverage primitives describe the depth layer, so a bubbles-only frame emits no
     // gap marks. The gap switch also covers the leading span before capture: it is one
     // legend entry.
+    // Paint order once here, so each frame merges rather than sorts this half.
+    model::order_marks(&mut aggressions, dots.is_some());
     let gaps = if depth_enabled && config.show_gaps {
         book_gaps(history, time_start, time_end, |time_ms| {
             timeline.locate_clamped(time_ms).map(|x| x.normalized)
@@ -487,6 +523,7 @@ pub fn project_settled(
         gaps: Arc::new(gaps),
         effective_grouping,
         liquidity_reference,
+        heat_scale,
         aggression_reference,
         summary_reference,
         dropped_cells,
@@ -494,6 +531,8 @@ pub fn project_settled(
         dropped_liquidity_events,
         live_from_ms,
         live_events,
+        live_events_through_ms: (depth_enabled && config.liquidity_events_enabled())
+            .then(|| open_run_end_ms.min(time_end.saturating_sub(1))),
     }
 }
 
@@ -534,12 +573,19 @@ pub fn project_live_after(
     reuse: Option<TapeReuse<'_>>,
 ) -> LiveMarks {
     let mut fold = LaneFold::default();
-    project_live_folded(history, timeline, prices, settled, dots, reuse, &mut fold)
+    project_live_folded(
+        history, timeline, prices, settled, dots, reuse, &mut fold, false,
+    )
 }
 
 /// [`project_live_after`] on the lane `fold` its worker keeps between
 /// requests, so an averaged lane folds only the runs closed since the last.
+/// With `leave_tape_marks`, a native tape's marks are not built: the painter
+/// places its dots from the cells ([`LiveMarks::tape_facts`]), which the
+/// frame seals, and only their count and price span are kept
+/// ([`LiveMarks::unbuilt`]).
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn project_live_folded(
     history: &LiquidityHistory,
     timeline: &BarTimeline,
@@ -548,6 +594,7 @@ pub fn project_live_folded(
     dots: Option<&VolumeDots>,
     reuse: Option<TapeReuse<'_>>,
     fold: &mut LaneFold,
+    leave_tape_marks: bool,
 ) -> LiveMarks {
     let config = history.config();
     if !settled.enabled || !config.any_layer_enabled() {
@@ -556,12 +603,12 @@ pub fn project_live_folded(
     let live_now_x = timeline
         .live_now_position()
         .map(|position| position.normalized);
-    let (cells, dropped_cells, current_book) = lane_heat::project_lane_heat_folded(
+    let (cells, dropped_cells, current_book) = lane_heat::project_lane_heat_scaled(
         history,
         timeline,
         prices,
         settled.effective_grouping,
-        settled.liquidity_reference,
+        (settled.liquidity_reference, settled.heat_scale.is_some()),
         fold,
     );
     let gaps = lane_heat::lead_gaps(history, timeline);
@@ -591,17 +638,23 @@ pub fn project_live_folded(
         Vec::new()
     };
     let lane_from_ms = timeline.lane_start_ms();
-    let through_ms = reuse.and_then(|reuse| {
-        tape_reuse::reusable_through(
-            reuse,
-            history,
-            lane_from_ms,
-            settled,
-            dots,
-            &coverage,
-            live_from_ms,
-        )
-    });
+    let native =
+        dots.filter(|dots| dots.native_tape)
+            .zip(lane_from_ms)
+            .map(|(dots, lane_from_ms)| tape_reuse::NativeInputs {
+                history,
+                timeline,
+                prices,
+                settled,
+                dots,
+                coverage: &coverage,
+                live_from_ms,
+                lane_from_ms,
+            });
+    let continuation = reuse
+        .zip(native.as_ref())
+        .and_then(|(reuse, native)| tape_reuse::reusable_through(reuse, native));
+    let through_ms = continuation.map(|continuation| continuation.through_ms);
     let mut tier = cluster_tier(
         history,
         timeline,
@@ -619,11 +672,25 @@ pub fn project_live_folded(
             tape_from_ms: lane_from_ms,
             reach_ms: None,
             dots,
+            match_before_tape: native.is_some(),
         },
         summarizing,
     );
-    let mut events = settled.live_events.clone();
-    correlate_tier(&mut events, &mut tier, config, summarizing);
+    let (mut events, carry) = match &native {
+        Some(native) => tape_reuse::match_native(&mut tier, native, continuation),
+        None => {
+            let mut events = tape_reuse::live_reductions(
+                history,
+                timeline,
+                prices,
+                settled,
+                &coverage,
+                live_from_ms,
+            );
+            correlate_tier(&mut events, &mut tier, config, summarizing);
+            (events, None)
+        }
+    };
     let dropped_liquidity_events = filter_events(&mut events, config, settled.liquidity_reference);
     let (mut marks, mut floored_quantity) = refine_tier(
         tier,
@@ -659,6 +726,7 @@ pub fn project_live_folded(
             opening_bursts: history.opening_bursts().to_vec(),
             floor,
             seal: None,
+            carry: carry.map(Arc::new),
         })
     });
     // This half carries marks for *both* panes (tape prints and, with the summary on,
@@ -666,6 +734,14 @@ pub fn project_live_folded(
     // per pane, so a merged mark would be wrong in both.
     // Dots carry the typed scale the settled half carries; the painter sizes
     // each pane on screen.
+    let unbuilt = native.as_ref().filter(|_| leave_tape_marks).map(|native| {
+        tiers::native_tape_summary(
+            &std::mem::take(&mut marks.tape),
+            timeline,
+            prices,
+            native.dots,
+        )
+    });
     let (mut tape_marks, mut slot_marks): (Vec<_>, Vec<_>) = tier_primitives(
         marks,
         timeline,
@@ -716,6 +792,7 @@ pub fn project_live_folded(
         gaps,
         dropped_cells,
         current_book,
+        unbuilt,
     }
 }
 

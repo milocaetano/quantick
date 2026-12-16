@@ -6,7 +6,7 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive as _;
 
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
-use crate::constants::PROJECTION_INTERVAL;
+use crate::constants::{PAN_INTERVAL, PROJECTION_INTERVAL};
 use crate::{BarTimeline, LiveEdge, PriceWindow, SettledProjection, VolumeDots, project_settled};
 
 pub(super) struct ProjectionCache {
@@ -28,6 +28,20 @@ pub(super) struct ProjectionCache {
     /// The finished half of the chart, reused until the layout moves or a dirty
     /// revision is old enough to rebuild.
     settled: Arc<SettledProjection>,
+    /// What the last frame on this half was built from; the same again
+    /// draws the same frame, so a request that changes nothing rebuilds nothing.
+    live_key: Option<LiveKey>,
+}
+
+/// Everything the live half reads besides the settled half it joins: the
+/// request, the history and configuration versions, and where the tape is held.
+/// The engine reads no clock, so equal keys build equal frames.
+#[derive(Debug, PartialEq)]
+struct LiveKey {
+    request: ProjectionRequest,
+    settled_revision: u64,
+    config_revision: u64,
+    tape_end_ms: Option<i64>,
 }
 
 impl BookEngine {
@@ -92,6 +106,12 @@ impl BookEngine {
         cache_now: Instant,
         mut clock: impl FnMut() -> Instant,
     ) -> Option<Arc<VisibleOrderflow>> {
+        self.view.pan_held = false;
+        if let Some(frame) = self.pan_frame(request, cache_now) {
+            self.view.pan_held = true;
+            self.projection_cache_hits = self.projection_cache_hits.saturating_add(1);
+            return Some(frame);
+        }
         let held = self.view.past_tape.take();
         if !self.config.any_layer_enabled() {
             return None;
@@ -157,15 +177,31 @@ impl BookEngine {
                     seam_ms: timeline.live_boundary_ms(),
                     dot_rungs,
                     settled: Arc::clone(&settled),
+                    live_key: None,
                 });
                 settled
             }
         };
 
+        let live_key = LiveKey {
+            request: request.clone(),
+            settled_revision: self.settled_revision,
+            config_revision: self.config_revision,
+            tape_end_ms: self.view.tape_end_ms,
+        };
+        if let (Some(cache), Some(frame)) = (&self.projection_cache, &self.last_frame)
+            && Arc::ptr_eq(&cache.settled, &settled)
+            && cache.live_key.as_ref() == Some(&live_key)
+        {
+            self.view.past_tape = held;
+            return Some(Arc::clone(frame));
+        }
+
         let live_started = clock();
-        let projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
+        let mut projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
+        projection.lane_ms = timeline.lane_bounds_ms();
         self.last_live_ms = elapsed_ms(live_started, clock());
-        self.last_projection_aggressions = projection.aggressions.len();
+        self.last_projection_aggressions = projection.mark_count();
         self.last_projection_liquidity_events = projection.liquidity_events.len();
         self.last_folded_aggressions = projection.folded_aggressions;
         self.last_floored_quantity = projection.floored_quantity;
@@ -175,6 +211,7 @@ impl BookEngine {
             first_bar_index: request.first_bar_index,
             slot_count: timeline.region_count(),
             live_edge,
+            on_newest_bar: request.on_newest_bar,
             volume_dots: dots
                 .as_ref()
                 .map(|dots| dots.scale(&self.config, request.price_range)),
@@ -183,7 +220,49 @@ impl BookEngine {
         });
         self.view.past_tape = self.project_past(request, &settled, dots.as_ref(), prices, held);
         self.last_frame = Some(Arc::clone(&frame));
+        if let Some(cache) = &mut self.projection_cache {
+            cache.live_key = Some(live_key);
+        }
         Some(frame)
+    }
+
+    /// The last frame again, for a request that only moved the visible bars
+    /// along the time axis less than [`PAN_INTERVAL`] after the last build.
+    ///
+    /// A drag asks for a new slice every frame, and each one rebuilt the whole
+    /// settled half; the pane paints a frame at the bars it was built for, so
+    /// the last one stays right, only short of the newly exposed edge, until
+    /// the next build. The newest bar is never held: its prints may not wait.
+    fn pan_frame(
+        &self,
+        request: &ProjectionRequest,
+        cache_now: Instant,
+    ) -> Option<Arc<VisibleOrderflow>> {
+        let cache = self.projection_cache.as_ref()?;
+        let layout = request.layout();
+        (!request.on_newest_bar
+            && cache.layout != layout
+            && cache.layout.same_rows_and_lane(&layout)
+            && cache.timeline_revision == request.timeline_revision
+            && self.view.past_tape.is_none()
+            && cache_now.saturating_duration_since(cache.built_at) < PAN_INTERVAL)
+            .then(|| self.last_frame.clone())
+            .flatten()
+    }
+
+    /// Whether the last request was answered with an older frame, so the
+    /// caller must project again within [`PAN_INTERVAL`] even if nothing new
+    /// arrives: the pane stops asking once the drag stops.
+    #[must_use]
+    pub fn pan_held(&self) -> bool {
+        self.view.pan_held
+    }
+
+    /// The oldest print the history keeps past its count cap
+    /// ([`LiquidityHistory::protected_from_ms`]).
+    #[must_use]
+    pub fn protected_from_ms(&self) -> Option<i64> {
+        self.history.protected_from_ms()
     }
 }
 

@@ -2,26 +2,37 @@
 //! rule the live frame and a tape held in the past both cut their bands and
 //! gaps by, so the two cannot drift apart.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
 
-use super::model::{BEFORE_CAPTURE, GapPrimitive, HeatmapCell, PriceWindow};
+use rust_decimal::prelude::ToPrimitive as _;
+
+use super::model::{BEFORE_CAPTURE, GapPrimitive, HISTORY_EVICTED, HeatmapCell, PriceWindow};
+use crate::config::theme::PRESENCE_INTENSITY;
 use crate::config::{HeatmapConfig, IntensityMode};
 use crate::grouping::EffectiveGrouping;
 use crate::history::{LiquidityHistory, RestingSide};
 
 /// A band before it is coloured: the scale is read from all of them first.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct DraftCell {
     pub(super) generation: u64,
     pub(super) side: RestingSide,
     pub(super) price_bucket: Decimal,
     pub(super) quantity: Decimal,
+    /// Its largest base level ([`crate::grouping::VisualLiquidityRun::peak`]):
+    /// what [`HeatKey`] colours it by.
+    pub(super) peak: Decimal,
     pub(super) x0: f64,
     pub(super) x1: f64,
     pub(super) y0: f64,
     pub(super) y1: f64,
+    /// When the band's size last changed
+    /// ([`crate::grouping::VisualLiquidityRun::since_ms`]): the instant whose
+    /// scale colours it ([`LiquidityHistory::heat_scale_at`]).
+    pub(super) at_ms: i64,
     /// Past the last confirmation, carried to the live edge.
     pub(super) carried: bool,
     pub(super) time_averaged: bool,
@@ -92,15 +103,63 @@ pub(super) fn percentile_99(values: impl Iterator<Item = Decimal>) -> Decimal {
     *positive.select_nth_unstable(rank.saturating_sub(1)).1
 }
 
-/// Colour `drafts` against `reference`, keeping the strongest walls when
+/// What a projection colours its bands against: the scale `scales`' book
+/// had in force when a band began, read on the band's largest base level,
+/// or the pre-existing `reference` without a history or before its book
+/// was measured.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct HeatKey<'a> {
+    pub(super) reference: Decimal,
+    pub(super) scales: Option<&'a LiquidityHistory>,
+    /// Capture levels in one band ([`band_levels`]).
+    pub(super) levels: u32,
+}
+
+/// The capture levels a band of `grouping` reads its largest level among.
+/// Under the trader's pinned maximum a level of that size reads full at
+/// every grouping, so a band reads as one level.
+pub(super) fn band_levels(config: &HeatmapConfig, grouping: EffectiveGrouping) -> u32 {
+    match config.intensity_mode {
+        IntensityMode::Fixed(_) => 1,
+        IntensityMode::VisibleP99 => grouping.multiple,
+    }
+}
+
+impl HeatKey<'_> {
+    /// The ramp position of a band that last changed at `at_ms`, holding
+    /// `quantity`, whose largest base level holds `peak`: the peak ranked
+    /// on the scale in force then, as a band that wide ranks
+    /// ([`HeatScale::band`](super::HeatScale::band)), since a wall averaged
+    /// over a wide band of dust would never read full; never below the
+    /// presence band while anything rests there. `gamma` bends only the
+    /// pre-existing reference path: the measured scale places sizes by rank.
+    pub(super) fn intensity(
+        &self,
+        at_ms: i64,
+        quantity: Decimal,
+        peak: Decimal,
+        gamma: f32,
+    ) -> f32 {
+        if quantity <= Decimal::ZERO {
+            return 0.0;
+        }
+        match self.scales.and_then(|history| history.heat_scale_at(at_ms)) {
+            Some(scale) => scale.intensity(peak.to_f64().unwrap_or(0.0), self.levels),
+            None => super::normalized_log_intensity(quantity, self.reference, gamma)
+                .max(PRESENCE_INTENSITY),
+        }
+    }
+}
+
+/// Colour `drafts` against `key`, keeping the strongest walls when
 /// there are more than the cap allows. Returns the bands and how many the
 /// cap dropped. Hidden heat drops nothing: the trader chose to hide it.
 pub(super) fn finish_cells(
     drafts: Vec<DraftCell>,
-    reference: Decimal,
+    key: HeatKey<'_>,
     config: &HeatmapConfig,
 ) -> (Vec<HeatmapCell>, usize) {
-    finish_with_priority(drafts, reference, config, false)
+    finish_with_priority(drafts, key, config, false)
 }
 
 /// [`finish_cells`] for the live lane: an averaged lane, where only the
@@ -109,7 +168,7 @@ pub(super) fn finish_cells(
 /// the current rows compete with the lane's runs like any band.
 pub(super) fn finish_with_priority(
     mut drafts: Vec<DraftCell>,
-    reference: Decimal,
+    key: HeatKey<'_>,
     config: &HeatmapConfig,
     current_first: bool,
 ) -> (Vec<HeatmapCell>, usize) {
@@ -118,37 +177,12 @@ pub(super) fn finish_with_priority(
     }
     let dropped = drafts.len().saturating_sub(config.max_visible_cells);
     if dropped > 0 {
-        // Select the retained prefix before sorting it. The original position
-        // breaks equal ranks, so ties at the cap preserve side, geometry and
-        // carried/observed provenance.
-        let mut ranked: Vec<_> = drafts.into_iter().enumerate().collect();
-        let rank = |a: &(usize, DraftCell), b: &(usize, DraftCell)| {
-            (current_first && !a.1.current_book)
-                .cmp(&(current_first && !b.1.current_book))
-                .then_with(|| a.1.time_averaged.cmp(&b.1.time_averaged))
-                .then_with(|| {
-                    if current_first {
-                        b.1.x1.total_cmp(&a.1.x1)
-                    } else {
-                        std::cmp::Ordering::Equal
-                    }
-                })
-                .then_with(|| b.1.quantity.cmp(&a.1.quantity))
-                .then_with(|| a.1.generation.cmp(&b.1.generation))
-                .then_with(|| a.1.price_bucket.cmp(&b.1.price_bucket))
-                .then_with(|| a.1.x0.total_cmp(&b.1.x0))
-                .then_with(|| a.0.cmp(&b.0))
-        };
-        ranked.select_nth_unstable_by(config.max_visible_cells, rank);
-        ranked.truncate(config.max_visible_cells);
-        ranked.sort_unstable_by(rank);
-        drafts = ranked.into_iter().map(|(_, draft)| draft).collect();
+        drafts = keep_strongest(drafts, config.max_visible_cells, current_first);
     }
     let cells = drafts
         .into_iter()
         .map(|draft| {
-            let intensity =
-                super::normalized_log_intensity(draft.quantity, reference, config.gamma);
+            let intensity = key.intensity(draft.at_ms, draft.quantity, draft.peak, config.gamma);
             HeatmapCell {
                 generation: draft.generation,
                 side: draft.side,
@@ -174,6 +208,79 @@ pub(super) fn finish_with_priority(
         })
         .collect();
     (cells, dropped)
+}
+
+/// The `limit` drafts the cap keeps, in rank order. The original position
+/// breaks equal ranks, so ties at the cap preserve side, geometry and
+/// carried/observed provenance. Ranked on integer keys; [`rank_drafts`] when
+/// a quantity or bucket does not fit one.
+fn keep_strongest(drafts: Vec<DraftCell>, limit: usize, current_first: bool) -> Vec<DraftCell> {
+    let (Some(quantities), Some(buckets)) = (
+        super::model::exact_keys(drafts.iter().map(|draft| draft.quantity)),
+        super::model::exact_keys(drafts.iter().map(|draft| draft.price_bucket)),
+    ) else {
+        return rank_drafts(drafts, limit, current_first);
+    };
+    let mut keys: Vec<_> = drafts
+        .iter()
+        .zip(quantities.into_iter().zip(buckets))
+        .enumerate()
+        .map(|(index, (draft, (quantity, bucket)))| {
+            (
+                current_first && !draft.current_book,
+                draft.time_averaged,
+                Reverse(if current_first {
+                    total_key(draft.x1)
+                } else {
+                    0
+                }),
+                Reverse(quantity),
+                draft.generation,
+                bucket,
+                total_key(draft.x0),
+                index,
+            )
+        })
+        .collect();
+    keys.select_nth_unstable(limit);
+    keys.truncate(limit);
+    keys.sort_unstable();
+    let mut slots: Vec<Option<DraftCell>> = drafts.into_iter().map(Some).collect();
+    keys.into_iter()
+        .filter_map(|key| slots[key.7].take())
+        .collect()
+}
+
+/// `value` as an integer ordered as [`f64::total_cmp`] orders it.
+fn total_key(value: f64) -> i64 {
+    let bits = value.to_bits() as i64;
+    bits ^ (((bits >> 63) as u64) >> 1) as i64
+}
+
+/// [`keep_strongest`] on the drafts themselves.
+fn rank_drafts(drafts: Vec<DraftCell>, limit: usize, current_first: bool) -> Vec<DraftCell> {
+    let mut ranked: Vec<_> = drafts.into_iter().enumerate().collect();
+    let rank = |a: &(usize, DraftCell), b: &(usize, DraftCell)| {
+        (current_first && !a.1.current_book)
+            .cmp(&(current_first && !b.1.current_book))
+            .then_with(|| a.1.time_averaged.cmp(&b.1.time_averaged))
+            .then_with(|| {
+                if current_first {
+                    b.1.x1.total_cmp(&a.1.x1)
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| b.1.quantity.cmp(&a.1.quantity))
+            .then_with(|| a.1.generation.cmp(&b.1.generation))
+            .then_with(|| a.1.price_bucket.cmp(&b.1.price_bucket))
+            .then_with(|| a.1.x0.total_cmp(&b.1.x0))
+            .then_with(|| a.0.cmp(&b.0))
+    };
+    ranked.select_nth_unstable_by(limit, rank);
+    ranked.truncate(limit);
+    ranked.sort_unstable_by(rank);
+    ranked.into_iter().map(|(_, draft)| draft).collect()
 }
 
 /// Where the book is missing over `[start_ms, end_ms)`, located by `locate`:
@@ -205,25 +312,43 @@ pub(super) fn book_gaps(
         })
         .collect();
     // Prints can precede the first captured snapshot: that absence is a mark,
-    // never a transparent stretch that reads as an empty book.
-    let leading = match history.coverage_segments().next() {
-        Some(first) if first.start_ms > start_ms => {
-            match (locate(start_ms), locate(first.start_ms.min(end_ms))) {
-                (Some(x0), Some(x1)) if x1 > x0 => Some((Some(first.generation), x0, x1)),
-                _ => None,
-            }
-        }
-        None => Some((None, 0.0, 1.0)),
+    // never a transparent stretch that reads as an empty book. Where retention
+    // or a cap evicted the front of the book, that stretch says so instead.
+    let kept_from = match history.coverage_segments().next() {
+        Some(first) if first.start_ms > start_ms => Some((Some(first.generation), first.start_ms)),
+        None => Some((None, end_ms)),
         Some(_) => None,
     };
-    gaps.extend(leading.map(|(to_generation, x0, x1)| GapPrimitive {
-        from_generation: None,
-        to_generation,
-        x0,
-        x1,
-        reason: BEFORE_CAPTURE.to_owned(),
-        lead_span: None,
-    }));
+    if let Some((to_generation, kept_from)) = kept_from {
+        let evicted_from = history
+            .book_eviction()
+            .filter(|eviction| to_generation.is_none() || eviction.retained_from_ms >= kept_from)
+            .map_or(kept_from, |eviction| eviction.captured_from_ms);
+        for (from, to, reason) in [
+            (start_ms, evicted_from, BEFORE_CAPTURE),
+            (evicted_from.max(start_ms), kept_from, HISTORY_EVICTED),
+        ] {
+            let (from, to) = (from.max(start_ms), to.min(end_ms));
+            if to <= from {
+                continue;
+            }
+            let located = if to_generation.is_none() && from == start_ms && to == end_ms {
+                Some((0.0, 1.0))
+            } else {
+                locate(from).zip(locate(to))
+            };
+            if let Some((x0, x1)) = located.filter(|(x0, x1)| x1 > x0) {
+                gaps.push(GapPrimitive {
+                    from_generation: None,
+                    to_generation,
+                    x0,
+                    x1,
+                    reason: reason.to_owned(),
+                    lead_span: None,
+                });
+            }
+        }
+    }
     gaps.sort_by(|a, b| a.x0.total_cmp(&b.x0).then_with(|| a.x1.total_cmp(&b.x1)));
     gaps
 }
