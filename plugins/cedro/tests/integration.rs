@@ -17,7 +17,7 @@ async fn cedro_handshake(
     reader: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
     writer: &mut tokio::net::tcp::OwnedWriteHalf,
 ) {
-    writer.write_all(b"Software Key:\r\n").await.unwrap();
+    writer.write_all(b"Connecting...\r\n").await.unwrap();
     writer.flush().await.unwrap();
     let mut key_line = String::new();
     reader.read_line(&mut key_line).await.unwrap();
@@ -135,31 +135,33 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
                     .write_all(b"V:WINFUT:A:090005500:131805:85:120:5:2:0:V:0\r\n")
                     .await
                     .unwrap();
-            } else if cmd == "SAB WINFUT" {
+            } else if cmd == "BQT WINFUT" {
                 write_half
-                    .write_all(b"Z:WINFUT:A:0:A:131800:20:4:15040900\r\n")
+                    .write_all(b"B:WINFUT:A:0:A:131800:20:85:15040900:1:L\r\n")
                     .await
                     .unwrap();
                 write_half
-                    .write_all(b"Z:WINFUT:A:0:V:131805:15:3:15040900\r\n")
+                    .write_all(b"B:WINFUT:A:0:V:131805:15:3:15040900:2:L\r\n")
                     .await
                     .unwrap();
-                write_half.write_all(b"Z:WINFUT:E\r\n").await.unwrap();
+                write_half.write_all(b"B:WINFUT:E\r\n").await.unwrap();
                 // Post-snapshot update and deletion.
                 write_half
-                    .write_all(b"Z:WINFUT:U:0:V:131805:25:5:15040901\r\n")
+                    .write_all(b"B:WINFUT:U:0:0:V:131805:25:3:15040901:2:L\r\n")
                     .await
                     .unwrap();
-                write_half.write_all(b"Z:WINFUT:D:1:A:0\r\n").await.unwrap();
+                write_half.write_all(b"B:WINFUT:D:1:A:0\r\n").await.unwrap();
             } else if cmd.starts_with("GCH WINFUT N ") {
                 let parts: Vec<&str> = cmd.split_whitespace().collect();
                 let req_id = parts[3];
+                // The real server echoes the id upper-cased.
+                let echoed = req_id.to_ascii_uppercase();
                 assert!(req_id.len() <= 14);
                 assert_eq!(parts[4], "5");
                 let candle_line = format!(
-                    "H:WINFUT:{req_id}:131900:131800:131950:131780:131500:420:1500:197850000:202604150905:0\r\n"
+                    "H:WINFUT:{echoed}:131900:131800:131950:131780:131500:420:1500:197850000:202604150905:0\r\n"
                 );
-                let end_line = format!("H:WINFUT:{req_id}:E\r\n");
+                let end_line = format!("H:WINFUT:{echoed}:E\r\n");
                 write_half.write_all(candle_line.as_bytes()).await.unwrap();
                 write_half.write_all(end_line.as_bytes()).await.unwrap();
             } else if cmd == "QUIT" {
@@ -185,6 +187,7 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
         }),
         missing_credentials_notice: None,
         reconnect_delay: Duration::from_millis(100),
+        tape_dir: None,
     };
 
     let bridge_task = tokio::spawn(run_bridge(opts));
@@ -249,9 +252,23 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
     let mut saw_symbol_caps = false;
     let mut saw_backfill = false;
     let mut saw_live_trade = false;
-    while !(saw_merged_quote && saw_symbol_caps && saw_backfill && saw_live_trade) {
+    let mut saw_connected = false;
+    while !(saw_merged_quote && saw_symbol_caps && saw_backfill && saw_live_trade && saw_connected)
+    {
         let msg = read_host_json(&mut h_lines).await;
         match msg["type"].as_str().unwrap_or("") {
+            // The host holds the tab's link at "connecting" until a
+            // `connected` notice, and ignores arrivals until then: it lands
+            // once the backfill is out and before the first live print.
+            "notice" if msg["level"] == "connected" => {
+                assert_eq!(msg["symbol"], "WINFUT");
+                assert!(saw_backfill, "connected must follow the tape backfill");
+                assert!(
+                    !saw_live_trade,
+                    "connected must precede the first live trade"
+                );
+                saw_connected = true;
+            }
             "symbol_capabilities" => {
                 assert_eq!(msg["symbol"], "WINFUT");
                 assert_eq!(msg["data_mode"], "realtime");
@@ -286,7 +303,8 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
         }
     }
 
-    // 4. Subscribe book and verify snapshot + update delta + delete-to-zero delta.
+    // 4. Subscribe book. The snapshot, the `U` and the `D` arrive inside one
+    // flush window, so the host gets one image carrying the net book.
     write_host_json(
         &mut h_write,
         json!({"type": "subscribe_book", "symbol": "WINFUT", "depth": 20}),
@@ -296,24 +314,8 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
     let snap = read_host_json(&mut h_lines).await;
     assert_eq!(snap["type"], "book_snapshot");
     assert_eq!(snap["sequence"], 1);
-    assert_eq!(snap["bids"], json!([{"price": "131800", "quantity": "20"}]));
-    assert_eq!(snap["asks"], json!([{"price": "131805", "quantity": "15"}]));
-
-    let delta_u = read_host_json(&mut h_lines).await;
-    assert_eq!(delta_u["type"], "book_delta");
-    assert_eq!(delta_u["sequence"], 2);
-    assert_eq!(
-        delta_u["asks"],
-        json!([{"price": "131805", "quantity": "25"}])
-    );
-
-    let delta_d = read_host_json(&mut h_lines).await;
-    assert_eq!(delta_d["type"], "book_delta");
-    assert_eq!(delta_d["sequence"], 3);
-    assert_eq!(
-        delta_d["bids"],
-        json!([{"price": "131800", "quantity": "0"}])
-    );
+    assert_eq!(snap["bids"], json!([]));
+    assert_eq!(snap["asks"], json!([{"price": "131805", "quantity": "25"}]));
 
     // 5. Fetch historical candles (`GCH`) using canonical `interval_ms`/`span_ms`.
     write_host_json(
@@ -407,6 +409,7 @@ async fn stops_auto_reconnect_on_e6_duplicate_login_and_emits_attention_notice()
         }),
         missing_credentials_notice: None,
         reconnect_delay: Duration::from_millis(60),
+        tape_dir: None,
     };
 
     let bridge_task = tokio::spawn(run_bridge(opts));
@@ -541,6 +544,7 @@ async fn follows_e12_redirect_and_resubscribes_active_symbols() {
         }),
         missing_credentials_notice: None,
         reconnect_delay: Duration::from_millis(100),
+        tape_dir: None,
     };
 
     let bridge_task = tokio::spawn(run_bridge(opts));
@@ -574,4 +578,224 @@ async fn follows_e12_redirect_and_resubscribes_active_symbols() {
     t1.await.unwrap();
     t2.await.unwrap();
     assert!(saw_quit_srv2.load(Ordering::SeqCst));
+}
+
+/// One plugin run: Cedro answers `GQT WINZ26 S` with `snapshot` then the end marker and `live`;
+/// returns every Plugin->Host line up to the live trade, then shuts the bridge down.
+async fn journaled_session(tape_dir: &std::path::Path, snapshot: &str, live: &str) -> Vec<Value> {
+    let cedro_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cedro_addr = cedro_listener.local_addr().unwrap();
+    let host_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host_addr = host_listener.local_addr().unwrap();
+    let answer = format!("{snapshot}V:WINZ26:E\r\n{live}");
+
+    let cedro_task = tokio::spawn(async move {
+        let (stream, _) = cedro_listener.accept().await.unwrap();
+        let (read_half, mut write_half) = stream.into_split();
+        let mut reader = BufReader::new(read_half);
+        cedro_handshake(&mut reader, &mut write_half).await;
+        let mut line = String::new();
+        while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
+            match line.trim() {
+                "GTC" => write_half
+                    .write_all(b"GTC:20261215090000\r\n")
+                    .await
+                    .unwrap(),
+                "GQT WINZ26 S" => write_half.write_all(answer.as_bytes()).await.unwrap(),
+                _ => {}
+            }
+            write_half.flush().await.unwrap();
+            line.clear();
+        }
+    });
+
+    let opts = BridgeOptions {
+        host_addr: host_addr.to_string(),
+        token: "tok".into(),
+        default_symbols: vec!["WINZ26".into()],
+        cedro_config: Some(CedroConfig {
+            hosts: vec![cedro_addr.to_string()],
+            user: "trader1".into(),
+            password: "secret123".into(),
+            software_key: "TESTKEY".into(),
+            connect_timeout: Duration::from_secs(3),
+            handshake_timeout: Duration::from_secs(3),
+            reader_channel_capacity: DEFAULT_READER_CHANNEL_CAPACITY,
+        }),
+        missing_credentials_notice: None,
+        reconnect_delay: Duration::from_millis(100),
+        tape_dir: Some(tape_dir.to_path_buf()),
+    };
+    let bridge_task = tokio::spawn(run_bridge(opts));
+    let (host_stream, _) = host_listener.accept().await.unwrap();
+    let (h_read, mut h_write) = host_stream.into_split();
+    let mut h_lines = BufReader::new(h_read).lines();
+    let _hello = read_host_json(&mut h_lines).await;
+    // Let the session date (`GTC`) land before the tape is asked for.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    write_host_json(
+        &mut h_write,
+        json!({"type": "subscribe_tape", "symbol": "WINZ26", "backfill_count": 1000}),
+    )
+    .await;
+    let mut seen = Vec::new();
+    loop {
+        let msg = read_host_json(&mut h_lines).await;
+        let done = msg["type"] == "trade";
+        seen.push(msg);
+        if done {
+            break;
+        }
+    }
+    write_host_json(&mut h_write, json!({"type": "shutdown"})).await;
+    bridge_task.await.unwrap().unwrap();
+    cedro_task.abort();
+    seen
+}
+
+#[tokio::test]
+async fn a_reopened_plugin_backfills_the_journal_and_marks_the_closed_stretch() {
+    let tape_dir = std::env::temp_dir().join(format!("cedro-reopen-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tape_dir);
+
+    // First run: one snapshot print, one live print at 09:00:05.500 BRT.
+    journaled_session(
+        &tape_dir,
+        "V:WINZ26:A:090001000:131800:120:45:10:1:0:A:0\r\n",
+        "V:WINZ26:A:090005500:131805:85:120:5:2:0:V:0\r\n",
+    )
+    .await;
+    // Reopened half an hour later: Cedro's snapshot no longer reaches back to the first run.
+    let seen = journaled_session(
+        &tape_dir,
+        "V:WINZ26:A:093000000:131900:120:45:3:3:0:A:0\r\n",
+        "V:WINZ26:A:093001000:131905:85:120:1:4:0:V:0\r\n",
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&tape_dir);
+
+    let of_type = |kind: &str| seen.iter().find(|m| m["type"] == kind).cloned();
+    let backfill = of_type("tape_backfill").expect("a backfill");
+    let ids: Vec<_> = backfill["trades"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["trade_id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(ids, ["1", "2", "3"], "journal first, then the snapshot");
+    let gap = of_type("tape_gap").expect("the closed stretch is marked");
+    // 09:00:05.500 and 09:30:00.000 BRT on 2026-12-15, in UTC milliseconds.
+    assert_eq!(gap["from_ms"], 1_797_336_005_500_i64);
+    assert_eq!(gap["to_ms"], 1_797_337_800_000_i64);
+}
+
+#[tokio::test]
+async fn a_cedro_reconnect_resends_only_what_the_host_does_not_hold() {
+    let tape_dir = std::env::temp_dir().join(format!("cedro-resend-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tape_dir);
+    let cedro_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cedro_addr = cedro_listener.local_addr().unwrap();
+    let host_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host_addr = host_listener.local_addr().unwrap();
+    let one = "V:WINZ26:A:090001000:131800:120:45:10:1:0:A:0\r\n";
+    let two = "V:WINZ26:A:090005500:131805:85:120:5:2:0:V:0\r\n";
+    let three = "V:WINZ26:A:090007000:131810:85:120:5:3:0:V:0\r\n";
+    let four = "V:WINZ26:A:090008000:131815:85:120:5:4:0:V:0\r\n";
+    // The first session drops after its live print; the second replays the whole day.
+    let answers = [
+        format!("{one}V:WINZ26:E\r\n{two}"),
+        format!("{one}{two}{three}V:WINZ26:E\r\n{four}"),
+    ];
+
+    let cedro_task = tokio::spawn(async move {
+        for (session, answer) in answers.into_iter().enumerate() {
+            let (stream, _) = cedro_listener.accept().await.unwrap();
+            let (read_half, mut write_half) = stream.into_split();
+            let mut reader = BufReader::new(read_half);
+            cedro_handshake(&mut reader, &mut write_half).await;
+            let mut line = String::new();
+            while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
+                match line.trim() {
+                    "GTC" => write_half
+                        .write_all(b"GTC:20261215090000\r\n")
+                        .await
+                        .unwrap(),
+                    "GQT WINZ26 S" => {
+                        write_half.write_all(answer.as_bytes()).await.unwrap();
+                        write_half.flush().await.unwrap();
+                        if session == 0 {
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                write_half.flush().await.unwrap();
+                line.clear();
+            }
+            if session == 1 {
+                // Keep the second session open until the test ends.
+                std::future::pending::<()>().await;
+            }
+        }
+    });
+
+    let opts = BridgeOptions {
+        host_addr: host_addr.to_string(),
+        token: "tok".into(),
+        default_symbols: vec!["WINZ26".into()],
+        cedro_config: Some(CedroConfig {
+            hosts: vec![cedro_addr.to_string()],
+            user: "trader1".into(),
+            password: "secret123".into(),
+            software_key: "TESTKEY".into(),
+            connect_timeout: Duration::from_secs(3),
+            handshake_timeout: Duration::from_secs(3),
+            reader_channel_capacity: DEFAULT_READER_CHANNEL_CAPACITY,
+        }),
+        missing_credentials_notice: None,
+        reconnect_delay: Duration::from_millis(100),
+        tape_dir: Some(tape_dir.clone()),
+    };
+    let bridge_task = tokio::spawn(run_bridge(opts));
+    let (host_stream, _) = host_listener.accept().await.unwrap();
+    let (h_read, mut h_write) = host_stream.into_split();
+    let mut h_lines = BufReader::new(h_read).lines();
+    let _hello = read_host_json(&mut h_lines).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    write_host_json(
+        &mut h_write,
+        json!({"type": "subscribe_tape", "symbol": "WINZ26", "backfill_count": 1000}),
+    )
+    .await;
+
+    let ids = |msg: &Value, key: &str| -> Vec<String> {
+        msg[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["trade_id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let mut backfills = Vec::new();
+    let mut live = Vec::new();
+    while live.len() < 2 {
+        let msg = read_host_json(&mut h_lines).await;
+        match msg["type"].as_str().unwrap_or("") {
+            "tape_backfill" => backfills.push(ids(&msg, "trades")),
+            "trade" => live.push(msg["trade"]["trade_id"].as_str().unwrap().to_string()),
+            _ => {}
+        }
+    }
+    write_host_json(&mut h_write, json!({"type": "shutdown"})).await;
+    let _ = bridge_task.await;
+    cedro_task.abort();
+    let _ = std::fs::remove_dir_all(&tape_dir);
+
+    assert_eq!(
+        backfills,
+        [vec!["1"], vec!["3"]],
+        "the resend holds only the missed print"
+    );
+    assert_eq!(live, ["2", "4"]);
 }

@@ -209,6 +209,10 @@ fn tape_health(tab: &dyn HealthTab) -> Option<TapeHealthSnapshot> {
     if arrival_latency_ms.is_none() && split.is_none() {
         return None;
     }
+    #[allow(
+        deprecated,
+        reason = "the retired `intake_lag` is still sent, always `null`, until its removal"
+    )]
     Some(TapeHealthSnapshot {
         arrival_latency_ms,
         feed_arrival_latency_ms: split.map(|s| s.arrival_lag_ms),

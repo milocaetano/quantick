@@ -41,6 +41,7 @@ fn dual_collection_reference(
             tape_from_ms: timeline.lane_start_ms(),
             reach_ms: None,
             dots: Some(&mixed),
+            match_before_tape: false,
         },
         false,
     );

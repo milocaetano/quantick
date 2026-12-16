@@ -43,7 +43,7 @@ pub(crate) fn effects(effects: Effects) -> SurfaceResponse {
     });
     response.merge(crate::surfaces::toast::effects(
         quantick_ui_model::toast::Effects {
-            undo_drawing: effects.mixed,
+            undo_drawing: if effects.mixed { vec![(0, Default::default())] } else { vec![] },
         },
     ));
     response

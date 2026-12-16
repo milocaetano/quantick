@@ -247,6 +247,18 @@ pub struct FeedContinuity {
     pub non_monotonic: bool,
 }
 
+impl FeedContinuity {
+    /// A stretch no recording covers (the source was not running): a gap of unknown loss.
+    #[must_use]
+    pub const fn unrecorded(gap: FeedGap) -> Self {
+        Self {
+            gap: Some(gap),
+            missing_messages: None,
+            non_monotonic: false,
+        }
+    }
+}
+
 /// Cumulative diagnostics survive eviction from the bounded on-chart gap list.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct FeedIntegrity {

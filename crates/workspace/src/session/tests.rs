@@ -323,3 +323,28 @@ fn a_finished_delete_answers_where_its_panes_went() {
     );
     assert_eq!(session.finish_delete(third), Err(LayoutError::Last));
 }
+
+/// A pane shows its tab's copy of a strip layout, so the count the strip's
+/// snapshot reads is the copy's, not the strip layout's.
+#[test]
+fn a_pane_counts_what_its_tabs_copy_shows() {
+    let mut session = LayoutSession::new(LayoutBook::starter(Vec::new()));
+    let public = session.book().active_id();
+    session.register_in(10, 1, None);
+    session.seed(1, None, None);
+    session.own_copies([(10, 1)]);
+    let copy = session.layout(1);
+    assert_ne!(copy, public);
+    session.indicators_mut(copy).unwrap().push(cvd());
+    assert_eq!(
+        session.shown_count(1, public),
+        1,
+        "the chart shows the copy"
+    );
+    assert!(session.book().get(public).unwrap().indicators.is_empty());
+    assert_eq!(
+        session.shown_count(2, public),
+        0,
+        "a pane that is not there"
+    );
+}

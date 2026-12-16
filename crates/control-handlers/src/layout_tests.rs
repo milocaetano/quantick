@@ -301,3 +301,16 @@ fn a_fold_with_nothing_to_fold_answers_unchanged_or_refuses() {
         assert_eq!(error.context.details, None, "{capability}: no refusal code");
     }
 }
+
+/// The strip's snapshot counts what the focused pane shows through the owner,
+/// lights the layout it is told to, and counts none of its own.
+#[test]
+fn the_snapshot_counts_what_the_owner_says_each_layout_shows() {
+    let book = LayoutBook::starter(Vec::new());
+    let first = book.active_id();
+    let rows = layout_tabs(&book, first, |layout| usize::from(layout == first) * 3);
+    let row = rows.iter().find(|row| row.layout_id.get() == first.0);
+    let row = row.expect("the active layout's row");
+    assert!(row.active);
+    assert_eq!(row.indicator_count.get(), 3);
+}

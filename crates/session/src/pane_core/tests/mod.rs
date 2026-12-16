@@ -12,6 +12,7 @@ use quantick_drawings::{self as drawings, ChartPoint, DrawingScope};
 use rust_decimal::Decimal;
 
 mod alert_observation_tests;
+mod flow_history_tests;
 mod lane_transport_tests;
 mod layer_reads_tests;
 mod renko_tests;
