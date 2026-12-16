@@ -1,4 +1,5 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use crate::chart_settings::{ChartStyleHost, ChartStyleOwner};
 use crate::test_support::{FakeAccess, FakeWindow};

@@ -1,5 +1,6 @@
 //! The scene walk over a fake window: what it lists, in which order, and why.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use std::cell::Cell;
 
