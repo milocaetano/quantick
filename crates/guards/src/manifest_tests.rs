@@ -197,3 +197,47 @@ fn the_feature_list_is_found_after_default_features() {
         ["a"]
     );
 }
+
+/// Whitespace around a header's dots is no part of the key, inside quotes
+/// it is; and a header that ends in `dependencies]` is a dependency table
+/// whatever else it says, as it was before this parser.
+#[test]
+fn a_spaced_header_is_the_table_it_spells() {
+    assert_eq!(
+        split_header("[target.'cfg(a . b)' . dependencies . foo] # note"),
+        Some((
+            "[target.'cfg(a . b)'.dependencies]".to_owned(),
+            Some("foo".to_owned())
+        ))
+    );
+    assert_eq!(
+        split_header("[ dev-dependencies ]"),
+        Some(("[dev-dependencies]".to_owned(), None))
+    );
+    assert_eq!(
+        split_header("[odd build-dependencies]"),
+        Some(("[odd build-dependencies]".to_owned(), None))
+    );
+}
+
+/// A trailing comment says nothing about the entry, and a `#` inside a
+/// string is no comment.
+#[test]
+fn a_trailing_comment_is_not_read_as_a_key() {
+    let read = dependencies(
+        "[dependencies]\nlang = { package = \"quantick-pine\", path = \"../pine\" } # workspace = true\n\
+         odd = { path = \"../a#b\" } # optional = true\n",
+        &[],
+    );
+    let read: Vec<(Option<String>, bool)> = read
+        .into_iter()
+        .map(|d| (d.sibling.clone(), d.is_optional()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (Some("pine".to_owned()), false),
+            (Some("a#b".to_owned()), false)
+        ]
+    );
+}

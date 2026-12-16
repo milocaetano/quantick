@@ -194,13 +194,31 @@ fn resolve(table: String, key: String, value: String, workspace: &[Dependency]) 
 /// A dependency-table header split into the table it belongs to and, for a
 /// sub-table, the dependency it names: `[dependencies.egui]` is
 /// `([dependencies], egui)`. `None` for a header that is no dependency table.
+///
+/// TOML allows whitespace around a key's dots, so `[dependencies . foo]` is
+/// read as `[dependencies.foo]`. And whatever the matching below makes of a
+/// header, one whose text ends in `dependencies]` is a dependency table: the
+/// test the guards used before this parser, kept as a floor.
 fn split_header(header: &str) -> Option<(String, Option<String>)> {
-    // A trailing comment is not part of the header.
-    let header = header.split('#').next().unwrap_or(header).trim();
+    let header = strip_comment(header).trim();
+    split_normalised(header).or_else(|| {
+        (header.ends_with("dependencies]") && !header.starts_with("[["))
+            .then(|| (header.to_owned(), None))
+    })
+}
+
+/// [`split_header`] over a header with its dots' whitespace removed.
+fn split_normalised(header: &str) -> Option<(String, Option<String>)> {
     let inner = header.strip_prefix('[')?.strip_suffix(']')?.trim();
     if inner.starts_with('[') {
         return None;
     }
+    let inner = split_outside_quotes(inner, '.')
+        .iter()
+        .map(|segment| segment.trim())
+        .collect::<Vec<_>>()
+        .join(".");
+    let inner = inner.as_str();
     for kind in TABLE_KINDS {
         if inner == *kind || inner.ends_with(&format!(".{kind}")) {
             return Some((format!("[{inner}]"), None));
@@ -220,6 +238,37 @@ fn split_header(header: &str) -> Option<(String, Option<String>)> {
     let table = &inner[..at - 1];
     let key = unquote(&inner[at..]).to_owned();
     (!key.is_empty()).then(|| (format!("[{table}]"), Some(key)))
+}
+
+/// `text` split at every `separator` outside a quoted string.
+fn split_outside_quotes(text: &str, separator: char) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut start = 0;
+    for (at, c) in text.char_indices() {
+        match quote {
+            Some(open) if c == open => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == separator => {
+                parts.push(&text[start..at]);
+                start = at + c.len_utf8();
+            }
+            None => {}
+        }
+    }
+    parts.push(&text[start..]);
+    parts
+}
+
+/// A line without its trailing `#` comment: the text before the first `#`
+/// outside a quoted string. So `{ path = "../pine" } # not workspace = true`
+/// says nothing about inheritance.
+fn strip_comment(line: &str) -> &str {
+    split_outside_quotes(line, '#')
+        .first()
+        .copied()
+        .unwrap_or(line)
 }
 
 /// A key or header segment without its surrounding quotes.
@@ -263,10 +312,10 @@ fn raw_entries(text: &str, section: impl Fn(&str) -> bool) -> Vec<(String, Strin
     let mut unclosed: Option<(String, String, String)> = None;
 
     for line in text.lines() {
-        let trimmed = line.trim();
+        let trimmed = strip_comment(line).trim();
 
         // A value still waiting for its closing bracket swallows this line,
-        // comments and all, rather than letting it be read as a new key.
+        // less its comment, rather than letting it be read as a new key.
         if let Some((at, key, value)) = unclosed.take() {
             let value = format!("{value} {trimmed}");
             if brackets_balance(&value) {
@@ -284,7 +333,7 @@ fn raw_entries(text: &str, section: impl Fn(&str) -> bool) -> Vec<(String, Strin
         let Some(at) = &header else {
             continue;
         };
-        if trimmed.starts_with('#') || trimmed.is_empty() {
+        if trimmed.is_empty() {
             continue;
         }
         let Some((key, value)) = trimmed.split_once('=') else {

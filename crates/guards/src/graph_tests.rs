@@ -751,9 +751,10 @@ fn manifests_and_the_exemptions_are_in_scope_at_edit_time() {
 
 /// The engine's edge to `pine` in every shape cargo accepts: the plain entry
 /// first, then a sub-table, a rename, dotted keys, and inheritance from the
-/// root manifest by name and through its table. `root` is the root manifest
-/// the shape needs, if any.
-fn edge_shapes() -> [(&'static str, &'static str, &'static str); 6] {
+/// root manifest by name and through its table, headers spaced around their
+/// dots, and a trailing comment that only mentions inheritance. `root` is the
+/// root manifest the shape needs, if any.
+fn edge_shapes() -> [(&'static str, &'static str, &'static str); 9] {
     [
         ("plain", "quantick-pine = { path = \"../pine\" }\n", ""),
         (
@@ -777,6 +778,21 @@ fn edge_shapes() -> [(&'static str, &'static str, &'static str); 6] {
             "language = { workspace = true }\n",
             "[workspace.dependencies]\n\
              language = { package = \"quantick-pine\", path = \"crates/pine\" }\n",
+        ),
+        (
+            "spaced-dot target table",
+            "\n[target.'cfg(windows)' . dependencies]\nquantick-pine = { path = \"../pine\" }\n",
+            "",
+        ),
+        (
+            "spaced-dot sub-table",
+            "[dependencies . quantick-pine]\npath = \"../pine\"\n",
+            "",
+        ),
+        (
+            "trailing comment",
+            "lang = { package = \"quantick-pine\", path = \"../pine\" } # not workspace = true\n",
+            "",
         ),
     ]
 }
