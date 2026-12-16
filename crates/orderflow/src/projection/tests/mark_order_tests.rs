@@ -95,7 +95,7 @@ fn reduction(step: u64) -> LiquidityEventPrimitive {
         timestamp_ms: i64::try_from(step % 5).unwrap(),
         before: Decimal::TEN,
         after: Decimal::ZERO,
-        // Mixed scales, so the integer key must rescale to order them.
+        // Mixed scales, so the cap must rank them as the decimals order.
         removed: Decimal::new(
             i64::try_from(step % 4).unwrap() * 10,
             1 + u32::try_from(step % 2).unwrap(),
