@@ -41,8 +41,8 @@ impl WorkspaceBundleAdapter<'_> {
     /// Route the file dialog's answer: a chosen path runs the intent the
     /// dialog was opened for, a lost dialog is reported once.
     pub(crate) fn poll_picker(&mut self) {
-        use crate::workspace_picker::WorkspacePick;
         use quantick_platform::dialog::DialogAnswer;
+        use quantick_shell_runtime::workspace_picker::WorkspacePick;
         match self.arrangement.workspace.picker_mut().poll() {
             None | Some((_, DialogAnswer::Cancelled)) => {}
             Some((_, DialogAnswer::Lost)) => report_picker_lost(self.arrangement.toast),
@@ -114,7 +114,9 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
         let files = &mut self.arrangement.workspace.files;
         match step {
             ReloadStep::Alerts => {
-                let _ = self.alerts.reload(crate::metrics::wall_clock_ms());
+                let _ = self
+                    .alerts
+                    .reload(quantick_shell_runtime::metrics::wall_clock_ms());
             }
             ReloadStep::Symbols => *self.added_symbols = symbols_file::load(files.symbols_path()),
             ReloadStep::DrawingPresets => {

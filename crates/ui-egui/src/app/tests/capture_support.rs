@@ -46,7 +46,7 @@ pub(super) fn loaded_observer_workspace(bars: u64) -> (QuantickApp, mpsc::Receiv
         };
         let column = (0..bars).map(|bar| bar as f64).collect::<Vec<_>>();
         pane.indicators
-            .apply(crate::indicator_worker::event_fixture::rebuilt(
+            .apply(crate::indicator_event_fixture::rebuilt(
                 slot,
                 descriptor,
                 vec![column],

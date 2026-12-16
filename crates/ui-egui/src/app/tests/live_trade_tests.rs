@@ -360,9 +360,9 @@ fn a_drain_stamps_its_prints_with_the_time_told_at_its_start_not_the_tick() {
     events
         .blocking_send(FeedEvent::LiveBatch(vec![print]))
         .unwrap();
-    crate::metrics::pin_wall_clock(Some(tick_ms + 50));
+    quantick_shell_runtime::metrics::pin_wall_clock(Some(tick_ms + 50));
     app.drain_tabs();
-    crate::metrics::pin_wall_clock(None);
+    quantick_shell_runtime::metrics::pin_wall_clock(None);
 
     let tab = app.active_tab();
     assert_eq!(tab.core.now.wall_ms, tick_ms + 50, "told at drain begin");

@@ -15,7 +15,7 @@ use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
 
 use super::arrangement_host::ArrangementHost;
 use crate::paper_trading::PaperTrading;
-use crate::workspace_store::WorkspaceStore;
+use quantick_shell_runtime::workspace_store::WorkspaceStore;
 
 pub(crate) use quantick_session::paper::SharedChange as PaperSettingsChange;
 

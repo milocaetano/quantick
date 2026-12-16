@@ -133,8 +133,9 @@ pub(crate) fn run() -> eframe::Result {
     // Feed and asset are configuration, not constants. A malformed external
     // config is fatal and surfaced, never silently ignored.
     let (mut config, source, describe) =
-        crate::surfaces::strategy_describe::provider::Worker::load_config(
+        quantick_shell_runtime::strategy_describe::Worker::load_config(
             startup.env.config_path.as_deref(),
+            &crate::store_home::path(quantick_stores::symbols_file::SYMBOLS_FILE),
             |name| std::env::var(name).ok(),
         )
         .unwrap_or_else(|e| {
@@ -184,7 +185,10 @@ pub(crate) fn run() -> eframe::Result {
         "starting quantick"
     );
 
-    let (mt, shelf) = (&config.metatrader, crate::paper_home::shelf_dir());
+    let (mt, shelf) = (
+        &config.metatrader,
+        quantick_shell_runtime::paper_home::shelf_dir(),
+    );
     let plugin = config.plugin_id_of(&opening.feed);
     let feed = feed::spawn_for_feed(opening.provider, plugin, &opening.symbol, mt, shelf);
 

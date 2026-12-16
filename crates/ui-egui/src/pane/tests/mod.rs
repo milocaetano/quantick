@@ -22,11 +22,11 @@ use quantick_layers::{ChartLayer, LayerActions};
 
 use crate::bands;
 use crate::chart::PriceScale;
-use crate::indicator_worker::SlotId;
 use crate::orderflow_view::OrderflowView;
 use crate::plot_area::PlotAreas;
 use crate::state::BarSpec;
 use crate::toolrail::Tool;
+use quantick_chart::indicator_session::SlotId;
 use quantick_chart::indicator_views::PaneSizing;
 
 use super::*;
@@ -382,7 +382,7 @@ fn add_indicator_view(pane: &mut ChartPane, kind: &str, columns: Vec<Vec<f64>>) 
         inputs: Vec::new(),
     };
     pane.indicators
-        .apply(crate::indicator_worker::event_fixture::rebuilt(
+        .apply(crate::indicator_event_fixture::rebuilt(
             slot, descriptor, columns,
         ));
     slot
@@ -485,7 +485,7 @@ fn pane_with_overlay(values: Vec<f64>) -> ChartPane {
         inputs: Vec::new(),
     };
     pane.indicators
-        .apply(crate::indicator_worker::event_fixture::rebuilt(
+        .apply(crate::indicator_event_fixture::rebuilt(
             slot,
             descriptor,
             vec![values],
@@ -1502,7 +1502,7 @@ fn g6_badge_pane() -> (ChartPane, crate::strategy_anchors::StrategyAnchors) {
             )),
         ),
         alarm: None,
-        cue: crate::audio::Cue::default(),
+        cue: quantick_strategy::sound::Cue::default(),
         mark: crate::strategy_anchors::AlarmMark::Quiet,
     };
     let mut anchors = crate::strategy_anchors::StrategyAnchors::default();

@@ -1,6 +1,6 @@
 //! Actual FLOW frame layering respects generic barcolor and configured candle paint.
 use super::*;
-use crate::indicator_worker::IndicatorEvent;
+use quantick_chart::indicator_session::IndicatorEvent;
 use quantick_indicators::{IndicatorDescriptor, PreviewFrame, Rgba8};
 use quantick_layers::OrderflowSwitch;
 

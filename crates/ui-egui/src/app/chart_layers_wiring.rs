@@ -12,9 +12,9 @@ use crate::chart_layers;
 use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::surfaces::{ChartSettingsSurface, FootprintChange};
-use crate::workspace_store::WorkspaceStore;
 use eframe::egui;
 use quantick_layers::ChartLayer;
+use quantick_shell_runtime::workspace_store::WorkspaceStore;
 use quantick_stores::footprint_config::FootprintConfig;
 
 use super::arrangement_host::ArrangementHost;

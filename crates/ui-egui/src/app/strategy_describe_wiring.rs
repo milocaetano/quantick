@@ -2,7 +2,6 @@
 //! conversation's decisions live in `quantick_ui_model::strategy_describe::conversation`.
 use super::arrangement_host::ArrangementHost;
 use crate::surfaces::Surfaces;
-use crate::surfaces::strategy_describe::provider::Worker;
 use quantick_control::error::ControlError;
 use quantick_control_handlers::strategy_describe::{Command, DescribeOwner, Status as Wire};
 use quantick_drawings::DrawingId;
@@ -10,6 +9,7 @@ use quantick_session::{
     pane_live_trade::drawing_region, script_draft, script_strategies::ScriptPlacement,
     strategies::TabStrategies,
 };
+use quantick_shell_runtime::strategy_describe::Worker;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::strategy_describe::{
     ChartFacts, Context, Effects, HistoricalClose, Intent, MAX_BARS, State, Status,

@@ -63,7 +63,7 @@ impl FakeWindow {
                 replay: None,
             },
             crate::scratch::thread_dir("fake-window"),
-            crate::metrics::test_now(),
+            quantick_shell_runtime::metrics::test_now(),
         );
         Self {
             tabs: ArrangementHost::new(
@@ -183,8 +183,8 @@ impl quantick_control_handlers::notify::AttentionHost for FakeWindow {
 /// A speaker that always plays.
 struct FakeSpeaker;
 
-impl crate::audio::AlertSink for FakeSpeaker {
-    fn play(&mut self, _cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
+impl quantick_alerts::delivery::AlertSink for FakeSpeaker {
+    fn play(&mut self, _cues: &[quantick_strategy::sound::Cue]) -> Result<(), &'static str> {
         Ok(())
     }
 }

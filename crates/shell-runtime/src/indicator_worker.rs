@@ -1,26 +1,11 @@
-//! The indicator worker, on this window's threads and clock; the runtime is
+//! The indicator worker, on the feed host's threads and clock; the runtime is
 //! `quantick_chart::indicator_session`'s.
-#[cfg(test)]
-use event_fixture::trade;
-pub(crate) use quantick_chart::indicator_session::{
-    IndicatorCommand, IndicatorSource, IndicatorWorker, SlotId,
-};
-#[cfg(test)]
-pub(crate) use quantick_chart::indicator_session::{
-    IndicatorEvent, LaneProbe, LaneTransport, MAX_LANE_RUNGS, WorkerCommand,
-};
-#[cfg(test)]
-use quantick_engine::Bar;
+use quantick_chart::indicator_session::IndicatorWorker;
 use quantick_feed::worker_threads::OsThreads;
-#[cfg(test)]
-use quantick_indicators::Rgba8;
-#[cfg(test)]
-#[path = "indicator_worker/tests/event_fixture.rs"]
-pub(crate) mod event_fixture;
 
 /// Spawn the indicator thread.
 #[must_use]
-pub(crate) fn spawn() -> IndicatorWorker {
+pub fn spawn() -> IndicatorWorker {
     IndicatorWorker::start_live::<OsThreads>(quantick_stores::script_library::script_title)
 }
 
@@ -50,3 +35,19 @@ mod paint_tests;
 /// the chart with nothing on it.
 #[cfg(test)]
 mod exhaustion_reversal_chain_tests;
+
+/// A print on a deterministic ±2 wiggle, one every 100 ms from 1 s.
+#[cfg(test)]
+fn trade(i: u64) -> quantick_engine::Trade {
+    quantick_engine::Trade {
+        agg_id: i,
+        timestamp_ms: 1_000 + i as i64 * 100,
+        price: rust_decimal::Decimal::from(100 + (i % 5) as i64 - 2),
+        quantity: rust_decimal::Decimal::ONE,
+        side: if i.is_multiple_of(2) {
+            quantick_engine::Side::Buy
+        } else {
+            quantick_engine::Side::Sell
+        },
+    }
+}

@@ -19,7 +19,8 @@ use quantick_control::{
 };
 use serde_json::Value;
 
-use crate::{app::ControlWindow, metrics};
+use crate::app::ControlWindow;
+use quantick_shell_runtime::metrics;
 
 #[cfg(any(feature = "control-harness", test))]
 use super::super::contract::{PreparedDispatch, UiReadContext};
@@ -188,7 +189,7 @@ impl ControlAccess {
                     &profile,
                     self.seat.scopes(),
                     &ProtocolLimits::default(),
-                    crate::metrics::wall_clock_ms(),
+                    quantick_shell_runtime::metrics::wall_clock_ms(),
                 )
                 .expect("a worker dispatch always answers on the worker path"),
             PreparedDispatch::Ui(_) => {

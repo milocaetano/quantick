@@ -19,7 +19,7 @@ pub(crate) struct ArrangementAdapter<'a> {
     pub(super) config: &'a AppConfig,
     pub(super) style: &'a mut crate::style::ChartStyle,
     pub(super) pane_ids: &'a mut crate::canvas_layout::PaneIdAllocator,
-    pub(super) workspace: &'a mut crate::workspace_store::WorkspaceStore,
+    pub(super) workspace: &'a mut quantick_shell_runtime::workspace_store::WorkspaceStore,
     pub(super) indicators: &'a mut super::indicator_manager::IndicatorState,
     #[cfg(any(feature = "scenario-harness", test))]
     pub(super) harness: &'a crate::harness::Harness,
@@ -88,7 +88,10 @@ impl ArrangementAdapter<'_> {
         // and means one port for two listeners: the second loses the bind and
         // shows the feed's own MT5_BIND_FAILED notice, which is the honest
         // answer rather than a silently dead chart.
-        let (mt, shelf) = (&self.config.metatrader, crate::paper_home::shelf_dir());
+        let (mt, shelf) = (
+            &self.config.metatrader,
+            quantick_shell_runtime::paper_home::shelf_dir(),
+        );
         let plugin = self.config.plugin_id_of(&feed_id);
         let handle = feed::spawn_for_feed(provider, plugin, &symbol, mt, shelf);
         match opening {
@@ -148,7 +151,7 @@ impl ArrangementAdapter<'_> {
             inherit.spec,
             feed,
             trades_dir,
-            crate::metrics::now(std::time::Instant::now()),
+            quantick_shell_runtime::metrics::now(std::time::Instant::now()),
         );
         // The ticket settings are app-wide (`SharedSettings`): the new tab
         // starts with the ones the tab beside it carries.

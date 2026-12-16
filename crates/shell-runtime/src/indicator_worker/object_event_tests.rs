@@ -1,4 +1,5 @@
 use super::*;
+use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource};
 use quantick_chart::indicator_views::IndicatorViews;
 
 /// The M3 acceptance through the worker: the embedded zigzag script

@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-# `sound::decodes`, for `app`'s test over the clips it ships.
+# `sound::decodes`, for `shell-runtime`'s test over the clips it ships.
 test-support = []
 
 [dependencies]

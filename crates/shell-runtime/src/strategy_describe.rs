@@ -1,5 +1,8 @@
-//! The credential and HTTP client live on one worker with bounded mailboxes.
+//! The strategy-describe provider: the credential and HTTP client live on one
+//! worker with bounded mailboxes. The conversation and its window are the
+//! shell's; this is the [`Provider`] they talk to.
 use quantick_ui_model::error::ModelError;
+use quantick_ui_model::strategy_describe::settings::Settings;
 use quantick_ui_model::strategy_describe::{
     Context, Reply, Request,
     conversation::{Completion, Provider},
@@ -12,10 +15,10 @@ use std::{
     time::Duration,
 };
 
-pub(crate) use quantick_ui_model::strategy_describe::settings::Settings;
-
+/// The provider worker: unavailable by default, configured from the launch
+/// config's private `strategy_describe` section.
 #[derive(Default)]
-pub(crate) struct Worker {
+pub struct Worker {
     mailbox: Option<Mailbox>,
 }
 struct Mailbox {
@@ -27,9 +30,15 @@ struct Mailbox {
 impl Worker {
     /// The launch config, with this worker built from its private
     /// `strategy_describe` section; `explicit` is the operator's
-    /// `QUANTICK_CONFIG`, read once by the launch composition.
-    pub(crate) fn load_config(
+    /// `QUANTICK_CONFIG`, read once by the launch composition, and `symbols`
+    /// the symbols file the caller's home resolved.
+    ///
+    /// # Errors
+    ///
+    /// The config's own error, when it cannot be read or parsed.
+    pub fn load_config(
         explicit: Option<&std::path::Path>,
+        symbols: &std::path::Path,
         lookup: impl FnOnce(&str) -> Option<String>,
     ) -> Result<
         (
@@ -41,13 +50,20 @@ impl Worker {
     > {
         quantick_stores::config::load_with_private_section(
             explicit,
-            &crate::store_home::path(quantick_stores::symbols_file::SYMBOLS_FILE),
+            symbols,
             "strategy_describe",
             |settings: Settings| Self::configured(settings, lookup),
         )
     }
 
-    pub(crate) fn configured(
+    /// A worker built from `settings`, with `lookup` resolving the
+    /// credential's environment name. Disabled settings resolve nothing and
+    /// give an unavailable worker.
+    ///
+    /// # Errors
+    ///
+    /// Why the settings, endpoint or credential cannot start a provider.
+    pub fn configured(
         settings: Settings,
         lookup: impl FnOnce(&str) -> Option<String>,
     ) -> Result<Self, &'static str> {
@@ -84,7 +100,8 @@ impl Worker {
                     }
                     let exchange = async {
                         transport.request(&request)?;
-                        let body = protocol::body(&model, &request).map_err(|error| error.to_string())?;
+                        let body =
+                            protocol::body(&model, &request).map_err(|error| error.to_string())?;
                         let mut response = client
                             .post(endpoint.clone())
                             .header(reqwest::header::AUTHORIZATION, authorization.clone())
@@ -190,3 +207,7 @@ impl Provider for Worker {
         self.mailbox.as_ref()?.receive.try_recv().ok()
     }
 }
+
+#[cfg(test)]
+#[path = "strategy_describe_tests.rs"]
+mod strategy_describe_tests;

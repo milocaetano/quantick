@@ -61,7 +61,7 @@ impl JournalAccess for ControlAccess {
         self.append_event(event)
     }
     fn now_unix_ms(&self) -> i64 {
-        crate::metrics::wall_clock_ms()
+        quantick_shell_runtime::metrics::wall_clock_ms()
     }
     fn recorded_actor(&self) -> Option<(quantick_control::wire::ActorKind, &str)> {
         self.recorded_author()

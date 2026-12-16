@@ -23,7 +23,7 @@ fn tab(id: u64, dir: &std::path::Path) -> crate::shell::Tab {
             replay: None,
         },
         dir.to_path_buf(),
-        crate::metrics::test_now(),
+        quantick_shell_runtime::metrics::test_now(),
     );
     tab.time_panes
         .push(crate::pane::ChartPane::time(id + 1, 60_000));

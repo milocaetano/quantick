@@ -5,8 +5,8 @@
 
 use super::{LayoutAdapter, PaneByAddress as _};
 use crate::app::arrangement_host::ArrangementHost;
-use crate::indicator_worker::{IndicatorCommand, SlotId};
 use crate::pane::ChartPane;
+use quantick_chart::indicator_session::{IndicatorCommand, SlotId};
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_ui_model::indicator_layout::{
     IndicatorEdit, IndicatorLayout, IndicatorPanes, PaneAt, PaneRead, PaneReads,

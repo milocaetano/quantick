@@ -22,8 +22,8 @@ use quantick_workspace::market_settings::DrawingKey;
 
 use super::workspace_calls::WorkspaceCalls;
 use crate::control::layout::{LayoutOwner, LayoutTab};
-use crate::workspace_store::LayoutStore;
 use quantick_stores::market_settings;
+use quantick_workspace::layout_store::LayoutStore;
 
 mod bar_progress;
 mod desk;
@@ -110,7 +110,7 @@ pub(crate) struct LayoutAdapter<'a> {
     pub(super) tabs: &'a mut crate::app::arrangement_host::ArrangementHost,
     pub(super) active: usize,
     pub(super) indicators: &'a mut super::indicator_manager::IndicatorState,
-    pub(super) store: &'a mut crate::workspace_store::LayoutStore,
+    pub(super) store: &'a mut quantick_workspace::layout_store::LayoutStore,
     pub(super) book: &'a quantick_stores::workspaces::WorkspaceBookStore,
     pub(super) drawing_chrome: &'a mut crate::surfaces::DrawingChromeSurface,
     pub(super) toast: &'a mut crate::surfaces::ToastSurface,

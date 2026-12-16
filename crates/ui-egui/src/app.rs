@@ -2,10 +2,10 @@
 //! and lets the user switch bar type live.
 //!
 //! Coordinate math lives in [`crate::chart`] (pure, tested), trade → bar logic
-//! and the bar-type dispatch in [`crate::state`] (pure, tested), and metric math
-//! in [`crate::metrics`] (pure, tested). This layer owns the clocks, the tracing
-//! and the widgets, drains the feed each frame, and turns everything into egui
-//! shapes.
+//! and the bar-type dispatch in [`crate::state`] (pure, tested), and the frame
+//! threshold and wall clock in [`quantick_shell_runtime::metrics`]. This layer
+//! owns the tracing and the widgets, drains the feed each frame, and turns
+//! everything into egui shapes.
 //!
 //! What is on the canvas lives one layer down, in [`crate::pane`]: the bar
 //! series, the viewport, the drawings and the indicator slots belong to a
@@ -220,7 +220,7 @@ use quantick_chart::indicator_registry::TabSlot;
 /// This value is never retained on the app or used as a frame context.
 #[derive(Default)]
 pub(crate) struct AppLaunch {
-    pub describe: crate::surfaces::strategy_describe::provider::Worker,
+    pub describe: quantick_shell_runtime::strategy_describe::Worker,
     #[cfg(any(feature = "scenario-harness", test))]
     pub scenario: crate::hooks::ScenarioInputs,
     #[cfg(any(feature = "control-harness", test))]
@@ -327,7 +327,7 @@ impl QuantickApp {
         // window's own copy of the span, which the trader then edits.
         let reach_span_minutes = config.history.reach_span_minutes;
         let paper_state = crate::paper_state::load(&state_path);
-        let (trades_dir, consolidated) = crate::paper_home::startup_home(
+        let (trades_dir, consolidated) = crate::store_home::journal_home(
             config.paper.trades_dir.as_deref(),
             paper_state.trades_dir.as_deref(),
             &state_path,
@@ -340,7 +340,7 @@ impl QuantickApp {
             spec,
             feed,
             trades_dir.clone(),
-            crate::metrics::now(Instant::now()),
+            quantick_shell_runtime::metrics::now(Instant::now()),
         );
         // The ticket settings the trader left, unless a launch hook outranks them.
         tab.paper.restore_settings(&paper_state);
@@ -365,7 +365,7 @@ impl QuantickApp {
             surfaces: crate::surfaces::Surfaces::with_describe_provider(launch.describe),
             drawings: drawing_controller::DrawingController::new(),
             audio: replay_and_history::AlertState {
-                alerts: Box::new(crate::audio::Speaker::default()),
+                alerts: Box::new(quantick_shell_runtime::audio::Speaker::default()),
                 alert_failure: None,
             },
             health: health::HealthCounters::new(),
@@ -432,7 +432,7 @@ impl QuantickApp {
         {
             // A silent rescue would look like the app moved files on its
             // own; the toast says what happened and that copies were made.
-            let toast = crate::paper_home::import_toast(&summary);
+            let toast = quantick_paper::home::import_toast(&summary);
             app.runtime.tabs.runtime_mut(0).paper.show_toast(toast);
         }
         app

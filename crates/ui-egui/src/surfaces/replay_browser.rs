@@ -30,7 +30,7 @@ impl Default for ReplayIo {
         Self {
             loader: SessionLoader::default(),
             picker: DialogSlot::default(),
-            get_data: GetDataPanel::new(crate::paper_home::shelf_dir().as_deref()),
+            get_data: GetDataPanel::new(quantick_shell_runtime::paper_home::shelf_dir().as_deref()),
         }
     }
 }
@@ -205,7 +205,11 @@ pub(crate) trait ReplayBrowserExt {
 impl ReplayBrowserExt for ReplayBrowser {
     fn initialize(&mut self, stored: Option<&str>, day_before: Option<bool>) {
         self.dispatch(Intent::Initialize {
-            folder: crate::replay_home::resolve(stored),
+            // `QUANTICK_REPLAY_DIR`, read by the launch root.
+            folder: quantick_shell_runtime::replay_home::resolve(
+                crate::launch::operator_paths().replay_dir.as_deref(),
+                stored,
+            ),
             stored: stored.map(str::to_owned),
             day_before,
         });

@@ -21,7 +21,6 @@ use quantick_chart::geometry as chart;
 #[cfg(test)]
 use quantick_chart::work_meter;
 use quantick_chart::{indicator_style, live_strip, price_view, state, style, viewport};
-mod audio;
 mod bands;
 mod candle_style_window;
 mod canvas_layout;
@@ -35,19 +34,19 @@ mod floating_panes;
 mod footprint_panel;
 mod harness;
 mod hooks;
+#[cfg(test)]
+#[path = "indicator_event_fixture_tests.rs"]
+mod indicator_event_fixture;
 mod indicator_guide;
 mod indicator_legend;
 mod indicator_panel;
-mod indicator_worker;
 mod indicators;
 mod launch;
 mod layout_strip;
 mod loading;
-mod metrics;
 mod operability;
 mod orderflow_panel;
 mod orderflow_view;
-mod orderflow_worker;
 mod pane;
 use surfaces::{pane_header, toolrail};
 #[cfg(test)]
@@ -61,7 +60,6 @@ mod panel_test_support;
 mod paper_account;
 mod paper_calendar;
 mod paper_chrome;
-mod paper_home;
 mod paper_hud;
 mod paper_report;
 mod paper_state;
@@ -69,7 +67,6 @@ mod paper_trading;
 mod plot_area;
 mod popup;
 mod replay_get_data;
-mod replay_home;
 mod replay_view;
 mod risk_sizing;
 mod scene_painter;
@@ -90,8 +87,6 @@ mod time_header;
 mod toolbar;
 mod widget_surfaces;
 mod widgets;
-mod workspace_picker;
-mod workspace_store;
 
 /// Everything before a window exists lives in [`launch::boot`].
 fn main() -> eframe::Result {

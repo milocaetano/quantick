@@ -23,7 +23,7 @@ pub(in crate::app) fn begin_paper_panel_effects(
 pub(in crate::app) fn finish_paper_panel_effects(
     tabs: &mut ArrangementHost,
     config: &quantick_stores::config::AppConfig,
-    workspace: &mut crate::workspace_store::WorkspaceStore,
+    workspace: &mut quantick_shell_runtime::workspace_store::WorkspaceStore,
     response: crate::surfaces::PaperPanelEffects,
 ) {
     response.finish(&mut Settle(

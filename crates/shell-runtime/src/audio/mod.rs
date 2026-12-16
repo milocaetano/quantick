@@ -28,9 +28,8 @@ mod library;
 
 use quantick_platform::sound::{self, BeepStyle};
 
-pub use quantick_strategy::sound::{AlertSound, ClipId, Cue, PlayLength, SoundCategory};
-
-pub use quantick_alerts::delivery::AlertSink;
+use quantick_alerts::delivery::AlertSink;
+use quantick_strategy::sound::{AlertSound, ClipId, Cue, PlayLength};
 
 /// The shipped sink: platform sounds through the operating system, library
 /// clips through the default output device, whose opening and retry
@@ -95,14 +94,14 @@ fn clip(id: ClipId, length: PlayLength) -> sound::Clip {
 /// listening. Shared so a test can hand the app a sink and still read what
 /// the app played through it — the sink itself disappears into a `Box<dyn
 /// AlertSink>` the moment it is installed.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, Default, Clone)]
 pub struct RecordingAlerts {
     pub played: std::rc::Rc<std::cell::RefCell<Vec<Cue>>>,
     pub warmed: std::rc::Rc<std::cell::RefCell<Vec<Cue>>>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl RecordingAlerts {
     /// What has been played so far, in order, batches flattened.
     pub fn cues(&self) -> Vec<Cue> {
@@ -120,7 +119,7 @@ impl RecordingAlerts {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl AlertSink for RecordingAlerts {
     fn play(&mut self, cues: &[Cue]) -> Result<(), &'static str> {
         self.played.borrow_mut().extend_from_slice(cues);

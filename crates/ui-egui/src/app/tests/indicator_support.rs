@@ -43,8 +43,10 @@ pub(super) fn rebuild_pane_indicator(
     title: &str,
     values: Vec<f64>,
 ) {
-    app.active_tab_mut().flow_pane.indicators.apply(
-        crate::indicator_worker::event_fixture::rebuilt(
+    app.active_tab_mut()
+        .flow_pane
+        .indicators
+        .apply(crate::indicator_event_fixture::rebuilt(
             slot,
             quantick_indicators::IndicatorDescriptor {
                 title: title.to_owned(),
@@ -63,8 +65,7 @@ pub(super) fn rebuild_pane_indicator(
                 fills: Vec::new(),
             },
             vec![values],
-        ),
-    );
+        ));
 }
 
 /// The `(lo, hi)` a pane is drawing with right now: its manual range if the

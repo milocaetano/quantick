@@ -61,6 +61,9 @@ quantick-orderflow = { path = "../orderflow" }
 # The paper account: orders, sizing, the journal and the report numbers. This
 # crate keeps the ticket that draws it and the host wiring around it.
 quantick-paper = { path = "../paper" }
+# The shell's non-egui runtime: worker spawns, sound, the wall clock, the
+# workspace dialogs and the journal and replay homes.
+quantick-shell-runtime = { path = "../shell-runtime" }
 # The OS exception: the DPI adapter, the hidden-root paint pump, the
 # client-area probe, the exposed-window lookup, the user's folders and the
 # sound device, behind safe calls.
@@ -83,14 +86,15 @@ getrandom = { workspace = true }
 serde_json = { workspace = true }
 smallvec = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true }
-reqwest = { workspace = true }
 tracing = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }
 egui-phosphor = { workspace = true }
 
 [dev-dependencies]
+# The recording alert sink, the wall-clock pin and the layouts redirect.
+quantick-shell-runtime = { path = "../shell-runtime", features = ["test-support"] }
+tokio = { workspace = true }
 # Drives the whole app frame by frame: input, the clock, widget lookup by label.
 egui_kittest = { workspace = true }
 # Scratch directories the tests own and remove.
@@ -145,8 +149,6 @@ quantick-session = { path = "../session", features = ["test-support"] }
 quantick-workspace = { path = "../workspace", features = ["test-support"] }
 # The test home and scratch-path setters, kept out of the shipped binary.
 quantick-stores = { path = "../stores", features = ["test-support", "test-paths"] }
-# `sound::decodes`, which the shipped-clip test runs over the library.
-quantick-platform = { path = "../platform", features = ["test-support"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { workspace = true }

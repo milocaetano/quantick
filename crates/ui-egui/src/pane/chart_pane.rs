@@ -256,7 +256,7 @@ impl ChartPane {
     fn new(id: u64, spec: impl Into<BarConfiguration>, orderflow: Option<OrderflowView>) -> Self {
         let lit = orderflow.as_ref().map(|of| of.settings_panel.lights_on());
         let drawings = Drawings::on_canvas(quantick_appearance::ChartSurface::pane(lit).into());
-        let worker = crate::indicator_worker::spawn();
+        let worker = quantick_shell_runtime::indicator_worker::spawn();
         let layers = quantick_layers::LayerState::new(render_registry::standard().layers());
         Self {
             core: PaneCore::new(id, spec.into(), orderflow, worker, drawings, layers),
@@ -598,7 +598,7 @@ impl ChartPane {
 }
 
 #[cfg(test)]
-use crate::indicator_worker::SlotId;
+use quantick_chart::indicator_session::SlotId;
 
 #[cfg(test)]
 impl ChartPane {

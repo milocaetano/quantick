@@ -1,4 +1,5 @@
 use super::*;
+use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource};
 use quantick_chart::indicator_views::IndicatorViews;
 
 /// The M2 acceptance: a script using request.security loads into an

@@ -39,7 +39,7 @@ pub(super) fn frame_instant(ctx: &egui::Context) -> Instant {
         data.insert_temp(frame_clock_id(), next);
         Some(next)
     });
-    crate::metrics::pin_wall_clock(pinned.map(|(_, wall_ms)| wall_ms));
+    quantick_shell_runtime::metrics::pin_wall_clock(pinned.map(|(_, wall_ms)| wall_ms));
     pinned.map_or_else(Instant::now, |(at, _)| at)
 }
 

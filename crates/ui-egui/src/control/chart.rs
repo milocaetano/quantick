@@ -197,6 +197,6 @@ pub(crate) fn chart_window(
 ) -> Result<ChartWindowPage, ControlError> {
     let canonical_query = serde_json::to_value(query)
         .map_err(|error| ControlError::invalid_request(format!("invalid chart query: {error}")))?;
-    let now = crate::metrics::wall_clock_ms();
+    let now = quantick_shell_runtime::metrics::wall_clock_ms();
     chart_window_prevalidated(app, instance_id, query, &canonical_query, cursor, now)
 }

@@ -16,10 +16,10 @@ use eframe::egui;
 use crate::bands;
 use crate::chart::PriceScale;
 use crate::drawings::{Drawing, Drawings, egui_rect, pos, px};
-use crate::indicator_worker::SlotId;
 use crate::orderflow_view::OrderflowView;
 use crate::price_view::PriceView;
 use crate::scene_painter::EguiRect;
+use quantick_chart::indicator_session::SlotId;
 use quantick_drawings::DrawingBand;
 
 use super::SharedSource;
