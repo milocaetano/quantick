@@ -119,7 +119,7 @@ fn agent_broker_orders_follow_the_config() {
 }
 
 #[test]
-fn a_source_that_cannot_route_locks_and_disarms() {
+fn a_source_that_cannot_route_locks_and_the_armed_route_waits() {
     let mut replay = armed_facts(Route::Real);
     replay.source_routes = false;
     let mut route = AccountRoute::new();
@@ -132,11 +132,15 @@ fn a_source_that_cannot_route_locks_and_disarms() {
         .expect("DEMO arms on a live chart");
     let mut moved = armed_facts(Route::Demo);
     moved.source_routes = false;
+    assert_eq!(route.observe(&moved, 7), RouteChange::None);
+    assert_eq!(route.route(), Route::Demo, "switching charts never disarms");
+    assert!(route.away());
+    assert_eq!(route.last_disarm(), None);
     assert_eq!(
-        route.observe(&moved, 7),
-        RouteChange::ToSim { flatten: false }
+        route.observe(&armed_facts(Route::Demo), 8),
+        RouteChange::None
     );
-    assert_eq!(route.last_disarm(), Some((Disarm::SourceCannotRoute, 7)));
+    assert!(!route.away(), "back on a chart that routes");
 }
 
 const ACCOUNT_A: AccountKey = AccountKey {
