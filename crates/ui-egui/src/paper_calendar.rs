@@ -21,7 +21,7 @@ use egui_phosphor::regular as icons;
 use crate::paper_chrome::fmt_signed_points;
 use crate::scene_painter::{self, boxed};
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::report::calendar_scene::{self, DayCellInput};
 
 // Re-export the shared civil-date types and formatting for app consumers.

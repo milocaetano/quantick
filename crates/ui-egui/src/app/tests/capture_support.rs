@@ -69,11 +69,11 @@ pub(super) fn loaded_observer_workspace(bars: u64) -> (QuantickApp, mpsc::Receiv
         let flow = &mut app.active_tab_mut().flow_pane;
         flow.drawings.place_with(
             drawing_tool("horizontal-line"),
-            &drawings::DrawingBand::Price,
+            &quantick_drawings::DrawingBand::Price,
             ChartPoint::at_time(slot as f32 + 0.5, price, time),
             |tool| {
-                drawings::NewDrawing::explicit(
-                    drawings::DrawingStyle::default(),
+                quantick_drawings::NewDrawing::explicit(
+                    quantick_drawings::DrawingStyle::default(),
                     tool.default_payload(),
                 )
             },

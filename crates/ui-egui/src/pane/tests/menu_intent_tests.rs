@@ -7,8 +7,8 @@ use std::cell::RefCell;
 use quantick_orderflow::LaneWindow;
 
 use super::*;
-use crate::drawings::DrawingId;
 use crate::pane::menus::{PaneMenuHosts, PaneMenuIntent};
+use quantick_drawings::DrawingId;
 
 thread_local! {
     /// The tab strategies the pane under test arms into; every
@@ -91,8 +91,8 @@ fn click_entry(pane: &mut ChartPane, ctx: &egui::Context, label: &str) -> Vec<Pa
     )
 }
 
-fn tool(id: &str) -> drawings::DrawingTool {
-    drawings::DRAWING_TOOLS
+fn tool(id: &str) -> quantick_drawings::DrawingTool {
+    quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == id)
         .unwrap_or_else(|| panic!("the {id} tool is registered"))

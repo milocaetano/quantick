@@ -493,28 +493,3 @@ fn permission_edits_wait_for_access_to_be_off() {
     seat.request_permission(chart(), false, true);
     assert!(seat.scopes().is_empty());
 }
-
-/// D17: the entry that starts a gateway under a named ceiling — how the
-/// application's trade-shaping test reaches the `trader` ceiling no grant
-/// hands out — exists only with `test-support`, which no shipped build
-/// enables, so a release binary cannot hand that ceiling out by calling it.
-#[test]
-fn the_named_ceiling_entry_is_compiled_for_test_support_alone() {
-    let source = include_str!("seat.rs");
-    let lines: Vec<&str> = source.lines().collect();
-    let entries: Vec<usize> = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| line.contains("fn request_enable_under("))
-        .map(|(index, _)| index)
-        .collect();
-    assert_eq!(entries.len(), 1, "one named-ceiling entry");
-    let mut attributes = lines[..entries[0]]
-        .iter()
-        .rev()
-        .take_while(|line| line.trim().starts_with("#[") || line.trim().starts_with("///"));
-    assert!(
-        attributes.any(|line| line.trim() == "#[cfg(feature = \"test-support\")]"),
-        "the named-ceiling entry ships only with test-support"
-    );
-}

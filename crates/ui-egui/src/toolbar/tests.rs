@@ -263,7 +263,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                         history: HistoryButton {
                             main: HistoryReach::default(),
                             status: RunStatus::Idle,
-                            tz: crate::timezone::TzOffset::default(),
+                            tz: quantick_engine::civil::TzOffset::default(),
                         },
                         history_candles: 0,
                         older_candles: quantick_session::OlderCandles::NotArrivedYet,
@@ -319,7 +319,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                     history: HistoryButton {
                         main: HistoryReach::default(),
                         status: RunStatus::Idle,
-                        tz: crate::timezone::TzOffset::default(),
+                        tz: quantick_engine::civil::TzOffset::default(),
                     },
                     history_candles: 0,
                     older_candles: quantick_session::OlderCandles::NotArrivedYet,
@@ -423,7 +423,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                     history: HistoryButton {
                         main: HistoryReach::default(),
                         status: RunStatus::Idle,
-                        tz: crate::timezone::TzOffset::default(),
+                        tz: quantick_engine::civil::TzOffset::default(),
                     },
                     history_candles: 0,
                     older_candles: quantick_session::OlderCandles::NotArrivedYet,

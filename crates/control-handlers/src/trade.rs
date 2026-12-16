@@ -868,9 +868,6 @@ where
     crate::trade_lock::register(registry)
 }
 
-pub const TRADE_SHAPING_TEST: &str =
-    "a_dropped_trade_shaping_answer_is_replayed_and_the_ticket_changes_once";
-
 /// How a client reconciles an interrupted call on the paper ticket.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs
@@ -938,7 +935,7 @@ pub const READBACKS: &[Readback] = &[
         PAPER_SCOPE_ID,
         "tabs[].ruler_ticks",
         "the ruler stands at the distance the call answered with",
-        &[TRADE_SHAPING_TEST, TRADE_UNREACHABLE_TEST],
+        &[TRADE_UNREACHABLE_TEST],
     ),
     snapshot(
         "trade.strategy.select",

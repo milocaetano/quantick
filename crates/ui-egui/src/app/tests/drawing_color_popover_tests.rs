@@ -40,7 +40,7 @@ fn rectangle_with_open_palette() -> AppHarness {
     h
 }
 
-fn rectangle_style(app: &QuantickApp) -> drawings::DrawingStyle {
+fn rectangle_style(app: &QuantickApp) -> quantick_drawings::DrawingStyle {
     app.active_tab().flow_pane.drawings.items()[0].style
 }
 

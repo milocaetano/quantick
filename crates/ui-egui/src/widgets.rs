@@ -104,9 +104,9 @@ pub fn icon_paint(
 /// A chrome icon button: one Phosphor glyph, four states, fixed hit target.
 pub struct IconButton<'a> {
     glyph: &'a str,
-    strokes: crate::drawings::IconStrokes,
-    dots: crate::drawings::IconDots,
-    letter: Option<crate::drawings::IconLetter>,
+    strokes: quantick_drawings::IconStrokes,
+    dots: quantick_drawings::IconDots,
+    letter: Option<quantick_drawings::IconLetter>,
     size: IconSize,
     hit: egui::Vec2,
     strong: bool,
@@ -140,8 +140,8 @@ impl<'a> IconButton<'a> {
     }
 
     /// Paint this vector icon instead of the glyph when its strokes are
-    /// non-empty — registry data from [`crate::drawings::IconStrokes`] and
-    /// [`crate::drawings::IconDots`], so the button stays one code path for
+    /// non-empty — registry data from [`quantick_drawings::IconStrokes`] and
+    /// [`quantick_drawings::IconDots`], so the button stays one code path for
     /// every tool.
     ///
     /// Strokes, dots and letter arrive together on purpose. They are three
@@ -151,9 +151,9 @@ impl<'a> IconButton<'a> {
     #[must_use]
     pub fn vector_icon(
         mut self,
-        strokes: crate::drawings::IconStrokes,
-        dots: crate::drawings::IconDots,
-        letter: Option<crate::drawings::IconLetter>,
+        strokes: quantick_drawings::IconStrokes,
+        dots: quantick_drawings::IconDots,
+        letter: Option<quantick_drawings::IconLetter>,
     ) -> Self {
         self.strokes = strokes;
         self.dots = dots;

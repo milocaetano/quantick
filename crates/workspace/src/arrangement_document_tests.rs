@@ -98,3 +98,23 @@ fn an_old_dock_tab_that_was_not_showing_opens_no_panel() {
         "on screen"
     );
 }
+
+/// An old L2 or Bubbles dock tab on screen opens the panel on its own section.
+#[test]
+fn an_old_l2_or_bubbles_dock_tab_opens_the_panel_on_its_section() {
+    let tab = SavedTab::new("binance", "BTCUSDT", DeclaredLayout::Flow, "tick:50");
+    for (old, section) in [
+        (SavedDockTab::L2, PanelSection::L2),
+        (SavedDockTab::Bubbles, PanelSection::Bubbles),
+    ] {
+        let chrome = SavedChrome {
+            dock_tab: Some(old),
+            dock_visible: true,
+            ..SavedChrome::new(0, false, true, SavedRailDock::Left, false)
+        };
+        let mut panel = tab.restored_panel(Some(&chrome), true);
+        assert!(panel.is_open(), "{old:?}");
+        let mut folds = AssetFolds::default();
+        assert_eq!(panel.take_request("BTCUSDT", &mut folds), Some(section));
+    }
+}

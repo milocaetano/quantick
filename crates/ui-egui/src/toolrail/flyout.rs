@@ -6,7 +6,7 @@ use super::{
     RailSlot, TOOLBOX_CARET_ZONE_PX, TOOLBOX_FLYOUT_ROW_HEIGHT_PX, TOOLBOX_FLYOUT_WIDTH_PX,
     TOOLBOX_ITEM_GAP_PX, TOOLBOX_MARGIN_PX, Tool, ToolboxDock, tool_slots,
 };
-use crate::drawings::{DrawingTool, ToolFamily};
+use quantick_drawings::{DrawingTool, ToolFamily};
 use crate::scene_painter::{self, boxed};
 use crate::theme;
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
