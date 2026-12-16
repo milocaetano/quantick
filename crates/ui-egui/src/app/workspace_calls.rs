@@ -22,6 +22,7 @@ use quantick_engine::bar_registry::BarConfiguration;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::pane_menu_apply::{MenuWindow, apply_menu};
+use quantick_ui_model::tab_recipe::PaneRecordWrite as _;
 use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
 

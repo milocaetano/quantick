@@ -2,16 +2,17 @@
 //! putting a recipe on a tab, for [`WorkspaceCalls`]. The upkeep is
 //! `quantick_workspace::book_upkeep`'s; what a row does is
 //! `quantick_control_handlers::workspace_book`'s.
+use quantick_stores::footprint_config::FootprintConfig;
 use quantick_stores::workspaces::{TabRecipeSync, WorkspaceBook, WorkspaceRecipe};
-use quantick_ui_model::error::ModelError;
-use quantick_ui_model::tab_record::{self, saved_tab_of, shown_recipe};
+use quantick_ui_model::tab_recipe::{
+    self, RecipeLanding, apply_recipe_canvas, apply_recipe_switches, tab_settled,
+};
+use quantick_ui_model::tab_record;
 use quantick_workspace::book_upkeep::TabRecipeHost;
-use quantick_workspace::canvas_layout::lay_recipe_canvas;
 
 use super::workspace_calls::WorkspaceCalls;
 use super::workspace_runtime::WorkspaceRuntime as Runtime;
 use crate::pane::PaneSide;
-use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 
 impl TabRecipeHost for WorkspaceCalls<'_> {
     fn recipe_book(&self) -> (&WorkspaceBook, &TabRecipeSync) {
@@ -31,10 +32,7 @@ impl TabRecipeHost for WorkspaceCalls<'_> {
         self.runtime.tabs.active_id()
     }
     fn tab_settled(&self, id: u64) -> bool {
-        self.runtime.tabs.by_id(id).is_some_and(|tab| {
-            tab.panes().all(|(pane, _)| pane.layout_seeded())
-                && tab.time_panes.len() >= tab.canvas.layout.preset().time_panes()
-        })
+        self.runtime.tabs.by_id(id).is_some_and(tab_settled)
     }
     fn live_recipe(&self, id: u64) -> Option<WorkspaceRecipe> {
         live_recipe(self.runtime, id)
@@ -71,81 +69,41 @@ impl TabRecipeHost for WorkspaceCalls<'_> {
         }
     }
     fn apply_recipe_canvas(&mut self, id: u64, recipe: &WorkspaceRecipe) {
-        apply_recipe_canvas(self.runtime, id, recipe);
+        let (window, tabs) = (&self.runtime.footprint_config, &mut self.runtime.tabs);
+        if let Some(tab) = tabs.by_id_mut(id) {
+            apply_recipe_canvas(tab, recipe, &landing(window), quantick_platform::monitors());
+        }
     }
     fn apply_recipe_switches(&mut self, id: u64, recipe: &WorkspaceRecipe) {
-        apply_recipe_switches(self.runtime, id, recipe);
+        let (window, tabs) = (&self.runtime.footprint_config, &mut self.runtime.tabs);
+        if let Some(tab) = tabs.by_id_mut(id) {
+            apply_recipe_switches(tab, recipe, &landing(window));
+        }
     }
     fn apply_recipe_indicators(&mut self, id: u64, recipe: &WorkspaceRecipe) {
         self.layout().ops().show_recipe(id, recipe);
     }
 }
 
-/// What the tab shows now, as a recipe.
+/// What the window lends a recipe's landing.
+fn landing(window: &FootprintConfig) -> RecipeLanding<'_> {
+    RecipeLanding {
+        window,
+        layers: crate::pane::registered_layers().layers().to_vec(),
+        default_interval_ms: crate::time_header::DEFAULT_INTERVAL_MS,
+    }
+}
+
+/// What the tab shows now, as a recipe, over the window's style, footprint
+/// setup and layout book.
 pub(super) fn live_recipe(runtime: &Runtime, id: u64) -> Option<WorkspaceRecipe> {
     let tab = runtime.tabs.by_id(id)?;
-    let (style, window) = (&runtime.style, &runtime.footprint_config);
     let layouts = runtime.workspace.files.layouts().book();
-    let recipe = tab
-        .canvas
-        .with_canvas(shown_recipe(tab, style, window, layouts));
-    Some(recipe.cut_to_canvas(&tab.canvas.state, &tab.canvas.seats))
-}
-
-fn apply_recipe_canvas(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecipe) {
-    let Some(tab) = runtime.tabs.by_id_mut(id) else {
-        return;
-    };
-    // The recipe's bar rules win where it names one; elsewhere a pane keeps its own.
-    let saved = saved_tab_of(tab);
-    let intervals =
-        super::saved_context_intervals(&recipe.context_bars_over(&saved.context_bars), None);
-    let legends = LegendFold {
-        flow: tab.flow_pane.legend_collapsed,
-        time: tab.time_pane().is_some_and(|pane| pane.legend_collapsed),
-    };
-    tab.restore_canvas(
-        quantick_workspace::canvas_layout::CanvasLayout::of_recipe(recipe),
-        recipe.split_fraction,
-        CanvasCollapseRestore {
-            context: recipe.context_collapsed,
-            flow: recipe.flow_collapsed,
-            heights: &recipe.context_heights,
-            collapsed_slots: &recipe.context_panes_collapsed,
-        },
-        None,
-        &intervals,
-        legends,
-    );
-    lay_recipe_canvas(
-        &mut tab.canvas.model.state,
-        &mut tab.canvas.model.seats,
-        recipe,
-    );
-    let mut monitors = quantick_platform::monitors();
-    monitors.push(quantick_workspace::canvas::PRIMARY_MONITOR.to_owned());
-    let area = tab.canvas.area();
-    tab.canvas.state.settle_monitors(&monitors, area);
-    apply_recipe_switches(runtime, id, recipe);
-}
-
-fn apply_recipe_switches(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecipe) {
     let window = &runtime.footprint_config;
-    let Some(tab) = runtime.tabs.by_id_mut(id) else {
-        return;
-    };
-    let saved = saved_tab_of(tab);
-    if let Some(styles) = &recipe.candle_styles {
-        tab.restore_candle_styles(styles);
-    }
-    tab_record::put_bar_rules(&saved, recipe, |address, spec| {
-        let set = tab.set_pane_bar_spec(address, spec);
-        set.map(drop)
-            .map_err(|error| ModelError::host(error.to_string()))
-    });
-    let registered = crate::pane::registered_layers();
-    for (pane, side) in tab.panes_with_sides_mut() {
-        let (pane, index) = (pane.menu_write(), side.index());
-        tab_record::put_pane_recipe(pane, recipe, index, registered.layers(), window);
-    }
+    Some(tab_recipe::live_recipe(
+        tab,
+        &runtime.style,
+        window,
+        layouts,
+    ))
 }

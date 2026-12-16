@@ -36,8 +36,9 @@ use super::menus::{PaneMenuHosts, PaneMenuIntent};
 use super::*;
 use quantick_ui_model::pane_menu::PaneMenuRead;
 use quantick_ui_model::pane_menu_apply::{
-    MenuPane, MenuWindow, PaneMenuWrite, apply_header, apply_menu, menu_read,
+    MenuPane, MenuWindow, apply_header, apply_menu, menu_read,
 };
+use quantick_ui_model::tab_recipe::PaneRecordWrite as _;
 
 #[cfg(test)]
 impl ChartPane {
@@ -181,23 +182,6 @@ impl ChartPane {
     /// The layer switches — see [`layers::PaneLayerWrite`].
     pub(crate) fn layer_write(&mut self) -> layers::PaneLayerWrite<'_> {
         self.menu_write().layer
-    }
-    pub(crate) fn menu_write(&mut self) -> PaneMenuWrite<'_, OrderflowView> {
-        PaneMenuWrite {
-            layer: layers::PaneLayerWrite {
-                pane: self.core.id,
-                layers: &mut self.core.layers,
-                orderflow: self.core.orderflow.as_mut(),
-                state: &self.core.series.state,
-                presentation: &mut self.core.presentation,
-                drawings: &mut self.core.drawings,
-            },
-            model: &mut self.core.model,
-            gestures: &mut self.core.gestures,
-            price_view: &mut self.core.price_view,
-            series: self.core.series.read(&self.core.spec),
-            drawings_key: self.core.layout.drawings_key.as_ref(),
-        }
     }
     // The hot layer calls, each one line onto the view that owns its rule.
     pub(crate) fn layer_facts(&self, capabilities: Option<FeedCapabilities>) -> LayerFacts {

@@ -6,6 +6,8 @@ use crate::pane::ChartPane;
 use crate::shell::Tab;
 use quantick_session::pane_layers::PaneLayerRead;
 use quantick_session::series::PaneSeries;
+use quantick_ui_model::pane_menu_apply::PaneMenuWrite;
+use quantick_ui_model::tab_recipe::PaneRecordWrite;
 use quantick_ui_model::tab_record::PaneRecordRead;
 use quantick_workspace::arrangement::Arrangement;
 
@@ -28,5 +30,25 @@ impl PaneRecordRead for ChartPane {
     }
     fn price_view(&self) -> &quantick_chart::price_view::PriceView {
         &self.price_view
+    }
+}
+
+impl PaneRecordWrite for ChartPane {
+    fn menu_write(&mut self) -> PaneMenuWrite<'_, OrderflowView> {
+        PaneMenuWrite {
+            layer: quantick_session::pane_layers::PaneLayerWrite {
+                pane: self.core.id,
+                layers: &mut self.core.layers,
+                orderflow: self.core.orderflow.as_mut(),
+                state: &self.core.series.state,
+                presentation: &mut self.core.presentation,
+                drawings: &mut self.core.drawings,
+            },
+            model: &mut self.core.model,
+            gestures: &mut self.core.gestures,
+            price_view: &mut self.core.price_view,
+            series: self.core.series.read(&self.core.spec),
+            drawings_key: self.core.layout.drawings_key.as_ref(),
+        }
     }
 }
