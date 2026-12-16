@@ -60,7 +60,7 @@ guards' own integration tests) is about 4.8k lines and is counted separately.
 | `extension_boundary` | root types growing past their caps; port shapes drifting | 2026-12-05 | 48 | 984 | keep, merge its two baseline files into one |
 | `impl_spread` | one type's `impl` blocks spread across files (budget 4) | 2026-12-06 (a fix to the guard itself) | — | 1,528 | merge with `struct_width` into one type-size guard |
 | `struct_width` | structs with dozens of fields (200 measured, 253 signed) | none found | 13 | 489 | merge with `impl_spread` |
-| `panic_hygiene` | panic sites and string errors in production (316) | 2026-12-11, deny in zero crates | 30 | 419 | keep until a crate reaches 0, then move that crate to clippy's `unwrap_used`, `expect_used` and `panic` |
+| `panic_hygiene` | `Result<_, String>` in production (none left); clippy denies panic sites workspace-wide | 2026-12-16, clippy denies went workspace-wide | 30 | 419 | keep for the typed-error rule only |
 | `evidence` | agent goal and evidence files committed to Git | 2026-11-27 | — | 241 | **drop**, replaced by about six `.gitignore` lines (one negation keeps the allowed file); a forced `git add -f` would no longer be caught |
 | `blast_radius` | report only: where a diff deposited its lines | none, ever (last change 2026-09-05) | — | 639 | **drop** |
 | `delta` | merge-base comparison for aggregate ratchets | infrastructure | — | 643 | keep while the aggregate ratchets exist |
