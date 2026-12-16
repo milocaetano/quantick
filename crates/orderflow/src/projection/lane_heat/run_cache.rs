@@ -6,13 +6,14 @@
 //! sweeps only the stretch from there to the live edge, stitching the run
 //! that crosses it to the one held open.
 
-use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
 
+use super::lane_cap::Tie;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, VisualLiquidityRun, sweep_grouped_runs};
 use crate::history::{CoverageSegment, LiquidityHistory};
+use crate::projection::heat_cells::CapKey;
 use quantick_orderbook::BookSide;
 
 /// A visual range: generation, ask side, lower edge.
@@ -24,11 +25,9 @@ type Depth = (Decimal, Decimal);
 /// What a stitch yields: the runs, and the clipped ranges with when each
 /// last changed.
 type Stitched = (Vec<(Order, Depth)>, Vec<(Range, i64)>);
-/// A settled run's place in the cell cap's order: biggest quantity first,
-/// then generation, bucket and start (where its band begins), then end and
-/// side, the order the sweep lists two runs that tie on all of those; the
-/// peak rides last.
-pub(super) type Rank = (Reverse<Decimal>, u64, Decimal, i64, i64, bool, Decimal);
+/// A settled run's place in the cell cap's order, tied as a run's band
+/// ([`Tie`]); the peak rides last.
+pub(super) type Rank = (CapKey<Decimal, Tie>, Decimal);
 
 /// The lane's runs ([`sweep_grouped_runs`] over the window), kept between
 /// passes so a pass sweeps only what changed since the last one.
@@ -375,13 +374,10 @@ impl LaneRuns {
 
 /// `order`'s place in the cap's order.
 fn rank_of(order: &Order, (quantity, peak): Depth) -> Rank {
+    let (from_ms, to_ms, generation, ask, bucket) = *order;
+    let tie = (0, from_ms, to_ms, ask, 0);
     (
-        Reverse(quantity),
-        order.2,
-        order.4,
-        order.0,
-        order.1,
-        order.3,
+        CapKey::new(quantity, generation, bucket, from_ms, tie),
         peak,
     )
 }
