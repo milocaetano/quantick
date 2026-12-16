@@ -302,8 +302,8 @@ fn the_frame_publishes_chart_and_new_drawing_defaults_together() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(20);
     run_frame(&mut app, &ctx);
-    let tool = crate::drawings::DrawingTool::by_id("text").unwrap();
-    let old = crate::drawings::PresetContext::new(
+    let tool = quantick_drawings::DrawingTool::by_id("text").unwrap();
+    let old = quantick_drawings::PresetContext::new(
         &app.drawings.presets,
         quantick_appearance::ChartSurface::Paper.into(),
     )
@@ -324,7 +324,7 @@ fn the_frame_publishes_chart_and_new_drawing_defaults_together() {
     );
     assert_eq!(app.runtime.style.candles.bull_fill, old_fill);
     assert_eq!(app.runtime.style.candles.wick_width, 3.0);
-    let new = crate::drawings::PresetContext::new(
+    let new = quantick_drawings::PresetContext::new(
         &app.drawings.presets,
         quantick_appearance::ChartSurface::Paper.into(),
     )

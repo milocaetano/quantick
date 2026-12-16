@@ -48,8 +48,8 @@ fn same_price(a: f64, b: f64) -> bool {
 }
 
 fn same_points(
-    placed: &[crate::drawings::ChartPoint],
-    leg: &[crate::drawings::ChartPoint],
+    placed: &[quantick_drawings::ChartPoint],
+    leg: &[quantick_drawings::ChartPoint],
 ) -> bool {
     placed.len() == leg.len()
         && placed

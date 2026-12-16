@@ -15,7 +15,7 @@ use crate::paper_calendar::CivilDate;
 use crate::paper_report::LedgerAction;
 use crate::paper_trading::PaperTrading;
 use crate::scratch::ScratchDir;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_ui_model::paper_report::{Intent, LedgerIntent};
 
 const UTC: TzOffset = TzOffset::new(0);

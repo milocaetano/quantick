@@ -10,6 +10,7 @@
 
 mod history_worker;
 
+use quantick_backpressure::progress::ProgressSnapshot;
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::indicator_session::{
     IndicatorCommand, IndicatorSource, IndicatorWorker, LaneTransport, MAX_LANE_RUNGS, SlotId,
@@ -51,6 +52,10 @@ pub trait PaneFlow {
     fn record_history(&mut self, trades: &[Trade]);
     fn observe_tape_price_grid(&mut self, step: Decimal, reference_price: Option<Decimal>);
     fn reset_flow_executions(&mut self);
+    /// The progress of the worker this flow owns, if it owns one.
+    fn worker_progress(&self) -> Option<ProgressSnapshot> {
+        None
+    }
 }
 
 /// A view that hears nothing: what a test pane carries.
@@ -78,6 +83,9 @@ impl<W: FlowWrapper> PaneFlow for W {
     }
     fn reset_flow_executions(&mut self) {
         (**self).reset_flow_executions();
+    }
+    fn worker_progress(&self) -> Option<ProgressSnapshot> {
+        (**self).worker_progress()
     }
 }
 
@@ -167,6 +175,16 @@ pub struct PaneCore<T: WorkerThreads, F> {
 }
 
 impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
+    /// Every worker this pane owns, by kind, with its progress now. The one
+    /// list the worker diagnostics and the live-envelope figures both read,
+    /// so a worker added to a pane cannot be observed by one and missed by
+    /// the other.
+    pub fn workers(&self) -> impl Iterator<Item = (&'static str, ProgressSnapshot)> + use<T, F> {
+        let flow = self.orderflow.as_ref().and_then(PaneFlow::worker_progress);
+        std::iter::once(("indicator", self.indicator_worker.progress()))
+            .chain(flow.map(|progress| ("orderflow", progress)))
+    }
+
     /// A pane on `spec`, its indicators on `indicator_worker`, its marks in
     /// `drawings`, its layer switches over `layers`' catalog; `orderflow`
     /// makes it a flow pane.

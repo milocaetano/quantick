@@ -22,7 +22,7 @@ fn source_drain_reset_retains_empty_anchor_debt_then_settles_populated_series() 
         .unwrap();
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(app.active_tab().flow_pane.slots(), 3);
-    let tool = drawings::DRAWING_TOOLS
+    let tool = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
         .unwrap();
@@ -161,7 +161,7 @@ fn source_drain_same_interpreter_early_reanchor_leaves_real_coordinates_stale() 
             .try_send(FeedEvent::Backfilled(prints(100, 250)))
             .unwrap();
         app.active_tab_mut().drain_feed(tab_id);
-        let tool = drawings::DRAWING_TOOLS
+        let tool = quantick_drawings::DRAWING_TOOLS
             .into_iter()
             .find(|tool| tool.id() == "rectangle")
             .unwrap();

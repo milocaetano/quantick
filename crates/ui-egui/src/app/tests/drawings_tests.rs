@@ -235,7 +235,7 @@ fn quick_range_serialization_failure_keeps_range_without_refusal_toast() {
                 max: [100.0; 2],
             },
         },
-        crate::drawings::DrawingBand::Price,
+        quantick_drawings::DrawingBand::Price,
     );
     quick.drag(
         owner,
@@ -244,8 +244,8 @@ fn quick_range_serialization_failure_keeps_range_without_refusal_toast() {
         4.0,
         false,
         || {
-            let tool = crate::drawings::DrawingTool::by_id("measure").unwrap();
-            crate::drawings::NewDrawing::explicit(tool.default_style(), tool.default_payload())
+            let tool = quantick_drawings::DrawingTool::by_id("measure").unwrap();
+            quantick_drawings::NewDrawing::explicit(tool.default_style(), tool.default_payload())
         },
     );
     quick.release(owner);
@@ -504,9 +504,9 @@ fn the_drawing_section_of_the_menu_acts_on_the_clicked_object() {
     {
         let pane = &mut app.active_tab_mut().flow_pane;
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(1.0, 100.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(1.0, 100.0));
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(5.0, 110.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(5.0, 110.0));
         let id = pane.drawings.items()[0].id;
         // The press half of the gesture, staged: the click resolved the
         // object and seeded the rename buffer, like the canvas path does.
@@ -955,7 +955,7 @@ fn a_click_on_the_flow_pane_opens_with_the_dark_ground_s_default() {
         .apply_candidate(quantick_appearance::LIGHT, false)
         .unwrap();
     let mut h = app_harness(app, TEST_WINDOW);
-    let style = |rgb: [u8; 3]| drawings::DrawingStyle {
+    let style = |rgb: [u8; 3]| quantick_drawings::DrawingStyle {
         color: quantick_appearance::PremultipliedRgba::from_rgb(rgb[0], rgb[1], rgb[2]),
         width_px: 2.0,
         fill_alpha: 0,
@@ -1005,7 +1005,7 @@ fn a_theme_switch_reaches_the_marks_through_the_painted_canvas() {
         .canvas(&h.state().runtime.style, theme, pane.surface());
     assert_eq!(pane.drawings.canvas(), painted);
     let tool = pane.drawings.items()[0].tool;
-    let dark = crate::drawings::PresetContext::new(&h.state().drawings.presets, painted)
+    let dark = quantick_drawings::PresetContext::new(&h.state().drawings.presets, painted)
         .new_drawing(tool)
         .style;
     assert_eq!(pane.drawings.items()[0].style, dark);
@@ -1095,16 +1095,16 @@ fn a_shared_drawing_is_painted_on_the_other_pane_of_the_tab() {
             .closed_bar(slot)
             .and_then(|bar| rust_decimal::prelude::ToPrimitive::to_f64(&bar.close))
             .expect("the bar has a close");
-        drawings::ChartPoint::at_time(slot as f32 + 0.5, price, Some(time))
+        quantick_drawings::ChartPoint::at_time(slot as f32 + 0.5, price, Some(time))
     };
     let pane = &mut app.active_tab_mut().flow_pane;
     assert!(pane.drawings.place_with(
         drawing_tool("horizontal-line"),
-        &drawings::DrawingBand::Price,
+        &quantick_drawings::DrawingBand::Price,
         anchored,
         |tool| {
-            drawings::NewDrawing::explicit(
-                drawings::DrawingStyle::default(),
+            quantick_drawings::NewDrawing::explicit(
+                quantick_drawings::DrawingStyle::default(),
                 tool.default_payload(),
             )
         },
@@ -1205,7 +1205,7 @@ fn every_toolbox_drawing_can_be_plotted_on_the_chart() {
     // `DRAWING_TOOLS` without a rail path (family flyout, shortcut,
     // placement) fails here on the day it is registered, instead of
     // shipping unreachable.
-    for (index, tool) in drawings::DRAWING_TOOLS.into_iter().enumerate() {
+    for (index, tool) in quantick_drawings::DRAWING_TOOLS.into_iter().enumerate() {
         arm_drawing_from_toolbox(&mut h, tool.id());
         let offset = index as f32;
         let origin = egui::pos2(560.0 + (offset % 4.0) * 50.0, 250.0 + (offset % 3.0) * 70.0);
@@ -1223,7 +1223,7 @@ fn every_toolbox_drawing_can_be_plotted_on_the_chart() {
     let tools: Vec<_> = (h.state().active_tab().flow_pane.drawings.items().iter())
         .map(|drawing| drawing.tool)
         .collect();
-    assert_eq!(tools, drawings::DRAWING_TOOLS);
+    assert_eq!(tools, quantick_drawings::DRAWING_TOOLS);
     assert!(
         (h.state_mut().active_tab_mut().flow_pane.drawings.items())
             .iter()
@@ -2675,7 +2675,7 @@ fn a_pane_with_hidden_marks_neither_paints_nor_takes_anothers() {
     assert!(h.state().active_tab().shared_viewer(time.index()).is_none());
 }
 
-fn armed_rectangle(app: &mut QuantickApp, side: PaneSide) -> drawings::DrawingId {
+fn armed_rectangle(app: &mut QuantickApp, side: PaneSide) -> quantick_drawings::DrawingId {
     let rectangle = drawing_tool("rectangle");
     let pane = app.active_tab_mut().pane_mut(side);
     pane.drawings.place(rectangle, ChartPoint::at(0.0, 100.0));
@@ -3549,7 +3549,10 @@ fn the_pane_chevron_still_wins_its_pixels_with_a_tool_armed() {
         .find(|view| view.slot == flow)
         .expect("the pane is still there")
         .sizing;
-    assert_eq!(sizing, crate::indicators::PaneSizing::Collapsed);
+    assert_eq!(
+        sizing,
+        quantick_chart::indicator_views::PaneSizing::Collapsed
+    );
     assert!(
         app.active_tab().flow_pane.drawings.items().is_empty(),
         "the chevron is chrome, not canvas"
@@ -3684,7 +3687,7 @@ fn no_drawing_shortcut_shares_a_chord_with_an_order() {
         ("flatten", PAPER_FLATTEN_SHORTCUT),
         ("cancel working orders", PAPER_CANCEL_SHORTCUT),
     ];
-    for tool in drawings::DRAWING_TOOLS {
+    for tool in quantick_drawings::DRAWING_TOOLS {
         let Some(shortcut) = tool.shortcut() else {
             continue;
         };
@@ -3943,7 +3946,7 @@ fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
     // Remembered on disk too, so a restart keeps it.
     let reloaded = quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
     assert_eq!(
-        drawings::PresetHost::default_style(&reloaded, "brush", Ground::Dark),
+        quantick_drawings::PresetHost::default_style(&reloaded, "brush", Ground::Dark),
         Some(recoloured)
     );
 }

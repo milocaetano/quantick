@@ -1,5 +1,5 @@
 use super::*;
-use crate::drawings::{ChartPoint, DrawingBand};
+use quantick_drawings::{ChartPoint, DrawingBand};
 
 fn facts() -> SeriesFacts {
     SeriesFacts {
@@ -113,7 +113,7 @@ fn draft_adapter_maps_the_normalized_hand_and_applies_empty_plan() {
     );
     assert_eq!(
         plan.hand(chart).constrain,
-        crate::drawings::Constrain::Level
+        quantick_drawings::Constrain::Level
     );
 }
 #[test]

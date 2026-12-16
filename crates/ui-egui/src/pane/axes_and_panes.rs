@@ -8,9 +8,9 @@
 use eframe::egui;
 use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
-use crate::indicators::MIN_PANE_HEIGHT_PX;
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::PlotAreas;
+use quantick_chart::indicator_views::MIN_PANE_HEIGHT_PX;
 use quantick_chart_interaction::pane_menu::Entry;
 use quantick_ui_model::pane_menu::{price_axis_entries, time_axis_entries};
 

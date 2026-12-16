@@ -277,7 +277,7 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
         "progressive_history": progressive, "venue_lead_in": lead_in });
     let (set, _) = unkeyed_call(&mut app, &mut client, "settings.set", input);
     let answer = success_result(&set);
-    assert_eq!(app.runtime.tz, crate::timezone::TzOffset::new(60));
+    assert_eq!(app.runtime.tz, quantick_engine::civil::TzOffset::new(60));
     assert_eq!(app.health.show_perf, perf);
     assert_eq!(app.runtime.history.progressive_history, progressive);
     assert_eq!(app.runtime.history.venue_lead_in, lead_in);

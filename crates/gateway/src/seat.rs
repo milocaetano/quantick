@@ -296,18 +296,6 @@ impl AccessSeat {
         self.start(contract, options, ceiling, wake);
     }
 
-    /// [`Self::request_enable`] with the ceiling named rather than derived.
-    #[cfg(feature = "test-support")]
-    pub fn request_enable_under(
-        &mut self,
-        contract: Arc<dyn ServedContract>,
-        options: GatewayOptions,
-        profile_ceiling: ProfileId,
-        wake: impl Fn() + Send + Sync + 'static,
-    ) {
-        self.start(contract, options, profile_ceiling, wake);
-    }
-
     fn start(
         &mut self,
         contract: Arc<dyn ServedContract>,

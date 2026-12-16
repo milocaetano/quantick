@@ -101,8 +101,10 @@ pub(super) fn pane_gutter(app: &QuantickApp, index: usize) -> egui::Rect {
     let areas = plot_split(
         pane.frame.plot_area.expect("a frame has been drawn").egui(),
         pane.live_strip_width(app.active_tab().capabilities(&app.config)),
-        pane.indicators
-            .pane_sizing(&mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES]),
+        pane.indicators.pane_sizing(
+            &mut [quantick_chart::indicator_views::PaneSizing::Auto;
+                quantick_chart::indicator_views::MAX_PANES],
+        ),
     );
     areas.pane_gutters[index]
 }
@@ -114,8 +116,10 @@ pub(super) fn pane_body(app: &QuantickApp, index: usize) -> egui::Rect {
     let areas = plot_split(
         pane.frame.plot_area.expect("a frame has been drawn").egui(),
         pane.live_strip_width(app.active_tab().capabilities(&app.config)),
-        pane.indicators
-            .pane_sizing(&mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES]),
+        pane.indicators.pane_sizing(
+            &mut [quantick_chart::indicator_views::PaneSizing::Auto;
+                quantick_chart::indicator_views::MAX_PANES],
+        ),
     );
     areas.indicator_panes[index].rect
 }
@@ -126,8 +130,10 @@ pub(super) fn pane_slots(app: &QuantickApp) -> Vec<crate::indicators::PaneSlot> 
     plot_split(
         pane.frame.plot_area.expect("a frame has been drawn").egui(),
         pane.live_strip_width(app.active_tab().capabilities(&app.config)),
-        pane.indicators
-            .pane_sizing(&mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES]),
+        pane.indicators.pane_sizing(
+            &mut [quantick_chart::indicator_views::PaneSizing::Auto;
+                quantick_chart::indicator_views::MAX_PANES],
+        ),
     )
     .indicator_panes
 }
@@ -138,7 +144,7 @@ pub(super) fn app_with_full_pane_band(
     size: egui::Vec2,
 ) -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
     let (mut app, cmd_rx) = app_with_history(200);
-    for index in 0..crate::indicators::MAX_PANES {
+    for index in 0..quantick_chart::indicator_views::MAX_PANES {
         add_pane_indicator(
             &mut app,
             &format!("pane{index}"),

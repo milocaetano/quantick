@@ -47,6 +47,7 @@ mod scratch;
 pub mod stall;
 pub mod timing;
 mod venue_loop;
+pub mod worker_threads;
 
 use std::path::PathBuf;
 
