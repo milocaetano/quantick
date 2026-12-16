@@ -7,13 +7,15 @@ use std::path::Path;
 use crate::error::GuardError;
 use crate::ratchet::{Baseline, Policy};
 use crate::type_size::{fields, spread};
-use crate::{Finding, Guard, Ratchet, app_lines, extension_boundary, ui_free, window_reach};
+use crate::{
+    Finding, Guard, Ratchet, app_lines, extension_boundary, ui_free, ui_tests, window_reach,
+};
 
 const REMEDY: &str = "Compare with the checked-out merge base and add this branch's signed \
     growth to a new baseline fragment. Existing fragments and base data must remain intact; \
     use --tighten --fold for a downward-only consolidation.";
 
-/// Only these six aggregate ratchets add a delta check, and drop their cleanup
+/// Only these aggregate ratchets add a delta check, and drop their cleanup
 /// findings when the base was already loose.
 pub fn selected(name: &str) -> bool {
     matches!(
@@ -24,8 +26,17 @@ pub fn selected(name: &str) -> bool {
             | "extension-boundary"
             | "struct-width"
             | "impl-spread"
+            | "ui-test-lines"
+            | "ui-test-files"
     )
 }
+
+/// Ratchets the current branch introduces, whose merge base cannot hold their
+/// baseline yet. For introductions only: empty this list once these ratchets
+/// exist on main. It does not retire itself — a well-formed base then always
+/// has the baseline and the rule never fires, but against an empty or broken
+/// base it would still let a listed ratchet pass where it must fail closed.
+const INTRODUCED: &[&str] = &["ui-test-lines", "ui-test-files"];
 
 /// Whether any of a guard's ratchets takes a delta check.
 pub fn applies(guard: &Guard) -> bool {
@@ -43,6 +54,12 @@ fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, GuardError
         "app-ui-free" => scalar(ui_free::ENTRY, ui_free::measured(root)),
         "window-reach" => scalar(window_reach::LABEL, window_reach::measured(root)),
         "impl-spread" => scalar(spread::LABEL, spread::measured(root)),
+        "ui-test-lines" => scalar(ui_tests::ENTRY, ui_tests::measured(root)),
+        // Only the files over the cap: one that falls under it leaves the
+        // ratchet, and its dropped exception is a cut, not a shrink to explain.
+        "ui-test-files" => ui_tests::over_cap(root)
+            .map(|counts| counts.into_iter().collect())
+            .map_err(|error| GuardError::invalid(error.to_string())),
         "extension-boundary" => Ok(extension_boundary::inventory(root)?
             .counts
             .into_iter()
@@ -107,6 +124,17 @@ fn compare(root: &Path, base: &Path, ratchet: &Ratchet) -> Result<(), GuardError
         ));
     }
     let policy = ratchet.policy;
+    // A ratchet this branch introduces has no baseline in its merge base, and
+    // recording its first ceiling is not a raise: the absolute check holds
+    // that ceiling to the tree. Every other ratchet fails closed on a base
+    // without its baseline.
+    let introduced = INTRODUCED.contains(&ratchet.name)
+        && !base.join(policy.baseline_file).exists()
+        && !base.join(policy.raises_dir()).exists()
+        && !root.join(policy.raises_dir()).exists();
+    if introduced {
+        return Ok(());
+    }
     let before = policy.baseline(base)?;
     let after = policy.baseline(root)?;
     let old_counts = counts(base, ratchet.name)?;

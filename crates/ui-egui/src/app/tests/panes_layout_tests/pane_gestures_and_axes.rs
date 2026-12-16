@@ -1,0 +1,454 @@
+use super::*;
+
+/// The indicator band's own grammar on the window: dragging a pane's top edge
+/// up grows that pane, a double click on the edge hands the height back to the
+/// automatic layout, and the corner disclosure puts one pane away until the
+/// same control brings it back.
+#[test]
+fn the_indicator_band_divider_and_disclosure_size_open_and_close_one_pane() {
+    let ctx = egui::Context::default();
+    let (mut app, _cmd_rx) = app_with_full_pane_band(&ctx, TEST_WINDOW);
+    let height = |app: &QuantickApp| pane_slots(app)[0].rect.height();
+    let automatic = height(&app);
+    let edge = pane_slots(&app)[0].rect.center_top();
+    drag_sized(
+        &mut app,
+        &ctx,
+        TEST_WINDOW,
+        edge,
+        edge - egui::vec2(0.0, 60.0),
+    );
+    run_frame_at(&mut app, &ctx, TEST_WINDOW);
+    let dragged = height(&app);
+    assert!(
+        dragged > automatic + 1.0,
+        "dragging the edge up grows the pane: {automatic} -> {dragged}"
+    );
+
+    let edge = pane_slots(&app)[0].rect.center_top();
+    click_sized(&mut app, &ctx, TEST_WINDOW, edge);
+    click_sized(&mut app, &ctx, TEST_WINDOW, edge);
+    run_frame_at(&mut app, &ctx, TEST_WINDOW);
+    assert!(
+        (height(&app) - automatic).abs() < 1.0,
+        "and a double click hands it back: {} vs {automatic}",
+        height(&app)
+    );
+
+    assert!(
+        pane_slots(&app).iter().all(|pane| !pane.collapsed),
+        "the roomy window starts with every pane open"
+    );
+    let corner = crate::indicators::pane_disclosure_rect(pane_slots(&app)[0].rect, false);
+    click_sized(&mut app, &ctx, TEST_WINDOW, corner.center());
+    run_frame_at(&mut app, &ctx, TEST_WINDOW);
+    // A second frame: room is not what keeps a hand-closed pane shut.
+    run_frame_at(&mut app, &ctx, TEST_WINDOW);
+    let slots = pane_slots(&app);
+    assert!(slots[0].collapsed, "the open disclosure puts the pane away");
+    assert!(!slots[1].collapsed, "and only that pane");
+
+    click_sized(&mut app, &ctx, TEST_WINDOW, slots[0].rect.center());
+    run_frame_at(&mut app, &ctx, TEST_WINDOW);
+    assert!(
+        !pane_slots(&app)[0].collapsed,
+        "and the same control brings it back"
+    );
+}
+
+/// A pane body is a piece of the chart: a drag pans that pane's own scale and
+/// the shared time axis, once however many panes are stacked, and a double
+/// click hands the pane back to auto-fit.
+#[test]
+fn a_pane_body_drag_pans_that_pane_and_time_once_and_a_double_click_refits() {
+    let ctx = egui::Context::default();
+    let mut travelled = Vec::new();
+    for panes in [1_usize, 3] {
+        let (mut app, _cmd_rx) = app_with_history(200);
+        let slots: Vec<_> = (0..panes)
+            .map(|index| {
+                let values = (0..200).map(f64::from).collect();
+                add_pane_indicator(&mut app, &format!("pane{index}"), values)
+            })
+            .collect();
+        run_frame(&mut app, &ctx); // the frame that fits each pane and records it
+
+        let body = pane_body(&app, 0);
+        let (lo, hi) = pane_range(&app, slots[0]);
+        let before = right_edge(&app);
+        drag_chart(
+            &mut app,
+            &ctx,
+            body.center(),
+            body.center() + egui::vec2(40.0, 30.0),
+        );
+        travelled.push(right_edge(&app) - before);
+        if panes == 1 {
+            continue;
+        }
+
+        let (dragged, other) = (slots[0], slots[1]);
+        let (panned_lo, panned_hi) = pane_range(&app, dragged);
+        assert!(
+            ((panned_hi - panned_lo) - (hi - lo)).abs() < 1e-6,
+            "a pan moves the window without resizing it: {lo}..{hi} -> {panned_lo}..{panned_hi}"
+        );
+        assert!(
+            panned_lo > lo,
+            "the candles' direction: pull the content down and the window climbs ({lo} -> {panned_lo})"
+        );
+        // Not the neighbour's resolved range: panning time legitimately
+        // refits every pane still on auto. What must not happen is the
+        // neighbour being taken off auto by a drag that was never over it.
+        assert!(pane_is_auto(&app, other), "one pane, one scale");
+        assert!(!pane_is_auto(&app, dragged), "the dragged one took control");
+        assert!(
+            app.active_tab().flow_pane.price_view.is_auto(),
+            "and the candles' own price scale is not a pane's to move"
+        );
+
+        click_chart(&mut app, &ctx, body.center());
+        click_chart(&mut app, &ctx, body.center());
+        run_frame(&mut app, &ctx);
+        assert!(
+            pane_is_auto(&app, dragged),
+            "a double click gives it back to the values"
+        );
+    }
+
+    assert!(
+        (travelled[0] - travelled[1]).abs() < 1e-4,
+        "one pane and three must pan time by the same amount: {travelled:?}"
+    );
+    assert!(travelled[0].abs() > f32::EPSILON, "and time did pan");
+}
+
+/// Every axis scales only its own chart. A pane prints its own numbers in the
+/// gutter beside it; a drag or the wheel there zooms that pane alone, the
+/// range it was given holds through a recompute until a double click refits
+/// it; the candles' gutter never reaches down into a pane; and in the split
+/// the time pane's own strip zooms the time pane and not the flow pane.
+#[test]
+fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
+    let (mut app, _cmd_rx) = app_with_history(200);
+    let ctx = egui::Context::default();
+    // Values well away from the test's 95..115 price range, so a label can
+    // only have come from the pane's own axis.
+    let below = (0..200).map(|row| f64::from(row) - 200.0).collect();
+    let flow = add_pane_indicator(&mut app, "cvd", below);
+    let above = (0..200).map(|row| f64::from(row) * 1000.0).collect();
+    let other = add_pane_indicator(&mut app, "delta", above);
+    let texts = painted_text(&run_frame(&mut app, &ctx));
+    let pane_labels = texts.iter().filter(|text| {
+        text.parse::<f64>()
+            .is_ok_and(|value| (-200.0..=-1.0).contains(&value))
+    });
+    assert!(
+        pane_labels.count() >= 3,
+        "the pane's own round numbers read as a scale: {texts:?}"
+    );
+    assert!(
+        has_price_axis(&texts),
+        "and the candles keep theirs: {texts:?}"
+    );
+
+    let gutter = pane_gutter(&app, 0);
+    let (lo, hi) = pane_range(&app, flow);
+    let untouched = pane_range(&app, other);
+    drag_chart(
+        &mut app,
+        &ctx,
+        gutter.center(),
+        gutter.center() - egui::vec2(0.0, 60.0),
+    );
+    let held = pane_range(&app, flow);
+    assert!(
+        held.1 - held.0 < hi - lo,
+        "a gutter drag up compresses the pane: {lo}..{hi} -> {held:?}"
+    );
+    assert!(
+        (f64::midpoint(held.0, held.1) - f64::midpoint(lo, hi)).abs() < 1e-6,
+        "and stretches around the middle rather than sliding the pane"
+    );
+    assert_eq!(pane_range(&app, other), untouched, "one pane, one scale");
+    assert!(
+        app.active_tab().flow_pane.price_view.is_auto(),
+        "the candles never felt it: their gutter ends where they do"
+    );
+
+    // The indicator recomputes ten times bigger: auto-fit would jump, a
+    // range the user set does not.
+    let bigger = (0..200).map(|row| f64::from(row) * 10.0).collect();
+    rebuild_pane_indicator(&mut app, flow, "cvd", bigger);
+    run_frame(&mut app, &ctx);
+    assert_eq!(pane_range(&app, flow), held, "the range the user set holds");
+    click_chart(&mut app, &ctx, gutter.center());
+    click_chart(&mut app, &ctx, gutter.center());
+    run_frame(&mut app, &ctx);
+    assert!(pane_is_auto(&app, flow), "a double click refits the pane");
+    let refitted = pane_range(&app, flow);
+    assert!(
+        refitted.1 > held.1,
+        "to the values that arrived meanwhile: {refitted:?} vs {held:?}"
+    );
+
+    let over = pane_gutter(&app, 0).center();
+    run_frame_with_events(
+        &mut app,
+        &ctx,
+        vec![
+            egui::Event::PointerMoved(over),
+            egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, 120.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let wheeled = pane_range(&app, flow);
+    assert!(
+        wheeled.1 - wheeled.0 < refitted.1 - refitted.0,
+        "scrolling up over the gutter zooms the pane in: {refitted:?} -> {wheeled:?}"
+    );
+    assert!(
+        app.active_tab().flow_pane.price_view.is_auto(),
+        "the candles kept auto-fitting"
+    );
+
+    let price_gutter = (app.active_tab().flow_pane.frame.price_gutter).expect("drawn");
+    let price_gutter = price_gutter.egui();
+    let untouched = pane_range(&app, other);
+    drag_chart(
+        &mut app,
+        &ctx,
+        price_gutter.center(),
+        price_gutter.center() - egui::vec2(0.0, 60.0),
+    );
+    assert!(
+        !app.active_tab().flow_pane.price_view.is_auto(),
+        "the candles took the drag on their own gutter"
+    );
+    assert_eq!(pane_range(&app, flow), wheeled, "and no pane felt it");
+    assert_eq!(pane_range(&app, other), untouched);
+    assert!(pane_is_auto(&app, other));
+    // The flip itself is `price_view`'s; the window builds the flow pane
+    // with it off.
+    assert!(!app.active_tab().flow_pane.price_view.flips_on_drag());
+    // Turned over with "Flip on drag" on, the gutter mirrors: a drag down,
+    // which stretches the upright candles' span, now compresses it.
+    let span = |app: &QuantickApp| {
+        let view = &app.active_tab().flow_pane.price_view;
+        let (lo, hi) = view.manual_range().expect("the drag took manual control");
+        hi - lo
+    };
+    let upright = span(&app);
+    let view = &mut app.active_tab_mut().flow_pane.price_view;
+    view.set_inverted(true);
+    assert!(view.set_flip_on_drag(true));
+    run_frame(&mut app, &ctx);
+    let down = egui::vec2(0.0, 60.0);
+    let from = price_gutter.center();
+    drag_chart(&mut app, &ctx, from, from + down);
+    assert!(
+        span(&app) < upright,
+        "inverted, a drag down compresses the candles: {upright} -> {}",
+        span(&app)
+    );
+
+    // One frame builds the time pane, the next lays it out.
+    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
+    run_frame(&mut app, &ctx);
+    run_frame(&mut app, &ctx);
+    let time_pane = app
+        .active_tab()
+        .time_pane()
+        .expect("the split has a time pane");
+    let strip = time_pane
+        .frame
+        .time_strip
+        .expect("laid out by the frames above");
+    let strip = strip.egui();
+    let before_time = time_zoom(&app);
+    let before_flow = app.active_tab().flow_pane.model.viewport.px_per_bar();
+    // Stretch first, squeeze back: both directions are proven from wherever
+    // the pane's zoom opens.
+    let stretch = egui::vec2(120.0, 0.0);
+    drag_chart(&mut app, &ctx, strip.center(), strip.center() + stretch);
+    let stretched = time_zoom(&app);
+    assert!(
+        stretched > before_time,
+        "the time pane's own strip stretches it: {stretched} vs {before_time}"
+    );
+    drag_chart(&mut app, &ctx, strip.center(), strip.center() - stretch);
+    assert!(
+        time_zoom(&app) < stretched,
+        "and squeezes: {} vs {stretched}",
+        time_zoom(&app)
+    );
+    assert!(
+        (app.active_tab().flow_pane.model.viewport.px_per_bar() - before_flow).abs() < f32::EPSILON,
+        "and the flow pane beside it never moved"
+    );
+}
+
+/// A right click on the price gutter the draw published opens the axis's
+/// own menu. Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
+/// land on the published strips is `quantick_ui_model::harness`'s
+/// `the_axis_and_time_hooks_land_on_their_published_strips`.
+#[test]
+fn a_right_click_on_the_price_gutter_opens_the_axis_menu() {
+    let (mut app, _cmd_rx) = app_with_history(50);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    let gutter = app.active_tab().flow_pane.frame.price_gutter;
+    let target = gutter
+        .expect("the draw published the gutter")
+        .egui()
+        .center();
+    let secondary = |pressed| egui::Event::PointerButton {
+        pos: target,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    let press = vec![egui::Event::PointerMoved(target), secondary(true)];
+    run_frame_with_events(&mut app, &ctx, press);
+    run_frame_with_events(&mut app, &ctx, vec![secondary(false)]);
+    // The menu is an egui Area: it lays out on the frame after the click
+    // that opened it, so the settled frame is the one to read.
+    let texts = painted_text(&run_frame(&mut app, &ctx));
+    assert!(
+        texts.iter().any(|text| text == "Inverted chart"),
+        "the axis menu is on screen: {texts:?}"
+    );
+}
+
+/// A press egui routed to a floating window is not a click on the pane
+/// underneath it, and the press that focuses a pane is the press that acts.
+///
+/// The toast, the object manager and the inspector all float over the
+/// canvas. Taking their presses as pane clicks made the focused pane follow
+/// whichever pane the *window* happened to overlap, so the toast's Undo
+/// undid an edit on the other chart.
+///
+/// Delete removes the selection on the focused pane, never its opposite
+/// number beside it. Order entry is proven through the consequence, not the
+/// flag: with a fully bracketed position the entry line consumes a press
+/// without moving (it is history, not an order), so a vertical drag that
+/// starts on it pans nothing — on *either* pane, because the press itself
+/// moves the focus (and with it the simulator's pointer) to the pane it
+/// landed in.
+#[test]
+fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_not_a_pane() {
+    let (mut h, _commands) = split_harness(200);
+    let marks = |h: &AppHarness, side| h.state().active_tab().pane(side).drawings.items().len();
+    let place_on = |h: &mut AppHarness, side| {
+        (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
+        let point = pane_point(h.state(), side);
+        click_at(h, point);
+    };
+    // Delete follows focus: a mark on each pane, the time pane clicked last.
+    for side in [PaneSide::Flow, PaneSide::Time(0)] {
+        place_on(&mut h, side);
+        set_scope_on(h.state_mut(), side, DrawingScope::ThisChart);
+    }
+    h.step();
+    assert_eq!(
+        (marks(&h, PaneSide::Flow), marks(&h, PaneSide::Time(0))),
+        (1, 1)
+    );
+    assert_eq!(
+        h.state().active_tab().focused_side(),
+        PaneSide::Time(0),
+        "the last click was on the time pane"
+    );
+    step_events(&mut h, vec![key_press(egui::Key::Delete)]);
+    assert_eq!(
+        marks(&h, PaneSide::Time(0)),
+        0,
+        "Delete removes the focused pane's selection"
+    );
+    assert_eq!(
+        marks(&h, PaneSide::Flow),
+        1,
+        "and leaves the pane beside it untouched"
+    );
+
+    // The Delete raised the toast's Undo. A mark is still selected on the flow
+    // pane, which the toast's button floats over: Undo goes to the pane the
+    // Delete acted on.
+    // A fresh egui Area sizes itself on its first frame.
+    h.step();
+    h.step();
+    let undo = (h.state().surfaces.toast.view.undo_rect()).expect("the toast offers Undo");
+    let divider = (h.state().active_tab().ui.canvas_divider).expect("the split is on");
+    assert!(
+        undo.center().x > divider.right(),
+        "the regression needs the toast's button to float over the *other* pane"
+    );
+    click_at(&mut h, undo.center());
+    assert_eq!(
+        h.state().active_tab().focused_side(),
+        PaneSide::Time(0),
+        "a press routed to the toast is not a click on the pane behind it"
+    );
+    assert_eq!(
+        marks(&h, PaneSide::Time(0)),
+        1,
+        "so Undo puts back the mark it was offered for"
+    );
+    assert_eq!(
+        marks(&h, PaneSide::Flow),
+        1,
+        "and touches nothing on the pane the button happens to float over"
+    );
+
+    // The marks go, so the entry line is the only thing under the next presses.
+    for side in [PaneSide::Flow, PaneSide::Time(0)] {
+        (h.state_mut().active_tab_mut().pane_mut(side).drawings).delete_all();
+    }
+
+    h.state_mut().apply_toolbar_action(ToolbarAction::PaperBuy);
+    let fill = trade(4);
+    (h.state_mut().active_tab_mut()).ingest_live_trade_at(&fill, 0);
+    h.step();
+    assert!(
+        h.state().active_tab().paper.status_cell().is_some(),
+        "this proof needs an open simulated position to grab"
+    );
+    // Both legs set, so the entry-line press blocks instead of starting
+    // a bracket-creating drag — the no-pan consequence stays provable.
+    h.state_mut()
+        .active_tab_mut()
+        .paper
+        .apply_sim_command_for_tests(quantick_trading::Command::SetBracket {
+            stop_loss: Some(fill.price - rust_decimal::Decimal::from(10)),
+            take_profit: Some(fill.price + rust_decimal::Decimal::from(10)),
+        });
+    let entry =
+        rust_decimal::prelude::ToPrimitive::to_f64(&fill.price).expect("the fill price is finite");
+    for side in [PaneSide::Time(0), PaneSide::Flow] {
+        (h.state_mut().active_tab_mut().pane_mut(side).price_view).reset();
+        let chart = (h.state().active_tab().pane(side).frame.chart_area)
+            .expect("the pane reported its rect")
+            .egui();
+        let start = egui::pos2(chart.center().x, price_y(h.state(), side, entry));
+        assert!(
+            chart.contains(start),
+            "{side:?}: the entry line must cross this pane to be grabbed"
+        );
+        drag_on(&mut h, start, start + egui::vec2(0.0, 40.0));
+        assert!(
+            h.state().active_tab().pane(side).price_view.is_auto(),
+            "{side:?}: the entry line owns the gesture on the pane the \
+             press focused — the chart must not pan under it"
+        );
+        assert_eq!(
+            h.state().active_tab().focused_side(),
+            side,
+            "the press that traded is the press that focused"
+        );
+    }
+}
