@@ -18,7 +18,7 @@ folded, moved or deleted.
 | `the_flow_chart_starts_below_its_header` | Folded into `the_headers_sit_on_the_band_grid_and_follow_the_divider`. |
 | `the_bars_control_changes_only_its_own_pane_and_leaves_focus_alone` | Folded into `each_pane_header_drives_its_own_pane_and_leaves_focus_alone` (the flow and a lower time pane's menu, focus elsewhere). |
 | `stacked_panes_each_own_their_menu_and_focus_never_moves` | Folded into `each_pane_header_drives_its_own_pane_and_leaves_focus_alone`. |
-| `each_pane_paints_only_the_controls_it_accepts` | Folded into `the_headers_sit_on_the_band_grid_and_follow_the_divider` (the time pane's capsule in its header, clear of the `⋯`). Which controls each side holds: `chart::pane_header::each_side_holds_its_own_controls`. |
+| `each_pane_paints_only_the_controls_it_accepts` | Folded into `the_headers_sit_on_the_band_grid_and_follow_the_divider` (the keys standing left, the time pane's capsule in its header, clear of the `⋯`). Which controls each side holds: `chart::pane_header::each_side_holds_its_own_controls`. |
 | `the_side_switches_wear_their_words_and_lose_them_on_a_narrow_line` | Folded into `a_narrow_flow_header_neither_overlaps_nor_clips_and_keeps_its_fx`. |
 | `each_side_wears_its_label` | Still an app test. |
 | `a_capsule_at_rest_answers_and_the_scene_does_not_see_its_tier` | Still an app test. |
@@ -47,7 +47,7 @@ folded, moved or deleted.
 | `a_held_tape_key_acts_once_and_never_opens_a_tab` | Folded into `the_view_keys_reach_the_focused_flow_pane_alone`. |
 | `the_indicators_glyph_opens_the_library_on_its_own_pane` | Folded into `the_fx_opens_the_library_on_its_pane_and_a_click_off_hands_the_app_back`. |
 | `the_toolbar_leaves_bars_and_indicators_to_the_panes` | Folded into `each_pane_header_drives_its_own_pane_and_leaves_focus_alone` (no "bars", one `ƒx` per pane). |
-| `a_narrow_pane_keeps_its_indicators_glyph_in_reach` | Folded into `a_narrow_flow_header_neither_overlaps_nor_clips_and_keeps_its_fx` (the `ƒx` clicked at 240 px). |
+| `a_narrow_pane_keeps_its_indicators_glyph_in_reach` | Folded into `a_narrow_flow_header_neither_overlaps_nor_clips_and_keeps_its_fx` (the `ƒx` over its pane and clicked at 240 px). Kept last as the strip narrows: `chart` `flow_band::the_indicators_button_keeps_its_icon_when_its_word_cannot_fit`. |
 | `a_click_outside_the_library_hands_the_app_back` | Folded into `the_fx_opens_the_library_on_its_pane_and_a_click_off_hands_the_app_back`. |
 | `the_gear_opens_a_panel_the_chart_shrinks_for_and_closes_it` | Still an app test. |
 | `the_panel_key_opens_and_closes_it` | Still an app test. |

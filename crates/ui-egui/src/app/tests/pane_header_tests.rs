@@ -635,6 +635,9 @@ fn a_narrow_flow_header_neither_overlaps_nor_clips_and_keeps_its_fx() {
     assert!(bare < wide, "{bare} at 240, {wide} wide");
     assert_eq!(bare, quantick_chart::pane_header::segment_px(None));
     let fx = fx_of(&h, PaneSide::Flow);
+    let pane = chart_area(h.state(), PaneSide::Flow).x_range();
+    let within = pane.contains(fx.left()) && pane.contains(fx.right());
+    assert!(within, "the ƒx stays over its pane: {fx:?} in {pane:?}");
     click(&mut h, fx.center());
     h.step();
     let picker = &h.state().surfaces.indicator_picker.model_state.picker;
@@ -700,6 +703,7 @@ fn the_headers_sit_on_the_band_grid_and_follow_the_divider() {
         let rect = flow_control(app, control);
         let in_band = rect.top() >= row_top - BAND_HEIGHT_PX && rect.bottom() <= row_top;
         assert!(in_band, "{control:?}");
+        assert!(rect.right() < area.center().x, "{control:?} stands left");
         assert_eq!(
             rect.height(),
             quantick_chart::pane_header::SEGMENT_HEIGHT_PX
@@ -707,6 +711,10 @@ fn the_headers_sit_on_the_band_grid_and_follow_the_divider() {
     }
     let bars = bars_of(&h, PaneSide::Flow);
     assert_eq!(area.top() - bars.center().y, SIDE_HEADER_HEIGHT_PX / 2.0);
+    assert!(
+        bars.bottom() <= area.top(),
+        "the chart starts below the header"
+    );
     let bubbles = flow_control(app, layer(LayerToggle::Bubbles));
     assert_eq!(bubbles.height(), DOCKED_SLOT_HEIGHT_PX);
     assert!(
@@ -1001,6 +1009,7 @@ fn a_band_key_wears_a_dot_that_answers_the_hand() {
         DOT_GLOW_HOVERED.map(|(past, strength)| (dot + past, lit_dot.gamma_multiply(strength)));
     assert_eq!(hovered[..2], glow, "a brighter glow under the pointer");
     assert_ne!(hovered[..2], rest[..2]);
+    assert_eq!(hovered[2], (dot, lit_dot), "the dot keeps its fill");
     step_events(&mut h, vec![pointer_button(center, true)]);
     let pressed = dot_circles(&flat_shapes(&frame(&mut h)), key);
     let dimmed = lit_dot.gamma_multiply(KEY_PRESSED_OPACITY);
