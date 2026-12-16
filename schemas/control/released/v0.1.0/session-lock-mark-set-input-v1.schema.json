@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "How the lock's marks draw; each choice left out stays as it is.",
+  "properties": {
+    "break_even": {
+      "description": "Show the break-even mark.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "break_even_dashed": {
+      "description": "The break-even mark as a dashed line (`true`) or a tick (`false`).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "lock_dashed": {
+      "description": "The lock mark as a dashed line across the pane (`true`) or a tick\nat the price axis's edge (`false`).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "title": "SetLockMarkInput",
+  "type": "object"
+}
