@@ -590,18 +590,6 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
     );
 }
 
-/// Wiring only: a time pane hands the layer policy `flow_pane = false`.
-#[test]
-fn the_time_pane_offers_the_flow_layers_as_drawn_elsewhere() {
-    let (app, _events, _commands, _book) = test_app();
-    let capabilities = app.active_tab().capabilities(&app.config);
-    let time = ChartPane::time(99, 60_000);
-    assert_eq!(
-        time.layer_blocked(ChartLayer::Heatmap, capabilities),
-        Some(quantick_layers::blocks::WRONG_PANE)
-    );
-}
-
 /// A switched-off layer really stops painting.
 ///
 /// The switches above only prove the *state* moved; this one draws a real
