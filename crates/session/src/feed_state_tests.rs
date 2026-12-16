@@ -688,3 +688,21 @@ fn a_feed_that_never_connects_stalls_and_a_forced_stall_wins() {
         "the hook overrides the judgement"
     );
 }
+
+/// Every feed session the state takes over advances the generation
+/// `feed.status` reports by exactly one: what lets a client that lost the
+/// answer to `feed.reconnect` or `feed.reload` see whether a new session
+/// was taken.
+#[test]
+fn the_feed_generation_advances_by_one_on_every_attach() {
+    let (mut link, _port) = link();
+    let opened = link.feed_generation();
+    for respawn in 1..=2 {
+        attach(&mut link, respawn * 1_000);
+        assert_eq!(
+            link.feed_generation(),
+            opened + respawn as u64,
+            "attach {respawn}"
+        );
+    }
+}

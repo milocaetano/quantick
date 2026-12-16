@@ -57,3 +57,7 @@ pub fn unencodable(error: &CodecError) -> ControlError {
     }
     refusal
 }
+
+#[cfg(test)]
+#[path = "refusal_tests.rs"]
+mod refusal_tests;

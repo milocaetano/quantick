@@ -2,9 +2,9 @@
 //!
 //! `docs/control-plane/retry-matrix.md` claims, per capability, what a client
 //! gets when it retries a dropped call and what it reads to reconcile one it
-//! cannot retry. Those claims are proven through the real local gateway — a
-//! real socket, the real admission and idempotency store, the real
-//! `execute_on_ui` — in `crate::app::tests::retry_readback_tests`. Three
+//! cannot retry. The rows the composed window proves go through the real
+//! local gateway — a real socket, the real admission and idempotency store,
+//! the real `execute_on_ui` — in `crate::app::tests::retry_readback_tests`. Two
 //! things those tests need that the frame loop cannot give them live here,
 //! compiled into the test build only:
 //!
@@ -22,22 +22,14 @@
 //!   look at it; [`ControlAccess::serve_one_withholding_answer_for_test`]
 //!   performs the action and keeps the answer, which is what an application
 //!   thread stuck inside a slow action looks like from the response worker.
-//! - **A ceiling no grant hands out.** The `trade.*` shaping calls declare
-//!   `IdempotencyPolicy::Optional`, and no production connection can reach
-//!   them to find out whether that holds: their `trader` ceiling is one
-//!   `AccessSeat::profile` never returns. [`ControlAccess::enable_for_test_under_ceiling`]
-//!   starts the gateway under a named ceiling so the store's behaviour for that
-//!   family can be proven now, before a decision to hand it out exists — and
-//!   widens nothing that ships.
 //!
 //! Nothing here is reachable from the binary: the module is declared under
-//! `#[cfg(test)]`, and the seat's `request_enable_under`, which names the
-//! ceiling, compiles only with the gateway's `test-support` feature.
+//! `#[cfg(test)]`.
 
-use std::{path::PathBuf, time::Duration};
+use std::path::PathBuf;
 
 use crossbeam_channel::Sender;
-use quantick_control::{error::ControlError, id::ProfileId};
+use quantick_control::error::ControlError;
 
 use crate::app::ControlWindow;
 
@@ -84,32 +76,6 @@ impl WithheldAnswer {
 }
 
 impl ControlAccess {
-    /// Start the gateway under `ceiling` instead of the one the grant
-    /// derives. Everything else — the grant, the handshake's intersection of
-    /// ceiling, grant and request, every refusal — is production's.
-    pub(crate) fn enable_for_test_under_ceiling(
-        &mut self,
-        ctx: &eframe::egui::Context,
-        descriptor_directory: PathBuf,
-        request_timeout: Duration,
-        ceiling: &str,
-    ) {
-        let options = GatewayOptions {
-            limits: GatewayLimits {
-                request_timeout,
-                ..GatewayLimits::default()
-            },
-            descriptor_directory: Some(descriptor_directory),
-            ..GatewayOptions::default()
-        };
-        let ceiling = ProfileId::new(ceiling).expect("the test names a registered profile");
-        let repaint = ctx.clone();
-        self.seat
-            .request_enable_under(self.contract.clone(), options, ceiling, move || {
-                repaint.request_repaint()
-            });
-    }
-
     /// Serve everything queued, as the frame's drain would, and say what was
     /// served.
     pub(crate) fn serve_queued_for_test(&mut self, app: &mut ControlWindow) -> Vec<ServedRequest> {
