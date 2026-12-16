@@ -8,12 +8,12 @@ use quantick_stores::ui_state::LIGHTS_DESCRIPTION;
 const BULB: HeaderControl = HeaderControl::Settings(PanelControl::Lights);
 
 fn in_theme(source: &str) -> (AppHarness, impl Sized) {
-    let (mut app, ends) = flow_fixture(&egui::Context::default());
-    app.runtime
-        .appearance
+    let (mut h, ends) = flow_harness();
+    (h.state_mut().runtime.appearance)
         .apply_candidate(source, false)
         .unwrap();
-    (app_harness(app, TEST_WINDOW), ends)
+    h.step();
+    (h, ends)
 }
 
 fn lit(app: &QuantickApp) -> bool {
