@@ -843,7 +843,7 @@ fn arming_a_tool_unhides_the_layer_it_draws_on() {
 
     for (tool, layer) in [
         (
-            Tool::Drawing(drawings::DRAWING_TOOLS[0]),
+            Tool::Drawing(quantick_drawings::DRAWING_TOOLS[0]),
             ChartLayer::Drawings,
         ),
         (Tool::Crosshair, ChartLayer::Crosshair),
@@ -1077,7 +1077,7 @@ fn both_panes_group_the_ladders_at_the_market_bucket_even_with_the_layer_hidden(
             &mut quantick_layers::LayerActions::default(),
         );
     }
-    let frvp = crate::drawings::DRAWING_TOOLS
+    let frvp = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == crate::frvp::TOOL_ID)
         .expect("frvp is registered");
@@ -1086,11 +1086,11 @@ fn both_panes_group_the_ladders_at_the_market_bucket_even_with_the_layer_hidden(
         assert!(
             !time
                 .drawings
-                .place(frvp, crate::drawings::ChartPoint::at(1.0, 100.0))
+                .place(frvp, quantick_drawings::ChartPoint::at(1.0, 100.0))
         );
         assert!(
             time.drawings
-                .place(frvp, crate::drawings::ChartPoint::at(20.0, 105.0))
+                .place(frvp, quantick_drawings::ChartPoint::at(20.0, 105.0))
         );
         // And put its ladders deliberately out of step, which is exactly
         // what a pane with no tape of its own drifts to when nothing hands

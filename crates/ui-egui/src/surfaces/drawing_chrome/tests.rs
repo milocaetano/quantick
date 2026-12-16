@@ -5,15 +5,15 @@ use quantick_ui_model::{HostEffect, Slot};
 mod env_fixture;
 
 fn note() -> Drawing {
-    let tool = crate::drawings::DRAWING_TOOLS
+    let tool = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.holds_text())
         .unwrap();
     let mut store = crate::drawings::Drawings::default();
     store.place_on(
         tool,
-        &crate::drawings::DrawingBand::Price,
-        crate::drawings::ChartPoint::at(1.0, 10.0),
+        &quantick_drawings::DrawingBand::Price,
+        quantick_drawings::ChartPoint::at(1.0, 10.0),
     );
     store.items()[0].clone()
 }

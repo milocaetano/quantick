@@ -1,10 +1,11 @@
 use super::super::draw_frame::DrawFrame;
 use super::{Contribution, Package};
-use crate::{chart::candle_geometry, indicators::IndicatorViews, viewport::Viewport};
+use crate::{chart::candle_geometry, viewport::Viewport};
 use eframe::egui;
 use quantick_chart::candle_casing::LaidCandle;
 use quantick_chart::candle_pixels::{CandleRun, PixelBodies};
 use quantick_chart::candle_scene::{BarSlot, candle_prims, casing_prims, clear_bar_prim};
+use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::style::is_bullish;
 use quantick_stores::footprint_presentation::CandleStyles;
 use quantick_ui_model::pane::SIDEBAR_BODY_FRAC;

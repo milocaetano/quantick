@@ -4,13 +4,13 @@
 use quantick_chart_interaction::annotation::slot_at_position;
 use quantick_chart_interaction::quick_range::Action;
 use quantick_control::annotation::{
-    ANCHORED_VWAP_CAPABILITY_ID, ARROW_MARK_DOWN_CAPABILITY_ID, ARROW_MARK_UP_CAPABILITY_ID,
-    CAPABILITY_VERSION, DATE_RANGE_CAPABILITY_ID, ELLIPSE_CAPABILITY_ID,
-    EXTENDED_LINE_CAPABILITY_ID, HORIZONTAL_LEVELS_CAPABILITY_ID, HORIZONTAL_RAY_CAPABILITY_ID,
-    LONG_POSITION_CAPABILITY_ID, MEASURE_CAPABILITY_ID, PRICE_RANGE_CAPABILITY_ID,
-    RAY_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID, REMOVE_CAPABILITY_ID, SHAPE_CAPABILITY_VERSION,
-    SHORT_POSITION_CAPABILITY_ID, TREND_LINE_CAPABILITY_ID, TRIANGLE_CAPABILITY_ID,
-    VERTICAL_LINE_CAPABILITY_ID,
+    ANCHORED_VWAP_CAPABILITY_ID, ARROW_CAPABILITY_ID, ARROW_MARK_DOWN_CAPABILITY_ID,
+    ARROW_MARK_UP_CAPABILITY_ID, CAPABILITY_VERSION, DATE_RANGE_CAPABILITY_ID,
+    ELLIPSE_CAPABILITY_ID, EXTENDED_LINE_CAPABILITY_ID, HORIZONTAL_LEVELS_CAPABILITY_ID,
+    HORIZONTAL_RAY_CAPABILITY_ID, LONG_POSITION_CAPABILITY_ID, MEASURE_CAPABILITY_ID,
+    PRICE_RANGE_CAPABILITY_ID, RAY_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID, REMOVE_CAPABILITY_ID,
+    SHAPE_CAPABILITY_VERSION, SHORT_POSITION_CAPABILITY_ID, TREND_LINE_CAPABILITY_ID,
+    TRIANGLE_CAPABILITY_ID, VERTICAL_LINE_CAPABILITY_ID, ZONE_CAPABILITY_ID,
 };
 use quantick_control_host::actions::ActionRegistry;
 use serde_json::json;
@@ -420,12 +420,16 @@ fn each_shape_capability_places_its_own_tool() {
         let placed = window.flow.drawings.items();
         assert_eq!(placed.len(), 1, "{}", capability.0);
         assert_eq!(placed[0].points.len(), count, "{}", capability.0);
+        assert_eq!(placed[0].author, assistant_author(), "{}", capability.0);
     }
 }
 
-/// Each rail tool the later shapes dock: (capability, version, tool, anchors,
-/// whether its anchors are v1 market-time ones).
-const LATER_SHAPES: [(&str, u32, &str, usize, bool); 12] = [
+/// Each rail tool the later shapes and the v1 arrow and zone dock:
+/// (capability, version, tool, anchors, whether its anchors are v1
+/// market-time ones).
+const LATER_SHAPES: [(&str, u32, &str, usize, bool); 14] = [
+    (ARROW_CAPABILITY_ID, CAPABILITY_VERSION, "arrow", 2, true),
+    (ZONE_CAPABILITY_ID, CAPABILITY_VERSION, "rectangle", 2, true),
     (RAY_CAPABILITY_ID, SHAPE_CAPABILITY_VERSION, "ray", 2, false),
     (
         EXTENDED_LINE_CAPABILITY_ID,
@@ -974,6 +978,25 @@ fn a_position_plan_answers_the_legs_it_placed() {
         json!({ "entry": "100", "stop": "95", "target": "105", "ratio": "1", "measured": "stop" })
     );
     assert_eq!(access.events.len(), 1, "journaled as one object");
+    let short = json!({
+        "anchors": [
+            { "time_unix_ms": 1_000, "bar_position": "0.5", "price": "100" },
+            { "time_unix_ms": 3_000, "bar_position": "2.5", "price": "105" },
+        ],
+    });
+    call(
+        &mut window,
+        &mut access,
+        SHORT_POSITION_CAPABILITY_ID,
+        short,
+    )
+    .expect("placed");
+    let placed = window.flow.drawings.items();
+    assert_eq!(placed.len(), 2, "one drawing per plan");
+    assert!(
+        placed.iter().all(|plan| plan.author == assistant_author()),
+        "each plan is attributed to its caller"
+    );
 }
 
 #[test]

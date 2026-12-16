@@ -2,13 +2,12 @@ use super::super::draw_frame::DrawFrame;
 use super::{Contribution, Package};
 use crate::{
     chart,
-    indicators::{IndicatorView, IndicatorViews},
     scene_painter::{self, FontMeasure},
     theme,
 };
 use eframe::egui;
 use quantick_chart::indicator_scene::{self as scene, PaneFrame, PlotWindow, PlotX};
-use quantick_chart::indicator_views::pane_auto_range;
+use quantick_chart::indicator_views::{IndicatorView, IndicatorViews, pane_auto_range};
 pub(super) const PACKAGE: Package = Package {
     layers: &[],
     contributions: &[

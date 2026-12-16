@@ -113,6 +113,13 @@ pub struct BookWorker {
 }
 
 impl BookWorker {
+    /// Start the book thread for `symbol` on `T`, with fresh progress on
+    /// `T`'s clock: how a live window runs it.
+    #[must_use]
+    pub fn start_live<T: WorkerThreads + 'static>(symbol: &str) -> Self {
+        Self::start::<T>(symbol, WorkerProgress::on::<T>())
+    }
+
     /// Start the book thread for `symbol` on `T`.
     pub fn start<T: WorkerThreads>(symbol: &str, progress: WorkerProgress) -> Self {
         let (worker, run) = Self::prepared::<T>(symbol, progress);

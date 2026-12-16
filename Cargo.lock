@@ -3240,6 +3240,7 @@ dependencies = [
  "crossbeam-channel",
  "dirs",
  "futures-util",
+ "quantick-backpressure",
  "quantick-broker-mt5",
  "quantick-control-local",
  "quantick-engine",

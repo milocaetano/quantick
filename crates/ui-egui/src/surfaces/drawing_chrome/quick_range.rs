@@ -2,7 +2,8 @@
 //! Only toolkit geometry, ruler appearance and feature-gated demo setup live here.
 
 use super::{DrawingChromeAsk, DrawingEnv};
-use crate::drawings::{self, ChartPoint, DrawingBand, NewDrawing};
+use crate::drawings;
+use quantick_drawings::{ChartPoint, DrawingBand, NewDrawing};
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use core::PRICE_ONLY_REASON;
 use eframe::egui;
@@ -128,7 +129,7 @@ impl QuickRange<'_> {
     }
 
     /// Why `action` cannot run on the current range, by the model's rule and
-    /// the tool's own [`drawings::DrawingTool::holds_band`].
+    /// the tool's own [`quantick_drawings::DrawingTool::holds_band`].
     fn unavailable_reason(&self, action: Action) -> Option<&'static str> {
         self.model().unavailable_reason(action.tool_id())
     }
@@ -197,7 +198,7 @@ pub(super) fn draw(
         quick.view.action_rects = [None; ACTION_COUNT];
         return DrawingChromeAsk::default();
     };
-    let tools = Action::ALL.map(|action| drawings::DrawingTool::by_id(action.tool_id()));
+    let tools = Action::ALL.map(|action| quantick_drawings::DrawingTool::by_id(action.tool_id()));
     if tools.iter().any(Option::is_none) {
         return DrawingChromeAsk::default();
     }

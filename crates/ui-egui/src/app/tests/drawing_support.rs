@@ -13,14 +13,17 @@ pub(super) fn open_inspector(h: &mut AppHarness) {
     h.run_steps(2);
 }
 
-pub(super) fn drawing_tool(id: &str) -> drawings::DrawingTool {
-    drawings::DRAWING_TOOLS
+pub(super) fn drawing_tool(id: &str) -> quantick_drawings::DrawingTool {
+    quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == id)
         .expect("drawing tool is registered")
 }
 
-pub(super) fn arm_drawing_from_toolbox(h: &mut AppHarness, id: &str) -> drawings::DrawingTool {
+pub(super) fn arm_drawing_from_toolbox(
+    h: &mut AppHarness,
+    id: &str,
+) -> quantick_drawings::DrawingTool {
     let drawing = drawing_tool(id);
     let tool = Tool::Drawing(drawing);
     let rail = |h: &AppHarness, tool| h.state().surfaces.toolrail.button_rect(tool);
@@ -33,7 +36,7 @@ pub(super) fn arm_drawing_from_toolbox(h: &mut AppHarness, id: &str) -> drawings
         let family = drawing
             .family()
             .expect("only family members lack a direct slot");
-        let slot = drawings::DRAWING_TOOLS
+        let slot = quantick_drawings::DRAWING_TOOLS
             .into_iter()
             .filter(|candidate| {
                 candidate
@@ -59,7 +62,7 @@ pub(super) fn arm_drawing_from_toolbox(h: &mut AppHarness, id: &str) -> drawings
 /// Count the line segments painted in the drawing colour — how many
 /// strokes of *this* object are on screen, across every pane.
 pub(super) fn drawing_strokes(output: &egui::FullOutput) -> usize {
-    let color = crate::drawings::to_color32(crate::drawings::DEFAULT_DRAWING_COLOR);
+    let color = crate::drawings::to_color32(quantick_drawings::DEFAULT_DRAWING_COLOR);
     output
         .shapes
         .iter()
@@ -133,11 +136,11 @@ pub(super) fn split_with_a_shared_line(
         .expect("a closed bar has a time");
     app.active_tab_mut().flow_pane.drawings.place_with(
         drawing_tool("horizontal-line"),
-        &drawings::DrawingBand::Price,
-        drawings::ChartPoint::at_time(slot as f32 + 0.5, price, Some(time)),
+        &quantick_drawings::DrawingBand::Price,
+        quantick_drawings::ChartPoint::at_time(slot as f32 + 0.5, price, Some(time)),
         |tool| {
-            drawings::NewDrawing::explicit(
-                drawings::DrawingStyle::default(),
+            quantick_drawings::NewDrawing::explicit(
+                quantick_drawings::DrawingStyle::default(),
                 tool.default_payload(),
             )
         },
@@ -224,13 +227,13 @@ pub(super) fn place_drawing(h: &mut AppHarness, id: &str, anchors: &[egui::Pos2]
 }
 
 /// A tool the tests can star without caring which one it is.
-pub(super) fn starrable_tool() -> crate::drawings::DrawingTool {
-    crate::drawings::DrawingTool::by_id("measure").expect("a registered drawing tool")
+pub(super) fn starrable_tool() -> quantick_drawings::DrawingTool {
+    quantick_drawings::DrawingTool::by_id("measure").expect("a registered drawing tool")
 }
 
 /// A level for the layout tests: one anchor, in market time, on the pane.
 pub(super) fn place_level(app: &mut QuantickApp, side: PaneSide, price: f64) {
-    let tool = crate::drawings::DrawingTool::by_id("horizontal-line").expect("the tool");
+    let tool = quantick_drawings::DrawingTool::by_id("horizontal-line").expect("the tool");
     let time = app
         .active_tab()
         .pane(side)
@@ -238,7 +241,7 @@ pub(super) fn place_level(app: &mut QuantickApp, side: PaneSide, price: f64) {
         .expect("bars to anchor on");
     let placed = app.active_tab_mut().pane_mut(side).drawings.place(
         tool,
-        crate::drawings::ChartPoint::at_time(0.5, price, Some(time)),
+        quantick_drawings::ChartPoint::at_time(0.5, price, Some(time)),
     );
     assert!(placed, "a horizontal line places on one anchor");
 }
@@ -268,7 +271,7 @@ pub(super) fn drawings_on(app: &QuantickApp, side: PaneSide) -> Vec<f64> {
 /// switched off — the state the trader reported the jagged profile from,
 /// and the one where nothing but the profile itself wants the ladders.
 pub(super) fn place_range_profile_with_the_layer_off(app: &mut QuantickApp) {
-    let frvp = crate::drawings::DRAWING_TOOLS
+    let frvp = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == crate::frvp::TOOL_ID)
         .expect("frvp is registered");
@@ -281,11 +284,11 @@ pub(super) fn place_range_profile_with_the_layer_off(app: &mut QuantickApp) {
     assert!(
         !pane
             .drawings
-            .place(frvp, crate::drawings::ChartPoint::at(1.0, 100.0))
+            .place(frvp, quantick_drawings::ChartPoint::at(1.0, 100.0))
     );
     assert!(
         pane.drawings
-            .place(frvp, crate::drawings::ChartPoint::at(20.0, 105.0))
+            .place(frvp, quantick_drawings::ChartPoint::at(20.0, 105.0))
     );
 }
 
@@ -297,7 +300,7 @@ pub(super) fn folded_profile_group(app: &QuantickApp) -> Decimal {
     app.active_tab().pane(PaneSide::Flow).drawings.items()[0]
         .payload
         .as_any()
-        .downcast_ref::<crate::drawings::FrvpPayload>()
+        .downcast_ref::<quantick_drawings::FrvpPayload>()
         .expect("frvp payload")
         .cache
         .as_ref()

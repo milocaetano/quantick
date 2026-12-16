@@ -101,7 +101,7 @@ fn a_manually_sized_indicator_stays_visible_after_adding_a_horizontal_chart() {
         .sizing;
     assert!(matches!(
         requested,
-        crate::indicators::PaneSizing::Manual(_)
+        quantick_chart::indicator_views::PaneSizing::Manual(_)
     ));
 
     let added = add_chart(&mut h);

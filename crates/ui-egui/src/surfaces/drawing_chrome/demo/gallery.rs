@@ -1,5 +1,6 @@
 //! App-only timestamp projection, pixel binding and actual drawing writes.
-use crate::drawings::{self, ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingTool, Drawings};
+use crate::drawings::Drawings;
+use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingTool};
 use crate::pane::ParkedHand;
 use eframe::egui;
 pub(super) use quantick_ui_model::drawing_chrome::scenario::Look;
@@ -152,7 +153,7 @@ impl DrawingRecipient for Drawings {
             match look {
                 Look::Profile { outline } => {
                     if let Some(profile) =
-                        payload.as_any_mut().downcast_mut::<drawings::FrvpPayload>()
+                        payload.as_any_mut().downcast_mut::<quantick_drawings::FrvpPayload>()
                     {
                         profile.outline_over_heatmap = outline;
                     }
@@ -169,9 +170,9 @@ impl DrawingRecipient for Drawings {
             }
             let style = match look {
                 Look::Tool | Look::Avwap => tool.default_style(),
-                Look::Default | Look::Profile { .. } => drawings::DrawingStyle::default(),
+                Look::Default | Look::Profile { .. } => quantick_drawings::DrawingStyle::default(),
             };
-            drawings::NewDrawing::explicit(style, payload)
+            quantick_drawings::NewDrawing::explicit(style, payload)
         })
     }
     fn finish(&mut self) -> bool {

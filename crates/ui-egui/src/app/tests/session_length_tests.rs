@@ -44,9 +44,9 @@
 
 use super::*;
 use crate::indicator_worker::{IndicatorCommand, IndicatorSource, LaneTransport};
-use crate::live_envelope::{RETAINED_TRADES_PER_PANE, SUSTAINED_TRADES_PER_S};
 use crate::state::ChartState;
 use crate::work_meter::{self, Tally};
+use quantick_backpressure::envelope::{RETAINED_TRADES_PER_PANE, SUSTAINED_TRADES_PER_S};
 use quantick_engine::Trade;
 use quantick_orderflow::BubbleSizeReference;
 use std::time::{Duration, Instant};

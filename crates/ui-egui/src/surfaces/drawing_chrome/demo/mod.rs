@@ -5,7 +5,7 @@ mod gallery;
 mod tests;
 
 #[cfg(test)]
-use crate::drawings::{DRAWING_TOOLS, DrawingTool};
+use quantick_drawings::{DRAWING_TOOLS, DrawingTool};
 #[cfg(test)]
 use gallery::Look;
 use gallery::{AnchorHost, DrawingRecipient};
@@ -20,8 +20,8 @@ pub(crate) use quantick_ui_model::drawing_chrome::scenario::{
 /// Tool resolution occurs only after the model consumes a ready request.
 pub(crate) fn resolve_avwap(
     effect: Option<scenario::Effect>,
-    lookup: impl FnOnce() -> Option<crate::drawings::DrawingTool>,
-) -> Option<(scenario::AvwapGeometry, crate::drawings::DrawingTool)> {
+    lookup: impl FnOnce() -> Option<quantick_drawings::DrawingTool>,
+) -> Option<(scenario::AvwapGeometry, quantick_drawings::DrawingTool)> {
     let scenario::Effect::Avwap(geometry) = effect? else {
         return None;
     };
@@ -49,9 +49,9 @@ impl DraftHost for DraftPlan {
                 chart.center() + egui::vec2(self.hand[0], self.hand[1]) * chart.size(),
             ),
             constrain: if self.constrain {
-                drawings::Constrain::Level
+                quantick_drawings::Constrain::Level
             } else {
-                drawings::Constrain::Free
+                quantick_drawings::Constrain::Free
             },
         }
     }
