@@ -15,7 +15,9 @@
 //! no file in the UI crate may paint through egui more directly than its
 //! signed count ([`direct_paint`]), no production file may gain a
 //! `Result<_, String>` past its signed count ([`panic_hygiene`]), no file may
-//! gain an inline test module past its signed count ([`test_modules`]), a
+//! gain an inline test module past its signed count ([`test_modules`]), the
+//! UI crate's test code may not grow in total nor any of its test files pass
+//! a thousand lines unsigned ([`ui_tests`]), a
 //! test's temporary directory is minted by its crate's scratch module rather
 //! than spelled by hand ([`scratch`]), the crate graph runs one way and a
 //! crate with one consumer is signed for ([`graph`]), everything below the
@@ -88,6 +90,7 @@ mod strategy_describe_tests;
 pub mod test_modules;
 pub mod type_size;
 pub mod ui_free;
+pub mod ui_tests;
 pub mod window_reach;
 #[cfg(test)]
 mod wire_reach_tests;
@@ -269,6 +272,25 @@ pub const GUARDS: &[Guard] = &[
             policy: &app_lines::POLICY,
             measured: app_lines::measured,
         }],
+    },
+    Guard {
+        name: "ui-tests",
+        check: ui_tests::check,
+        check_file: ui_tests::check_file,
+        ratchets: &[
+            Ratchet {
+                name: "ui-test-lines",
+                tighten: ui_tests::tighten_lines,
+                policy: &ui_tests::LINES_POLICY,
+                measured: ui_tests::measured,
+            },
+            Ratchet {
+                name: "ui-test-files",
+                tighten: ui_tests::tighten_files,
+                policy: &ui_tests::FILES_POLICY,
+                measured: ui_tests::measured_over_cap,
+            },
+        ],
     },
     Guard {
         name: "type-size",

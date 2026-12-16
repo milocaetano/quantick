@@ -83,6 +83,20 @@ fn missing_corrupt_and_rewritten_bases_fail_closed() {
     assert!(!check(head.path(), base.path(), guard()).is_empty());
     fs::remove_file(base.join(app_lines::BASELINE_FILE)).unwrap();
     assert!(!check(head.path(), base.path(), guard()).is_empty());
+    // Lost its baseline and has no fragments either: still closed.
+    fs::remove_dir_all(base.join(app_lines::POLICY.raises_dir())).unwrap();
+    fs::remove_dir_all(head.join(app_lines::POLICY.raises_dir())).unwrap();
+    assert!(!check(head.path(), base.path(), guard()).is_empty());
+}
+
+#[test]
+fn an_existing_ratchet_with_no_trace_in_the_base_fails_closed() {
+    let base = tree(10);
+    let head = tree(10);
+    fs::remove_file(base.join(app_lines::BASELINE_FILE)).unwrap();
+    assert!(!base.join(app_lines::POLICY.raises_dir()).exists());
+    assert!(!head.join(app_lines::POLICY.raises_dir()).exists());
+    assert!(!check(head.path(), base.path(), guard()).is_empty());
 }
 
 #[test]
